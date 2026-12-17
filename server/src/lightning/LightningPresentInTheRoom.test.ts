@@ -105,6 +105,33 @@ describe('matching counts the device that plays the Lightning seat', () => {
     expect(snap.pDisconnected).toEqual([HUMAN, HORSE].sort());
   });
 
+  it('quarantined anchor seats are withheld from Lightning matching even when room socket or horse inputDevice is connected', () => {
+    const snap = new LightningPresence(() => [
+      {
+        tableId: uid(30),
+        clusterId: CLUSTER,
+        players: [
+          { userId: HUMAN, presence: 'unknown', inputDevice: false, quarantined: true },
+          {
+            userId: HORSE,
+            presence: 'unknown',
+            inputDevice: true,
+            platform: 'desktop',
+            quarantined: true,
+          },
+        ],
+      },
+      // Human's Lightning room socket still reports connected during unconfirmed cashout window:
+      // authoritative quarantine veto MUST beat room-socket connected merge.
+      room(ROOM_HUMAN, HUMAN, true),
+    ]).snapshot(CLUSTER, [HUMAN, HORSE]);
+    expect(snap.connected).toEqual([]);
+    expect(snap.unknown).toEqual([HUMAN, HORSE].sort());
+    expect(snap.pDisconnected).toEqual([HUMAN, HORSE].sort());
+    // Presence door still observes the human's live room socket.
+    expect(snap.connectedAnywhere).toEqual([HUMAN]);
+  });
+
   it('the anchor engine says which seats it is the input device of, and nothing else changes', () => {
     // The real report: ServerTableEngineBase.lightningPresenceReport.
     const src = readFileSync('src/engine/ServerTableEngineBase.ts', 'utf8');

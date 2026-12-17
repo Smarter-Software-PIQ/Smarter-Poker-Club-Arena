@@ -18,9 +18,8 @@
 import type { PlatformCapabilityId } from '../config/platformCapabilities';
 
 /**
- * The registry capability every multi-day surface asks
- * `usePlatformCapability` about. Kept here, with the feature, not in the
- * shared hook.
+ * The creation capability. Existing schedules are read through the event's
+ * own stage view even if creation is later withdrawn.
  */
 export const MULTI_DAY_CAPABILITY: PlatformCapabilityId = 'tournament.multi_day.single_flight';
 
@@ -190,6 +189,30 @@ export function nextDayStartsLabel(
 
 // ── The plan an operator submits ────────────────────────────────────────────
 
+export function localStartProblem(
+  start: string,
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+) {
+  if (!start) return null;
+  const when = new Date(zonedWallTimeToUtcIso(start.slice(0, 16), zone) ?? '');
+  if (
+    !Number.isFinite(when.getTime()) ||
+    utcIsoToZonedWallTime(when.toISOString(), zone) !== start.slice(0, 16)
+  )
+    return 'Choose A Valid Local Start. This Time Does Not Exist In Your Time Zone.';
+  // Date picks the earlier instant during a fall-back. Reject an ambiguous
+  // wall time rather than silently booking the wrong occurrence.
+  if (
+    [-120, -90, -60, -30, 30, 60, 90, 120].some(
+      (delta) =>
+        utcIsoToZonedWallTime(new Date(when.getTime() + delta * 60000).toISOString(), zone) ===
+        start.slice(0, 16)
+    )
+  )
+    return 'This Clock Time Occurs Twice. Choose A Start Outside The Clock Change.';
+  return null;
+}
+
 export interface StageDayDraft {
   /** Every day but the last ends after this published level. */
   endAfterLevel: number;
@@ -264,6 +287,8 @@ export function buildStagePlan(
       if (!iso || !Number.isFinite(ms)) {
         return { ok: false, message: `Set When Day ${i + 1} Starts` };
       }
+      const problem = localStartProblem(day.startsAtLocal, draft.timeZone);
+      if (problem) return { ok: false, message: `Day ${i + 1}. ${problem}` };
       if (ms <= nowMs || (Number.isFinite(prevStart) && ms <= prevStart)) {
         return { ok: false, message: `Day ${i + 1} Must Start After Day ${i}` };
       }

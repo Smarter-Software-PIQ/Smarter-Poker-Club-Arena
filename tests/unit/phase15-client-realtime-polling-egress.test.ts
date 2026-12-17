@@ -250,7 +250,7 @@ describe('Phase 15: ShareHand lazyWithRetry verification', () => {
 });
 
 describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, and NULLS LAST guard', () => {
-  it('replaces wide *, clubs(name) projection with explicit 13-field projection, queries active statuses with nullsFirst: false, and shares fetchUnionTournaments across load and refresh', () => {
+  it('replaces wide *, clubs(name) projection with explicit tournament and artwork projection, queries active statuses with nullsFirst: false, and shares fetchUnionTournaments across load and refresh', () => {
     const src = stripComments(readSrc('src/pages/UnionDetailPage.tsx'));
     expect(src).not.toContain(".select('*, clubs(name)')");
     expect(src).not.toContain('.limit(0)');
@@ -281,6 +281,9 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
       'max_players',
       'format_contract',
       'start_time',
+      'game_type',
+      'tournament_type',
+      'guaranteed_prize',
       'clubs(name)',
     ];
     const selectMatch = src.match(/const UNION_TOURNAMENTS_SELECT\s*=\s*'([^']+)'/);
@@ -291,8 +294,10 @@ describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, 
     }
 
     // Shared helper queries active + recent closed in Promise.all with nullsFirst: false.
-    const selectUses = src.match(/\.select\(UNION_TOURNAMENTS_SELECT\)/g) ?? [];
+    const selectUses = src.match(/\.select\(UNION_TOURNAMENTS_SELECT \+ extra\)/g) ?? [];
     expect(selectUses).toHaveLength(2);
+    expect(projectedCols).toEqual(requiredFields);
+    expect(src.match(/readMttArtworkProjection<Tournament\[\]>\(\(extra\)/g)).toHaveLength(2);
     expect(src).toContain(".in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])");
     expect(src).toContain(".in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])");
     expect(src).toContain(".order('start_time', { ascending: true, nullsFirst: false })");

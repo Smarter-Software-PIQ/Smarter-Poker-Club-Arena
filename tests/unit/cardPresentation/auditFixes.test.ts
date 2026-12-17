@@ -287,7 +287,8 @@ describe('tile view is VISIBLE, not hidden (my own regression)', () => {
     expect(multi).toContain('isVisible={shouldRender && !hidden}');
     expect(table).toContain('isVisible?: boolean;');
     expect(table).toContain('isVisible = true,');
-    expect((table.match(/isVisible=\{isVisible\}/g) || []).length).toBe(4);
+    // 4 board/seat presentation surfaces + DealAnimation (Wave 7A off-screen gating) = 5.
+    expect((table.match(/isVisible=\{isVisible\}/g) || []).length).toBe(5);
     // and the board no longer reads it off isActive
     expect(table).not.toContain('isVisible={isActive}');
   });

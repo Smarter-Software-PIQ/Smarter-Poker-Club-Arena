@@ -6,15 +6,16 @@ production functions loaded from their newest migration, the capability
 registry and the four multi-day foundation migrations are taken from
 scripts/ci/test-multi-day-stage-foundation.py itself (imported, never
 re-typed), so the two harnesses cannot drift apart. On top of that fixture
-this harness installs 20260924063656 and proves, as a signed-in browser
+this harness installs 20260924063656, 20261216182322 and 20261216200206,
+then proves, as a signed-in browser
 caller (role authenticated, a JWT subject and a session id):
 
   - who may call: anon and service_role are refused by the grants; a caller
     with no subject, or with a revoked session, is refused before anything is
     read or written;
   - the capability gate: both doors refuse while the capability is below
-    deployed and write nothing; the read still answers (a running event is
-    never stranded by a withdrawn capability);
+    deployed without a sealed acceptance; withdrawal leaves accepted events
+    resumable but never admits a new plan;
   - authority: the doors ask fn_can_create_games for the event's club and
     refuse everybody else; the view answers tournament_not_found for an event
     the caller could not read;
@@ -24,6 +25,8 @@ caller (role authenticated, a JWT subject and a session id):
     own stack and bounty head and no other player's id; the only thing about
     other players is the top-10 chip leaders by display name; a horse reads
     and is read exactly like a human;
+  - the separate names-only qualification list is limited to a visible
+    event's participants and operators, before and after consuming seats;
   - the Day 2 seat: once resumed, the view reports the caller's own live
     chair, and nobody else's.
 
@@ -53,6 +56,10 @@ spec.loader.exec_module(F)
 
 MIG = F.MIG
 CANDIDATE = '20260924063656_multi_day_stage_view_and_operator_doors.sql'
+SAFETY = '20261216182322_multi_day_accepted_custody_and_stack_evidence.sql'
+QUALIFIERS = '20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql'
+ELIMINATED = 'e1000000-0000-4000-8000-000000000099'
+LEGACY = 'a1000000-0000-4000-8000-0000000000aa'
 T1, T2, T4, CLUB = F.T1, F.T2, F.T4, F.CLUB
 USERS, HORSE, STACKS = F.USERS, F.HORSE, F.STACKS
 OPERATOR = 'f7000000-0000-4000-8000-000000000001'
@@ -108,6 +115,11 @@ def view(c, uid, tournament=T1, session=SESSION):
     return as_user(c, uid, "public.fn_tournament_stage_view('%s')" % tournament, session)
 
 
+def qualifiers(c, uid, stage=1, offset=0, tournament=T1, session=SESSION):
+    return as_user(c, uid, "public.fn_tournament_stage_qualifiers('%s',%d,%d)" % (
+        tournament, stage, offset), session)
+
+
 def seal(c, uid, tournament, plan, session=SESSION, error=None):
     return as_user(c, uid, "public.fn_operator_seal_stage_plan('%s', '%s'::jsonb)" % (tournament, json.dumps(plan)),
                    session, error)
@@ -155,12 +167,25 @@ def run_all(c, capability):
         c.psql(F.function_source(file_name, name))
     c.psql(F.TRIGGERS)
     c.psql(capability.read_text())
-    F.seed_event(c)
+    # This tournament predates readiness and must never acquire a new plan.
+    c.psql("INSERT INTO public.tournaments (id, name, status, club_id, tournament_type, variant)"
+           " VALUES ('%s', 'Legacy', 'REGISTERING', '%s', 'MTT', 'nlh')" % (LEGACY, CLUB))
     c.psql((MIG / '20260902052302_a_half_guarded_feature_is_a_feature_that_can_be_half_built.sql').read_text())
     # The production money-RPC DDL guard the foundation harness carries.
     c.psql(F.MONEY_REGISTRY_GUARD)
     for name in F.CANDIDATES:
-        c.psql((MIG / name).read_text())
+        source = (MIG / name).read_text()
+        if name.startswith('20260924043239'):
+            # Apply the three stage-specific refusal code changes from
+            # 20261012061427. The safety migration pins the resulting full bodies.
+            correction = next(MIG.glob('20261012061427_*')).read_text()
+            rows = re.findall(r"\('public.fn_(?:bag_tournament_stage|seat_stage_entitlement|complete_stage_resume)\([^']+\)',\$q\$(.+?)\$q\$,'55000',1\)", correction)
+            assert len(rows) == 3, rows
+            for row in rows:
+                old = row.replace('<<C>>', "'40001'")
+                assert source.count(old) == 1, old
+                source = source.replace(old, row.replace('<<C>>', "'55000'"))
+        c.psql(source)
 
     # ---- the migration refuses without its prerequisites ------------------
     c.psql((MIG / CANDIDATE).read_text(), error='MULTI_DAY_VIEW_PREREQUISITES_MISSING')
@@ -172,6 +197,50 @@ def run_all(c, capability):
     for proof in proofs:
         assert c.val('SELECT (%s)::text' % proof) == 'true', proof
     ok('installs_after_the_foundation_and_its_live_proof_holds', '%d proof(s); prerequisites and name refused' % len(proofs))
+
+    # Execute both exact receipt adapters. Only their historical install
+    # prechecks refer to the complete out-of-scope creator and its commerce
+    # implementation. Stand in for that one dependency with a real INSERT,
+    # retaining acceptance triggers, role checks, immutable receipts and seal.
+    c.psql("""
+        CREATE SCHEMA smarter_private;
+        CREATE FUNCTION public.fn_create_tournament(p_club_id uuid, p_config jsonb)
+        RETURNS jsonb LANGUAGE plpgsql AS $body$
+        DECLARE event uuid;
+        BEGIN
+          INSERT INTO public.tournaments (name, club_id, status, tournament_type, variant)
+            VALUES (p_config->>'name', p_club_id, 'REGISTERING', 'MTT', 'nlh') RETURNING id INTO event;
+          RETURN jsonb_build_object('success', true, 'tournament_id', event);
+        END $body$;
+    """)
+    for version in ('20261101031811', '20261101034459'):
+        source = next(MIG.glob(version + '_*')).read_text()
+        c.psql('BEGIN; ' + source.split('END $pre$;', 1)[1])
+
+    safety = (MIG / SAFETY).read_text()
+    # A late mismatch in a live body must roll back every preceding edit.
+    baseline = c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_bag_tournament_stage(uuid,uuid,integer,jsonb)'::regprocedure")
+    c.psql(safety.replace('30d6df6f3ed0d8ccdc8f888e358ab360', 'changed'), error='STAGE_SOURCE_CHANGED')
+    assert c.val("SELECT to_regprocedure('public.fn_can_continue_multi_day(uuid)') IS NULL") == 't'
+    assert c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_bag_tournament_stage(uuid,uuid,integer,jsonb)'::regprocedure") == baseline
+    c.psql(safety)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', safety, re.M)
+    assert proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    for role in ('anon', 'authenticated'):
+        c.psql("SET ROLE %s; SELECT public.fn_can_continue_multi_day('%s');" % (role, LEGACY), error='permission denied')
+    ok('continuation_is_private_and_all_installed_proofs_hold', '%d proof(s)' % len(proofs))
+
+    source = (MIG / QUALIFIERS).read_text()
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    for role in ('anon', 'service_role'):
+        c.psql("SET ROLE %s; SELECT public.fn_tournament_stage_qualifiers('%s',1);" % (role, T1),
+               error='permission denied')
 
     c.psql("INSERT INTO auth.sessions VALUES ('%s');" % SESSION)
     c.psql("INSERT INTO public.harness_game_creators VALUES ('%s','%s');" % (CLUB, OPERATOR))
@@ -189,6 +258,11 @@ def run_all(c, capability):
     ok('only_authenticated_may_call_and_the_service_rpcs_stay_closed', 'anon and service_role refused')
 
     # ---- no subject, dead session --------------------------------------------
+    assert qualifiers(c, None)['reason'] == 'not_authenticated'
+    assert qualifiers(c, USERS[0], session=DEAD_SESSION)['reason'] == 'not_authenticated'
+    assert qualifiers(c, OPERATOR, stage=0)['reason'] == 'invalid_request'
+    assert qualifiers(c, OPERATOR, stage=14)['reason'] == 'invalid_request'
+    assert qualifiers(c, OPERATOR, offset=-1)['reason'] == 'invalid_request'
     assert view(c, None) == {'ok': False, 'reason': 'not_authenticated'}
     assert view(c, USERS[0], session=DEAD_SESSION) == {'ok': False, 'reason': 'session_revoked'}
     seal(c, None, T1, PLAN, error='Authentication required')
@@ -198,14 +272,17 @@ def run_all(c, capability):
     ok('no_subject_or_a_revoked_session_is_refused_first', 'nothing read, nothing written')
 
     # ---- capability below deployed -------------------------------------------
-    assert seal(c, OPERATOR, T1, PLAN) == {'ok': False, 'reason': 'capability_unavailable'}
+    assert seal(c, OPERATOR, LEGACY, PLAN) == {'ok': False, 'reason': 'capability_unavailable'}
     assert reschedule(c, OPERATOR, "now() + interval '1 day'", 1) == {'ok': False, 'reason': 'capability_unavailable'}
     assert count(c, 'tournament_stage_plans') == '0'
-    got = view(c, USERS[0])
-    assert got == {'ok': True, 'tournament_id': T1, 'status': 'REGISTERING', 'plan': None}, got
+    got = view(c, USERS[0], tournament=LEGACY)
+    assert got == {'ok': True, 'tournament_id': LEGACY, 'status': 'REGISTERING', 'plan': None}, got
     ok('doors_refuse_below_deployed_and_the_read_reports_no_plan', 'capability planned')
 
     F.set_capability(c, 'deployed', 1)
+    assert seal(c, OPERATOR, LEGACY, PLAN)['reason'] == 'acceptance_version_missing'
+    F.seed_event(c)
+    assert c.rpc("public.fn_can_continue_multi_day('%s')" % T1) is False
 
     # ---- authority -------------------------------------------------------------
     for uid in (USERS[0], RAILBIRD, OUTSIDER):
@@ -246,11 +323,66 @@ def run_all(c, capability):
     ok('read_before_the_launch_is_the_schedule_and_its_zone')
 
     # ---- a real Day 1 and a real bag (service role, as the engine) ----------------
+    F.set_capability(c, 'tested', 2)
+    assert c.rpc("public.fn_can_continue_multi_day('%s')" % T1) is True
+    assert c.rpc("public.fn_can_continue_multi_day('%s')" % T4) is False
+    assert seal(c, OPERATOR, T4, PLAN)['reason'] == 'capability_unavailable'
+    assert c.rpc("public.fn_seal_tournament_stage_plan('%s', '%s'::jsonb)" % (T4, json.dumps(PLAN)))['reason'] == 'capability_unavailable'
+    assert count(c, 'tournament_stage_plans') == '1'
+    assert c.val("BEGIN; UPDATE public.tournaments SET club_id=gen_random_uuid() WHERE id='%s';"
+                 " SELECT public.fn_can_continue_multi_day('%s'); ROLLBACK;" % (T1, T1)) == 'f'
+    for fault in ("capability_versions='{}'", "concluded_at=now(), conclusion='completed'", "union_id=gen_random_uuid()"):
+        assert c.val("BEGIN; UPDATE public.accepted_event_operations SET %s WHERE event_id='%s';"
+                     " SELECT public.fn_can_continue_multi_day('%s'); ROLLBACK;" % (fault, T1, T1)) == 'f'
+    ok('withdrawal_continues_only_the_exact_accepted_and_sealed_event')
     F.launch_and_play(c)
     F.heartbeat(c)
     assert c.rpc("public.fn_begin_stage_end('%s', '%s', 1, 12)" % (T1, F.LEASE))['ok']
-    bag = c.rpc("public.fn_bag_tournament_stage('%s', '%s', 1, '%s'::jsonb)" % (T1, F.LEASE, F.watermarks(c)))
+    bag_call = "public.fn_bag_tournament_stage('%s', '%s', 1, '%s'::jsonb)" % (T1, F.LEASE, F.watermarks(c))
+    assert c.rpc(bag_call.replace(F.LEASE, F.LEASE2))['reason'] == 'lease_lost'
+    frozen = c.val("BEGIN; INSERT INTO public.engine_maintenance_break (enforce_freeze, phase, announced_at, break_started_at, break_ends_at)"
+                   " VALUES (true, 'counting_down', now() - interval '3 minutes', now() - interval '1 minute', now() + interval '4 minutes');"
+                   " SET LOCAL ROLE service_role; SELECT %s; ROLLBACK;" % bag_call)
+    assert json.loads(frozen)['reason'] == 'platform_frozen', frozen
+    for delta in (0, 1):
+        # Even a matching roster mirror is not accepted-hand evidence.
+        denied = json.loads(c.val(
+            "BEGIN; UPDATE public.hand_atomic_commits SET stack_result=stack_result #- '{written,%s}';"
+            " UPDATE public.table_seats SET stack=stack+%d WHERE user_id='%s';"
+            " SET LOCAL ROLE service_role; SELECT %s; ROLLBACK;" % (USERS[0], delta, USERS[0], bag_call)))
+        assert denied['ok'] is False and denied['reason'] == 'felt_differs_from_accepted_hand', denied
+        assert denied['seats'] == [{'user_id': USERS[0], 'felt': STACKS[0] + delta,
+                                    'accepted': None, 'hand_number': None}], denied
+    assert count(c, 'tournament_stage_bags') == '0'
+    ok('missing_hand_evidence_refuses_bag_even_for_a_matching_stack')
+    assert qualifiers(c, OPERATOR)['reason'] == 'qualification_unavailable'
+    bag = c.rpc(bag_call)
+    assert bag['total_chips'] == sum(STACKS)
+    assert c.rpc(bag_call)['replay'] is True
     assert bag['ok'] and bag['players'] == 6, bag
+
+    # No railbird, removed member, other tournament, or fabricated bag can
+    # supply authority. Source each name from its exact roster registration.
+    missing = {'ok': False, 'reason': 'tournament_not_found'}
+    assert qualifiers(c, OUTSIDER) == qualifiers(c, RAILBIRD) == missing
+    assert qualifiers(c, USERS[0], tournament=MISSING) == missing
+    assert qualifiers(c, USERS[0], tournament=T2) == missing
+    assert qualifiers(c, ELIMINATED) == missing
+    c.psql("INSERT INTO public.harness_game_readers VALUES ('%s','%s');" % (CLUB, ELIMINATED))
+    operator_list = qualifiers(c, OPERATOR)
+    assert operator_list == {'ok': True, 'tournament_id': T1, 'stage_no': 1,
+                             'target_stage_no': 2, 'total': 6, 'offset': 0,
+                             'qualifiers': [{'display_name': 'player%d' % i, 'is_self': False}
+                                            for i in range(6)]}, operator_list
+    assert qualifiers(c, ELIMINATED) == operator_list
+    assert qualifiers(c, OPERATOR, stage=2)['reason'] == 'qualification_unavailable'
+    for i, uid in enumerate(USERS):
+        expected = [{'display_name': 'player%d' % n, 'is_self': n == i} for n in range(6)]
+        assert qualifiers(c, uid) == {**operator_list, 'qualifiers': expected}
+        for offset in (3, 6):
+            assert qualifiers(c, uid, offset=offset) == {
+                **operator_list, 'offset': offset, 'qualifiers': expected[offset:]}
+    ok('qualifier_names_require_event_access_and_durable_rights', 'no identifiers, chips, ranks, roles or seats')
 
     order = sorted(range(6), key=lambda i: (-STACKS[i], 'player%d' % i))
     expected_leaders = [{'rank': n + 1, 'display_name': 'player%d' % i, 'stack': STACKS[i]} for n, i in enumerate(order)]
@@ -287,9 +419,11 @@ def run_all(c, capability):
         " SELECT '%s', 1, '%s', gen_random_uuid(), gen_random_uuid(), n, 0, '%s', gen_random_uuid(), 9"
         "   FROM generate_series(1, 6) n;"
         " SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claims = '%s';"
+        " SELECT (public.fn_tournament_stage_qualifiers('%s',1))::text;"
         " SELECT (public.fn_tournament_stage_view('%s'))::text; ROLLBACK;"
-        % (T1, T1, bag['bag_id'], F.TABLES[0], claims(USERS[0]), T1))
-    padded = json.loads([line for line in out.splitlines() if line.startswith('{')][-1])
+        % (T1, T1, bag['bag_id'], F.TABLES[0], claims(USERS[0]), T1, T1))
+    durable, padded = [json.loads(line) for line in out.splitlines() if line.startswith('{')][-2:]
+    assert durable == qualifiers(c, USERS[0]), durable
     assert padded['bag']['players'] == 12, padded
     assert len(padded['chip_leaders']) == 10, padded
     assert [l['stack'] for l in padded['chip_leaders'][-4:]] == [6, 5, 4, 3], padded
@@ -308,14 +442,18 @@ def run_all(c, capability):
     assert replay['ok'] and replay['replay'] is True, replay
     assert c.val("SELECT count(*) FROM public.tournament_stage_transitions WHERE kind='reschedule'") == '1'
     after = view(c, USERS[0])
-    assert after['next_start']['schedule_generation'] == 2, after
+    assert after['next_start']['schedule_generation'] == 2
+    assert after['stages'][1]['original_start_utc'] is None
+    operator_stages = view(c, OPERATOR)['stages']
+    assert operator_stages[0]['original_start_utc'] is None
+    assert operator_stages[1]['original_start_utc'] == PLAN['stages'][1]['scheduled_start_utc']
+    assert operator_stages[1]['scheduled_start_utc'] == after['next_start']['scheduled_start_utc'], after
     assert after['next_start']['scheduled_start_utc'].startswith('2098-06-01T17:00:00'), after
-    F.set_capability(c, 'tested', 2)
-    assert reschedule(c, OPERATOR, "'2098-07-01T17:00:00Z'", 2) == {'ok': False, 'reason': 'capability_unavailable'}
+    for uid in (USERS[0], RAILBIRD, OUTSIDER):
+        assert reschedule(c, uid, "'2098-07-01T17:00:00Z'", 2) == {'ok': False, 'reason': 'capability_unavailable'}
+    assert as_user(c, OPERATOR, "public.fn_operator_reschedule_stage('%s', 2, now(), 2, 'x')" % T4)['reason'] == 'capability_unavailable'
     assert view(c, USERS[0])['my_bag']['stack'] == STACKS[0]   # a withdrawn capability strands nobody
-    F.set_capability(c, 'deployed', 3)
-    assert seal(c, OPERATOR, T2, PLAN)['reason'] == 'tournament_not_plannable'
-    ok('reschedule_door_delegates_replays_and_refuses_when_withdrawn', 'generation 1 -> 2, one receipt')
+    ok('reschedule_door_delegates_replays_and_excludes_nonoperators_after_withdrawal', 'generation 1 -> 2, one receipt')
 
     # ---- resume, then the Day 2 seat -----------------------------------------------------
     moved = reschedule(c, OPERATOR, 'clock_timestamp() + interval \'2 seconds\'', 2, reason='start now')
@@ -350,8 +488,56 @@ def run_all(c, capability):
         for other in USERS:
             if other != uid:
                 assert other not in json.dumps(got)
+    assert qualifiers(c, OPERATOR) == operator_list
+    assert qualifiers(c, HORSE)['qualifiers'][5] == {'display_name': 'player5', 'is_self': True}
+    assert qualifiers(c, RAILBIRD) == missing
+    ok('qualified_names_survive_withdrawal_and_consumed_seats')
     assert view(c, RAILBIRD)['my_seat'] is None
+    assert c.val("SELECT sum(stack) = %d FROM public.table_seats WHERE left_at IS NULL" % sum(STACKS)) == 't'
+    assert c.val("SELECT public.fn_capability_available('tournament.multi_day.single_flight')") == 'f'
+    F.set_capability(c, 'deployed', 3)
+    assert seal(c, OPERATOR, T2, PLAN)['reason'] == 'tournament_not_plannable'
     ok('after_the_resume_each_player_reads_only_their_own_day_two_chair', '6 chairs, horse included')
+
+    verify_creation_replay(c)
+
+
+def verify_creation_replay(c):
+    request = 'a7000000-0000-4000-8000-0000000000cc'
+
+    def create(key=request, actor=OPERATOR, plan=PLAN, name='Receipt', session=SESSION):
+        call = "public.fn_create_staged_tournament_request('%s','%s'::jsonb,'%s','%s','%s'::jsonb)" % (
+            CLUB, json.dumps({'name': name}), key, actor, json.dumps(plan))
+        return as_user(c, actor, call, session)
+
+    def state():
+        return c.val("SELECT (SELECT count(*) FROM public.tournaments),"
+                     " (SELECT count(*) FROM smarter_private.tournament_create_receipts),"
+                     " (SELECT count(*) FROM public.tournament_stage_plans),"
+                     " (SELECT count(*) FROM public.tournament_stage_transitions)")
+
+    original = create()
+    assert original['request_state'] == 'accepted' and original['stage_plan']['replay'] is False, original
+    expected_replay = create()
+    assert expected_replay['stage_plan']['replay'] is True
+    expected = state()
+    F.set_capability(c, 'tested', 4)
+    replay = create()
+    assert replay == expected_replay, replay
+    assert create(name='Other')['error'] == 'tournament_request_payload_changed'
+    assert create(plan=dict(PLAN, time_zone='UTC'))['error'] == 'tournament_request_payload_changed'
+    assert create(session=DEAD_SESSION)['error'] == 'not_authenticated'
+    c.psql("INSERT INTO public.harness_game_creators VALUES ('%s','%s');" % (CLUB, OUTSIDER))
+    assert create(actor=OUTSIDER)['error'] == 'not_authorised'
+    fresh = create(key='a7000000-0000-4000-8000-0000000000dd')
+    assert fresh['reason'] == 'capability_unavailable' and fresh['request_state'] == 'not_created', fresh
+    event = original['tournament_id']
+    c.psql("UPDATE public.tournaments SET status='CANCELLED' WHERE id='%s'" % event)
+    assert c.rpc("public.fn_can_continue_multi_day('%s')" % event) is False
+    assert create() == expected_replay
+    assert c.val("SELECT status FROM public.tournaments WHERE id='%s'" % event) == 'CANCELLED'
+    assert state() == expected
+    F.ok('withdrawal_replays_only_exact_accepted_creation_without_admitting_new_events')
 
 
 if __name__ == '__main__':

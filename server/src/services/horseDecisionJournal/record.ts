@@ -90,11 +90,13 @@ export function makeHorseJournalRecord(
     ),
   };
   record.sha256 = recordDigest(record);
-  validateHorseJournalRecord(record);
+  // body was just produced by horseJournalJson(payload) on line 81; validate the full
+  // envelope structure & digests without redundantly re-parsing and re-canonicalizing body.
+  validateHorseJournalRecordEnvelope(record);
   return Object.freeze(record);
 }
 
-export function validateHorseJournalRecord(raw: unknown): asserts raw is HorseJournalRecord {
+function validateHorseJournalRecordEnvelope(raw: unknown): asserts raw is HorseJournalRecord {
   const r = raw as HorseJournalRecord;
   if (
     !r ||
@@ -130,5 +132,10 @@ export function validateHorseJournalRecord(raw: unknown): asserts raw is HorseJo
     r.eventId !== journalHash(JSON.stringify(['horse-journal-event-v1', r.producerId, r.sequence]))
   )
     throw Error('Invalid Horse journal record');
-  if (horseJournalJson(JSON.parse(r.body)) !== r.body) throw Error('Invalid Horse journal JSON');
+}
+
+export function validateHorseJournalRecord(raw: unknown): asserts raw is HorseJournalRecord {
+  validateHorseJournalRecordEnvelope(raw);
+  if (horseJournalJson(JSON.parse(raw.body)) !== raw.body)
+    throw Error('Invalid Horse journal JSON');
 }

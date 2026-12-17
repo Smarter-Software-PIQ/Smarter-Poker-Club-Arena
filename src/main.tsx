@@ -54,8 +54,13 @@ import { initMasterBus } from './core/MasterBus';
 import { initIdentityDNA } from './core/IdentityDNA';
 import { initWebVitals } from './core/WebVitals';
 import SystemOffline from './core/SystemOffline';
-import { ErrorBoundary } from './components/common';
-import { captureClientError, reportError, reportWarning } from './utils/errorReporter';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import {
+  captureClientError,
+  isBenignResizeObserverMessage,
+  reportError,
+  reportWarning,
+} from './utils/errorReporter';
 import { hasLocalSession } from './lib/authUtils';
 // One source of truth for where this bundle lives (web sub-path or native
 // root). A basename that does not match the URL is a white screen, not a 404.
@@ -142,6 +147,10 @@ window.addEventListener('unhandledrejection', (event) => {
 // failed <img>/<script> load (which does not bubble) is not reported as a
 // script error.
 window.addEventListener('error', (event) => {
+  const msg = event.message || String((event.error as { message?: unknown })?.message ?? '');
+  if (isBenignResizeObserverMessage(msg)) {
+    return;
+  }
   captureClientError(event.error ?? event.message, 'window.onerror', {
     code: event.error ? undefined : 'UNCAUGHT_ERROR',
     file: event.filename,

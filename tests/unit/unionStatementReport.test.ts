@@ -61,6 +61,14 @@ describe('recorded union statement report', () => {
     });
     expect(report.totalAgentCommissions).toBeNull();
   });
+  it('reads who pays from the stored direction when the amount arrives unsigned (MIDWAY-2026-000064)', () => {
+    const report = mapUnionStatementReport(
+      'union-a',
+      board([row({ amount: 5140.57, direction: 'union owes club' })]),
+      now
+    );
+    expect(report.clubBreakdowns[0]).toMatchObject({ wireDirection: 'COLLECT_FROM_UNION' });
+  });
   it('retains the last unpaid cent and derives overdue from the actual due date', () => {
     const report = mapUnionStatementReport(
       'union-a',

@@ -1,8 +1,9 @@
 /**
- * The three multi-day RPCs a browser may call (migration 20260924063656):
+ * The browser-facing multi-day RPCs:
  *
  *   fn_tournament_stage_view      the day schedule, the caller's own bag and
  *                                 seat, and the post-bag chip leaders
+ *   fn_tournament_stage_qualifiers names only, for participants and operators
  *   fn_operator_seal_stage_plan   seal an event's day plan (operators)
  *   fn_operator_reschedule_stage  move a scheduled day's start (operators)
  *
@@ -12,7 +13,7 @@
  */
 import { supabase } from '../lib/supabase';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
-import type { SealedStagePlanBody } from '../utils/multiDaySchedule';
+import { MAX_DAYS, type SealedStagePlanBody } from '../utils/multiDaySchedule';
 
 export type StageState =
   | 'planned'
@@ -120,7 +121,7 @@ const need = <T>(v: T | null, what: string): T => {
 function parseView(raw: Obj): TournamentStageView {
   const tournamentId = need(str(raw.tournament_id), 'tournament_id');
   const status = need(str(raw.status), 'status');
-  if (raw.plan === null || raw.plan === undefined) {
+  if (raw.plan === null) {
     return {
       tournamentId,
       status,
@@ -153,6 +154,9 @@ function parseView(raw: Obj): TournamentStageView {
     };
   });
   const cur = isObj(raw.current_stage) ? raw.current_stage : null;
+  const currentNo = need(int(cur?.stage_no), 'current.stage_no');
+  if (!cur || currentNo < 1 || currentNo > plan.stageCount || cur.day_no !== currentNo)
+    throw new Malformed('current_stage');
   const next = isObj(raw.next_start) ? raw.next_start : null;
   const bag = isObj(raw.bag) ? raw.bag : null;
   const myBag = isObj(raw.my_bag) ? raw.my_bag : null;
@@ -163,13 +167,11 @@ function parseView(raw: Obj): TournamentStageView {
     status,
     plan,
     stages,
-    currentStage: cur
-      ? {
-          stageNo: need(int(cur.stage_no), 'current.stage_no'),
-          dayNo: need(int(cur.day_no), 'current.day_no'),
-          state: need(stageState(cur.state), 'current.state'),
-        }
-      : null,
+    currentStage: {
+      stageNo: currentNo,
+      dayNo: currentNo,
+      state: need(stageState(cur.state), 'current.state'),
+    },
     nextStart: next
       ? {
           stageNo: need(int(next.stage_no), 'next.stage_no'),
@@ -215,6 +217,81 @@ function parseView(raw: Obj): TournamentStageView {
   };
 }
 
+export const QUALIFIERS_PER_PAGE = 50;
+export type StageQualifiers =
+  | { status: 'ok'; total: number; players: { name: string; self: boolean }[] }
+  | { status: 'restricted' | 'unavailable' };
+
+/** The public top-ten chip leaders are not a qualification list. Use the
+ * caller-scoped entitlement projection, never an unfiltered player query. */
+export async function readStageQualifiers(
+  tournamentId: string,
+  stageNo: number,
+  offset: number,
+  expectedTotal: number | undefined,
+  signal: AbortSignal
+): Promise<StageQualifiers> {
+  const unavailable = { status: 'unavailable' } as const;
+  if (
+    !Number.isSafeInteger(stageNo) ||
+    stageNo < 1 ||
+    stageNo >= MAX_DAYS ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset % QUALIFIERS_PER_PAGE !== 0
+  )
+    return unavailable;
+  try {
+    const { data, error } = await runWithRequestDeadline(
+      (s) =>
+        supabase
+          .rpc('fn_tournament_stage_qualifiers', {
+            p_tournament_id: tournamentId,
+            p_stage_no: stageNo,
+            p_offset: offset,
+          })
+          .abortSignal(s),
+      { signal }
+    );
+    if (error || !isObj(data)) return unavailable;
+    if (
+      data.ok === false &&
+      (data.reason === 'not_authenticated' || data.reason === 'tournament_not_found')
+    )
+      return { status: 'restricted' };
+    const total = int(data.total);
+    if (
+      data.ok !== true ||
+      data.tournament_id !== tournamentId ||
+      data.stage_no !== stageNo ||
+      data.target_stage_no !== stageNo + 1 ||
+      data.offset !== offset ||
+      total === null ||
+      !Number.isSafeInteger(total) ||
+      total <= offset ||
+      (expectedTotal !== undefined && total !== expectedTotal) ||
+      !Array.isArray(data.qualifiers) ||
+      data.qualifiers.length !== Math.min(QUALIFIERS_PER_PAGE, total - offset)
+    )
+      return unavailable;
+    const players: { name: string; self: boolean }[] = [];
+    for (const player of data.qualifiers) {
+      if (
+        !isObj(player) ||
+        typeof player.display_name !== 'string' ||
+        !player.display_name.trim() ||
+        typeof player.is_self !== 'boolean' ||
+        (player.is_self && players.some((p) => p.self))
+      )
+        return unavailable;
+      players.push({ name: player.display_name, self: player.is_self });
+    }
+    return { status: 'ok', total, players };
+  } catch {
+    return unavailable;
+  }
+}
+
 export async function readTournamentStageView(
   tournamentId: string,
   signal?: AbortSignal
@@ -239,6 +316,8 @@ export async function readTournamentStageView(
   if (data.ok !== true) {
     return { status: 'refused', reason: str(data.reason) ?? 'refused' };
   }
+  if (data.tournament_id !== tournamentId)
+    return { status: 'unknown', reason: 'tournament_mismatch' };
   try {
     return { status: 'ok', view: parseView(data) };
   } catch (e) {
@@ -325,13 +404,24 @@ export async function verifySealedStagePlan(
       const actual = matches[0];
       const expectedStart = expected.scheduled_start_utc ?? null;
       const actualStart = actual.scheduled_start_utc ?? null;
-      return (
-        actual.end_after_level === (expected.end_after_level ?? null) &&
-        (expectedStart === null
-          ? actualStart === null
-          : typeof actualStart === 'string' &&
-            Date.parse(actualStart) === Date.parse(expectedStart))
-      );
+      if (actual.end_after_level !== (expected.end_after_level ?? null)) return false;
+      if (expectedStart === null) return actualStart === null && actual.original_start_utc == null;
+      if (typeof actualStart !== 'string' || !Number.isFinite(Date.parse(actualStart)))
+        return false;
+
+      // Only the operator's immutable seal can explain a moved start. A later
+      // generation with no proof must remain pending, even if the live start
+      // now happens to match this request. Older views can prove generation 1
+      // only by matching the requested time exactly.
+      const generation =
+        actual.schedule_generation === undefined ? 1 : int(actual.schedule_generation);
+      if (generation === null || generation < 1) return false;
+      const original = actual.original_start_utc;
+      const expectedTime = Date.parse(expectedStart);
+      if (generation > 1 || original !== undefined) {
+        if (typeof original !== 'string' || Date.parse(original) !== expectedTime) return false;
+      }
+      return generation > 1 || Date.parse(actualStart) === expectedTime;
     });
   } catch {
     return false;
@@ -358,6 +448,7 @@ export function rescheduleStage(args: {
 export function stageRefusalMessage(reason: string): string {
   const known: Record<string, string> = {
     capability_unavailable: 'Multi-Day Tournaments Are Not Available Yet',
+    acceptance_version_missing: 'This Tournament Has No Accepted Multi-Day Rule Version',
     not_authorised: 'You Cannot Manage Games In This Club',
     tournament_not_found: 'Tournament Not Found',
     tournament_not_plannable: 'The Day Schedule Can Only Be Set Before The Event Starts',

@@ -144,7 +144,36 @@ export function isPlayerHudPlayerPacket(value: unknown): value is PlayerHudPlaye
  * table's own reads pause, one minute at first and doubling to ten while the answer stays 404, and the
  * first packet that arrives clears the pause.
  */
+const MAX_PLAYER_HUD_TABLES = 32;
+const MAX_PLAYER_HUD_PLAYERS = 200;
+const MAX_PLAYER_HUD_OWN = 64;
+const MAX_PLAYER_HUD_BACKOFF = 128;
+
 const backOff = new Map<string, { until: number; step: number }>();
+
+function pruneBackOff(now: number): void {
+  // Keep recently-expired entries until a full max-backoff window has passed so
+  // exponential step doubling survives the retry boundary; evict truly stale
+  // entries and enforce the LRU cap so long sessions never leak.
+  for (const [id, entry] of backOff) {
+    if (now >= entry.until + PLAYER_HUD_UNAVAILABLE_BACKOFF_MS) backOff.delete(id);
+  }
+  while (backOff.size > MAX_PLAYER_HUD_BACKOFF) {
+    const oldest = backOff.keys().next().value;
+    if (oldest === undefined) break;
+    backOff.delete(oldest);
+  }
+}
+
+function setBoundedLru<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 export function playerHudIsBackedOff(tableId: string, now: number = Date.now()): boolean {
   return now < (backOff.get(tableId)?.until ?? 0);
@@ -163,7 +192,9 @@ function noteTableAnswer(tableId: string, found: boolean, now: number): void {
     (backOff.get(tableId)?.step ?? PLAYER_HUD_UNAVAILABLE_FIRST_BACKOFF_MS / 2) * 2,
     PLAYER_HUD_UNAVAILABLE_BACKOFF_MS
   );
+  if (backOff.has(tableId)) backOff.delete(tableId);
   backOff.set(tableId, { until: now + step, step });
+  pruneBackOff(now);
 }
 
 /** The engine's 403 bodies that mean this viewer has no HUD at this table (not a fault). */
@@ -307,6 +338,26 @@ let storeDeps: PlayerHudDeps = {};
 
 const tableKey = (viewerId: string, tableId: string) => `${viewerId}:${tableId}`;
 
+function evictPlayersForTable(key: string): void {
+  const prefix = `${key}:`;
+  for (const cached of [...players.keys()]) {
+    if (cached.startsWith(prefix)) players.delete(cached);
+  }
+}
+
+function pruneIdleTables(): void {
+  if (tables.size <= MAX_PLAYER_HUD_TABLES) return;
+  for (const [k, entry] of tables) {
+    if (tables.size <= MAX_PLAYER_HUD_TABLES) break;
+    if (entry.listeners.size === 0) {
+      if (entry.trailing !== null) clearTimeout(entry.trailing);
+      entry.trailing = null;
+      tables.delete(k);
+      evictPlayersForTable(k);
+    }
+  }
+}
+
 function entryFor(key: string): TableEntry {
   let entry = tables.get(key);
   if (!entry) {
@@ -317,6 +368,11 @@ function entryFor(key: string): TableEntry {
       lastStartedAt: 0,
       trailing: null,
     };
+    tables.set(key, entry);
+    pruneIdleTables();
+  } else {
+    // Refresh insertion order for LRU eviction.
+    tables.delete(key);
     tables.set(key, entry);
   }
   return entry;
@@ -341,13 +397,27 @@ export function subscribePlayerHudTable(
   listener: () => void
 ): () => void {
   if (!viewerId || !tableId) return () => undefined;
-  const entry = entryFor(tableKey(viewerId, tableId));
+  const key = tableKey(viewerId, tableId);
+  const entry = entryFor(key);
   entry.listeners.add(listener);
   return () => {
     entry.listeners.delete(listener);
-    if (entry.listeners.size === 0 && entry.trailing !== null) {
-      clearTimeout(entry.trailing);
-      entry.trailing = null;
+    if (entry.listeners.size === 0) {
+      if (entry.trailing !== null) {
+        clearTimeout(entry.trailing);
+        entry.trailing = null;
+      }
+      // Clean up table & opponent packets once the last subscriber unmounts so
+      // long multi-table / tournament sessions never leak unbounded Maps.
+      if (tables.get(key) === entry) {
+        tables.delete(key);
+      }
+      evictPlayersForTable(key);
+      const now = (storeDeps.now ?? Date.now)();
+      pruneBackOff(now);
+      if (tables.size === 0) {
+        own.clear();
+      }
     }
   };
 }
@@ -427,7 +497,7 @@ export function refreshPlayerHudTable(viewerId: string | null, tableId: string |
   requestPlayerHudTable(viewerId, tableId);
 }
 
-/** One opponent in depth; cached until the table's next packet. */
+/** One opponent in depth; cached until the table's next packet (bounded LRU). */
 export async function loadPlayerHudPlayer(
   viewerId: string,
   tableId: string,
@@ -435,22 +505,28 @@ export async function loadPlayerHudPlayer(
 ): Promise<PlayerHudResult<PlayerHudPlayerPacket>> {
   const key = `${tableKey(viewerId, tableId)}:${userId}`;
   const held = players.get(key);
-  if (held) return { status: 'ok', packet: held };
+  if (held) {
+    setBoundedLru(players, key, held, MAX_PLAYER_HUD_PLAYERS);
+    return { status: 'ok', packet: held };
+  }
   const result = await fetchPlayerHudPlayer(tableId, userId, storeDeps);
-  if (result.status === 'ok') players.set(key, result.packet);
+  if (result.status === 'ok') setBoundedLru(players, key, result.packet, MAX_PLAYER_HUD_PLAYERS);
   return result;
 }
 
-/** The viewer's own numbers; cached for the session per format and family. */
+/** The viewer's own numbers; cached for the session per format and family (bounded LRU). */
 export async function loadPlayerHudMe(
   viewerId: string,
   request: { format: PlayerHudFormat; family?: string }
 ): Promise<PlayerHudResult<PlayerHudPlayerPacket>> {
   const key = `${viewerId}:${request.format}:${request.family ?? ''}`;
   const held = own.get(key);
-  if (held) return { status: 'ok', packet: held };
+  if (held) {
+    setBoundedLru(own, key, held, MAX_PLAYER_HUD_OWN);
+    return { status: 'ok', packet: held };
+  }
   const result = await fetchPlayerHudMe(request, storeDeps);
-  if (result.status === 'ok') own.set(key, result.packet);
+  if (result.status === 'ok') setBoundedLru(own, key, result.packet, MAX_PLAYER_HUD_OWN);
   return result;
 }
 
@@ -733,6 +809,21 @@ export function markPlayerHudHintShown(): void {
   } catch {
     /* Nothing to record it in: playerHudHintIsDue already answers false there. */
   }
+}
+
+/** Test seam: observe internal cache cardinalities for eviction/cleanup verification. */
+export function __getPlayerHudCacheSizesForTests(): {
+  tables: number;
+  players: number;
+  own: number;
+  backOff: number;
+} {
+  return {
+    tables: tables.size,
+    players: players.size,
+    own: own.size,
+    backOff: backOff.size,
+  };
 }
 
 /** Test seam: forget every packet, timer and back-off, and optionally stand in the transport. */

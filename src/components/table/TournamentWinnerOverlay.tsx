@@ -1,3 +1,4 @@
+import { Cinema } from '../motion/Cinema';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  TOURNAMENT WINNER — the biggest moment the product has, on the spade console
@@ -174,6 +175,23 @@ const TournamentWinnerOverlay: React.FC<TournamentWinnerOverlayProps> = ({
       }
       onClick={handleDismiss}
     >
+      {!qualifiedFinish &&
+        !paidFinish &&
+        unitCents != null &&
+        Number.isFinite(prize) &&
+        prize >= 0 && (
+          <Cinema
+            kind="champion"
+            allowed={isActive}
+            data={{
+              name: tournamentName.toUpperCase(),
+              prize: formatPrizeAtUnit(prize, unitCents),
+              unit: unitCents === 100 ? 'DIAMONDS WON' : 'CHIPS WON',
+            }}
+            label={tournamentName + ' Tournament Champion'}
+            close={handleDismiss}
+          />
+        )}
       <div className="sparkleContainer">
         {particles.map((p) => (
           <div

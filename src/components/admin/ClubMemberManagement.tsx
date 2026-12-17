@@ -18,6 +18,7 @@ import { liveSeatTableIds } from '../../services/IntegrityActionService';
 import { confirmDialog } from '../common/confirmDialog';
 import './ClubMemberManagement.css';
 import { reportError } from '../../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
@@ -105,45 +106,61 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
   // different row and a search left survivors stuck at opacity 0.
   const [visibleIds, setVisibleIds] = useState<Set<string>>(new Set());
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const loadAbortRef = useRef<AbortController | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Cleanup stagger timers on unmount
+  // Cleanup stagger timers and any in-flight member load on unmount
   useEffect(() => {
     return () => {
       staggerTimersRef.current.forEach((t) => clearTimeout(t));
+      loadAbortRef.current?.abort();
     };
   }, []);
 
   const loadMembers = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const { signal } = controller;
+
     setLoading(true);
     setLoadError(false);
+    const loadStartedAtMs = Date.now();
     try {
-      const resolvedId = await resolveClubUUID(clubId);
+      const resolvedId = await resolveClubUUID(clubId, signal);
+      if (signal.aborted || !isMounted.current) return;
       const { data, error } = await supabase
         .from('club_members')
         .select(
           'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, last_active, status, total_rake:total_rake_paid'
         )
         .eq('club_id', resolvedId)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true })
+        .limit(500)
+        .abortSignal(signal);
 
       if (error) throw error;
-      if (!data || !isMounted.current) return;
+      if (!data || signal.aborted || !isMounted.current) return;
 
-      // Batch-fetch profiles (no FK between club_members → profiles)
+      // Batch-fetch profiles in 100-ID chunks (no FK between club_members → profiles,
+      // and chunking prevents PostgREST URL-length overflow on large clubs).
       const cmUserIds = data.map((m: any) => m.user_id);
       const cmProfileMap: Record<string, any> = {};
-      if (cmUserIds.length > 0) {
+      const PROFILE_CHUNK_SIZE = 100;
+      for (let i = 0; i < cmUserIds.length; i += PROFILE_CHUNK_SIZE) {
+        if (signal.aborted || !isMounted.current) return;
+        const chunk = cmUserIds.slice(i, i + PROFILE_CHUNK_SIZE);
         const { data: cmProfiles, error: profilesError } = await supabase
           .from('profiles')
           .select('id, username, avatar_url:arena_avatar_url')
-          .in('id', cmUserIds);
+          .in('id', chunk)
+          .abortSignal(signal);
         if (profilesError) throw profilesError;
         if (cmProfiles) {
           for (const p of cmProfiles) cmProfileMap[p.id] = p;
         }
       }
-      if (!isMounted.current) return;
+      if (signal.aborted || !isMounted.current) return;
       setMembers(
         data.map((m: any) => {
           const profile = cmProfileMap[m.user_id];
@@ -167,7 +184,12 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           };
         })
       );
+      reportSlowLoadIfNeeded('ClubMemberManagement.loadMembers', loadStartedAtMs, undefined, {
+        clubId: resolvedId,
+        memberCount: data.length,
+      });
     } catch (err) {
+      if (signal.aborted) return;
       reportError(err, 'ClubMemberManagement.loadMembers');
       if (isMounted.current) {
         setLoadError(true);

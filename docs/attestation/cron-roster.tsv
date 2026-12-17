@@ -3,8 +3,8 @@
 # A change here is a change to what this platform runs on a timer. Never edit a
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
-# observed_at: 2026-12-06T00:19:50Z
-# active: 191
+# observed_at: 2026-12-16T11:45:00Z
+# active: 198
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -246,23 +246,44 @@
 # 2026-12-14: 190 -> 191 active. horse-decision-records-prune (7,17,27,37,47,57 * * * *)
 # is scheduled by migration 20261214035854 (every Horse decision keeps its record):
 # it deletes ca_horse_decision_records rows past their 30-day retention, 20,000 a run.
+# 2026-12-16: active count unchanged at 191. Wave 5C staggered five heavy jobs
+# off the :32-:46 I/O collision window via cron.alter_job (migration
+# 20261216062008_wave5c_hot_path_indexes_autovacuum_and_cron_stagger):
+# union-integrity-sweep (33 * * * * -> 3 * * * *),
+# rake-bbj-invariant-audit-hourly (38 * * * * -> 6 * * * *),
+# club-tournament-leaderboard-fold (7,37 * * * * -> 11,41 * * * *),
+# ca-ratchet-watch-hourly (32 * * * * -> 56 * * * *), and
+# ca-conservation-sweep-hourly (42 * * * * -> 19 * * * *).
+# 2026-12-16 (Wave 6C): 191 -> 198 active, retained-inactive unchanged at 2.
+# Synced live from cron.job WHERE active IS TRUE (198 active, 200 total) and
+# updated for migration 20261216114500_wave6c_diamond_spins_stats_roster_indexes_and_cron_sync.
+# SEVEN ACTIVE JOBS SYNCED FROM APPLIED MIGRATIONS:
+#   ca-money-tripwire-5m (1-59/5 * * * *), ca-ops-telemetry-retention (17 * * * *),
+#   ca-settle-outstanding-owner-wallet-claims (* * * * *),
+#   commander-audit-chain-nightly (35 4 * * *), commander-purge-expired-exports (23 * * * *),
+#   commander-test-week-auto-runner (1-59/2 * * * *), and retention-sweep (23 -> 33 * * * *).
+# 45 live schedule updates reconciled to production cron.job, and three jobs
+# decongested via cron.alter_job in 20261216114500: rake-bbj-invariant-audit-hourly
+# (6 * * * * -> 9 * * * *), club-tournament-leaderboard-fold (11,41 * * * * ->
+# 24,54 * * * *), and retention-sweep (23 * * * * -> 33 * * * *, keeping every
+# minute at <= 3 hourly-only jobs and all 9 heavy hourly audits >= 5m apart).
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
 ca-alarm-drill-weekly	7 11 * * 1
-ca-bbj-threshold-notify-5m	*/5 * * * *
+ca-bbj-threshold-notify-5m	4-59/5 * * * *
 ca-bound-outside-snapshots-1m	* * * * *
 ca-bounty-only-final-two-watch-5m	3,8,13,18,23,28,33,38,43,48,53,58 * * * *
 ca-break-scorecard	12 * * * *
 ca-burnin-gate-hourly	58 * * * *
-ca-bust-backlog-page-2m	*/2 * * * *
-ca-cash-cluster-events-retention	*/5 * * * *
+ca-bust-backlog-page-2m	1-59/2 * * * *
+ca-cash-cluster-events-retention	2-57/5 * * * *
 ca-cash-hand-chair-clubs-prune-daily	35 5 * * *
 ca-cash-pot-conservation-hourly	34 */6 * * *
 ca-cash-seat-occupancy-history-prune-daily	40 5 * * *
 ca-chip-wallet-day-seal	30 * * * *
 ca-collusion-daily	20 4 * * *
-ca-conservation-sweep-hourly	42 * * * *
+ca-conservation-sweep-hourly	19 * * * *
 ca-crash-settle-abandoned-minute	* * * * *
 ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
@@ -275,78 +296,84 @@ ca-diamond-health-watch-hourly	35 * * * *
 ca-diamond-prune-history-daily	40 6 * * *
 ca-diamond-rule-flip-daily	50 6 * * *
 ca-diamond-snapshot-hourly	10 * * * *
-ca-diamond-trial-balance-hourly	20 * * * *
+ca-diamond-trial-balance-hourly	32 * * * *
 ca-duel-pairing-daily	35 4 * * *
 ca-duplicate-structure-payout-hourly	37 * * * *
 ca-engine-crash-watch-15s	15 seconds
 ca-engine-crash-watch-selfcheck	* * * * *
-ca-engine-cutover-watch-5m	*/5 * * * *
+ca-engine-cutover-watch-5m	1-59/5 * * * *
 ca-engine-lifecycle-logs-prune-daily	45 5 * * *
 ca-engine-release-stall-check-hourly	23 * * * *
 ca-escalate-reconcile-criticals-hourly	52 * * * *
 ca-escrow-shadow-hourly	35 * * * *
-ca-escrow-ttl-sweep-10m	*/10 * * * *
+ca-escrow-ttl-sweep-10m	1-59/10 * * * *
 ca-felt-latency-hourly	8 * * * *
-ca-free-buy-funding-watch-15m	11,26,41,56 * * * *
-ca-freeze-mark-post	5 9,10 * * *
-ca-freeze-mark-pre	0 9,10 * * *
+ca-free-buy-funding-watch-15m	13,43 * * * *
+ca-freeze-mark-post	5 * * * *
+ca-freeze-mark-pre	0 * * * *
 ca-guarantee-funding-variance-15m	7,22,37,52 * * * *
 ca-guard-defs-hourly	25 * * * *
 ca-guard-integrity-daily	15 * * * *
-ca-hand-fact-projection-receipts-retention	* * * * *
+ca-hand-fact-projection-receipts-retention	1-56/5 * * * *
 ca-hand-facts-prune-daily	40 5 * * *
-ca-horse-claim-due-minute	* * * * *
-ca-horse-exposure-watch-hourly	17 * * * *
+ca-horse-claim-due-minute	1-59/2 * * * *
+ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *
 ca-incident-escalation-tick	* * * * *
 ca-ledger-chain-verify-daily	35 4 * * *
 ca-ledger-day-manifest	25 4 * * *
 ca-ledger-replay-nightly	40 6 * * *
-ca-merged-migration-install-watch-10m	*/10 * * * *
-ca-mint-velocity-5m	*/5 * * * *
+ca-merged-migration-install-watch-10m	4-59/10 * * * *
+ca-mint-velocity-5m	2-59/5 * * * *
 ca-money-rpc-drift-daily	25 5 * * *
-ca-negative-balance-watch-10m	*/10 * * * *
+ca-money-tripwire-5m	1-59/5 * * * *
+ca-negative-balance-watch-10m	6-56/10 * * * *
 ca-op-claims-prune-daily	45 5 * * *
 ca-operator-floor-hold-watchdog-1m	* * * * *
+ca-ops-telemetry-retention	17 * * * *
 ca-orphaned-checks-daily	18 6 * * *
 ca-pay-backed-payout-shortfalls-hourly	26 * * * *
-ca-payout-guarantee-check-hourly	18 * * * *
-ca-promo-profit-hourly-sweep	*/2 * * * *
-ca-quick-reconcile-5m	*/10 * * * *
-ca-rabbit-hunt-offers-prune	*/10 * * * *
-ca-ratchet-watch-hourly	29 * * * *
+ca-payout-guarantee-check-hourly	29 * * * *
+ca-promo-profit-hourly-sweep	4-59/10 * * * *
+ca-quick-reconcile-5m	8-59/10 * * * *
+ca-rabbit-hunt-offers-prune	3-53/10 * * * *
+ca-ratchet-watch-hourly	56 * * * *
 ca-resolve-cleared-incidents-hourly	23 * * * *
 ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
 ca-revenue-digest-weekly	0 13 * * 1
+ca-settle-outstanding-owner-wallet-claims	* * * * *
 ca-settlement-correctness-30m	15 * * * *
-ca-stats-witness-audit-15m	9,24,39,54 * * * *
+ca-stats-witness-audit-15m	18,48 * * * *
 ca-supply-snapshot-hourly	5 * * * *
-ca-suspense-regression-15m	*/15 * * * *
+ca-suspense-regression-15m	8,23,38,53 * * * *
 ca-table-stall-watch-10s	10 seconds
 ca-terminal-receipt-replay-daily	37 4 * * *
-ca-tournament-conservation-10m	*/10 * * * *
+ca-tournament-conservation-10m	9-59/10 * * * *
 ca-tournament-dark-while-running-5m	3-59/5 * * * *
-ca-tournament-finished-not-completed-5m	*/5 * * * *
+ca-tournament-finished-not-completed-5m	3-59/5 * * * *
 ca-trial-balance-hourly	20 * * * *
 ca-uncollected-entry-check-hourly	47 * * * *
-ca-union-treasury-log-5m	*/5 * * * *
+ca-union-treasury-log-5m	1-56/5 * * * *
 ca-writer-lock-sentinel-5s	5 seconds
-cashout-overdue-owner-notify	*/5 * * * *
+cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	0 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
-club-tournament-leaderboard-fold	7,37 * * * *
+club-tournament-leaderboard-fold	24,54 * * * *
+commander-audit-chain-nightly	35 4 * * *
+commander-purge-expired-exports	23 * * * *
+commander-test-week-auto-runner	1-59/2 * * * *
 cron-history-retention-daily	35 6 * * *
-daily-missions-outbox-minute	* * * * *
-daily-missions-outbox-minute-s1	* * * * *
-daily-missions-outbox-minute-s2	* * * * *
-daily-missions-outbox-minute-s3	* * * * *
+daily-missions-outbox-minute	0-58/2 * * * *
+daily-missions-outbox-minute-s1	1-59/2 * * * *
+daily-missions-outbox-minute-s2	0-58/2 * * * *
+daily-missions-outbox-minute-s3	1-59/2 * * * *
 daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
-db-saturation-selftest	7,37 * * * *
+db-saturation-selftest	26 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *
 flag-garbage-tournaments	15 3 * * *
 game-management-events-retention	7,17,27,37,47 * * * *
@@ -355,40 +382,40 @@ gto-v31-serving-binding-check-hourly	19 * * * *
 hand-gap-unintended-delay-watch-5m	1-59/5 * * * *
 home-game-auto-complete	17 * * * *
 home-game-recap-prompt	0 10 * * *
-home-game-reminders-6h-1h	*/15 * * * *
+home-game-reminders-6h-1h	9,24,39,54 * * * *
 home-games-recurring-generate	0 5 * * *
 home-group-stale-sweep	0 2 * * *
 home-groups-quality-refresh	0 4 * * *
 home-groups-vitality-refresh	15 4 * * *
 home-host-pending-nudge	0 9 * * *
 home-member-strike-decay	30 4 * * *
-home-trending-refresh	*/15 * * * *
+home-trending-refresh	14,29,44,59 * * * *
 home-view-log-prune	0 3 * * *
 home-weekly-snapshots	30 0 * * 1
 horse-daily-audit-fallback	30 7 * * *
 horse-daily-audit-watchdog	45 2,8,14,20 * * *
-horse-dealt-hole-cards-prune	3,13,23,33,43,53 * * * *
-horse-decision-records-prune	7,17,27,37,47,57 * * * *
-horse-presence-heartbeat	* * * * *
+horse-dealt-hole-cards-prune	6,16,26,36,46,56 * * * *
+horse-decision-records-prune	8,18,28,38,48,58 * * * *
+horse-presence-heartbeat	1-59/2 * * * *
 horse-stackoff-audit-20m	7,27,47 * * * *
 host-heartbeat-check	*/5 * * * *
 index-usage-snapshot-daily	41 */2 * * *
 index-usage-snapshot-prune-daily	17 5 * * *
 invoice-unpaid-reminders-daily	0 15,16 * * *
-leaderboard-payout-waterfall-daily	20 0 * * *
+leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *
-pnm-locations-refresh	*/30 * * * *
+pnm-locations-refresh	19,49 * * * *
 post-commit-lag-watch-1m	* * * * *
-post-commit-stranded-watchdog-5m	*/5 * * * *
+post-commit-stranded-watchdog-5m	4-59/5 * * * *
 postgrest-pool-renew-10m	2,12,22,32,42,52 * * * *
 promo-principal-product-expiry	*/15 * * * *
-prune-ca-hand-facts	17 * * * *
-prune_idempotency_keys	0 * * * *
+prune-ca-hand-facts	41 * * * *
+prune_idempotency_keys	31 * * * *
 rake-attribution-drift-audit-hourly	47 * * * *
-rake-bbj-invariant-audit-hourly	38 * * * *
+rake-bbj-invariant-audit-hourly	9 * * * *
 rake-law-adherence-hourly	40 * * * *
 rake-law-wide-daily	50 7 * * *
 rakeback-settler-stranded-source-check-hourly	28 * * * *
@@ -396,19 +423,20 @@ rate-limit-prune	17 3 * * *
 reconcile-club-member-daily-profit	35 0 * * *
 reconcile-ledger-integrity-6h	55 */6 * * *
 reconcile-tournament-denormals	* * * * *
-refresh-player-stats-hourly	17 * * * *
-reliability-controller-runbooks	*/2 * * * *
+refresh-player-stats-hourly	51 * * * *
+reliability-controller-runbooks	1-59/2 * * * *
 reliability-controller-tick	* * * * *
-resolve-friend-challenges	*/15 * * * *
+resolve-friend-challenges	4,19,34,49 * * * *
+retention-sweep	33 * * * *
 snapshot-player-stats	5 0 * * *
-sp-announcement-award-15m	*/15 * * * *
+sp-announcement-award-15m	6,21,36,51 * * * *
 sp-daily-digest-watchdog	15 13,14 * * *
 sp-daily-metrics-snapshot	15,45 5-12 * * *
 sp-prune-hand-discards	7,37 * * * *
 sp-prune-rabbit-hunt-offers	9,39 * * * *
-sp-relaunch-award-15m	*/15 * * * *
-sp_prune_ca_settlements_10m	7,17,27,37,47 * * * *
-sp_prune_hand_history_10m	30 seconds
+sp-relaunch-award-15m	12,27,42,57 * * * *
+sp_prune_ca_settlements_10m	13,43 * * * *
+sp_prune_hand_history_10m	* * * * *
 sp_prune_hand_state_snapshots_2m	1-59/2 * * * *
 sp_refresh_pending_families	17 9 * * *
 sp_resolve_settled_prize_alerts_15m	9,24,39 * * * *
@@ -416,24 +444,24 @@ sp_upcoming_tournament_pushes	* * * * *
 spin_chip_conservation_hourly	49 * * * *
 spin_fairness_check_hourly	44 * * * *
 spin_unpaid_check	27 * * * *
-tournament_rake_settlement_check_hourly	19 * * * *
+tournament_rake_settlement_check_hourly	11 * * * *
 tourney_money_conservation_deep_daily	25 3 * * *
 tourney_money_conservation_hourly	12 * * * *
-tourney_payout_sweep_detect_daily	40 2 * * *
-training_leaderboard_refresh_every_5m	*/5 * * * *
+tourney_payout_sweep_detect_daily	31 2 * * *
+training_leaderboard_refresh_every_5m	7-57/10 * * * *
 ungated-money-rpc-check	15 4 * * *
-union-integrity-sweep	33 * * * *
+union-integrity-sweep	3 * * * *
 union-law-selftest	20 0 * * *
 union-pnl-inventory-layer-precompute	22 * * * *
 union-rake-rollup-catchup	55 * * * *
 union-weekly-rakeback-close	*/5 * * * *
 weekly-close-blocker-watch	0 3,4 * * *
 weekly-close-check	7,37 * * * *
-weekly-payout-owner-updates	* * * * *
-weekly-payout-readiness-0330	*/5 * * * *
-weekly-payout-rounds	* * * * *
-weekly-prep-shard-0	* * * * *
-weekly-prep-shard-1	* * * * *
-weekly-prep-shard-2	* * * * *
-weekly-prep-shard-3	* * * * *
+weekly-payout-owner-updates	* * * * 1,2
+weekly-payout-readiness-0330	1-59/5 * * * *
+weekly-payout-rounds	* * * * 1,2
+weekly-prep-shard-0	* 6-23 * * 1
+weekly-prep-shard-1	* 6-23 * * 1
+weekly-prep-shard-2	* 6-23 * * 1
+weekly-prep-shard-3	* 6-23 * * 1
 weekly-union-books	*/2 * * * *

@@ -9,6 +9,10 @@
       "pct": 2.8,
       "reason": "Artwork. This one CONVERGES (2.8% then 0.1%), which is why convergence alone is not the test. The before/after picture shows the head's dark outline broken on the upper right and lower left and the shoulder bevel chewed off the left edge. Same silver-on-transparent problem as its sibling above. Reverted on 2026-09-10."
     },
+    "public/assets/club-buttons/cobalt-dashboard/approved-reference.webp": {
+      "pct": 0.5,
+      "reason": "Full-bleed 1366x1025 opaque concept presentation board (min alpha 255, zero transparent pixels), pinned byte-for-byte by SHA-256 in tests/tournament-break-premium-machine.test.ts. Inspected at full size and against a cleaned copy on 2026-12-16: clean-shell-matte.py removes 7,026 of 1,400,150 pixels (0.5018%, mean luminance 244.9), all within 7px of the outer paper border (0 interior pixels beyond 30px and 0 pixels inside any of the eight TournamentCobaltFrame.tsx SVG viewports). Preserve the owner's exact approved board bytes and pin this 0.5% reading."
+    },
     "public/assets/club-buttons/console/spade-console-v1/mid.png": {
       "pct": 4.2,
       "reason": "Artwork, and the measurement is unambiguous: this is a 1000x8 horizontal TILING rail, and cleaning removes 40 pixels that are 5 complete columns - 5 in every one of the 8 rows. Tiled across a console that is five transparent slits through the rail. The pixels it wants are the light brushed band in the rail, which is smooth and neutral by design."

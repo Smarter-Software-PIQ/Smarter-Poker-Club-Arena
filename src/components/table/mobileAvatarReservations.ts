@@ -121,8 +121,9 @@ export function dealerSeatReservations(input: {
   dealerSize: number;
   viewportWidth: number;
   scalerSize: Size;
+  tournament?: boolean;
 }): ReservationBox[] {
-  const { canvas: c, scale, anchors, dealerSize, viewportWidth } = input;
+  const { canvas: c, scale, anchors, dealerSize, viewportWidth, tournament } = input;
   if (
     viewportWidth <= 480 ||
     viewportWidth > 768 ||
@@ -132,13 +133,21 @@ export function dealerSeatReservations(input: {
   )
     return [];
   const size = input.scalerSize;
+  const ring = {
+    seats: anchors.length,
+    canvasHeightPx: size.h,
+    tournament,
+    portraitViewport: size.portraitViewport,
+    landscape: size.landscape,
+  };
   const r = dealerSize / 2 + 2 * scale;
   return anchors.flatMap((pos) => {
     const p = dealerButtonPositionClearOfSeat(
       pos,
       size,
-      seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w),
-      anchors
+      seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w, ring),
+      anchors,
+      { tournament, stageWidth: viewportWidth }
     );
     const x = c.left + (p.x * c.width) / 100,
       y = c.top + (p.y * c.height) / 100;
@@ -168,10 +177,11 @@ export function dealerReservations(input: {
   dealerSize: number;
   viewportWidth: number;
   scalerSize: Size;
+  tournament?: boolean;
   /** Only the rim band, without the chair spots (dealerSeatReservations). */
   bandOnly?: boolean;
 }): ReservationBox[] {
-  const { canvas: c, scale, anchors, dealerSize, viewportWidth } = input;
+  const { canvas: c, scale, anchors, dealerSize, viewportWidth, tournament } = input;
   if (
     viewportWidth <= 480 ||
     viewportWidth > 768 ||
@@ -183,14 +193,22 @@ export function dealerReservations(input: {
   // DealerButton measures clientWidth/clientHeight, while the hook's marker
   // candidates use the rendered scaler box. Preserve that distinction.
   const size = input.scalerSize;
+  const ring = {
+    seats: anchors.length,
+    canvasHeightPx: size.h,
+    tournament,
+    portraitViewport: size.portraitViewport,
+    landscape: size.landscape,
+  };
   const centers = input.bandOnly
     ? []
     : anchors.map((pos) => {
         const p = dealerButtonPositionClearOfSeat(
           pos,
           size,
-          seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w),
-          anchors
+          seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w, ring),
+          anchors,
+          { tournament, stageWidth: viewportWidth }
         );
         return { x: c.left + (p.x * c.width) / 100, y: c.top + (p.y * c.height) / 100 };
       });

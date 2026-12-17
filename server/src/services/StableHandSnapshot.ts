@@ -221,8 +221,8 @@ export async function enabledGamesFor(hostId: string): Promise<EnabledGame[] | n
  * Read the active America/Chicago hour's designed cash floor from
  * `public.fn_cash_hourly_table_range` in one call: `designedMinTables` is the
  * `target_min` (null when the RPC is unavailable, errors, or yields a value
- * under 1; `nightTablesNeeded` then clamps and falls back to
- * `NIGHT_MIN_OPEN_TABLES` via `resolveDesignedFleetFloorTables`), and
+ * under 1; `nightTablesNeeded` honours any valid positive integer including `1`
+ * and fails closed to `NIGHT_MIN_OPEN_TABLES` via `resolveDesignedFleetFloorTables`), and
  * `designedClosedWindow` is true only for a good answer with table_cap 0 and
  * target_min 0 (the 04:00-05:59 Chicago closed window, owner order
  * 2026-12-10; cashDesignedClosedWindow.ts). A failed read is never closed.
@@ -255,8 +255,8 @@ export async function readDesignedCashFloor(): Promise<{
  * Read the active America/Chicago hour's designed `target_min` from
  * `public.fn_cash_hourly_table_range`, failing closed to `null` when the RPC
  * is unavailable, errors, or yields an invalid value. `nightTablesNeeded`
- * clamps and falls back to `NIGHT_MIN_OPEN_TABLES` via
- * `resolveDesignedFleetFloorTables`.
+ * honours any valid positive integer and falls back to `NIGHT_MIN_OPEN_TABLES`
+ * via `resolveDesignedFleetFloorTables`.
  */
 export async function readDesignedMinTables(): Promise<number | null> {
   return (await readDesignedCashFloor()).designedMinTables;

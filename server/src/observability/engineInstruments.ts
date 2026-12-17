@@ -24,6 +24,7 @@ import { Tracer, InMemorySpanExporter } from './Tracing.js';
 import { MetricsRegistry as AlwaysOnRegistryCtor } from './Metrics.js';
 import { sampleProcessMemory } from './processMemory.js';
 import { HORSE_DECISION_FALLBACK_REASONS } from '../engine/horseDecision/fallbackReason.js';
+import { isClusterHaltedSample } from '../engine/NextHandGap.js';
 
 /**
  * ALWAYS-ON registry: exposed by /metrics unconditionally, and therefore the
@@ -45,7 +46,14 @@ export const metricsRegistry = defaults.registry;
 export const handsTotal: Counter = defaults.handsTotal;
 export const actToBroadcastLatency: Histogram = defaults.actToBroadcastLatency;
 export const handDuration: Histogram = defaults.handDuration;
-export const rpcTotal: Counter = defaults.rpcTotal;
+/* `poker_rpc_total` and `poker_rpc_errors_total` live on `alwaysOnRegistry`
+   with bounded `method` / `rpc_group` labels so `/metrics` always reports true
+   DB RPC volume alongside error counts. `handleMetrics` renders the always-on
+   text first and drops any duplicate family from the gated `metricsRegistry`. */
+export const rpcTotal: Counter = alwaysOnRegistry.counter(
+  'poker_rpc_total',
+  'Total Supabase/PostgREST HTTP/RPC requests dispatched (label: method)'
+);
 /* `poker_rpc_errors_total` IS READ BY AN ALERT (`DatabaseRpcErrorsElevated`,
    and the `sp:db_error:rate10m` SLO), so it cannot live on the flag-gated
    registry - see the note above the always-on BBJ counters. `method` is a
@@ -58,6 +66,135 @@ export const rpcErrorsTotal: Counter = alwaysOnRegistry.counter(
   'Engine RPC calls that failed (label: method)'
 );
 const rpcErrorsTotalAlwaysOn = rpcErrorsTotal;
+
+/** Closed, bounded-cardinality RPC groups for `poker_db_rpc_duration_ms` and `poker_rpc_total`. */
+export const DB_RPC_GROUPS = [
+  'f06_continuation',
+  'f06_lifecycle',
+  'hand_commit',
+  'tournament_move',
+  'tournament_rebuy',
+  'wallet_seat',
+  'rpc_other',
+  'rest_table',
+  'auth',
+  'other',
+] as const;
+export type DbRpcGroup = (typeof DB_RPC_GROUPS)[number];
+
+const F06_CONTINUATION_RPCS = new Set([
+  'fn_f06_retain_hand_continuation',
+  'fn_f06_claim_hand_continuation',
+  'fn_f06_claim_legacy_river_continuation',
+]);
+const F06_LIFECYCLE_RPCS = new Set([
+  'fn_f06_allocate_hand_number',
+  'fn_f06_hand_number_state',
+  'fn_f06_allocate_original_intent',
+  'fn_f06_begin_hand',
+  'fn_f06_begin_hand_with_intent',
+  'fn_f06_finish_hand',
+  'fn_f06_finish_original_no_start',
+  'fn_f06_cancel_prepared_hand',
+  'fn_f06_cancel_retained_prepared_hand',
+  'fn_next_hand_number',
+]);
+const HAND_COMMIT_RPCS = new Set([
+  'fn_ca_process_hand_post_commit_obligations',
+  'record_hand_history',
+  'insert_hole_cards',
+  'save_hand_state_snapshot',
+  'complete_hand_snapshot',
+]);
+const TOURNAMENT_MOVE_RPCS = new Set(['fn_move_tournament_player', 'fn_cash_seat_moves_pending']);
+const TOURNAMENT_REBUY_RPCS = new Set([
+  'process_tournament_rebuy',
+  'fn_decline_tournament_rebuy',
+  'fn_ca_resolve_unbound_pending_addons',
+  'atomic_table_addon',
+]);
+const WALLET_SEAT_RPCS = new Set([
+  'atomic_table_buyin',
+  'fn_horse_fund_from_treasury',
+  'fn_time_bank_allowance_v2',
+  'fn_time_bank_allowance',
+  'fn_consume_time_bank',
+  'fn_nit_status',
+  'fn_nit_enforce',
+  'fn_ca_operator_floor_state',
+  'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_drain_candidate',
+]);
+
+/** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
+export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof Request !== 'undefined' && input instanceof Request
+          ? input.url
+          : String(input);
+  let pathname: string;
+  try {
+    pathname = new URL(raw).pathname;
+  } catch {
+    pathname = raw.split('?')[0] ?? raw;
+  }
+  const rpcIdx = pathname.indexOf('/rest/v1/rpc/');
+  if (rpcIdx >= 0) {
+    const rpcName = pathname
+      .slice(rpcIdx + '/rest/v1/rpc/'.length)
+      .split('/')[0]
+      .toLowerCase();
+    if (
+      F06_CONTINUATION_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_retain_hand_') ||
+      rpcName.startsWith('fn_ca_resume_hand_')
+    ) {
+      return 'f06_continuation';
+    }
+    if (F06_LIFECYCLE_RPCS.has(rpcName)) return 'f06_lifecycle';
+    if (
+      HAND_COMMIT_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_commit_hand_') ||
+      rpcName.startsWith('fn_ca_insert_hand_') ||
+      rpcName.startsWith('fn_ca_settle_hand_') ||
+      rpcName.startsWith('fn_lightning_')
+    ) {
+      return 'hand_commit';
+    }
+    if (TOURNAMENT_MOVE_RPCS.has(rpcName) || rpcName.startsWith('fn_execute_cash_seat_move')) {
+      return 'tournament_move';
+    }
+    if (TOURNAMENT_REBUY_RPCS.has(rpcName)) return 'tournament_rebuy';
+    if (WALLET_SEAT_RPCS.has(rpcName)) return 'wallet_seat';
+    return 'rpc_other';
+  }
+  if (pathname.includes('/rest/v1/')) return 'rest_table';
+  if (pathname.includes('/auth/v1/')) return 'auth';
+  return 'other';
+}
+
+export const dbRpcDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_db_rpc_duration_ms',
+  'Supabase/PostgREST HTTP/RPC attempt duration (ms), bounded by rpc_group',
+  [5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000]
+);
+
+/** Record one Supabase HTTP/RPC attempt into `poker_db_rpc_duration_ms` and `poker_rpc_total`. Never throws. */
+export function recordDbRpcAttempt(input: string | URL | Request, durationMs: number): void {
+  try {
+    const rpcGroup = classifyDbRpcGroup(input);
+    rpcTotal.inc(1, { method: rpcGroup });
+    if (Number.isFinite(durationMs) && durationMs >= 0) {
+      dbRpcDurationMs.observe(durationMs, { rpc_group: rpcGroup });
+    }
+  } catch {
+    /* metrics must never affect DB requests */
+  }
+}
 export const wsReconnectsTotal: Counter = defaults.wsReconnectsTotal;
 export const eventLoopLag: Histogram = defaults.eventLoopLag;
 
@@ -298,6 +435,13 @@ export const actToBroadcastFleet: Histogram = alwaysOnRegistry.histogram(
   'Latency from a player action being accepted to the new state reaching every seat (ms). audience=human when a human is seated at the table, else horse; format=cash|spin|hu_sng|sng|mtt'
 );
 
+/** F06 tournament hand-continuation persistence latency (ms), separated from WS broadcast latency. */
+export const handContinuationPersistMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_hand_continuation_persist_ms',
+  'F06 tournament hand-continuation DB persistence duration (ms), separated from WS broadcast latency (label: format)',
+  [10, 25, 50, 100, 200, 350, 500, 1000, 2000, 5000]
+);
+
 /**
  * THE TWO CORES, AS NUMBERS (2026-09-08).
  *
@@ -318,6 +462,21 @@ export const eventLoopDelayP99: Gauge = alwaysOnRegistry.gauge(
   'poker_event_loop_delay_p99_ms',
   'Event-loop delay p99 over the last second (ms).'
 );
+export const eventLoopDelayRecentP95: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p95_ms',
+  'Main realtime event-loop delay p95 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentP99: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p99_ms',
+  'Main realtime event-loop delay p99 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentMax: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_max_ms',
+  'Main realtime event-loop delay max over the rolling 60-second recent window (ms).'
+);
+eventLoopDelayRecentP95.set(0);
+eventLoopDelayRecentP99.set(0);
+eventLoopDelayRecentMax.set(0);
 export const equityGovernorScale: Gauge = alwaysOnRegistry.gauge(
   'poker_equity_governor_scale',
   'Horse Monte Carlo iteration scale the live decision worker governor is applying (1 = full precision). Below 1 means the worker core is shedding load.'
@@ -1359,5 +1518,271 @@ for (const mode of HAND_MEMORY_DOMAIN_MODES) {
       handMemoryDomainLoggedTotal.inc(0, { mode, reached_showdown, learner_scope });
     for (const reason of HAND_MEMORY_DOMAIN_MISSING_REASONS)
       handMemoryDomainMissingTotal.inc(0, { mode, reached_showdown, reason });
+  }
+}
+
+/**
+ * NEXT-HAND GAP OBSERVABILITY BY MODE (2026-12-15, Wave 2B).
+ *
+ * Splits live between-hand gap latency across `mode="cash"|"tournament"` so
+ * tournament delays can never be masked by cash volume on `/metrics` or alert
+ * rules. Bounded cardinality: `mode` has 2 values; `phase` is clipped to the
+ * small finite set of known loop phases. Gauges are seeded at boot so alert
+ * rules never see an absent series (`anAlertCannotWaitForAFailureToExist`).
+ */
+export const NEXT_HAND_GAP_MODES = ['cash', 'tournament'] as const;
+export type NextHandGapMetricMode = (typeof NEXT_HAND_GAP_MODES)[number];
+
+export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
+  'await_post_hand_tasks',
+  'settlement_post_commit_obligations',
+  'allocate_hand_number',
+  'next_hand_rest',
+  'load_next_hand_inputs',
+  'refresh_blinds',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'seat_move_defer_backoff',
+  'sit_out_eviction',
+  'nit_boundary',
+  'dealing',
+  'waiting_for_players',
+  'parked_for_pause',
+  'tournament_move_pause',
+  'terminal_closeout_pause',
+  'apply_arrival_sitout_intents',
+  'rebuy_pause',
+  'mystery_bounty_hold',
+  'spin_reveal_hold',
+  'recover_busted_horses',
+  'post_hand_hold',
+  'idle_not_enough_players',
+  'seat_move_planned_under_rest',
+]);
+
+export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_ms',
+  'Live between-hand wall-clock gap from completion hold end to next deal (ms), labelled by mode=cash|tournament',
+  [500, 1000, 1500, 2000, 2500, 3000, 4000, 6000, 10000, 20000]
+);
+export const nextHandGapPhaseMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_phase_ms',
+  'Per-phase wall-clock share of live between-hand gaps (ms), labelled by mode=cash|tournament and bounded phase',
+  [25, 50, 100, 250, 500, 1000, 2000, 5000, 10000]
+);
+export const nextHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p50_ms',
+  'Rolling 10-minute p50 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p95_ms',
+  'Rolling 10-minute p95 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapOverCount: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_over_count',
+  'Rolling 10-minute count of live between-hand gaps exceeding rest+slack by mode=cash|tournament'
+);
+for (const mode of NEXT_HAND_GAP_MODES) {
+  nextHandGapP50Ms.set(-1, { mode });
+  nextHandGapP95Ms.set(-1, { mode });
+  nextHandGapOverCount.set(0, { mode });
+}
+
+export function observeNextHandGapMetrics(sample: {
+  mode: NextHandGapMetricMode;
+  gapMs: number;
+  phases: Readonly<Record<string, number>>;
+  rebuyPaused: boolean;
+  clusterHalted?: boolean;
+}): void {
+  if (sample.rebuyPaused || isClusterHaltedSample(sample)) return;
+  if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
+  const mode = sample.mode;
+  nextHandGapMs.observe(sample.gapMs, { mode });
+  for (const [phase, ms] of Object.entries(sample.phases)) {
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    const boundedPhase = NEXT_HAND_GAP_TRACKED_PHASES.has(phase) ? phase : 'other';
+    nextHandGapPhaseMs.observe(ms, { mode, phase: boundedPhase });
+  }
+}
+
+export function refreshNextHandGapGauges(snapshot: {
+  byMode: Record<
+    NextHandGapMetricMode,
+    { p50Ms: number | null; p95Ms: number | null; over: number }
+  >;
+}): void {
+  for (const mode of NEXT_HAND_GAP_MODES) {
+    const s = snapshot.byMode[mode];
+    nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
+    nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
+    nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
+
+/**
+ * PER-STEP SETTLEMENT HISTOGRAM (Wave 7B, 2026-12-16).
+ *
+ * Bounded `(mode, step)` histogram complementing the cumulative counters above
+ * so Prometheus can compute per-step p95 latency across cash and tournament
+ * settlements without table/user cardinality.
+ */
+export const SETTLEMENT_STEP_HISTOGRAM_STEPS = [
+  'hand_history',
+  'post_commit_obligations',
+  'horse_rebuys',
+  'horse_top_ups',
+  'chip_continuity',
+  'leave_pending',
+  'pending_addons',
+  'table_unlock',
+  'tournament_eliminations',
+  'other',
+] as const;
+export type SettlementStepHistogramStep = (typeof SETTLEMENT_STEP_HISTOGRAM_STEPS)[number];
+const SETTLEMENT_STEP_HISTOGRAM_STEP_SET: ReadonlySet<string> = new Set(
+  SETTLEMENT_STEP_HISTOGRAM_STEPS
+);
+
+export const settlementStepDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_settlement_step_duration_ms',
+  'Settlement step duration distribution (ms), bounded by mode=cash|tournament and step',
+  [25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000]
+);
+
+export function observeSettlementStepDuration(
+  mode: NextHandGapMetricMode,
+  step: string,
+  durationMs: number
+): void {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return;
+  const boundedStep: SettlementStepHistogramStep = SETTLEMENT_STEP_HISTOGRAM_STEP_SET.has(step)
+    ? (step as SettlementStepHistogramStep)
+    : 'other';
+  settlementStepDurationMs.observe(durationMs, { mode, step: boundedStep });
+}
+
+/**
+ * PRIVACY-SAFE CLIENT BETWEEN-HAND GAP RUM TELEMETRY (Wave 7B, 2026-12-16).
+ *
+ * Optional `rum` payload on `POST /heartbeat`: `{ v: 1, b: { cm?, cd?, tm?, td? } }`
+ * where each bucket (`cash mobile`, `cash desktop`, `tournament mobile`,
+ * `tournament desktop`) carries bounded integer percentiles `{ n, p50, p95, p99 }`
+ * in `0..30000` ms. Never stores table IDs, user IDs, or raw timings.
+ * Seeded at boot (`-1` gauges, `0` counters) so scrape consumers never see absent series.
+ */
+export const CLIENT_HAND_GAP_BUCKETS = ['cm', 'cd', 'tm', 'td'] as const;
+export type ClientHandGapBucket = (typeof CLIENT_HAND_GAP_BUCKETS)[number];
+
+export const clientHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p50_ms',
+  'Client-reported between-hand gap p50 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p95_ms',
+  'Client-reported between-hand gap p95 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP99Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p99_ms',
+  'Client-reported between-hand gap p99 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapReportsTotal: Counter = alwaysOnRegistry.counter(
+  'poker_client_hand_gap_reports_total',
+  'Accepted client between-hand gap RUM reports by bucket=cm|cd|tm|td'
+);
+
+interface ClientRumWindowEntry {
+  atMs: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+const CLIENT_RUM_WINDOW_MS = 10 * 60_000;
+const CLIENT_RUM_MAX_ENTRIES_PER_BUCKET = 200;
+const CLIENT_RUM_MAX_GAP_MS = 30_000;
+const CLIENT_RUM_MAX_SAMPLE_N = 10_000;
+const clientRumWindows = new Map<ClientHandGapBucket, ClientRumWindowEntry[]>();
+
+function seedClientHandGapRumSeries(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientHandGapReportsTotal.inc(0, { bucket });
+    clientRumWindows.set(bucket, []);
+  }
+}
+seedClientHandGapRumSeries();
+
+function medianInt(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function isValidClientRumGapMs(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= CLIENT_RUM_MAX_GAP_MS
+  );
+}
+
+/** Ingest an optional `{ v: 1, b: { cm?, cd?, tm?, td? } }` client RUM payload. Never throws. */
+export function ingestClientHandGapRum(rum: unknown, nowMs = Date.now()): number {
+  try {
+    if (!rum || typeof rum !== 'object' || Array.isArray(rum)) return 0;
+    const obj = rum as { v?: unknown; b?: unknown };
+    if (obj.v !== 1 || !obj.b || typeof obj.b !== 'object' || Array.isArray(obj.b)) return 0;
+    const buckets = obj.b as Record<string, unknown>;
+    let accepted = 0;
+    for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+      const raw = buckets[bucket];
+      if (raw === undefined || raw === null) continue;
+      if (typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const entry = raw as { n?: unknown; p50?: unknown; p95?: unknown; p99?: unknown };
+      if (
+        typeof entry.n !== 'number' ||
+        !Number.isInteger(entry.n) ||
+        entry.n < 1 ||
+        entry.n > CLIENT_RUM_MAX_SAMPLE_N
+      ) {
+        continue;
+      }
+      if (
+        !isValidClientRumGapMs(entry.p50) ||
+        !isValidClientRumGapMs(entry.p95) ||
+        !isValidClientRumGapMs(entry.p99)
+      ) {
+        continue;
+      }
+      if (entry.p50 > entry.p95 || entry.p95 > entry.p99) continue;
+
+      const win = clientRumWindows.get(bucket) ?? [];
+      const cutoff = nowMs - CLIENT_RUM_WINDOW_MS;
+      while (win.length > 0 && win[0].atMs < cutoff) win.shift();
+      win.push({ atMs: nowMs, p50: entry.p50, p95: entry.p95, p99: entry.p99 });
+      while (win.length > CLIENT_RUM_MAX_ENTRIES_PER_BUCKET) win.shift();
+      clientRumWindows.set(bucket, win);
+
+      clientHandGapP50Ms.set(medianInt(win.map((w) => w.p50)), { bucket });
+      clientHandGapP95Ms.set(medianInt(win.map((w) => w.p95)), { bucket });
+      clientHandGapP99Ms.set(medianInt(win.map((w) => w.p99)), { bucket });
+      clientHandGapReportsTotal.inc(1, { bucket });
+      accepted += 1;
+    }
+    return accepted;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reset rolling RUM windows and gauge values to boot defaults (tests). */
+export function resetClientHandGapRumForTest(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientRumWindows.set(bucket, []);
   }
 }

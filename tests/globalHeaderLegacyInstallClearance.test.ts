@@ -44,21 +44,11 @@ describe('global header clearance on legacy translucent Home Screen installs', (
     );
   });
 
-  it('leaves the header inside a "+" tab at zero in the same state', () => {
-    expect(css).toMatch(
-      new RegExp(
-        IOS_STANDALONE +
-          '\\.header\\.inTab\\s*\\{\\s*padding-top:\\s*0;\\s*\\}\\s*' +
-          '\\.header\\.inTab::before\\s*\\{\\s*height:\\s*0;\\s*\\}'
-      )
-    );
-  });
-
-  it('declares the tab reset after the clearance so it wins at equal specificity', () => {
-    const clearanceAt = css.search(new RegExp(IOS_STANDALONE + '\\.header\\s*\\{'));
-    const tabAt = css.search(new RegExp(IOS_STANDALONE + '\\.header\\.inTab\\s*\\{'));
-    expect(clearanceAt).toBeGreaterThan(-1);
-    expect(tabAt).toBeGreaterThan(clearanceAt);
+  it('keeps the clearance for every mounted GlobalHeader, including hoisted page tabs', () => {
+    // Dan 2026-12-15: GlobalHeader is hoisted to viewport y = 0 above the
+    // ticker and action bar on MultiTablePage page tabs too, so no `.header.inTab`
+    // override may strip the safe-area / legacy Home Screen clearance.
+    expect(css).not.toContain('.header.inTab');
   });
 });
 

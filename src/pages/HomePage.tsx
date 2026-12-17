@@ -1428,6 +1428,9 @@ function HomePageInner() {
 
       {/* GLOBAL HEADER (the container supplies it inside a "+" tab) */}
       {!renderedInTab && <GlobalHeader />}
+      {/* In-flow clearance below GlobalHeader for the fixed ticker and pinned
+          table action bar whenever either is active on the standalone lobby. */}
+      {!renderedInTab && <div className={styles.pinnedActionBarClearance} aria-hidden="true" />}
 
       {/* #15: Offline indicator banner */}
       {!isOnline && (

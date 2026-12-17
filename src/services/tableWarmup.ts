@@ -115,21 +115,35 @@ function dropEntry(tableId: string, entry: WarmEntry, closeFacade: boolean): voi
   if (entries.get(tableId) !== entry) return;
   entries.delete(tableId);
   if (entry.ttl !== null) clearTimeout(entry.ttl);
-  if (closeFacade && entry.facade && entry.facade.readyState !== 3) {
-    // release() -> UNSUBSCRIBE. A superseded facade is already CLOSED (3) and
-    // must not release: the table now belongs to the real client.
+  if (
+    closeFacade &&
+    entry.facade &&
+    entry.facade.readyState !== 3 &&
+    entry.facade.isWarmSubscription?.() !== false
+  ) {
+    // release() -> UNSUBSCRIBE. A superseded facade is already CLOSED (3) and an
+    // adopted in-flight facade has isWarmSubscription() === false; neither may be
+    // closed when the warm-up TTL expires because the real client owns it now.
     entry.facade.close(1000, 'table warm-up expired unclaimed');
   }
   entry.facade = null;
 }
 
-function startWarmSocket(tableId: string, entry: WarmEntry): Promise<void> {
+function startWarmSocket(
+  tableId: string,
+  entry: WarmEntry,
+  replacingTableId?: string
+): Promise<void> {
   if (entry.socketPending && entry.socketTask) return entry.socketTask;
-  entry.socketTask = warmSocket(tableId, entry);
+  entry.socketTask = warmSocket(tableId, entry, replacingTableId);
   return entry.socketTask;
 }
 
-async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
+async function warmSocket(
+  tableId: string,
+  entry: WarmEntry,
+  replacingTableId?: string
+): Promise<void> {
   if (!isMuxEnabled() || entry.socketPending) return;
   if (entry.facade && entry.facade.readyState !== 3) {
     entry.facade.probeWarmState();
@@ -143,7 +157,9 @@ async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
     // The entry may have expired or been claimed while the token resolved.
     if (entries.get(tableId) !== entry) return;
     if (engineSocketMux.isSubscribed(tableId)) return;
-    const facade = engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token);
+    const facade = replacingTableId
+      ? engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token, replacingTableId)
+      : engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token);
     if (!facade) return;
     entry.facade = facade;
     entry.socketToken = token;
@@ -190,18 +206,25 @@ export function warmLightningRoom(): void {
   preloadRoute('/table/lightning-room');
 }
 
+export interface WarmTableOptions {
+  /** When warming the destination of a committed seat move while 4 tables are open,
+   *  names the departing table slot that may yield its mux subscription. */
+  replacingTableId?: string;
+}
+
 /**
  * Start loading a table in the background. Idempotent while fresh: a table
  * already warming (or already live) is left alone; a stale one restarts.
  */
-export function warmTable(tableId: string | null | undefined): void {
+export function warmTable(tableId: string | null | undefined, options?: WarmTableOptions): void {
   if (!tableId || isRetiredTableId(tableId)) return;
   preloadRoute(`/table/${tableId}`);
+  const replacingTableId = options?.replacingTableId;
   const existing = entries.get(tableId);
   if (existing && !existing.seatsFailed && Date.now() - existing.startedAt < SEATS_FRESH_MS) {
     // Fresh seats do not imply a live stream: actual entry may have reclaimed
     // this speculative slot, or all slots may have been occupied earlier.
-    void startWarmSocket(tableId, existing);
+    void startWarmSocket(tableId, existing, replacingTableId);
     return;
   }
   // Refresh roster data without tearing down a healthy speculative stream.
@@ -223,7 +246,13 @@ export function warmTable(tableId: string | null | undefined): void {
   entry.startedAt = Date.now();
   entry.seatsFailed = false;
   entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
-  const request = withWarmDeadline(tableService.getSeatedPlayers(tableId), 5_000)
+  let seatRead: Promise<WarmSeat[]>;
+  try {
+    seatRead = tableService.getSeatedPlayers(tableId);
+  } catch (err) {
+    seatRead = Promise.reject(err);
+  }
+  const request = withWarmDeadline(seatRead, 5_000)
     .then((seats) => {
       if (entries.get(tableId) === entry && entry.promise === request) {
         entry.seats = seats;
@@ -244,7 +273,7 @@ export function warmTable(tableId: string | null | undefined): void {
   // rejection must not surface as an unhandled one.
   entry.promise.catch(() => undefined);
   entries.set(tableId, entry);
-  void startWarmSocket(tableId, entry);
+  void startWarmSocket(tableId, entry, replacingTableId);
 }
 
 /** Explicit entry shares preparation and never opens an unprepared felt. */

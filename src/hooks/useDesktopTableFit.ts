@@ -113,8 +113,9 @@ function readTileModeFor(el: HTMLDivElement | null): 'none' | 'legacy' | 'intera
 
 /**
  * Measures this table's actual outer slot (`.table-page`) and computes the
- * desktop canonical auto-fit stage without writing any CSS custom property
- * inside the felt's static reserve graph.
+ * desktop canonical auto-fit stage. Its viewport-only scale is also exposed
+ * to keep the tournament gap at two rendered pixels; no control or dock
+ * measurement enters the felt's static reserve graph.
  *
  * Automatically yields on phones, portrait tablets (<= 768px), phone landscape
  * (<= 500px tall), and MultiTablePage legacy tile-view cells. Synchronizes cleanly
@@ -432,9 +433,12 @@ export function useDesktopTableFit(
     ]
   );
 
-  const stageStyle = useMemo<CSSProperties | undefined>(() => {
+  const stageStyle = useMemo<
+    (CSSProperties & { '--sp-desktop-fit-scale': number }) | undefined
+  >(() => {
     if (!fit.active) return undefined;
     return {
+      '--sp-desktop-fit-scale': fit.scale,
       width: `${fit.stageWidthPx}px`,
       height: `${fit.stageHeightPx}px`,
       transform: `scale(${fit.scale})`,

@@ -1,0 +1,418 @@
+-- Run only on an empty disposable DB from this directory using psql -X -v ON_ERROR_STOP=1.
+CREATE ROLE authenticated;
+CREATE ROLE service_role;
+CREATE ROLE anon;
+CREATE TABLE public.ca_declared_money_triggers (
+ table_name text, trigger_name text, note text NOT NULL, PRIMARY KEY (table_name,trigger_name)
+);
+CREATE SCHEMA auth;
+CREATE SCHEMA smarter_private;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT current_setting('test.actor',true)::uuid $$;
+CREATE FUNCTION public.fn_caller_session_is_live() RETURNS bool LANGUAGE sql AS $$ SELECT current_setting('test.live')::boolean $$;
+CREATE FUNCTION public.fn_can_create_games(uuid,uuid) RETURNS bool LANGUAGE sql AS $$ SELECT $1=$2 $$;
+CREATE FUNCTION public.fn_can_manage_tournament_schedule(uuid,uuid,uuid) RETURNS bool LANGUAGE sql AS $$
+ SELECT coalesce($1,$2)=$3
+$$;
+CREATE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('test.staff',true)::boolean $$;
+CREATE TABLE public.financial_alerts(source text, resolved boolean, context jsonb, id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+CREATE TABLE public.ca_drift_incidents(source text, status text, tournament_id uuid, entity_type text DEFAULT 'tournament',entity_id uuid,club_id uuid,union_id uuid);
+CREATE TABLE public.clubs(id uuid PRIMARY KEY, union_id uuid, is_union boolean);
+CREATE TABLE public.union_clubs(club_id uuid,union_id uuid);
+CREATE TABLE public.tournament_schedules (id uuid PRIMARY KEY, club_id uuid, union_id uuid, config jsonb, active boolean DEFAULT true, name text DEFAULT 'Series',
+ days_of_week integer[] DEFAULT '{0,3}',start_times_utc text[] DEFAULT '{09:00}', time_zone text, interval_minutes integer);
+CREATE TABLE public.tournaments (id uuid PRIMARY KEY, club_id uuid, union_id uuid, schedule_id uuid,
+ tournament_type text default 'MTT', status text default 'REGISTERING', buy_in_amount numeric default 35,name text DEFAULT 'Event',start_time timestamptz DEFAULT now(),
+ guaranteed_prize numeric DEFAULT 700,buy_in_fee numeric DEFAULT 3.5,game_type text DEFAULT 'NLH',satellite_target_id uuid,satellite_target uuid,variant text,format_contract text,is_private boolean DEFAULT false);
+CREATE TABLE smarter_private.tournament_create_receipts (tournament_id uuid PRIMARY KEY, club_id uuid, actor_id uuid, payload jsonb);
+INSERT INTO tournaments(id,club_id) VALUES('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001');
+\ir ../../supabase/migrations/20261216160236_scope_mtt_artwork_to_tournament_and_schedule.sql
+SET test.live='true';
+SET test.actor='00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE
+ club uuid:=auth.uid();
+ league uuid:=gen_random_uuid();
+ event_id uuid:='00000000-0000-0000-0000-000000000003';
+ series uuid:=gen_random_uuid();
+ booking uuid:=gen_random_uuid();
+ fixed uuid:=gen_random_uuid();
+ art jsonb:='{"theme":"nightly","includeGuarantee":true}';
+ changed jsonb:='{"theme":"major"}';
+ image jsonb:=jsonb_build_object('imageUrl','https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/club-assets/club-cards/'||club::text||'-banner-'||gen_random_uuid()::text||'.webp');
+BEGIN
+ -- plpgsql_check resolves OLD/NEW against each trigger's actual row type.
+ -- Sharing a function between these distinct records masked invalid fields.
+ ASSERT (SELECT count(DISTINCT tgfoid)=2 FROM pg_trigger
+   WHERE (tgrelid='public.tournaments'::regclass AND tgname='guard_mtt_artwork')
+      OR (tgrelid='public.tournament_schedules'::regclass AND tgname='guard_mtt_schedule_artwork'));
+ ASSERT EXISTS (SELECT 1 FROM public.ca_declared_money_triggers
+   WHERE table_name='tournaments' AND trigger_name='guard_mtt_artwork');
+ ASSERT NOT has_function_privilege('anon','public.set_mtt_artwork(uuid,jsonb,jsonb)','execute');
+ ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_artwork_changes','update');
+ ASSERT (SELECT mtt_artwork='{}' FROM tournaments WHERE id=event_id);
+ INSERT INTO smarter_private.tournament_create_receipts VALUES(event_id,club,club,jsonb_build_object('mttArtwork',art));
+ UPDATE tournaments SET status='ANNOUNCED' WHERE id=event_id;
+ ASSERT public.set_mtt_artwork(event_id,image,art)=image;
+ INSERT INTO tournaments(id,club_id,union_id) VALUES(fixed,club,league);
+ INSERT INTO smarter_private.tournament_create_receipts VALUES(fixed,club,club,jsonb_build_object('mttArtwork',art));
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=fixed);
+ BEGIN
+   PERFORM public.set_mtt_artwork(fixed,changed,art);
+   RAISE EXCEPTION 'creation granted permanent rights';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,changed,art);
+   RAISE EXCEPTION 'stale write';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,'{"buyIn":0}',image);
+   RAISE EXCEPTION 'financial field accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,replace(image::text,club::text,league::text)::jsonb,image);
+   RAISE EXCEPTION 'another club upload';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ BEGIN
+   UPDATE tournaments SET union_id=league WHERE id=event_id;
+   RAISE EXCEPTION 'ownership silently changed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,art||image,image);
+   RAISE EXCEPTION 'conflicting image and theme';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ INSERT INTO tournament_schedules VALUES(series,club,league,'{"buyIn":35}'),(fixed,club,league,'{"type":"fixed_board"}');
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(series,art,'{}');
+   RAISE EXCEPTION 'club edited union';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('test.actor',league::text,false);
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(fixed,art,'{}');
+   RAISE EXCEPTION 'fixed board changed';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ ASSERT public.set_mtt_schedule_artwork(series,art,'{}')=art;
+ UPDATE tournament_schedules SET config='{"buyIn":35}' WHERE id=series;
+ INSERT INTO tournaments(id,club_id,union_id,schedule_id,tournament_type) VALUES(booking,club,league,series,'XMTT');
+ ASSERT public.set_mtt_schedule_artwork(series,changed,art)=changed;
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=booking);
+ ASSERT (SELECT config->>'buyIn'='35' FROM tournament_schedules WHERE id=series);
+ ASSERT (SELECT buy_in_amount=35 AND mtt_artwork=image FROM tournaments WHERE id=event_id);
+ UPDATE tournaments SET status='COMPLETED' WHERE id=booking;
+ BEGIN
+   PERFORM public.set_mtt_artwork(booking,changed,art);
+   RAISE EXCEPTION 'history rewritten';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('test.live','false',false);
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(series,art,changed);
+   RAISE EXCEPTION 'expired session';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ -- Union expulsion must be able to detach every club event, even with no live editor.
+ BEGIN
+   UPDATE tournament_schedules SET union_id=NULL,config=jsonb_set(config,'{mttArtwork}',art) WHERE id=series;
+   RAISE EXCEPTION 'art changed during detach';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ UPDATE tournaments SET union_id=NULL WHERE club_id=club AND union_id=league;
+ UPDATE tournament_schedules SET union_id=NULL WHERE club_id=club AND union_id=league;
+ ASSERT (SELECT union_id IS NULL AND status='COMPLETED' AND mtt_artwork=art FROM tournaments WHERE id=booking);
+ ASSERT (SELECT union_id IS NULL AND config->'mttArtwork'=changed FROM tournament_schedules WHERE id=series);
+ ASSERT (SELECT count(*)=6 FROM smarter_private.mtt_artwork_changes);
+END $$;
+
+SET test.live='true';
+SET test.actor='00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE
+ club uuid:=auth.uid();
+ league uuid:=gen_random_uuid();
+ solo uuid:=gen_random_uuid();
+ series uuid:=gen_random_uuid();
+ booking uuid:=gen_random_uuid();
+ staff_event uuid:=gen_random_uuid();
+ non_mtt uuid:=gen_random_uuid();
+ other uuid:=gen_random_uuid();
+ art jsonb:='{"theme":"library-150","accent":"royal","feature":100,"rotation":"day","light":25,"frame":20,"focal":100,"scale":80,"motion":0,"typeface":15}';
+ changed jsonb:='{"theme":"major"}';
+ snapshot jsonb;
+ bad jsonb;
+ targets jsonb;
+ old_targets jsonb;
+ old_count bigint;
+ save_default jsonb:=jsonb_build_object('action','save','kind','default','id',club,'version','0','name','Default','art',art);
+ load_request jsonb:='{"action":"load"}';
+BEGIN
+ ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_designs','select');
+ ASSERT NOT has_function_privilege('anon','public.manage_mtt_branding(uuid,uuid,jsonb)','execute');
+ FOREACH bad IN ARRAY ARRAY['{"scale":111}'::jsonb,'{"feature":0}','{"motion":"1"}','{"frame":2.3}',
+   '{"accent":null}','{"rotation":"random"}','{"logoUrl":"https://evil.example"}',
+   '{"sponsorUrl":"https://other.example"}','{"rebuy":10}'] LOOP
+   BEGIN
+     PERFORM public.manage_mtt_branding(club,NULL,save_default||jsonb_build_object('art',bad));
+     RAISE EXCEPTION 'unsafe design accepted %',bad;
+   EXCEPTION WHEN invalid_parameter_value THEN NULL;
+   END;
+ END LOOP;
+ ASSERT public.manage_mtt_branding(club,NULL,save_default)='{"updated":1}'::jsonb;
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,NULL,save_default);
+   RAISE EXCEPTION 'stale default accepted';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ INSERT INTO tournaments(id,club_id) VALUES(solo,club);
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=solo);
+ INSERT INTO tournaments(id,club_id,union_id,tournament_type) VALUES(other,club,league,'XMTT'),(non_mtt,club,league,'SNG');
+ ASSERT (SELECT mtt_artwork='{}' FROM tournaments WHERE id=other);
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,league,load_request);
+   RAISE EXCEPTION 'club read union';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('test.actor',league::text,false);
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,NULL,load_request);
+   RAISE EXCEPTION 'union read standalone club';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,league,save_default);
+   RAISE EXCEPTION 'unrelated club accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ -- A union home is its own host, not a member of itself. A matching UUID
+ -- without both authoritative host markers is insufficient.
+ INSERT INTO clubs VALUES(league,league,false);
+ BEGIN
+   PERFORM public.manage_mtt_branding(league,league,load_request);
+   RAISE EXCEPTION 'unverified self-host accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ UPDATE clubs SET is_union=true WHERE id=league;
+ ASSERT public.manage_mtt_branding(league,league,load_request)->'items' @>
+   jsonb_build_array(jsonb_build_object('id',league,'kind','default'));
+ INSERT INTO union_clubs VALUES(club,league);
+ PERFORM public.manage_mtt_branding(club,league,save_default);
+ PERFORM public.manage_mtt_branding(club,league,save_default||jsonb_build_object('kind','design','id',gen_random_uuid(),'name','Night'));
+ PERFORM set_config('test.actor',club::text,false);
+ -- Creation routines with exception handlers insert the event in a subtransaction.
+ BEGIN
+   INSERT INTO tournaments(id,club_id,union_id) VALUES(staff_event,club,league);
+ EXCEPTION WHEN OTHERS THEN RAISE;
+ END;
+ INSERT INTO smarter_private.tournament_create_receipts VALUES(staff_event,club,club,jsonb_build_object('mttArtwork',changed));
+ ASSERT (SELECT mtt_artwork=changed FROM tournaments WHERE id=staff_event);
+ PERFORM set_config('test.actor',league::text,false);
+ INSERT INTO tournament_schedules(id,club_id,union_id,config) VALUES(series,club,league,'{"buyIn":35}');
+ INSERT INTO tournaments(id,club_id,union_id,schedule_id,is_private) VALUES(booking,club,league,series,true);
+ snapshot:=public.manage_mtt_branding(club,league,load_request);
+ ASSERT snapshot->'health'='null'::jsonb;
+ -- Real producer shapes. Mixed scopes and repeated event references must
+ -- never multiply one open alert or expose a foreign count or player detail.
+ INSERT INTO public.financial_alerts(source,resolved,context) VALUES
+    ('fn_uncollected_entry_check',false,jsonb_build_object('worst',jsonb_build_array(
+       jsonb_build_object('tournament_id',solo,'private_data','hidden'),
+       jsonb_build_object('tournament_id',booking),jsonb_build_object('tournament_id',other)))),
+    ('fn_uncollected_entry_check',false,'{"worst":{"tournament_id":"not an array"}}'),
+    ('fn_uncollected_entry_check',false,jsonb_build_object('worst',jsonb_build_array(jsonb_build_object('tournament_id',solo)))),
+    ('FeeReconciler.prize_disbursement',false,jsonb_build_object('rows',jsonb_build_array(
+       jsonb_build_object('tournament_id',booking),jsonb_build_object('tournament_id',booking)))),
+    ('FeeReconciler.double_paid_obligation',false,jsonb_build_object('rows',jsonb_build_array(
+       jsonb_build_object('tournament_id',booking,'private_data','hidden')))),
+    ('FeeReconciler.double_paid_obligation',false,'{"rows":[null,1,{"tournament_id":"bad"}]}'),
+    ('FeeReconciler.double_paid_obligation',true,jsonb_build_object('rows',jsonb_build_array(jsonb_build_object('tournament_id',booking)))),
+    ('FeeReconciler.satellite_conservation',false,jsonb_build_object('satellite_id',booking)),
+    ('FeeReconciler.queue_failed',false,jsonb_build_object('tournamentId',booking)),
+    ('FeeReconciler.queue_failed',false,jsonb_build_object('tournament_id',booking)),
+    ('FeeReconciler.exhausted',false,jsonb_build_object('tournamentId',non_mtt)),
+    ('FeeReconciler.exhausted',false,jsonb_build_object('tournamentId',other)),
+    ('fn_tournament_rake_settlement_check',false,jsonb_build_object('sample_games',jsonb_build_array(solo,booking,'bad'))),
+    ('fn_tournament_rake_settlement_check',false,'{"sample_games":null}'),
+    ('fn_tournament_payout_reconcile',false,jsonb_build_object('tournament_id',booking)),
+    ('Tournament.guarantee_not_met',false,jsonb_build_object('tournament_id',other)),
+    ('fn_tournament_money_conservation',false,jsonb_build_object('tournament_id',booking)),
+    ('HorseOverlayGuard.guarantee_tracking_short',false,jsonb_build_object('tournament_id',other)),
+    ('drift_incident:fn_ca_escrow_balance_drift',false,jsonb_build_object('tournament_id',booking)),
+    ('Tournament.unrelated',false,jsonb_build_object('tournamentId',booking,'sample_games',jsonb_build_array(booking))),
+    ('Tournament.alert',true,jsonb_build_object('tournament_id',booking)),
+    ('Tournament.alert',false,jsonb_build_object('tournament_id',solo)),
+    ('Tournament.alert',false,'{"tournament_id":"malformed"}'),
+    ('ScheduledTournaments.occurrence_not_created',false,jsonb_build_object('schedule_id',series));
+ INSERT INTO public.ca_drift_incidents(source,status,tournament_id,entity_id,club_id,union_id) VALUES
+    ('fn_ca_escrow_balance_drift','open',booking,booking,NULL,NULL),
+    ('fn_ca_escrow_vs_counter_check','investigating',other,other,club,league),
+    ('fn_ca_escrow_vs_counter_check','resolved',other,other,club,league),
+    ('fn_ca_escrow_vs_counter_check','open',solo,solo,club,NULL),
+    ('fn_ca_escrow_vs_counter_check','open',booking,solo,club,league),
+    ('fn_ca_escrow_balance_drift','open',booking,booking,league,league),
+    ('financial_alerts:fn_tournament_payout_reconcile','open',booking,booking,club,league);
+ ASSERT public.manage_mtt_branding(club,league,load_request)->'health'='null'::jsonb;
+ PERFORM set_config('test.staff','true',false);
+ ASSERT public.manage_mtt_branding(league,league,load_request)->'health' @>
+    '{"openTournamentAlerts":0,"escrowIncidents":0,"missedScheduleAlerts":0}'::jsonb;
+ snapshot:=public.manage_mtt_branding(club,league,load_request);
+ ASSERT snapshot->'health' @> '{"openTournamentAlerts":12,"missedScheduleAlerts":1}'::jsonb;
+ ASSERT snapshot::text NOT LIKE '%private_data%';
+ ASSERT snapshot->'health' @> '{"entryAlerts":1,"overlayAlerts":1,"payoutAlerts":5,"feeAlerts":4,"conservationAlerts":1,"escrowIncidents":2}'::jsonb;
+ UPDATE tournaments SET variant='satellite',satellite_target_id=solo WHERE id=booking;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.manage_mtt_branding(club,league,load_request)->'items') r
+    WHERE r->>'id'=booking::text AND r->>'satelliteLink'='review' AND r::text NOT LIKE '%'||solo::text||'%');
+ UPDATE tournaments SET variant=NULL,satellite_target_id=NULL WHERE id=booking;
+ PERFORM set_config('test.staff','false',false);
+ ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(snapshot->'history') r WHERE r->>'id'=solo::text);
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(snapshot->'items') r WHERE r->>'name'='Night');
+ SELECT jsonb_agg(r) INTO targets FROM jsonb_array_elements(snapshot->'items') r WHERE (r->>'id')::uuid IN (series,booking);
+ ASSERT jsonb_array_length(targets)=2;
+ ASSERT targets @> '[{"kind":"event","isPrivate":true,"buyInFee":3.5,"gameType":"NLH","guaranteedPrize":700,"buyInAmount":35},
+    {"kind":"schedule","daysOfWeek":[0,3],"wallTimes":["09:00"],"timeZone":"UTC","buyInAmount":35,"buyInFee":null}]'::jsonb;
+ old_targets:=targets;
+ SELECT count(*) INTO old_count FROM smarter_private.mtt_artwork_changes;
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,league,jsonb_build_object('action','apply','art',changed,
+      'targets',targets||jsonb_build_array(jsonb_build_object('id',solo,'kind','event','version','0'))));
+   RAISE EXCEPTION 'cross-scope partial write';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ ASSERT (SELECT count(*)=old_count FROM smarter_private.mtt_artwork_changes);
+ ASSERT (SELECT config='{"buyIn":35}'::jsonb FROM tournament_schedules WHERE id=series);
+ ASSERT public.manage_mtt_branding(club,league,jsonb_build_object('action','apply','targets',targets,'art',changed))='{"updated":2}'::jsonb;
+ ASSERT (SELECT config->'mttArtwork'=changed AND config->>'buyIn'='35' FROM tournament_schedules WHERE id=series);
+ ASSERT (SELECT mtt_artwork=changed AND buy_in_amount=35 FROM tournaments WHERE id=booking);
+ snapshot:=public.manage_mtt_branding(club,league,load_request);
+ SELECT jsonb_agg(r) INTO targets FROM jsonb_array_elements(snapshot->'items') r WHERE r->>'id'=booking::text;
+ ASSERT snapshot#>'{history,0,previous}'=art;
+ PERFORM public.manage_mtt_branding(club,league,jsonb_build_object('action','apply','targets',targets,'art',snapshot#>'{history,0,previous}'));
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=booking);
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,league,jsonb_build_object('action','apply','targets',
+     (SELECT jsonb_agg(r) FROM jsonb_array_elements(old_targets) r WHERE r->>'id'=booking::text),'art',changed));
+   RAISE EXCEPTION 'A-B-A stale update';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('test.live','false',false);
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,league,load_request);
+   RAISE EXCEPTION 'expired access to private designs';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+
+-- Recurring aliases are authoring formats. Their materialized events are MTT/XMTT.
+SET test.live='true';
+SET test.actor='00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE
+ club uuid:=auth.uid();
+ event uuid;
+ variant text;
+ series uuid;
+ target jsonb;
+ active_status text;
+ art jsonb:='{"theme":"nightly"}';
+BEGIN
+ FOREACH variant IN ARRAY ARRAY['mtt','xmtt','satellite','freezeout','bounty','progressive',
+   'progressive_bounty','pko','mystery','mystery_bounty','rebuy','reentry','mtt_freezeout',
+   'mtt_free_buy','mtt_rebuy','mtt_reentry',' REBUY '] LOOP
+   series:=gen_random_uuid();
+   INSERT INTO tournament_schedules(id,club_id,config) VALUES(series,club,jsonb_build_object('type',variant,'buyIn',35));
+   SELECT r INTO STRICT target FROM jsonb_array_elements(public.manage_mtt_branding(club,NULL,'{"action":"load"}')->'items') r
+     WHERE r->>'id'=series::text;
+   PERFORM public.manage_mtt_branding(club,NULL,jsonb_build_object('action','apply','targets',jsonb_build_array(target),'art',art));
+   event:=gen_random_uuid();
+   INSERT INTO tournaments(id,club_id,schedule_id) VALUES(event,club,series);
+   ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=event);
+ END LOOP;
+ FOREACH variant IN ARRAY ARRAY['spin','sng','hu_sng','heads_up','fixed_board','unknown'] LOOP
+   series:=gen_random_uuid();
+   INSERT INTO tournament_schedules(id,club_id,config) VALUES(series,club,jsonb_build_object('type',variant));
+   ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(public.manage_mtt_branding(club,NULL,'{"action":"load"}')->'items') r
+     WHERE r->>'id'=series::text);
+   BEGIN
+     PERFORM public.set_mtt_schedule_artwork(series,art,'{}');
+     RAISE EXCEPTION 'unsupported schedule accepted';
+   EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+   END;
+ END LOOP;
+ FOREACH active_status IN ARRAY ARRAY['LATE_REG','RUNNING','COMPLETING','COMPLETED','CANCELLED','BAGGED'] LOOP
+   UPDATE tournaments SET status=active_status WHERE id=event;
+   BEGIN
+     PERFORM public.set_mtt_artwork(event,'{}',art);
+     RAISE EXCEPTION 'locked status accepted';
+   EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+   END;
+ END LOOP;
+END $$;
+
+-- The private entry door shares the original creation receipt, never the artwork.
+
+CREATE TABLE public.tournament_players(tournament_id uuid, user_id uuid);
+CREATE TABLE public.tournament_stage_plans(tournament_id uuid PRIMARY KEY,capability_id text,rule_version text,
+ time_zone text,stage_count integer,plan jsonb,plan_hash text);
+ALTER TABLE public.tournaments ADD COLUMN is_multi_day boolean;
+CREATE FUNCTION public.fn_ca_house_board_allows_automation(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_create_tournament_request(p_club_id uuid,p_config jsonb,p_request_id uuid,p_actor_id uuid)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS(SELECT FROM public.tournaments WHERE id=p_request_id) THEN
+    INSERT INTO public.tournaments(id,club_id,is_private) VALUES(p_request_id,p_club_id,true);
+    INSERT INTO smarter_private.tournament_create_receipts VALUES(p_request_id,p_club_id,p_actor_id,p_config);
+  END IF;
+  RETURN jsonb_build_object('success',true,'tournament_id',p_request_id);
+END $$;
+SET test.live='false';
+\ir ../../supabase/migrations/20261216174519_scoped_mtt_private_entry_access.sql
+SET test.live='true';
+SET test.actor='00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE
+  club uuid:=auth.uid(); player uuid:=gen_random_uuid(); target uuid:=gen_random_uuid();
+  other uuid:=gen_random_uuid(); secret text:=upper(replace(gen_random_uuid()::text,'-',''));
+  config jsonb:=jsonb_build_object('isPrivate',true,'mttEntryHash',encode(sha256(convert_to(secret,'UTF8')),'hex'));
+  result jsonb;
+BEGIN
+  ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_entry_keys','SELECT');
+  ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_entry_grants','INSERT');
+  result:=create_private_mtt_request(club,config,target,club);
+  ASSERT result=create_private_mtt_request(club,config,target,club);
+  ASSERT (SELECT count(*)=1 FROM smarter_private.mtt_entry_keys WHERE tournament_id=target);
+  BEGIN
+    UPDATE tournaments SET is_private=false WHERE id=target;
+    RAISE EXCEPTION 'changed visibility';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='private_mtt_visibility_locked'; END;
+  BEGIN
+    INSERT INTO tournaments(id,club_id,satellite_target_id) VALUES(other,club,target);
+    RAISE EXCEPTION 'invalid satellite';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='private_mtt_cannot_receive_satellites'; END;
+  INSERT INTO tournaments(id,club_id) VALUES(other,club);
+  PERFORM set_config('test.actor',player::text,true);
+  ASSERT mtt_entry_access(other,NULL)='{"required":false,"admitted":true}'::jsonb;
+  ASSERT mtt_entry_access(target,'INVALID')='{"required":true,"admitted":false}'::jsonb;
+  INSERT INTO tournament_players VALUES(other,player);
+  BEGIN
+    INSERT INTO tournament_players VALUES(target,player);
+    RAISE EXCEPTION 'accepted unapproved entry';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_entry_code_required'; END;
+  BEGIN
+    UPDATE tournament_players SET tournament_id=target WHERE tournament_id=other;
+    RAISE EXCEPTION 'moved unapproved entry';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_entry_code_required'; END;
+  ASSERT mtt_entry_access(target,secret)='{"required":true,"admitted":true}'::jsonb;
+  ASSERT mtt_entry_access(target,NULL)=mtt_entry_access(target,secret);
+  ASSERT (SELECT count(*)=1 FROM smarter_private.mtt_entry_grants);
+  INSERT INTO tournament_players VALUES(target,player);
+  PERFORM set_config('test.actor',club::text,true);
+  ASSERT mtt_entry_access(target,NULL)='{"required":true,"admitted":false}'::jsonb;
+  BEGIN
+    UPDATE tournament_players SET user_id=club WHERE tournament_id=target;
+    RAISE EXCEPTION 'reassigned approved entry';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_entry_code_required'; END;
+END $$;

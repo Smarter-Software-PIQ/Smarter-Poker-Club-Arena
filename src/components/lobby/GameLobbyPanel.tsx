@@ -39,6 +39,7 @@ import { arenaGameCardDataFromEntry } from './game-cards/arenaGameCardAdapter';
 import type { ArenaGameCardActions } from './game-cards/arenaGameCardTypes';
 import type { LobbyEntry, LobbyTableRow, LobbyTournamentRow, RuleMedallion } from './lobbyEntries';
 import { parseBlindStructure, tournamentBlinds, tournamentLevel } from './tournamentFigures';
+import { isSeatFirstTournament } from './lobbyEntries';
 import { parseTableSettings, seatsTakenLabel, seatFirstJoinable } from './lobbyEntries';
 import { cashBuyInRange } from '../../lib/cashBuyIn';
 import { tournamentService, type TournamentWithArena } from '../../services/TournamentService';
@@ -76,6 +77,7 @@ import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
 import './GameLobbyPanel.css';
 import PlayerAvatar from '../avatars/PlayerAvatar';
 import { avatarService } from '../../services/AvatarService';
+import { EventShowcase } from './EventShowcase';
 import { ArenaEventCard } from './ArenaEventCard';
 import './PremiumGameLobbyPanel.css';
 import { formatPrizeAtUnit, formatTableChips } from '../../utils/format';
@@ -374,26 +376,29 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
   useLayoutEffect(() => {
     if (!isEmbedded) return;
     const backdrop = backdropRef.current;
-    const header = document.querySelector<HTMLElement>(
-      '.multi-table-page__lobby-tab:not([data-lobby-held]) > [data-in-tab="true"]'
+    const lobbyTab = document.querySelector<HTMLElement>(
+      '.multi-table-page__lobby-tab:not([data-lobby-held])'
     );
-    if (!backdrop || !header) return;
-    const placeBelowHeader = () => {
+    if (!backdrop || !lobbyTab) return;
+    const placeBelowChrome = () => {
       backdrop.style.setProperty(
         '--glp-top',
-        Math.max(0, header.getBoundingClientRect().bottom) + 'px'
+        Math.max(0, lobbyTab.getBoundingClientRect().top) + 'px'
       );
     };
-    placeBelowHeader();
-    const observer = new ResizeObserver(placeBelowHeader);
-    observer.observe(header);
-    if (header.parentElement) observer.observe(header.parentElement);
-    window.addEventListener('resize', placeBelowHeader);
-    document.addEventListener('scroll', placeBelowHeader, true);
+    placeBelowChrome();
+    const observer = new ResizeObserver(placeBelowChrome);
+    observer.observe(lobbyTab);
+    const header = document.getElementById('global-header');
+    if (header) observer.observe(header);
+    const tabBar = document.querySelector<HTMLElement>('.multi-table-page__tab-bar-wrapper');
+    if (tabBar) observer.observe(tabBar);
+    window.addEventListener('resize', placeBelowChrome);
+    document.addEventListener('scroll', placeBelowChrome, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', placeBelowHeader);
-      document.removeEventListener('scroll', placeBelowHeader, true);
+      window.removeEventListener('resize', placeBelowChrome);
+      document.removeEventListener('scroll', placeBelowChrome, true);
       backdrop.style.removeProperty('--glp-top');
     };
   }, [isEmbedded]);
@@ -758,18 +763,8 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         needsAuth: true,
       };
     }
-    /* ONLY A HEADS-UP SNG IS SEAT-FIRST (2026-08-28).
-       `classifyTournament` calls anything with max_players <= 10 an 'sng',
-       but the database's seat-first rule is `variant='spin' OR max_players
-       <= 2`, and every other surface applies that split (LobbyTable's action
-       column, ClubHomePage's lobbyCtx and handleRegister). This panel did
-       not: it sent 6-max and 9-max SNGs down the seat-first path too, where
-       `fn_take_seat_and_buy_in` answers not_a_seat_first_game. The player was
-       navigated to a table whose seats are inert, never registered and never
-       charged — a CTA whose only effect was to relocate them, and no
-       reachable entry path to a multi-seat SNG from this panel at all.
-       Those are registration games; they fall through to the MTT branch. */
-    if (entry.kind === 'sng' && entry.capacity > 0 && entry.capacity <= 2) {
+    // The persisted format contract also covers seat-first satellites.
+    if (entry.kind === 'sng' && isSeatFirstTournament(t)) {
       if (registered)
         return { label: 'Return To Table', kind: 'gold' as const, run: () => onSpinJoin(t, 'sng') };
       if (st === 'completed' || st === 'closed')
@@ -937,9 +932,14 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     () => resolvePayoutStructure(tournament) ?? [],
     [tournament]
   );
-  const panelIsSatellite = isSatelliteEvent(tournament);
+  const panelIsSatellite = isSatelliteEvent(tournament) || isSatelliteEvent(tRaw);
+  const showcase =
+    entry.kind === 'spin' || entry.kind === 'sng' || (entry.kind === 'mtt' && panelIsSatellite);
   const satelliteDestination = useSatelliteDestination(
-    tournament?.satellite_target_id || tournament?.satellite_target
+    tournament?.satellite_target_id ||
+      tournament?.satellite_target ||
+      tRaw?.satellite_target_id ||
+      tRaw?.satellite_target
   );
   const guaranteedTickets = Math.max(0, Math.floor(Number(tournament?.satellite_seats) || 0));
   const panelPlaceLadderPool = useMemo<number | null>(() => {
@@ -1072,6 +1072,41 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     }
   }, [entry, inviteCode, privateInvite]);
 
+  const inviteButton = entry.status !== 'completed' && entry.status !== 'closed' && (
+    <button
+      type="button"
+      className={showcase ? 'es-invite' : 'glp__invitebtn'}
+      onClick={() => void handleInviteToGame()}
+    >
+      <InviteLinkIcon />
+      <span>
+        {inviteFeedback === 'copied'
+          ? 'Invite Link Copied'
+          : inviteFeedback === 'shared'
+            ? 'Invite Link Shared'
+            : showcase
+              ? 'Invite'
+              : 'Invite To Game'}
+      </span>
+    </button>
+  );
+  const startLabel =
+    entry.kind === 'spin' ||
+    entry.kind === 'sng' ||
+    tournamentStartsWhenFull(entry.raw) ||
+    (tournament && tournamentStartsWhenFull(tournament))
+      ? 'When Full'
+      : gameCardData.startTime || 'When Full';
+  const pool = tournament
+    ? effectivePrizePool(
+        tournament.prize_pool,
+        tournament.guaranteed_prize,
+        tournament.bounty_pool,
+        tournament.total_rake,
+        tournament.prize_pool_finalized === true
+      )
+    : 0;
+
   // The page can establish a stacking context below the global header.
   // Keep the modal at the body layer so its close control stays reachable.
   return createPortal(
@@ -1084,9 +1119,9 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
       {privateInvite.element}
       <aside
         ref={panelRef}
-        className={`glp${isCash ? ' glp--cash' : ''}`}
+        className={`glp${isCash ? ' glp--cash' : showcase ? ' glp--showcase' : ''}`}
         style={isCash ? cashLobbySurface : undefined}
-        data-popup-chassis={isCash ? 'none' : undefined}
+        data-popup-chassis={isCash || showcase ? 'none' : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={`${entry.name} Lobby`}
@@ -1116,7 +1151,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         </header>
 
         <div className="glp__scroll">
-          {panelIsSatellite && (
+          {panelIsSatellite && !showcase && (
             <div className="glp__satellite-target" role="note" aria-label="Ticket Destination">
               {satelliteDestination || 'Loading Satellite Destination...'}
             </div>
@@ -1128,6 +1163,21 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               presentation="auto"
               className="glp__arena-card"
             />
+          ) : showcase ? (
+            <EventShowcase
+              key={entry.id}
+              entry={entry}
+              data={gameCardData}
+              actions={gameCardActions}
+              satellite={panelIsSatellite}
+              tickets={guaranteedTickets}
+              destination={satelliteDestination}
+              pool={pool}
+              starts={startLabel}
+              stack={panelStartingChips}
+              blinds={panelBlinds}
+              invite={inviteButton}
+            />
           ) : (
             <ArenaEventCard
               data={gameCardData}
@@ -1135,7 +1185,18 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               destination={satelliteDestination}
             />
           )}
-          {(isCash || (entry.status !== 'completed' && entry.status !== 'closed')) && (
+          {showcase && inviteFallbackUrl && (
+            <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
+          )}
+          {showcase && (
+            <div className="es-more">
+              <span>{entry.statusLabel}</span>
+              <button type="button" onClick={gameCardActions.onSecondary}>
+                Details
+              </button>
+            </div>
+          )}
+          {!showcase && (isCash || (entry.status !== 'completed' && entry.status !== 'closed')) && (
             <div className="glp__invite-bar">
               {isCash && (
                 <div className="glp__seating-copy">
@@ -1148,22 +1209,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                   </div>
                 </div>
               )}
-              {entry.status !== 'completed' && entry.status !== 'closed' && (
-                <button
-                  type="button"
-                  className="glp__invitebtn"
-                  onClick={() => void handleInviteToGame()}
-                >
-                  <InviteLinkIcon />
-                  <span>
-                    {inviteFeedback === 'copied'
-                      ? 'Invite Link Copied'
-                      : inviteFeedback === 'shared'
-                        ? 'Invite Link Shared'
-                        : 'Invite To Game'}
-                  </span>
-                </button>
-              )}
+              {inviteButton}
               {inviteFallbackUrl && (
                 <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
               )}
@@ -1421,7 +1467,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
 
           {/* ── TOURNAMENT / SPIN / HEADS-UP LOBBY ── */}
           {!isCash && (
-            <>
+            <EventDetails key={`details-${entry.id}`} collapsed={showcase}>
               {entry.kind === 'mtt' && (
                 <nav className="glp__tabs" role="tablist" aria-label="Tournament Details">
                   {(['overview', 'structure', 'payouts'] as TournTab[]).map((t, i, all) => (
@@ -1811,7 +1857,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                   Open Full Tournament Lobby
                 </Link>
               )}
-            </>
+            </EventDetails>
           )}
 
           <div className="glp__foot">
@@ -1855,5 +1901,16 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
       </aside>
     </div>,
     document.body
+  );
+}
+
+function EventDetails({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
+  return collapsed ? (
+    <details className="es-details">
+      <summary>Game Information And Rules</summary>
+      {children}
+    </details>
+  ) : (
+    <>{children}</>
   );
 }

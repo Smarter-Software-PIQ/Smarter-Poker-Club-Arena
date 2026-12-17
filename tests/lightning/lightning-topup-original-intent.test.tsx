@@ -97,7 +97,10 @@ describe('manual and automatic Lightning original top-up requests', () => {
         { vital: true }
       );
       expect(
-        source.includes("handleAddChips(amount, opId, { source: 'manual', onTerminalRefusal })")
+        source.includes("handleAddChips(amount, opId, { source: 'manual', onTerminalRefusal })") ||
+          source.includes(
+            "handleAddChipsRef.current(amount, opId, { source: 'manual', onTerminalRefusal })"
+          )
       ).toBe(true);
     }
   );

@@ -1,4 +1,4 @@
-import { classifyHeldStall, type HeldTableStall } from './engine/heldTableStall.js';
+import { classifyHeldStall, HELD_STALL_MS, type HeldTableStall } from './engine/heldTableStall.js';
 import { onWakeCashTable } from './cluster/cashSeatCommittedSignal.js';
 import {
   SPIN_MAX_TWO_OF_THREE,
@@ -27,7 +27,10 @@ import {
   summarizeHorseActionClamped,
   summarizeHorseUpgradeAuthorities,
 } from './observability/horseTelemetrySummary.js';
-import { horseDecisionJournalHealth } from './services/HorseDecisionJournal.js';
+import {
+  horseDecisionJournalHealth,
+  horseDecisionJournalWorkerMemories,
+} from './services/HorseDecisionJournal.js';
 import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
@@ -114,6 +117,10 @@ import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
 } from './services/supabase/eventDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  backgroundDbBulkheadPrometheusLines,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -272,6 +279,11 @@ import {
   equityGovernorSamplerLateMs,
   eventLoopDelayP50,
   eventLoopDelayP99,
+  eventLoopDelayRecentP95,
+  eventLoopDelayRecentP99,
+  eventLoopDelayRecentMax,
+  eventLoopLag,
+  ENGINE_METRICS_ENABLED,
   horseDecisionWorkerActiveJobAgeMs,
   horseDecisionWorkerEventLoopDelayP50,
   horseDecisionWorkerEventLoopDelayP99,
@@ -289,6 +301,7 @@ import {
   equityWorkerPoolQueueDepth,
   equityWorkerPoolOldestQueuedAgeMs,
   equityWorkerPoolLastCompletionAgeMs,
+  refreshNextHandGapGauges,
   mainEventLoopGovernorSamplerLateMs,
   mainEventLoopGovernorScale,
   leaseRenewalPassesTotal,
@@ -472,7 +485,11 @@ import {
   type HandoffUnit,
 } from './handoff/RollingHandoffCoordinator.js';
 import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
-import { supabase as rollingHandoffDatabase } from './services/supabase/client.js';
+import {
+  getSupabaseKeepAliveStats,
+  supabase as rollingHandoffDatabase,
+  warmSupabaseKeepAlivePool,
+} from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
   launchWouldCrossLastHand,
@@ -816,7 +833,7 @@ export class GameServer {
    * durable state: the refusal code and when the table may be asked again.
    * Optional so a bare test server needs no setup; created on first hold.
    */
-  private retainedHandHolds?: Map<string, { code: string; until: number }>;
+  private retainedHandHolds?: Map<string, { code: string; until: number; heldSince?: number }>;
   /** One caller-selected protocol-2 generation reused by one causal admission retry. */
   private directTableAdmissionLeaseGenerations = new Map<string, string>();
   /** Exact acquired generations whose local proof expired before admission. */
@@ -2046,7 +2063,12 @@ export class GameServer {
   private holdRetainedHandRefusal(tableId: string, code: string): void {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
-    holds.set(tableId, { code, until: Date.now() + RETAINED_HAND_REFUSAL_RECHECK_MS });
+    const now = Date.now();
+    holds.set(tableId, {
+      code,
+      until: now + RETAINED_HAND_REFUSAL_RECHECK_MS,
+      heldSince: previous?.heldSince ?? now,
+    });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
     markRetainedHandHold(tableId);
     if (previous?.code === code) return;
@@ -2077,7 +2099,7 @@ export class GameServer {
   }
 
   /** Read-only view for /health and tests. */
-  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number }> {
+  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number; heldSince?: number }> {
     return this.retainedHandHolds ?? new Map();
   }
 
@@ -4610,7 +4632,9 @@ export class GameServer {
    * nothing said so). See services/supabase/handOutboxMetrics.ts.
    */
   private handOutboxMetrics = new HandOutboxMetrics();
-  private lifecycle = new HorseLifecycleManager();
+  private lifecycle = new HorseLifecycleManager({
+    isTableEngineActive: (tableId) => this.tableEngines.has(tableId),
+  });
 
   /**
    * Liveness the engine cannot fake — see services/DealRateVerifier.ts.
@@ -5375,6 +5399,9 @@ export class GameServer {
       console.log('[GameServer] HANDOFF SUCCESSOR in maintenance or test mode: staying inert.');
       return;
     }
+    // Wave 7B: Pre-warm 4 TLS keep-alive sockets on sharedSupabaseDispatcher
+    // before leadership claim / table thaw (strict 2s cap, never throws).
+    await warmSupabaseKeepAlivePool(4);
     const endLeadershipPhase = this.bootTimeline.begin('leadership_claim');
     // A successor neither claims nor renews here (claimLeadershipAsHandoffSuccessor
     // decides that, strictly); a takeover was just granted the row.
@@ -6790,11 +6817,15 @@ export class GameServer {
     }
     const performance = EngineTelemetry.aggregateFleetPerformance(liveTelemetries);
     let journalCatalogBytes: number | null = null;
+    let journalWorkerMemories: ReturnType<typeof horseDecisionJournalWorkerMemories> = [];
     try {
       journalCatalogBytes = horseDecisionJournalHealth()?.catalogBytes ?? null;
+      journalWorkerMemories = horseDecisionJournalWorkerMemories();
     } catch {
       journalCatalogBytes = null;
+      journalWorkerMemories = [];
     }
+    const eventLoopDelay = snapshotEventLoopDelay();
     const status = {
       // ── Phase 5.1.4: spec-compliant top-level fields (master plan §8.1.4)
       //   status: 'ok' while the dealer loop is running, 'degraded' otherwise
@@ -6924,7 +6955,9 @@ export class GameServer {
       memory: buildMemoryHealthBreakdown(
         processMemoryHealth(),
         liveHorseDecision.workers,
-        journalCatalogBytes
+        journalCatalogBytes,
+        equityWorkers.workerMemory,
+        journalWorkerMemories
       ),
       // Phase 6: what the process is DOING about that memory (soft: no new
       // cash tables + journal ring bounded; hard: controlled hand-off).
@@ -6958,6 +6991,8 @@ export class GameServer {
       nextHandGap: nextHandGap.snapshot(),
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
+      backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
       // are seated. Horses are excluded — they do not care.
@@ -7067,7 +7102,8 @@ export class GameServer {
             .reduce((max, t) => Math.max(max, t.msSinceLoopPhase), 0) / 1000
         ),
       },
-      eventLoopDelay: snapshotEventLoopDelay(),
+      eventLoopDelay,
+      eventLoop: eventLoopDelay,
       ...(livenessQuery
         ? { tableLiveness: selectPublicTableLiveness(tableLiveness, livenessQuery) }
         : {}),
@@ -7609,6 +7645,8 @@ export class GameServer {
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
       ...eventDbBulkheadPrometheusLines(),
+      // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
+      ...backgroundDbBulkheadPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
       ...(() => {
         let parked = 0;
@@ -7715,6 +7753,23 @@ export class GameServer {
         // impossible to confuse with the worker core.
         eventLoopDelayP50.set(Number.isFinite(main.p50Ms) ? main.p50Ms : 0);
         eventLoopDelayP99.set(Number.isFinite(main.p99Ms) ? main.p99Ms : 0);
+        const recentEventLoop = snapshotEventLoopDelay().recentWindow;
+        eventLoopDelayRecentP95.set(
+          Number.isFinite(recentEventLoop.p95Ms) ? recentEventLoop.p95Ms : 0
+        );
+        eventLoopDelayRecentP99.set(
+          Number.isFinite(recentEventLoop.p99Ms) ? recentEventLoop.p99Ms : 0
+        );
+        eventLoopDelayRecentMax.set(
+          Number.isFinite(recentEventLoop.maxMs) ? recentEventLoop.maxMs : 0
+        );
+        if (
+          ENGINE_METRICS_ENABLED &&
+          Number.isFinite(recentEventLoop.p95Ms) &&
+          recentEventLoop.sampleCount > 0
+        ) {
+          eventLoopLag.observe(recentEventLoop.p95Ms);
+        }
         mainEventLoopGovernorScale.set(Number.isFinite(main.scale) ? main.scale : 1);
         mainEventLoopGovernorSamplerLateMs.set(
           Number.isFinite(main.timerLateMs) ? main.timerLateMs : 0
@@ -7755,6 +7810,7 @@ export class GameServer {
         equityWorkerPoolQueueDepth.set(equityWorkers.queueDepth);
         equityWorkerPoolOldestQueuedAgeMs.set(equityWorkers.oldestQueuedAgeMs);
         equityWorkerPoolLastCompletionAgeMs.set(equityWorkers.lastCompletionAgeMs ?? -1);
+        refreshNextHandGapGauges(nextHandGap.snapshot());
         return [];
       })(),
       ...alwaysOnPrometheusLines(),
@@ -7968,6 +8024,20 @@ export class GameServer {
       } catch {
         // An engine that cannot be read is not named here; the reapers own it.
       }
+    }
+    const nowMs = Date.now();
+    for (const [tableId, hold] of this.retainedHandHolds ?? []) {
+      if (exclude.has(tableId) || out.some((entry) => entry.tableId === tableId)) continue;
+      const msHeld =
+        hold.heldSince !== undefined ? Math.max(0, nowMs - hold.heldSince) : HELD_STALL_MS + 1;
+      if (msHeld <= HELD_STALL_MS) continue;
+      out.push({
+        tableId,
+        dealable: 0,
+        secsIdle: Math.round(msHeld / 1000),
+        reason: 'held_original_unstarted',
+        heldBy: [`retained_hand_refusal:${hold.code}`],
+      });
     }
     return out.sort((x, y) => y.secsIdle - x.secsIdle);
   }
@@ -11642,11 +11712,19 @@ export class GameServer {
   static readonly STUCK_TOURNAMENT_HANDOFF_SPACING_MS = 10 * 60_000;
   /**
    * An admitted elimination sweep normally settles inside its 5 s work budget
-   * plus one 15 s Supabase attempt. Two minutes in flight means it is stalled
-   * and no bust of that event can be recorded (see
+   * plus one 15 s Supabase attempt. Two minutes stuck in a single step or with
+   * an unrecorded bust waiting means it is stalled and no bust of that event
+   * can be recorded (see
    * TournamentManagerBase.requestSuccessorForStalledEliminationSweep).
    */
   static readonly STALLED_ELIMINATION_SWEEP_MS = 2 * 60_000;
+  /**
+   * Hard upper bound on a single elimination sweep that keeps advancing steps
+   * (keeping `msInStep` and `msBustWaiting` below 2 minutes) yet never finishes
+   * its pass. Catches step-cycling livelocks without interrupting a healthy
+   * 20-bust batch recording smoothly under transient DB contention.
+   */
+  static readonly STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS = 10 * 60_000;
   private stalledSweepLastHandoffAt?: Map<string, number>;
   private stuckTournamentTableSince?: Map<string, number>;
   private stuckTournamentTableHandoffs?: Map<string, number>;
@@ -11792,10 +11870,20 @@ export class GameServer {
     const sweepLastAt$ = (this.stalledSweepLastHandoffAt ??= new Map());
     for (const [tournamentId, manager] of this.tournamentEngines) {
       const stalled = manager.getStalledEliminationSweep?.(now);
+      if (!stalled) continue;
+      // An elimination sweep recording a large bust batch advances
+      // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
+      // recorded bust. Checking `msInFlight >= 2m` alone falsely triggered
+      // full-tournament successor drains (69-145 s freezes) while `msInStep`
+      // and `msBustWaiting` were 2-8 s (Prime Time Free Buy, 2026-12-15).
+      // Gate the 2-minute trigger on actual step stall (`msInStep` when a
+      // step is tracked, falling back to `msInFlight` when `step === null`)
+      // or `msBustWaiting`, with a 10-minute absolute livelock ceiling.
+      const msInCurrentStep = stalled.step !== null ? stalled.msInStep : stalled.msInFlight;
       if (
-        !stalled ||
-        (stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
-          stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS)
+        msInCurrentStep < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
+        stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
+        stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
       )
         continue;
       const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);
@@ -16472,7 +16560,31 @@ export class GameServer {
           return;
         }
         const m = manager(unit);
-        if (m) for (const engine of managerTables(m)) engine.resumeFromMaintenance();
+        if (m) {
+          const entries = m
+            .getTableIds()
+            .map((id) => ({ id, engine: this.tableEngines.get(id) }))
+            .filter(
+              (entry): entry is { id: string; engine: ServerTableEngine } =>
+                entry.engine !== undefined
+            );
+          if (entries.length <= 2) {
+            for (const { engine } of entries) engine.resumeFromMaintenance();
+          } else {
+            entries[0]!.engine.resumeFromMaintenance();
+            for (let i = 1; i < entries.length; i += 1) {
+              const { id: tableId, engine } = entries[i]!;
+              const delayMs = Math.min(1_200, i * 25);
+              const timer = setTimeout(() => {
+                if (!this.running || isMaintenanceFrozen()) return;
+                if (this.tournamentEngines.get(unit.key) !== m || !m.isRunning()) return;
+                if (this.tableEngines.get(tableId) !== engine || !engine.isRunning()) return;
+                engine.resumeFromMaintenance();
+              }, delayMs);
+              timer.unref?.();
+            }
+          }
+        }
       },
 
       boundaryState: (unit) => {

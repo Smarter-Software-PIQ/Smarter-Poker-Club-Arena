@@ -1,3 +1,5 @@
+import { mttTitle } from '../../utils/mttTitle';
+import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { titleCase } from '../../utils/titleCase';
 import type { ArenaGameCardActions, ArenaGameCardData } from './game-cards/arenaGameCardTypes';
 import type { LobbyTournamentRow } from './lobbyEntries';
@@ -30,8 +32,15 @@ export function ArenaEventCard({
           ? chips
           : trophy;
   return (
-    <article className="glp__arena-card arena-event-card" aria-label={data.title}>
-      <ArenaLobbyTitle name={data.title} format={row} kind={entry?.kind} />
+    <article
+      className="glp__arena-card arena-event-card"
+      aria-label={entry?.kind === 'mtt' ? mttTitle(row, data.title) : data.title}
+    >
+      {entry?.kind === 'mtt' && row && format !== 'satellite' ? (
+        <MttArtwork tournament={row} variant="card" />
+      ) : (
+        <ArenaLobbyTitle name={data.title} format={row} kind={entry?.kind} />
+      )}
       <div className="arena-event-card__body">
         <img src={art} alt="" />
         <div>

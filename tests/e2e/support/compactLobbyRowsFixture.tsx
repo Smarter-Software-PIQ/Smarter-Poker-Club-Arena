@@ -55,6 +55,10 @@ const tournamentSpecs = [
   },
   {
     id: 'long-pko',
+    status: 'RUNNING',
+    start_time: new Date(Date.now() - 60000).toISOString(),
+    started_at: new Date(Date.now() - 60000).toISOString(),
+    late_reg_mins: 30,
     name: 'Sunday Progressive Knockout Championship',
     guaranteed_prize: 100000,
     is_bounty: true,
@@ -159,7 +163,9 @@ createRoot(document.getElementById('root')!).render(
                 : []
             ),
             favoriteIds: new Set(),
-            onToggleFavorite: () => {},
+            onToggleFavorite: (id) => {
+              document.body.dataset.favorite = id;
+            },
           }}
         />
       </div>

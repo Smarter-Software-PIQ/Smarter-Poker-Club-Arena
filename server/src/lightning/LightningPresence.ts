@@ -119,6 +119,14 @@ export interface PresenceTableReport {
      * the input device of).
      */
     inputDevice?: boolean;
+    /**
+     * Authoritative cashout quarantine veto (2026-12-15): when this seat's
+     * cashout RPC timed out or errored with an unconfirmed DB outcome
+     * (`ServerTableEngineBase.isCashoutOutcomeUnconfirmed`), the anchor engine
+     * marks the player quarantined so Lightning matching withholds them via
+     * `pDisconnected` even if a room socket still reports `connected`.
+     */
+    quarantined?: boolean;
   }>;
 }
 
@@ -173,6 +181,8 @@ export class LightningPresence {
     const anywhere = new Map<string, SeatPresence>();
     /** Only observations of the device that plays the player's Lightning seat. */
     const device = new Map<string, SeatPresence>();
+    /** Seats quarantined by an anchor engine after an unconfirmed cashout outcome. */
+    const quarantined = new Set<string>();
     const platforms = new Map<string, LightningDevicePlatform>();
     let anchorTables = 0;
     for (const report of this.source()) {
@@ -185,8 +195,9 @@ export class LightningPresence {
       }
       if (report.clusterId !== clusterId) continue;
       anchorTables++;
-      for (const { userId, presence, inputDevice } of report.players) {
+      for (const { userId, presence, inputDevice, quarantined: isQuarantined } of report.players) {
         if (!userId) continue;
+        if (isQuarantined === true) quarantined.add(userId);
         anywhere.set(userId, merge(anywhere.get(userId), presence));
         if (inputDevice !== false) device.set(userId, merge(device.get(userId), presence));
       }
@@ -201,8 +212,15 @@ export class LightningPresence {
     // played, so they are UNKNOWN for matching - withheld, never dealt into a
     // hand whose clock they cannot see. One rule for every player: a horse is
     // present through its own input device, the anchor engine that drives it.
+    // An authoritative cashout quarantine from an anchor engine vetoes matching
+    // regardless of any room socket report so an unconfirmed departure is never
+    // dealt into a new Lightning hand.
     const seen = new Map<string, SeatPresence>();
     for (const [userId, everywhere] of anywhere) {
+      if (quarantined.has(userId)) {
+        seen.set(userId, 'unknown');
+        continue;
+      }
       const own = device.get(userId);
       seen.set(userId, own ?? (everywhere === 'connected' ? 'unknown' : everywhere));
     }

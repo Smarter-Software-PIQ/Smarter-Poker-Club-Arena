@@ -6,6 +6,7 @@ import { soundService } from '../../services/SoundService';
 import { money } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { PurchaseConsole, PurchaseText } from './PurchaseConsole';
 import './RebuyModal.css';
 
@@ -62,6 +63,11 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
   onPlayDiamonds,
 }) => {
   const dialogRef = useFocusTrap(isOpen, '#rebuy-modal-title');
+  const dismiss = () => {
+    if (isProcessing || purchaseUnconfirmed) return;
+    onClose();
+  };
+  useDialogEscape(isOpen, dismiss, false, isProcessing || purchaseUnconfirmed);
   if (!isOpen) return null;
 
   // The advertised total is whole, but its prize/fee split is cent-accurate.
@@ -75,10 +81,6 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
   const canAfford =
     fundingUnit !== null && (balanceUnknown || (walletBalance as number) >= totalCost);
   const canConfirm = purchaseUnconfirmed || canAfford;
-  const dismiss = () => {
-    if (isProcessing || purchaseUnconfirmed) return;
-    onClose();
-  };
   const primaryLabel = isProcessing
     ? 'Working'
     : purchaseUnconfirmed
@@ -93,12 +95,6 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
         className="addon-console"
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            dismiss();
-          }
-        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="rebuy-modal-title"

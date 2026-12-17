@@ -59,7 +59,9 @@ afterEach(() => {
 
 describe('the first-month price line', () => {
   it('words the amounts in USD with no currency symbol, Title Case, no em dash', () => {
-    expect(VIP_INTRO_PRICE_LINE).toBe('First Month 1 USD, Then 20 USD Per Month. Cancel Anytime.');
+    expect(VIP_INTRO_PRICE_LINE).toBe(
+      'First Month 1 USD With 500 Diamonds And 25 Chips, Then 20 USD Per Month. Cancel Anytime.'
+    );
     expect(VIP_REGULAR_PRICE_LINE).toBe('20 USD Per Month. Cancel Anytime.');
     for (const line of [
       VIP_INTRO_PRICE_LINE,

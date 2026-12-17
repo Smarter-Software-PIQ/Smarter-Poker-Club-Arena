@@ -16,16 +16,16 @@ export const BANKROLL_CHALLENGE = {
 
 export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[] = [
   {
-    title: 'Sign Up And Verify',
-    line: 'Eligible New Players Can Start With 25 Free Chips. Verify Your Phone And Complete Your Midway Union Club Membership. After January 1, 2027, You Must Also Sign Up Under KingFish.',
+    title: 'Sign Up And Join VIP',
+    line: 'Eligible New Players Start With The 25 Chips That Come With The 1 USD First Month Of VIP, Once Per Account. Complete Your Midway Union Club Membership. After January 1, 2027, You Must Also Sign Up Under KingFish.',
   },
   {
-    title: '25 Free Chips, Added Automatically',
-    line: 'Your 25 Free Chips Are Added To Your Club Wallet The Moment You Qualify, And Your Challenge Starts There.',
+    title: '25 Chips, Added Automatically',
+    line: 'Your 25 Chips Are Added To Your Club Wallet The Moment You Qualify, And Your Challenge Starts There.',
   },
   {
     title: 'Starts From Your 25 Alone',
-    line: 'Your Challenge Starts From Your 25 Free Chips Only. If Chips Were Added To Your Account Before Your 25 Free Chips, From Anyone, The Challenge Does Not Apply.',
+    line: 'Your Challenge Starts From Your 25 Signup Chips Only. If Chips Were Added To Your Account Before Your 25 Signup Chips, From Anyone, The Challenge Does Not Apply.',
   },
   {
     title: 'Turn 25 Into 1,000',
@@ -33,7 +33,7 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: '45-Day Time Limit',
-    line: 'The Challenge Is Capped At 45 Days From When Your 25 Free Chips Are Paid. If You Do Not Reach 1,000 Chips Within 45 Days, Your Challenge Ends And You Are Not Eligible For The 2,500 Chip Bonus.',
+    line: 'The Challenge Is Capped At 45 Days From When Your 25 Signup Chips Are Paid. If You Do Not Reach 1,000 Chips Within 45 Days, Your Challenge Ends And You Are Not Eligible For The 2,500 Chip Bonus.',
   },
   {
     title: 'No Chip Dumping',
@@ -73,15 +73,20 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
  * After that, players who sign up under KingFish and verify their phone get
  * 25 free chips. The email is not a condition (Dan, 2026-12-08: "they get the
  * chips and diamonds and vip for verifying there phone, not the email").
+ *
+ * Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The
+ * 25 Chips come with the 1 USD first month of VIP, new players once per account,
+ * so the player copy below says that. The signup door itself lives in the
+ * migrations and must follow.
  */
 export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string }[] = [
   {
     title: 'New Players, Through January 1, 2027',
-    line: 'Through January 1, 2027, Eligible New Players Under Any Agent Or Without An Agent Receive 25 Free Chips Automatically After Phone Verification And Midway Union Club Membership Are Complete.',
+    line: 'Through January 1, 2027, Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete.',
   },
   {
     title: 'After That, KingFish Signups',
-    line: 'After That, Eligible New Players Must Sign Up Under KingFish, Verify Their Phone, And Complete Their Midway Union Club Membership To Receive 25 Free Chips.',
+    line: 'After That, Eligible New Players Must Sign Up Under KingFish, Join VIP For 1 USD, And Complete Their Midway Union Club Membership To Receive 25 Chips.',
   },
   {
     title: 'Paid From The Union',

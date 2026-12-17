@@ -188,6 +188,7 @@ export function TickerRail({
   return (
     <div
       ref={containerRef}
+      aria-label="Tournament Announcements"
       className={`mtt-ticker${leaving ? ' mtt-ticker--leaving' : ''}`}
       data-tone={primary.tone}
       data-static={marquee.isStatic ? 'true' : 'false'}

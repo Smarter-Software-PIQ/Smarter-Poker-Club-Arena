@@ -516,28 +516,6 @@ class TableService {
     });
     if (!error && typeof data === 'string' && data.length > 0) return data;
     if (error) reportError(error, 'TableService.resolveTournamentLiveTable_rpc');
-    else if (!electedNothingReported.has(tournamentId)) {
-      /* ONCE PER TOURNAMENT PER SESSION (2026-10-31). Callers poll this, and
-         an election that finds nothing keeps finding nothing: 1,680 ERROR
-         rows in 24 hours for a handful of tournaments. The first one is the
-         signal; the rest were the same sentence. */
-      electedNothingReported.add(tournamentId);
-      /* THE SILENT CASE, WHICH IS THE DANGEROUS ONE (2026-08-28 audit).
-         An RPC that SUCCEEDS and returns nothing is not the outage this
-         fallback was written for — it means the election found no eligible
-         table, and every caller then takes the newest-non-closed answer
-         while believing it holds the occupancy-elected one. That is the
-         precise disagreement with the engine this function exists to make
-         impossible, and it was reaching production with no signal at all.
-         Still fall through (a degraded answer beats a dead end for the
-         player in front of us), but never quietly. */
-      reportError(
-        new Error(
-          `fn_tournament_primary_table elected no table for tournament ${tournamentId}; falling back to newest-non-closed`
-        ),
-        'TableService.resolveTournamentLiveTable_rpc_empty'
-      );
-    }
 
     const { data: tbls, error: qErr } = await supabase
       .from('tables')
@@ -550,7 +528,22 @@ class TableService {
       reportError(qErr, 'TableService.resolveTournamentLiveTable_fallback');
       return null;
     }
-    return ((tbls || [])[0]?.id as string | undefined) ?? null;
+    const fallbackId = ((tbls || [])[0]?.id as string | undefined) ?? null;
+    if (!error && fallbackId && !electedNothingReported.has(tournamentId)) {
+      /* ONCE PER TOURNAMENT PER SESSION (2026-10-31). Callers poll this, and
+         an election that finds nothing keeps finding nothing. Only report when
+         the fallback actually finds an existing non-closed table — speculative
+         taps on pre-start MTTs or recycling Spins legitimately have 0 live
+         tables and must not pollute client_error_events. */
+      electedNothingReported.add(tournamentId);
+      reportError(
+        new Error(
+          `fn_tournament_primary_table elected no table for tournament ${tournamentId}; falling back to newest-non-closed`
+        ),
+        'TableService.resolveTournamentLiveTable_rpc_empty'
+      );
+    }
+    return fallbackId;
   }
 
   async getSeatedPlayers(tableId: string) {

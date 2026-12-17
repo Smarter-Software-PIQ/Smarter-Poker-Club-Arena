@@ -1,4 +1,11 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
+import { buildSync } from 'esbuild';
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import type { Card, CardRank, CardSuit } from '../../types.js';
@@ -171,7 +178,7 @@ class ScriptedEquityWorker {
   }
 
   /** Answer a posted operation (the latest by default) with a well-formed result. */
-  answer(id = this.sent.at(-1)!.id): void {
+  answer(id = this.sent.at(-1)!.id, memory?: Record<string, unknown>): void {
     const operation = this.sent.find((message) => message.id === id)!;
     if (operation.type === 'INSURANCE_ALL') {
       this.emit('message', {
@@ -181,9 +188,15 @@ class ScriptedEquityWorker {
           { equity: 82, strictLossPct: 18, pushPct: 0, exact: false, runouts: 6000 },
           { equity: 18, strictLossPct: 82, pushPct: 0, exact: false, runouts: 6000 },
         ],
+        ...(memory ? { memory } : {}),
       });
     } else {
-      this.emit('message', { type: 'EQUITY_RESULT', id, equities: [0.82, 0.18] });
+      this.emit('message', {
+        type: 'EQUITY_RESULT',
+        id,
+        equities: [0.82, 0.18],
+        ...(memory ? { memory } : {}),
+      });
     }
   }
 
@@ -866,4 +879,131 @@ describe('equity queue byte accounting', () => {
     await first;
     await pool.shutdown();
   });
+
+  it('recycles a worker at an idle boundary after heapUsedBytes exceeds maxWorkerHeapUsedBytes without failing the job or spending respawnBudget (2026-12-15 Wave 3B)', async () => {
+    vi.useFakeTimers({ now: 1_760_000_000_000 });
+    try {
+      const { pool, workers } = scriptedPool({
+        maxWorkerHeapUsedBytes: 64 * 1024 * 1024,
+        respawnBudget: 3,
+      });
+      const ready = pool.ready();
+      workers[0].ready();
+      await ready;
+
+      const job = pool.estimateEquity(HANDS, []);
+      workers[0].answer(undefined, {
+        source: 'node_v8_heap_statistics',
+        threadId: 1,
+        shardIndex: 0,
+        sampledAtMs: Date.now(),
+        heapUsedBytes: 96 * 1024 * 1024,
+        heapTotalBytes: 128 * 1024 * 1024,
+        heapLimitBytes: 256 * 1024 * 1024,
+      });
+      expect(await job).toEqual([0.82, 0.18]);
+      // Worker terminated and replacement spawned cleanly with intact respawnBudget and null lastError.
+      expect(workers[0].terminateCalls).toBe(1);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(workers).toHaveLength(2);
+      workers[1].ready();
+      expect(pool.status()).toMatchObject({
+        phase: 'ready',
+        readyWorkers: 1,
+        respawnBudgetRemaining: 3,
+        lastError: null,
+      });
+      await pool.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('surfaces synchronous workerFactory spawn errors on ready timeout instead of masking them', async () => {
+    vi.useFakeTimers({ now: 1_760_000_000_000 });
+    try {
+      const pool = new EquityWorkerPool({
+        size: 1,
+        readyTimeoutMs: 200,
+        respawnBudget: 0,
+        workerFactory: () => {
+          throw new Error('Initiated Worker with invalid execArgv flags: --max-semi-space-size=64');
+        },
+      });
+      const ready = pool.ready();
+      const caught = ready.catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(250);
+      const err = await caught;
+      expect(err).toBeInstanceOf(EquityWorkerUnavailableError);
+      expect((err as Error).message).toContain('did not become ready within 200ms');
+      expect((err as Error).message).toContain('--max-semi-space-size=64');
+      await pool.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('boots a real EquityWorkerPool under the exact production server/Dockerfile Node CMD flags (2026-12-15 Backup catch)', async () => {
+    const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const dockerfile = readFileSync(resolve(serverRoot, 'Dockerfile'), 'utf8');
+    const cmdLine = dockerfile
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.startsWith('CMD ['));
+    expect(cmdLine).toBeTruthy();
+    const cmdTokens = JSON.parse(cmdLine!.slice('CMD '.length)) as string[];
+    const nodeFlags = cmdTokens.slice(1, -1);
+    expect(nodeFlags).toContain('--max-semi-space-size=64');
+    expect(nodeFlags).toContain('--max-old-space-size=12288');
+
+    const workDir = mkdtempSync(join(tmpdir(), 'eq-docker-flags-'));
+    try {
+      buildSync({
+        entryPoints: [
+          fileURLToPath(new URL('./EquityWorkerPool.ts', import.meta.url)),
+          fileURLToPath(new URL('./equityWorker.ts', import.meta.url)),
+        ],
+        outdir: workDir,
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+      });
+      const bootFile = join(workDir, 'boot.mjs');
+      const poolUrl = pathToFileURL(join(workDir, 'EquityWorkerPool.js')).href;
+      writeFileSync(
+        bootFile,
+        [
+          `import { EquityWorkerPool } from ${JSON.stringify(poolUrl)};`,
+          'const keepAlive = setTimeout(() => {}, 15000);',
+          'const pool = new EquityWorkerPool({ size: 1, readyTimeoutMs: 10000 });',
+          'try {',
+          '  const status = await pool.ready();',
+          "  const eq = await pool.estimateEquity([[{ rank: 'A', suit: 'spades' }, { rank: 'A', suit: 'hearts' }], [{ rank: 'K', suit: 'spades' }, { rank: 'K', suit: 'hearts' }]], [], [], 500, {}, 7);",
+          '  console.log(JSON.stringify({ phase: status.phase, readyWorkers: status.readyWorkers, eq, lastError: status.lastError }));',
+          '} finally {',
+          '  clearTimeout(keepAlive);',
+          '  await pool.shutdown();',
+          '}',
+        ].join('\n')
+      );
+
+      const execFileAsync = promisify(execFile);
+      const { stdout } = await execFileAsync(process.execPath, [...nodeFlags, bootFile], {
+        cwd: workDir,
+        timeout: 20_000,
+      });
+      const parsed = JSON.parse(stdout.trim()) as {
+        phase: string;
+        readyWorkers: number;
+        eq: number[];
+        lastError: string | null;
+      };
+      expect(parsed.phase).toBe('ready');
+      expect(parsed.readyWorkers).toBe(1);
+      expect(parsed.lastError).toBeNull();
+      expect(parsed.eq[0]).toBeGreaterThan(0.7);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }, 25_000);
 });

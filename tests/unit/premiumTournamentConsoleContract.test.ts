@@ -132,7 +132,9 @@ describe('tournament lobby shell contract', () => {
 
 describe('approved premium cash-table machine contract', () => {
   it('scopes the premium machine to cash lobbies', () => {
-    expect(GAME_PANEL).toContain("className={`glp${isCash ? ' glp--cash' : ''}`}");
+    expect(GAME_PANEL).toContain(
+      "className={`glp${isCash ? ' glp--cash' : showcase ? ' glp--showcase' : ''}`}"
+    );
     expect(GAME_PANEL).toContain('className="glp__arena-card"');
     expect(GAME_PANEL).toContain('arenaGameCardDataFromEntry(entry)');
     expect(GAME_PREMIUM).toContain('.glp--cash .glp__arena-card');

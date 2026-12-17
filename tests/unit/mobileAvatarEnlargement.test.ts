@@ -126,6 +126,30 @@ describe('mobile avatar paint fitting', () => {
     });
   });
 
+  it('tournament plates keep their shared dimensions instead of per-seat frame enlargement', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const page = document.createElement('div');
+    page.className = 'table-page table-page--tournament';
+    page.innerHTML =
+      '<div class="table-surface"></div><div class="table-scaler"><div class="seat seat--hero"><div class="seat__info"></div></div><div class="seat"><div class="seat__info"></div></div></div>';
+    const scaler = page.querySelector<HTMLElement>('.table-scaler')!;
+    const state = createMobilePaintState();
+    const measured = vi.spyOn(scaler, 'getBoundingClientRect');
+    // Seed a residual cash frame property and cached frame choice to verify
+    // transitioning into tournament mode strips stale inline properties too.
+    const firstInfo = page.querySelector<HTMLElement>('.seat__info')!;
+    firstInfo.style.setProperty('--sp-frame-w', '110px');
+    firstInfo.style.setProperty('--sp-frame-h', '58px');
+    state.frames.set(firstInfo, { scale: 1.1, x: 0, y: 0, parts: [], origin: [0, 0] });
+    enlargeMobileFrames(scaler, page, new Map(), state);
+    expect(measured).not.toHaveBeenCalled();
+    expect(state.frames.size).toBe(0);
+    for (const info of page.querySelectorAll<HTMLElement>('.seat__info')) {
+      expect(info.style.getPropertyValue('--sp-frame-w')).toBe('');
+      expect(info.style.getPropertyValue('--sp-frame-h')).toBe('');
+    }
+  });
+
   it('enlargeMobileFrames exports --sp-frame-bw, stays idempotent on repeat calls, and clears cleanly on reset', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     vi.stubGlobal('innerWidth', 600);
@@ -197,5 +221,35 @@ describe('mobile avatar paint fitting', () => {
     expect(info.style.getPropertyValue('--sp-frame-w')).toBe('');
     expect(info.style.getPropertyValue('--sp-frame-bw')).toBe('');
     expect(info.style.getPropertyValue('--sp-frame-background')).toBe('');
+  });
+
+  it('invalidates locked uniform scale when a mounted table switches between cash and tournament mode', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('innerWidth', 600);
+    vi.stubGlobal('innerHeight', 1065);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      font: '',
+      measureText: () => ({ width: 20 }),
+    } as unknown as CanvasRenderingContext2D);
+    const { enlargeMobileAvatars } =
+      await import('../../src/components/table/mobileAvatarEnlargement');
+    const page = document.createElement('div');
+    page.className = 'table-page';
+    Object.assign(page.dataset, {
+      seats: '9',
+      hero: 'true',
+      killEnabled: 'false',
+      holeCardCount: '2',
+    });
+    page.innerHTML =
+      '<div class="table-surface"></div><div class="table-scaler"><div class="seat-wrapper" style="left:50%;top:100%"><div class="seat seat--hero"><div class="seat__avatar seat__avatar--bust"><img class="seat__avatar-img"></div><div class="seat__info"></div></div></div></div>';
+    const scaler = page.querySelector<HTMLElement>('.table-scaler')!;
+    const state = createMobilePaintState();
+    state.locked = { ring: '9|true|false|2', railBust: '', tournament: false, uniform: 1.5 };
+    page.classList.add('table-page--tournament');
+    enlargeMobileAvatars(scaler, page, () => [], state);
+    expect(state.locked?.tournament).toBe(true);
+    expect(state.locked?.uniform).toBeUndefined();
+    vi.restoreAllMocks();
   });
 });

@@ -375,34 +375,23 @@ describe('RankingTab UX upgrades and railbird wiring', () => {
     expect(peek.textContent).toContain('Also Seated: LeaderAce, Mongo');
   });
 
-  it('surfaces Live and Reconnecting channel status badges from the realtime subscription', () => {
+  it('does not open a dead postgres_changes subscription on unpublished tournament_players', () => {
     render(<RankingTab {...baseProps()} />);
-    expect(realtimeState.statusCallbacks.length).toBeGreaterThan(0);
-
-    act(() => {
-      realtimeState.statusCallbacks[0]('SUBSCRIBED');
-    });
-    expect(screen.getByRole('status').textContent).toBe('Live');
-
-    act(() => {
-      realtimeState.statusCallbacks[0]('CHANNEL_ERROR', new Error('dropped'));
-    });
-    const badge = screen.getByRole('status');
-    expect(badge.textContent).toBe('Reconnecting');
-    expect(badge.className).toContain('rk-live-dot--warn');
+    expect(realtimeState.statusCallbacks).toHaveLength(0);
+    expect(realtimeState.changeHandlers).toHaveLength(0);
   });
 
-  it('displays rank movement triangles and keeps BB visible alongside chip-delta flash on live updates', () => {
+  it('displays rank movement triangles and keeps BB visible alongside chip-delta flash on standings updates', () => {
     vi.useFakeTimers();
-    render(<RankingTab {...baseProps()} />);
+    const initial = baseProps();
+    const { rerender } = render(<RankingTab {...initial} />);
 
     // Mongo (currently #3 with 18k) surges to 95k -> jumps to #1 (+2 places), LeaderAce drops to #2 (-1).
+    const updatedEntries = initial.entries.map((entry) =>
+      entry.user_id === 'u-follow' ? { ...entry, chips: 95_000 } : entry
+    );
     act(() => {
-      realtimeState.changeHandlers[0]({
-        eventType: 'UPDATE',
-        new: { user_id: 'u-follow', chips: 95_000, status: 'playing', table_id: 'tbl-1' },
-      });
-      vi.advanceTimersByTime(300);
+      rerender(<RankingTab {...initial} entries={updatedEntries} />);
     });
 
     const mongoRow = screen.getByRole('button', { name: /Watch Mongo/ });

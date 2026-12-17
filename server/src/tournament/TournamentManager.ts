@@ -1161,6 +1161,12 @@ export class TournamentManager extends TournamentManagerEliminations {
             receipt.sourceSeatNumber !== member.source_seat_number
           )
             throw new Error('F06 committed source receipt differs from original member');
+          this.emitTournamentSeatMovedEvent(
+            state.source_table_id,
+            member.destination_table_id,
+            member.user_id,
+            receipt
+          );
           this.wakeTournamentBreakArrival(state.break_id, receipt);
         } catch (error) {
           // Durable reconciliation/amendment decides the outcome. Never turn a
@@ -3935,6 +3941,12 @@ export class TournamentManager extends TournamentManagerEliminations {
           true
         );
         this.pendingTournamentSeatMoveOutcomes.delete(requestId);
+        this.emitTournamentSeatMovedEvent(
+          pending.move.fromTableId,
+          pending.move.toTableId,
+          pending.move.playerId,
+          receipt
+        );
         this.tableEngines.get(pending.move.toTableId)?.wakeWaitingForPlayers();
         this.committedSeatShow.moved(pending.move.toTableId);
         console.log(
@@ -4032,6 +4044,12 @@ export class TournamentManager extends TournamentManagerEliminations {
             true
           );
           this.pendingTournamentSeatMoveOutcomes.delete(requestId);
+          this.emitTournamentSeatMovedEvent(
+            item.input.sourceTableId,
+            item.input.destinationTableId,
+            item.input.userId,
+            receipt
+          );
           console.log(
             `[Tournament:${this.tournamentId.slice(0, 8)}] Quarantined move ${receipt.requestId.slice(0, 8)} replay certified before engine release`
           );
@@ -4985,6 +5003,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (!this.isProcessingEliminations || this.boundaryBalanceInFlight || !this.running) return;
     if (isMaintenanceFrozen() || !this.hasParkedGapBalanceSource()) return;
     if (!this.eliminationMutationAllowed()) return;
+    this.noteEliminationSweepStep('boundary_balance');
     try {
       await this.balanceParkedGapSources();
     } catch (error) {
@@ -5294,6 +5313,14 @@ export class TournamentManager extends TournamentManagerEliminations {
   }
 
   /**
+   * Maximum time a parked source (running under 'high' bulkhead priority) will
+   * wait for an in-flight 'normal'-priority hold-time preparation read before
+   * falling back to a fresh 'high'-priority balanceAtBoundary read. Prevents
+   * priority inversion behind parked rebuy/sweep traffic (2026-12-14).
+   */
+  private static readonly PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS = 150;
+
+  /**
    * The board prepared under the hold, when it is still the board. Consumed
    * once. Null means read it fresh at the boundary (the former path).
    */
@@ -5301,9 +5328,23 @@ export class TournamentManager extends TournamentManagerEliminations {
     parked: Map<string, ServerTableEngine>
   ): Promise<{ liveTableIds: string[]; tables: BalancerTable[] | null } | null> {
     const inFlight = this.preparingBoundaryPlan;
-    // Already reading this board since the source settled: finish that read,
-    // it started seconds before a fresh one could.
-    if (inFlight && inFlight.epoch === this.balanceBoardEpoch) await inFlight.promise;
+    // Already reading this board since the source settled: wait briefly for it,
+    // but never let a normal-priority hold-time read block a parked high-priority
+    // boundary behind congested normalQueue traffic.
+    if (inFlight && inFlight.epoch === this.balanceBoardEpoch) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          inFlight.promise,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, TournamentManager.PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS);
+            (timer as { unref?: () => void }).unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
     const plan = this.preparedBoundaryPlan;
     this.preparedBoundaryPlan = null;
     if (!plan) {
@@ -5747,7 +5788,6 @@ export class TournamentManager extends TournamentManagerEliminations {
     move: MoveInstruction,
     tables: BalancerTable[] | null
   ): number | null {
-    // A failed read keeps the planned chair; the door decides.
     if (!tables) return move.toSeat;
     // A complete read without the destination means a pending break holds it
     // (loadBalancerTables leaves out every table a break is moving players
@@ -5843,7 +5883,9 @@ export class TournamentManager extends TournamentManagerEliminations {
         ): Promise<void> => {
           let chair = initialChair;
           let lostTheChair = false;
-          for (let doorAttempt = 0; doorAttempt < 2; doorAttempt++) {
+          // Wave 4B: allow up to 2 fresh chair re-picks (3 total attempts) during
+          // concurrent late-reg seating bursts, suppressing noisy reportError while retrying.
+          for (let doorAttempt = 0; doorAttempt < 3; doorAttempt++) {
             const requestId = randomUUID();
             const input: TournamentSeatMoveInput = {
               requestId,
@@ -5858,6 +5900,12 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
+              this.emitTournamentSeatMovedEvent(
+                move.fromTableId,
+                move.toTableId,
+                move.playerId,
+                receipt
+              );
               // The destination may be waiting below its deal minimum on a
               // backed-off roster read; it looks now rather than in a minute.
               this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();
@@ -5869,7 +5917,7 @@ export class TournamentManager extends TournamentManagerEliminations {
               break;
             } catch (moveErr) {
               if (
-                doorAttempt === 0 &&
+                doorAttempt < 2 &&
                 moveErr instanceof TournamentSeatMoveRefusedError &&
                 isLostChairRefusal(moveErr)
               ) {
@@ -6480,5 +6528,34 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     if (remainingDeficit > 0 || !rebalanceComplete) return false;
     return true;
+  }
+
+  /**
+   * Notify the source table room directly on every confirmed tournament seat
+   * move (balance moves, table breaks, replayed outcomes, quarantined moves)
+   * using the retained wire contract so `useSeatMoveNavigation` switches the
+   * player to the destination table in ~30ms instead of waiting on a DB poll
+   * or Realtime `table_seats` propagation (2026-12-15).
+   */
+  protected emitTournamentSeatMovedEvent(
+    fromTableId: string,
+    toTableId: string,
+    userId: string,
+    receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
+  ): void {
+    try {
+      tableStateHub.emitEvent(fromTableId, {
+        type: 'seat_moved',
+        table_id: fromTableId,
+        seat: receipt.sourceSeatNumber,
+        user_id: userId,
+        to_table_id: toTableId,
+        to_seat: receipt.destinationSeatNumber,
+        tournament_id: this.tournamentId,
+        replay_until: Date.now() + 60_000,
+      });
+    } catch {
+      /* best-effort WS hint; DB seat row and table_rebalance still authoritative */
+    }
   }
 }

@@ -24,6 +24,11 @@ import { assertDiamondAcceptedHand } from '../domain/DiamondCashBoundary.js';
 import { diamondCashJackpotVerdict } from './diamondCashJackpot.js';
 import { diamondCashRakeFactsFor } from './diamondCashRakeFacts.js';
 import { pendingSeatMoves, type PendingSeatMove } from '../services/supabase/seatMoves.js';
+import {
+  gameWideMovesPlannedGeneration,
+  movesPlannedGeneration,
+  tableMovesPlannedGeneration,
+} from '../cluster/seatBoundarySignals.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
@@ -63,6 +68,7 @@ import {
   reconcileTableSeatCount,
   autoRebuyHorse,
   readHorseTopUpBatch,
+  readSeatWalletBalances,
   processLeavePending,
   logBBJCollection,
   logInsuranceSettlement,
@@ -84,7 +90,11 @@ import { queueUnbankedFee } from '../services/FeeReconciler.js';
 import { selectRevealedShowdownResults } from './revealedShowdown.js';
 import { ServerTableEngineDealing } from './ServerTableEngineDealing.js';
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
-import { atRebuyStopLoss, horseRebuyAmount } from '../services/HorseRebuyPolicy.js';
+import {
+  atRebuyStopLoss,
+  horseRebuyAmount,
+  rebuyStopLossReached,
+} from '../services/HorseRebuyPolicy.js';
 import {
   cappedAutoTopUp,
   horseAutoTopUpWanted,
@@ -179,6 +189,20 @@ export interface OriginalHandFacts {
 }
 
 export abstract class ServerTableEngineSettlement extends ServerTableEngineDealing {
+  /** In-flight read-only pending-seat-move read overlapped with chip_continuity for the current hand boundary. */
+  private prefetchedPendingMovesRead: {
+    promise: Promise<PendingSeatMove[] | null>;
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
+
+  override stop(): Promise<void> {
+    this.prefetchedPendingMovesRead = null;
+    return super.stop();
+  }
+
   /**
    * Stack and payout values are money authority. JavaScript's NaN/Infinity
    * arithmetic is contagious, while `value || 0` silently turns NaN into a
@@ -1872,7 +1896,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       return;
     const variant = this.tableInfo?.game_variant;
     const maximumCash = isMaximumHorseCashStake(this.tableInfo);
-    if (maximumCash && !players.some((player) => player.is_horse)) return;
+    if (!players.some((player) => player.is_horse)) return;
     if (!isPlo5Variant(variant) && !maximumCash) return;
     // Never a Lightning table: its Cluster refills through the pooled
     // auto-rebuy on the session's anchor seat. A Cluster table whose
@@ -1895,7 +1919,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       this.tableInfo?.cluster_id,
       maximumCash
     );
-    if (!batch || !this.lifecycleCanMutate()) return;
+    if (!batch || isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    // Wave 7B: Pre-compute all qualifying (horse, amount) tuples synchronously,
+    // dispatch autoRebuyHorse concurrently across disjoint per-user DB locks,
+    // and apply authoritative stacks + add_on_applied events in deterministic
+    // seat order only while lifecycleCanMutate() remains true.
+    const qualifying: Array<{ horse: SeatedPlayer; amount: number }> = [];
     for (const horse of players) {
       if (!horse.is_horse || horsesReloadedThisHand.has(horse.user_id)) continue;
       if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
@@ -1928,20 +1957,34 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         }
         continue;
       }
-      const funding = await autoRebuyHorse(
-        this.tableId,
-        horse.user_id,
-        amount,
-        this.tableInfo?.club_id || '',
-        handNumber,
-        'topup'
-      );
+      qualifying.push({ horse, amount });
+    }
+    if (qualifying.length === 0 || isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    const clubId = this.tableInfo?.club_id || '';
+    const fundedResults = await Promise.all(
+      qualifying.map(async ({ horse, amount }) => {
+        const funding = await autoRebuyHorse(
+          this.tableId,
+          horse.user_id,
+          amount,
+          clubId,
+          handNumber,
+          'topup'
+        );
+        if (funding.status === 'pending') {
+          if (!this.lifecycleCanMutate()) return null;
+          this.requestPendingAddOnSweep();
+          return null;
+        }
+        if (funding.status !== 'funded') return null; // declined or unknown: no chips moved here
+        return { horse, amount, funding };
+      })
+    );
+    if (!this.lifecycleCanMutate()) return;
+    for (const item of fundedResults) {
       if (!this.lifecycleCanMutate()) return;
-      if (funding.status === 'pending') {
-        this.requestPendingAddOnSweep();
-        continue;
-      }
-      if (funding.status !== 'funded') continue; // declined or unknown: no chips moved here
+      if (!item) continue;
+      const { horse, amount, funding } = item;
       horse.stack = funding.stack;
       this.hub?.emitEvent(this.tableId, {
         type: 'add_on_applied',
@@ -1978,6 +2021,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        first await can yield, and read ONLY the snapshot from here down. The
        Maps/arrays are copied shallowly: settlement only reads them, and
        nothing else mutates their elements after HAND_COMPLETE. */
+    this.prefetchedPendingMovesRead = null;
     const originalMemoryBlinds = originalHand?.blinds ?? null;
     const snap = {
       publicMemoryDomain: originalMemoryBlinds
@@ -2235,6 +2279,19 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        record lane is still on its first round trip can never reach the row. */
     const playersForRecord = players.map((p) => ({ ...p }));
 
+    // Horse rebuy/top-up/cashout/table-talk steps stay at normal bulkhead priority
+    // so a rebuy storm (e.g. Prime Time Free Buy rebuy hour) cannot flood the
+    // high-priority between-hands queue; every other post-hand barrier step
+    // (hand_history, tournament_chip_sync, pending_addons, table_unlock, etc.)
+    // sits directly on await_post_hand_tasks and runs at 'high' priority so
+    // normal hands never queue 5-9s behind background sweeps/rebuys (2026-12-14).
+    const STEP_BULKHEAD_NORMAL: ReadonlySet<string> = new Set([
+      'horse_rebuys',
+      'horse_top_ups',
+      'horse_cashouts',
+      'horse_table_talk',
+    ]);
+
     const runStep = async (
       stepName: string,
       moneyCritical: boolean,
@@ -2264,7 +2321,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             const attempt = diagnostic?.beginAttempt(attempts);
             if (attempts === 1) this.recordLeavePendingGuard(attempt, 'runStep_entry', true);
             try {
-              await fn(attempt);
+              if (STEP_BULKHEAD_NORMAL.has(stepName)) {
+                await fn(attempt);
+              } else {
+                await runWithEventDbPriority('high', () => fn(attempt));
+              }
               if (attempts > 1) outcome = 'retried';
               break;
             } catch (err) {
@@ -2343,6 +2404,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             EngineMetrics.settlementStepCount.inc(1, labels);
             EngineMetrics.settlementStepDuration.inc(elapsed, labels);
             EngineMetrics.settlementStepSlow.inc(elapsed >= 1000 ? 1 : 0, labels);
+            EngineMetrics.observeSettlementStepDuration(
+              this.isTournamentTable() ? 'tournament' : 'cash',
+              stepName,
+              elapsed
+            );
           } catch {
             /* Metrics must never interrupt settlement or error recovery. */
           }
@@ -4330,10 +4396,34 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     await runStep('horse_rebuys', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable() && !isMaintenanceFrozen()) {
         const bustHorses = players.filter((p) => p.is_horse && p.stack === 0);
+        // Wave 4B: When multiple horses bust in the same hand, batch-prefetch their seat
+        // club wallet balances once instead of N sequential per-horse DB lookups.
+        let prefetchedBustBalances: Map<string, number> | null = null;
+        if (bustHorses.length > 1) {
+          const candidateIds = bustHorses
+            .filter(
+              (h) =>
+                !rebuyStopLossReached(
+                  h.user_id,
+                  this.horseRebuys.get(h.user_id) || 0,
+                  this.tableInfo
+                )
+            )
+            .map((h) => h.user_id);
+          if (candidateIds.length > 1) {
+            prefetchedBustBalances = await readSeatWalletBalances(this.tableId, candidateIds);
+            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+          }
+        }
+        // Wave 7B: Partition stop-loss exits vs rebuy candidates synchronously,
+        // dispatch wallet sizing + autoRebuyHorse concurrently across multi-bust
+        // horses, then apply authoritative stack/counter updates and seat releases
+        // in deterministic seat order guarded by lifecycleCanMutate().
+        const stopLossHorses: SeatedPlayer[] = [];
+        const rebuyCandidates: Array<{ horse: SeatedPlayer; currentRebuys: number }> = [];
         for (const horse of bustHorses) {
           if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
           const currentRebuys = this.horseRebuys.get(horse.user_id) || 0;
-
           /**
            * Stop-loss. This was a hard-coded `>= 2` for every horse alike;
            * it is now the temperament's own figure, and `standard` - six in
@@ -4342,61 +4432,76 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            * it. A nit gives up a buy-in earlier, a gambler one later.
            */
           if (atRebuyStopLoss(horse.user_id, currentRebuys, this.tableInfo)) {
-            /* One door out for a busted seat (releaseBustedSeat, 10.5): the
-               money path, then `seat_left`, then the trackers. This branch
-               used to call markSeatAsLeft by hand and emit nothing, so a
-               busted horse's chair cleared on clients only when a snapshot
-               happened to be diffed - a tell against the human exit. */
-            const released = await this.releaseBustedSeat(horse, 'busted_stop_loss');
-            if (!this.lifecycleCanMutate()) return;
-            if (!released) continue;
-            this.horseRebuys.delete(horse.user_id);
-            console.log(
-              `[ServerTableEngine:${this.tableId}] Stop-Loss: Horse ${horse.username} reached the stop-loss and has been removed.`
-            );
-            continue;
+            stopLossHorses.push(horse);
+          } else {
+            rebuyCandidates.push({ horse, currentRebuys });
           }
+        }
+        if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+        const clubId = this.tableInfo?.club_id || '';
+        const rebuyOutcomes = await Promise.all(
+          rebuyCandidates.map(async ({ horse, currentRebuys }) => {
+            /**
+             * WHETHER, and HOW MUCH. `bigBlind * 100` ignored the table's own
+             * limits and the horse's roll both; a horse that can no longer
+             * afford this stake now stands up instead of reloading it forever.
+             * Zero is a decision to leave and takes the same branch a failed
+             * funding call already took. The chips still come from the club
+             * treasury - this changes the answer, not the source.
+             */
+            const hasPrefetchedWalletBalance =
+              prefetchedBustBalances !== null && prefetchedBustBalances.has(horse.user_id);
+            const rebuyAmount = await horseRebuyAmount({
+              clubId,
+              tableId: this.tableId,
+              userId: horse.user_id,
+              bigBlind: Number(this.tableInfo?.big_blind) || 0,
+              smallBlind: Number(this.tableInfo?.small_blind) || 0,
+              variant: this.tableInfo?.game_variant,
+              minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
+              maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
+              rebuysTaken: currentRebuys,
+              ...(hasPrefetchedWalletBalance
+                ? {
+                    hasPrefetchedWalletBalance: true,
+                    prefetchedWalletBalance: prefetchedBustBalances!.get(horse.user_id),
+                  }
+                : {}),
+            });
+            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+            const funding =
+              rebuyAmount > 0
+                ? await autoRebuyHorse(
+                    this.tableId,
+                    horse.user_id,
+                    rebuyAmount,
+                    clubId,
+                    snap.handNumber
+                  )
+                : ({ status: 'declined' } as const);
+            // An unreadable response may follow a committed transfer. Preserve the seat.
+            if (funding.status === 'unknown') return;
+            // A rebuy already pending on the ledger is this bust's rebuy: keep the
+            // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
+            if (funding.status === 'pending') {
+              if (!this.lifecycleCanMutate()) return;
+              horsesReloadedThisHand.add(horse.user_id);
+              this.requestPendingAddOnSweep();
+              return;
+            }
+            return { horse, currentRebuys, rebuyAmount, funding };
+          })
+        );
+        if (!this.lifecycleCanMutate()) return;
 
-          /**
-           * WHETHER, and HOW MUCH. `bigBlind * 100` ignored the table's own
-           * limits and the horse's roll both; a horse that can no longer
-           * afford this stake now stands up instead of reloading it forever.
-           * Zero is a decision to leave and takes the same branch a failed
-           * funding call already took. The chips still come from the club
-           * treasury - this changes the answer, not the source.
-           */
-          const rebuyAmount = await horseRebuyAmount({
-            clubId: this.tableInfo?.club_id || '',
-            tableId: this.tableId,
-            userId: horse.user_id,
-            bigBlind: Number(this.tableInfo?.big_blind) || 0,
-            smallBlind: Number(this.tableInfo?.small_blind) || 0,
-            variant: this.tableInfo?.game_variant,
-            minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
-            maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
-            rebuysTaken: currentRebuys,
-          });
-          if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
-          const funding =
-            rebuyAmount > 0
-              ? await autoRebuyHorse(
-                  this.tableId,
-                  horse.user_id,
-                  rebuyAmount,
-                  this.tableInfo?.club_id || '',
-                  snap.handNumber
-                )
-              : { status: 'declined' as const };
+        const unfundedReleases: Array<{
+          horse: SeatedPlayer;
+          reason: 'busted_stop_loss' | 'busted_unfunded';
+        }> = stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' }));
+        for (const outcome of rebuyOutcomes) {
           if (!this.lifecycleCanMutate()) return;
-          // An unreadable response may follow a committed transfer. Preserve the seat.
-          if (funding.status === 'unknown') return;
-          // A rebuy already pending on the ledger is this bust's rebuy: keep the
-          // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
-          if (funding.status === 'pending') {
-            horsesReloadedThisHand.add(horse.user_id);
-            this.requestPendingAddOnSweep();
-            continue;
-          }
+          if (!outcome) continue;
+          const { horse, currentRebuys, rebuyAmount, funding } = outcome;
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
             horsesReloadedThisHand.add(horse.user_id);
@@ -4405,12 +4510,33 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               `[ServerTableEngine:${this.tableId}] Auto-rebuy: ${horse.username} -> ${rebuyAmount} chips (Rebuy #${currentRebuys + 1})`
             );
           } else {
-            const released = await this.releaseBustedSeat(horse, 'busted_unfunded');
-            if (!this.lifecycleCanMutate()) return;
+            unfundedReleases.push({ horse, reason: 'busted_unfunded' });
+          }
+        }
+        if (unfundedReleases.length > 0 && this.lifecycleCanMutate()) {
+          /* One door out for a busted seat (releaseBustedSeat, 10.5): the
+             money path, then `seat_left`, then the trackers. This branch
+             used to call markSeatAsLeft by hand and emit nothing, so a
+             busted horse's chair cleared on clients only when a snapshot
+             happened to be diffed - a tell against the human exit. */
+          const releaseResults = await Promise.all(
+            unfundedReleases.map(async ({ horse, reason }) => ({
+              horse,
+              reason,
+              released:
+                reason === 'busted_stop_loss'
+                  ? await this.releaseBustedSeat(horse, 'busted_stop_loss')
+                  : await this.releaseBustedSeat(horse, 'busted_unfunded'),
+            }))
+          );
+          if (!this.lifecycleCanMutate()) return;
+          for (const { horse, reason, released } of releaseResults) {
             if (!released) continue;
             this.horseRebuys.delete(horse.user_id);
             console.log(
-              `[ServerTableEngine:${this.tableId}] Horse ${horse.username} left - insufficient funds`
+              reason === 'busted_stop_loss'
+                ? `[ServerTableEngine:${this.tableId}] Stop-Loss: Horse ${horse.username} reached the stop-loss and has been removed.`
+                : `[ServerTableEngine:${this.tableId}] Horse ${horse.username} left - insufficient funds`
             );
           }
         }
@@ -4442,18 +4568,39 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // the post-hand stack, never the pre-hand one.
     await runStep('chip_continuity', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable()) {
+        // Overlap read-only cluster pending-seat-move enumeration strictly with
+        // chip_continuity (AFTER pending_addons/horse_rebuys/horse_top_ups have
+        // actually executed on the seats lane) and stamp move-plan generations so
+        // readCashHandDepartures discards any stale prefetch if a move plan lands
+        // or a horse departs before leave_pending runs (2026-12-15).
+        const clusterId = this.tableInfo?.cluster_id ?? null;
+        if (clusterId && this.lifecycleCanMutate()) {
+          const tableGen = tableMovesPlannedGeneration(this.tableId);
+          const gameGen = gameWideMovesPlannedGeneration(clusterId);
+          const planGen = movesPlannedGeneration(clusterId);
+          const promise = runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId));
+          promise.catch(() => undefined);
+          this.prefetchedPendingMovesRead = { promise, clusterId, tableGen, gameGen, planGen };
+        } else {
+          this.prefetchedPendingMovesRead = null;
+        }
         // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
         // carries its id, and the database advances their ten-hand count once
         // for it (blinded-off seats included: they were dealt in).
-        await this.chipContinuity.evaluate(
-          players.map((p) => ({
-            user_id: p.user_id,
-            stack: p.stack,
-            active: this.isContinuityActive(p.user_id),
-            ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
-          }))
+        await runWithEventDbPriority('high', () =>
+          this.chipContinuity.evaluate(
+            players.map((p) => ({
+              user_id: p.user_id,
+              stack: p.stack,
+              active: this.isContinuityActive(p.user_id),
+              ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
+            }))
+          )
         );
-        if (!this.lifecycleCanMutate()) return;
+        if (!this.lifecycleCanMutate()) {
+          this.prefetchedPendingMovesRead = null;
+          return;
+        }
       }
     });
     if (!this.lifecycleCanMutate()) return;
@@ -4569,6 +4716,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           const outcome = await this.bankTheWinExit(horse);
           if (outcome === 'stop') return;
           if (outcome === 'left') this.wakeClusterGame('seat_left');
+          if (outcome === 'left') this.prefetchedPendingMovesRead = null;
         }
       }
     });
@@ -4625,6 +4773,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // and then lost when its sweep threw after the money had moved.
         diagnostic?.phase('local_teardown');
         this.tearDownDepartedSeats();
+        const leaveSignalGenAtSweepStart = this.leaveSignalGeneration;
         const { cashedOutIds, pendingMoves } = await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
@@ -4644,6 +4793,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        this.markPostHandLeaveSweepClean(leaveSignalGenAtSweepStart);
       }
     });
     if (!this.lifecycleCanMutate()) return;
@@ -4677,6 +4827,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     await runStep('table_unlock', true, async () => {
       if (previousRecount) await previousRecount;
       if (!this.lifecycleCanMutate()) return;
+      // Wave 7B: When held departures are pending for the next-hand boundary,
+      // skip the redundant recount write here so table_unlock does not contend
+      // on the tables(id) row lock with the imminent departure sweep (which
+      // updates tables.current_players authoritatively in its own transaction).
+      const skipRecountForHeldDepartures =
+        !this.isTournamentTable() && Boolean(dealReady) && (this.heldDepartures?.size ?? 0) > 0;
+      if (skipRecountForHeldDepartures) {
+        if (!this.lifecycleCanMutate()) return;
+        const unlockedCount = this.seatedPlayers.length;
+        this.hub?.emitEvent(this.tableId, {
+          type: 'table_unlocked',
+          table_id: this.tableId,
+          hand_number: snap.handNumber,
+          seated_count: unlockedCount,
+          next_state: unlockedCount >= 2 ? 'running' : 'waiting',
+          timestamp: Date.now(),
+        });
+        return;
+      }
       // Fresh authoritative recount, with no update request when the stored
       // summary already agrees. Unavailable reads stay unknown, never zero,
       // and a generation that loses lifecycle authority cannot repair or emit.
@@ -4712,6 +4881,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       } catch (error) {
         finishLanesTiming('threw');
         throw error;
+      } finally {
+        this.prefetchedPendingMovesRead = null;
       }
       const recount = Promise.all([lanes.record, lanes.seats]).then(() => {
         stageTiming.complete();
@@ -4741,6 +4912,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     } catch (error) {
       finishLanesTiming('threw');
       throw error;
+    } finally {
+      this.prefetchedPendingMovesRead = null;
     }
 
     // Settlement pipeline complete - table unlocked for next hand.
@@ -4750,9 +4923,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     this.wakeClusterGame('hand_complete');
   }
 
-  /** Tournament tables keep the whole barrier, recount included (step 15). */
+  /**
+   * Both cash and tournament deals release before step 15 (`table_unlock`
+   * summary recount): every money commit, stack refresh, envelope obligation,
+   * and F06 permit acceptance has already landed, `tableUnlockTail` serializes
+   * recounts in hand order, and `trackSettlementInFlight(tail)` ensures drains
+   * and shutdowns still join the tail (2026-12-15, saves ~135ms p50 per
+   * tournament hand).
+   */
   protected dealWaitsForRecount(): boolean {
-    return this.isTournamentTable();
+    return false;
   }
 
   /**
@@ -4898,8 +5078,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       }
     } finally {
       // Whatever happened, no deferred exit leaves a seat-move block behind.
-      for (const horse of due)
-        if (horse.occupancy_id) this.heldDepartures.delete(horse.occupancy_id);
+      for (const horse of due) {
+        if (horse.occupancy_id) {
+          this.heldDepartures.delete(horse.occupancy_id);
+          this.confirmedHeldLeavePending?.delete(horse.occupancy_id);
+        }
+      }
     }
   }
 
@@ -4914,38 +5098,63 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     /** `null` is a read that FAILED - never an empty list (CLAUDE.md 10.86). */
     pendingMoves: PendingSeatMove[] | null;
   }> {
+    const prefetched = this.prefetchedPendingMovesRead;
+    this.prefetchedPendingMovesRead = null;
+    const currentClusterId = this.tableInfo?.cluster_id ?? null;
+    const prefetchedPendingMovesPromise =
+      prefetched &&
+      currentClusterId === prefetched.clusterId &&
+      tableMovesPlannedGeneration(this.tableId) === prefetched.tableGen &&
+      gameWideMovesPlannedGeneration(prefetched.clusterId) === prefetched.gameGen &&
+      movesPlannedGeneration(prefetched.clusterId) === prefetched.planGen
+        ? prefetched.promise
+        : null;
     const allowed = this.lifecycleCanMutate();
     this.recordLeavePendingGuard(diagnostic, 'read_departures_entry', allowed);
     if (!allowed) return { cashedOutIds: [], pendingMoves: null };
     diagnostic?.departures.phase('departure_sweep');
-    const [leaves, moves] = await Promise.allSettled([
-      processLeavePending(
-        this.tableId,
-        this.tableInfo?.club_id || '',
-        (lockedUserId, stayRemainingMs, occupancyId) => {
-          const callbackAllowed = this.lifecycleCanMutate();
-          this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
-          if (callbackAllowed) {
-            this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
-          }
-        },
-        // Owed the moment the cash-out commits, so a later seat's timeout or a
-        // rejected sibling read cannot take the teardown with it.
-        (departedUserId, occupancyId) => this.rememberDepartedSeat(departedUserId, occupancyId),
-        diagnostic?.departures,
-        // Lightning (2026-09-26): a seat deferred here is retried every pass.
-        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
-        // 2026-11-15: a seat still in the presentation stays until the push lands.
-        (userId, occupancyId) => {
-          if (!this.holdsSeatForPresentation(userId)) return false;
-          this.noteHeldDeparture(userId, occupancyId);
-          return true;
-        }
-      ),
-      this.tableInfo?.cluster_id
-        ? pendingSeatMoves(this.tableId, diagnostic?.move_read)
-        : (diagnostic?.move_read.skip(), Promise.resolve<PendingSeatMove[] | null>([])),
-    ]);
+    if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
+    const [leaves, moves] = await runWithEventDbPriority('high', () =>
+      Promise.allSettled([
+        processLeavePending(
+          this.tableId,
+          this.tableInfo?.club_id || '',
+          (lockedUserId, stayRemainingMs, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            const callbackAllowed = this.lifecycleCanMutate();
+            this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
+            if (callbackAllowed) {
+              this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
+            }
+          },
+          // Owed the moment the cash-out commits, so a later seat's timeout or a
+          // rejected sibling read cannot take the teardown with it.
+          (departedUserId, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            this.rememberDepartedSeat(departedUserId, occupancyId);
+          },
+          diagnostic?.departures,
+          // Lightning (2026-09-26): a seat deferred here is retried every pass.
+          (userId, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            this.noteLightningDeferredLeave(userId, occupancyId);
+          },
+          // 2026-11-15: a seat still in the presentation stays until the push lands.
+          (userId, occupancyId) => {
+            if (!this.holdsSeatForPresentation(userId)) return false;
+            this.noteHeldDeparture(userId, occupancyId);
+            this.confirmedHeldLeavePending?.add(occupancyId);
+            return true;
+          },
+          (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
+        ),
+        prefetchedPendingMovesPromise
+          ? prefetchedPendingMovesPromise
+          : this.tableInfo?.cluster_id
+            ? pendingSeatMoves(this.tableId, diagnostic?.move_read)
+            : (diagnostic?.move_read.skip(), Promise.resolve<PendingSeatMove[] | null>([])),
+      ])
+    );
     if (leaves.status === 'rejected') diagnostic?.departures.fail(leaves.reason);
     else diagnostic?.departures.finish();
     if (moves.status === 'rejected') diagnostic?.move_read.fail(moves.reason);

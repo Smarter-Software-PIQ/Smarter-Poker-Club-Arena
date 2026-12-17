@@ -1,6 +1,12 @@
 import { readTournamentStandings } from '../../services/readTournamentStandings';
+import { STANDINGS_TTL_CACHE_MS } from '../../services/tournamentStandingsCache';
 import { maintenanceClockFrozen } from '../../utils/maintenanceLevelClock';
-import { exactChips } from '../../utils/format';
+import {
+  exactChips,
+  formatBigBlinds,
+  formatPrizeCentsAtUnit,
+  moneySuffixAtUnit,
+} from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  TOURNAMENT HUD — the tournament info dock UNDER the action bar
@@ -22,9 +28,10 @@ import { exactChips } from '../../utils/format';
  * is a separate control in the corner the bar used to occupy (TablePage,
  * `.tournament-lobby-corner-btn`). Do not put this box back on the felt.
  *
- * The geometry is in TournamentHUD.css: the felt reserves the OPEN dock's
- * height on every tournament table whether the dock is open or collapsed, so
- * collapsing it moves the action bar and never resizes the table.
+ * The geometry is in TournamentHUD.css: the felt reserves the current dock
+ * height (`--sp-tdock-reserve: var(--sp-tdock-now)`), so only the player's
+ * explicit collapse/close preference reclaims table space and lowers the
+ * action bar; hand and turn states never resize the table.
  *
  * DESIGN GOALS
  *   • Drop-in: self-fetches by tournamentId. TablePage passes the id and
@@ -77,22 +84,56 @@ import { exactChips } from '../../utils/format';
  *     events retain their trailing read; bubble_burst counts show at once.
  */
 
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type TouchEvent,
+} from 'react';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useTournamentHandForHand } from '../../hooks/useTournamentHandForHand';
 import { tournamentService } from '../../services/TournamentService';
-import { engineChannelClient } from '../../services/EngineStateClient';
+import {
+  engineChannelClient,
+  type TournamentEngineHudSnapshot,
+} from '../../services/EngineStateClient';
+import {
+  MysteryBountyService,
+  type MysteryBountyInventory,
+} from '../../services/MysteryBountyService';
 import type { Tournament } from '../../types/database.types';
 import { masterBus } from '../../core/MasterBus';
 import { supabase } from '../../lib/supabase';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
+import { readTournamentHudSummary } from '../../services/readTournamentHudSummary';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { reportError } from '../../utils/errorReporter';
 import { serverNow } from '../../utils/serverClock';
 import { addOnClockHold } from '../../utils/addOnLevelClock';
 import { tournamentPaidPlaces } from '../../lib/tournamentPaidPlaces';
-import { useFitText } from '../lobby/game-cards/useFitText';
+import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
+import { isSpinTournament, resolvePayoutStructure } from '../../lib/payoutStructure';
+import { computePrizeLadder, prizePoolAvailableToPlaces } from '../../lib/payoutMath';
+import { isMysteryBountyTableRow } from '../../utils/mysteryBountyTable';
+import { isLastRebuyLevel } from '../../lib/tournamentRebuyNotice';
+import {
+  recordClockSkewSample,
+  recordTournamentStandingsReadFailure,
+} from '../../lib/tournamentDiagnostics';
+import {
+  formatTournamentBounty,
+  formatTournamentBreakCountdown,
+  formatTournamentOrdinal,
+  formatTournamentPrize,
+} from '../../lib/tournamentFormatting';
+import { boostTournamentCobaltArtPriority } from '../../lib/preloadTournamentCobaltArt';
+import { FitTextPauseContext, useFitText } from '../lobby/game-cards/useFitText';
+import './TournamentCobalt.css';
+import { TournamentCobaltFrame } from './TournamentCobaltFrame';
 import './TournamentHUD.css';
 import {
   tournamentEntryWindow,
@@ -104,19 +145,22 @@ import {
   useSatellitePlanFor,
 } from './details/useSatelliteAwardPlan';
 import { tournamentUnitCents } from '../../../server/src/tournament/tournamentUnit';
+import { mayTakeSynchronizedBreak } from '../../../server/src/tournament/breakEligibility';
 
-/** Fit the longer numeric labels inside the existing painted dock columns. */
+/** Fit long live numeric values without reducing the other dashboard figures. */
 const DockFitText = memo(
   function DockFitText({
     className,
     children,
     fitKey,
+    minRatio = 0.35,
   }: {
     className: string;
     children: ReactNode;
     fitKey: string;
+    minRatio?: number;
   }) {
-    const ref = useFitText<HTMLSpanElement>(fitKey);
+    const ref = useFitText<HTMLSpanElement>(fitKey, 1, minRatio);
     return (
       <span className={`${className} tournament-dock__fit-zone`}>
         <span ref={ref} className="tournament-dock__fit-text">
@@ -125,20 +169,177 @@ const DockFitText = memo(
       </span>
     );
   },
-  (prev, next) => prev.className === next.className && prev.fitKey === next.fitKey
+  (prev, next) =>
+    prev.className === next.className &&
+    prev.fitKey === next.fitKey &&
+    prev.minRatio === next.minRatio
 );
+
+interface HudClockStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => number;
+  notify: () => void;
+}
+
+function createHudClockStore(): HudClockStore {
+  let version = 0;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => version,
+    notify: () => {
+      version = (version + 1) % 1_000_000;
+      for (const listener of Array.from(listeners)) listener();
+    },
+  };
+}
+
+interface HudClockSnapshot {
+  clockText: string;
+  clockColor: string;
+  paused: boolean;
+  isWordClock: boolean;
+  windowBanner: string;
+}
+
+function formatMttBubbleLabel(
+  shownPaid: number | null,
+  shownPlayers: number | undefined,
+  hasSatellite: boolean,
+  hasSpinPrize: boolean
+): { label: string | null; state: 'itm' | 'bubble' | 'near' | undefined } {
+  if (hasSatellite || hasSpinPrize || shownPaid === null || shownPlayers === undefined) {
+    return { label: null, state: undefined };
+  }
+  const paid = Math.floor(shownPaid);
+  const left = Math.floor(shownPlayers);
+  if (paid <= 0 || left <= 0) return { label: null, state: undefined };
+  const offMoney = Math.max(0, left - paid);
+  if (offMoney === 0) return { label: 'In The Money', state: 'itm' };
+  if (offMoney === 1) return { label: 'On The Bubble', state: 'bubble' };
+  const nearThreshold = Math.max(5, Math.ceil(paid * 0.25));
+  if (offMoney <= nearThreshold) return { label: `${offMoney} Off Money`, state: 'near' };
+  return { label: null, state: undefined };
+}
+
+/**
+ * Isolated 1 Hz header toggle/status leaf so ticking clocks in collapsed mode
+ * or minutes-mode late registration banners never re-render the full dock.
+ */
+const TournamentDockHeader = memo(function TournamentDockHeader({
+  clockStore,
+  readClock,
+  collapsed,
+  levelText,
+  blindsText,
+  handForHand,
+  hasToggle,
+}: {
+  clockStore: HudClockStore;
+  readClock: () => HudClockSnapshot;
+  collapsed: boolean;
+  levelText: string;
+  blindsText: string;
+  handForHand: boolean | null;
+  hasToggle: boolean;
+}) {
+  useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
+  const { clockText, windowBanner } = readClock();
+  const statusLine = collapsed
+    ? [
+        levelText,
+        blindsText.replace(/ \/ /g, '/'),
+        clockText,
+        handForHand === true ? 'Hand For Hand' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : windowBanner || 'Tournament Info';
+  const collapsedAccessibleSummary = [
+    levelText,
+    blindsText !== '-' ? `Blinds ${blindsText}` : null,
+    handForHand === true ? 'Hand For Hand' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const toggleAriaDescription = collapsed
+    ? collapsedAccessibleSummary || undefined
+    : windowBanner || undefined;
+
+  if (hasToggle) {
+    return (
+      <button
+        type="button"
+        className="tournament-dock__line tournament-dock__line--toggle"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+        aria-description={toggleAriaDescription}
+        /* No onClick of its own: the click (Enter and Space included)
+           bubbles to the dock, so it toggles exactly once. */
+      >
+        <span className="tournament-dock__status" aria-hidden="true">
+          {statusLine}
+        </span>
+        <span className="tournament-dock__chevron" aria-hidden="true">
+          {collapsed ? '\u25B4' : '\u25BE'}
+        </span>
+      </button>
+    );
+  }
+  return (
+    <div className="tournament-dock__line">
+      <span className="tournament-dock__status" aria-hidden={collapsed ? 'true' : undefined}>
+        {statusLine}
+      </span>
+    </div>
+  );
+});
+
+/**
+ * Isolated 1 Hz countdown leaf for the expanded Cobalt clock cell.
+ */
+const TournamentDockClock = memo(function TournamentDockClock({
+  clockStore,
+  readClock,
+}: {
+  clockStore: HudClockStore;
+  readClock: () => HudClockSnapshot;
+}) {
+  useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
+  const { paused, clockText, clockColor, isWordClock } = readClock();
+  return (
+    <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--clock">
+      <span className="tournament-dock__label">{paused ? 'Resumes' : 'Next'}</span>
+      <span
+        className="tournament-dock__value tournament-dock__value--clock"
+        data-word-clock={isWordClock ? 'true' : undefined}
+        style={{ color: clockColor }}
+        /* Changes every second; announcing it is noise. The level and
+         blinds beside it carry the information that actually matters. */
+        aria-hidden="true"
+      >
+        {clockText}
+      </span>
+    </div>
+  );
+});
 
 const TournamentDockArt = memo(function TournamentDockArt() {
   return (
     <span className="tournament-dock__art" aria-hidden="true">
-      <span className="tournament-dock__art-top" />
-      <span className="tournament-dock__art-middle" />
-      <span className="tournament-dock__art-bottom" />
+      <TournamentCobaltFrame />
     </span>
   );
 });
 
 export interface TournamentHudSnapshot {
+  tournamentId: string;
+  lastRebuyLevel: boolean;
   levelNumber: number | null;
   isBreak: boolean;
   currentBlindsLabel: string | null;
@@ -151,9 +352,36 @@ export interface TournamentHudSnapshot {
   currentSmallBlind: number | null;
   currentBigBlind: number | null;
   currentAnte: number | null;
+  /** Tri-state from `/ws/channel`: boolean when authoritative, null when not yet received. */
+  handForHand?: boolean | null;
+  /** True only when the tournament row status is `'RUNNING'`. */
+  isRunning?: boolean;
+  heroBountiesWon?: number | null;
+  heroBountyEarnings?: number | null;
 }
 
-interface TournamentHUDProps {
+export interface TournamentHudExtraOptions {
+  /** Optional directional setter for touch swipe-down / swipe-up gestures. */
+  onSetCollapsed?: (next: boolean) => void;
+  /** Mirror hero's BB chip-display toggle onto Avg Stack in the Cobalt dock. */
+  showStackInBB?: boolean;
+  /** True only while the table websocket is reconnecting/failed (never initial connect). */
+  connectionStale?: boolean;
+  /** Table-channel Hand-For-Hand fallback merged with `/ws/channel` state. */
+  handForHandFallback?: boolean;
+  /** Recent table-move arrival timestamp for zero-flash balancer handoff. */
+  arrivedByMoveAtMs?: number;
+  /** Live sync-break phase from the table's break broadcast channel. */
+  breakPhase?: 'last_hand' | 'counting_down' | null;
+  /** Count of sibling tables still finishing their last hand before break. */
+  breakTablesFinishing?: number | null;
+  /** True while this table currently has an active hand in progress. */
+  tableHandLive?: boolean;
+  /** Optional shared tournament HUD snapshot pushed on the Engine WebSocket. */
+  engineHudSnapshot?: TournamentEngineHudSnapshot | null;
+}
+
+interface TournamentHUDProps extends TournamentHudExtraOptions {
   tournamentId: string;
   /** Optional override; if omitted the HUD derives it from live player rows. */
   playersRemaining?: number;
@@ -181,6 +409,8 @@ interface TournamentHUDProps {
   /** Optional structural snapshot callback so DesktopLeftDock shares the exact
    *  same server-authoritative tournament data without issuing duplicate reads. */
   onSnapshot?: (snapshot: TournamentHudSnapshot | null) => void;
+  /** Compact memoized options bag for TablePage mount ergonomics. */
+  dockOptions?: TournamentHudExtraOptions;
 }
 
 /**
@@ -199,6 +429,11 @@ const BACKOFF_MS = 300_000;
 const REPORT_LIMIT = 2;
 /** Left / Rank / Avg trail the busts that moved them by this much. */
 const FIELD_READ_DELAY_MS = 10_000;
+/** Minimum interval between settled-hand standings reads on a busy multi-table
+ * MTT: the first notification after a quiet window refreshes immediately (100ms
+ * leading edge), while sustained multi-table bursts coalesce into one trailing
+ * read every 5 seconds instead of hammering PostgREST continuously (2026-12-14). */
+const STANDINGS_READ_MIN_INTERVAL_MS = 5_000;
 /**
  * A level, break or start time has passed and no event said so. Read at these
  * offsets after it passed, then stop: four reads, not a poll.
@@ -209,6 +444,196 @@ const ROW_READ_TIMEOUT_MS = DEADLINE_CATCH_UP_MS[1] - DEADLINE_CATCH_UP_MS[0];
 const TICK_MS = 1_000;
 /** While an add-on drain holds the clock, one catch-up read per slot. */
 const ADD_ON_DRAIN_REREAD_MS = 10_000;
+/** Passive catchUp / standings wake signals within 1s of an active in-flight read coalesce onto it. */
+const PASSIVE_IN_FLIGHT_COALESCE_MS = 1_000;
+/** Bounded warm-snapshot cache so table-move remounts paint the dock immediately without a loading flash. */
+const TOURNAMENT_HUD_CACHE_TTL_MS = 30_000;
+const TOURNAMENT_HUD_CACHE_MAX = 16;
+/** Short-lived unmount handoff cache for balancer table moves after >30s quiet levels. */
+const TOURNAMENT_HUD_MOVE_HANDOFF_TTL_MS = 15_000;
+
+interface CachedTournamentHudEntry {
+  row: Tournament | null;
+  rowUpdatedAt: number | null;
+  field: HudField | null;
+  fieldUpdatedAt: number | null;
+}
+
+const tournamentHudWarmCache = new Map<string, CachedTournamentHudEntry>();
+const tournamentHudMoveHandoffCache = new Map<
+  string,
+  { row: Tournament | null; field: HudField | null; handedOffAt: number }
+>();
+
+function writeMoveHandoff(
+  tournamentId: string,
+  userId: string | undefined,
+  row: Tournament | null,
+  field: HudField | null
+): void {
+  if (!tournamentId || (!row && !field)) return;
+  if (row && isTerminal(row.status)) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  if (tournamentHudMoveHandoffCache.has(key)) tournamentHudMoveHandoffCache.delete(key);
+  tournamentHudMoveHandoffCache.set(key, { row, field, handedOffAt: Date.now() });
+  while (tournamentHudMoveHandoffCache.size > TOURNAMENT_HUD_CACHE_MAX) {
+    const oldest = tournamentHudMoveHandoffCache.keys().next().value;
+    if (oldest === undefined) break;
+    tournamentHudMoveHandoffCache.delete(oldest);
+  }
+}
+
+function readMoveHandoff(
+  tournamentId: string,
+  userId: string | undefined,
+  arrivedByMoveAtMs: number | undefined
+): { row: Tournament | null; field: HudField | null } | null {
+  if (!tournamentId || typeof arrivedByMoveAtMs !== 'number') return null;
+  const now = Date.now();
+  if (now - arrivedByMoveAtMs > TOURNAMENT_HUD_MOVE_HANDOFF_TTL_MS) return null;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const entry = tournamentHudMoveHandoffCache.get(key);
+  if (!entry) return null;
+  if (now - entry.handedOffAt > TOURNAMENT_HUD_MOVE_HANDOFF_TTL_MS) {
+    tournamentHudMoveHandoffCache.delete(key);
+    return null;
+  }
+  if (entry.row && isTerminal(entry.row.status)) {
+    tournamentHudMoveHandoffCache.delete(key);
+    return null;
+  }
+  return { row: entry.row, field: entry.field };
+}
+
+const hudWarmCacheKeyOf = (tournamentId: string, userId: string | undefined) =>
+  `${tournamentId}:${userId ?? ''}`;
+
+function readWarmHudCache(
+  tournamentId: string,
+  userId: string | undefined
+): { row: Tournament | null; field: HudField | null } | null {
+  if (!tournamentId) return null;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const entry = tournamentHudWarmCache.get(key);
+  if (!entry) return null;
+  if (entry.row && isTerminal(entry.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return null;
+  }
+  const now = Date.now();
+  const rowFresh =
+    entry.row !== null &&
+    entry.rowUpdatedAt !== null &&
+    now - entry.rowUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  const fieldFresh =
+    entry.field !== null &&
+    entry.fieldUpdatedAt !== null &&
+    now - entry.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  if (!rowFresh && !fieldFresh) {
+    tournamentHudWarmCache.delete(key);
+    return null;
+  }
+  if (!rowFresh && entry.row !== null) {
+    entry.row = null;
+    entry.rowUpdatedAt = null;
+  }
+  if (!fieldFresh && entry.field !== null) {
+    entry.field = null;
+    entry.fieldUpdatedAt = null;
+  }
+  return {
+    row: rowFresh ? entry.row : null,
+    field: fieldFresh ? entry.field : null,
+  };
+}
+
+function writeWarmHudRow(tournamentId: string, userId: string | undefined, row: Tournament): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  if (isTerminal(row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  const now = Date.now();
+  const existing = tournamentHudWarmCache.get(key);
+  const existingFieldFresh =
+    existing !== undefined &&
+    existing.field !== null &&
+    existing.fieldUpdatedAt !== null &&
+    now - existing.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  tournamentHudWarmCache.delete(key);
+  if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
+    const oldest = tournamentHudWarmCache.keys().next().value;
+    if (oldest !== undefined) tournamentHudWarmCache.delete(oldest);
+  }
+  tournamentHudWarmCache.set(key, {
+    row,
+    rowUpdatedAt: now,
+    field: existingFieldFresh ? existing.field : null,
+    fieldUpdatedAt: existingFieldFresh ? existing.fieldUpdatedAt : null,
+  });
+}
+
+function writeWarmHudField(
+  tournamentId: string,
+  userId: string | undefined,
+  field: HudField
+): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const existing = tournamentHudWarmCache.get(key);
+  if (existing?.row && isTerminal(existing.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  const now = Date.now();
+  const existingRowFresh =
+    existing !== undefined &&
+    existing.row !== null &&
+    existing.rowUpdatedAt !== null &&
+    now - existing.rowUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  tournamentHudWarmCache.delete(key);
+  if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
+    const oldest = tournamentHudWarmCache.keys().next().value;
+    if (oldest !== undefined) tournamentHudWarmCache.delete(oldest);
+  }
+  tournamentHudWarmCache.set(key, {
+    row: existingRowFresh ? existing.row : null,
+    rowUpdatedAt: existingRowFresh ? existing.rowUpdatedAt : null,
+    field,
+    fieldUpdatedAt: now,
+  });
+}
+
+function writeWarmHudRemaining(
+  tournamentId: string,
+  userId: string | undefined,
+  remaining: number
+): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const existing = tournamentHudWarmCache.get(key);
+  if (existing?.row && isTerminal(existing.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  const now = Date.now();
+  const existingFieldFresh =
+    existing !== undefined &&
+    existing.field !== null &&
+    existing.fieldUpdatedAt !== null &&
+    now - existing.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  const nextField: HudField = existingFieldFresh
+    ? { ...existing.field!, remaining }
+    : { remaining, avgStack: null, rank: null };
+  writeWarmHudField(tournamentId, userId, nextField);
+}
+
+/** Test-only reset for the bounded TournamentHUD warm-snapshot cache. */
+export function __resetTournamentHudCacheForTests(): void {
+  tournamentHudWarmCache.clear();
+  tournamentHudMoveHandoffCache.clear();
+}
 
 const isTerminal = (status: unknown) => TERMINAL.includes(String(status ?? '').toUpperCase());
 
@@ -414,12 +839,138 @@ interface HudField {
   remaining: number | null;
   avgStack: number | null;
   rank: number | null;
+  heroRebuys?: number | null;
+  heroBounty?: number | null;
+  heroBountiesWon?: number | null;
+  heroBountyEarnings?: number | null;
 }
 
 interface HudPaint {
   row(key: string, row: Tournament): void;
   field(key: string, field: HudField): void;
   left(key: string, remaining: number): void;
+  clearHero(key: string): void;
+}
+
+/**
+ * Seconds until the next platform UTC `:55:00` synchronized break for an
+ * eligible running MTT, or `null` when the event never takes synced breaks
+ * or is already inside the `:55..:00` break window.
+ */
+function nextSynchronizedBreakSeconds(row: Tournament | null, nowMs: number): number | null {
+  if (!row || !Number.isFinite(nowMs)) return null;
+  try {
+    if (!mayTakeSynchronizedBreak(row)) return null;
+  } catch {
+    return null;
+  }
+  const d = new Date(nowMs);
+  const minute = d.getUTCMinutes();
+  const second = d.getUTCSeconds();
+  if (minute >= 55) return null;
+  const remainingSec = (55 - minute) * 60 - second;
+  return remainingSec > 0 ? remainingSec : null;
+}
+
+const ENGINE_HUD_SNAPSHOT_MAX_AGE_MS = 30_000;
+
+/**
+ * Compute concise ITM / Bubble payout summary (`Min Cash` on the bubble, or
+ * locked cash + next pay jump when ITM) from the authoritative payout ladder.
+ * Applies `prizePoolAvailableToPlaces` for bubble protection and appends the
+ * Diamond noun suffix when playing in a Diamond arena.
+ */
+function formatPayJumpSummary(
+  row: Tournament,
+  shownPaid: number | null,
+  shownPlayers: number | undefined,
+  unitCents: number,
+  isBubble: boolean,
+  overridePrizePool?: number,
+  overrideFinalized?: boolean
+): string | null {
+  if (shownPaid === null || shownPaid <= 0 || shownPlayers === undefined) return null;
+  const playersLeft = Math.floor(shownPlayers);
+  if (playersLeft <= 0) return null;
+  if (isSatelliteEvent(row) || isSpinTournament(row)) return null;
+  const finalized = overrideFinalized === true || row.prize_pool_finalized === true;
+  if (!finalized) return null;
+  const places = resolvePayoutStructure(row);
+  if (!places || places.length === 0) return null;
+  const rawPool =
+    typeof overridePrizePool === 'number' && Number.isFinite(overridePrizePool)
+      ? overridePrizePool
+      : Number(row.prize_pool ?? 0);
+  if (!Number.isFinite(rawPool) || rawPool <= 0) return null;
+  const bubbleProtected =
+    (row as { bubble_protection?: boolean | null }).bubble_protection === true;
+  const fieldSize = Number(
+    (row as { current_players?: number | null }).current_players ??
+      (row as { registered_players?: number | null }).registered_players ??
+      0
+  );
+  const buyInAmount = Number((row as { buy_in_amount?: number | null }).buy_in_amount ?? 0);
+  const availablePool = bubbleProtected
+    ? prizePoolAvailableToPlaces(rawPool, places, fieldSize, true, buyInAmount)
+    : prizePoolAvailableToPlaces(rawPool, places, fieldSize, false, buyInAmount);
+  if (availablePool === null || availablePool <= 0) return null;
+  const ladder = computePrizeLadder(availablePool, places, unitCents);
+  if (ladder.size === 0) return null;
+  const suffix = moneySuffixAtUnit(unitCents);
+  if (playersLeft > shownPaid) {
+    if (!isBubble) return null;
+    const minCash = ladder.get(shownPaid) ?? 0;
+    return minCash > 0 ? `Min Cash ${formatTournamentPrize(minCash, unitCents)}${suffix}` : null;
+  }
+  const locked = ladder.get(playersLeft) ?? 0;
+  if (locked <= 0) return null;
+  let nextJumpPlace: number | null = null;
+  let nextJumpAmount = 0;
+  for (let p = playersLeft - 1; p >= 1; p -= 1) {
+    const amt = ladder.get(p) ?? 0;
+    if (amt > locked) {
+      nextJumpPlace = p;
+      nextJumpAmount = amt;
+      break;
+    }
+  }
+  if (nextJumpPlace !== null && nextJumpAmount > 0) {
+    return `Jump ${formatTournamentOrdinal(nextJumpPlace)} ${formatTournamentPrize(nextJumpAmount, unitCents)}${suffix}`;
+  }
+  return `Cash ${formatTournamentPrize(locked, unitCents)}${suffix}`;
+}
+
+function areEngineHudSnapshotsEqual(
+  a: TournamentEngineHudSnapshot | null | undefined,
+  b: TournamentEngineHudSnapshot | null | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.tournamentId === b.tournamentId &&
+    a.levelIndex === b.levelIndex &&
+    a.levelNumber === b.levelNumber &&
+    a.smallBlind === b.smallBlind &&
+    a.bigBlind === b.bigBlind &&
+    a.ante === b.ante &&
+    a.levelEndsAtMs === b.levelEndsAtMs &&
+    a.isBreak === b.isBreak &&
+    a.breakPhase === b.breakPhase &&
+    a.breakEndsAtMs === b.breakEndsAtMs &&
+    a.tablesFinishing === b.tablesFinishing &&
+    a.isClockPaused === b.isClockPaused &&
+    a.playersRemaining === b.playersRemaining &&
+    a.averageStack === b.averageStack &&
+    a.prizePool === b.prizePool &&
+    a.prizePoolFinalized === b.prizePoolFinalized &&
+    a.handForHand === b.handForHand &&
+    a.paidPlaces === b.paidPlaces &&
+    a.isAddOnPeriod === b.isAddOnPeriod &&
+    a.mysteryTopBountyCents === b.mysteryTopBountyCents &&
+    a.mysteryRemainingEnvelopes === b.mysteryRemainingEnvelopes &&
+    a.updatedAtMs === b.updatedAtMs &&
+    a.snapshotServerTimeMs === b.snapshotServerTimeMs
+  );
 }
 
 /**
@@ -445,6 +996,7 @@ class HudFeed {
   private lastGoodAt = 0;
   // The row reader: one read in flight, plus one trailing.
   private inFlight = false;
+  private rowStartedAt = 0;
   private rowRead: AbortController | null = null;
   private pending = false;
   private failures = 0;
@@ -457,9 +1009,14 @@ class HudFeed {
   private levelAsked = -1;
   // The field reader (Left / Rank / Avg).
   private fieldTimer: ReturnType<typeof setTimeout> | null = null;
+  private fieldTimerDeadlineMs = Infinity;
   private fieldInFlight = false;
+  private fieldStartedAt = 0;
   private fieldPending = false;
   private fieldDirty = false;
+  private fieldRead: AbortController | null = null;
+  private fieldReadCount = 0;
+  private lastStandingsReadAt = Number.NEGATIVE_INFINITY;
   private leftSeq = 0;
   private leftPatch: { value: number; seq: number } | null = null;
   // Catch-up bookkeeping.
@@ -524,7 +1081,7 @@ class HudFeed {
   }
 
   catchUp(reason: string): void {
-    this.readRow(reason);
+    this.readRow(reason, { passive: true });
     this.requestFieldRead();
   }
 
@@ -599,26 +1156,33 @@ class HudFeed {
   }
 
   /** A bust moves Left / Rank / Avg, not the tournament row. */
-  onElimination(): void {
+  onElimination(eliminatedUserId?: string): void {
+    if (eliminatedUserId && this.userId && eliminatedUserId === this.userId) {
+      this.paint.clearHero(this.key);
+    }
     this.requestFieldRead();
   }
 
   retire(): void {
     this.active = false;
     this.rowRead?.abort();
+    this.fieldRead?.abort();
     this.patches = null;
     this.stopTimers();
   }
 
   // ── the row ──────────────────────────────────────────────────────────────
 
-  private readRow(reason: string): void {
+  private readRow(reason: string, options?: { passive?: boolean }): void {
     if (!this.active || !this.live || !this.started) return;
     if (this.hidden || documentHidden()) {
       this.dirty = true;
       return;
     }
     if (this.inFlight) {
+      if (options?.passive && Date.now() - this.rowStartedAt < PASSIVE_IN_FLIGHT_COALESCE_MS) {
+        return;
+      }
       this.pending = true;
       return;
     }
@@ -633,6 +1197,7 @@ class HudFeed {
       do {
         this.pending = false;
         this.dirty = false;
+        this.rowStartedAt = Date.now();
         // Any join before this read is covered by it.
         this.joinMarker = tBreakJoinMarker(this.tournamentId, this.channelCache);
         await this.readRowOnce(why);
@@ -757,10 +1322,47 @@ class HudFeed {
     }
     // One trailing read is already on its way; this bust rides it.
     if (this.fieldTimer) return;
+    this.fieldTimerDeadlineMs = Date.now() + FIELD_READ_DELAY_MS;
     this.fieldTimer = setTimeout(() => {
       this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
       this.readField();
     }, FIELD_READ_DELAY_MS);
+  }
+
+  /** Paced settled-hand standings notification: leading edge fires immediately
+   * when quiet, while sustained multi-table bursts coalesce into one trailing
+   * read every STANDINGS_READ_MIN_INTERVAL_MS (2026-12-14). */
+  onStandingsChanged(): void {
+    if (!this.readsField || !this.active || !this.live) return;
+    if (this.hidden || documentHidden()) {
+      this.fieldDirty = true;
+      return;
+    }
+    const now = Date.now();
+    const elapsed = now - this.lastStandingsReadAt;
+    if (!this.fieldInFlight && elapsed >= STANDINGS_READ_MIN_INTERVAL_MS) {
+      this.lastStandingsReadAt = now;
+      this.readField();
+      return;
+    }
+    if (this.fieldInFlight) {
+      // Never drop a real bust/chip change that arrived while a field read is
+      // already in flight; runFieldReads() paces trailing reads to 5s.
+      this.fieldPending = true;
+      return;
+    }
+    const waitMs = Math.max(100, STANDINGS_READ_MIN_INTERVAL_MS - elapsed);
+    const deadline = now + waitMs;
+    if (this.fieldTimer && this.fieldTimerDeadlineMs <= deadline) return;
+    if (this.fieldTimer) clearTimeout(this.fieldTimer);
+    this.fieldTimerDeadlineMs = deadline;
+    this.fieldTimer = setTimeout(() => {
+      this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
+      this.lastStandingsReadAt = Date.now();
+      this.readField();
+    }, waitMs);
   }
 
   readField(): void {
@@ -772,6 +1374,7 @@ class HudFeed {
     if (this.fieldTimer) {
       clearTimeout(this.fieldTimer);
       this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
     }
     if (this.fieldInFlight) {
       this.fieldPending = true;
@@ -782,11 +1385,29 @@ class HudFeed {
   }
 
   private async runFieldReads(): Promise<void> {
+    let schedulePacedTrailing = false;
     try {
       do {
         this.fieldPending = false;
         this.fieldDirty = false;
+        this.fieldStartedAt = Date.now();
+        // Stamp lastStandingsReadAt on post-mount field reads so reconnect/
+        // visibility/elimination refreshes also arm the 5s pacing floor against
+        // immediate duplicate standings_changed reads, while preserving the
+        // first post-mount leading-edge flush.
+        if (this.fieldReadCount > 0) this.lastStandingsReadAt = Date.now();
+        this.fieldReadCount += 1;
         await this.readFieldOnce();
+        if (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden()) {
+          const anchor = Math.max(this.lastStandingsReadAt, this.fieldStartedAt);
+          const elapsed = Date.now() - anchor;
+          if (elapsed < STANDINGS_READ_MIN_INTERVAL_MS) {
+            this.lastStandingsReadAt = anchor;
+            this.fieldPending = false;
+            schedulePacedTrailing = true;
+            break;
+          }
+        }
       } while (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden());
     } finally {
       this.fieldInFlight = false;
@@ -794,26 +1415,116 @@ class HudFeed {
         this.fieldPending = false;
         this.fieldDirty = true;
       }
+      if (schedulePacedTrailing && this.active && this.live) {
+        this.onStandingsChanged();
+      }
     }
   }
 
   private async readFieldOnce(): Promise<void> {
     const seqAtStart = this.leftSeq;
     let rows: unknown = null;
+    const controller = new AbortController();
+    this.fieldRead = controller;
     try {
+      // Fast-path (#13b): O(1)-payload aggregate RPC replaces full-roster scans.
+      // Automatically falls back to coalesced `readTournamentStandings` when the
+      // RPC is absent/unavailable or mocked out in unit fixtures.
+      const summary = await readTournamentHudSummary(this.tournamentId, {
+        topN: 0,
+        signal: controller.signal,
+        maxAgeMs: this.fieldReadCount <= 1 ? STANDINGS_TTL_CACHE_MS : 0,
+      });
+      if (summary.aborted || controller.signal.aborted || !this.active) {
+        return;
+      }
+      if (summary.data) {
+        const hero =
+          this.userId && summary.data.hero && summary.data.hero.user_id === this.userId
+            ? summary.data.hero
+            : null;
+        let heroRebuys: number | null = null;
+        let heroBounty: number | null = null;
+        let heroBountiesWon: number | null = null;
+        let heroBountyEarnings: number | null = null;
+        if (hero) {
+          if (hero.rebuys != null && Number.isFinite(hero.rebuys) && hero.rebuys >= 0) {
+            heroRebuys = Math.trunc(hero.rebuys);
+          }
+          if (
+            hero.current_bounty != null &&
+            Number.isFinite(hero.current_bounty) &&
+            hero.current_bounty > 0
+          ) {
+            heroBounty = hero.current_bounty;
+          }
+          if (
+            hero.bounties_collected != null &&
+            Number.isFinite(hero.bounties_collected) &&
+            hero.bounties_collected >= 0
+          ) {
+            heroBountiesWon = Math.trunc(hero.bounties_collected);
+          }
+          if (
+            hero.bounty_winnings != null &&
+            Number.isFinite(hero.bounty_winnings) &&
+            hero.bounty_winnings > 0
+          ) {
+            heroBountyEarnings = hero.bounty_winnings;
+          }
+        }
+        const bubble = this.leftPatch && this.leftPatch.seq > seqAtStart ? this.leftPatch : null;
+        if (!bubble) this.leftPatch = null;
+        this.paint.field(this.key, {
+          remaining: bubble ? bubble.value : summary.data.active_count,
+          avgStack: summary.data.active_count > 0 ? Math.trunc(summary.data.avg_stack) : 0,
+          rank: hero ? hero.rank : null,
+          heroRebuys,
+          heroBounty,
+          heroBountiesWon,
+          heroBountyEarnings,
+        });
+        return;
+      }
+
       const { data, error } = await readTournamentStandings(
         this.tournamentId,
-        'id, user_id, chips, status',
-        true
+        'id, user_id, chips, status, rebuys, current_bounty, bounties_collected, bounty_winnings',
+        true,
+        controller.signal,
+        this.fieldReadCount <= 1 ? { maxAgeMs: STANDINGS_TTL_CACHE_MS } : undefined
       );
       if (!error) rows = data;
+      else if (this.active && !controller.signal.aborted) {
+        recordTournamentStandingsReadFailure('hud', this.tournamentId);
+      }
     } catch {
-      /* optional enrichment: the last figures stay on screen */
+      if (this.active && !controller.signal.aborted) {
+        recordTournamentStandingsReadFailure('hud', this.tournamentId);
+      }
+    } finally {
+      if (this.fieldRead === controller) this.fieldRead = null;
     }
     if (!this.active || !Array.isArray(rows)) return;
-    const field = rows as Array<{ user_id: string; chips: number | null }>;
+    const field = rows as Array<{
+      user_id: string;
+      chips: number | null;
+      rebuys?: number | null;
+      current_bounty?: number | null;
+      bounties_collected?: number | null;
+      bounty_winnings?: number | null;
+    }>;
     let totalChips = 0;
-    let hero: { user_id: string; chips: number | null } | undefined;
+    let hero:
+      | {
+          user_id: string;
+          chips: number | null;
+          rebuys?: number | null;
+          current_bounty?: number | null;
+          bounties_collected?: number | null;
+          bounty_winnings?: number | null;
+        }
+      | undefined;
     for (let i = 0; i < field.length; i += 1) {
       const r = field[i];
       const c = Number(r.chips ?? 0);
@@ -826,7 +1537,27 @@ class HudFeed {
        and sorting the entire tournament field on the main thread; for tiny
        fields or tests, tournamentChipRanks agrees identically. */
     let heroRank: number | null = null;
+    let heroRebuys: number | null = null;
+    let heroBounty: number | null = null;
+    let heroBountiesWon: number | null = null;
+    let heroBountyEarnings: number | null = null;
     if (hero) {
+      const usedRebuys = Number(hero.rebuys);
+      if (hero.rebuys != null && Number.isFinite(usedRebuys) && usedRebuys >= 0) {
+        heroRebuys = Math.trunc(usedRebuys);
+      }
+      const head = Number(hero.current_bounty);
+      if (hero.current_bounty != null && Number.isFinite(head) && head > 0) {
+        heroBounty = head;
+      }
+      const kos = Number(hero.bounties_collected);
+      if (hero.bounties_collected != null && Number.isFinite(kos) && kos >= 0) {
+        heroBountiesWon = Math.trunc(kos);
+      }
+      const wonAmt = Number(hero.bounty_winnings);
+      if (hero.bounty_winnings != null && Number.isFinite(wonAmt) && wonAmt > 0) {
+        heroBountyEarnings = wonAmt;
+      }
       if (field.length <= 16) {
         heroRank = tournamentChipRanks(field).get(hero.user_id) ?? null;
       } else {
@@ -848,6 +1579,10 @@ class HudFeed {
       remaining: bubble ? bubble.value : field.length,
       avgStack: field.length ? Math.trunc(totalChips / field.length) : 0,
       rank: heroRank,
+      heroRebuys,
+      heroBounty,
+      heroBountiesWon,
+      heroBountyEarnings,
     });
   }
 
@@ -863,6 +1598,7 @@ class HudFeed {
     if (!this.fieldTimer) return;
     clearTimeout(this.fieldTimer);
     this.fieldTimer = null;
+    this.fieldTimerDeadlineMs = Infinity;
     this.fieldDirty = true;
   }
 
@@ -870,6 +1606,7 @@ class HudFeed {
     this.clearReadTimer();
     if (this.fieldTimer) clearTimeout(this.fieldTimer);
     this.fieldTimer = null;
+    this.fieldTimerDeadlineMs = Infinity;
   }
 }
 
@@ -890,7 +1627,27 @@ function areTournamentHudPropsEqual(
     (prev.hidden ?? false) === (next.hidden ?? false) &&
     (prev.collapsed ?? false) === (next.collapsed ?? false) &&
     (prev.closed ?? false) === (next.closed ?? false) &&
+    (prev.showStackInBB ?? prev.dockOptions?.showStackInBB ?? false) ===
+      (next.showStackInBB ?? next.dockOptions?.showStackInBB ?? false) &&
+    (prev.connectionStale ?? prev.dockOptions?.connectionStale ?? false) ===
+      (next.connectionStale ?? next.dockOptions?.connectionStale ?? false) &&
+    (prev.handForHandFallback ?? prev.dockOptions?.handForHandFallback ?? false) ===
+      (next.handForHandFallback ?? next.dockOptions?.handForHandFallback ?? false) &&
+    (prev.arrivedByMoveAtMs ?? prev.dockOptions?.arrivedByMoveAtMs) ===
+      (next.arrivedByMoveAtMs ?? next.dockOptions?.arrivedByMoveAtMs) &&
+    (prev.breakPhase ?? prev.dockOptions?.breakPhase ?? null) ===
+      (next.breakPhase ?? next.dockOptions?.breakPhase ?? null) &&
+    (prev.breakTablesFinishing ?? prev.dockOptions?.breakTablesFinishing ?? null) ===
+      (next.breakTablesFinishing ?? next.dockOptions?.breakTablesFinishing ?? null) &&
+    (prev.tableHandLive ?? prev.dockOptions?.tableHandLive ?? false) ===
+      (next.tableHandLive ?? next.dockOptions?.tableHandLive ?? false) &&
+    areEngineHudSnapshotsEqual(
+      prev.engineHudSnapshot ?? prev.dockOptions?.engineHudSnapshot,
+      next.engineHudSnapshot ?? next.dockOptions?.engineHudSnapshot
+    ) &&
     Boolean(prev.onToggleCollapsed) === Boolean(next.onToggleCollapsed) &&
+    Boolean(prev.onSetCollapsed ?? prev.dockOptions?.onSetCollapsed) ===
+      Boolean(next.onSetCollapsed ?? next.dockOptions?.onSetCollapsed) &&
     Boolean(prev.onClose) === Boolean(next.onClose) &&
     Boolean(prev.onSnapshot) === Boolean(next.onSnapshot)
   );
@@ -906,55 +1663,239 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   collapsed = false,
   closed = false,
   onToggleCollapsed,
+  onSetCollapsed: onSetCollapsedProp,
   onClose,
   onSnapshot,
+  showStackInBB: showStackInBBProp,
+  connectionStale: connectionStaleProp,
+  handForHandFallback: handForHandFallbackProp,
+  arrivedByMoveAtMs: arrivedByMoveAtMsProp,
+  breakPhase: breakPhaseProp,
+  breakTablesFinishing: breakTablesFinishingProp,
+  tableHandLive: tableHandLiveProp,
+  engineHudSnapshot: engineHudSnapshotProp,
+  dockOptions,
 }: TournamentHUDInnerProps) {
+  const onSetCollapsed = onSetCollapsedProp ?? dockOptions?.onSetCollapsed;
+  const showStackInBB = showStackInBBProp ?? dockOptions?.showStackInBB ?? false;
+  const connectionStale = connectionStaleProp ?? dockOptions?.connectionStale ?? false;
+  const handForHandFallback = handForHandFallbackProp ?? dockOptions?.handForHandFallback ?? false;
+  const arrivedByMoveAtMs = arrivedByMoveAtMsProp ?? dockOptions?.arrivedByMoveAtMs;
+  const breakPhase = breakPhaseProp ?? dockOptions?.breakPhase ?? null;
+  const breakTablesFinishing =
+    breakTablesFinishingProp ?? dockOptions?.breakTablesFinishing ?? null;
+  const tableHandLive = tableHandLiveProp ?? dockOptions?.tableHandLive;
+  const rawEngineHudSnapshot = engineHudSnapshotProp ?? dockOptions?.engineHudSnapshot ?? null;
+  const engineHudSnapshot =
+    rawEngineHudSnapshot &&
+    (!rawEngineHudSnapshot.tournamentId || rawEngineHudSnapshot.tournamentId === tournamentId)
+      ? rawEngineHudSnapshot
+      : null;
   // Rank always needs the full field, even when a caller supplies Left / Avg.
   const readsField = true;
   const scopeKey = scopeKeyOf(tournamentId, userId);
-  const [shown, setShown] = useState<{ key: string; row: Tournament } | null>(null);
-  const [field, setField] = useState<(HudField & { key: string }) | null>(null);
-  const [, setTick] = useState(0); // forces a 1s re-render for the countdown
+  const [shown, setShown] = useState<{ key: string; row: Tournament } | null>(() => {
+    const warmRow =
+      readWarmHudCache(tournamentId, userId)?.row ??
+      readMoveHandoff(tournamentId, userId, arrivedByMoveAtMs)?.row ??
+      null;
+    return warmRow ? { key: scopeKey, row: warmRow } : null;
+  });
+  const [field, setField] = useState<(HudField & { key: string }) | null>(() => {
+    const warmField =
+      readWarmHudCache(tournamentId, userId)?.field ??
+      readMoveHandoff(tournamentId, userId, arrivedByMoveAtMs)?.field ??
+      null;
+    return warmField ? { key: scopeKey, ...warmField } : null;
+  });
+  const [, setBoundaryTick] = useState(0); // bumps only when structural boundaries flip
+  const [channelDropped, setChannelDropped] = useState(false);
+  const [browserOffline, setBrowserOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
+  const [mysteryInventory, setMysteryInventory] = useState<{
+    tournamentId: string;
+    inventory: MysteryBountyInventory;
+  } | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const milestonePrevRef = useRef<{
+    scopeKey: string;
+    level: number | null;
+    isBreak: boolean;
+    waitingForTables: boolean;
+    handForHand: boolean;
+    bubbleState: string | undefined;
+    addOnOpen: boolean;
+  } | null>(null);
+  const announcementTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clockStoreRef = useRef<HudClockStore | null>(null);
+  if (!clockStoreRef.current) clockStoreRef.current = createHudClockStore();
   const feedRef = useRef<HudFeed | null>(null);
   const onSnapshotRef = useRef(onSnapshot);
   onSnapshotRef.current = onSnapshot;
+  const onToggleCollapsedRef = useRef(onToggleCollapsed);
+  onToggleCollapsedRef.current = onToggleCollapsed;
+  const onSetCollapsedRef = useRef(onSetCollapsed);
+  onSetCollapsedRef.current = onSetCollapsed;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestRowRef = useRef<Tournament | null>(null);
+  const latestFieldRef = useRef<HudField | null>(null);
+  const lastBoundarySigRef = useRef<string>('');
   const lastSnapshotRef = useRef<{ sig: string; endsAtMs: number | null } | null>(null);
+  const readClockRef = useRef<() => HudClockSnapshot>(() => ({
+    clockText: '--:--',
+    clockColor: '#9aa5b3',
+    paused: false,
+    isWordClock: false,
+    windowBanner: '',
+  }));
 
   // Only this owner's answers are ever drawn: a row read for another event or
   // another account is not this bar's row, however recently it arrived.
   const row = shown && shown.key === scopeKey ? shown.row : null;
+  const fieldNow = field && field.key === scopeKey ? field : null;
+  latestRowRef.current = row;
+  latestFieldRef.current = fieldNow;
   const status = String(row?.status ?? '').toUpperCase();
   const live = !isTerminal(status);
   const running = status === 'RUNNING';
-  const handForHand = useTournamentHandForHand(tournamentId, userId, running && !hidden);
+  const isSyncingClock = Boolean(connectionStale || channelDropped || browserOffline);
+  const nowMs = serverNow();
+  // Gate all Engine WS HUD overrides behind ONE freshness predicate so a
+  // disconnected/stale WS snapshot can never shadow newer REST standings.
+  const freshEngineHud = useMemo<TournamentEngineHudSnapshot | null>(() => {
+    if (!engineHudSnapshot || isSyncingClock) return null;
+    const stampMs = engineHudSnapshot.snapshotServerTimeMs ?? engineHudSnapshot.updatedAtMs;
+    if (typeof stampMs === 'number' && Number.isFinite(stampMs) && stampMs > 0) {
+      if (nowMs - stampMs > ENGINE_HUD_SNAPSHOT_MAX_AGE_MS) return null;
+    }
+    return engineHudSnapshot;
+  }, [engineHudSnapshot, isSyncingClock, nowMs]);
+  const liveHandForHand = useTournamentHandForHand(tournamentId, userId, running && !hidden);
+  const handForHand =
+    liveHandForHand ??
+    (typeof freshEngineHud?.handForHand === 'boolean'
+      ? freshEngineHud.handForHand
+      : handForHandFallback === true
+        ? true
+        : null);
+
+  useEffect(() => {
+    if (!hidden && running) recordClockSkewSample('hud');
+  }, [hidden, running]);
+
+  const isMysteryBountyEvent = isMysteryBountyTableRow(row);
+  useEffect(() => {
+    if (hidden || !live || !tournamentId || !isMysteryBountyEvent) return;
+    let cancelled = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const loadInventory = () => {
+      void MysteryBountyService.getInventory(tournamentId)
+        .then((inventory) => {
+          if (!cancelled && inventory) {
+            setMysteryInventory({ tournamentId, inventory });
+          }
+        })
+        .catch(() => {
+          /* optional mystery bounty enrichment */
+        });
+    };
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        if (!cancelled) loadInventory();
+      }, 2_000);
+    };
+    loadInventory();
+    const stopUpdate = masterBus.subscribe('TOURNAMENT_UPDATED', ({ payload }) => {
+      if (payload?.tournamentId === tournamentId) loadInventory();
+    });
+    const stopElim = masterBus.subscribe('PLAYER_ELIMINATED', ({ payload }) => {
+      if (payload?.tournamentId === tournamentId) scheduleRefresh();
+    });
+    return () => {
+      cancelled = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      stopUpdate();
+      stopElim();
+    };
+  }, [hidden, live, tournamentId, isMysteryBountyEvent]);
+
+  useEffect(() => {
+    return () => {
+      if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+      if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current);
+    };
+  }, []);
 
   // ── One feed per tournament, per account, per mount ──
   useEffect(() => {
     if (!tournamentId) return;
     const feed = new HudFeed(tournamentId, userId, readsField, {
-      row: (key, next) => setShown({ key, row: next }),
-      field: (key, next) =>
+      row: (key, next) => {
+        writeWarmHudRow(tournamentId, userId, next);
+        setShown({ key, row: next });
+      },
+      field: (key, next) => {
+        writeWarmHudField(tournamentId, userId, next);
         setField((prev) =>
           prev &&
           prev.key === key &&
           prev.remaining === next.remaining &&
           prev.avgStack === next.avgStack &&
-          prev.rank === next.rank
+          prev.rank === next.rank &&
+          (prev.heroRebuys ?? null) === (next.heroRebuys ?? null) &&
+          (prev.heroBounty ?? null) === (next.heroBounty ?? null) &&
+          (prev.heroBountiesWon ?? null) === (next.heroBountiesWon ?? null) &&
+          (prev.heroBountyEarnings ?? null) === (next.heroBountyEarnings ?? null)
             ? prev
             : { key, ...next }
-        ),
-      left: (key, remaining) =>
+        );
+      },
+      left: (key, remaining) => {
+        writeWarmHudRemaining(tournamentId, userId, remaining);
         setField((prev) =>
           prev && prev.key === key
             ? prev.remaining === remaining
               ? prev
               : { ...prev, remaining }
             : { key, remaining, avgStack: null, rank: null }
-        ),
+        );
+      },
+      clearHero: (key) => {
+        setField((prev) => {
+          if (!prev || prev.key !== key) return prev;
+          if (
+            prev.rank === null &&
+            prev.heroRebuys === null &&
+            (prev.heroBounty ?? null) === null &&
+            (prev.heroBountiesWon ?? null) === null &&
+            (prev.heroBountyEarnings ?? null) === null
+          ) {
+            return prev;
+          }
+          const next = {
+            ...prev,
+            rank: null,
+            heroRebuys: null,
+            heroBounty: null,
+            heroBountiesWon: null,
+            heroBountyEarnings: null,
+          };
+          writeWarmHudField(tournamentId, userId, next);
+          return next;
+        });
+      },
     });
     feedRef.current = feed;
     return () => {
       feed.retire();
+      writeMoveHandoff(tournamentId, userId, latestRowRef.current, latestFieldRef.current);
       if (feedRef.current === feed) feedRef.current = null;
       setShown((prev) => (prev && prev.key === feed.key ? null : prev));
       setField((prev) => (prev && prev.key === feed.key ? null : prev));
@@ -964,8 +1905,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   useEffect(() => {
     const feed = feedRef.current;
     if (!feed || !live) return;
-    return subscribeTournamentStandings(tournamentId, () => feed.readField());
-  }, [scopeKey, readsField, live]);
+    return subscribeTournamentStandings(tournamentId, () => feed.onStandingsChanged());
+  }, [scopeKey, tournamentId, readsField, live]);
 
   // ── On screen or not: starts the feed, parks it, and catches it up ──
   useEffect(() => {
@@ -1000,7 +1941,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         if (mine(payload)) feed.onBreakEnded();
       }),
       masterBus.subscribe('PLAYER_ELIMINATED', ({ payload }) => {
-        if (mine(payload)) feed.onElimination();
+        if (!mine(payload)) return;
+        const eliminatedId = typeof payload?.userId === 'string' ? payload.userId : undefined;
+        feed.onElimination(eliminatedId);
       }),
       masterBus.subscribe('TOURNAMENT_UPDATED', ({ payload }) => {
         if (!mine(payload)) return;
@@ -1011,23 +1954,39 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     // The engine link coming BACK, not its first connect: the mount read has that.
     let connected = engineChannelClient.getStatus() === 'connected';
     let dropped = false;
+    setChannelDropped(false);
     stops.push(
       engineChannelClient.onStatusChange((next) => {
         if (next === 'connected') {
           if (dropped) feed.catchUp('engine-reconnected');
           connected = true;
           dropped = false;
+          setChannelDropped(false);
         } else if (connected) {
           connected = false;
           dropped = true;
+          setChannelDropped(true);
         }
       })
     );
     const onVisibility = () => feed.onDocumentVisibility();
+    const onOnline = () => {
+      setBrowserOffline(false);
+      feed.catchUp('browser-online');
+    };
+    const onOffline = () => setBrowserOffline(true);
     document.addEventListener('visibilitychange', onVisibility);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+      window.addEventListener('offline', onOffline);
+    }
     return () => {
       for (const stop of stops) stop();
       document.removeEventListener('visibilitychange', onVisibility);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      }
     };
   }, [scopeKey, readsField, live]);
 
@@ -1040,53 +1999,264 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     const clock = setInterval(() => {
       if (documentHidden()) return;
       feed.tick();
-      if (running) setTick((n) => (n + 1) % 3600);
+      if (!running) return;
+      clockStoreRef.current?.notify();
+      const curRow = latestRowRef.current;
+      if (!curRow) return;
+      const tickNow = serverNow();
+      const tickLevel = tournamentService.getCurrentLevelState(curRow, tickNow);
+      const tickPause = hudPause(curRow, tickNow);
+      const tickIsBreak = tickPause.kind !== 'none' || !!tickLevel?.currentLevel?.isBreak;
+      const tickFrozen = maintenanceClockFrozen();
+      const tickLastRebuy = Boolean(
+        !tickIsBreak &&
+        !tickFrozen &&
+        isLastRebuyLevel(curRow, tickNow, latestFieldRef.current?.heroRebuys ?? null)
+      );
+      const tickAddOnOpen = addOnWindowOpen(curRow, tickNow);
+      const tickNextBreakSec = tickIsBreak ? null : nextSynchronizedBreakSeconds(curRow, tickNow);
+      const tickNextBreakMin =
+        tickNextBreakSec !== null
+          ? tickNextBreakSec < 60
+            ? 0
+            : Math.ceil(tickNextBreakSec / 60)
+          : null;
+      if (
+        tickIsBreak ||
+        tickAddOnOpen ||
+        (tickLevel?.nextLevel?.isBreak && tickLevel.timeRemainingSeconds <= 60) ||
+        (tickNextBreakSec !== null && tickNextBreakSec <= 60)
+      ) {
+        boostTournamentCobaltArtPriority();
+      }
+      const tickPauseEnd = tickPause.kind !== 'none' ? (tickPause.endsAtMs ?? '') : '';
+      const sig = `${tickLevel?.levelIndex ?? -1}|${tickPause.kind}|${tickPauseEnd}|${tickIsBreak}|${tickFrozen}|${tickLastRebuy}|${tickAddOnOpen}|${tickNextBreakMin ?? ''}`;
+      if (sig !== lastBoundarySigRef.current) {
+        lastBoundarySigRef.current = sig;
+        setBoundaryTick((n) => (n + 1) % 3600);
+      }
     }, TICK_MS);
     return () => clearInterval(clock);
   }, [scopeKey, readsField, hidden, live, running]);
 
-  const shownPaid = useMemo(() => (row ? tournamentPaidPlaces(row) : null), [row]);
+  const shownPaid = useMemo(() => {
+    if (!row) return null;
+    const authoritative = tournamentPaidPlaces(row);
+    if (authoritative !== null) return authoritative;
+    if (isSatelliteEvent(row)) return null;
+    const finalized =
+      freshEngineHud?.prizePoolFinalized === true || row.prize_pool_finalized === true;
+    if (!isSpinTournament(row) && !finalized) return null;
+    const wsPaid = freshEngineHud?.paidPlaces;
+    return typeof wsPaid === 'number' && Number.isFinite(wsPaid) && wsPaid > 0
+      ? Math.trunc(wsPaid)
+      : null;
+  }, [row, freshEngineHud?.paidPlaces, freshEngineHud?.prizePoolFinalized]);
   /* THE SEAT BUBBLE (2026-12-09): a satellite's dock says how many seats the
      plan pays (frozen, or the current pool's projection while entry is open)
      and how far the field is from them, with the left over when there is one.
      The same read Rewards prints; nothing for any other event. */
   const satellitePlan = useSatellitePlanFor(hidden ? null : row).plan;
 
-  const nowMs = serverNow();
   const levelState = row ? tournamentService.getCurrentLevelState(row, nowMs) : null;
-  const cur = levelState?.currentLevel ?? null;
+  const curFromRow = levelState?.currentLevel ?? null;
   const next = levelState?.nextLevel ?? null;
   const pause = row && running ? hudPause(row, nowMs) : ({ kind: 'none' } as HudPause);
-  const paused = pause.kind !== 'none';
+  const resolvedLevelIndex =
+    freshEngineHud?.levelIndex !== undefined
+      ? freshEngineHud.levelIndex
+      : freshEngineHud?.levelNumber !== undefined
+        ? Math.max(0, freshEngineHud.levelNumber - 1)
+        : (levelState?.levelIndex ?? null);
+  const wsBreak = freshEngineHud?.isBreak === true;
+  const effectivePause: HudPause =
+    pause.kind !== 'none'
+      ? pause
+      : running && wsBreak
+        ? {
+            kind: 'break',
+            endsAtMs:
+              freshEngineHud?.breakPhase === 'last_hand'
+                ? null
+                : (freshEngineHud?.breakEndsAtMs ?? null),
+          }
+        : ({ kind: 'none' } as HudPause);
+  const paused = effectivePause.kind !== 'none';
   /** A break row written into the blind ladder itself. */
-  const ladderBreak = !!cur?.isBreak;
-  const isBreak = paused || ladderBreak;
+  const ladderBreak = !!curFromRow?.isBreak && !wsBreak;
+  const isBreak = paused || ladderBreak || wsBreak;
+  const cur =
+    curFromRow && !ladderBreak
+      ? {
+          ...curFromRow,
+          smallBlind: freshEngineHud?.smallBlind ?? curFromRow.smallBlind,
+          bigBlind: freshEngineHud?.bigBlind ?? curFromRow.bigBlind,
+          ante: freshEngineHud?.ante ?? curFromRow.ante,
+        }
+      : freshEngineHud?.smallBlind && freshEngineHud?.bigBlind && !ladderBreak
+        ? {
+            level: (resolvedLevelIndex ?? 0) + 1,
+            smallBlind: freshEngineHud.smallBlind,
+            bigBlind: freshEngineHud.bigBlind,
+            ante: freshEngineHud.ante ?? 0,
+            durationMinutes: 10,
+            isBreak: false,
+          }
+        : curFromRow;
   const remaining =
-    levelState && Number.isFinite(levelState.timeRemainingSeconds)
-      ? Math.max(0, levelState.timeRemainingSeconds)
-      : 0;
-  const pauseSeconds =
-    pause.kind !== 'none' && pause.endsAtMs !== null
-      ? Math.max(0, (pause.endsAtMs - nowMs) / 1000)
-      : null;
-  const fieldNow = field && field.key === scopeKey ? field : null;
+    freshEngineHud?.levelEndsAtMs && freshEngineHud.levelEndsAtMs > 0
+      ? Math.max(0, (freshEngineHud.levelEndsAtMs - nowMs) / 1000)
+      : levelState && Number.isFinite(levelState.timeRemainingSeconds)
+        ? Math.max(0, levelState.timeRemainingSeconds)
+        : 0;
   const shownPlayers =
-    playersRemaining !== undefined ? playersRemaining : (fieldNow?.remaining ?? undefined);
+    playersRemaining !== undefined
+      ? playersRemaining
+      : (freshEngineHud?.playersRemaining ?? fieldNow?.remaining ?? undefined);
+  const engineOrFieldAvg =
+    freshEngineHud?.averageStack !== undefined
+      ? Math.trunc(freshEngineHud.averageStack)
+      : (fieldNow?.avgStack ?? undefined);
   // An average stack is whole chips whoever supplies it (Dan 2026-11-14).
-  const shownAvg =
-    averageStack !== undefined ? Math.trunc(averageStack) : (fieldNow?.avgStack ?? undefined);
+  const shownAvg = averageStack !== undefined ? Math.trunc(averageStack) : engineOrFieldAvg;
   /** Dan 2026-08-30: "IT SHOULD ALSO SAY YOUR CURRENT RANK AFTER THE COUNTDOWN
       CLOCK AND BEFORE HOW MANY ARE LEFT." Null while the hero holds no live
       stack in this event (observer, eliminated). */
   const shownRank = fieldNow?.rank ?? null;
+  const nextBreakSecs = running && !isBreak ? nextSynchronizedBreakSeconds(row, nowMs) : null;
+  const nextBreakMinBucket =
+    nextBreakSecs !== null ? (nextBreakSecs < 60 ? 0 : Math.ceil(nextBreakSecs / 60)) : null;
+  const effectiveBreakPhase = freshEngineHud?.breakPhase ?? breakPhase;
+  const effectiveBreakTablesFinishing = freshEngineHud?.tablesFinishing ?? breakTablesFinishing;
+  const waitingForOtherTables = Boolean(
+    running &&
+    effectivePause.kind === 'break' &&
+    effectivePause.endsAtMs === null &&
+    tableHandLive === false &&
+    (effectiveBreakPhase === 'last_hand' ||
+      (typeof effectiveBreakTablesFinishing === 'number' && effectiveBreakTablesFinishing > 0))
+  );
+  const addOnOpenNow = Boolean(
+    row &&
+    (typeof freshEngineHud?.isAddOnPeriod === 'boolean'
+      ? freshEngineHud.isAddOnPeriod || addOnWindowOpen(row, nowMs)
+      : addOnWindowOpen(row, nowMs))
+  );
+  const bubbleMeta = formatMttBubbleLabel(
+    shownPaid,
+    shownPlayers,
+    Boolean(satellitePlan),
+    spinPrizePool !== undefined
+  );
 
-  const isClockPaused = Boolean(!running || paused || maintenanceClockFrozen());
+  useEffect(() => {
+    if (hidden || !row) return;
+    if (
+      isBreak ||
+      addOnOpenNow ||
+      (next?.isBreak && remaining <= 60) ||
+      (nextBreakSecs !== null && nextBreakSecs <= 60)
+    ) {
+      boostTournamentCobaltArtPriority();
+    }
+  }, [hidden, row, isBreak, addOnOpenNow, next?.isBreak, remaining, nextBreakSecs]);
+
+  // Debounced polite screen-reader announcer for discrete tournament milestones
+  // (never triggered by 1 Hz countdown ticks). Cancels pending timers and resets
+  // baseline across tournament switches or hidden-tab cycles so stale milestones
+  // never fire on return.
+  const currentLevelForAnnounce = resolvedLevelIndex !== null ? resolvedLevelIndex + 1 : null;
+  useEffect(() => {
+    if (announcementTimerRef.current) {
+      clearTimeout(announcementTimerRef.current);
+      announcementTimerRef.current = null;
+    }
+    milestonePrevRef.current = null;
+    setLiveAnnouncement('');
+  }, [scopeKey]);
+  useEffect(() => {
+    if (hidden) {
+      if (announcementTimerRef.current) {
+        clearTimeout(announcementTimerRef.current);
+        announcementTimerRef.current = null;
+      }
+      milestonePrevRef.current = null;
+      return;
+    }
+    if (!row) return;
+    const prev = milestonePrevRef.current;
+    const nextState = {
+      scopeKey,
+      level: currentLevelForAnnounce,
+      isBreak,
+      waitingForTables: waitingForOtherTables,
+      handForHand: handForHand === true,
+      bubbleState: bubbleMeta.state,
+      addOnOpen: addOnOpenNow,
+    };
+    milestonePrevRef.current = nextState;
+    if (!prev || prev.scopeKey !== scopeKey) return;
+    let message = '';
+    if (!prev.isBreak && nextState.isBreak) {
+      message = nextState.waitingForTables
+        ? 'Break Starting, Waiting For Other Tables'
+        : 'Tournament Break Started';
+    } else if (prev.isBreak && !nextState.isBreak) {
+      message =
+        nextState.level !== null ? `Play Resumed, Level ${nextState.level}` : 'Play Resumed';
+    } else if (!prev.waitingForTables && nextState.waitingForTables) {
+      message = 'Waiting For Other Tables To Finish';
+    } else if (!prev.addOnOpen && nextState.addOnOpen) {
+      message = 'Add-On Period Open';
+    } else if (!prev.handForHand && nextState.handForHand) {
+      message = 'Hand For Hand Play';
+    } else if (prev.bubbleState !== 'bubble' && nextState.bubbleState === 'bubble') {
+      message = 'On The Bubble';
+    } else if (prev.bubbleState !== 'itm' && nextState.bubbleState === 'itm') {
+      message = 'In The Money';
+    } else if (
+      prev.level !== null &&
+      nextState.level !== null &&
+      nextState.level !== prev.level &&
+      !nextState.isBreak
+    ) {
+      const blindsNote =
+        cur && !ladderBreak
+          ? `, Blinds ${fmtChips(cur.smallBlind)} / ${fmtChips(cur.bigBlind)}`
+          : '';
+      message = `Level ${nextState.level}${blindsNote}`;
+    }
+    if (!message) return;
+    if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current);
+    announcementTimerRef.current = setTimeout(() => {
+      announcementTimerRef.current = null;
+      setLiveAnnouncement(message);
+    }, 600);
+  }, [
+    hidden,
+    row,
+    scopeKey,
+    currentLevelForAnnounce,
+    isBreak,
+    waitingForOtherTables,
+    handForHand,
+    bubbleMeta.state,
+    addOnOpenNow,
+    cur,
+    ladderBreak,
+  ]);
+
+  const isClockPaused = Boolean(
+    !running || paused || maintenanceClockFrozen() || freshEngineHud?.isClockPaused === true
+  );
   const snapshotEndsAtMs = !row
     ? null
-    : pause.kind !== 'none'
-      ? pause.endsAtMs
-      : running && !maintenanceClockFrozen()
-        ? Math.round((nowMs + remaining * 1000) / 1000) * 1000
+    : effectivePause.kind !== 'none'
+      ? effectivePause.endsAtMs
+      : running && !maintenanceClockFrozen() && freshEngineHud?.isClockPaused !== true
+        ? freshEngineHud?.levelEndsAtMs && freshEngineHud.levelEndsAtMs > 0
+          ? freshEngineHud.levelEndsAtMs
+          : Math.round((nowMs + remaining * 1000) / 1000) * 1000
         : null;
   const snapshotCurrentBlinds =
     ladderBreak || !cur ? null : `${fmtChips(cur.smallBlind)} / ${fmtChips(cur.bigBlind)}`;
@@ -1095,10 +2265,22 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       ? 'Break'
       : `${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` Ante ${fmtChips(next.ante)}` : ''}`
     : null;
-  const snapshotLevelNumber = levelState ? levelState.levelIndex + 1 : null;
+  const snapshotLevelNumber = resolvedLevelIndex !== null ? resolvedLevelIndex + 1 : null;
+  const lastRebuyLevel = Boolean(
+    row &&
+    !isBreak &&
+    !maintenanceClockFrozen() &&
+    isLastRebuyLevel(row, nowMs, fieldNow?.heroRebuys ?? null)
+  );
+  const pauseEndKey = effectivePause.kind !== 'none' ? (effectivePause.endsAtMs ?? '') : '';
+  lastBoundarySigRef.current = row
+    ? `${resolvedLevelIndex ?? -1}|${effectivePause.kind}|${pauseEndKey}|${isBreak}|${maintenanceClockFrozen()}|${lastRebuyLevel}|${addOnOpenNow}|${nextBreakMinBucket ?? ''}`
+    : '';
   const snapshotSig = row
     ? JSON.stringify([
         scopeKey,
+        tournamentId,
+        lastRebuyLevel,
         snapshotLevelNumber,
         isBreak,
         snapshotCurrentBlinds,
@@ -1110,6 +2292,10 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         cur?.smallBlind ?? null,
         cur?.bigBlind ?? null,
         cur?.ante ?? null,
+        handForHand ?? null,
+        fieldNow?.heroBountiesWon ?? null,
+        fieldNow?.heroBountyEarnings ?? null,
+        row.status === 'RUNNING',
         snapshotEndsAtMs !== null,
       ])
     : '';
@@ -1117,13 +2303,17 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   useEffect(() => {
     const cb = onSnapshotRef.current;
     if (!cb) return;
-    if (hidden || !row) {
+    // Keep the last confirmed snapshot alive while this table tab is hidden in
+    // single-view multi-tabling so background action pills retain their
+    // "Last Level For Rebuy" warning instead of extinguishing on tab switch.
+    if (!row) {
       if (lastSnapshotRef.current !== null) {
         lastSnapshotRef.current = null;
         cb(null);
       }
       return;
     }
+    if (hidden) return;
     const prev = lastSnapshotRef.current;
     const endsShifted =
       prev === null ||
@@ -1134,6 +2324,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     if (prev && prev.sig === snapshotSig && !endsShifted) return;
     lastSnapshotRef.current = { sig: snapshotSig, endsAtMs: snapshotEndsAtMs };
     cb({
+      tournamentId,
+      lastRebuyLevel,
       levelNumber: snapshotLevelNumber,
       isBreak,
       currentBlindsLabel: snapshotCurrentBlinds,
@@ -1146,10 +2338,16 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       currentSmallBlind: cur?.smallBlind ?? null,
       currentBigBlind: cur?.bigBlind ?? null,
       currentAnte: cur?.ante ?? null,
+      handForHand: handForHand ?? null,
+      isRunning: row.status === 'RUNNING',
+      heroBountiesWon: fieldNow?.heroBountiesWon ?? null,
+      heroBountyEarnings: fieldNow?.heroBountyEarnings ?? null,
     });
   }, [
     hidden,
     row,
+    tournamentId,
+    lastRebuyLevel,
     snapshotSig,
     snapshotEndsAtMs,
     snapshotLevelNumber,
@@ -1160,9 +2358,12 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     shownPlayers,
     shownAvg,
     shownRank,
+    fieldNow?.heroBountiesWon,
+    fieldNow?.heroBountyEarnings,
     cur?.smallBlind,
     cur?.bigBlind,
     cur?.ante,
+    handForHand,
   ]);
 
   useEffect(
@@ -1175,6 +2376,75 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     []
   );
 
+  const toggle = onToggleCollapsed
+    ? () => {
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
+        onToggleCollapsedRef.current?.();
+      }
+    : undefined;
+  const close = onClose ? () => onCloseRef.current?.() : undefined;
+
+  const canSwipeDock = Boolean(onToggleCollapsed || onSetCollapsed);
+  const handleTouchStart = canSwipeDock
+    ? (event: TouchEvent<HTMLDivElement>) => {
+        if (event.touches.length !== 1) {
+          touchStartRef.current = null;
+          return;
+        }
+        if ((event.target as Element | null)?.closest('.tournament-dock__close')) {
+          touchStartRef.current = null;
+          return;
+        }
+        const t = event.touches[0];
+        touchStartRef.current = { x: t.clientX, y: t.clientY };
+      }
+    : undefined;
+  const handleTouchMove = canSwipeDock
+    ? (event: TouchEvent<HTMLDivElement>) => {
+        const start = touchStartRef.current;
+        if (!start || event.touches.length !== 1) return;
+        const t = event.touches[0];
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        // Stop horizontal multi-table swipe handlers from fighting vertical dock drags.
+        if (Math.abs(dy) >= 16 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+          event.stopPropagation();
+        }
+      }
+    : undefined;
+  const handleTouchEnd = canSwipeDock
+    ? (event: TouchEvent<HTMLDivElement>) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (!start || event.changedTouches.length === 0) return;
+        const t = event.changedTouches[0];
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        if (Math.abs(dy) < 24 || Math.abs(dy) <= Math.abs(dx) * 1.25) return;
+        event.stopPropagation();
+        const wantCollapsed = dy > 0;
+        if (wantCollapsed === collapsed) return;
+        suppressClickRef.current = true;
+        if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 350);
+        if (onSetCollapsedRef.current) {
+          onSetCollapsedRef.current(wantCollapsed);
+        } else {
+          onToggleCollapsedRef.current?.();
+        }
+      }
+    : undefined;
+  const handleTouchCancel = canSwipeDock
+    ? () => {
+        touchStartRef.current = null;
+      }
+    : undefined;
+
   if (hidden) return null;
   /* The row has not been read yet (or the read is failing and being retried).
      The page has already reserved the dock's band and stood the action bar on
@@ -1185,26 +2455,48 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       <div
         /* Not `tournament-hud-bar`: that name means "the figures are
            on screen" to everything that looks for it. */
-        className="tournament-dock tournament-dock--loading"
+        className="tournament-dock tournament-dock--loading tournament-cobalt"
         data-collapsed={collapsed ? 'true' : 'false'}
+        data-closable={close ? 'true' : undefined}
         style={closed ? { display: 'none' } : undefined}
         role="group"
         aria-label="Tournament Info"
+        onClick={toggle}
       >
         <TournamentDockArt />
-        {onClose && (
+        {close && (
           <button
             type="button"
             className="tournament-dock__close"
             aria-label="Close Tournament Info"
-            onClick={onClose}
+            onClick={(event) => {
+              event.stopPropagation();
+              close();
+            }}
           >
             <span aria-hidden="true">×</span>
           </button>
         )}
-        <div className="tournament-dock__line">
-          <span className="tournament-dock__status">Tournament Info</span>
-        </div>
+        {toggle ? (
+          <button
+            type="button"
+            className="tournament-dock__line tournament-dock__line--toggle"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+          >
+            <span className="tournament-dock__status" aria-hidden="true">
+              Tournament Info
+            </span>
+            <span className="tournament-dock__chevron" aria-hidden="true">
+              {collapsed ? '\u25B4' : '\u25BE'}
+            </span>
+          </button>
+        ) : (
+          <div className="tournament-dock__line">
+            <span className="tournament-dock__status">Tournament Info</span>
+          </div>
+        )}
+        {!collapsed && <div className="tournament-dock__loading">Loading Tournament Info</div>}
       </div>
     );
   }
@@ -1220,34 +2512,90 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     cur.bigBlind > 0 &&
     cur.ante === cur.bigBlind;
 
-  // Urgency color for the countdown (last 60s of a level).
-  const timerColor = remaining <= 60 ? '#ff5b6e' : remaining <= 120 ? '#ffd700' : '#45adff';
-  const clockText = !running
-    ? '--:--'
-    : paused
-      ? pauseSeconds === null
-        ? 'Last Hand'
-        : fmtClock(pauseSeconds)
-      : fmtClock(remaining);
-  // The level clock is stopped for a maintenance break (Dan 2026-11-05):
-  // getCurrentLevelState already holds the time; the color says it is held.
-  const clockColor = !running
-    ? '#9aa5b3'
-    : paused || maintenanceClockFrozen()
-      ? '#ffd700'
-      : timerColor;
+  const readClock = (): HudClockSnapshot => {
+    const liveNow = serverNow();
+    const liveLevelState = tournamentService.getCurrentLevelState(row, liveNow);
+    const liveRowPause = running ? hudPause(row, liveNow) : ({ kind: 'none' } as HudPause);
+    const livePause: HudPause =
+      liveRowPause.kind !== 'none'
+        ? liveRowPause
+        : running && freshEngineHud?.isBreak === true
+          ? {
+              kind: 'break',
+              endsAtMs:
+                freshEngineHud.breakPhase === 'last_hand'
+                  ? null
+                  : (freshEngineHud.breakEndsAtMs ?? null),
+            }
+          : ({ kind: 'none' } as HudPause);
+    const livePaused = livePause.kind !== 'none';
+    const liveRemaining =
+      freshEngineHud?.levelEndsAtMs && freshEngineHud.levelEndsAtMs > 0
+        ? Math.max(0, (freshEngineHud.levelEndsAtMs - liveNow) / 1000)
+        : liveLevelState && Number.isFinite(liveLevelState.timeRemainingSeconds)
+          ? Math.max(0, liveLevelState.timeRemainingSeconds)
+          : 0;
+    const livePauseSeconds =
+      livePause.kind !== 'none' && livePause.endsAtMs !== null
+        ? Math.max(0, (livePause.endsAtMs - liveNow) / 1000)
+        : null;
+    const liveFrozen = maintenanceClockFrozen() || freshEngineHud?.isClockPaused === true;
+    const timerColor = liveRemaining <= 60 ? '#ff5b6e' : 'var(--cobalt-text)';
+    const stalledAtZero =
+      isSyncingClock &&
+      running &&
+      ((livePaused && livePauseSeconds !== null && livePauseSeconds <= 0) ||
+        (!livePaused && liveRemaining <= 0));
+    const clockText = !running
+      ? '--:--'
+      : stalledAtZero
+        ? 'Syncing...'
+        : livePaused
+          ? livePauseSeconds === null
+            ? 'Last Hand'
+            : fmtClock(livePauseSeconds)
+          : fmtClock(liveRemaining);
+    const clockColor = !running
+      ? '#9aa5b3'
+      : stalledAtZero || livePaused || liveFrozen || handForHand === true
+        ? 'var(--cobalt-accent)'
+        : timerColor;
+    const breakWaitBanner = waitingForOtherTables
+      ? typeof effectiveBreakTablesFinishing === 'number' && effectiveBreakTablesFinishing > 0
+        ? `Waiting On ${effectiveBreakTablesFinishing} ${effectiveBreakTablesFinishing === 1 ? 'Table' : 'Tables'}`
+        : 'Waiting For Other Tables'
+      : null;
+    const liveAddOnOpen = addOnWindowOpen(row, liveNow) || freshEngineHud?.isAddOnPeriod === true;
+    const windowBanner = [
+      isSyncingClock && running ? 'Syncing Clock' : null,
+      breakWaitBanner,
+      handForHand === true ? 'Hand For Hand' : bubbleMeta.label,
+      lateRegBanner(row, liveNow),
+      liveAddOnOpen ? 'Add-On Period' : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return {
+      clockText,
+      clockColor,
+      paused: livePaused,
+      isWordClock: clockText === 'Last Hand' || clockText === 'Syncing...',
+      windowBanner,
+    };
+  };
+  readClockRef.current = readClock;
 
-  const windowBanner = [
-    handForHand === true ? 'Hand For Hand' : null,
-    lateRegBanner(row, nowMs),
-    addOnWindowOpen(row, nowMs) ? 'Add-On Period' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const levelText = isBreak ? 'Break' : `Level ${activeLevelState.levelIndex + 1}`;
+  const levelText = isBreak
+    ? 'Break'
+    : `Level ${(resolvedLevelIndex ?? activeLevelState.levelIndex) + 1}`;
   const blindsText =
     ladderBreak || !cur ? '-' : `${fmtChips(cur.smallBlind)} / ${fmtChips(cur.bigBlind)}`;
+  const avgBigBlind =
+    !ladderBreak && cur && Number.isFinite(cur.bigBlind) && cur.bigBlind > 0
+      ? cur.bigBlind
+      : next && !next.isBreak && Number.isFinite(next.bigBlind) && next.bigBlind > 0
+        ? next.bigBlind
+        : 0;
   /* One line. Collapsed, it IS the dock: the three figures a player glances
      at. Open, it carries whatever window is running (late registration, hand
      for hand, the add-on period) above the full row. */
@@ -1257,226 +2605,266 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       : shownAvg === undefined
         ? null
         : Number.isFinite(shownAvg) && shownAvg > 0
-          ? dockAverage.format(shownAvg)
+          ? showStackInBB && avgBigBlind > 0
+            ? (formatBigBlinds(shownAvg, avgBigBlind) ?? dockAverage.format(shownAvg))
+            : dockAverage.format(shownAvg)
           : '-';
-  /* Collapsed it has one short line to spend on a 375px phone, so it carries
-     the three figures and, of the windows, only hand-for-hand - the one that
-     changes how the player must act. The longer notices (late registration,
-     the add-on period) are on the open dock. Nothing here may be cut off. */
 
-  const statusLine = collapsed
-    ? [
-        levelText,
-        blindsText.replace(/ \/ /g, '/'),
-        clockText,
-        handForHand === true ? 'Hand For Hand' : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : windowBanner || 'Tournament Info';
-  const toggle = onToggleCollapsed;
+  const arenaEmbed = (row as { arena?: unknown }).arena;
+  const arenaClub = (
+    Array.isArray(arenaEmbed) ? (arenaEmbed[0] ?? null) : (arenaEmbed ?? null)
+  ) as Parameters<typeof tournamentUnitCents>[0];
+  const rowUnitCents = tournamentUnitCents(arenaClub);
+  const unitSuffix = moneySuffixAtUnit(rowUnitCents);
+  const payJumpSummary = formatPayJumpSummary(
+    row,
+    shownPaid,
+    shownPlayers,
+    rowUnitCents,
+    bubbleMeta.state === 'bubble',
+    freshEngineHud?.prizePool,
+    freshEngineHud?.prizePoolFinalized
+  );
+  const nextBreakSummary =
+    nextBreakSecs !== null && nextBreakSecs > 0
+      ? `Break ${formatTournamentBreakCountdown(nextBreakSecs)}`
+      : null;
+  const bountySummary = (() => {
+    if (isMysteryBountyEvent) {
+      const wsTop = freshEngineHud?.mysteryTopBountyCents;
+      const wsRem = freshEngineHud?.mysteryRemainingEnvelopes;
+      if (typeof wsTop === 'number' && wsTop > 0 && typeof wsRem === 'number' && wsRem > 0) {
+        const topLabel = `${formatPrizeCentsAtUnit(wsTop, rowUnitCents)}${unitSuffix}`;
+        return `Top ${topLabel} (${wsRem} Left)`;
+      }
+      const inv =
+        mysteryInventory && mysteryInventory.tournamentId === tournamentId
+          ? mysteryInventory.inventory
+          : null;
+      if (inv && Array.isArray(inv.tiers) && inv.tiers.length > 0) {
+        let remainingEnvelopes = 0;
+        let topRemainingCents = 0;
+        for (const tier of inv.tiers) {
+          if (tier.remaining > 0) {
+            remainingEnvelopes += tier.remaining;
+            if (tier.amountCents > topRemainingCents) topRemainingCents = tier.amountCents;
+          }
+        }
+        if (remainingEnvelopes > 0 && topRemainingCents > 0) {
+          const topLabel = `${formatPrizeCentsAtUnit(topRemainingCents, rowUnitCents)}${unitSuffix}`;
+          return `Top ${topLabel} (${remainingEnvelopes} Left)`;
+        }
+      }
+      return null;
+    }
+    if (row.is_bounty === true || row.is_pko === true) {
+      const head = fieldNow?.heroBounty ?? null;
+      const kos = fieldNow?.heroBountiesWon ?? null;
+      const parts: string[] = [];
+      if (head !== null && head > 0) {
+        parts.push(`Bounty ${formatTournamentBounty(head, rowUnitCents)}${unitSuffix}`);
+      }
+      if (kos !== null && kos > 0) {
+        parts.push(`KO ${kos}`);
+      }
+      return parts.length > 0 ? parts.join(' · ') : null;
+    }
+    return null;
+  })();
 
   return (
     <div
       /* `tournament-hud-bar` is the name every reader of this element already
          uses; `tournament-dock` is where it now lives. */
-      className="tournament-hud-bar tournament-dock"
+      className="tournament-hud-bar tournament-dock tournament-cobalt"
       data-collapsed={collapsed ? 'true' : 'false'}
+      data-closable={close ? 'true' : undefined}
+      data-hand-for-hand={handForHand === true ? 'true' : undefined}
+      data-bubble-state={bubbleMeta.state}
+      data-syncing={isSyncingClock && running ? 'true' : undefined}
+      data-break-wait={waitingForOtherTables ? 'true' : undefined}
       style={closed ? { display: 'none' } : undefined}
-      /* NOT `role="status"`. That is an aria-live=polite region, and this
-         element re-renders every second for the countdown — so a screen reader
-         re-announced level, blinds, ante, countdown, players and average stack
-         once a second for the entire tournament (2026-08-26 audit). The
-         countdown itself is hidden from the accessibility tree below, since a
-         value that changes every second is noise there. */
-      /* A GROUP, not a button (2026-10-05). Everything inside a `role="button"`
-         is presentational to a screen reader, so level, blinds, rank, Left and
-         Avg were never read. The toggle is the real <button> line below; a tap
-         anywhere on the dock still toggles, since that click reaches here. */
       role="group"
       aria-label="Tournament Info"
       onClick={toggle}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
-      {running &&
-        tournamentEntryWindowOpen(row, nowMs) &&
-        sellsRebuys(row) &&
-        tournamentEntryWindow(row).mode === 'levels' &&
-        (row.current_level ?? 0) === (row.late_reg_levels ?? row.rebuy_levels ?? 0) - 1 &&
-        createPortal(
-          <div className="tournament-rebuy-notice" role="status" data-testid="last-level-for-rebuy">
-            Last Level For Rebuy
-          </div>,
-          document.body
-        )}
+      <span
+        className="tournament-dock__sr-live"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {liveAnnouncement}
+      </span>
       <TournamentDockArt />
-      {onClose && (
+      {close && (
         <button
           type="button"
           className="tournament-dock__close"
           aria-label="Close Tournament Info"
           onClick={(event) => {
             event.stopPropagation();
-            onClose();
+            close();
           }}
         >
           <span aria-hidden="true">×</span>
         </button>
       )}
-      {toggle ? (
-        <button
-          type="button"
-          className="tournament-dock__line tournament-dock__line--toggle"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
-          /* No onClick of its own: the click (Enter and Space included)
-             bubbles to the dock, so it toggles exactly once. */
-        >
-          <span className="tournament-dock__status" aria-hidden="true">
-            {statusLine}
-          </span>
-          <span className="tournament-dock__chevron" aria-hidden="true">
-            {collapsed ? '\u25B4' : '\u25BE'}
-          </span>
-        </button>
-      ) : (
-        <div className="tournament-dock__line">
-          <span className="tournament-dock__status" aria-hidden={collapsed ? 'true' : undefined}>
-            {statusLine}
-          </span>
-        </div>
-      )}
+      <TournamentDockHeader
+        clockStore={clockStoreRef.current!}
+        readClock={() => readClockRef.current()}
+        collapsed={collapsed}
+        levelText={levelText}
+        blindsText={blindsText}
+        handForHand={handForHand}
+        hasToggle={Boolean(toggle)}
+      />
 
       {!collapsed && (
         <div className="tournament-dock__row">
-          {/* Level / break badge */}
-          <div className={`tournament-dock__seg${isBreak ? ' tournament-dock__seg--break' : ''}`}>
-            <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
-            <span className="tournament-dock__value">
-              {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
-            </span>
-          </div>
-
-          {/* Blinds + ante. A real break resumes on these, so they stay; a break
-              row in the ladder has none. */}
-          <div className="tournament-dock__seg tournament-dock__seg--wide">
-            <DockFitText
-              className="tournament-dock__label"
-              fitKey={`blinds-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
-            >
-              Blinds
-              {!ladderBreak && (cur?.ante ?? 0) > 0 && (
-                <span className="tournament-dock__sublabel">
-                  {' '}
-                  {isCurrentBba ? 'BBA' : 'Ante'} {fmtChips(cur!.ante)}
-                </span>
-              )}
-            </DockFitText>
-            <DockFitText className="tournament-dock__value" fitKey={blindsText}>
-              {blindsText}
-            </DockFitText>
-          </div>
-
-          {/* Countdown to the next level, or to the end of the break */}
-          <div className="tournament-dock__seg tournament-dock__seg--wide">
-            <DockFitText
-              className="tournament-dock__label"
-              fitKey={`${paused}-${next?.smallBlind}-${next?.bigBlind}-${next?.isBreak}`}
-            >
-              {paused ? 'Resumes' : 'Next'}
-              {!paused && next && !next.isBreak && (
-                <span className="tournament-dock__sublabel">
-                  {' '}
-                  {fmtChips(next.smallBlind)}/{fmtChips(next.bigBlind)}
-                </span>
-              )}
-              {!paused && next?.isBreak && (
-                <span className="tournament-dock__sublabel"> Break Next</span>
-              )}
-            </DockFitText>
-            <span
-              className="tournament-dock__value tournament-dock__value--clock"
-              style={{ color: clockColor }}
-              /* Changes every second; announcing it is noise. The level and
-                 blinds beside it carry the information that actually matters. */
-              aria-hidden="true"
-            >
-              {clockText}
-            </span>
-          </div>
-
-          {/* Hero's live rank (Dan 2026-08-30: after the countdown, before Left) */}
-          {shownRank !== null && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Rank</span>
-              <span className="tournament-dock__value">{shownRank}</span>
-            </div>
-          )}
-
-          {/* Players remaining */}
-          {shownPlayers !== undefined && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Left</span>
-              <span className="tournament-dock__value">{shownPlayers}</span>
-            </div>
-          )}
-
-          {/* Satellite seats and the distance to them. */}
-          {satellitePlan &&
-            shownPlayers !== undefined &&
-            (() => {
-              const bubble = satelliteBubbleLine(satellitePlan, shownPlayers);
-              const embed = (row as { arena?: unknown }).arena;
-              const club = (
-                Array.isArray(embed) ? (embed[0] ?? null) : (embed ?? null)
-              ) as Parameters<typeof tournamentUnitCents>[0];
-              const leftOver =
-                satellitePlan.remainderValue > 0 && satellitePlan.remainderPosition !== null
-                  ? satellitePlanMoney(tournamentUnitCents(club))(satellitePlan.remainderValue)
-                  : null;
-              return (
+          <FitTextPauseContext.Provider value={hidden || closed}>
+            <div className="tournament-dock__primary">
+              <div className="tournament-dock__stakes">
+                {/* Level / break badge */}
                 <div
-                  className="tournament-dock__seg tournament-dock__seg--wide"
-                  data-testid="hud-satellite-seats"
-                  data-provisional={satellitePlan.provisional ? 'true' : 'false'}
-                  aria-label={[bubble, leftOver ? `Left Over ${leftOver}` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  className={`tournament-dock__seg tournament-dock__seg--level${isBreak ? ' tournament-dock__seg--break' : ''}`}
                 >
+                  <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
+                  <span className="tournament-dock__value">
+                    {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
+                  </span>
+                </div>
+
+                {/* Blinds + ante. A real break resumes on these, so they stay; a break
+              row in the ladder has none. */}
+                <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--blinds">
                   <DockFitText
                     className="tournament-dock__label"
-                    fitKey={`sat-${leftOver ?? ''}-${satellitePlan.provisional}`}
+                    fitKey={`blinds-${ladderBreak ? 'break' : 'play'}-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
                   >
-                    {satellitePlan.provisional ? 'Seats Now' : 'Seats'}
-                    {leftOver !== null && (
-                      <span className="tournament-dock__sublabel"> Left Over {leftOver}</span>
+                    Blinds
+                    {!ladderBreak && (cur?.ante ?? 0) > 0 && (
+                      <span className="tournament-dock__sublabel">
+                        {' '}
+                        {isCurrentBba ? 'BBA' : 'Ante'} {fmtChips(cur!.ante)}
+                      </span>
                     )}
                   </DockFitText>
-                  <DockFitText className="tournament-dock__value" fitKey={bubble}>
-                    {bubble}
+                  <DockFitText className="tournament-dock__value" fitKey={blindsText}>
+                    {blindsText}
+                  </DockFitText>
+                </div>
+              </div>
+              {/* Countdown to the next level, or to the end of the break */}
+              <TournamentDockClock
+                clockStore={clockStoreRef.current!}
+                readClock={() => readClockRef.current()}
+              />
+            </div>
+            <div className="tournament-dock__standings">
+              {/* Hero's live rank (Dan 2026-08-30: after the countdown, before Left) */}
+              {shownRank !== null && (
+                <div className="tournament-dock__seg">
+                  <span className="tournament-dock__label">Rank</span>
+                  <DockFitText className="tournament-dock__value" fitKey={`rank-${shownRank}`}>
+                    {shownRank}
+                  </DockFitText>
+                </div>
+              )}
+
+              {/* Players remaining */}
+              {shownPlayers !== undefined && (
+                <div className="tournament-dock__seg">
+                  <span className="tournament-dock__label">Left</span>
+                  <DockFitText className="tournament-dock__value" fitKey={`left-${shownPlayers}`}>
+                    {shownPlayers}
+                  </DockFitText>
+                </div>
+              )}
+
+              {/* Satellite seats and the distance to them. */}
+              {satellitePlan &&
+                shownPlayers !== undefined &&
+                (() => {
+                  const bubble = satelliteBubbleLine(satellitePlan, shownPlayers);
+                  const embed = (row as { arena?: unknown }).arena;
+                  const club = (
+                    Array.isArray(embed) ? (embed[0] ?? null) : (embed ?? null)
+                  ) as Parameters<typeof tournamentUnitCents>[0];
+                  const leftOver =
+                    satellitePlan.remainderValue > 0 && satellitePlan.remainderPosition !== null
+                      ? satellitePlanMoney(tournamentUnitCents(club))(satellitePlan.remainderValue)
+                      : null;
+                  return (
+                    <div
+                      className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--satellite"
+                      data-testid="hud-satellite-seats"
+                      data-provisional={satellitePlan.provisional ? 'true' : 'false'}
+                      aria-label={[bubble, leftOver ? `Left Over ${leftOver}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    >
+                      <DockFitText
+                        className="tournament-dock__label"
+                        fitKey={`sat-${leftOver ?? ''}-${satellitePlan.provisional}`}
+                      >
+                        {satellitePlan.provisional ? 'Seats Now' : 'Seats'}
+                        {leftOver !== null && (
+                          <span className="tournament-dock__sublabel"> Left Over {leftOver}</span>
+                        )}
+                      </DockFitText>
+                      <DockFitText className="tournament-dock__value" fitKey={bubble}>
+                        {bubble}
+                      </DockFitText>
+                    </div>
+                  );
+                })()}
+
+              {/* Finalized place-prize ladder; bounties are separate awards. */}
+              {shownPaid !== null && (
+                <div className="tournament-dock__seg">
+                  <span className="tournament-dock__label">Paid</span>
+                  <DockFitText className="tournament-dock__value" fitKey={`paid-${shownPaid}`}>
+                    {shownPaid.toLocaleString('en-US')}
+                  </DockFitText>
+                </div>
+              )}
+
+              {/* Spin prize pool, or average stack for longer tournament formats. */}
+              {stackOrPrizeText !== null && (
+                <div className="tournament-dock__seg tournament-dock__seg--chips">
+                  <span className="tournament-dock__label">
+                    {spinPrizePool !== undefined ? 'Prize' : 'Avg'}
+                  </span>
+                  <DockFitText className="tournament-dock__value" fitKey={stackOrPrizeText}>
+                    {stackOrPrizeText}
+                  </DockFitText>
+                </div>
+              )}
+            </div>
+            {(() => {
+              const baseNext = next
+                ? next.isBreak
+                  ? 'Next: Break'
+                  : `Next: ${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` · ${next.ante === next.bigBlind ? 'BBA' : 'Ante'} ${fmtChips(next.ante)}` : ''}`
+                : null;
+              const nextLine = [baseNext, payJumpSummary, bountySummary, nextBreakSummary]
+                .filter(Boolean)
+                .join(' · ');
+              if (!nextLine) return null;
+              return (
+                <div className="tournament-dock__footer">
+                  <DockFitText className="tournament-dock__footer-line" fitKey={nextLine}>
+                    {nextLine}
                   </DockFitText>
                 </div>
               );
             })()}
-
-          {/* Finalized place-prize ladder; bounties are separate awards. */}
-          {shownPaid !== null && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Paid</span>
-              <span className="tournament-dock__value">{shownPaid.toLocaleString()}</span>
-            </div>
-          )}
-
-          {/* Spin prize pool, or average stack for longer tournament formats. */}
-          {stackOrPrizeText !== null && (
-            <div className="tournament-dock__seg tournament-dock__seg--chips">
-              <span className="tournament-dock__label">
-                {spinPrizePool !== undefined ? 'Prize' : 'Avg'}
-              </span>
-              <DockFitText className="tournament-dock__value" fitKey={stackOrPrizeText}>
-                {stackOrPrizeText}
-              </DockFitText>
-            </div>
-          )}
+          </FitTextPauseContext.Provider>
         </div>
       )}
     </div>

@@ -158,11 +158,74 @@ export function hourlyCashFloorPolicyEnabledHere(): boolean {
   return floorPolicyEnabledHere;
 }
 
+/**
+ * Process-wide TTL for the cached `fn_cash_hourly_table_drain_candidate()` read
+ * (Wave 5B). 99%+ of horse-only cash hands are not the floor's sole drain
+ * candidate; coalescing a single read every 10 s across all cash tables removes
+ * serial 147–185 ms `fn_cash_hourly_table_close` round trips from between-hand
+ * gaps while falling through fail-safe on errors, candidate matches, or
+ * invalidations (table opens, closures, pacing, or leadership changes).
+ */
+export const HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS = 10_000;
+
+export type HourlyDrainCandidateResult = { ok: true; candidateId: string | null } | { ok: false };
+
+let cachedDrainCandidate: { candidateId: string | null; expiresAtMs: number } | null = null;
+let inFlightDrainCandidate: Promise<HourlyDrainCandidateResult> | null = null;
+let drainCandidateGeneration = 0;
+
+/** Clear the cached hourly drain candidate (table open, closure, pacing, leadership change). */
+export function invalidateHourlyDrainCandidateCache(): void {
+  cachedDrainCandidate = null;
+  inFlightDrainCandidate = null;
+  drainCandidateGeneration++;
+}
+
+/**
+ * Single-flight coalesced read of `fn_cash_hourly_table_drain_candidate()`.
+ * Fail-safe: any RPC error or malformed reply returns `{ ok: false }` without
+ * populating the cache, so callers fall through to `closeHourlyCashTable(...)`.
+ */
+export async function readCachedHourlyDrainCandidate(
+  ttlMs = HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS
+): Promise<HourlyDrainCandidateResult> {
+  const nowMs = Date.now();
+  if (cachedDrainCandidate && nowMs < cachedDrainCandidate.expiresAtMs) {
+    return { ok: true, candidateId: cachedDrainCandidate.candidateId };
+  }
+  if (inFlightDrainCandidate) return inFlightDrainCandidate;
+  const gen = drainCandidateGeneration;
+  const pending = (async (): Promise<HourlyDrainCandidateResult> => {
+    try {
+      const { data, error } = await supabase.rpc('fn_cash_hourly_table_drain_candidate');
+      if (error) return { ok: false };
+      if (data !== null && typeof data !== 'string') return { ok: false };
+      const candidateId = data;
+      if (drainCandidateGeneration === gen && ttlMs > 0) {
+        cachedDrainCandidate = {
+          candidateId,
+          expiresAtMs: Date.now() + ttlMs,
+        };
+      }
+      return { ok: true, candidateId };
+    } catch {
+      return { ok: false };
+    }
+  })();
+  inFlightDrainCandidate = pending;
+  try {
+    return await pending;
+  } finally {
+    if (inFlightDrainCandidate === pending) inFlightDrainCandidate = null;
+  }
+}
+
 /** Clear the cached floor-policy proof on leadership change or in tests so a
  *  re-elected leader re-stamps `cash_hourly_table_pacing.enabled_instance_id`
  *  even if every waiting cash table is currently empty. */
 export function resetHourlyCashFloorPolicyProof(): void {
   floorPolicyEnabledHere = false;
+  invalidateHourlyDrainCandidateCache();
 }
 
 /** Test seam alias. */
@@ -179,17 +242,17 @@ function noteFloorPolicyAnswer(data: { closed?: unknown; reason?: unknown } | nu
 }
 
 /**
- * An EMPTY cash table can never be closed by fn_cash_hourly_table_close: its
- * fast path answers `within_cap_or_human` whenever the table holds no live
- * seat. Once this process has seen the policy enabled, the engine's own roster
- * (re-read from the database every wait-loop pass) answering zero seats makes
- * the call a round trip with a known answer. Measured 2026-12-05: empty
- * waiting cash tables sent it on every five-second pass, about 1 call/s of
- * this function's ~31 ms mean. A seat that arrives is in the next pass's
- * roster, and the next boundary calls as before.
+ * An EMPTY cash table or a cash table with a seated HUMAN can never be closed
+ * by fn_cash_hourly_table_close: its SQL fast path answers `within_cap_or_human`
+ * whenever the table holds no live seat or any non-horse seat. Once this
+ * process has seen the policy enabled, the engine's own roster answering zero
+ * seats or a seated human makes the call a round trip with a known answer.
+ * Measured 2026-12-05 (empty tables) and 2026-12-15 (human cash tables: ~124ms
+ * p50 on every between-hand boundary). When a human leaves, the next boundary's
+ * roster has `hasHuman = false` and asks the database as before.
  */
-export function hourlyCashCloseCannotApply(seatedCount: number): boolean {
-  return seatedCount === 0 && floorPolicyEnabledHere;
+export function hourlyCashCloseCannotApply(seatedCount: number, hasHuman = false): boolean {
+  return floorPolicyEnabledHere && (seatedCount === 0 || hasHuman);
 }
 
 /** A repeated unknown outcome always uses the original operation identity. */
@@ -207,7 +270,18 @@ export async function closeHourlyCashTable(
   });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   noteFloorPolicyAnswer(data);
-  if (data?.closed === false && typeof data.reason === 'string') return data;
+  if (data?.closed === false && typeof data.reason === 'string') {
+    if (
+      data.reason === 'closure_paced' ||
+      data.reason === 'not_serving_leader' ||
+      data.reason === 'within_cap_or_human' ||
+      data.reason === 'human_departure_dwell' ||
+      data.reason === 'not_cash'
+    ) {
+      invalidateHourlyDrainCandidateCache();
+    }
+    return data;
+  }
   if (
     data?.closed !== true ||
     data.table_id !== tableId ||
@@ -234,5 +308,6 @@ export async function closeHourlyCashTable(
     if (receipt.tournament_table) throw new Error('cash_hourly_close_tournament_refused');
     return receipt;
   });
+  invalidateHourlyDrainCandidateCache();
   return { closed: true, departures };
 }

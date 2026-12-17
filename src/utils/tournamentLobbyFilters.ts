@@ -45,6 +45,11 @@ export const DEEPSTACK_MIN_BB = 150;
 
 export interface TournamentFilterInput extends TournamentEntryWindowRow {
   id?: string;
+  clubId?: string | null;
+  club_id?: string | null;
+  unionId?: string | null;
+  union_id?: string | null;
+  is_private?: boolean | null;
   name?: string | null;
   gameType?: string | null;
   game_type?: string | null;
@@ -230,6 +235,17 @@ export function extractFlightLabel(tournament: TournamentFilterInput): string | 
     return normalizeFlightLabel(explicit);
   }
 
+  const dayNum = toPositiveNumber(tournament.dayNumber ?? tournament.day_number);
+  const hasParent = Boolean(tournament.parentTournamentId ?? tournament.parent_tournament_id);
+  const rawFlight = tournament.flightNumber ?? tournament.flight_number;
+  // The database defaults flight_number to 1 even for ordinary events.
+  // A recorded parent is stronger evidence than an old title after a rename.
+  const flightLetter =
+    rawFlight != null && (hasParent || Number(rawFlight) !== 1)
+      ? formatFlightLetter(rawFlight)
+      : null;
+  if (hasParent && dayNum === 1 && flightLetter) return `Day 1${flightLetter}`;
+
   const name = String(tournament.name ?? '');
   const dayMatch = NAME_DAY_PATTERN.exec(name);
   if (dayMatch) {
@@ -246,9 +262,7 @@ export function extractFlightLabel(tournament: TournamentFilterInput): string | 
     return 'Final Day';
   }
 
-  const dayNum = toPositiveNumber(tournament.dayNumber ?? tournament.day_number);
   const totalDays = toPositiveNumber(tournament.totalDays ?? tournament.total_days);
-  const hasParent = Boolean(tournament.parentTournamentId ?? tournament.parent_tournament_id);
   const isMultiDay = Boolean(tournament.isMultiDay ?? tournament.is_multi_day);
   const isGenuineMultiStage =
     isMultiDay ||
@@ -257,9 +271,6 @@ export function extractFlightLabel(tournament: TournamentFilterInput): string | 
     (dayNum !== null && dayNum > 1);
 
   if (!isGenuineMultiStage) return null;
-
-  const rawFlight = tournament.flightNumber ?? tournament.flight_number;
-  const flightLetter = rawFlight != null ? formatFlightLetter(rawFlight) : null;
 
   if (dayNum !== null && Math.trunc(dayNum) === 1 && flightLetter) {
     return `Day 1${flightLetter}`;
@@ -447,13 +458,23 @@ export function groupMultiFlightSeries<T extends TournamentFilterInput>(
 ): TournamentSeriesEntry<T>[] {
   if (tournaments.length === 0) return [];
 
+  // Club, union and visibility are separate namespaces. Historical
+  // unscoped inputs retain their original display-only keys.
+  const scopedKey = (row: T, key: string) => {
+    const club = row.clubId ?? row.club_id,
+      union = row.unionId ?? row.union_id;
+    return !club && !union && row.is_private === undefined
+      ? key
+      : JSON.stringify([club, union, row.is_private, key]);
+  };
+
   // Map every tournament id that is referenced as a parent_tournament_id so
   // Day 2 (the parent) and its Day 1A/1B children land in the same group.
   const referencedParentIds = new Set<string>();
   for (const t of tournaments) {
     const parentId = t.parentTournamentId ?? t.parent_tournament_id;
     if (typeof parentId === 'string' && parentId.trim()) {
-      referencedParentIds.add(parentId.trim());
+      referencedParentIds.add(scopedKey(t, parentId.trim()));
     }
   }
 
@@ -470,9 +491,16 @@ export function groupMultiFlightSeries<T extends TournamentFilterInput>(
 
     if (parentId) {
       seriesKey = `parent:${parentId}`;
-    } else if (ownId && referencedParentIds.has(ownId)) {
+    } else if (ownId && referencedParentIds.has(scopedKey(t, ownId))) {
       seriesKey = `parent:${ownId}`;
-    } else if (badges.isMultiFlight) {
+    } else if (
+      badges.isMultiFlight &&
+      (t.flight_label ||
+        t.flightLabel ||
+        NAME_DAY_PATTERN.test(String(t.name)) ||
+        NAME_FLIGHT_PATTERN.test(String(t.name)) ||
+        NAME_FINAL_DAY_PATTERN.test(String(t.name)))
+    ) {
       const base = extractSeriesBaseName(t.name);
       if (base) {
         seriesKey = `series:${base.toLowerCase()}`;
@@ -481,6 +509,7 @@ export function groupMultiFlightSeries<T extends TournamentFilterInput>(
     }
 
     if (seriesKey) {
+      seriesKey = scopedKey(t, seriesKey);
       keyForIndex.set(index, { key: seriesKey, displayName });
       const existing = buckets.get(seriesKey);
       if (existing) {
@@ -518,4 +547,16 @@ export function groupMultiFlightSeries<T extends TournamentFilterInput>(
   });
 
   return result;
+}
+
+/** A connected Day 2 parent is not another entry flight. A name match
+ * alone groups cards visually but cannot prove an advancement relationship. */
+export function flightGroupLabel(rows: readonly TournamentFilterInput[]): string {
+  const linked = rows.filter((row) => row.parentTournamentId || row.parent_tournament_id).length;
+  if (!linked) return rows.length.toLocaleString() + ' Events';
+  return (
+    linked.toLocaleString() +
+    (linked === 1 ? ' Flight' : ' Flights') +
+    (linked < rows.length ? ' + Parent' : '')
+  );
 }

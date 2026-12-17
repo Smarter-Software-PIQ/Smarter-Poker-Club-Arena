@@ -54,6 +54,7 @@ import RoleBadge, { roleColor } from '../components/club/RoleBadge';
 import RosterConnectionStatus from '../components/club/RosterConnectionStatus';
 import { ClubNotFoundError, resolveClubUUIDStrict } from '../utils/strictClubIdResolver';
 import { reportError } from '../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { type RosterConnectionState } from '../utils/rosterReadReliability';
 import { countFigure, feeFigure, formatWalletChips, winLossChips } from '../utils/format';
 import { useRosterWinLoss } from '../hooks/useRosterWinLoss';
@@ -594,7 +595,8 @@ export default function ClubMembersPage() {
       };
     }
 
-    void resolveClubUUIDStrict(routeClub)
+    const resolveController = new AbortController();
+    void resolveClubUUIDStrict(routeClub, resolveController.signal)
       .then(async (id) => {
         if (!active) return;
         const saved = user?.id ? await loadRosterWorkspace(user.id, id) : null;
@@ -645,6 +647,7 @@ export default function ClubMembersPage() {
         setResolvedClubId(id);
       })
       .catch((error) => {
+        if (!active || resolveController.signal.aborted) return;
         reportError(error, 'ClubMembersPage.resolveClub');
         if (active) {
           if (error instanceof ClubNotFoundError) setNotFound(true);
@@ -656,6 +659,7 @@ export default function ClubMembersPage() {
 
     return () => {
       active = false;
+      resolveController.abort();
     };
     // Each resolved account/club hydrates its own validated workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -724,6 +728,7 @@ export default function ClubMembersPage() {
       const scope = exportScopeRef.current;
       forceNextSummaryRef.current = false;
       const epoch = ++requestEpochRef.current;
+      const loadStartedAtMs = Date.now();
       refreshFloor.readStarted();
       // A re-read of the same window asks who is seated again, so the strip
       // and the rows agree. A first read or a new query does not: the seat
@@ -855,6 +860,10 @@ export default function ClubMembersPage() {
           setAccessDenied(false);
           setDataFreshness('fresh');
           setLastSuccessfulSyncAt(Date.now());
+          reportSlowLoadIfNeeded('ClubMembersPage.loadFirstPage', loadStartedAtMs, undefined, {
+            clubId: resolvedClubId,
+            rowCount: nextRows.length,
+          });
           // ca_touch_member_fee_rollup used to be nudged here. Nothing reads
           // member_fee_rollup any more (verified against pg_proc 2026-09-04:
           // only its own refresh and backfill mention it), so the write was a

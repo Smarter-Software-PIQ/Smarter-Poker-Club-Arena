@@ -10,7 +10,20 @@ export interface IsolateMemorySample {
   heapUsedBytes: number;
   heapTotalBytes: number;
   heapLimitBytes: number;
+  /** V8 external memory (Buffers, bound C++ objects) owned by this worker isolate. */
+  externalBytes?: number;
 }
+
+const REQUIRED_NUMERIC_KEYS = [
+  'threadId',
+  'shardIndex',
+  'sampledAtMs',
+  'heapUsedBytes',
+  'heapTotalBytes',
+  'heapLimitBytes',
+] as const;
+
+const ALLOWED_KEYS = new Set<string>(['source', ...REQUIRED_NUMERIC_KEYS, 'externalBytes']);
 
 export function isolateMemoryIsValid(
   value: unknown,
@@ -18,19 +31,16 @@ export function isolateMemoryIsValid(
 ): value is IsolateMemorySample {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  const numbers = [
-    'threadId',
-    'shardIndex',
-    'sampledAtMs',
-    'heapUsedBytes',
-    'heapTotalBytes',
-    'heapLimitBytes',
-  ];
+  const keys = Object.keys(v);
+  const hasExternal = Object.hasOwn(v, 'externalBytes');
+  const expectedLength = hasExternal ? 8 : 7;
   return (
-    Object.keys(v).length === 7 &&
-    ['source', ...numbers].every((k) => Object.hasOwn(v, k)) &&
+    keys.length === expectedLength &&
+    keys.every((k) => ALLOWED_KEYS.has(k)) &&
+    ['source', ...REQUIRED_NUMERIC_KEYS].every((k) => Object.hasOwn(v, k)) &&
     v.source === 'node_v8_heap_statistics' &&
-    numbers.every((k) => Number.isSafeInteger(v[k]) && (v[k] as number) >= 0) &&
+    REQUIRED_NUMERIC_KEYS.every((k) => Number.isSafeInteger(v[k]) && (v[k] as number) >= 0) &&
+    (!hasExternal || (Number.isSafeInteger(v.externalBytes) && (v.externalBytes as number) >= 0)) &&
     (v.threadId as number) > 0 &&
     (v.sampledAtMs as number) > 0 &&
     (v.heapLimitBytes as number) > 0 &&
@@ -44,6 +54,10 @@ export function sampleIsolateMemory(shardIndex: number): IsolateMemorySample | n
   if (isMainThread) return null;
   try {
     const heap = getHeapStatistics();
+    const externalBytes =
+      Number.isSafeInteger(heap.external_memory) && heap.external_memory >= 0
+        ? heap.external_memory
+        : 0;
     const value: IsolateMemorySample = {
       source: 'node_v8_heap_statistics',
       threadId,
@@ -52,6 +66,7 @@ export function sampleIsolateMemory(shardIndex: number): IsolateMemorySample | n
       heapUsedBytes: heap.used_heap_size,
       heapTotalBytes: heap.total_heap_size,
       heapLimitBytes: heap.heap_size_limit,
+      externalBytes,
     };
     return isolateMemoryIsValid(value, shardIndex) ? value : null;
   } catch {

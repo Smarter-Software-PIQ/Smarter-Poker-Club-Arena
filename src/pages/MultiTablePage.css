@@ -186,13 +186,11 @@
    component renders must resolve from a stylesheet THAT component loads, not
    from whichever chunk happens to share the page (tests/unit/classNamesResolve). */
 
-/* The take-seat bar is sticky at top:0 in the same scroller as the in-tab
-   GlobalHeader (also sticky, z-index 390, first child). Both at 0 means the
-   header covers the bar after one header-height of scroll; the bar sits at
-   the header's measured bottom instead (the header publishes the variable on
-   the tab element). 0px outside a tab, so nothing else moves. */
+/* GlobalHeader is hoisted ABOVE the ticker and action bar (outside this
+   scrollport), so `.multi-table-page__take-seat` sticks flush to the top of
+   `.multi-table-page__lobby-tab` (directly below the action bar). */
 .multi-table-page__lobby-tab .multi-table-page__take-seat {
-  top: var(--ca-in-tab-header-height, 0px);
+  top: 0;
 }
 
 /* Tile view shows a card for a hub tab rather than a scaled-down web page;
@@ -365,6 +363,14 @@
      always and the bar does not move on a quiet schedule. The pinned modifier
      below overrides this with a `top` instead: it is fixed, not in flow. */
   margin-top: var(--mtt-ticker-h, 0px);
+}
+
+/* When MultiTablePage hoists GlobalHeader to viewport y = 0 above the action
+   bar (active Lobby or World Hub tab), GlobalHeader already owns the notch
+   inset and standalone top band. Zero the strip's own safe-area inset so no
+   second notch band appears between GlobalHeader and the action bar. */
+.multi-table-page__tab-bar-wrapper--below-header {
+  --sp-tabbar-inset: 0px;
 }
 
 .multi-table-page__tab-bar-wrapper > .table-tab-bar {
@@ -1024,6 +1030,13 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   -webkit-backdrop-filter: blur(8px);
 }
 
+@media (max-width: 640px) {
+  .multi-table-page__take-seat {
+    gap: 8px;
+    padding: 5px 10px;
+  }
+}
+
 .multi-table-page__take-seat-info {
   display: flex;
   flex-direction: column;
@@ -1149,8 +1162,11 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 
 .multi-table-page__quickjoin-backdrop {
   position: fixed;
-  inset: 0;
-  z-index: 390;
+  top: var(--ca-global-header-height, var(--ca-header-fallback, 0px));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--ca-z-popover-backdrop, 385);
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -1160,8 +1176,11 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    easing, same reduced-motion branch at the bottom of this block. */
 .multi-table-page__quickjoin {
   position: fixed;
-  z-index: 391;
-  top: calc(56px + env(safe-area-inset-top, 0));
+  z-index: var(--ca-z-popover, 386);
+  top: max(
+    calc(56px + env(safe-area-inset-top, 0px)),
+    var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+  );
   left: 50%;
   transform: translateX(-50%);
   /* DOUBLE THE SIZE (Dan 2026-10-16): "ON THE 'QUICK JOIN' MAKE THIS DOUBLE
@@ -1175,7 +1194,14 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
      on a 375x667 phone the old one-line rows already did: the last rows and
      "Browse Full Lobby" could not be reached. It scrolls inside the screen
      instead, frame and all. */
-  max-height: calc(100dvh - 56px - env(safe-area-inset-top, 0px) - 12px);
+  max-height: calc(
+    100dvh -
+      max(
+        calc(56px + env(safe-area-inset-top, 0px)),
+        var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+      ) -
+      12px
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
   /* metallic-popups.css names this class too - see the session ledger above
@@ -1557,11 +1583,24 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    radius, the outline and the shadow painting. */
 .multi-table-page__session-agg {
   position: fixed;
-  z-index: 391;
-  top: calc(56px + env(safe-area-inset-top, 0));
+  z-index: var(--ca-z-popover, 386);
+  top: max(
+    calc(56px + env(safe-area-inset-top, 0px)),
+    var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+  );
   left: 50%;
   transform: translateX(-50%);
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(
+    100dvh -
+      max(
+        calc(56px + env(safe-area-inset-top, 0px)),
+        var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+      ) -
+      12px
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -1875,7 +1914,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    is suspended in a newly popped-out window before first user interaction). */
 .multi-table-page__audio-unlock-bar {
   position: fixed;
-  top: 54px;
+  top: var(--ca-notice-top, 54px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 900;

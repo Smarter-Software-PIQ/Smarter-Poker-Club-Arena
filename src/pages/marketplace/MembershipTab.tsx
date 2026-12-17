@@ -666,7 +666,7 @@ export default function MembershipTab({
                   Payment. The amount and its unit never break apart. */}
               {firstMonthOfferFor(plan) ? (
                 <div className={styles.planOffer}>
-                  {`First Month, Then ${(plan.priceUsd ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}\u00a0USD Per Month.`}{' '}
+                  {`First Month With 500 Diamonds And 25 Chips, Then ${(plan.priceUsd ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}\u00a0USD Per Month.`}{' '}
                   <span className={styles.planOfferTerms}>Cancel Anytime.</span>
                 </div>
               ) : (

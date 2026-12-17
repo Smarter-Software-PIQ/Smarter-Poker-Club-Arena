@@ -134,4 +134,40 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
 check(sum(isinstance(r,dict) and r.get('success',False) for r in results)==1,'transfer versus reserve spends once')
 check(before==sql('SELECT sum(diamonds)+fn_ca_arena_diamonds() FROM profiles'),'reserve race conserves available plus custody')
 
+# 2026-12-14: the diamond journal's amount is bigint in production, and the
+# anti-farming trigger handed ABS(amount) - a bigint - to the integer-only cap
+# function, so every gift from a non-exempt sender failed from about
+# 2026-12-06. Widen the fixture journal the same way, prove the old trigger
+# refuses an ordinary friend gift, then apply the repair and prove the gift
+# goes through while the caps still refuse.
+sql("""DO $w$ DECLARE defs text[]; d text; BEGIN
+ SELECT array_agg(pg_get_triggerdef(t.oid)) INTO defs FROM pg_trigger t
+  WHERE t.tgrelid='diamond_transactions'::regclass AND NOT t.tgisinternal
+  AND (t.tgqual IS NOT NULL OR t.tgattr::text<>'');
+ FOR d IN SELECT unnest(COALESCE(defs,'{}')) LOOP
+  EXECUTE 'DROP TRIGGER '||quote_ident(split_part(d,' ',3))||' ON diamond_transactions';
+ END LOOP;
+ ALTER TABLE diamond_transactions ALTER COLUMN amount TYPE bigint;
+ FOR d IN SELECT unnest(COALESCE(defs,'{}')) LOOP EXECUTE d; END LOOP;
+END $w$""")
+sql("INSERT INTO friendships(user_id,friend_id,status) VALUES('"+B+"','"+C+"','accepted')")
+before=sql('SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p')
+journal=sql('SELECT count(*) FROM diamond_transactions')
+wide=send(amount=5,sender=B,recipient=C)
+check(not isinstance(wide,dict) and 'fn_check_anti_farming_gift_cap(uuid, uuid, bigint) does not exist' in wide.stderr,'old cap check breaks a friend gift on the wide journal')
+check(before==sql('SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p') and journal==sql('SELECT count(*) FROM diamond_transactions'),'broken gift leaves balances and journal untouched')
+repair=ROOT/'supabase/migrations/20261214213812_a_gift_cap_check_reads_the_wide_diamond_journal.sql'
+sql(repair.read_text())
+sql(repair.read_text())
+check(sql("SELECT pg_get_functiondef('fn_enforce_anti_farming_caps()'::regprocedure)").count('ABS(NEW.amount)::integer')==1,'repair installs once and reapplies as a no-op')
+total=sql('SELECT sum(amount) FROM diamond_transactions')
+gift=send(amount=5,sender=B,recipient=C)
+check(isinstance(gift,dict) and gift['success'],'friend gift goes through on the wide journal')
+check(sql("SELECT count(*) FROM diamond_transactions WHERE amount=-5 AND user_id='"+B+"'")=='1' and sql("SELECT count(*) FROM diamond_transactions WHERE amount=5 AND user_id='"+C+"'")=='1','wide gift journals one debit and one credit')
+check(sql('SELECT sum(amount) FROM diamond_transactions')==total,'wide gift conserves the journal')
+pair=sql("BEGIN; INSERT INTO diamond_transactions(user_id,type,transaction_type,source,issuance_class,amount,reference_id,metadata,counterparty) VALUES('"+B+"','diamond_gift_sent','diamond_gift_sent','wallet_diamond_transfer','transfer',-6000,'"+str(uuid.uuid4())+"',jsonb_build_object('recipient_id','"+C+"'),'player:"+C+"'); ROLLBACK",False)
+check(pair.returncode!=0 and 'Anti-farming' in pair.stderr and 'does not exist' not in pair.stderr,'pair cap still refuses on the wide journal')
+huge=sql("BEGIN; INSERT INTO diamond_transactions(user_id,type,transaction_type,source,issuance_class,amount,reference_id,metadata,counterparty) VALUES('"+B+"','diamond_gift_sent','diamond_gift_sent','wallet_diamond_transfer','transfer',-3000000000,'"+str(uuid.uuid4())+"',jsonb_build_object('recipient_id','"+C+"'),'player:"+C+"'); ROLLBACK",False)
+check(huge.returncode!=0 and 'larger than any gift' in huge.stderr,'gift debit beyond the integer range is refused, not overflowed')
+
 print(str(passed)+' Phase 4 assertions passed')

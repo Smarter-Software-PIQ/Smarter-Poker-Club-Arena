@@ -1,3 +1,4 @@
+import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -95,6 +96,11 @@ export function useProtectedCardLayout(
     if (!scaler || !page) return;
     let active = true;
     const observedCardAnimations = new WeakSet<Animation>();
+    const tournamentSideCaptions = new Set<HTMLElement>();
+    const clearTournamentSideCaptions = () => {
+      tournamentSideCaptions.forEach((caption) => caption.style.removeProperty('translate'));
+      tournamentSideCaptions.clear();
+    };
     const restoreRow = (row: HTMLElement, fixed: SettledCardRow) => {
       row.style.translate = fixed.translate;
       for (const [name, value] of [
@@ -125,9 +131,11 @@ export function useProtectedCardLayout(
         scaler.style.getPropertyValue('--table-h'),
         scaler.style.getPropertyValue('--sp-board-card-w'),
         scaler.style.getPropertyValue('--sp-tabled-card-w'),
+        page.getAttribute('data-tournament-side-lanes') ?? '',
       ].join(':');
       const key = `${handKey}:${geometry}`;
       if (settled.current.key !== key) {
+        clearTournamentSideCaptions();
         const retainedPods =
           settled.current.podKey === geometry
             ? settled.current.pods
@@ -328,98 +336,13 @@ export function useProtectedCardLayout(
       bet.style.translate = `${(base[0] || 0) + shift[0]}px ${(base[1] || 0) + shift[1]}px`;
     };
     const resetWagers = () => {
+      resetSeatWagers(scaler);
       for (const bet of ownedTranslations.keys()) restoreTranslation(bet);
       ownedTranslations.clear();
       wagers().forEach((bet) => {
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
-    };
-    /* THE POST-IT IS NEVER UNDER A WAGER, OFF THE PHONE TOO (2026-12-03).
-       The solver below runs on a portrait phone only. Everywhere else a wager
-       rests where the seat geometry puts it, and on a desktop full ring the
-       mid-side chairs' rest point is the inboard shoulder the post-it stands
-       on: an all-in puck covered it. A wager whose box reaches its own
-       seat's post-it is slid clear of it, the shortest straight way that
-       touches no plate, tag, badge, board, pot or other wager
-       (slideClearOfNoteMarker). Nothing else moves: a wager that already
-       clears the post-it, and every wager on a seat without one, keeps the
-       rest point it inherits, and no portrait is touched. Recomputed from
-       that inherited rest point on every pass, so it never compounds. */
-    const noteCleared = new WeakSet<HTMLElement>();
-    const clearWagersOfNoteMarkers = () => {
-      const scale = tableRenderScale(scaler);
-      const names = ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'];
-      const boxOf = (element: Element) => {
-        const r = element.getBoundingClientRect();
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
-      };
-      /* What the seat geometry positions: the wager itself, or the group
-         that carries the ALL IN puck beside it (wider and landscape layouts
-         assemble the two side by side and place the group; SeatSlot.css). */
-      const placed = new Set<HTMLElement>();
-      for (const bet of wagers()) {
-        const group = bet.closest<HTMLElement>('.seat__wager-group');
-        placed.add(group && getComputedStyle(group).display !== 'contents' ? group : bet);
-      }
-      const release = (wager: HTMLElement) => {
-        if (!noteCleared.has(wager)) return;
-        names.forEach((name) => wager.style.removeProperty(name));
-        noteCleared.delete(wager);
-      };
-      for (const wager of placed) {
-        // The post-it, and since 2026-12-07 the Smarter HUD seat box that stands where the portrait stood:
-        // a wager slides clear of each the same way (the box first, as the larger).
-        const seat = wager.closest('.seat');
-        const keepOff = [
-          seat?.querySelector(':scope > .hud-box'),
-          seat?.querySelector('.seat__note-marker'),
-        ].filter((element): element is Element => !!element);
-        const live = boxOf(wager);
-        if (!keepOff.length || !live.width || !live.height) {
-          release(wager);
-          continue;
-        }
-        const inherited = getComputedStyle(wager.parentElement ?? wager);
-        const base = names.map((name) => parseFloat(inherited.getPropertyValue(name)) || 0);
-        const own = getComputedStyle(wager);
-        // The wager at its inherited rest point: the live box less any slide
-        // an earlier pass wrote on the element itself.
-        const rest = {
-          ...live,
-          left: live.left - ((parseFloat(own.getPropertyValue(names[0])) || 0) - base[0]) * scale,
-          top: live.top - ((parseFloat(own.getPropertyValue(names[1])) || 0) - base[1]) * scale,
-        };
-        const others = Array.from(
-          page.querySelectorAll(
-            '.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.hud-box,.seat__cards .seat__card,.seat__bet-chips,.community-area,.pot-display,.pot-display__pile,.dealer-button,.table-brand'
-          )
-        ).filter((element) => !wager.contains(element));
-        const slide = { dx: 0, dy: 0 };
-        for (const marker of keepOff) {
-          const blockers = others
-            .filter((element) => element !== marker)
-            .map(boxOf)
-            .filter((box) => box.width > 0 && box.height > 0);
-          const step = slideClearOfNoteMarker(
-            { ...rest, left: rest.left + slide.dx, top: rest.top + slide.dy },
-            boxOf(marker),
-            blockers
-          );
-          slide.dx += step.dx;
-          slide.dy += step.dy;
-        }
-        if (!slide.dx && !slide.dy) {
-          release(wager);
-          continue;
-        }
-        const dx = slide.dx / scale;
-        const dy = slide.dy / scale;
-        // The collect target stays where it was: the sweep starts further out.
-        const next = [base[0] + dx, base[1] + dy, base[2] - dx, base[3] - dy];
-        names.forEach((name, index) => wager.style.setProperty(name, `${next[index]}px`));
-        noteCleared.add(wager);
-      }
     };
     /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07). The box stands where
        a portrait stood but is wider, and a desktop button resting beside a bottom chair can touch it. The
@@ -910,6 +833,12 @@ export function useProtectedCardLayout(
         window.innerWidth <= 640 &&
         window.innerHeight > window.innerWidth &&
         (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
+      const tournamentSideLanes =
+        phoneRefSixNine &&
+        page.matches(
+          ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
+        );
+      if (!tournamentSideLanes) clearTournamentSideCaptions();
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
         .forEach((fan) => {
@@ -1359,19 +1288,35 @@ export function useProtectedCardLayout(
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
           const top = Math.max(pageBox.top, header?.getBoundingClientRect().bottom ?? 0);
-          const protectedBoxes = Array.from(
+          const protectedBoxes: CardBox[] = Array.from(
             page.querySelectorAll(
               '.seat__info,.seat__cards .seat__card,.community-area,.pot-display,.bbj-widget,.bbj-mini-plate,.spectator-footer-bar,.action-panel,.chat-collapsed,.mtp-lobby-btn'
             )
           )
-            .map((node) => node.getBoundingClientRect())
-            .filter((r) => r.width && r.height);
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0 && box.height > 0);
+          // Only the new six-seat side lanes reserve the permanent painted
+          // portraits and nearby HUD. The established cap/nine-seat owner
+          // retains its existing obstacle contract.
+          const sideDisplays = tournamentSideLanes
+            ? Array.from(
+                page.querySelectorAll(
+                  '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
+                )
+              )
+                .map(visibleBox)
+                .filter((box): box is CardBox => box !== null)
+            : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9'
+            page.getAttribute('data-seats') === '9' || tournamentSideLanes
               ? '.seat > .seat__action'
               : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
           )) {
             const seat = caption.closest('.seat')!;
+            const sideCaption =
+              tournamentSideLanes &&
+              !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
+            if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1404,9 +1349,15 @@ export function useProtectedCardLayout(
                 ) - left,
               height: plate.top - ceiling,
             };
-            const next = placeProtectedCardRow(natural, protectedBoxes, bounds, 1);
+            const next = placeProtectedCardRow(
+              natural,
+              sideCaption ? [...protectedBoxes, ...sideDisplays] : protectedBoxes,
+              bounds,
+              1
+            );
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
+              if (sideCaption) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }
@@ -3070,7 +3021,7 @@ export function useProtectedCardLayout(
           );
       }
       if (!phoneMarkers) placeRows(true);
-      if (!phoneMarkers) clearWagersOfNoteMarkers();
+      if (!phoneMarkers) clearSeatWagers(scaler);
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -3131,7 +3082,7 @@ export function useProtectedCardLayout(
           window.innerHeight > window.innerWidth
         )
       ) {
-        clearWagersOfNoteMarkers();
+        clearSeatWagers(scaler);
         clearDealerOfHudBoxes();
       }
       if (
@@ -3234,11 +3185,13 @@ export function useProtectedCardLayout(
     // their actual final footprint when it changes, including a later pot node.
     const observedPots = new WeakSet<Element>();
     const observePots = () => {
-      scaler.querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips').forEach((pot) => {
-        if (observedPots.has(pot)) return;
-        observedPots.add(pot);
-        observer.observe(pot);
-      });
+      scaler
+        .querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info')
+        .forEach((pot) => {
+          if (observedPots.has(pot)) return;
+          observedPots.add(pot);
+          observer.observe(pot);
+        });
     };
     observePots();
     // SeatSlot reveals on its own animation clock, after the parent's commit.
@@ -3281,6 +3234,7 @@ export function useProtectedCardLayout(
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      clearTournamentSideCaptions();
       unsubDpr?.();
       placeRef.current = null;
       artwork.stop();

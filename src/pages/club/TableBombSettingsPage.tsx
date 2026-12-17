@@ -34,6 +34,16 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { useUserStore } from '../../stores/useUserStore';
+import { saveBombFinish } from '../../services/BombFinishService';
+import {
+  bombFinish,
+  ownsFinishes,
+  DEFAULT_FINISH,
+  type FinishClub,
+  type BombFinish,
+} from '../../lib/bombFinish';
+import { BombFinishPicker } from '../../components/cash/BombFinishPicker';
 import { useToast } from '../../components/common/Toast';
 import { reportError } from '../../utils/errorReporter';
 /* #SmarterDesign (Dan 2026-11-27): the painted console is the old style for a
@@ -156,6 +166,15 @@ export default function TableBombSettingsPage() {
   const navigate = useNavigate();
   const toast = useToast();
 
+  const owner = useUserStore((s) => s.user?.id);
+  const [scope, setScope] = useState<{
+    table: string;
+    club: FinishClub;
+    game: string;
+    clustered: boolean;
+    initial: BombFinish;
+  } | null>(null);
+  const [finish, setFinish] = useState<BombFinish>(DEFAULT_FINISH);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tableName, setTableName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -171,15 +190,22 @@ export default function TableBombSettingsPage() {
 
   useEffect(() => {
     if (!tableId) return;
+    setLoading(true);
+    setError(null);
+    setScope(null);
     let cancelled = false;
     void (async () => {
+      // Keep the full projection in one literal so the live relationship check
+      // validates exactly the fields sent by the client.
       const { data, error: readErr } = await supabase
         .from('tables')
         .select(
-          'name, bomb_pot_enabled, bomb_pot_trigger_mode, bomb_pot_frequency, ' +
-            'bomb_pot_interval_seconds, bomb_pot_board_count, bomb_pot_min_players, ' +
-            'bomb_pot_ante_multiplier, bomb_pot_ante_fixed, bomb_pot_variant, ' +
-            'bomb_pot_button_policy, bomb_pot_announce_seconds'
+          `id, club_id, cluster_id, union_id,
+           club:clubs!fk_tables_club_id(id, owner_id, is_union, is_platform, union_id, settings),
+           name, bomb_pot_enabled, bomb_pot_trigger_mode, bomb_pot_frequency,
+           bomb_pot_interval_seconds, bomb_pot_board_count, bomb_pot_min_players,
+           bomb_pot_ante_multiplier, bomb_pot_ante_fixed, bomb_pot_variant,
+           bomb_pot_button_policy, bomb_pot_announce_seconds`
         )
         .eq('id', tableId)
         .maybeSingle();
@@ -191,6 +217,13 @@ export default function TableBombSettingsPage() {
         return;
       }
       const r = data as unknown as Record<string, unknown>;
+      const club = r.club as FinishClub | null;
+      if (club && club.id === r.club_id && r.union_id === null && tableId === r.id) {
+        const game = String(r.cluster_id || tableId);
+        const initial = bombFinish(club.settings, game);
+        setScope({ table: tableId, club, game, clustered: !!r.cluster_id, initial });
+        setFinish(initial);
+      }
       setTableName(String(r.name ?? ''));
       // A row saved before the ceiling existed may hold more than 200. Show
       // what this page will save, and say why it is not what was stored.
@@ -227,8 +260,36 @@ export default function TableBombSettingsPage() {
     setDraft((d) => (d ? { ...d, [k]: v } : d));
   }, []);
 
+  const target = scope && scope.table === tableId && ownsFinishes(scope.club, owner) ? scope : null;
+  const designOnly = !!(target?.clustered && draft?.enabled);
   const save = useCallback(async () => {
-    if (!draft || !tableId) return;
+    if (!draft || !tableId || saving) return;
+    const changed = draft.enabled && target && finish !== target.initial;
+    const saveDesign = async () => {
+      if (!changed || !owner) return true;
+      try {
+        await saveBombFinish(target.club.id, owner, target.game, target.initial, finish);
+        return true;
+      } catch (err) {
+        reportError(err, 'TableBombSettingsPage.finish');
+        toast.error(
+          designOnly
+            ? 'Reload To Check The Bomb Pot Design'
+            : 'Rules Saved. Reload To Check The Bomb Pot Design'
+        );
+        return false;
+      }
+    };
+    if (designOnly) {
+      setSaving(true);
+      const ok = await saveDesign();
+      setSaving(false);
+      if (ok) {
+        toast.success(changed ? 'Bomb Pot Design Saved' : 'Nothing Changed');
+        navigate(`/clubs/${clubId}`);
+      }
+      return;
+    }
     setSaving(true);
     const { data, error: rpcErr } = await supabase.rpc('fn_update_table_bomb_settings', {
       p_table_id: tableId,
@@ -247,8 +308,8 @@ export default function TableBombSettingsPage() {
         bomb_pot_announce_seconds: Math.round(draft.announceMinutes * 60),
       },
     });
-    setSaving(false);
     if (rpcErr) {
+      setSaving(false);
       reportError(rpcErr, 'TableBombSettingsPage.Save_failed');
       toast.error('Could Not Save These Settings');
       return;
@@ -261,6 +322,7 @@ export default function TableBombSettingsPage() {
       ante_multiplier_rounded?: boolean;
     } | null;
     if (!res?.ok) {
+      setSaving(false);
       // The RPC names WHY. Surfacing its reason beats a generic failure — a
       // host who set a 30-second timer should be told that, not told "error".
       toast.error(
@@ -276,6 +338,9 @@ export default function TableBombSettingsPage() {
       );
       return;
     }
+    const saved = await saveDesign();
+    setSaving(false);
+    if (!saved) return;
     // The engine re-reads on its own throttle, so this is a promise the code
     // actually keeps — no restart, and no need to tell the host to do anything.
     //
@@ -285,13 +350,15 @@ export default function TableBombSettingsPage() {
     // been charged the larger amount.
     toast.success(
       !res.changed
-        ? 'Nothing Changed'
+        ? changed
+          ? 'Bomb Pot Design Saved'
+          : 'Nothing Changed'
         : res.ante_multiplier_rounded
           ? `Saved. The Ante Was Rounded To ${draft.anteBB} Big Blinds. The Table Picks This Up Within A Minute.`
           : 'Saved. The Table Picks This Up Within A Minute.'
     );
     navigate(`/clubs/${clubId}`);
-  }, [draft, tableId, clubId, toast, navigate]);
+  }, [draft, tableId, clubId, toast, navigate, target, owner, finish, saving, designOnly]);
 
   /* #SmarterDesign (2026-11-28): every state opens under the chrome mast,
      which carries the "?" the PageBar used to hold. */
@@ -366,235 +433,251 @@ export default function TableBombSettingsPage() {
         plates={{
           secondary: { label: 'Back', onClick: () => navigate(`/clubs/${clubId}`) },
           primary: {
-            label: saving ? 'Saving...' : 'Save Settings',
+            label: saving ? 'Saving...' : designOnly ? 'Save Design' : 'Save Settings',
             ink: 'white',
             onClick: save,
             disabled: saving,
           },
         }}
       >
-        <label className={styles.toggleRow}>
-          <span className={`${styles.label} sc-ink--blue`}>Bomb Pots</span>
-          <input
-            type="checkbox"
-            className={styles.check}
-            checked={draft.enabled}
-            onChange={(e) => set('enabled', e.target.checked)}
-          />
-        </label>
-
-        {draft.enabled && (
+        {draft.enabled && target && (
+          <BombFinishPicker value={finish} onChange={setFinish} disabled={saving} />
+        )}
+        {designOnly ? (
+          <p>All Tables In This Game Use This Design. The Template Controls The Rules.</p>
+        ) : (
           <>
-            <div className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Trigger</span>
-              <div
-                className={`arena-switch arena-ops-keys ${styles.modes}`}
-                role="group"
-                aria-label="Trigger"
-              >
-                {MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    className={styles.mode}
-                    aria-pressed={draft.mode === m.value}
-                    onClick={() => set('mode', m.value)}
-                  >
-                    <span className={styles.modeLabel}>{m.label}</span>
-                    <span className={styles.modeHint}>{m.hint}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <label className={styles.toggleRow}>
+              <span className={`${styles.label} sc-ink--blue`}>Bomb Pots</span>
+              <input
+                type="checkbox"
+                className={styles.check}
+                checked={draft.enabled}
+                onChange={(e) => set('enabled', e.target.checked)}
+              />
+            </label>
 
-            {draft.mode === 'every_n_hands' && (
-              <div className={styles.intervalGroup}>
-                <label className={styles.field}>
-                  <span className={`${styles.label} sc-ink--blue`}>Bomb Pot Hand Interval</span>
-                  <span className={styles.control}>
-                    {/* A text box with the numeric keypad, not type="number":
+            {draft.enabled && (
+              <>
+                <div className={styles.field}>
+                  <span className={`${styles.label} sc-ink--blue`}>Trigger</span>
+                  <div
+                    className={`arena-switch arena-ops-keys ${styles.modes}`}
+                    role="group"
+                    aria-label="Trigger"
+                  >
+                    {MODES.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        className={styles.mode}
+                        aria-pressed={draft.mode === m.value}
+                        onClick={() => set('mode', m.value)}
+                      >
+                        <span className={styles.modeLabel}>{m.label}</span>
+                        <span className={styles.modeHint}>{m.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {draft.mode === 'every_n_hands' && (
+                  <div className={styles.intervalGroup}>
+                    <label className={styles.field}>
+                      <span className={`${styles.label} sc-ink--blue`}>Bomb Pot Hand Interval</span>
+                      <span className={styles.control}>
+                        {/* A text box with the numeric keypad, not type="number":
                         a number input reports "" for a half-typed value, so the
                         page could not tell an empty box from a decimal in
                         progress and had nothing true to say about either. */}
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={8}
-                      className={styles.input}
-                      value={frequencyText}
-                      aria-invalid={
-                        frequencyRefusal !== null &&
-                        frequencyText.trim() !== String(draft.frequency)
-                          ? true
-                          : undefined
-                      }
-                      aria-describedby={frequencyHintId}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setFrequencyText(raw);
-                        setFrequencyRefusal(bombHandIntervalRefusal(raw));
-                        // An empty or unreadable box changes nothing: the table
-                        // keeps the last whole number until a new one is typed.
-                        // (Clearing the box used to mean 1, a bomb on every hand.)
-                        if (isReadableNumber(raw)) set('frequency', clampBombHandInterval(raw));
-                      }}
-                      onBlur={() => {
-                        // Snap the box to the number the table will use. A
-                        // correction stays to explain the snap; "enter a
-                        // number" does not, because the old value is back.
-                        if (!isReadableNumber(frequencyText)) setFrequencyRefusal(null);
-                        setFrequencyText(String(draft.frequency));
-                      }}
-                    />
-                    <span className={`${styles.suffix} sc-ink--muted`}>Hands</span>
-                  </span>
-                </label>
-                <div id={frequencyHintId} className={styles.hint}>
-                  <p className={`sc-copy ${styles.sentence}`} data-testid="bomb-interval-sentence">
-                    {bombHandIntervalSentence(draft.frequency)}
-                  </p>
-                  {frequencyRefusal && (
-                    <p
-                      className={`sc-copy ${styles.refusal} ${
-                        frequencyText.trim() !== String(draft.frequency)
-                          ? 'sc-ink--red'
-                          : 'sc-ink--muted'
-                      }`}
-                      role="alert"
-                      data-testid="bomb-interval-refusal"
-                    >
-                      {frequencyRefusal}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={8}
+                          className={styles.input}
+                          value={frequencyText}
+                          aria-invalid={
+                            frequencyRefusal !== null &&
+                            frequencyText.trim() !== String(draft.frequency)
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={frequencyHintId}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setFrequencyText(raw);
+                            setFrequencyRefusal(bombHandIntervalRefusal(raw));
+                            // An empty or unreadable box changes nothing: the table
+                            // keeps the last whole number until a new one is typed.
+                            // (Clearing the box used to mean 1, a bomb on every hand.)
+                            if (isReadableNumber(raw)) set('frequency', clampBombHandInterval(raw));
+                          }}
+                          onBlur={() => {
+                            // Snap the box to the number the table will use. A
+                            // correction stays to explain the snap; "enter a
+                            // number" does not, because the old value is back.
+                            if (!isReadableNumber(frequencyText)) setFrequencyRefusal(null);
+                            setFrequencyText(String(draft.frequency));
+                          }}
+                        />
+                        <span className={`${styles.suffix} sc-ink--muted`}>Hands</span>
+                      </span>
+                    </label>
+                    <div id={frequencyHintId} className={styles.hint}>
+                      <p
+                        className={`sc-copy ${styles.sentence}`}
+                        data-testid="bomb-interval-sentence"
+                      >
+                        {bombHandIntervalSentence(draft.frequency)}
+                      </p>
+                      {frequencyRefusal && (
+                        <p
+                          className={`sc-copy ${styles.refusal} ${
+                            frequencyText.trim() !== String(draft.frequency)
+                              ? 'sc-ink--red'
+                              : 'sc-ink--muted'
+                          }`}
+                          role="alert"
+                          data-testid="bomb-interval-refusal"
+                        >
+                          {frequencyRefusal}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
 
-            {draft.mode === 'timed' && (
-              <>
-                <label className={styles.field}>
-                  <span className={`${styles.label} sc-ink--blue`}>A Bomb Every</span>
-                  <span className={styles.control}>
-                    {/* Owner 2026-11-06: timed bomb pots run every thirty
+                {draft.mode === 'timed' && (
+                  <>
+                    <label className={styles.field}>
+                      <span className={`${styles.label} sc-ink--blue`}>A Bomb Every</span>
+                      <span className={styles.control}>
+                        {/* Owner 2026-11-06: timed bomb pots run every thirty
                         minutes on every table, so the wheel appears twice an
                         hour. The interval is the rule, not a setting. */}
-                    <span className={styles.input} data-testid="bomb-interval-fixed">
-                      {BOMB_POT_INTERVAL_MINUTES}
-                    </span>
-                    <span className={`${styles.suffix} sc-ink--muted`}>Minutes</span>
-                  </span>
-                </label>
+                        <span className={styles.input} data-testid="bomb-interval-fixed">
+                          {BOMB_POT_INTERVAL_MINUTES}
+                        </span>
+                        <span className={`${styles.suffix} sc-ink--muted`}>Minutes</span>
+                      </span>
+                    </label>
+                    <label className={styles.field}>
+                      <span className={`${styles.label} sc-ink--blue`}>Show The Clock Within</span>
+                      <span className={styles.control}>
+                        <input
+                          type="number"
+                          className={styles.input}
+                          min={0}
+                          max={120}
+                          value={draft.announceMinutes}
+                          onChange={(e) =>
+                            set('announceMinutes', Math.max(0, Number(e.target.value) || 0))
+                          }
+                        />
+                        <span className={`${styles.suffix} sc-ink--muted`}>
+                          Minutes (0 = Always)
+                        </span>
+                      </span>
+                    </label>
+                  </>
+                )}
+
                 <label className={styles.field}>
-                  <span className={`${styles.label} sc-ink--blue`}>Show The Clock Within</span>
-                  <span className={styles.control}>
-                    <input
-                      type="number"
-                      className={styles.input}
-                      min={0}
-                      max={120}
-                      value={draft.announceMinutes}
-                      onChange={(e) =>
-                        set('announceMinutes', Math.max(0, Number(e.target.value) || 0))
-                      }
-                    />
-                    <span className={`${styles.suffix} sc-ink--muted`}>Minutes (0 = Always)</span>
-                  </span>
+                  <span className={`${styles.label} sc-ink--blue`}>Boards</span>
+                  <select
+                    className={`${styles.input} ${styles.select}`}
+                    value={draft.boards}
+                    onChange={(e) => set('boards', Number(e.target.value))}
+                  >
+                    <option value={1}>1 Board</option>
+                    <option value={2}>2 Boards</option>
+                    <option value={3}>3 Boards</option>
+                  </select>
                 </label>
-              </>
-            )}
 
-            <label className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Boards</span>
-              <select
-                className={`${styles.input} ${styles.select}`}
-                value={draft.boards}
-                onChange={(e) => set('boards', Number(e.target.value))}
-              >
-                <option value={1}>1 Board</option>
-                <option value={2}>2 Boards</option>
-                <option value={3}>3 Boards</option>
-              </select>
-            </label>
-
-            <label className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Ante</span>
-              {/* WHOLE BIG BLINDS ONLY. tables.bomb_pot_ante_multiplier is an
+                <label className={styles.field}>
+                  <span className={`${styles.label} sc-ink--blue`}>Ante</span>
+                  {/* WHOLE BIG BLINDS ONLY. tables.bomb_pot_ante_multiplier is an
                   INTEGER column, so a half-step here would be a control offering
                   a value the database cannot hold - a host dragging to 2.5 would
                   have 3 stored and every player charged the larger ante. The
                   fractional case has a proper home in the Fixed Ante below,
                   which is `numeric` and states the price in chips. */}
-              <span className={styles.control}>
-                <input
-                  type="number"
-                  className={styles.input}
-                  min={0}
-                  step={1}
-                  value={draft.anteBB}
-                  onChange={(e) =>
-                    set('anteBB', Math.max(0, Math.round(Number(e.target.value) || 0)))
-                  }
-                />
-                <span className={`${styles.suffix} sc-ink--muted`}>X BB (Whole Blinds)</span>
-              </span>
-            </label>
+                  <span className={styles.control}>
+                    <input
+                      type="number"
+                      className={styles.input}
+                      min={0}
+                      step={1}
+                      value={draft.anteBB}
+                      onChange={(e) =>
+                        set('anteBB', Math.max(0, Math.round(Number(e.target.value) || 0)))
+                      }
+                    />
+                    <span className={`${styles.suffix} sc-ink--muted`}>X BB (Whole Blinds)</span>
+                  </span>
+                </label>
 
-            <label className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Or A Fixed Ante</span>
-              <span className={styles.control}>
-                <input
-                  type="number"
-                  className={styles.input}
-                  min={0}
-                  value={draft.anteFixed}
-                  onChange={(e) => set('anteFixed', Math.max(0, Number(e.target.value) || 0))}
-                />
-                <span className={`${styles.suffix} sc-ink--muted`}>
-                  Chips (0 = Use The Multiple)
-                </span>
-              </span>
-            </label>
+                <label className={styles.field}>
+                  <span className={`${styles.label} sc-ink--blue`}>Or A Fixed Ante</span>
+                  <span className={styles.control}>
+                    <input
+                      type="number"
+                      className={styles.input}
+                      min={0}
+                      value={draft.anteFixed}
+                      onChange={(e) => set('anteFixed', Math.max(0, Number(e.target.value) || 0))}
+                    />
+                    <span className={`${styles.suffix} sc-ink--muted`}>
+                      Chips (0 = Use The Multiple)
+                    </span>
+                  </span>
+                </label>
 
-            <label className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Needs</span>
-              <span className={styles.control}>
-                <input
-                  type="number"
-                  className={styles.input}
-                  min={2}
-                  max={10}
-                  value={draft.minPlayers}
-                  onChange={(e) => set('minPlayers', Math.max(2, Number(e.target.value) || 2))}
-                />
-                <span className={`${styles.suffix} sc-ink--muted`}>Players Before It Fires</span>
-              </span>
-            </label>
+                <label className={styles.field}>
+                  <span className={`${styles.label} sc-ink--blue`}>Needs</span>
+                  <span className={styles.control}>
+                    <input
+                      type="number"
+                      className={styles.input}
+                      min={2}
+                      max={10}
+                      value={draft.minPlayers}
+                      onChange={(e) => set('minPlayers', Math.max(2, Number(e.target.value) || 2))}
+                    />
+                    <span className={`${styles.suffix} sc-ink--muted`}>
+                      Players Before It Fires
+                    </span>
+                  </span>
+                </label>
 
-            <label className={styles.field}>
-              <span className={`${styles.label} sc-ink--blue`}>Played As</span>
-              <select
-                className={`${styles.input} ${styles.select}`}
-                value={draft.variant}
-                onChange={(e) => set('variant', e.target.value)}
-              >
-                {VARIANTS.map((v) => (
-                  <option key={v.value} value={v.value}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <label className={styles.field}>
+                  <span className={`${styles.label} sc-ink--blue`}>Played As</span>
+                  <select
+                    className={`${styles.input} ${styles.select}`}
+                    value={draft.variant}
+                    onChange={(e) => set('variant', e.target.value)}
+                  >
+                    {VARIANTS.map((v) => (
+                      <option key={v.value} value={v.value}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-            <label className={styles.toggleRow}>
-              <span className={`${styles.label} sc-ink--blue`}>Separate Bomb Button</span>
-              <input
-                type="checkbox"
-                className={styles.check}
-                checked={draft.separateButton}
-                onChange={(e) => set('separateButton', e.target.checked)}
-              />
-            </label>
+                <label className={styles.toggleRow}>
+                  <span className={`${styles.label} sc-ink--blue`}>Separate Bomb Button</span>
+                  <input
+                    type="checkbox"
+                    className={styles.check}
+                    checked={draft.separateButton}
+                    onChange={(e) => set('separateButton', e.target.checked)}
+                  />
+                </label>
+              </>
+            )}
           </>
         )}
       </SpadeConsole>

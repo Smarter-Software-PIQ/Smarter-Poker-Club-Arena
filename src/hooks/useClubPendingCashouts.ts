@@ -27,6 +27,8 @@ export interface ClubPendingCashouts {
   loaded: boolean;
   unavailable: boolean;
   reload: () => void;
+  /** Debounced and visibility-gated reload for realtime row-change bursts. */
+  scheduleReload: () => void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -44,6 +46,7 @@ export function useClubPendingCashoutsRead(
   const { user } = useAuthUser();
   const viewerId = user?.id ?? null;
   const scope = enabled && clubUuid && viewerId ? `${viewerId}:${clubUuid}` : null;
+  const scheduleReloadRef = useRef<(() => void) | null>(null);
   const [state, setState] = useState<{
     scope: string | null;
     requests: CashoutRequest[];
@@ -126,9 +129,11 @@ export function useClubPendingCashoutsRead(
     const offMutation = masterBus.subscribe('DATA_MUTATED', forThisClub);
     window.addEventListener('focus', soon);
     document.addEventListener('visibilitychange', onVisibility);
+    scheduleReloadRef.current = soon;
     const gen = generation;
     return () => {
       gen.current++;
+      scheduleReloadRef.current = null;
       if (timer) clearTimeout(timer);
       offBalance?.();
       offMutation?.();
@@ -149,6 +154,9 @@ export function useClubPendingCashoutsRead(
     loaded: state.scope === scope && scope !== null && state.loaded,
     unavailable: state.scope === scope && scope !== null && state.unavailable,
     reload: () => void load(),
+    scheduleReload: () => {
+      scheduleReloadRef.current?.();
+    },
   };
 }
 
@@ -161,13 +169,15 @@ export function useClubPendingCashouts(
   const read = useClubPendingCashoutsRead(clubUuid, enabled);
   const scope = enabled && clubUuid && user?.id ? `${user.id}:${clubUuid}` : null;
   // Requests made from other devices arrive through the club's cashout rows.
+  // Route through the debounced/visibility-gated scheduler so row bursts do not
+  // fire unthrottled fn_cashout_queue refetches (including in hidden tabs).
   useMasterBusChannel({
     channelName: scope ? `club-pending-cashouts:${scope}` : null,
     table: 'cashout_requests',
     filter: clubUuid ? `club_id=eq.${clubUuid}` : null,
     event: '*',
     enabled: !!scope,
-    onPayload: () => read.reload(),
+    onPayload: () => read.scheduleReload(),
   });
   return read;
 }

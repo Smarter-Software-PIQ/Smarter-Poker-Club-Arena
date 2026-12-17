@@ -87,21 +87,21 @@ const HEADER_FRAME_ASSET_VARS = {
  * gone rather than left sitting there looking like they do something.
  */
 /**
- * `inTab` (Dan 2026-09-04): this header is rendered INSIDE a "+" tab of
- * MultiTablePage, under the table strip, so the lobby a player opened with
- * "+" has a Hub button. In that mode it is a copy of the header, not THE
- * header, and three things follow:
- *   - it does not claim `#global-header` and does not publish
- *     `--ca-global-header-height` on the document root: the ticker and the
- *     pinned strip position themselves by those, and they describe the real
- *     header's place on the page. It publishes its height on its PARENT
- *     instead (`--ca-in-tab-header-height`), for the tab's own chrome;
- *   - Hub / VIP / Messages open IN THE TAB through InTabLobbyNav.openHub -
- *     `window.location.href` would unmount every running table;
+ * `inTab` (Dan 2026-09-04; hoisted above the action bar 2026-12-15): this
+ * header is mounted at viewport y = 0 at the top of MultiTablePage whenever a
+ * page tab (Lobby, Tournament Details, or World Hub frame) is active. Nothing
+ * ever appears above the global header:
+ *   - it ALWAYS claims `#global-header`, ALWAYS publishes
+ *     `--ca-global-header-height` on `document.documentElement` (and notifies
+ *     `useTopChromeOffset` synchronously), and ALWAYS keeps full safe-area /
+ *     standalone top clearance because it owns viewport y = 0;
+ *   - Hub / VIP / Messages open IN THE TAB through InTabLobbyNav.openHub (or
+ *     OPEN_HUB_TAB when live tables are open) so `window.location` never
+ *     unmounts running tables;
  *   - the window-level hamburger listeners (HAMBURGER_TOGGLE, Ctrl+M, the
- *     left-edge swipe) stay with the real header. Two headers answering one
- *     gesture would open two menus, and the edge swipe is the strip's own
- *     swipe-back gesture inside a tab.
+ *     left-edge swipe) stay off in tab mode so left-edge swipe remains the
+ *     multi-table strip's swipe gesture;
+ *   - HamburgerMenu portals to document.body so it stacks above the table shell.
  */
 /**
  * `inTab` is the container's InTabLobbyNav, passed as a PROP rather than read
@@ -155,28 +155,28 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
   }, []);
 
   /*
-   * The off-route table action bar is fixed, so CSS cannot discover the
-   * responsive raster header's rendered height on its own. Publish the real
-   * measured height before paint and whenever the artwork resizes. This keeps
-   * the global header at viewport y=0 while the action bar begins at its exact
-   * bottom edge on desktop, mobile, zoom, and safe-area layouts.
+   * Every mounted GlobalHeader (standalone or hoisted at the top of
+   * MultiTablePage) owns viewport y = 0. Publish its real measured height
+   * before paint and whenever the artwork resizes so the ticker, action bar,
+   * toasts, progress bars, and overlays always begin below its exact bottom
+   * edge on desktop, mobile, zoom, and safe-area layouts.
    */
   useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
 
-    // In a tab, the height belongs to the TAB (see the `inTab` note above):
-    // it goes on the tab element as --ca-in-tab-header-height, and the root
-    // variable the pinned strip and the ticker read is left to the real header.
     const root = document.documentElement;
-    const tabHost = inTab ? (header.parentElement ?? header) : null;
+    let lastHeight = '';
+    const notifyChrome = () => {
+      window.dispatchEvent(new Event('ca-global-header-change'));
+    };
     const publishHeight = () => {
       const height = `${header.getBoundingClientRect().height}px`;
-      if (tabHost) {
-        tabHost.style.setProperty('--ca-in-tab-header-height', height);
-        return;
-      }
+      if (height === lastHeight) return;
+      lastHeight = height;
       root.style.setProperty('--ca-global-header-height', height);
+      root.style.setProperty('--sp-header-height', height);
+      notifyChrome();
     };
 
     publishHeight();
@@ -184,14 +184,28 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publishHeight);
     observer?.observe(header);
     window.addEventListener('resize', publishHeight, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', publishHeight, { passive: true });
 
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', publishHeight);
-      if (tabHost) tabHost.style.removeProperty('--ca-in-tab-header-height');
-      else root.style.removeProperty('--ca-global-header-height');
+      vv?.removeEventListener('resize', publishHeight);
+      // React runs useLayoutEffect cleanups before detaching this fiber's DOM
+      // node, so `header` itself still matches `#global-header` at this point.
+      // Clear `--ca-global-header-height` and `--sp-header-height` unless a
+      // DIFFERENT `#global-header` is already mounted in the document, and
+      // notify after detach so `useTopChromeOffset` observes the post-commit DOM.
+      const hasReplacement = Array.from(document.querySelectorAll('#global-header')).some(
+        (el) => el !== header
+      );
+      if (!hasReplacement) {
+        root.style.removeProperty('--ca-global-header-height');
+        root.style.removeProperty('--sp-header-height');
+      }
+      queueMicrotask(notifyChrome);
     };
-  }, [inTab]);
+  }, []);
 
   const handleMenuToggle = useCallback(() => setMenuOpen((prev) => !prev), []);
   const handleMenuClose = useCallback(() => setMenuOpen(false), []);
@@ -387,12 +401,9 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
   return (
     <>
-      {/* In a "+" tab this header lives inside `.multi-table-page__lobby-tab`,
-          which is `contain: layout paint` + `overflow-y: auto`: a fixed
-          backdrop/drawer rendered in place would be clipped to the tab and
-          scroll away with the lobby (the same trap the tab's CSS documents for
-          ClubBottomNav). The menu is portaled to <body> there; the real header
-          is untouched. */}
+      {/* In MultiTablePage, `.multi-table-page` establishes its own stacking
+          context (z-index: 1). Portal HamburgerMenu to <body> so the drawer
+          always renders above the page chrome and overlays. */}
       {inTab && typeof document !== 'undefined' ? (
         createPortal(
           <Suspense fallback={null}>
@@ -420,8 +431,8 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
       <header
         ref={headerRef}
-        id={inTab ? undefined : 'global-header'}
-        className={`${styles.header}${inTab ? ` ${styles.inTab}` : ''}`}
+        id="global-header"
+        className={styles.header}
         style={headerStyle}
         data-artwork="approved-global-header"
         data-header-skin="leather-chrome-20261129"

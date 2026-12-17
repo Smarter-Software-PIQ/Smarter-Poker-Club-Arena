@@ -593,3 +593,25 @@
   color: var(--sd-red);
   font-size: 13px;
 }
+.addon-console.addon-console.addon-console .addon-console__topup-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 6px 14px;
+  border: 1px solid rgb(51 218 239 / 58%);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgb(28 60 92 / 92%), rgb(12 28 48 / 96%));
+  color: #e9f5ff;
+  font:
+    700 13px/1.1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.addon-console.addon-console.addon-console .addon-console__topup-btn:active {
+  filter: brightness(1.12);
+}

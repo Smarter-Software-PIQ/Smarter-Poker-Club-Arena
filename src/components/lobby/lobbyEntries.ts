@@ -152,6 +152,7 @@ export interface LobbyTournamentRow {
   break_ends_at?: string | null;
   /** False opts a tournament out of the hourly break; absent means it takes them. */
   synchronized_breaks?: boolean | null;
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
   name: string;

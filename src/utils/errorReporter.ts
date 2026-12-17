@@ -220,6 +220,10 @@ export function reportError(error: unknown, context: string, extra?: Record<stri
      * is staying, and every error carrying a server code, still report.
      */
     if (wasCancelledByLeavingPage(error)) return;
+    if (isTransientBackgroundTransportError(error)) {
+      console.warn(`[${context}] (suppressed offline/background transport failure)`, error);
+      return;
+    }
     // Always log to console for dev visibility
     const reported = buildReport(error, context);
     if (extra === undefined) console.error(`[${context}]`, reported);
@@ -453,4 +457,44 @@ export function reportWarning(message: string, context: string, data?: Record<st
   } catch {
     // Reporting must not replace the caller's control flow.
   }
+}
+
+/**
+ * Benign browser ResizeObserver notifications are spec-mandated layout hints,
+ * not application crashes. Filtering them consistently in both `main.tsx` and
+ * `HorseBugReporter.ts` keeps live error telemetry free of browser layout noise.
+ */
+export function isBenignResizeObserverMessage(message: unknown): boolean {
+  const text = typeof message === 'string' ? message : String(message ?? '');
+  return (
+    text.includes('ResizeObserver loop completed with undelivered notifications') ||
+    text.includes('ResizeObserver loop limit exceeded')
+  );
+}
+
+/**
+ * True for a code-less browser transport failure (`Failed to fetch`,
+ * `Load failed`, `NetworkError`, `AbortError`) that fired while the browser
+ * was offline (`navigator.onLine === false`) or the tab was backgrounded
+ * (`document.visibilityState === 'hidden'`). Server errors with an explicit
+ * Postgres/HTTP `code` are never suppressed.
+ */
+export function isTransientBackgroundTransportError(error: unknown): boolean {
+  const isOffline =
+    typeof navigator !== 'undefined' && navigator !== null && navigator.onLine === false;
+  const isHidden =
+    typeof document !== 'undefined' && document !== null && document.visibilityState === 'hidden';
+  if (!isOffline && !isHidden) return false;
+
+  const code = safeRead(error, 'code');
+  if (code !== undefined && code !== null && code !== '' && String(code) !== '20') {
+    return false;
+  }
+  const name = safeString(safeRead(error, 'name') ?? '');
+  const msg =
+    typeof error === 'string' ? error : safeString(safeRead(error, 'message') ?? error ?? '');
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  return /failed to fetch|load failed|networkerror when attempting|network connection was lost|fetch is aborted|signal is aborted|the user aborted a request/i.test(
+    msg
+  );
 }

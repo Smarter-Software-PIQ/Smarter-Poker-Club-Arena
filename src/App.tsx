@@ -30,7 +30,9 @@ import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
 import { OfflineQueueService } from './services/OfflineQueueService';
-import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
+const GlobalWaitlistListener = lazyWithRetry(
+  () => import('./components/common/GlobalWaitlistListener')
+);
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
@@ -71,9 +73,9 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 import { PageErrorBoundary } from './components/common/PageErrorBoundary';
 import { LoadingState } from './components/common/EmptyState';
-import OfflineQueueBadge from './components/common/OfflineQueueBadge';
+const OfflineQueueBadge = lazyWithRetry(() => import('./components/common/OfflineQueueBadge'));
 import NavigationProgress from './components/common/NavigationProgress';
-import ConnectionStatusBar from './components/ConnectionStatusBar';
+const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionStatusBar'));
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
@@ -738,7 +740,9 @@ function FullApp() {
         <Suspense fallback={null}>
           <TournamentAutoSeat />
         </Suspense>
-        <ConnectionStatusBar />
+        <Suspense fallback={null}>
+          <ConnectionStatusBar />
+        </Suspense>
         <Suspense fallback={null}>
           <NewVersionBanner />
         </Suspense>
@@ -766,7 +770,9 @@ function FullApp() {
               <ConsentPrompt />
             </Suspense>
           )}
-          <GlobalWaitlistListener />
+          <Suspense fallback={null}>
+            <GlobalWaitlistListener />
+          </Suspense>
           <Suspense fallback={null}>
             <MessageAlertsHost />
           </Suspense>
@@ -804,7 +810,9 @@ function FullApp() {
               Reconnecting - Your Actions Are Saved And Will Sync Automatically
             </div>
           )}
-          <OfflineQueueBadge />
+          <Suspense fallback={null}>
+            <OfflineQueueBadge />
+          </Suspense>
           <Suspense
             fallback={
               <>

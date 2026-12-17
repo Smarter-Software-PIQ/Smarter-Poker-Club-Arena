@@ -224,6 +224,7 @@ used_versions() {
     | awk '/^worktree /{print $2}' \
     | while read -r wt; do
         [ "$wt" = "$repo_root" ] && continue
+        [ -d "$wt/$mig_dir" ] || continue
         { ls "$wt/$mig_dir" 2>/dev/null || true; } | sed 's/_.*//;s/\.sql$//'
       done
 }

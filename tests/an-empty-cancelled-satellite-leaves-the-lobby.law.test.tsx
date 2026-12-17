@@ -171,11 +171,15 @@ describe('once cancelled it is on no list a player joins from', () => {
 
   it('the tournament schedule opens on Upcoming, which never reads finished events', () => {
     const page = readSrc('src/pages/tournament/TournamentLobbyPage.tsx');
+    expect(page).toContain(".in('status', ['LATE_REG', 'RUNNING'])");
+    expect(page).toContain("['LATE_REG', 'RUNNING', 'BAGGED']");
     expect(page).toMatch(/'TournamentLobbyPage:status',\s*'upcoming'/);
     expect(page).toContain(
       "const completed = statusFilter === 'upcoming' ? [] : completedRes.data || [];"
     );
-    expect(page).toContain(".in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])");
+    expect(page).toContain(
+      ".in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])"
+    );
   });
 });
 

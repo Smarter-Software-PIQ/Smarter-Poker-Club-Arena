@@ -1,3 +1,6 @@
+import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { mttTitle } from '../utils/mttTitle';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { payoutSharePercent } from '../utils/tournamentPrizeFunding';
@@ -30,6 +33,10 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
+import {
+  ClubScheduleArtwork,
+  MttArtworkEditButton,
+} from '../components/tournament/MttArtworkEditor';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
 import '../components/ops/ArenaOps.css';
@@ -238,8 +245,8 @@ export default function TournamentPage() {
     setInviteFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentPage.inviteToGame',
-      title: selectedTournament.name || 'Tournament',
-      text: gameInviteText(selectedTournament.name),
+      title: mttTitle(selectedTournament, selectedTournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(selectedTournament, selectedTournament.name)),
       url,
     });
     if (outcome === 'copied') toast.success('Game Invite Link Copied');
@@ -332,6 +339,9 @@ export default function TournamentPage() {
           t.variant,
           t.tournament_type,
           t.spin_multiplier,
+          t.name,
+          t.guaranteed_prize,
+          JSON.stringify(t.mtt_artwork),
           JSON.stringify(t.payout_structure),
         ].join(':')
       )
@@ -698,6 +708,8 @@ export default function TournamentPage() {
     registerMtt(
       {
         id: selectedTournament.id,
+        artworkTournament: selectedTournament,
+        union_id: selectedTournament.union_id ?? null,
         name: selectedTournament.name,
         buy_in_amount: selectedTournament.buy_in_amount,
         buy_in_fee: selectedTournament.buy_in_fee,
@@ -932,14 +944,18 @@ export default function TournamentPage() {
     let alive = true;
 
     const pull = async () => {
-      const { data, error } = await supabase
-        .from('tournaments')
-        .select(
-          'id, name, status, current_players, max_players, prize_pool, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
-        )
-        .eq('id', id)
-        .maybeSingle();
-      if (!alive || error || !data) return;
+      const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>((extra) =>
+        supabase
+          .from('tournaments')
+          .select(
+            'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
+              extra +
+              ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+          )
+          .eq('id', id)
+          .maybeSingle()
+      );
+      if (!alive || error || !data || typeof data !== 'object') return;
       setSelectedTournament((prev) =>
         prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
       );
@@ -1660,6 +1676,26 @@ export default function TournamentPage() {
           ))}
         </nav>
 
+        {isOwner && !isInUnion && clubId && (
+          <MttBrandingStudio
+            key={'studio' + clubId}
+            clubId={clubId}
+            onSaved={(items) => {
+              const art = new Map(
+                items.filter((i) => i.kind === 'event').map((i) => [i.id, i.art])
+              );
+              setTournaments((rows) =>
+                rows.map((row) =>
+                  art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+                )
+              );
+              setSelectedTournament((row) =>
+                row && art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+              );
+            }}
+          />
+        )}
+        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
             <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>
@@ -1684,7 +1720,7 @@ export default function TournamentPage() {
               arena
               className={`tournament-console tournament-card ${selectedTournament?.id === tourn.id ? 'selected' : ''} ${visibleTournaments.has(tourn.id) ? 'fadeInUp' : 'hidden'}`}
               eyebrow={gameLabel(tourn)}
-              title={tourn.name}
+              title={mttTitle(tourn, tourn.name)}
               pill={pill.label}
               pillInk={pill.ink}
               style={
@@ -1758,7 +1794,7 @@ export default function TournamentPage() {
           arena
           className="tournament-console tourn-detail"
           eyebrow={gameLabel(selectedTournament)}
-          title={selectedTournament.name}
+          title={mttTitle(selectedTournament, selectedTournament.name)}
           /* Dan 2026-08-21 (item 3): a RUNNING tournament that is still taking
              entries said "REGISTERING" - next to a live clock and real chip
              counts. That is what "it hasn't started yet" was reading off. Late
@@ -1891,6 +1927,28 @@ export default function TournamentPage() {
             </div>
           )}
 
+          {isOwner &&
+            !isInUnion &&
+            !selectedTournament.union_id &&
+            ['MTT', 'XMTT'].includes(String(selectedTournament.tournament_type)) &&
+            ['REGISTERING', 'ANNOUNCED', 'SCHEDULED', 'UPCOMING'].includes(
+              String(selectedTournament.status)
+            ) && (
+              <MttArtworkEditButton
+                key={selectedTournament.id}
+                tournament={selectedTournament}
+                onSaved={(mtt_artwork) => {
+                  setSelectedTournament((prev) =>
+                    prev?.id === selectedTournament.id ? { ...prev, mtt_artwork } : prev
+                  );
+                  setTournaments((rows) =>
+                    rows.map((row) =>
+                      row.id === selectedTournament.id ? { ...row, mtt_artwork } : row
+                    )
+                  );
+                }}
+              />
+            )}
           {(canRebuyNow ||
             canAddOnNow ||
             (isOwner &&

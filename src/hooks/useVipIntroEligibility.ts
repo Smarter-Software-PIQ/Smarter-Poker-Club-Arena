@@ -38,8 +38,11 @@ import { usesInAppStorefront } from '../utils/hubMarketplace';
 export const VIP_INTRO_FIRST_MONTH_USD = 1;
 export const VIP_INTRO_REGULAR_USD = 20;
 
-/** Club Arena prints no currency symbol: the amounts are worded in USD. */
-export const VIP_INTRO_PRICE_LINE = `First Month ${VIP_INTRO_FIRST_MONTH_USD} USD, Then ${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
+/**
+ * Club Arena prints no currency symbol: the amounts are worded in USD. The
+ * 1 USD first month includes 500 Diamonds and 25 Chips (Dan, 2026-12-14).
+ */
+export const VIP_INTRO_PRICE_LINE = `First Month ${VIP_INTRO_FIRST_MONTH_USD} USD With 500 Diamonds And 25 Chips, Then ${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
 export const VIP_REGULAR_PRICE_LINE = `${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
 export const VIP_INTRO_VERIFY_CONTACT_LINE = `Verify Your Email Or Phone To Unlock The ${VIP_INTRO_FIRST_MONTH_USD} USD First Month`;
 

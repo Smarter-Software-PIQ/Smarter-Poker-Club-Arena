@@ -63,6 +63,9 @@
   pointer-events: none;
   z-index: 100;
   overflow: hidden;
+  /* Container query units (cqw/cqh) let dealFly run 100% on the GPU compositor
+     via transform: translate3d(...) instead of animating layout left/top. */
+  container-type: size;
 }
 
 /* =================================================================================
@@ -70,13 +73,13 @@
    ================================================================================= */
 
 /*
- * Each card is an absolutely positioned element that flies from --origin-x/y
- * to --target-x/y. The animation uses `left` and `top` for the trajectory
- * because percentage-based positioning gives correct table-relative coordinates.
+ * Each card is anchored at its landing seat (--target-x/y) and flies from
+ * (--delta-x, --delta-y) to (0, 0) purely via GPU-composited `transform` and
+ * `opacity` (zero layout-thrashing `left`/`top`/`filter` animation).
  *
  * Rendering layers:
  *   1. Base gradient background (deep navy, angled)
- *   2. 5-layer box-shadow for depth + glow
+ *   2. 3-layer box-shadow for depth + glow
  *   3. ::before — motion trail (directional blur streak behind the card)
  *   4. ::after — card back pattern (cross-hatch + center diamond)
  */
@@ -109,14 +112,15 @@
     0 3px 10px rgba(0, 0, 0, 0.62),
     /* Edge shadow */ 0 1px 3px rgba(0, 0, 0, 0.45),
     /* Neutral ambient shadow during flight */ 0 0 12px rgba(0, 0, 0, 0.35);
-  /* Start at dealer position */
-  left: var(--origin-x, 50%);
-  top: var(--origin-y, 50%);
-  transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
+  /* Anchor statically at landing seat; dealFly translates from deck origin on GPU */
+  left: var(--target-x, 50%);
+  top: var(--target-y, 50%);
+  transform: translate3d(calc(-50% + var(--delta-x, 0px)), calc(-50% + var(--delta-y, 0px)), 0)
+    scale(0.3) rotate(0deg);
   opacity: 0;
   animation: dealFly var(--da-flight-duration) var(--da-ease-launch) forwards;
   animation-delay: var(--delay, 0ms);
-  will-change: left, top, transform, opacity;
+  will-change: transform, opacity;
 }
 
 /* Motion trail — neutral directional blur streak behind the card during flight */
@@ -179,57 +183,61 @@
    ================================================================================= */
 
 /*
- * 7-phase card flight:
- *   0%   — At dealer, tiny, bright flash (catches overhead light)
+ * 7-phase GPU-composited card flight:
+ *   0%   — At deck center (--delta-x, --delta-y from target), small, hidden
  *   8%   — Opacity pop, begins growing
  *   25%  — Mid-flight: full size, slight rotation (flick spin)
- *   50%  — Peak of arc: slight upward offset via scale, rotation continuing
- *   75%  — Approaching target: rotation settling, scale slightly over 1
- *   88%  — At target: micro overshoot (card "snaps" into place)
- *   100% — Rest: card at target, normal size, fades out (real cards take over)
+ *   50%  — Peak of arc: slight upward lift (-8px), rotation continuing
+ *   75%  — Arrived at target (delta 0): rotation settling, micro-scale pop
+ *   88%  — At target: micro overshoot settle
+ *   100% — Rest: card at target, fades out (real cards take over)
  *
- * Note: `left` and `top` are animated from origin to target. The browser
- * interpolates the position linearly while transform handles the "feel".
+ * Strictly animates `transform` (translate3d/scale/rotate) + `opacity` ONLY —
+ * zero `left`, `top`, or `filter` animation so 18-card deals run off main thread.
  */
 
 @keyframes dealFly {
   0% {
-    left: var(--origin-x, 50%);
-    top: var(--origin-y, 50%);
-    transform: translate(-50%, -50%) scale(0.3) rotate(-15deg);
+    transform: translate3d(calc(-50% + var(--delta-x, 0px)), calc(-50% + var(--delta-y, 0px)), 0)
+      scale(0.3) rotate(-15deg);
     opacity: 0;
-    filter: brightness(1.6);
   }
   8% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(0.55) rotate(-12deg);
-    filter: brightness(1.3);
+    transform: translate3d(
+        calc(-50% + var(--delta-x, 0px) * 0.893),
+        calc(-50% + var(--delta-y, 0px) * 0.893),
+        0
+      )
+      scale(0.55) rotate(-12deg);
   }
   25% {
-    transform: translate(-50%, -50%) scale(0.85) rotate(-6deg);
-    filter: brightness(1.1);
+    transform: translate3d(
+        calc(-50% + var(--delta-x, 0px) * 0.667),
+        calc(-50% + var(--delta-y, 0px) * 0.667),
+        0
+      )
+      scale(0.85) rotate(-6deg);
   }
   50% {
     /* Mid-flight — peak of arc, cards lift slightly */
-    transform: translate(-50%, calc(-50% - 8px)) scale(0.95) rotate(-2deg);
-    filter: brightness(1.05);
+    transform: translate3d(
+        calc(-50% + var(--delta-x, 0px) * 0.333),
+        calc(-50% + var(--delta-y, 0px) * 0.333 - 8px),
+        0
+      )
+      scale(0.95) rotate(-2deg);
   }
   75% {
-    left: var(--target-x, 50%);
-    top: var(--target-y, 50%);
-    transform: translate(-50%, -50%) scale(1.06) rotate(2deg);
-    filter: brightness(1);
+    transform: translate3d(-50%, -50%, 0) scale(1.06) rotate(2deg);
   }
   88% {
     /* Overshoot — card snaps past resting position then settles */
-    transform: translate(-50%, -50%) scale(0.94) rotate(0deg);
+    transform: translate3d(-50%, -50%, 0) scale(0.94) rotate(0deg);
   }
   100% {
-    left: var(--target-x, 50%);
-    top: var(--target-y, 50%);
-    transform: translate(-50%, -50%) scale(0.85) rotate(0deg);
+    transform: translate3d(-50%, -50%, 0) scale(0.85) rotate(0deg);
     opacity: 0;
-    filter: brightness(1);
   }
 }
 
@@ -321,16 +329,15 @@
 @keyframes dealAppear {
   0% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.9);
-    filter: brightness(1);
+    transform: translate3d(-50%, -50%, 0) scale(0.9);
   }
   30%,
   70% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
+    transform: translate3d(-50%, -50%, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.9);
+    transform: translate3d(-50%, -50%, 0) scale(0.9);
   }
 }

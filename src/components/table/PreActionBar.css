@@ -42,6 +42,20 @@
   gap: 6px;
 }
 
+.motion-lite .pre-action-bar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(180deg, rgba(16, 20, 28, 0.97) 0%, rgba(11, 14, 21, 0.99) 100%);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .pre-action-bar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(180deg, rgba(16, 20, 28, 0.97) 0%, rgba(11, 14, 21, 0.99) 100%);
+  }
+}
+
 /* Dan 2026-04-17 (BUG 024) — ARMED-STATE HEADER STRIP ══════════════════════
    A tight pill above the toggle row that appears the instant a pre-action
    is queued. Makes the "I've armed an action" state unmissable on mobile.

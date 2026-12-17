@@ -498,21 +498,23 @@
     filter: blur(0);
   }
 }
+/* Reveal/retract from the ticker's own top edge so the fixed z-9400 rail never
+   translates upward across GlobalHeader during entrance or exit animations. */
 @keyframes mttDrop {
   from {
-    transform: translateY(-100%);
+    clip-path: inset(0 0 100% 0);
   }
   to {
-    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
   }
 }
 @keyframes mttLift {
   from {
-    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
     opacity: 1;
   }
   to {
-    transform: translateY(-100%);
+    clip-path: inset(0 0 100% 0);
     opacity: 0;
   }
 }

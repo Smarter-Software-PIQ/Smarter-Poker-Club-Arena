@@ -16,7 +16,7 @@ BEGIN
      WHERE k.contype = 'f' AND array_length(k.conkey, 1) = 1
        AND ((rn.nspname = 'public' AND rc.relname = 'profiles') OR (rn.nspname = 'auth' AND rc.relname = 'users'))
        AND n.nspname IN ('public','smarter_private','ops')
-       AND c.reltuples <> 0
+       AND pg_catalog.pg_relation_size(c.oid) > 0
   LOOP
     EXECUTE format('INSERT INTO _ref SELECT DISTINCT %I FROM %I.%I WHERE %I IS NOT NULL ON CONFLICT DO NOTHING',
                    r.attname, r.nspname, r.relname, r.attname);
@@ -28,8 +28,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT table_schema, table_name, column_name FROM information_schema.columns
             WHERE table_schema = 'public' AND data_type = 'uuid'
-              AND column_name ~ '^(owner_id|user_id|agent_id|created_by|performed_by|co_owner_id|admin_id)$'
-              AND table_name IN ('clubs','unions','union_clubs','club_members','club_wallets','union_wallets','agents','tables','cash_games')
+              AND column_name ~ '^(owner_id|user_id|agent_id|parent_agent_id|created_by|performed_by|co_owner_id|admin_id|invited_by|departed_by|retired_by|reviewed_by|updated_by)$'
+              AND table_name IN ('clubs','unions','union_clubs','club_members','club_wallets','union_wallets','agents','tables','cash_games','tournament_schedules','ca_promo_profit_overrides','ca_promo_integrity_releases','club_entry_feature_flags','anti_cheat_flags')
   LOOP
     EXECUTE format('INSERT INTO _ref SELECT DISTINCT %I FROM %I.%I WHERE %I IS NOT NULL ON CONFLICT DO NOTHING',
                    r.column_name, r.table_schema, r.table_name, r.column_name);

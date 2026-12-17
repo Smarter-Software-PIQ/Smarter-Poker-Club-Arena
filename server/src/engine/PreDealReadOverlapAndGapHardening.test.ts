@@ -338,6 +338,68 @@ describe('incident 1e532243: pre-deal read overlap eliminates serial floor & sea
     tourn.startPreDealReadOverlap();
     expect(statusSpy).not.toHaveBeenCalled();
   });
+
+  it('overlaps cached drain-candidate read and skips serial closeHourlyCashTable on non-candidate horse-only cash tables (Wave 5B)', async () => {
+    hourly.resetHourlyCashFloorPolicyProofForTests();
+    try {
+      const otherTable = '99999999-9999-4999-8999-999999999999';
+      const rpcSpy = vi.spyOn(supabase, 'rpc').mockImplementation((async (fn: string) => {
+        if (fn === hourly.hourlyCashCloseRpcName) {
+          return { data: { closed: false, reason: 'within_cap_or_human' }, error: null };
+        }
+        if (fn === 'fn_cash_hourly_table_drain_candidate') {
+          return { data: otherTable, error: null };
+        }
+        if (fn === 'fn_ca_operator_floor_state') {
+          return { data: { hold: null, close: null }, error: null };
+        }
+        throw new Error(`unexpected rpc ${fn}`);
+      }) as any);
+
+      // Prove floor policy enabled for this instance once.
+      await hourly.closeHourlyCashTable(TABLE_ID, TABLE_ID, 'engine', TABLE_ID);
+      expect(hourly.hourlyCashFloorPolicyEnabledHere()).toBe(true);
+      rpcSpy.mockClear();
+
+      const e = makeEngine({ tournament: false, cluster: false });
+      e.seatedPlayers = [
+        { user_id: 'horse-1', seat_number: 1, occupancy_id: 'occ-1', stack: 100, is_horse: true },
+        { user_id: 'horse-2', seat_number: 2, occupancy_id: 'occ-2', stack: 100, is_horse: true },
+      ];
+      e.humansSeated = () => 0;
+      const closeSpy = vi.spyOn(hourly, 'closeHourlyCashTable');
+
+      // Pre-deal overlap warms the coalesced drain-candidate read in parallel.
+      e.startPreDealReadOverlap();
+      await Promise.resolve();
+      expect(rpcSpy).toHaveBeenCalledWith('fn_cash_hourly_table_drain_candidate');
+
+      // Boundary skips serial closeHourlyCashTable because otherTable !== TABLE_ID.
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).not.toHaveBeenCalled();
+
+      // When THIS table is the drain candidate, boundary falls through fail-safe to closeHourlyCashTable.
+      hourly.invalidateHourlyDrainCandidateCache();
+      rpcSpy.mockImplementation((async (fn: string) => {
+        if (fn === 'fn_cash_hourly_table_drain_candidate') {
+          return { data: TABLE_ID, error: null };
+        }
+        return { data: { closed: false, reason: 'closure_paced' }, error: null };
+      }) as any);
+      closeSpy.mockResolvedValueOnce({ closed: false, reason: 'closure_paced' });
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+
+      // When drain-candidate RPC errors, boundary falls through fail-safe to closeHourlyCashTable.
+      hourly.invalidateHourlyDrainCandidateCache();
+      rpcSpy.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } } as any);
+      closeSpy.mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      hourly.resetHourlyCashFloorPolicyProofForTests();
+    }
+  });
 });
 
 describe('incident 1e532243: horseTournamentRebuyDiagnostic deduplication helper', () => {

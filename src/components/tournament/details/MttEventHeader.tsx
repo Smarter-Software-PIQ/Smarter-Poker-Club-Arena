@@ -1,10 +1,12 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { titleCase } from '../../../utils/titleCase';
-import { ArenaLobbyTitle } from '../../lobby/ArenaLobbyTitle';
+import { ArenaLobbyTitle, lobbyArtwork } from '../../lobby/ArenaLobbyTitle';
 import { TournamentRegisterButton } from '../TournamentRegisterButton';
 import '../../lobby/MttSurfaces.css';
 
 interface Props extends ComponentProps<typeof ArenaLobbyTitle> {
+  artwork?: ReactNode;
+  tone?: 'live' | 'open' | 'done' | 'cancelled';
   status: string;
   price: ReactNode;
   terms: string;
@@ -17,6 +19,8 @@ interface Props extends ComponentProps<typeof ArenaLobbyTitle> {
 export function MttEventHeader({
   name,
   format,
+  artwork,
+  tone,
   status,
   price,
   terms,
@@ -27,11 +31,14 @@ export function MttEventHeader({
 }: Props) {
   return (
     <header className="details-header">
-      <h1 className="tournament-name">
-        <ArenaLobbyTitle name={name} format={format} />
+      <h1
+        className="tournament-name"
+        data-format={artwork ? lobbyArtwork(format ?? {}) : undefined}
+      >
+        {artwork ?? <ArenaLobbyTitle name={name} format={format} />}
       </h1>
       <div className="mtt-meta">
-        <b>{titleCase(status)}</b>
+        <b data-event-tone={tone}>{titleCase(status)}</b>
         <div className="mtt-price">{price}</div>
         <div className="mtt-meta-actions">
           <TournamentRegisterButton

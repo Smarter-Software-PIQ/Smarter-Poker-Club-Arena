@@ -610,3 +610,134 @@
   outline: 2px solid #6fdcff;
   outline-offset: 2px;
 }
+
+.dov-path summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.dov-path summary span {
+  color: var(--tl-accent);
+  text-align: right;
+  font-weight: 700;
+  font-size: 13px;
+}
+.dov-path summary::before {
+  content: '›';
+  color: var(--tl-accent);
+  font-size: 22px;
+}
+.dov-path[open] summary::before {
+  transform: rotate(90deg);
+}
+.dov-path summary strong {
+  margin-right: auto;
+}
+.dov-path dl {
+  margin: 0 0 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--tl-accent);
+}
+.dov-path dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dov-path dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 700;
+}
+.dov-path dt {
+  color: #c6dcf3;
+}
+.dov-podium__portrait {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.dov-podium__bounty {
+  color: #d7edff;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dov-path dl div {
+  position: relative;
+}
+.dov-path dl div::before {
+  position: absolute;
+  content: '';
+  left: -15px;
+  top: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #152c45;
+  border: 1px solid #b2cdea;
+}
+.dov-path dl [data-current='true']::before {
+  background: #a3ddff;
+  box-shadow: 0 0 0 3px #2882cc77;
+}
+.dov-path [data-current='true'] dd {
+  color: #a3ddff;
+}
+.dov-champion {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  color: #c1e6ff;
+  font-size: 11px;
+}
+.dov-podium__prize,
+.dov-finisher__award {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.dov-finisher__award {
+  grid-column: 2;
+  font-size: 12px;
+}
+.dov-final {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #d5eaff;
+}
+.dov-final summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 700;
+}
+.dov-final ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.dov-final li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid #37536b;
+}
+.dov-final li span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dov-final li small {
+  display: block;
+}

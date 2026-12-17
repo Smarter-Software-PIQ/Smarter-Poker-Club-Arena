@@ -43,6 +43,7 @@ import type { ObservedHandReceipt } from './ObservedHands.js';
 import { WEBSOCKET_HARD_BACKPRESSURE_BYTES as HUB_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
 import type { Operation as JsonPatchOperation } from 'fast-json-patch';
 import { captureAllInEquity, captureRitEvent } from '../services/supabase/handFacts.js';
+import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { playerExperienceTelemetry } from '../observability/PlayerExperienceTelemetry.js';
 const { compare } = jsonPatch;
 
@@ -248,7 +249,7 @@ const HUB_MAX_EVENT_REPLAY_MS = 60_000;
  * entries that expire on their own deadline within HUB_MAX_EVENT_REPLAY_MS.
  */
 const HUB_MAX_RETAINED_EVENTS_PER_TABLE = 16;
-const HUB_MAX_RETAINED_TABLES = 512;
+const HUB_MAX_RETAINED_TABLES = 2_048;
 
 /**
  * One retained event. `delivered` is a WeakSet so a subscriber that already
@@ -269,6 +270,8 @@ interface TableRoom {
   subscribers: Set<HubSubscriber>;
   lastSnapshot: GameStateSnapshot | null;
   lastSnapshotJson: string | null;
+  lastSnapshotTimePrefix: string | null;
+  lastSnapshotTimeSuffix: string | null;
   /**
    * Deferred snapshot builder registered by `publishLazy()` while a table has
    * zero WebSocket subscribers. Materialized on demand in `subscribe()` or
@@ -361,8 +364,15 @@ function cloneJsonWire(value: unknown): unknown {
   return out;
 }
 
-/** Short-circuit structural equality on JSON-wire-normalized values (0 allocations). */
-function wireStateEquals(a: unknown, b: unknown): boolean {
+/**
+ * Short-circuit structural equality on JSON-wire-normalized values (0 allocations).
+ * When `ignoreRootServerTime` is true (root snapshot comparison), differing
+ * finite numeric `server_time_ms` values are ignored so no-op publishes skip
+ * `fast-json-patch.compare()` and emit zero spurious clock-only DELTAs (while
+ * late-join/resync snapshots still splice fresh `server_time_ms` via
+ * `resyncSnapshotPayload()` and real state changes still emit updated clocks).
+ */
+function wireStateEquals(a: unknown, b: unknown, ignoreRootServerTime = false): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a)) {
@@ -381,6 +391,14 @@ function wireStateEquals(a: unknown, b: unknown): boolean {
   for (let i = 0; i < keysA.length; i++) {
     const key = keysA[i];
     if (!Object.prototype.hasOwnProperty.call(recB, key)) return false;
+    if (
+      ignoreRootServerTime &&
+      key === 'server_time_ms' &&
+      typeof recA[key] === 'number' &&
+      typeof recB[key] === 'number'
+    ) {
+      continue;
+    }
     if (!wireStateEquals(recA[key], recB[key])) return false;
   }
   return true;
@@ -390,6 +408,8 @@ function wireStateEquals(a: unknown, b: unknown): boolean {
 
 export class TableStateHub {
   private rooms: Map<string, TableRoom> = new Map();
+  /** O(1) reverse index of rooms held by each subscriber for `unsubscribeAll()`. */
+  private subscriberRooms: Map<HubSubscriber, Set<string>> = new Map();
   /** A virtual public hand temporarily owns a halted physical observer room. */
   private projections = new Map<string, { owner: object; active: () => boolean }>();
   /**
@@ -539,7 +559,7 @@ export class TableStateHub {
     room.lazySnapshotProvider = buildState;
     room.lazySnapshotOwner = owner;
     room.lastSnapshot = null;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastPublishedAt = Date.now();
     return room.lastSeq;
   }
@@ -574,12 +594,16 @@ export class TableStateHub {
       // Unwatched table fast-path: preserve exact Round 25 no-op seq semantics
       // and late-join SNAPSHOT state without building RFC-6902 patch arrays or
       // stringifying a message nobody is subscribed to receive (1e532243).
-      if (room.lastSnapshot && wireStateEquals(room.lastSnapshot, wireState)) {
-        room.lastPublishedAt = Date.now();
-        return prev;
+      if (room.lastSnapshot) {
+        if (wireStateEquals(room.lastSnapshot, wireState, true)) {
+          EngineTelemetry.recordCacheHit();
+          room.lastPublishedAt = Date.now();
+          return prev;
+        }
+        EngineTelemetry.recordCacheMiss();
       }
       room.lastSnapshot = wireState;
-      room.lastSnapshotJson = null;
+      this.invalidateSnapshotCache(room);
       room.lastSeq = next;
       room.lastPublishedAt = Date.now();
       return next;
@@ -590,8 +614,10 @@ export class TableStateHub {
       message = { type: 'SNAPSHOT', tableId, seq: next, state: wireState };
     } else {
       // Phase 4 Stream 3: 0-allocation structural equality fast-path before
-      // invoking fast-json-patch.compare() on identical no-op publishes.
-      if (wireStateEquals(room.lastSnapshot, wireState)) {
+      // invoking fast-json-patch.compare() on identical no-op publishes
+      // (ignoring volatile top-level server_time_ms ticks).
+      if (wireStateEquals(room.lastSnapshot, wireState, true)) {
+        EngineTelemetry.recordCacheHit();
         room.lastPublishedAt = Date.now();
         return prev;
       }
@@ -604,19 +630,27 @@ export class TableStateHub {
       // real DELTA, not by seq numbers the client never sees. Just bump
       // the timestamp and bail.
       if (patch.length === 0) {
+        EngineTelemetry.recordCacheHit();
         room.lastPublishedAt = Date.now();
         return prev;
       }
+      EngineTelemetry.recordCacheMiss();
       message = { type: 'DELTA', tableId, seq: next, prev, patch };
     }
 
     room.lastSnapshot = wireState;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastSeq = next;
     room.lastPublishedAt = Date.now();
 
     this.broadcastState(room, message, seatSetChanged);
     return next;
+  }
+
+  private invalidateSnapshotCache(room: TableRoom): void {
+    room.lastSnapshotJson = null;
+    room.lastSnapshotTimePrefix = null;
+    room.lastSnapshotTimeSuffix = null;
   }
 
   private snapshotPayload(room: TableRoom): string {
@@ -627,7 +661,23 @@ export class TableStateHub {
         seq: room.lastSeq,
         state: room.lastSnapshot!,
       };
-      room.lastSnapshotJson = JSON.stringify(snap);
+      const json = JSON.stringify(snap);
+      room.lastSnapshotJson = json;
+      const serverTimeMs = room.lastSnapshot?.server_time_ms;
+      if (typeof serverTimeMs === 'number' && Number.isFinite(serverTimeMs)) {
+        const needle = `"server_time_ms":${serverTimeMs}`;
+        const first = json.indexOf(needle);
+        if (first >= 0 && json.indexOf(needle, first + 1) === -1) {
+          room.lastSnapshotTimePrefix = json.slice(0, first + '"server_time_ms":'.length);
+          room.lastSnapshotTimeSuffix = json.slice(first + needle.length);
+        } else {
+          room.lastSnapshotTimePrefix = null;
+          room.lastSnapshotTimeSuffix = null;
+        }
+      } else {
+        room.lastSnapshotTimePrefix = null;
+        room.lastSnapshotTimeSuffix = null;
+      }
     }
     return room.lastSnapshotJson;
   }
@@ -638,12 +688,20 @@ export class TableStateHub {
    * from an earlier publish and miscalculate the remaining turn countdown.
    * Leaves `room.lastSnapshot` untouched so subsequent RFC-6902 DELTA diffs
    * stay consistent for all subscribers.
+   *
+   * Splices `now` into the pre-serialized prefix/suffix cache around
+   * `"server_time_ms":<ts>` so late-join / RESYNC / warmTable snapshots pay
+   * zero `JSON.stringify` cost (2026-12-15).
    */
   private resyncSnapshotPayload(room: TableRoom): string {
     const snap = room.lastSnapshot;
     if (snap && typeof snap.server_time_ms === 'number' && Number.isFinite(snap.server_time_ms)) {
       const now = Date.now();
       if (now > snap.server_time_ms) {
+        this.snapshotPayload(room);
+        if (room.lastSnapshotTimePrefix !== null && room.lastSnapshotTimeSuffix !== null) {
+          return `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
+        }
         const fresh: SnapshotMessage = {
           type: 'SNAPSHOT',
           tableId: room.tableId,
@@ -679,10 +737,30 @@ export class TableStateHub {
       room.seatedUserIds = nextSeated;
     }
     room.lastSnapshot = wireState;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastSeq += 1;
     room.lastPublishedAt = Date.now();
     return wireState;
+  }
+
+  private addRoomSubscriber(room: TableRoom, sub: HubSubscriber): void {
+    room.subscribers.add(sub);
+    let tableIds = this.subscriberRooms.get(sub);
+    if (!tableIds) {
+      tableIds = new Set<string>();
+      this.subscriberRooms.set(sub, tableIds);
+    }
+    tableIds.add(room.tableId);
+  }
+
+  private removeRoomSubscriber(tableId: string, room: TableRoom, sub: HubSubscriber): boolean {
+    const removed = room.subscribers.delete(sub);
+    const tableIds = this.subscriberRooms.get(sub);
+    if (tableIds) {
+      tableIds.delete(tableId);
+      if (tableIds.size === 0) this.subscriberRooms.delete(sub);
+    }
+    return removed;
   }
 
   /**
@@ -693,7 +771,7 @@ export class TableStateHub {
   subscribe(tableId: string, sub: HubSubscriber): void {
     if (this.hardEvicted.has(sub)) return;
     const room = this.getOrCreateRoom(tableId);
-    room.subscribers.add(sub);
+    this.addRoomSubscriber(room, sub);
     if (this.materializeLazySnapshot(room)) {
       this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
     }
@@ -709,7 +787,7 @@ export class TableStateHub {
   unsubscribe(tableId: string, sub: HubSubscriber): void {
     const room = this.rooms.get(tableId);
     if (!room) return;
-    room.subscribers.delete(sub);
+    this.removeRoomSubscriber(tableId, room, sub);
     this.cleanupRailbirdSubscriber(room, sub);
     this.observedHands.leave(sub, tableId);
     this.pruneEmptyResetRoom(tableId, room);
@@ -717,12 +795,19 @@ export class TableStateHub {
 
   /**
    * Remove a subscriber from every table it was attached to. Call on ws.close.
+   * O(rooms subscribed by `sub`) via `subscriberRooms` instead of scanning all rooms.
    */
   unsubscribeAll(sub: HubSubscriber): void {
-    for (const [tableId, room] of this.rooms) {
-      if (room.subscribers.delete(sub)) {
-        this.cleanupRailbirdSubscriber(room, sub);
-        this.pruneEmptyResetRoom(tableId, room);
+    const tableIds = this.subscriberRooms.get(sub);
+    if (tableIds) {
+      this.subscriberRooms.delete(sub);
+      for (const tableId of tableIds) {
+        const room = this.rooms.get(tableId);
+        if (!room) continue;
+        if (room.subscribers.delete(sub)) {
+          this.cleanupRailbirdSubscriber(room, sub);
+          this.pruneEmptyResetRoom(tableId, room);
+        }
       }
     }
     this.observedHands.leave(sub);
@@ -835,9 +920,8 @@ export class TableStateHub {
     for (const sub of room.subscribers) {
       if (sub.userId !== userId) continue;
       if (data === undefined) {
-        const message: UserEventMessage = { type: 'USER_EVENT', tableId, payload };
-        data = JSON.stringify(message);
         // A private frame can still name the other seats (an offer, a result).
+        // Check the alias book first so anonymous tables serialize only once.
         const book = this.aliasBooks.get(tableId);
         if (book) {
           book.learn(payload);
@@ -847,6 +931,9 @@ export class TableStateHub {
             payload: withoutSeatNames(payload),
           };
           data = book.viewerText(JSON.stringify(scrubbed), userId);
+        } else {
+          const message: UserEventMessage = { type: 'USER_EVENT', tableId, payload };
+          data = JSON.stringify(message);
         }
       }
       // Private cards are recovery data, like snapshots: exempt from SOFT,
@@ -935,7 +1022,7 @@ export class TableStateHub {
     }
     if (book) book.declared = false;
     room.lastSnapshot = null;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lazySnapshotProvider = null;
     room.lazySnapshotOwner = undefined;
     room.lastSeq = 0;
@@ -1109,6 +1196,8 @@ export class TableStateHub {
         subscribers: new Set(),
         lastSnapshot: null,
         lastSnapshotJson: null,
+        lastSnapshotTimePrefix: null,
+        lastSnapshotTimeSuffix: null,
         lazySnapshotProvider: null,
         lastSeq: 0,
         lastPublishedAt: 0,
@@ -1361,7 +1450,7 @@ export class TableStateHub {
     if (this.hardEvicted.has(sub) || sub.readyState !== 1 /* ws.OPEN */) {
       const room = this.rooms.get(tableId);
       if (room) {
-        room.subscribers.delete(sub);
+        this.removeRoomSubscriber(tableId, room, sub);
         this.cleanupRailbirdSubscriber(room, sub);
         this.pruneEmptyResetRoom(tableId, room);
       }
@@ -1373,7 +1462,7 @@ export class TableStateHub {
       this.hardEvicted.add(sub);
       const room = this.rooms.get(tableId);
       if (room) {
-        room.subscribers.delete(sub);
+        this.removeRoomSubscriber(tableId, room, sub);
         this.cleanupRailbirdSubscriber(room, sub);
         this.pruneEmptyResetRoom(tableId, room);
       }

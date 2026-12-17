@@ -692,15 +692,19 @@ export class DealRateVerifier {
 
   /**
    * Read the active America/Chicago hour's designed `target_min` from
-   * `public.fn_cash_hourly_table_range`, clamped to at least
-   * `FLEET_FLOOR_TABLES` (2) so 0 or 1 dealing table always triggers
-   * `ClubArenaFleetFloorLost` instead of bypassing Guard 2 into the deal-rate
-   * silence restart path, and failing closed to `FLEET_FLOOR_TABLES` if the
-   * RPC is unavailable, returns an error, or yields an invalid value.
+   * Read the active America/Chicago hour's designed `target_min` from
+   * `public.fn_cash_hourly_table_range` via `resolveDesignedFleetFloorTables`.
+   *
+   * Honours any valid positive integer designed by the database (including
+   * `target_min = 1` during the 03:00-13:59 Chicago `[1, 2]` window — while
+   * `MIN_TABLES_TO_JUDGE` (3) still guards 1- and 2-table fleets from ever
+   * entering the deal-rate silence restart path, and 0 dealing tables still
+   * fires `ClubArenaFleetFloorLost`), and fails closed to `FLEET_FLOOR_TABLES`
+   * (2) if the RPC is unavailable, returns an error, or yields an invalid value.
    *
    * A DESIGNED CLOSED WINDOW IS NOT A LOST FLOOR (owner order 2026-12-10).
-   * The one exception to the clamp: a successful, well-formed answer with
-   * `table_cap = 0` and `target_min = 0` is the daily 04:00-05:59 Chicago
+   * The one exception to positive minimums: a successful, well-formed answer
+   * with `table_cap = 0` and `target_min = 0` is the daily 04:00-05:59 Chicago
    * closed window for horse-only cash, and the floor target is 0. Only that
    * answer: an error, a throw or a malformed row is never a closed window and
    * keeps the floor of 2 (cashDesignedClosedWindow.ts).
@@ -718,11 +722,12 @@ export class DealRateVerifier {
       noteDesignedCashRange(designed);
       this.designedCashWindow = designed.status;
       if (error) return FLEET_FLOOR_TABLES;
+      if (designed.status === 'unknown') return FLEET_FLOOR_TABLES;
       if (designed.status === 'closed') return 0;
       const row = Array.isArray(data) ? data[0] : data;
       const rawMin =
         row && typeof row === 'object' ? Number((row as { target_min?: unknown }).target_min) : NaN;
-      return Math.max(FLEET_FLOOR_TABLES, resolveDesignedFleetFloorTables(rawMin));
+      return resolveDesignedFleetFloorTables(rawMin);
     } catch {
       noteDesignedCashRange({ status: 'unknown' });
       this.designedCashWindow = 'unknown';

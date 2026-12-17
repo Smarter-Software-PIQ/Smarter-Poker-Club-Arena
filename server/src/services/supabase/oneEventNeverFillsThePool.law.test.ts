@@ -51,4 +51,13 @@ describe('the bulkhead is sized to the pool production actually runs', () => {
     expect(EVENT_DB_MAX_IN_FLIGHT).toBeLessThanOrEqual(Math.floor(DB_POOL_SIZE * 0.4));
     expect(EVENT_DB_MIN_IN_FLIGHT).toBeLessThanOrEqual(EVENT_DB_MAX_IN_FLIGHT);
   });
+
+  it('between-hands settlement barrier steps run at high priority and parked gap-balance never blocks unboundedly on normal-priority preparation (2026-12-14)', () => {
+    const manager = read('server/src/tournament/TournamentManager.ts');
+    expect(manager).toContain('PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS');
+
+    const settlement = read('server/src/engine/ServerTableEngineSettlement.ts');
+    expect(settlement).toContain('STEP_BULKHEAD_NORMAL');
+    expect(settlement).toContain("runWithEventDbPriority('high', () => fn(attempt))");
+  });
 });

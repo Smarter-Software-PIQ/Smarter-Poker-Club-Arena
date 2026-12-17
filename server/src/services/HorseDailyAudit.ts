@@ -24,6 +24,7 @@
  */
 
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { claimNightlyJob } from '../benchmark/HorseLeague.js';
 
@@ -95,22 +96,24 @@ async function alreadyRan(day: string): Promise<boolean> {
 }
 
 export async function runDailyAudit(day?: string): Promise<boolean> {
-  if (running) return false;
-  running = true;
-  const target = day ?? yesterdayUTC();
-  console.log(`[HorseDailyAudit] audit for ${target} starting`);
-  try {
-    const { data, error } = await supabase.rpc('fn_run_horse_daily_audit', { p_day: target });
-    if (error) throw new Error(error.message);
-    const findings = (data as { findings?: number } | null)?.findings ?? '?';
-    console.log(`[HorseDailyAudit] audit for ${target} complete: ${findings} finding(s)`);
-    return true;
-  } catch (err) {
-    reportError(err, 'HorseDailyAudit.run');
-    return false;
-  } finally {
-    running = false;
-  }
+  return runInBackgroundDbLane('HorseDailyAudit', async () => {
+    if (running) return false;
+    running = true;
+    const target = day ?? yesterdayUTC();
+    console.log(`[HorseDailyAudit] audit for ${target} starting`);
+    try {
+      const { data, error } = await supabase.rpc('fn_run_horse_daily_audit', { p_day: target });
+      if (error) throw new Error(error.message);
+      const findings = (data as { findings?: number } | null)?.findings ?? '?';
+      console.log(`[HorseDailyAudit] audit for ${target} complete: ${findings} finding(s)`);
+      return true;
+    } catch (err) {
+      reportError(err, 'HorseDailyAudit.run');
+      return false;
+    } finally {
+      running = false;
+    }
+  });
 }
 
 const lifecycleIsCurrent = (generation: number): boolean =>
@@ -164,7 +167,7 @@ function launchMaybeRun(): void {
   const generation = lifecycleGeneration;
   if (!lifecycleIsCurrent(generation) || inFlightRuns.size > 0) return;
   let tracked!: Promise<void>;
-  tracked = maybeRun(generation)
+  tracked = runInBackgroundDbLane('HorseDailyAudit', () => maybeRun(generation))
     .catch((err) => reportError(err, 'HorseDailyAudit.tick'))
     .finally(() => inFlightRuns.delete(tracked));
   inFlightRuns.add(tracked);

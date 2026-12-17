@@ -315,7 +315,13 @@ describe('multi-board and chopped pots get the same winner display', () => {
   });
 
   it('handNames resets with the rest of winnerInfo at hand start', () => {
-    const clears = TABLE_PAGE.match(/handNames:\s*\{\}/g) || [];
+    expect(TABLE_PAGE).toMatch(
+      /const EMPTY_WINNER_INFO:\s*WinnerInfoState\s*=\s*Object\.freeze\(\{[\s\S]*?handNames:\s*Object\.freeze\(\{\}\)/
+    );
+    const clears =
+      TABLE_PAGE.match(
+        /setWinnerInfo\(\(prev\) => \(isWinnerInfoEmpty\(prev\) \? prev : EMPTY_WINNER_INFO\)\)/g
+      ) || [];
     expect(clears.length).toBeGreaterThanOrEqual(3);
   });
 

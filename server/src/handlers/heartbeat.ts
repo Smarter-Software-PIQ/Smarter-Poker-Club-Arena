@@ -10,6 +10,7 @@ import { sendJSON } from '../http/respond.js';
 import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
 import { reportError } from '../services/errorReporter.js';
+import { ingestClientHandGapRum } from '../observability/engineInstruments.js';
 
 export interface HeartbeatDeps {
   gameServer: {
@@ -42,7 +43,7 @@ export async function handleHeartbeat(
        Optional — older clients omit it, and the silent-client canary is built
        to work without it. Coerced rather than trusted as a shape: it arrives
        from a browser, and only its truthiness is ever read. */
-    const { tableId, turnRendered, rebuyPromptOpen, autoTimeBank } = body;
+    const { tableId, turnRendered, rebuyPromptOpen, autoTimeBank, rum } = body;
     const userId = auth.userId;
 
     if (!tableId) {
@@ -59,6 +60,9 @@ export async function handleHeartbeat(
       rebuyPromptOpen: rebuyPromptOpen === true,
       ...(typeof autoTimeBank === 'boolean' ? { autoTimeBank } : {}),
     });
+    if (rum !== undefined) {
+      ingestClientHandGapRum(rum);
+    }
     return sendJSON(res, 200, result);
   } catch (err: unknown) {
     reportError(err, 'HTTP.heartbeat_error');

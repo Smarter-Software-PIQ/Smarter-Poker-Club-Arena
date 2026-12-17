@@ -14,6 +14,7 @@ import {
 } from './ownPublicHistoryBudget.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
 import { noteFire } from '../BrainTelemetry.js';
+import { EngineTelemetry } from '../EngineTelemetry.js';
 import { createHash } from 'node:crypto';
 import {
   horseObserverReadContextIsValid,
@@ -387,6 +388,12 @@ export interface HorseOwnPublicHistoryCacheStatus {
 type CacheEntry = {
   packet?: HorseOwnPublicHistoryPacket;
   serialized?: { payload: Buffer; digest: string; availableAtMs: number; utf8Bytes: number };
+  /** Preserved when the 512 MiB payload retention budget reclaims `serialized`
+   * from an already-acknowledged entry so subsequent turns on the same worker
+   * shard do not re-query Postgres until the worker actually sends a null ACK
+   * (2026-12-14). */
+  acknowledgedDigest?: string;
+  acknowledgedAvailableAtMs?: number;
   readRefusal?: { cutoffMs: number; reason: HorseHistoryReadReason };
   acknowledged: boolean;
   settled: boolean;
@@ -456,9 +463,20 @@ export class HorseOwnPublicHistoryCache {
     const known = this.entries.get(key);
     if (
       known &&
-      (!known.settled || known.packet || known.serialized || cutoffMs < known.retryAfterMs)
+      (known.acknowledged ||
+        !known.settled ||
+        known.packet ||
+        known.serialized ||
+        cutoffMs < known.retryAfterMs)
     ) {
       delete known.readRefusal;
+      // Refresh LRU order on cache hit so active tables' acknowledged entries
+      // are never evicted ahead of stale busted horses when maxEntries binds.
+      this.entries.delete(key);
+      this.entries.set(key, known);
+      if (known.acknowledged || known.packet || known.serialized) {
+        EngineTelemetry.recordCacheHit();
+      }
       if (known.acknowledged) return undefined;
       if (known.packet && known.packet.availableAtMs <= cutoffMs) {
         if (
@@ -492,6 +510,7 @@ export class HorseOwnPublicHistoryCache {
       if (known) known.reason = 'retry_load_capacity';
       return undefined;
     }
+    EngineTelemetry.recordCacheMiss();
     if (!known && this.entries.size >= this.maxEntries) {
       const oldest = this.entries.keys().next().value!;
       this.retentionBudget.release(this.entries.get(oldest)!);
@@ -507,7 +526,27 @@ export class HorseOwnPublicHistoryCache {
       retryAfterMs: cutoffMs + HORSE_HISTORY_RETRY_COOLDOWN_MS,
     };
     const evict = () => {
-      if (this.entries.get(key) === entry) this.deleteEntry(key);
+      if (this.entries.get(key) === entry) {
+        if (entry.acknowledged) {
+          // Reclaim only the off-heap payload bytes from the 512 MiB retention
+          // budget while preserving the lightweight ACK record (~100 B). The
+          // worker shard still holds this history in worker memory; deleting
+          // the entry here caused an infinite 4.7 calls/s Postgres disk-read
+          // thrashing storm (166 GB / 71% of DB reads on 2026-12-15). A later
+          // worker null ACK clears `acknowledged` and reloads cleanly from DB.
+          if (entry.packet !== undefined) {
+            this.decodedPacketCount--;
+            entry.packet = undefined;
+          }
+          if (entry.serialized !== undefined) {
+            this.serializedPacketCount--;
+            this.retainedSerializedUtf8Bytes -= entry.serialized.utf8Bytes;
+            entry.serialized = undefined;
+          }
+          return;
+        }
+        this.deleteEntry(key);
+      }
       entry.packet = undefined;
       entry.serialized = undefined;
     };
@@ -636,8 +675,9 @@ export class HorseOwnPublicHistoryCache {
     if (this.disposed) return 'unavailable';
     const key = horseObserverReadContextKey(context);
     const entry = key ? this.entries.get(key) : undefined;
+    if (entry?.acknowledged) return 'available';
     return entry?.packet || entry?.serialized
-      ? !entry.acknowledged && entry.readRefusal !== undefined
+      ? entry.readRefusal !== undefined
         ? 'unavailable'
         : 'available'
       : entry?.settled
@@ -657,7 +697,10 @@ export class HorseOwnPublicHistoryCache {
       entry && entry.readRefusal !== undefined && !refused && (entry.packet || entry.serialized)
         ? 'available'
         : this.state(context);
-    const availableAt = entry?.packet?.availableAtMs ?? entry?.serialized?.availableAtMs;
+    const availableAt =
+      entry?.packet?.availableAtMs ??
+      entry?.serialized?.availableAtMs ??
+      (entry?.acknowledged ? entry.acknowledgedAvailableAtMs : undefined);
     const reason: HorseHistoryReadReason = this.disposed
       ? 'cache_disposed'
       : availableAt !== undefined
@@ -683,13 +726,33 @@ export class HorseOwnPublicHistoryCache {
   }
   acknowledge(context: HorseObserverReadContext, digest: string | null): void {
     const key = horseObserverReadContextKey(context);
-    const entry = key ? this.entries.get(key) : undefined;
+    if (!key) return;
+    const entry = this.entries.get(key);
     if (!entry) return;
     const wasAck = entry.acknowledged;
-    entry.acknowledged =
-      digest !== null && digest === (entry.packet?.digest ?? entry.serialized?.digest);
+    const expectedDigest =
+      entry.packet?.digest ?? entry.serialized?.digest ?? entry.acknowledgedDigest;
+    entry.acknowledged = digest !== null && digest === expectedDigest;
+    if (entry.acknowledged) {
+      entry.acknowledgedDigest = expectedDigest;
+      entry.acknowledgedAvailableAtMs =
+        entry.packet?.availableAtMs ??
+        entry.serialized?.availableAtMs ??
+        entry.acknowledgedAvailableAtMs;
+      this.retentionBudget.setPreferEvict(entry, true);
+    } else if (wasAck) {
+      this.retentionBudget.setPreferEvict(entry, false);
+    }
     if (entry.acknowledged !== wasAck) {
       this.acknowledgedCount += entry.acknowledged ? 1 : -1;
+    }
+    if (wasAck && !entry.acknowledged && !entry.packet && !entry.serialized) {
+      // Worker reported a null/mismatched ACK after main-thread payload bytes
+      // were reclaimed under budget pressure. Delete the lightweight stub so
+      // provenance stays valid (`not_loaded`) and the next turn reloads cleanly.
+      this.retentionBudget.release(entry);
+      this.deleteEntry(key);
+      return;
     }
     if (
       entry.acknowledged &&

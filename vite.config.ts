@@ -1,3 +1,4 @@
+import { mttGalleryPreviews } from './scripts/mtt-gallery-previews';
 import { defineConfig, type Plugin } from 'vite';
 import { cpus } from 'node:os';
 import react from '@vitejs/plugin-react';
@@ -133,6 +134,7 @@ export default defineConfig({
     cssPreloadRetryPlugin(),
     oneImmer(),
     mediaIdentity.plugin,
+    mttGalleryPreviews(),
     runtimeInputPlugin(TEST_ENTRY ? 'diamond' : 'app', __dirname),
 
     /**
@@ -296,6 +298,7 @@ export default defineConfig({
           // creating circular chunk deps (vendor-react ↔ vendor-charts).
           // Let Vite co-locate them naturally with their React dependency.
           if (id.includes('node_modules/framer-motion')) return 'vendor-motion';
+          if (id.includes('node_modules/three')) return 'vendor-three';
           // ── Application code: let Vite handle splitting naturally ──
           // DO NOT manually chunk services, core, hooks, stores, or common components.
           // These layers have bidirectional imports (MasterBus ↔ services, common → core/services)

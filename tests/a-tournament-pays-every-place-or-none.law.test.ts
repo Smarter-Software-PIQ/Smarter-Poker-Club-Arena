@@ -618,12 +618,14 @@ describe('a tournament pays every place or none', () => {
     expect(eventStart).toBeGreaterThan(-1);
     expect(eventEnd).toBeGreaterThan(eventStart);
     expect(eventHandler).toMatch(/refreshPersistedAddOnOffer\(/);
-    expect(TABLE_PAGE).toContain('tournamentAddOnEntryBoundaryPassed(tournamentRow, Date.now())');
+    expect(TABLE_PAGE).toMatch(
+      /const now = serverNow\(\);[\s\S]*?tournamentAddOnEntryBoundaryPassed\(tournamentRow, now\)/
+    );
     expect(ADD_ON_PRESENTER).toMatch(/addonData\.endsAt/);
     expect(ADD_ON_PRESENTER).toMatch(/remainingSeconds <= 0[\s\S]*?return/);
     expect(ADD_ON_PRESENTER).toMatch(/endsAtMs: resolvedEndMs/);
     expect(eventHandler).not.toMatch(/timeRemaining:\s*60/);
-    expect(ADD_ON_MODAL).toMatch(/endsAtMs[\s\S]*?Date\.now\(\)/);
+    expect(ADD_ON_MODAL).toMatch(/endsAtMs[\s\S]*?serverNow\(\)/);
     expect(ADD_ON_MODAL).toMatch(/setInterval\(tick, 1000\)/);
   });
 

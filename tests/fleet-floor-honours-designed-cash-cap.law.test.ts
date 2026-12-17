@@ -71,9 +71,12 @@ function parseIntArray(sql: string, alias: string): number[] {
 
 describe('fleet floor alarms honour the lowest designed cap in fn_cash_hourly_table_range', () => {
   const { file, sql } = newestCashHourlyRangeSql();
+  const lo = parseIntArray(sql, 'lo');
+  const wlo = parseIntArray(sql, 'wlo');
   const hi = parseIntArray(sql, 'hi');
   const whi = parseIntArray(sql, 'whi');
   const lowestDesignedCap = Math.min(...hi, ...whi);
+  const lowestDesignedMin = Math.min(...lo, ...wlo);
 
   it('DealRateVerifier FLEET_FLOOR_TABLES does not exceed the lowest designed hourly cash cap', () => {
     const src = readFileSync(VERIFIER_PATH, 'utf8');
@@ -126,7 +129,8 @@ describe('fleet floor alarms honour the lowest designed cap in fn_cash_hourly_ta
     expect(gsSrc).toContain('poker_fleet_floor_target_tables');
     expect(gsSrc).toContain('dealRateVerifier.snapshot().fleetFloorTargetTables');
 
-    expect(resolveDesignedFleetFloorTables(1)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(resolveDesignedFleetFloorTables(lowestDesignedMin)).toBe(lowestDesignedMin);
+    expect(resolveDesignedFleetFloorTables(1)).toBe(1);
     expect(resolveDesignedFleetFloorTables(2)).toBe(2);
     expect(resolveDesignedFleetFloorTables(6)).toBe(6);
     expect(resolveDesignedFleetFloorTables(null)).toBe(NIGHT_MIN_OPEN_TABLES);
@@ -134,12 +138,13 @@ describe('fleet floor alarms honour the lowest designed cap in fn_cash_hourly_ta
     expect(resolveDesignedFleetFloorTables(NaN)).toBe(NIGHT_MIN_OPEN_TABLES);
   });
 
-  it('DealRateVerifier clamps dynamic floor to FLEET_FLOOR_TABLES and wires MIN_TABLES_TO_JUDGE into executable code', () => {
+  it('DealRateVerifier honours resolveDesignedFleetFloorTables directly without clamping target_min=1 up to 2, and wires MIN_TABLES_TO_JUDGE into executable code', () => {
     const raw = readFileSync(VERIFIER_PATH, 'utf8');
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
-    expect(code).toMatch(
+    expect(code).not.toMatch(
       /Math\.max\(\s*FLEET_FLOOR_TABLES\s*,\s*resolveDesignedFleetFloorTables\(/
     );
+    expect(code).toMatch(/return\s+resolveDesignedFleetFloorTables\(\s*rawMin\s*\)\s*;/);
     const judgeRefs = code.match(/\bMIN_TABLES_TO_JUDGE\b/g) ?? [];
     expect(
       judgeRefs.length,

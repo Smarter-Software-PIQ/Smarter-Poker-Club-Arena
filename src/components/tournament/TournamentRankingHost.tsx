@@ -337,6 +337,9 @@ export function TournamentRankingHost() {
         });
       }
       if (!isCurrentRematchReport()) return;
+      void import('../../services/tableWarmup')
+        .then(({ warmTable }) => warmTable(answer.tableId))
+        .catch(() => undefined);
       close();
       navigate(`/table/${answer.tableId}`);
     },
@@ -609,6 +612,9 @@ export function TournamentRankingHost() {
         }
 
         if (!isCurrentReport()) return;
+        void import('../../services/tableWarmup')
+          .then(({ warmTable }) => warmTable(liveTable))
+          .catch(() => undefined);
         close();
         navigate(`/table/${liveTable}`);
       } catch (err) {

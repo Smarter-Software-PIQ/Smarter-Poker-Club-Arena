@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TournamentBreakScreen from '../../src/components/table/TournamentBreakScreen';
 
@@ -174,6 +174,7 @@ describe('live break standings', () => {
 
   it('updates 73 to 72 during the open break, including rank, average and leaders', async () => {
     render(<TournamentBreakScreen {...props} />);
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
     await flush();
     expect(players()).toBe('73');
     expect(hero()).toContain('#73');
@@ -274,7 +275,7 @@ describe('live break standings', () => {
     await flush();
     await act(async () => release());
     expect(players()).toBe('0');
-    expect(screen.queryByText('Your Status')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Your Status' })).toBeNull();
     expect(state.listeners.has('event')).toBe(false);
     view.unmount();
     expect(state.listeners.size).toBe(0);
@@ -282,11 +283,12 @@ describe('live break standings', () => {
 
   it('shows unavailable after a failed refresh, then recovers on the next event', async () => {
     render(<TournamentBreakScreen {...props} />);
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
     await flush();
     state.error = true;
     await act(async () => state.listeners.get('event')!());
     expect(players()).toBe('N/A');
-    expect(screen.queryByText('Your Status')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Your Status' })).toBeNull();
     expect(screen.getByText('Standings Unavailable')).toBeVisible();
     state.error = false;
     state.rows = state.rows.slice(1);
@@ -304,6 +306,7 @@ it('releases unreadable metadata and can refresh on a later committed event', as
   vi.useFakeTimers();
   state.metadataHold = new Promise(() => {});
   render(<TournamentBreakScreen {...props} />);
+  fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
   await flush();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(12000);
@@ -356,7 +359,7 @@ describe('authoritative paused tournament blinds', () => {
     state.snapshot = { index: 3, small_blind: 200, big_blind: 400, ante: 40 };
     await act(async () => state.listeners.get('event')!());
     expect(document.querySelector('.break-screen__blind-value')).toHaveTextContent('200 / 400');
-    expect(screen.getByText('Coming Next: Level 4')).toBeVisible();
+    expect(screen.getByText('Next: Level 4')).toBeVisible();
   });
   it('uses the exact legacy schedule index but refuses mismatched snapshots and invented overflow', async () => {
     state.structure = JSON.stringify(state.structure);
@@ -366,7 +369,7 @@ describe('authoritative paused tournament blinds', () => {
     state.snapshot = { index: 1, small_blind: 50, big_blind: 100, ante: 0 };
     await act(async () => state.listeners.get('event')!());
     expect(document.querySelector('.break-screen__blind-value')).toHaveTextContent('N/A');
-    expect(document.querySelector('.break-screen__my-stack small')).toHaveTextContent('N/A');
+    expect(screen.getByLabelText('Your Stack In Big Blinds')).toHaveTextContent('N/A');
     state.snapshot = null;
     state.level = 30;
     await act(async () => state.listeners.get('event')!());

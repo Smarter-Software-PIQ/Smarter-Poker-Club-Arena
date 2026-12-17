@@ -93,14 +93,29 @@ test(ECO_CASE, async ({ page }) => {
   );
   expect(detailIndex >= 0, 'The persisted invoice must have a visible detail control').toBe(true);
   await details.nth(detailIndex).click();
-  for (const component of components) {
-    const label = component.activity === 'cash' ? 'Cash ECO' : 'Tournament ECO';
-    // Read the exact breakdown line, without printing real financial values.
-    const observed = await page.getByText(label, { exact: true }).last().locator('..').innerText();
+  // 2026-12-14 (Dan): a weekly collection invoice bills the player result
+  // plus rakeback only, so the retired ECO lanes are recorded but not shown.
+  if (club.weekly_collection) {
     expect(
-      observed.includes(displayedMoney(component.amount)),
-      'The displayed lane must match its recorded amount'
+      (await page.getByText('Weekly Activity Including ECO (Informational)').count()) === 0 &&
+        (await page.getByText('Combined ECO Adjustment (Negative Means The Club Pays)').count()) ===
+          0,
+      'A weekly collection invoice must not show the retired ECO lines'
     ).toBe(true);
+  } else {
+    for (const component of components) {
+      const label = component.activity === 'cash' ? 'Cash ECO' : 'Tournament ECO';
+      // Read the exact breakdown line, without printing real financial values.
+      const observed = await page
+        .getByText(label, { exact: true })
+        .last()
+        .locator('..')
+        .innerText();
+      expect(
+        observed.includes(displayedMoney(component.amount)),
+        'The displayed lane must match its recorded amount'
+      ).toBe(true);
+    }
   }
   // Owner specification 2026-11-14, item 8: every stored invoice of the
   // selected week shows its 2 AM Chicago week, issuer, recipient and who pays

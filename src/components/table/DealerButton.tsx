@@ -194,7 +194,8 @@ export function dealerButtonPositionClearOfSeat(
   seat: Pos,
   size: Size = NOMINAL_SCALER,
   pod?: Size,
-  allSeats?: ReadonlyArray<Pos>
+  allSeats?: ReadonlyArray<Pos>,
+  options?: { tournament?: boolean; stageWidth?: number; heroVisualIndex?: number }
 ): Pos {
   const placed = dealerButtonPosition(seat, size, pod);
 
@@ -202,15 +203,29 @@ export function dealerButtonPositionClearOfSeat(
   const puck = buttonRadiusWidthPct(size);
   // Portrait rail wagers may pass a neighbouring chair on a compact cap.
   // Protect the complete wager label for every seat, not only our own chip.
+  const railStageW =
+    options?.stageWidth ?? (typeof window === 'undefined' ? size.w / 0.82 : window.innerWidth);
+  const railRing = options
+    ? {
+        seats: allSeats?.length,
+        canvasHeightPx: size.h,
+        tournament: options.tournament,
+        portraitViewport: size.portraitViewport,
+        landscape: size.landscape,
+      }
+    : undefined;
   const railWagers = size.railBets
-    ? (allSeats ?? [seat]).map((other) =>
+    ? (allSeats ?? [seat]).map((other, idx) =>
         chipRestPosition(
           other,
           size,
           seatPodPx(
-            typeof window === 'undefined' ? size.w / 0.82 : window.innerWidth,
-            other.y >= 100 && other.x === 50,
-            size.w
+            railStageW,
+            options?.heroVisualIndex !== undefined
+              ? idx === options.heroVisualIndex
+              : other.y >= 100 && other.x === 50,
+            size.w,
+            railRing
           )
         )
       )
@@ -424,6 +439,8 @@ export interface DealerButtonProps {
    *  when omitted; distinguishes Hero occupant when Desktop Preferred Seat moves
    *  Hero to a non-bottom slot). */
   heroVisualIndex?: number;
+  /** Tournament identity plates use the hero-sized shared footprint. */
+  tournament?: boolean;
 }
 
 /**
@@ -438,6 +455,7 @@ export function DealerButton({
   scalerSize: propScalerSize = null,
   stageWidth,
   heroVisualIndex,
+  tournament = false,
 }: DealerButtonProps) {
   // COMPETITOR-PARITY 2026-08-19: one very soft felt 'tock' as the puck lands
   // on its new seat. Skipped on first mount — only actual moves speak. The
@@ -485,13 +503,15 @@ export function DealerButton({
       const h = host.offsetHeight;
       if (w <= 0 || h <= 0) return;
       const isDesktopStage = Boolean(host.closest('.table-page--desktop-stage'));
+      const landscape = Boolean(host.closest('.table-page--desktop-landscape'));
+      const portraitViewport = window.innerHeight > window.innerWidth;
       const railBets = !isDesktopStage && window.innerWidth <= 480 && h > w;
       // The same flag TablePage gives its bets, so the button reasons about
       // the wagers where they really rest.
       const portraitTags =
         !isDesktopStage &&
         window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-        window.innerHeight > window.innerWidth;
+        portraitViewport;
       const portraitTaper =
         host.closest('.table-page')?.getAttribute('data-hero') === 'false' ? 0 : undefined;
       const prev = lastMeasuredRef.current;
@@ -501,11 +521,21 @@ export function DealerButton({
         prev.h === h &&
         prev.railBets === railBets &&
         prev.portraitTags === portraitTags &&
-        prev.portraitTaper === portraitTaper
+        prev.portraitTaper === portraitTaper &&
+        prev.portraitViewport === portraitViewport &&
+        prev.landscape === landscape
       ) {
         return;
       }
-      const next: Size = { w, h, railBets, portraitTags, portraitTaper };
+      const next: Size = {
+        w,
+        h,
+        railBets,
+        portraitTags,
+        portraitTaper,
+        portraitViewport,
+        landscape,
+      };
       lastMeasuredRef.current = next;
       setMeasuredScalerSize(next);
     };
@@ -591,11 +621,15 @@ export function DealerButton({
       : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
           seats: seatPositions.length,
           canvasHeightPx: scalerSize?.h,
+          tournament,
+          portraitViewport: scalerSize?.portraitViewport,
+          landscape: scalerSize?.landscape,
         }),
     // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
     // position that reads as another player's button. This component is
     // already handed every seat; the constraint just needed to be given them.
-    seatPositions
+    seatPositions,
+    { tournament, stageWidth: effectiveStageW, heroVisualIndex }
   );
 
   // Only position is inlined — every other visual property lives on the

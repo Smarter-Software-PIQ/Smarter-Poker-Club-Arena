@@ -354,6 +354,18 @@ export class MuxTableSocket {
     return this.warmFrames !== null;
   }
 
+  /** @internal Promote an in-flight CONNECTING (readyState === 0) warm facade
+   *  into the real table's live facade without closing it or re-sending SUBSCRIBE. */
+  _adoptInFlight(): void {
+    this.warmFrames = null;
+    this.warmBytes = 0;
+    this.warmStateAt = 0;
+    this.onopen = null;
+    this.onmessage = null;
+    this.onerror = null;
+    this.onclose = null;
+  }
+
   /** @internal Transfer a bounded, contiguous state stream to the real client. */
   takeWarmState(): string[] {
     const frames = Date.now() - this.warmStateAt <= 15_000 ? (this.warmFrames ?? []) : [];
@@ -508,6 +520,39 @@ class EngineSocketMuxImpl {
     // same table was mounted twice (StrictMode, rapid switches). 4901 tells
     // the old owner "a newer client owns this table now; stand down".
     const prior = this.facades.get(tableId);
+    /* ADOPT AN IN-FLIGHT WARM SUBSCRIPTION (Wave 4A):
+       During rapid tournament seat_moved transitions and fast lobby clicks,
+       `acquireWarm` has already sent SUBSCRIBE on the live physical socket and
+       `prior` is still CONNECTING (readyState === 0) when TablePage mounts.
+       Closing `prior` and creating a fresh facade wasted a duplicate SUBSCRIBE
+       and discarded the in-flight ack. Promote `prior` in place cleanly, keeping
+       its existing subscribe watchdog and entryWaiters intact. */
+    const adoptInFlightWarm =
+      !speculative &&
+      !!prior &&
+      prior.readyState === 0 &&
+      prior.isWarmSubscription() &&
+      !!this.ws &&
+      (this.ws.readyState === WebSocket.CONNECTING ||
+        (this.ws.readyState === WebSocket.OPEN &&
+          (this.lastInboundAt === 0 || Date.now() - this.lastInboundAt <= STALE_HARD_MS))) &&
+      this.token === token &&
+      this.baseUrl === baseUrl;
+    if (adoptInFlightWarm) {
+      prior._adoptInFlight();
+      if (!prior._subTimer) {
+        prior._subTimer = setTimeout(() => {
+          prior._subTimer = null;
+          if (prior.readyState !== 0) return;
+          if (this.facades.get(tableId) === prior) this.facades.delete(tableId);
+          const silent =
+            this.lastInboundAt === 0 || Date.now() - this.lastInboundAt > SUBSCRIBE_TIMEOUT_MS;
+          prior._close(4500, 'subscribe timeout');
+          if (silent) this.teardownPhysical(4001, 'no inbound traffic across subscribe window');
+        }, SUBSCRIBE_TIMEOUT_MS);
+      }
+      return prior;
+    }
     /* ADOPT THE WARM SUBSCRIPTION INSTEAD OF PAYING FOR IT TWICE (Dan
        2026-09-07: "TABLES ... SHOULD BE RUNNING AT ALL TIMES, AND PRE LOADED").
        The lobby warm-up (services/tableWarmup) exists to get SUBSCRIBE out
@@ -596,16 +641,32 @@ class EngineSocketMuxImpl {
     return facade;
   }
 
-  /** Use only spare subscription slots for lobby state; never evict a playing table. */
-  acquireWarm(baseUrl: string, tableId: string, token: string): MuxTableSocket | null {
+  /** Use only spare subscription slots for lobby state; never evict a playing table
+   *  unless `replacingTableId` explicitly names the departing table during a seat move. */
+  acquireWarm(
+    baseUrl: string,
+    tableId: string,
+    token: string,
+    replacingTableId?: string
+  ): MuxTableSocket | null {
     this.useTransportIdentity(baseUrl, token);
     if (this.isSubscribed(tableId)) return null;
     if (this.facades.size >= 4) {
       const oldestWarm = [...this.facades.values()].find(
         (facade) => facade.isWarmSubscription() && !facade.isPreparingEntry()
       );
-      if (!oldestWarm) return null;
-      oldestWarm.close(1000, 'new lobby intent');
+      if (oldestWarm) {
+        oldestWarm.close(1000, 'new lobby intent');
+      } else if (replacingTableId && replacingTableId !== tableId) {
+        const departing = this.facades.get(replacingTableId);
+        if (!departing) return null;
+        // Retire the departing table cleanly (CLOSE_MUX_SUPERSEDED tells its
+        // EngineStateClient to stand down instead of reconnecting and stealing
+        // back the 4th server mux slot during a 4-table tournament move).
+        departing.close(CLOSE_MUX_SUPERSEDED, 'replaced by seat move');
+      } else {
+        return null;
+      }
     }
     return this.acquire(baseUrl, tableId, token, true);
   }

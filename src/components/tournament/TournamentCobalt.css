@@ -1,0 +1,120 @@
+/* Shared by the approved Cobalt tracker and every tournament break state. */
+.tournament-cobalt {
+  --cobalt-header: linear-gradient(180deg, #0e4563, #042237 45%, #061927 86%);
+  --cobalt-text: #f4f7fb;
+  --cobalt-muted: #b6c8d6;
+  --cobalt-accent: #33daef;
+  --cobalt-line: rgb(51 218 239 / 64%);
+  --cobalt-silver: #8eabbf;
+}
+
+/* Approved artwork is the sole frame painter. Only straight rails stretch;
+   corner caps keep their dimensions in both the compact dock and break card. */
+.tournament-cobalt__chrome {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: grid;
+  grid-template-columns: var(--cobalt-cap, 10px) minmax(0, 1fr) var(--cobalt-cap, 10px);
+  grid-template-rows:
+    calc(var(--cobalt-cap, 10px) * var(--cobalt-top-ratio, 0.708333)) minmax(0, 1fr)
+    calc(var(--cobalt-cap, 10px) * var(--cobalt-bottom-ratio, 0.833333));
+  overflow: hidden;
+  pointer-events: none;
+  /* Fallback surface stays behind the opaque WebP slices so text remains
+     legible if the artwork is still decoding or fails to load. */
+  background: #03131d;
+}
+
+.tournament-cobalt__chrome--break {
+  --cobalt-cap: 16px;
+  --cobalt-top-ratio: 0.9;
+  --cobalt-bottom-ratio: 1;
+}
+
+.tournament-cobalt__chrome--silver {
+  --cobalt-cap: 18px;
+  --cobalt-top-ratio: 0.5;
+  --cobalt-bottom-ratio: 0.5;
+  background: linear-gradient(180deg, #5d7486, #283c4e);
+}
+
+.tournament-cobalt__chrome--status {
+  --cobalt-cap: 8px;
+  --cobalt-top-ratio: 0.5625;
+  --cobalt-bottom-ratio: 0.5625;
+  background: #062a3d;
+}
+
+.tournament-cobalt__slice {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tournament-cobalt__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+}
+
+.tournament-cobalt__surface {
+  background: #03131d;
+}
+
+.tournament-cobalt__chrome--status .tournament-cobalt__surface {
+  background: #062a3d;
+}
+
+.tournament-cobalt__chrome--silver .tournament-cobalt__surface {
+  background: linear-gradient(180deg, #5d7486, #283c4e);
+}
+
+/* Adjacent artwork slices share a half-pixel bleed. Fractional phone scaling
+   otherwise exposes a dark compositing seam through the continuous silver. */
+.tournament-cobalt__chrome--silver .tournament-cobalt__slice {
+  overflow: visible;
+}
+
+.tournament-cobalt__chrome--silver .tournament-cobalt__slice .tournament-cobalt__art {
+  position: relative;
+  left: -0.5px;
+  top: -0.5px;
+  width: calc(100% + 1px);
+  height: calc(100% + 1px);
+}
+
+.tournament-cobalt__brand {
+  display: block;
+  width: min(76%, 300px);
+  aspect-ratio: 10;
+  margin-inline: auto;
+}
+
+.tournament-cobalt__close-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tournament-cobalt__header-art {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .tournament-cobalt__chrome,
+  .tournament-cobalt__header-art {
+    display: none;
+  }
+  .tournament-cobalt__brand .tournament-cobalt__art {
+    forced-color-adjust: none;
+  }
+}

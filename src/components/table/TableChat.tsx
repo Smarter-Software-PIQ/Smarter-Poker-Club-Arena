@@ -204,7 +204,7 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function TableChat({
+function TableChatImpl({
   messages,
   onSendMessage,
   myPlayerId,
@@ -710,4 +710,5 @@ export function TableChat({
   );
 }
 
+export const TableChat = React.memo(TableChatImpl);
 export default TableChat;

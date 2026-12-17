@@ -78,10 +78,16 @@ describe('every tab cleans up after itself', () => {
     expect(count(code, 'clearTimeout')).toBeGreaterThanOrEqual(count(code, 'setTimeout('));
   });
 
-  it('the one tab that opens a realtime channel also closes it', () => {
-    const code = codeOnly(read('RankingTab.tsx'));
-    expect(code).toContain('getOrCreateChannel');
-    expect(code).toContain('removeRegisteredChannel');
+  it('no tab opens a dead realtime channel on unpublished tournament_players', () => {
+    for (const file of TAB_FILES) {
+      const code = codeOnly(read(file));
+      expect(code, `${file} must not open a tournament_players channel`).not.toMatch(
+        /table:\s*['"]tournament_players['"]/
+      );
+      if (code.includes('getOrCreateChannel')) {
+        expect(code).toContain('removeRegisteredChannel');
+      }
+    }
   });
 
   it.each(TAB_FILES)('%s guards its async effects against a late setState', (file) => {
@@ -242,11 +248,11 @@ describe('the ranking board handles a burst without thrashing', () => {
   });
 
   it('never writes a field the payload did not carry', () => {
-    // A partial row blanking a column the props already hold is a bug this
-    // lobby has actually shipped.
-    expect(code).toContain("typeof row.chips === 'number'");
-    expect(code).toContain("typeof row.status === 'string'");
-    expect(code).toContain('row.table_id !== undefined');
+    // A partial bus payload blanking a column the props already hold is a bug
+    // this lobby has actually shipped; guard optional position before patching.
+    expect(code).toContain('payload.position != null');
+    expect(code).toContain('Number.isFinite(Number(payload.position))');
+    expect(code).toContain('Number(payload.position) > 0');
   });
 
   it('drops an overlay entry once the props agree with it', () => {

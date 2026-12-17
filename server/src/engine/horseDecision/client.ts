@@ -80,9 +80,11 @@ import {
 import { horseDecisionShard } from './shard.js';
 import { observeHorsePolicyDecision } from '../HorsePolicyLedgerObserver.js';
 import {
+  HORSE_JOURNAL_VACUUM_WATCHDOG_MS,
   horseDecisionJournalConfigured,
   relayHorseDecisionJournalHealth,
 } from '../../services/HorseDecisionJournal.js';
+import type { HorseJournalAutoVacuumMigrationResult } from '../../services/horseDecisionJournal/store.js';
 import { horseJournalJson } from '../../services/horseDecisionJournal/record.js';
 import { relayBrainTelemetryGapEvent } from '../../services/BrainTelemetryFlush.js';
 import { isHorseLifecycleRequest } from '../../services/horseDecisionJournal/lifecycle.js';
@@ -1458,6 +1460,7 @@ export class LiveHorseDecisionWorkerClient {
       activeShardRegistry.clients.delete(this.shardIndex);
     }
     this.v31Control?.close(Error('v31_control_worker_stopping'));
+    this.cancelPendingJournalVacuums();
     if (this.stopPromise) return this.stopPromise;
     if (this.phase === 'stopped') return Promise.resolve();
     if (this.phase === 'failed') {
@@ -1939,12 +1942,107 @@ export class LiveHorseDecisionWorkerClient {
       return ack;
     });
   }
+  private readonly pendingJournalVacuums = new Map<
+    string,
+    {
+      resolve: (result: HorseJournalAutoVacuumMigrationResult) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private journalVacuumSeq = 0;
+
+  private cancelPendingJournalVacuums(): void {
+    for (const [id, entry] of this.pendingJournalVacuums) {
+      this.pendingJournalVacuums.delete(id);
+      clearTimeout(entry.timer);
+      entry.resolve({
+        migrated: false,
+        reason: 'failed',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      });
+    }
+  }
+
+  requestAutoVacuumMigration(options?: {
+    minFreelistBytes?: number;
+  }): Promise<HorseJournalAutoVacuumMigrationResult> {
+    if (!this.journalConfigured || this.phase !== 'ready') {
+      return Promise.resolve({
+        migrated: false,
+        reason: 'no_archive',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      });
+    }
+    const requestId = `jvac-${this.shardIndex ?? 0}-${++this.journalVacuumSeq}`;
+    return new Promise<HorseJournalAutoVacuumMigrationResult>((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.pendingJournalVacuums.delete(requestId)) return;
+        resolve({
+          migrated: false,
+          reason: 'failed',
+          autoVacuumMode: 0,
+          freelistBytesBefore: 0,
+          freelistBytesAfter: 0,
+        });
+      }, HORSE_JOURNAL_VACUUM_WATCHDOG_MS + 10_000);
+      timer.unref?.();
+      this.pendingJournalVacuums.set(requestId, { resolve, timer });
+      try {
+        this.worker.postMessage({
+          type: 'JOURNAL_MIGRATE_AUTO_VACUUM',
+          requestId,
+          ...(options?.minFreelistBytes !== undefined
+            ? { minFreelistBytes: options.minFreelistBytes }
+            : {}),
+        } as unknown as HorseDecisionWorkerRequest);
+      } catch {
+        if (this.pendingJournalVacuums.delete(requestId)) {
+          clearTimeout(timer);
+          resolve({
+            migrated: false,
+            reason: 'failed',
+            autoVacuumMode: 0,
+            freelistBytesBefore: 0,
+            freelistBytesAfter: 0,
+          });
+        }
+      }
+    });
+  }
+
   private onMessage(
     message:
       | HorseDecisionWorkerResponse
       | V31ControlAck
       | { type: 'HORSE_TELEMETRY_GAP'; gap: unknown }
+      | {
+          type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK';
+          requestId?: string;
+          result?: HorseJournalAutoVacuumMigrationResult;
+        }
   ): void {
+    if (message?.type === 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK') {
+      const reqId = typeof message.requestId === 'string' ? message.requestId : '';
+      const entry = this.pendingJournalVacuums.get(reqId);
+      if (entry) {
+        this.pendingJournalVacuums.delete(reqId);
+        clearTimeout(entry.timer);
+        entry.resolve(
+          message.result ?? {
+            migrated: false,
+            reason: 'failed',
+            autoVacuumMode: 0,
+            freelistBytesBefore: 0,
+            freelistBytesAfter: 0,
+          }
+        );
+      }
+      return;
+    }
     if (message?.type === 'V31_STORE_CONTROL_ACK') {
       this.v31Control?.receive(message);
       return;
@@ -2796,6 +2894,7 @@ export class LiveHorseDecisionWorkerClient {
 
   private fail(error: Error): void {
     this.v31Control?.close(error);
+    this.cancelPendingJournalVacuums();
     if (this.phase === 'failed' || this.phase === 'stopped') return;
     markHorseDecisionRejection(error, 'shard_failed');
     // Work returned by a dead worker is restarted authority from here on.

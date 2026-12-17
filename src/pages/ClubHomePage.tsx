@@ -1,3 +1,4 @@
+import { missingMttArtworkColumn } from '@/utils/mttLobbySelection';
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
 import {
   ALL_STATUS_FILTERS,
@@ -67,6 +68,7 @@ import {
  */
 
 import {
+  memo,
   Suspense,
   useState,
   useEffect,
@@ -127,6 +129,7 @@ import LobbyTable, {
   type LobbyCategory,
   type LobbyRowContext,
 } from '../components/lobby/LobbyTable';
+import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import GameLobbyPanel from '../components/lobby/GameLobbyPanel';
 import { CreatePrivateMatchModal } from '../components/lobby/CreatePrivateMatchModal';
 import {
@@ -204,6 +207,7 @@ import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID, QUERY_LIMITS } from '../lib/constants';
 import {
   isRecordedSatelliteTournament,
@@ -445,6 +449,7 @@ interface TableData {
 }
 
 interface TournamentData {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
   name: string;
@@ -792,6 +797,12 @@ interface ClubHomePageProps {
   clubIdOverride?: string;
   initialGameType?: EmbeddedLobbyList;
   onInitialGameTypeConsumed?: () => void;
+  /**
+   * When false (e.g. embedded in a background MultiTablePage lobby tab),
+   * background 20s occupancy and 90s fallback polls pause until the tab
+   * becomes visible again, at which point one catch-up refresh runs.
+   */
+  isVisible?: boolean;
 }
 
 const UNION_LOOKUP_TTL_MS = 10_000;
@@ -799,10 +810,11 @@ type UnionLookupResult = { data: { union_id?: string | null } | null; error: unk
 const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
 const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
 
-export default function ClubHomePage({
+const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  isVisible = true,
 }: ClubHomePageProps = {}) {
   // Routed entry is checked by ClubMemberGuard. Embedded table lobbies need
   // the same boundary because they do not mount that route guard.
@@ -814,20 +826,27 @@ export default function ClubHomePage({
             clubIdOverride={clubIdOverride}
             initialGameType={initialGameType}
             onInitialGameTypeConsumed={onInitialGameTypeConsumed}
+            isVisible={isVisible}
           />
         </ArenaAccessBoundary>
       ) : (
-        <ClubHomePageContent />
+        <ClubHomePageContent isVisible={isVisible} />
       )}
     </PageErrorBoundary>
   );
-}
+});
 
-function ClubHomePageContent({
+export default ClubHomePage;
+
+const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  isVisible = true,
 }: ClubHomePageProps = {}) {
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
@@ -2029,7 +2048,7 @@ function ClubHomePageContent({
          per-club setting. */
       let occupancyInFlight = false;
       const pollOccupancy = async () => {
-        if (!isCurrent() || occupancyInFlight) return;
+        if (!isCurrent() || occupancyInFlight || !isVisibleRef.current) return;
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         occupancyInFlight = true;
         try {
@@ -2758,6 +2777,7 @@ function ClubHomePageContent({
     // correct: a player coming back wants current data immediately, not up to
     // 90 seconds later.
     const runFallback = () => {
+      if (!isVisibleRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       refreshStandaloneWaitlistRef.current?.();
       reload();
@@ -2784,6 +2804,17 @@ function ClubHomePageContent({
     loadClubDataRef.current = loadClubData;
   });
 
+  // Catch up with one quiet refresh when an embedded multi-table lobby tab
+  // returns from hidden (`isVisible: false -> true`).
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!wasVisible && isVisible && clubId) {
+      refreshStandaloneWaitlistRef.current?.();
+      loadClubDataRef.current?.();
+    }
+  }, [isVisible, clubId]);
+
   const loadClubData = async (getIsMounted?: () => boolean) => {
     if (!clubId || !isMountedRef.current || (getIsMounted && !getIsMounted())) return;
     // One read plus one retained invalidation. Dropping the busy request
@@ -2802,6 +2833,7 @@ function ClubHomePageContent({
       (!callerIsMounted || callerIsMounted());
     // Only show loading spinner on initial load (no cached data), not background refreshes
     if (!hasDataRef.current && (!getIsMounted || getIsMounted())) setLoading(true);
+    const loadStartedAtMs = Date.now();
 
     try {
       if (getIsMounted && !getIsMounted()) return;
@@ -3276,6 +3308,7 @@ function ClubHomePageContent({
       /* What clubData.member_count ends up measured from on THIS load; the
          level-up celebration refuses to compare across a failed read. */
       let memberCountSource: ClubMemberCountSource = 'row';
+      let unionMemberCountPromise: PromiseLike<{ data: unknown; error: unknown }> | null = null;
       let tournamentScopeConfirmed = false;
       try {
         const { data: ucRow, error: ucErr } = await unionRowPromise;
@@ -3343,13 +3376,11 @@ function ClubHomePageContent({
           // Remember it: the next load survives a timeout without emptying.
           cacheUnion(ucRow.union_id);
 
-          // Get ALL club IDs in this union + member count in parallel
+          // Get ALL club IDs in this union in parallel with the already-hoisted
+          // liveMemberCountPromise (avoids a duplicate fn_get_club_realtime_member_count RPC).
           const [allUcResult, memberCountResult] = await Promise.all([
-            supabase.from('union_clubs').select('club_id').eq('union_id', unionId),
-            // A CLUB's own count. Unions re-query below. Same RPC as the
-            // standalone path above, for the same two reasons: a direct count
-            // is RLS-filtered (0 for a non-member) and ~370x slower.
-            supabase.rpc('fn_get_club_realtime_member_count', { p_club_id: resolvedId }),
+            supabase.from('union_clubs').select('club_id').eq('union_id', unionId).limit(200),
+            liveMemberCountPromise,
           ]);
 
           // Do NOT throw on allUcResult or memberCountResult error.
@@ -3413,37 +3444,19 @@ function ClubHomePageContent({
 
                Still summed WITHOUT de-duplication, exactly as specified above:
                the RPC returns one row per club and a player in two clubs is two
-               memberships, which is what unions.member_count holds. */
-            const { data: perClub, error: perClubErr } = await supabase.rpc(
-              'fn_batch_club_realtime_member_counts',
-              {
+               memberships, which is what unions.member_count holds.
+
+               Started here WITHOUT awaiting in series so it runs in parallel
+               inside Promise.all with tableQuery, readTournamentLobbyWindow,
+               and bbjResult below (eliminates a full RTT on union opens). */
+            unionMemberCountPromise = supabase
+              .rpc('fn_batch_club_realtime_member_counts', {
                 p_club_ids: unionClubIds,
-              }
-            );
-            // ROUND 9 (2026-08-29): keeping the previous count on a failed
-            // read is the right fallback; doing it silently is not. The
-            // header quietly showing a stale union total is the exact shape
-            // Dan caught on 2026-08-23.
-            if (perClubErr) {
-              reportError(perClubErr, 'ClubHomePage.union_member_counts_read_failed');
-            }
-            const unionMembers = Array.isArray(perClub)
-              ? perClub.reduce(
-                  (sum: number, row: { member_count: number | string }) =>
-                    sum + Number(row.member_count ?? 0),
-                  0
-                )
-              : null;
-            if (getIsMounted && !getIsMounted()) return;
-            if (unionMembers != null && Number.isFinite(unionMembers)) {
-              setClub((prev) => (prev ? { ...prev, member_count: unionMembers } : prev));
-              // The level badge is derived from clubData further down; keep the
-              // two from disagreeing the way the header and the record did.
-              clubData.member_count = unionMembers;
-              memberCountSource = 'union-total';
-            } else {
-              memberCountSource = 'fallback';
-            }
+              })
+              .then(
+                (r) => r,
+                (error) => ({ data: null, error })
+              );
           }
 
           /**
@@ -3566,6 +3579,7 @@ function ClubHomePageContent({
       // read REPLACES the fast path's rows, so is_xmtt and union_id, which only
       // get_club_home carried, vanished from the board here until now.
       const tournamentHorizon = lobbyQueryHorizonIso();
+      let includeArtwork = true;
       const clubTournamentQuery = (after: string | null) => {
         const query = supabase
           .from('tournaments')
@@ -3574,6 +3588,7 @@ function ClubHomePageContent({
            (withDiamondSpinCeilings below). */
           .select(
             'format_contract, id, name, game_type, buy_in_amount, buy_in_fee, guaranteed_prize, start_time, status, current_players, max_players, starting_chips, club_id, tournament_type, satellite_target_id, satellite_target, variant, table_size, min_players, satellite_seats, late_reg_mins, late_reg_levels, rebuy_levels, prize_pool_finalized, started_at, current_level, blind_structure, level_started_at, spin_multiplier, prize_pool, is_bounty, bounty_amount, is_pko, is_mystery_bounty, is_pinned, is_vip_only, label_as_new, hide_club_name, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, on_break, break_ends_at, synchronized_breaks, is_private, is_xmtt, union_id, blind_speed, ' +
+              (includeArtwork ? 'mtt_artwork, ' : '') +
               TOURNAMENT_ARENA_EMBED,
             { count: 'exact' }
           )
@@ -3618,47 +3633,90 @@ function ClubHomePageContent({
       };
 
       const tournamentRevisionAtRead = tournamentRevisionRef.current;
-      const [tableResult, clubTournamentResult, bbjResult] = await Promise.all([
-        tableQuery,
-        readTournamentLobbyWindow(async (after) => {
-          const result = await clubTournamentQuery(after);
-          // The generated client cannot type the existing arena relationship embed.
-          return { ...result, data: result.data as unknown as TournamentData[] | null };
-        }),
-        (async () => {
-          try {
-            /* The third jackpot read. An arena pays no rake and banks no
+      const [tableResult, clubTournamentResult, bbjResult, unionMemberCountRes] = await Promise.all(
+        [
+          tableQuery,
+          readTournamentLobbyWindow(async (after) => {
+            let result = await clubTournamentQuery(after);
+            if (includeArtwork && missingMttArtworkColumn(result.error)) {
+              includeArtwork = false;
+              result = await clubTournamentQuery(after);
+            }
+            // The generated client cannot type the existing arena relationship embed.
+            return { ...result, data: result.data as unknown as TournamentData[] | null };
+          }),
+          (async () => {
+            try {
+              /* The third jackpot read. An arena pays no rake and banks no
                pool, so this one asks for a row that cannot exist there;
                the other two were closed on 2026-09-11 and this one was
                missed because it is inlined in a Promise.all rather than
                named like the feeds. */
-            if (automaticMembershipRef.current) return { data: null, error: null };
-            // BUGFIX: resolve the CORRECT BBJ pool. Union clubs contribute to the
-            // UNION pool (that's the one that grows); a club-level pool row may exist
-            // but is stale. Fetch by union_id when in a union, else club_id.
-            const q = supabase.from('bbj_pools').select('id, main_balance');
-            if (unionId) {
-              return await q.eq('union_id', unionId).eq('status', 'active').limit(1).maybeSingle();
-            } else {
-              return await q
-                .eq('club_id', resolvedId)
-                .eq('status', 'active')
-                .limit(1)
-                .maybeSingle();
+              if (automaticMembershipRef.current) return { data: null, error: null };
+              // BUGFIX: resolve the CORRECT BBJ pool. Union clubs contribute to the
+              // UNION pool (that's the one that grows); a club-level pool row may exist
+              // but is stale. Fetch by union_id when in a union, else club_id.
+              const q = supabase.from('bbj_pools').select('id, main_balance');
+              if (unionId) {
+                return await q
+                  .eq('union_id', unionId)
+                  .eq('status', 'active')
+                  .limit(1)
+                  .maybeSingle();
+              } else {
+                return await q
+                  .eq('club_id', resolvedId)
+                  .eq('status', 'active')
+                  .limit(1)
+                  .maybeSingle();
+              }
+            } catch (e) {
+              reportError(e, 'ClubHomePage.async');
+              return { data: null, error: null };
             }
-          } catch (e) {
-            reportError(e, 'ClubHomePage.async');
-            return { data: null, error: null };
-          }
-        })(),
-        // The separate union tournament query is GONE: applyClubScope above
-        // already returns union-owned games and this club's private ones in a
-        // single round trip. Two queries meant two failure modes, and the one
-        // that mattered - the union query timing out - emptied every
-        // tournament tab while the club query quietly succeeded with nothing.
-      ]);
+          })(),
+          unionMemberCountPromise ?? Promise.resolve(null),
+          // The separate union tournament query is GONE: applyClubScope above
+          // already returns union-owned games and this club's private ones in a
+          // single round trip. Two queries meant two failure modes, and the one
+          // that mattered - the union query timing out - emptied every
+          // tournament tab while the club query quietly succeeded with nothing.
+        ]
+      );
 
       if (getIsMounted && !getIsMounted()) return;
+
+      if (unionMemberCountRes) {
+        const { data: perClub, error: perClubErr } = unionMemberCountRes;
+        // ROUND 9 (2026-08-29): keeping the previous count on a failed
+        // read is the right fallback; doing it silently is not. The
+        // header quietly showing a stale union total is the exact shape
+        // Dan caught on 2026-08-23.
+        if (perClubErr) {
+          reportError(perClubErr, 'ClubHomePage.union_member_counts_read_failed');
+        }
+        const unionMembers = Array.isArray(perClub)
+          ? perClub.reduce(
+              (sum: number, row: { member_count: number | string }) =>
+                sum + Number(row.member_count ?? 0),
+              0
+            )
+          : null;
+        if (unionMembers != null && Number.isFinite(unionMembers)) {
+          setClub((prev) => (prev ? { ...prev, member_count: unionMembers } : prev));
+          // The level badge is derived from clubData further down; keep the
+          // two from disagreeing the way the header and the record did.
+          clubData.member_count = unionMembers;
+          memberCountSource = 'union-total';
+        } else {
+          memberCountSource = 'fallback';
+        }
+      }
+
+      reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
+        clubId: resolvedId,
+        isUnion: Boolean(clubData.is_union),
+      });
 
       // From here the authoritative data is in hand; the fast path above must
       // not paint after this point (it would replace fresher rows with the
@@ -4652,21 +4710,9 @@ function ClubHomePageContent({
   const openEntry = useCallback(
     (entry: LobbyEntry) => {
       haptic.selection();
-      /* ── A TOURNAMENT ROW IS A DOOR, NOT A CARD (Dan 2026-11-01, binding) ──
-         "WHEN YOU CLICK ON A TOURNAMENT THATS 'RUNNING' IT SHOULD TAKE YOU
-          DIRECTLY TO THE LOBBY. OR REALLY ANY TOURNAMENT, IT SHOULD NOT TAKE
-          YOU TO THIS PAGE FIRST."
-
-         Restores the 2026-08-25 ruling the game-card pass later reversed:
-         every MTT row — and every multi-seat SNG, which shares the same
-         registration lobby — opens /tournaments/:id directly, at every
-         status. The GameLobbyPanel is no longer a stop on the way to an
-         event; it stays reachable from the lobby page itself. Spins and
-         heads-up SNGs are seat-first games with no lobby of their own
-         (Dan 2026-08-20) and keep the card, as do cash rows, where the card
-         is how a buy-in is chosen. Selecting still spends nothing: the
-         tournament lobby registers only from its own buttons. */
-      if (entry.kind === 'mtt' || (entry.kind === 'sng' && entry.capacity > 2)) {
+      // Only ordinary MTTs skip the selected-game popup. Opening a
+      // satellite or Sit & Go is browsing, never an entry or seat purchase.
+      if (entry.kind === 'mtt' && !isSatelliteEvent(entry.raw as LobbyTournamentRow)) {
         browseJourney.current.selected = true;
         pendingGameRef.current = null;
         setLinkedGameId((linked) => (linked === entry.id ? linked : null));
@@ -4964,6 +5010,8 @@ function ClubHomePageContent({
       registerMtt(
         {
           id: t.id,
+          artworkTournament: t,
+          union_id: (t as { union_id?: string | null }).union_id ?? null,
           name: t.name,
           buy_in_amount: t.buy_in_amount,
           buy_in_fee: t.buy_in_fee,
@@ -7238,4 +7286,4 @@ function ClubHomePageContent({
         ))}
     </div>
   );
-}
+});

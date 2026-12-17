@@ -1,3 +1,5 @@
+import { mttTitle } from '../utils/mttTitle';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
@@ -156,13 +158,16 @@ export default function XMTTPage() {
         setDetailLoading(true);
         setDetail(null);
         const [tournamentRead, registrationRead] = await Promise.all([
-          supabase
-            .from('tournaments')
-            .select(
-              'format_contract, id, name, status, type:tournament_type, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, is_bounty, bounty_amount, is_pko, is_mystery_bounty'
-            )
-            .eq('id', tournamentId)
-            .maybeSingle(),
+          readMttArtworkProjection<Tournament | null>((extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'format_contract, id, name, status, type:tournament_type, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, is_bounty, bounty_amount, is_pko, is_mystery_bounty, union_id, game_type' +
+                  extra
+              )
+              .eq('id', tournamentId)
+              .maybeSingle()
+          ),
           supabase
             .from('tournament_players')
             .select(`*, profiles(${PLAYER_NAME_COLUMNS})`)
@@ -264,6 +269,8 @@ export default function XMTTPage() {
     await registerMtt(
       {
         id: t.id,
+        artworkTournament: t,
+        union_id: t.union_id ?? null,
         name: t.name,
         // This page aliases the column as `buy_in` in its select.
         buy_in_amount: Number((t as any).buy_in ?? (t as any).buy_in_amount ?? 0),
@@ -591,7 +598,7 @@ export default function XMTTPage() {
               arena
               className={`${styles.card} ${selectedTournament === t.id ? styles.cardSelected : ''}`}
               eyebrow="Tournament"
-              title={t.name || 'Tournament'}
+              title={mttTitle(t, t.name || 'Tournament')}
               pill={s.label}
               pillInk={s.ink}
               onClick={() => {

@@ -3704,3 +3704,94 @@ groups:
             https://data.iana.org/rdap/dns.json (a 429 is a rate limit and
             clears on its own).
           runbook: 'docs/runbooks/operational-alert-intake.md'
+
+  # ── NEXT-HAND GAP & SETTLEMENT STEP LATENCY (Wave 7B, 2026-12-16) ────
+  # Early-warning coverage on live between-hand gaps, individual loop phases,
+  # and settlement steps. Strictly `severity: warning` — critical owner SMS
+  # paging for hand-gap stalls remains exclusively owned by fn_ca_hand_gap_watch.
+  - name: next-hand-gap
+    interval: 15s
+    rules:
+      - alert: ClubArenaFleetNextHandGapP95Elevated
+        expr: |
+          (
+            (poker_next_hand_gap_p95_ms{mode="cash"} >= 0 and poker_next_hand_gap_p95_ms{mode="cash"} > 2000)
+            or
+            (poker_next_hand_gap_p95_ms{mode="tournament"} >= 0 and poker_next_hand_gap_p95_ms{mode="tournament"} > 2500)
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine {{ $labels.mode }} between-hand gap p95 is elevated ({{ $value | printf "%.0f" }} ms)'
+          description: |
+            Rolling 10-minute p95 live between-hand gap exceeded 2000 ms (cash) or
+            2500 ms (tournament) for 5 minutes outside a maintenance break. Inspect
+            poker_next_hand_gap_phase_ms, poker_settlement_step_duration_ms, and
+            /health nextHandGap.slowest to isolate the slow phase.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+      - alert: ClubArenaFleetNextHandGapPhaseSlow
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (mode, phase, le) (
+                rate(poker_next_hand_gap_phase_ms_bucket{phase!~"next_hand_rest|post_hand_hold|waiting_for_players|idle_not_enough_players|parked_for_pause|rebuy_pause|tournament_move_pause|terminal_closeout_pause|mystery_bounty_hold|spin_reveal_hold|seat_move_planned_under_rest"}[5m])
+              )
+            ) > 1500
+            and
+            sum by (mode, phase) (
+              increase(poker_next_hand_gap_phase_ms_bucket{le="+Inf",phase!~"next_hand_rest|post_hand_hold|waiting_for_players|idle_not_enough_players|parked_for_pause|rebuy_pause|tournament_move_pause|terminal_closeout_pause|mystery_bounty_hold|spin_reveal_hold|seat_move_planned_under_rest"}[5m])
+            ) >= 10
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine {{ $labels.mode }} loop phase {{ $labels.phase }} p95 exceeded 1500 ms'
+          description: |
+            Between-hand loop phase {{ $labels.phase }} (mode={{ $labels.mode }})
+            exceeded 1500 ms at p95 across at least 10 samples in 5 minutes outside
+            a maintenance break. Intentional rest/wait/pause phases are excluded.
+            Inspect /health nextHandGap.slowest and DB/event-loop telemetry.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+      - alert: ClubArenaFleetSettlementStepSlowP95
+        expr: |
+          (
+            (
+              histogram_quantile(
+                0.95,
+                sum by (mode, step, le) (
+                  rate(poker_settlement_step_duration_ms_bucket[5m])
+                )
+              ) > 1500
+              and
+              sum by (mode, step) (
+                increase(poker_settlement_step_duration_ms_bucket{le="+Inf"}[5m])
+              ) >= 10
+            )
+            or
+            (poker_next_hand_gap_p95_ms > 2500 unless on() poker_settlement_step_duration_ms_bucket >= 0)
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine settlement step p95 exceeded 1500 ms ({{ $labels.mode }} / {{ $labels.step }})'
+          description: |
+            Settlement step {{ $labels.step }} (mode={{ $labels.mode }}) exceeded
+            1500 ms at p95 across at least 10 samples in 5 minutes outside a
+            maintenance break. Check poker_db_rpc_duration_ms, PostgREST pool
+            saturation, and /health backgroundDbBulkhead / eventDbBulkhead.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'

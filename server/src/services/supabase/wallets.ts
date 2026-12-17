@@ -13,10 +13,12 @@ import { isMaximumHorseCashStake } from '../HorseBehavior.js';
 import { v5 as uuidv5 } from 'uuid';
 import {
   MAXIMUM_CASH_AUTO_TOP_UP_SHARE,
+  PLO5_AUTO_TOP_UP_SHARE,
   balancedHorseAutoTopUps,
   isPlo5Variant,
 } from '../HorseTopUpStyle.js';
 import { supabase } from './client.js';
+import { runWithEventDbPriority } from './eventDatabaseBulkhead.js';
 import { reportError } from '../errorReporter.js';
 import { isMaintenanceFrozen } from '../../maintenance/freezeState.js';
 
@@ -70,7 +72,9 @@ export async function autoRebuyHorse(
   for (let attempt = 0; attempt < 3; attempt++) {
     if (isMaintenanceFrozen()) return { status: 'unknown' };
     try {
-      const { data, error } = await supabase.rpc('fn_horse_fund_from_treasury', payload);
+      const { data, error } = await runWithEventDbPriority('high', () =>
+        supabase.rpc('fn_horse_fund_from_treasury', payload)
+      );
       if (
         !error &&
         data?.success === true &&
@@ -273,6 +277,159 @@ export interface HorseTopUpContext {
 }
 
 /**
+ * Per-cluster TTL cache for the expensive cluster-wide 4-table JOIN + auto_rebuy
+ * quota rebalance (Wave 4B). Within TTL, normal cash hands query ONLY `tableId`'s
+ * own seated horses (`table_seats`), eliminating 2-20 cluster pagination round trips
+ * per hand while invalidating immediately on horse seat joins/leaves or unknown seats.
+ */
+export const HORSE_TOP_UP_CLUSTER_TTL_MS = 60_000;
+
+interface ClusterTopUpSeat {
+  id: string;
+  table_id: string;
+  user_id: string;
+  club_id: string | null;
+  stack: number;
+  auto_rebuy: boolean | null;
+  is_sitting_out: boolean;
+  leave_pending: boolean;
+  table?: {
+    cluster_id: string | null;
+    game_variant: unknown;
+    small_blind?: unknown;
+    big_blind?: unknown;
+    tournament_id: string | null;
+    is_deleted: boolean | null;
+    arena: { asset: string } | null;
+    cluster: { lightning_enabled: boolean } | null;
+  } | null;
+}
+
+interface ClusterTopUpPlanCacheEntry {
+  expiresAtMs: number;
+  chosen: Set<string>;
+  knownUserIds: Set<string>;
+  tablesWithPendingWrites: Set<string>;
+}
+
+interface ClusterTopUpScanResult {
+  allSeats: ClusterTopUpSeat[];
+  cohort: ClusterTopUpSeat[];
+  chosen: Set<string>;
+  plan: ClusterTopUpPlanCacheEntry;
+}
+
+const clusterTopUpPlanCache = new Map<string, ClusterTopUpPlanCacheEntry>();
+const inFlightClusterTopUpScans = new Map<string, Promise<ClusterTopUpScanResult | null>>();
+let clusterTopUpCacheGeneration = 0;
+
+export function invalidateHorseTopUpClusterCache(clusterId?: string | null): void {
+  clusterTopUpCacheGeneration++;
+  if (!clusterId) {
+    clusterTopUpPlanCache.clear();
+    inFlightClusterTopUpScans.clear();
+    return;
+  }
+  clusterTopUpPlanCache.delete(`${clusterId}:plo5`);
+  clusterTopUpPlanCache.delete(`${clusterId}:max`);
+  inFlightClusterTopUpScans.delete(`${clusterId}:plo5`);
+  inFlightClusterTopUpScans.delete(`${clusterId}:max`);
+}
+
+function scanClusterHorseTopUp(
+  clusterId: string,
+  clusterKey: string,
+  maximumCash: boolean
+): Promise<ClusterTopUpScanResult | null> {
+  const existing = inFlightClusterTopUpScans.get(clusterKey);
+  if (existing) return existing;
+  const gen = clusterTopUpCacheGeneration;
+  const pending = (async (): Promise<ClusterTopUpScanResult | null> => {
+    const allSeats: ClusterTopUpSeat[] = [];
+    let cursor: string | undefined;
+    let complete = false;
+    for (let page = 0; page < 20; page++) {
+      let query = supabase
+        .from('table_seats')
+        .select(
+          'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
+            ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
+        )
+        .is('left_at', null)
+        .eq('profile.is_horse', true)
+        .eq('table.cluster_id', clusterId)
+        .order('id', { ascending: true })
+        .limit(500);
+      if (cursor) query = query.gt('id', cursor);
+      const roster = await query;
+      if (roster.error || !roster.data || isMaintenanceFrozen()) return null;
+      const rows = roster.data as unknown as ClusterTopUpSeat[];
+      if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
+      allSeats.push(...rows);
+      if (rows.length < 500) {
+        complete = true;
+        break;
+      }
+      cursor = rows[rows.length - 1].id;
+    }
+    if (!complete) return null;
+    if (
+      !maximumCash &&
+      allSeats.some(
+        (seat) =>
+          !seat.table ||
+          seat.table.cluster_id !== clusterId ||
+          !seat.table.arena ||
+          typeof seat.table.arena.asset !== 'string' ||
+          seat.table.cluster?.lightning_enabled !== false
+      )
+    )
+      return null;
+    const cohort = allSeats.filter(
+      (seat) =>
+        (maximumCash
+          ? isMaximumHorseCashStake(seat.table) &&
+            !!seat.table?.arena &&
+            typeof seat.table.arena.asset === 'string' &&
+            seat.table.cluster_id === clusterId &&
+            seat.table.cluster?.lightning_enabled === false
+          : isPlo5Variant(seat.table!.game_variant)) &&
+        seat.table!.tournament_id === null &&
+        seat.table!.is_deleted !== true &&
+        seat.table!.arena!.asset !== 'diamonds'
+    );
+    const chosen = balancedHorseAutoTopUps(
+      cohort.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
+      maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
+    );
+    const tablesWithPendingWrites = new Set<string>();
+    const knownUserIds = new Set<string>();
+    for (const s of cohort) {
+      knownUserIds.add(s.user_id);
+      if ((s.auto_rebuy === true) !== chosen.has(s.user_id)) {
+        tablesWithPendingWrites.add(s.table_id);
+      }
+    }
+    const plan: ClusterTopUpPlanCacheEntry = {
+      expiresAtMs: Date.now() + HORSE_TOP_UP_CLUSTER_TTL_MS,
+      chosen,
+      knownUserIds,
+      tablesWithPendingWrites,
+    };
+    if (cohort.length > 0 && clusterTopUpCacheGeneration === gen) {
+      clusterTopUpPlanCache.set(clusterKey, plan);
+    }
+    return { allSeats, cohort, chosen, plan };
+  })();
+  inFlightClusterTopUpScans.set(clusterKey, pending);
+  return pending.finally(() => {
+    if (inFlightClusterTopUpScans.get(clusterKey) === pending) {
+      inFlightClusterTopUpScans.delete(clusterKey);
+    }
+  });
+}
+
+/**
  * Plan across the whole Classic cash game (PLO5 quota or all 1/2 horses),
  * then apply only this table's
  * choices at its own hand boundary. Per-table rounding can turn 30% into 40%
@@ -288,202 +445,275 @@ export async function readHorseTopUpBatch(
   maximumCash = false
 ): Promise<Map<string, HorseTopUpContext> | null> {
   if (!tableId || !canMutate() || isMaintenanceFrozen()) return null;
-  try {
-    type Seat = {
-      id: string;
-      table_id: string;
-      user_id: string;
-      club_id: string | null;
-      stack: number;
-      auto_rebuy: boolean | null;
-      is_sitting_out: boolean;
-      leave_pending: boolean;
-      table?: {
-        cluster_id: string | null;
-        game_variant: unknown;
-        small_blind?: unknown;
-        big_blind?: unknown;
-        tournament_id: string | null;
-        is_deleted: boolean | null;
-        arena: { asset: string } | null;
-        cluster: { lightning_enabled: boolean } | null;
-      } | null;
-    };
-    const allSeats: Seat[] = [];
-    let cursor: string | undefined;
-    let complete = false;
-    for (let page = 0; page < 20; page++) {
-      let query = supabase
-        .from('table_seats')
-        .select(
-          'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
-            (clusterId || maximumCash
-              ? ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
-              : '')
-        )
-        .is('left_at', null)
-        .eq('profile.is_horse', true)
-        .order('id', { ascending: true })
-        .limit(500);
-      query = clusterId ? query.eq('table.cluster_id', clusterId) : query.eq('table_id', tableId);
-      if (cursor) query = query.gt('id', cursor);
-      const roster = await query;
-      if (roster.error || !roster.data || !canMutate() || isMaintenanceFrozen()) return null;
-      const rows = roster.data as unknown as Seat[];
-      if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
-      allSeats.push(...rows);
-      if (rows.length < 500) {
-        complete = true;
-        break;
+  return runWithEventDbPriority('high', async () => {
+    try {
+      type Seat = ClusterTopUpSeat;
+      const clusterKey = clusterId ? `${clusterId}:${maximumCash ? 'max' : 'plo5'}` : null;
+      const nowMs = Date.now();
+      let cachedPlan = clusterKey !== null ? (clusterTopUpPlanCache.get(clusterKey) ?? null) : null;
+      if (cachedPlan && nowMs >= cachedPlan.expiresAtMs) {
+        clusterTopUpPlanCache.delete(clusterKey!);
+        cachedPlan = null;
       }
-      cursor = rows[rows.length - 1].id;
-    }
-    if (!complete) return null;
-    if (
-      !maximumCash &&
-      clusterId &&
-      allSeats.some(
-        (seat) =>
-          !seat.table ||
-          seat.table.cluster_id !== clusterId ||
-          !seat.table.arena ||
-          typeof seat.table.arena.asset !== 'string' ||
-          seat.table.cluster?.lightning_enabled !== false
-      )
-    )
-      return null;
-    if (
-      maximumCash &&
-      allSeats
-        .filter((seat) => seat.table_id === tableId)
-        .some(
-          (seat) =>
-            !seat.table ||
-            !isMaximumHorseCashStake(seat.table) ||
-            seat.table.tournament_id !== null ||
-            seat.table.is_deleted === true ||
-            !seat.table.arena ||
-            seat.table.arena.asset === 'diamonds' ||
-            (seat.table.cluster_id && seat.table.cluster?.lightning_enabled !== false)
-        )
-    )
-      return null;
-    const cohort = clusterId
-      ? allSeats.filter(
-          (seat) =>
-            (maximumCash
-              ? isMaximumHorseCashStake(seat.table) &&
-                !!seat.table?.arena &&
-                typeof seat.table.arena.asset === 'string' &&
-                seat.table.cluster_id === clusterId &&
-                seat.table.cluster?.lightning_enabled === false
-              : isPlo5Variant(seat.table!.game_variant)) &&
-            seat.table!.tournament_id === null &&
-            seat.table!.is_deleted !== true &&
-            seat.table!.arena!.asset !== 'diamonds'
-        )
-      : allSeats;
-    const seats = cohort.filter((seat) => seat.table_id === tableId);
-    const out = new Map<string, HorseTopUpContext>();
-    if (!seats.length) return out;
-    const chosen = balancedHorseAutoTopUps(
-      cohort.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
-      maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
-    );
-    for (const enabled of [false, true]) {
-      const ids = seats
-        .filter((s) => chosen.has(s.user_id) === enabled && (s.auto_rebuy === true) !== enabled)
-        .map((s) => s.id);
-      if (!ids.length) continue;
+
+      let seats: Seat[] | null = null;
+      let chosen: Set<string> | null = null;
+      let shouldWriteTableFlags = true;
+
+      if (cachedPlan) {
+        // Fast path within 60s per-cluster TTL: query ONLY this table's seated horses
+        // (single-table read, no 4-table cluster JOIN, no cluster pagination).
+        const localRoster = await supabase
+          .from('table_seats')
+          .select(
+            'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)'
+          )
+          .eq('table_id', tableId)
+          .is('left_at', null)
+          .eq('profile.is_horse', true)
+          .order('id', { ascending: true })
+          .limit(500);
+        if (localRoster.error || !localRoster.data || !canMutate() || isMaintenanceFrozen())
+          return null;
+        const localRows = localRoster.data as unknown as Seat[];
+        // Wave 7B: When 1+ new horses sit down within the 60s cluster TTL,
+        // update cachedPlan incrementally in memory using the deterministic
+        // share rule instead of invalidating the cluster cache and firing a
+        // 20-page cluster JOIN scan on the hot settlement path. Full rescans
+        // still run on TTL expiry (or explicit cache invalidation).
+        const unknownSeats = localRows.filter(
+          (seat) => !cachedPlan!.knownUserIds.has(seat.user_id)
+        );
+        if (unknownSeats.length > 0) {
+          const uniqueNew = new Map<string, boolean>();
+          for (const seat of unknownSeats) {
+            if (seat.user_id) {
+              uniqueNew.set(
+                seat.user_id,
+                (uniqueNew.get(seat.user_id) ?? false) || seat.auto_rebuy === true
+              );
+            }
+          }
+          if (uniqueNew.size > 0) {
+            const share = maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : PLO5_AUTO_TOP_UP_SHARE;
+            const totalAfter = cachedPlan.knownUserIds.size + uniqueNew.size;
+            const targetChosen = Math.round(totalAfter * share);
+            const slotsAvailable = Math.max(0, targetChosen - cachedPlan.chosen.size);
+            if (slotsAvailable > 0) {
+              const newPicked = balancedHorseAutoTopUps(
+                [...uniqueNew].map(([userId, autoTopUp]) => ({ userId, autoTopUp })),
+                Math.min(1, slotsAvailable / uniqueNew.size)
+              );
+              for (const id of newPicked) cachedPlan.chosen.add(id);
+            }
+            for (const userId of uniqueNew.keys()) cachedPlan.knownUserIds.add(userId);
+          }
+        }
+        seats = localRows;
+        chosen = cachedPlan.chosen;
+        const hasFlagMismatch = localRows.some(
+          (seat) => (seat.auto_rebuy === true) !== chosen!.has(seat.user_id)
+        );
+        shouldWriteTableFlags = cachedPlan.tablesWithPendingWrites.has(tableId) || hasFlagMismatch;
+      }
+
+      if (!seats || !chosen) {
+        if (clusterKey && clusterId) {
+          // Coalesce concurrent cluster-TTL misses into a single cluster scan
+          // (matching inFlightTournamentBlinds in tables.ts).
+          const scanned = await scanClusterHorseTopUp(clusterId, clusterKey, maximumCash);
+          if (!scanned || !canMutate() || isMaintenanceFrozen()) return null;
+          if (
+            maximumCash &&
+            scanned.allSeats
+              .filter((seat) => seat.table_id === tableId)
+              .some(
+                (seat) =>
+                  !seat.table ||
+                  !isMaximumHorseCashStake(seat.table) ||
+                  seat.table.tournament_id !== null ||
+                  seat.table.is_deleted === true ||
+                  !seat.table.arena ||
+                  seat.table.arena.asset === 'diamonds' ||
+                  (seat.table.cluster_id && seat.table.cluster?.lightning_enabled !== false)
+              )
+          )
+            return null;
+          seats = scanned.cohort.filter((seat) => seat.table_id === tableId);
+          if (!seats.length) return new Map<string, HorseTopUpContext>();
+          chosen = scanned.chosen;
+          cachedPlan = scanned.plan;
+        } else {
+          const allSeats: Seat[] = [];
+          let cursor: string | undefined;
+          let complete = false;
+          for (let page = 0; page < 20; page++) {
+            let query = supabase
+              .from('table_seats')
+              .select(
+                'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
+                  (maximumCash
+                    ? ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
+                    : '')
+              )
+              .is('left_at', null)
+              .eq('profile.is_horse', true)
+              .eq('table_id', tableId)
+              .order('id', { ascending: true })
+              .limit(500);
+            if (cursor) query = query.gt('id', cursor);
+            const roster = await query;
+            if (roster.error || !roster.data || !canMutate() || isMaintenanceFrozen()) return null;
+            const rows = roster.data as unknown as Seat[];
+            if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
+            allSeats.push(...rows);
+            if (rows.length < 500) {
+              complete = true;
+              break;
+            }
+            cursor = rows[rows.length - 1].id;
+          }
+          if (!complete) return null;
+          if (
+            maximumCash &&
+            allSeats.some(
+              (seat) =>
+                !seat.table ||
+                !isMaximumHorseCashStake(seat.table) ||
+                seat.table.tournament_id !== null ||
+                seat.table.is_deleted === true ||
+                !seat.table.arena ||
+                seat.table.arena.asset === 'diamonds' ||
+                (seat.table.cluster_id && seat.table.cluster?.lightning_enabled !== false)
+            )
+          )
+            return null;
+          seats = allSeats;
+          if (!seats.length) return new Map<string, HorseTopUpContext>();
+          chosen = balancedHorseAutoTopUps(
+            allSeats.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
+            maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
+          );
+        }
+      }
+
+      const out = new Map<string, HorseTopUpContext>();
+      if (!seats.length) return out;
+      if (shouldWriteTableFlags) {
+        // Wave 7B: Parallelize the disjoint [false, true] auto_rebuy PATCHes
+        // via Promise.all so a mixed table sync costs 1 RTT instead of 2.
+        const flagBatches = ([false, true] as const)
+          .map((enabled) => ({
+            enabled,
+            ids: seats!
+              .filter(
+                (s) => chosen!.has(s.user_id) === enabled && (s.auto_rebuy === true) !== enabled
+              )
+              .map((s) => s.id),
+          }))
+          .filter((b) => b.ids.length > 0);
+        if (flagBatches.length > 0) {
+          if (!canMutate() || isMaintenanceFrozen()) return null;
+          const results = await Promise.all(
+            flagBatches.map(async ({ enabled, ids }) => ({
+              expected: ids.length,
+              updated: await supabase
+                .from('table_seats')
+                .update({ auto_rebuy: enabled })
+                .eq('table_id', tableId)
+                .in('id', ids)
+                .is('left_at', null)
+                .select('id'),
+            }))
+          );
+          for (const { updated, expected } of results) {
+            if (updated.error || !updated.data || updated.data.length !== expected) return null;
+          }
+        }
+        if (cachedPlan) cachedPlan.tablesWithPendingWrites.delete(tableId);
+      }
       if (!canMutate() || isMaintenanceFrozen()) return null;
-      const updated = await supabase
-        .from('table_seats')
-        .update({ auto_rebuy: enabled })
-        .eq('table_id', tableId)
-        .in('id', ids)
-        .is('left_at', null)
-        .select('id');
-      if (updated.error || !updated.data || updated.data.length !== ids.length) return null;
-    }
-    if (!canMutate() || isMaintenanceFrozen()) return null;
-    for (const seat of seats)
-      out.set(seat.user_id, {
-        autoTopUp: chosen.has(seat.user_id),
-        clubId: seat.club_id,
-        invested: undefined,
-        wallet: undefined,
-        sittingOut: seat.is_sitting_out === true,
-        leaving: seat.leave_pending === true,
-      });
-    // A full or busted stack cannot need an optional live-stack top-up. The
-    // quota still applies, but no wallet/session reads are owed on this hand.
-    if (
-      !seats.some(
+      for (const seat of seats)
+        out.set(seat.user_id, {
+          autoTopUp: chosen.has(seat.user_id),
+          clubId: seat.club_id,
+          invested: undefined,
+          wallet: undefined,
+          sittingOut: seat.is_sitting_out === true,
+          leaving: seat.leave_pending === true,
+        });
+      // A full, busted, sitting-out, leaving, or clubless stack cannot need an
+      // optional live-stack top-up. Skip club_members + cash_player_session
+      // queries completely when zero local horses qualify.
+      const eligibleSeats = seats.filter(
         (seat) =>
           chosen.has(seat.user_id) &&
+          Boolean(seat.club_id) &&
           Number.isFinite(Number(seat.stack)) &&
           Number(seat.stack) > 0 &&
           Number(seat.stack) < maxBuyIn &&
           !seat.is_sitting_out &&
           !seat.leave_pending
+      );
+      if (!eligibleSeats.length) return out;
+      const userIds = eligibleSeats.map((s) => s.user_id);
+      const clubs = [
+        ...new Set(eligibleSeats.map((s) => s.club_id).filter((id): id is string => !!id)),
+      ];
+      const [sessions, wallets] = await Promise.all([
+        maximumCash
+          ? Promise.resolve({ data: [], error: null })
+          : supabase
+              .from('cash_player_session')
+              .select('player_id,baseline')
+              .eq('table_id', tableId)
+              .in('player_id', userIds)
+              .is('closed_at', null)
+              .order('opened_at', { ascending: false }),
+        clubs.length
+          ? supabase
+              .from('club_members')
+              .select('user_id,club_id,chip_balance')
+              .in('user_id', userIds)
+              .in('club_id', clubs)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (
+        sessions.error ||
+        wallets.error ||
+        !sessions.data ||
+        !wallets.data ||
+        !canMutate() ||
+        isMaintenanceFrozen()
       )
-    )
+        return null;
+      const invested = new Map<string, number>();
+      for (const row of sessions.data) {
+        if (
+          !invested.has(row.player_id) &&
+          row.baseline !== null &&
+          Number.isFinite(Number(row.baseline)) &&
+          Number(row.baseline) >= 0
+        )
+          invested.set(row.player_id, Number(row.baseline));
+      }
+      const balances = new Map<string, number>();
+      for (const row of wallets.data) {
+        if (
+          row.chip_balance !== null &&
+          Number.isFinite(Number(row.chip_balance)) &&
+          Number(row.chip_balance) >= 0
+        )
+          balances.set(`${row.club_id}:${row.user_id}`, Number(row.chip_balance));
+      }
+      for (const [userId, seat] of out) {
+        seat.invested = invested.get(userId);
+        seat.wallet = balances.get(`${seat.clubId}:${userId}`);
+      }
       return out;
-    const userIds = seats.map((s) => s.user_id);
-    const clubs = [...new Set(seats.map((s) => s.club_id).filter((id): id is string => !!id))];
-    const [sessions, wallets] = await Promise.all([
-      maximumCash
-        ? Promise.resolve({ data: [], error: null })
-        : supabase
-            .from('cash_player_session')
-            .select('player_id,baseline')
-            .eq('table_id', tableId)
-            .in('player_id', userIds)
-            .is('closed_at', null)
-            .order('opened_at', { ascending: false }),
-      clubs.length
-        ? supabase
-            .from('club_members')
-            .select('user_id,club_id,chip_balance')
-            .in('user_id', userIds)
-            .in('club_id', clubs)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
-    if (
-      sessions.error ||
-      wallets.error ||
-      !sessions.data ||
-      !wallets.data ||
-      !canMutate() ||
-      isMaintenanceFrozen()
-    )
+    } catch (error) {
+      reportError(error, 'DB.read_horse_top_up_batch_failed');
       return null;
-    const invested = new Map<string, number>();
-    for (const row of sessions.data) {
-      if (
-        !invested.has(row.player_id) &&
-        row.baseline !== null &&
-        Number.isFinite(Number(row.baseline)) &&
-        Number(row.baseline) >= 0
-      )
-        invested.set(row.player_id, Number(row.baseline));
     }
-    const balances = new Map<string, number>();
-    for (const row of wallets.data) {
-      if (
-        row.chip_balance !== null &&
-        Number.isFinite(Number(row.chip_balance)) &&
-        Number(row.chip_balance) >= 0
-      )
-        balances.set(`${row.club_id}:${row.user_id}`, Number(row.chip_balance));
-    }
-    for (const [userId, seat] of out) {
-      seat.invested = invested.get(userId);
-      seat.wallet = balances.get(`${seat.clubId}:${userId}`);
-    }
-    return out;
-  } catch (error) {
-    reportError(error, 'DB.read_horse_top_up_batch_failed');
-    return null;
-  }
+  });
 }

@@ -11,7 +11,10 @@
  * From 2026-08-25 the level / blinds / countdown bar sat in the felt's
  * upper-right HUD corner, scaled to 0.74 on a phone and still lying across
  * the top seats. This law keeps it out of that corner for good, and keeps the
- * older one it could easily break: the felt never changes size (2026-08-28).
+ * hand-state stability rule. Dan approved Cobalt on 2026-12-14 and explicitly
+ * asked the user collapse control to reclaim table space and lower the actions.
+ * On 2026-12-15 he replaced the tall tracker with action-height artwork,
+ * retaining a two-rendered-pixel gap and keeping safe-area space below the art.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -57,12 +60,16 @@ describe('the box is not on the felt', () => {
     expect(mount).toMatch(/onToggleCollapsed=\{toggleTournamentDock\}/);
   });
 
-  it('the dock reaches the foot and paints behind the home indicator', () => {
+  it('the expanded artwork matches the action height and leaves the home indicator outside its frame', () => {
+    const base = rule(DOCK_CSS, '.table-page--tournament {');
+    expect(base).toContain(
+      '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'
+    );
     const dock = rule(DOCK_CSS, '.tournament-dock {');
     expect(dock).toMatch(/position:\s*fixed/);
-    expect(dock).toMatch(/bottom:\s*0/);
-    expect(dock).toContain('height: var(--sp-tdock-now, 80px)');
-    expect(dock).not.toMatch(/padding-bottom:/);
+    expect(dock).toContain('bottom: var(--sp-tdock-safe, env(safe-area-inset-bottom, 0px))');
+    expect(dock).toContain('height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px))');
+    expect(dock).toContain('box-sizing: border-box');
     expect(dock).toMatch(/left:\s*0/);
     expect(dock).toMatch(/right:\s*0/);
     expect(dock).not.toMatch(/(^|[\s;{])top:/);
@@ -75,9 +82,26 @@ describe('the box is not on the felt', () => {
       /\.table-page--tournament \.action-panel,\s*\.table-page--tournament \.pre-action-bar,\s*\.table-page--tournament \.action-panel-wrapper \{\s*padding-bottom:\s*calc\(\s*var\(--sp-tdock-clearance\)\s*\+\s*var\(--sp-tdock-now\)\s*\) !important;/
     );
   });
+
+  it('keeps two rendered pixels between the action and dock chrome through phone zoom and desktop scale', () => {
+    const shared = rule(
+      DOCK_CSS,
+      '.table-page--tournament,\n.table-page--tournament > .table-page__stage {'
+    );
+    expect(shared).toMatch(
+      /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/
+    );
+    expect(shared).toContain('--sp-tdock-clearance: var(--sp-tdock-gap)');
+    const closedStage = rule(
+      DOCK_CSS,
+      ".table-page--tournament[data-tdock='closed'] > .table-page__stage {"
+    );
+    expect(closedStage).toContain('--sp-tdock-gap: 0px');
+    expect(closedStage).toContain('--sp-tdock-clearance: var(--sp-tdock-safe)');
+  });
 });
 
-describe('it is collapsible, and collapsing it never resizes the felt', () => {
+describe('the user collapse preference reclaims space without following hand state', () => {
   it('the flag is shared by every table, remembered, and published on each page root', () => {
     // ONE value for every table open in this tab, so collapsing the dock on
     // one tournament tab collapses it on all of them.
@@ -90,23 +114,59 @@ describe('it is collapsible, and collapsing it never resizes the felt', () => {
     );
   });
 
-  it('the felt reserve is a constant: only --sp-tdock-now follows the toggle', () => {
+  it('the felt and action bars reserve the same current dock height', () => {
     const base = rule(DOCK_CSS, '.table-page--tournament {');
-    expect(base).toMatch(
-      /--sp-tdock-reserve:\s*calc\(var\(--sp-tdock-line-h\) \+ var\(--sp-tdock-row-h\)\)/
+    expect(base).toContain('--sp-tdock-reserve: var(--sp-tdock-now)');
+    expect(base).toContain('--sp-tdock-collapsed: 44px');
+    const shared = rule(
+      DOCK_CSS,
+      '.table-page--tournament,\n.table-page--tournament > .table-page__stage {'
     );
-    expect(base).toMatch(
-      /--sp-action-reserve:\s*calc\(\s*var\(--sp-bottom-row-h, 96px\) \+ max\(8px, var\(--sp-bar-inset, env\(safe-area-inset-bottom, 0px\)\)\)\s*\+\s*var\(--sp-tdock-reserve\)\s*\)/
+    expect(shared).toMatch(
+      /--sp-action-reserve:\s*calc\(\s*var\(--sp-bottom-row-h, 96px\) \+ var\(--sp-tdock-clearance\) \+ var\(--sp-tdock-reserve\)/
     );
     const collapsed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='collapsed'] {");
-    expect(collapsed).toMatch(/--sp-tdock-now:/);
-    expect(collapsed).not.toMatch(/--sp-tdock-reserve|--sp-action-reserve/);
-    // The reserve hangs on the KIND of table, never on a state attribute
-    // (tests/unit/feltReserveIsStatic.test.ts refuses that for every sheet).
+    expect(collapsed).toContain(
+      '--sp-tdock-now: calc(var(--sp-tdock-collapsed) + var(--sp-tdock-safe))'
+    );
+    const closed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='closed'] {");
+    expect(closed).toContain('--sp-tdock-now: 0px');
+    expect(closed).toContain('--sp-tdock-clearance: var(--sp-tdock-safe)');
     expect(PAGE).toMatch(/tableState\.isTournament \? ' table-page--tournament' : ''/);
-    // And nothing else in the sheet redeclares the reserve for a toggle state.
     expect(DOCK_CSS.match(/--sp-action-reserve:/g)).toHaveLength(1);
     expect(DOCK_CSS.match(/--sp-tdock-reserve:/g)).toHaveLength(1);
+  });
+
+  it('uses two readable groups and the same painted Cobalt frame as the break screen', () => {
+    const breakScreen = strip(read('src/components/table/TournamentBreakScreen.tsx'));
+    const cobaltFrame = strip(read('src/components/tournament/TournamentCobaltFrame.tsx'));
+    const cobaltCss = strip(read('src/components/tournament/TournamentCobalt.css'));
+    expect(HUD).toContain('tournament-dock__primary');
+    expect(HUD).toContain('tournament-dock__standings');
+    expect(HUD).toContain("import './TournamentCobalt.css'");
+    expect(HUD).toContain("data-closable={close ? 'true' : undefined}");
+    expect(cobaltFrame).toContain("import './TournamentCobalt.css'");
+    expect(HUD).toMatch(
+      /import\s*\{\s*TournamentCobaltFrame\s*\}\s*from '\.\/TournamentCobaltFrame'/
+    );
+    expect(HUD).toContain('<TournamentCobaltFrame />');
+    expect(breakScreen).toContain('TournamentCobalt.css');
+    expect(breakScreen).toContain("from '../tournament/TournamentCobaltFrame'");
+    expect(breakScreen).toContain('<TournamentCobaltFrame variant="break" />');
+    const chrome = rule(cobaltCss, '.tournament-cobalt__chrome {');
+    expect(chrome).toMatch(/position:\s*absolute/);
+    expect(chrome).toMatch(/inset:\s*0/);
+    expect(chrome).toMatch(/pointer-events:\s*none/);
+    expect(chrome).toMatch(/z-index:\s*-1/);
+    const dockRule = rule(DOCK_CSS, '.tournament-dock {');
+    expect(dockRule).toMatch(/isolation:\s*isolate/);
+    const closableChevron = rule(
+      DOCK_CSS,
+      ".tournament-dock[data-closable='true'] .tournament-dock__chevron {"
+    );
+    expect(closableChevron).toMatch(/right:\s*46px/);
+    expect(DOCK_CSS).toContain('var(--cobalt-text)');
+    expect(DOCK_CSS).not.toContain('tournament-rebuy-notice');
   });
 
   it('tapping the dock toggles it; collapsed is one line, open is every figure', () => {
@@ -156,7 +216,7 @@ describe('the dock holds its band from first paint, and every table shares one t
     expect(HUD).toMatch(/if \(hidden\) return null;/);
     expect(HUD).not.toMatch(/if \(hidden \|\| !row\) return null;/);
     expect(HUD).toMatch(
-      /if \(!row\) \{\s*return \(\s*<div\s+className="tournament-dock tournament-dock--loading"/
+      /if \(!row\) \{\s*return \(\s*<div\s+className="tournament-dock tournament-dock--loading tournament-cobalt"/
     );
   });
 

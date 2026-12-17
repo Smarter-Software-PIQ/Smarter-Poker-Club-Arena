@@ -166,7 +166,13 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // docs/attestation/cron-roster.tsv's header and body.
 // 2026-12-14: 190 -> 191 active: horse-decision-records-prune, scheduled by migration
 // 20261214035854 (every Horse decision keeps its record), listed in the roster header and body.
-const ACTIVE_JOBS = 191;
+// 2026-12-16 (Wave 6C): 191 -> 198 active (+7 active jobs already live in cron.job from
+// applied migrations: ca-money-tripwire-5m, ca-ops-telemetry-retention,
+// ca-settle-outstanding-owner-wallet-claims, commander-audit-chain-nightly,
+// commander-purge-expired-exports, commander-test-week-auto-runner, retention-sweep;
+// 0 retired; retained-inactive unchanged at 2; 45 live schedule reconciliations plus
+// 3 decongested slots in 20261216114500_wave6c_diamond_spins_stats_roster_indexes_and_cron_sync).
+const ACTIVE_JOBS = 198;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -210,8 +216,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('193 total is 191 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(193);
+  it('200 total is 198 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(200);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

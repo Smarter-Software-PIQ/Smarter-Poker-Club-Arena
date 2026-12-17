@@ -1,6 +1,7 @@
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
-import { moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
+import { tournamentClosingStatus } from '../../../utils/tournamentPresentation';
+import { moneyWordAtUnit, moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
 import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -71,14 +72,12 @@ import {
  * gets it right. Degrades to plain rendering where unsupported.
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { masterBus } from '../../../core/MasterBus';
 import { tournamentChipRanks } from '../../../utils/tournamentChipRanks';
 import { useToast } from '../../common/Toast';
 import { useIsMounted } from '../../../hooks/useIsMounted';
 import { useMasterBusSubscription } from '../../../hooks/useMasterBusSubscription';
-import { reportError } from '../../../utils/errorReporter';
 import { readCommittedTournamentBlinds } from '../../../utils/committedTournamentBlinds';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
 import { useMyPlayers } from './useMyPlayers';
@@ -204,6 +203,7 @@ interface RankRowProps {
    * opens one is worse than a row that does nothing.
    */
   eventRunning: boolean;
+  awardUnitCents: number;
   awardLabel?: string;
   /** The viewer's note colour on this player; null when there is no note. */
   noteColor: string | null;
@@ -228,6 +228,7 @@ const RankRow = React.memo(function RankRow({
   pulseAmount,
   rankDelta,
   eventRunning,
+  awardUnitCents,
   awardLabel,
   noteColor,
   onPick,
@@ -336,7 +337,10 @@ const RankRow = React.memo(function RankRow({
               held both; it never printed them. */}
           <BuyInMarks rebuys={entry.rebuys} addOn={(entry.add_ons ?? 0) > 0} />
           {bountyWon > 0 && (
-            <span className="tl-badge tl-badge--good rk-bounty">KO {chips(bountyWon)}</span>
+            <span className="tl-badge tl-badge--good rk-bounty">
+              KO {formatPrizeAtUnit(bountyWon, awardUnitCents)}
+              {moneySuffixAtUnit(awardUnitCents)}
+            </span>
           )}
         </span>
         {!out && !champion && (
@@ -360,7 +364,10 @@ const RankRow = React.memo(function RankRow({
         <span className="rk-nums">
           {won > 0 && (
             <>
-              <span className="tl-num tl-num--accent">{awardLabel ?? chips(won)}</span>
+              <span className="tl-num tl-num--accent">
+                {awardLabel ??
+                  formatPrizeAtUnit(won, awardUnitCents) + moneySuffixAtUnit(awardUnitCents)}
+              </span>
               <span className="tl-sub rk-won">Won</span>
             </>
           )}
@@ -588,8 +595,6 @@ function RankingTabForTournament({
   const awardUnitCents = tournamentRowUnitCents(tournament);
   const toast = useToast();
   const isMounted = useIsMounted();
-  /** Distinguishes this mount's realtime channel; see the subscription effect. */
-  const channelInstance = useId();
 
   const [overlay, setOverlay] = useState<Map<string, EntryPatch>>(() => new Map());
   const [pulses, setPulses] = useState<Map<string, Pulse>>(() => new Map());
@@ -604,10 +609,6 @@ function RankingTabForTournament({
   /** One-tap preference: show Chips on top or Big Blinds on top. */
   const [displayMode, setDisplayMode] = useState<RankingDisplayMode>(() =>
     readRankingDisplayMode()
-  );
-  /** Realtime channel health indicator (quiet when live, visible when reconnecting). */
-  const [liveStatus, setLiveStatus] = useState<'connecting' | 'live' | 'reconnecting'>(
-    'connecting'
   );
   /** Temporarily highlights a row scrolled into view by Jump To Me / Jump To Row. */
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
@@ -737,91 +738,9 @@ function RankingTabForTournament({
     };
   }, []);
 
-  // ── realtime: chip movement and eliminations ────────────────────────────────
-  useEffect(() => {
-    if (!tournamentId) return;
-
-    /* ONE CHANNEL PER MOUNT (2026-10-04 review pass). This was
-       `ranking-${tournamentId}`, and MasterBus hands the SAME channel to every
-       holder of a key. The lobby can be mounted twice on one event - the
-       in-game popup stays mounted after it is closed, and a lobby tab or the
-       route can be open beside it - and supabase-js sends postgres_changes
-       bindings in the JOIN: the second mount's `.on()` lands on a channel
-       that has already joined and receives nothing, with no error anywhere.
-       TournamentDetails fixed exactly this for its own channel on 2026-08-30;
-       this tab kept the shared key. */
-    const channelKey = `ranking-${tournamentId}-${channelInstance.replace(/[^a-zA-Z0-9]/g, '')}`;
-    let channel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
-
-    try {
-      channel = masterBus.getOrCreateChannel(channelKey);
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'tournament_players',
-            filter: `tournament_id=eq.${tournamentId}`,
-          },
-          (payload: { eventType: string; new?: Record<string, unknown> }) => {
-            const row = payload?.new as
-              | {
-                  user_id?: string;
-                  chips?: number;
-                  status?: string;
-                  position?: number | null;
-                  table_id?: string | null;
-                }
-              | undefined;
-            if (!row?.user_id) return;
-            if (payload.eventType === 'DELETE') return;
-
-            /* Only fields the payload actually carried. An absent key is never
-               written, so a partial row can NEVER blank a column that the
-               props already hold - the exact way this lobby has broken before. */
-            const patch: EntryPatch = {};
-            if (typeof row.chips === 'number' && Number.isFinite(row.chips))
-              patch.chips = row.chips;
-            if (typeof row.status === 'string')
-              patch.status = row.status as TournamentEntry['status'];
-            if (
-              typeof row.position === 'number' &&
-              Number.isFinite(row.position) &&
-              row.position > 0
-            )
-              patch.position = row.position;
-            if (row.table_id !== undefined) patch.table_id = row.table_id;
-            if (Object.keys(patch).length === 0) return;
-
-            queuePatch(row.user_id, patch);
-          }
-        )
-        .subscribe((status: string, err?: Error) => {
-          if (status === 'SUBSCRIBED') {
-            if (isMounted.current) setLiveStatus('live');
-            return;
-          }
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            if (isMounted.current) setLiveStatus('reconnecting');
-          }
-          // A channel that will not connect costs this tab its flashes and
-          // nothing else. Report it; do not put it on the player's screen.
-          if (status === 'CHANNEL_ERROR' && err) {
-            reportError(err?.message || err, 'RankingTab.Realtime_channel_error');
-          }
-        });
-    } catch (err) {
-      if (isMounted.current) setLiveStatus('reconnecting');
-      reportError(err, 'RankingTab.Realtime_subscribe_failed');
-    }
-
-    return () => {
-      if (channel) {
-        masterBus.removeRegisteredChannel(channelKey, channel);
-      }
-    };
-  }, [tournamentId, queuePatch, channelInstance, isMounted]);
+  // tournament_players is not in the supabase_realtime publication; standings
+  // updates arrive through parent TournamentDetails (subscribeTournamentStandings)
+  // and PLAYER_ELIMINATED MasterBus events below without opening a dead channel.
 
   // The engine announces eliminations on the bus faster than Postgres
   // replication delivers them, and this is the one change a ranking board must
@@ -938,11 +857,36 @@ function RankingTabForTournament({
   const downlineIds = myPlayers.downlineIds;
 
   /* The previous stack for every player on the board, refreshed AFTER each
-     render so an incoming patch can still read the value it is replacing. */
+     render. When parent standings props deliver a chip change, trigger the
+     directional chip-delta pulse directly so live updates flash without any
+     dead postgres_changes subscription. */
   useEffect(() => {
     const seen = lastChips.current;
+    const flashes = new Map<string, Pulse>();
+    if (seen.size > 0) {
+      for (const e of merged) {
+        const nextChips = Number(e.chips) || 0;
+        const before = seen.get(e.user_id);
+        if (typeof before === 'number' && nextChips !== before) {
+          const amount = nextChips - before;
+          flashes.set(e.user_id, {
+            dir: amount > 0 ? 1 : -1,
+            amount,
+            rankDelta: 0,
+          });
+          armPulse(e.user_id);
+        }
+      }
+    }
     for (const e of merged) seen.set(e.user_id, Number(e.chips) || 0);
-  }, [merged]);
+    if (flashes.size > 0 && isMounted.current) {
+      setPulses((prev) => {
+        const next = new Map(prev);
+        for (const [id, pulse] of flashes) next.set(id, pulse);
+        return next;
+      });
+    }
+  }, [merged, armPulse, isMounted]);
 
   /* Track rank movements across updates so rows that climbed or dropped show a
      transient ▲ / ▼ indicator without shifting layout. */
@@ -1210,7 +1154,7 @@ function RankingTabForTournament({
     : undefined;
 
   const isRegistering = String(tournament.status || '').toUpperCase() === 'REGISTERING';
-  const isFinished = String(tournament.status || '').toUpperCase() === 'COMPLETED';
+  const isFinished = tournamentClosingStatus(tournament.status) === 'Completed';
 
   const pickedTablePeek = useMemo(
     () =>
@@ -1264,8 +1208,20 @@ function RankingTabForTournament({
     tournament.total_rake,
     tournament.prize_pool_finalized === true
   );
-  const finishedPaid =
-    finished.paid > 0 ? finished.paid : (resolvePayoutStructure(tournament) ?? []).length;
+  const finishedPaid = finished.paid;
+  const awardFor = (entry: TournamentEntry) =>
+    isSatellite && isFinished && Number(entry.prize) > 0
+      ? satelliteAwardLabel(
+          awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
+          Number(entry.prize),
+          (value) => formatPrizeAtUnit(value, awardUnitCents),
+          moneySuffixAtUnit(awardUnitCents)
+        )
+      : undefined;
+  const recordedAmount = (amount?: number) =>
+    amount != null && Number.isFinite(amount) && amount >= 0
+      ? formatPrizeAtUnit(amount, awardUnitCents) + ' ' + moneyWordAtUnit(awardUnitCents)
+      : 'Unconfirmed';
 
   const heroStack = hero ? safePositive(hero.chips) : 0;
   const heroBBInfo = hero ? formatRankingBB(heroStack, bigBlind) : null;
@@ -1375,66 +1331,102 @@ function RankingTabForTournament({
       )}
 
       {/* ── Your position: pinned, and absent entirely when it is not yours ── */}
-      {hero && (
-        <div className={`rk-hero${heroOut ? ' rk-hero--out' : ''}`}>
-          <div className="rk-hero__head">
-            <span className="rk-hero__label">
-              {heroQualified ? 'Your Result' : heroOut ? 'You Finished' : 'Your Current Position'}
-            </span>
-            <span className="rk-hero__head-right">
-              {heroAvgPct && (
-                <span className={`tl-badge${heroAboveAvg ? '' : ' tl-badge--danger'}`}>
-                  {heroAvgPct}
-                </span>
-              )}
+      {hero &&
+        (isFinished &&
+        (heroOut || hero.status === 'winner' || heroQualified || hero.position != null) ? (
+          <div className="rk-hero">
+            <div className="rk-hero__head">
+              <span className="rk-hero__label">Your Result</span>
               <span className="rk-hero__rank">
                 {heroQualified
                   ? 'Qualified'
-                  : heroOut
-                    ? ordinal(hero.position || heroIndex + 1)
-                    : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+                  : hero.position
+                    ? ordinal(hero.position)
+                    : 'Unconfirmed'}
               </span>
-            </span>
-          </div>
-          <div className="rk-hero__figures">
-            <span className="rk-hero__figure">
-              <span className="tl-stat__label">Chips</span>
-              <span className="tl-num tl-num--accent">{chips(heroStack)}</span>
-            </span>
-            <span className="rk-hero__figure">
-              <span className="tl-stat__label">Big Blinds</span>
-              <span className={`tl-num${heroBBInfo?.isShort ? ' rk-bb--short' : ''}`}>
-                {heroBBInfo === null ? '-' : heroBBInfo.text.replace(/ BB$/, '')}
+            </div>
+            <div className="rk-result">
+              <span>
+                {isSatellite ? 'Award' : 'Place Prize'}{' '}
+                <strong>
+                  {awardFor(hero) ?? (heroQualified ? 'Qualified' : recordedAmount(hero.prize))}
+                </strong>
               </span>
-            </span>
-            <span className="rk-hero__figure">
-              {/* The chip-leader gap, which the board could answer and never
-                  did. "Below average" tells a player they are behind; this
-                  tells them by how much, which is the number they act on. */}
-              <span className="tl-stat__label">
-                {heroQualified
-                  ? 'Outcome'
-                  : heroOut
-                    ? 'Versus Average'
-                    : heroLeaderGap === 0
-                      ? 'Chip Lead'
-                      : 'Off The Lead'}
-              </span>
-              {heroQualified ? (
-                <span className="tl-badge tl-badge--good">Qualified</span>
-              ) : heroOut ? (
-                <span className="tl-badge tl-badge--mute">Out</span>
-              ) : heroLeaderGap === 0 ? (
-                <span className="tl-badge tl-badge--good">You Lead</span>
-              ) : (
-                <span className={`tl-num${heroAboveAvg ? '' : ' rk-hero__behind'}`}>
-                  {stackChips(heroLeaderGap)}
+              {Number(hero.bounty_winnings) > 0 && (
+                <span>
+                  Bounties <strong>{recordedAmount(hero.bounty_winnings)}</strong>
                 </span>
               )}
-            </span>
+            </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className={`rk-hero${heroOut ? ' rk-hero--out' : ''}`}>
+            <div className="rk-hero__head">
+              <span className="rk-hero__label">
+                {heroQualified
+                  ? 'Your Result'
+                  : heroOut
+                    ? 'You Finished'
+                    : isFinished
+                      ? 'Last Recorded Stack'
+                      : 'Your Current Position'}
+              </span>
+              <span className="rk-hero__head-right">
+                {heroAvgPct && (
+                  <span className={`tl-badge${heroAboveAvg ? '' : ' tl-badge--danger'}`}>
+                    {heroAvgPct}
+                  </span>
+                )}
+                <span className="rk-hero__rank">
+                  {heroQualified
+                    ? 'Qualified'
+                    : heroOut
+                      ? ordinal(hero.position || heroIndex + 1)
+                      : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+                </span>
+              </span>
+            </div>
+            <div className="rk-hero__figures">
+              <span className="rk-hero__figure">
+                <span className="tl-stat__label">Chips</span>
+                <span className="tl-num tl-num--accent">{chips(heroStack)}</span>
+              </span>
+              <span className="rk-hero__figure">
+                <span className="tl-stat__label">Big Blinds</span>
+                <span className={`tl-num${heroBBInfo?.isShort ? ' rk-bb--short' : ''}`}>
+                  {heroBBInfo === null ? '-' : heroBBInfo.text.replace(/ BB$/, '')}
+                </span>
+              </span>
+              <span className="rk-hero__figure">
+                {/* The chip-leader gap, which the board could answer and never
+                  did. "Below average" tells a player they are behind; this
+                  tells them by how much, which is the number they act on. */}
+                <span className="tl-stat__label">
+                  {heroQualified
+                    ? 'Outcome'
+                    : heroOut
+                      ? 'Versus Average'
+                      : heroLeaderGap === 0
+                        ? 'Chip Lead'
+                        : 'Off The Lead'}
+                </span>
+                {heroQualified ? (
+                  <span className="tl-badge tl-badge--good">Qualified</span>
+                ) : heroOut ? (
+                  <span className="tl-badge tl-badge--mute">Out</span>
+                ) : heroLeaderGap === 0 ? (
+                  <span className="tl-badge tl-badge--good">
+                    {isFinished ? 'Last Recorded' : 'You Lead'}
+                  </span>
+                ) : (
+                  <span className={`tl-num${heroAboveAvg ? '' : ' rk-hero__behind'}`}>
+                    {stackChips(heroLeaderGap)}
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+        ))}
 
       {/* ── Followed player pin: shown when rail-birding a player from the felt ── */}
       {followedRow && (
@@ -1506,14 +1498,6 @@ function RankingTabForTournament({
             <span className="tl-badge" title="Big Blind Ante">
               {' '}
               BBA
-            </span>
-          )}
-          {!isFinished && liveStatus !== 'connecting' && (
-            <span
-              className={`rk-live-dot${liveStatus === 'reconnecting' ? ' rk-live-dot--warn' : ''}`}
-              role="status"
-            >
-              {liveStatus === 'live' ? 'Live' : 'Reconnecting'}
             </span>
           )}
         </h3>
@@ -1654,16 +1638,8 @@ function RankingTabForTournament({
                   pulseDir={pulse?.dir ?? 0}
                   pulseAmount={pulse?.amount ?? 0}
                   rankDelta={rankDelta}
-                  awardLabel={
-                    isSatellite && isFinished && Number(entry.prize) > 0
-                      ? satelliteAwardLabel(
-                          awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
-                          Number(entry.prize),
-                          (value) => formatPrizeAtUnit(value, awardUnitCents),
-                          moneySuffixAtUnit(awardUnitCents)
-                        )
-                      : undefined
-                  }
+                  awardLabel={awardFor(entry)}
+                  awardUnitCents={awardUnitCents}
                   eventRunning={
                     eventRunning && !!entry.table_id && openTableIds.has(entry.table_id)
                   }

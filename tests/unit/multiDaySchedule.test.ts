@@ -143,3 +143,20 @@ describe('the Day Schedule a seal will accept', () => {
     expect(buildStagePlan(draft([base, base], 'Mars/Olympus'), ctx).ok).toBe(false);
   });
 });
+
+it.each(['2027-03-14T02:30', '2027-11-07T01:30'])(
+  'refuses a missing or ambiguous Day 2 time %s',
+  (startsAtLocal) => {
+    const result = buildStagePlan(
+      {
+        timeZone: 'America/Chicago',
+        days: [
+          { endAfterLevel: 12, startsAtLocal: '' },
+          { endAfterLevel: 0, startsAtLocal },
+        ],
+      },
+      { entryLevels: 6, day1StartUtc: '2026-10-02T23:00:00Z', nowMs: NOW }
+    );
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/Day 2/) });
+  }
+);

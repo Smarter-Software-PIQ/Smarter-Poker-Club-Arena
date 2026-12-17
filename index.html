@@ -114,6 +114,9 @@
        auth (getSession → token refresh) + data fetches against this origin.
        Warming DNS+TLS in parallel with JS download saves 100-300ms on mobile. -->
     <link rel="preconnect" href="https://kuklfnapbkmacvwxktbh.supabase.co" crossorigin />
+    <!-- PERF: preconnect to the authoritative poker engine origin so DNS+TLS
+       is warm before opening a table WebSocket or HTTP action. -->
+    <link rel="preconnect" href="https://engine.smarter.poker" crossorigin />
     <!-- PERF 2026-08-22: Google Fonts stylesheet loads ASYNC (media=print swap
        trick) instead of render-blocking. display=swap already renders text in
        fallback fonts, so nothing waits on this fetch anymore. The swap to

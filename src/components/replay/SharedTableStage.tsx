@@ -1,3 +1,4 @@
+import { clearSeatWagers } from '../table/wagerClearance';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -188,6 +189,10 @@ export default function SharedTableStage({
       window.removeEventListener('resize', measure);
     };
   }, []);
+  // A recorded chair position does not include the rendered wager width.
+  useLayoutEffect(() => {
+    if (scaler.current) clearSeatWagers(scaler.current);
+  });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;
   const readAnimationSpeed = useCallback(
@@ -201,21 +206,28 @@ export default function SharedTableStage({
   );
   const heroSeat = model.players.find((p) => p.userId === heroId)?.seat ?? 0;
   const seats = rotateSeatsForHero(ring, heroSeat);
+  const heroVisualIndex = heroSeat > 0 ? seats[heroSeat - 1]?.visualIndex : undefined;
+  const isTournament = Boolean(model.tournamentId);
   const viewerDeckStyle = useDeckStyle();
   const deckStyle = resolveReplayDeckStyle(viewerDeckStyle, appearance);
   const button = seats[(model.buttonSeat ?? 0) - 1];
+  const portraitViewport = size.h > size.w;
   const pods = ring.map((pos) =>
     seatPodPx(size.viewport, pos.y >= 100 && pos.x === 50, size.w, {
       seats: ring.length,
       canvasHeightPx: size.h,
+      tournament: isTournament,
+      portraitViewport,
     })
   );
   const markerSize = {
+    desktopRail: size.viewport > PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
     ...size,
-    railBets: size.viewport <= 480 && size.h > size.w,
+    railBets: size.viewport <= 480 && portraitViewport,
     portraitTags:
       size.viewport <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX && window.innerHeight > size.viewport,
     portraitTaper: heroSeat ? undefined : 0,
+    portraitViewport,
   };
   const fallbackPositions = ring.map((pos, i) =>
     fitSeatToViewport(pos, markerSize, size.viewport, pods[i], size.left, ring.length)
@@ -265,11 +277,12 @@ export default function SharedTableStage({
     <TableAnimationClock.Provider value={readAnimationSpeed}>
       <FaceDeckContext.Provider value={appearance?.faceDeck}>
         <section
-          className="table-page shared-table-stage"
+          className={`table-page shared-table-stage${isTournament ? ' table-page--tournament' : ''}`}
           aria-label={frame.caption}
           data-button-theme={appearance?.buttonSkin ?? 'classic-white'}
           data-cards-theme={normalizeCardBack(appearance?.cardBack)}
           data-seats={ring.length}
+          data-replay-rail={!hasGeometry && markerSize.desktopRail ? 'desktop' : undefined}
           data-boards={visibleBoards > 1 ? visibleBoards : undefined}
           data-hero={!!heroSeat}
           style={
@@ -410,6 +423,10 @@ export default function SharedTableStage({
               <DealerButton
                 dealerVisualIndex={button.visualIndex}
                 seatPositions={fitted}
+                scalerSize={markerSize}
+                stageWidth={size.viewport}
+                heroVisualIndex={heroVisualIndex}
+                tournament={isTournament}
                 isVisible
                 playSounds={false}
               />
@@ -463,7 +480,7 @@ export default function SharedTableStage({
                   key={p.seat}
                   data-seat-wrapper={p.seat}
                   style={pos}
-                  className={`seat-wrapper${own ? ' seat-wrapper--hero' : ''}${spot.y < 20 ? ' seat-wrapper--top seat-wrapper--cap' : ''}${revealed ? ' seat-wrapper--showing' : ''}`}
+                  className={`seat-wrapper${own ? ' seat-wrapper--hero' : ''}${spot.y < 20 ? (isTournament ? ' seat-wrapper--cap' : ' seat-wrapper--top seat-wrapper--cap') : ''}${revealed ? ' seat-wrapper--showing' : ''}`}
                 >
                   <SeatSlot
                     seatNumber={p.seat}

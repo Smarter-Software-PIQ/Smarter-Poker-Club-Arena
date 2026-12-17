@@ -8,8 +8,10 @@
  * Shows add-on cost, chips received, wallet balance, and countdown timer.
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useDialogEscape } from '../../hooks/useDialogEscape';
+import { serverNow } from '../../utils/serverClock';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './AddOnModal.css';
 import { haptic, soundService } from '../../services/SoundService';
@@ -19,6 +21,7 @@ import { money } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 
 interface AddOnModalProps {
   isVisible: boolean;
@@ -53,10 +56,13 @@ interface AddOnModalProps {
    */
   diamondGamesClubId?: string | null;
   onPlayDiamonds?: (path: string) => void;
+  /** Optional club cashier / diamond wallet shortcut when walletBalance < totalCost. */
+  onTopUpAccount?: () => void;
+  tournamentId?: string | null;
 }
 
 function secondsUntilAddOnDeadline(endsAtMs: number): number {
-  return Number.isFinite(endsAtMs) ? Math.max(0, Math.ceil((endsAtMs - Date.now()) / 1000)) : 0;
+  return Number.isFinite(endsAtMs) ? Math.max(0, Math.ceil((endsAtMs - serverNow()) / 1000)) : 0;
 }
 
 function chipLabel(formattedAmount: string): string {
@@ -85,8 +91,11 @@ export default function AddOnModal({
   onDecline,
   diamondGamesClubId,
   onPlayDiamonds,
+  onTopUpAccount,
+  tournamentId,
 }: AddOnModalProps) {
-  const dialogRef = useFocusTrap(isVisible, '#addon-title');
+  const titleId = useId();
+  const dialogRef = useFocusTrap(isVisible, '.addon-console__title');
   // Capture the relative fallback once per offer/presentation, not once per
   // timer tick or wallet render. The persisted server deadline always wins.
   const fallbackDeadlineRef = useRef<{
@@ -102,7 +111,7 @@ export default function AddOnModal({
     fallbackDeadlineRef.current = {
       isVisible,
       seconds: initialTime,
-      endsAtMs: Date.now() + (Number.isFinite(initialTime) ? Math.max(0, initialTime) : 0) * 1000,
+      endsAtMs: serverNow() + (Number.isFinite(initialTime) ? Math.max(0, initialTime) : 0) * 1000,
     };
   }
   const deadlineMs = Number.isFinite(endsAtMs)
@@ -210,7 +219,14 @@ export default function AddOnModal({
       setDecided(true);
       confirmationNeededRef.current = !ok;
       setResult(ok ? 'accepted' : 'unknown');
-      if (!ok) {
+      if (ok) {
+        recordAddOnFunnelEvent('completed', { tournamentId, arenaAsset: arenaAsset ?? null });
+      } else {
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId,
+          arenaAsset: arenaAsset ?? null,
+          reason: 'unconfirmed',
+        });
         setFailureMessage('The Purchase May Have Completed. Retry To Confirm The Same Purchase.');
       }
     } catch (error) {
@@ -219,6 +235,11 @@ export default function AddOnModal({
         decidedRef.current = false;
         setDecided(false);
         setResult(null);
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId,
+          arenaAsset: arenaAsset ?? null,
+          reason: error.message === PLATFORM_FROZEN_MESSAGE ? 'platform_frozen' : 'not_submitted',
+        });
         setFailureMessage(
           // Maintenance break refusal is definitive (2026-10-16).
           error.message === PLATFORM_FROZEN_MESSAGE
@@ -231,6 +252,11 @@ export default function AddOnModal({
       decidedRef.current = true;
       setDecided(true);
       setResult('unknown');
+      recordAddOnFunnelEvent('rejected', {
+        tournamentId,
+        arenaAsset: arenaAsset ?? null,
+        reason: 'error_unconfirmed',
+      });
       setFailureMessage('The Purchase May Have Completed. Retry To Confirm The Same Purchase.');
     } finally {
       processingRef.current = false;
@@ -249,13 +275,24 @@ export default function AddOnModal({
     if (!confirmationNeededRef.current && result !== 'accepted') {
       setDecided(true);
       setResult('declined');
+      recordAddOnFunnelEvent('declined', { tournamentId, arenaAsset: arenaAsset ?? null });
     }
     onDecline();
   };
 
+  useDialogEscape(isVisible, handleDecline, false, processing);
+
+  useEffect(() => {
+    if (isVisible) recordClockSkewSample('addon');
+  }, [isVisible]);
+
   if (!isVisible) return null;
 
   const unknown = result === 'unknown';
+  const shortfall =
+    priceKnown && walletKnown && !canAfford
+      ? Math.max(0, Math.round((totalCost - walletBalance) * 100) / 100)
+      : 0;
   const primaryLabel = processing
     ? 'Processing...'
     : unknown
@@ -270,10 +307,7 @@ export default function AddOnModal({
         className="addon-console"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="addon-title"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') handleDecline();
-        }}
+        aria-labelledby={titleId}
       >
         <div className="addon-console__canvas">
           <img
@@ -290,7 +324,7 @@ export default function AddOnModal({
             disabled={processing}
             onClick={handleDecline}
           />
-          <h2 id="addon-title" tabIndex={-1} className="addon-console__title">
+          <h2 id={titleId} tabIndex={-1} className="addon-console__title">
             <AddOnText>Add-On Available</AddOnText>
           </h2>
           <p className="addon-console__subtitle">One Add-On Per Player</p>
@@ -359,8 +393,32 @@ export default function AddOnModal({
             <p role="alert">Wallet Balance Unavailable - Cannot Purchase Right Now</p>
           )}
           {!decided && priceKnown && walletKnown && !canAfford && (
-            <p role="alert">Insufficient Balance - You Need {fundingLabel(totalCost)}</p>
+            <p role="alert">
+              Insufficient Balance - You Need {fundingLabel(totalCost)}
+              {shortfall > 0 && fundingKnown ? ` (${fundingLabel(shortfall)} Short)` : ''}
+            </p>
           )}
+          {!decided &&
+            !processing &&
+            priceKnown &&
+            walletKnown &&
+            !canAfford &&
+            fundingKnown &&
+            onTopUpAccount && (
+              <button
+                type="button"
+                className="addon-console__topup-btn"
+                onClick={() => {
+                  recordAddOnFunnelEvent('topup_clicked', {
+                    tournamentId,
+                    arenaAsset: arenaAsset ?? null,
+                  });
+                  onTopUpAccount();
+                }}
+              >
+                {arenaAsset === 'diamonds' ? 'Get Diamonds' : 'Open Cashier'}
+              </button>
+            )}
           {!decided &&
             priceKnown &&
             walletKnown &&

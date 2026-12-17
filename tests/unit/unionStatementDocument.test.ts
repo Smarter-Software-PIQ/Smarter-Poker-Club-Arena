@@ -101,6 +101,24 @@ describe('union statement document', () => {
     expect(doc.amountToSettleAfterAdjustments).toBe('5,921.71');
   });
 
+  it('prints no retired ECO charge on a weekly collection invoice (MIDWAY-2026-000064, 2026-12-14)', () => {
+    const club = {
+      ...kings(false),
+      weekly_collection: {
+        net_before_advances: 6042.96,
+        prior_advance_to_union: 0,
+        net_after_advances: 6042.96,
+      },
+      paid_total: 0,
+      remaining_unpaid: 6042.96,
+    };
+    const doc = buildUnionStatementDocument(club, 'Midway Union');
+    const labels = doc.lines.map((l) => l.label);
+    expect(labels.some((label) => /ECO|Profit Base/.test(label))).toBe(false);
+    expect(doc.notes.some((note) => /ECO/.test(note))).toBe(false);
+    expect(value(doc.lines, 'Invoice At Issue (Positive Club Owes)')).toBe('6,042.96');
+  });
+
   it('prints a statement with no adjustments and says so', () => {
     const doc = buildUnionStatementDocument(kings(false), 'Midway Union');
     expect(value(doc.header, 'Amount To Settle')).toBe('6,042.96');

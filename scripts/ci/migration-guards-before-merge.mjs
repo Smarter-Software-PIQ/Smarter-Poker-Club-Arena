@@ -69,6 +69,7 @@ import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
 import {
   evidenceFromEnv,
+  parseTableStats,
   planRehearsal,
   readTree,
   rehearsalSQL,
@@ -86,12 +87,28 @@ import {
   backfillExemptionAnnotation,
   unbatchedHotTableBackfillFindings,
 } from './migration-unbatched-backfill-guard.mjs';
+import {
+  TABLE_SIZE_AND_LOCK_GUARD_FROM,
+  MAX_ORDINARY_CONCURRENT_INDEX_PAGES,
+  HOT_ACCESS_EXCLUSIVE_TABLES,
+  TABLE_SIZE_AND_LOCK_GUARD_NAME,
+  stripCommentsAndDollarQuotes,
+  buildTableStatsMap,
+  tableSizeAndLockFindings,
+} from './migration-table-size-and-lock-guard.mjs';
 
 export {
   HOT_BACKFILL_TABLES,
   BACKFILL_GUARD_NAME,
   backfillExemptionAnnotation,
   unbatchedHotTableBackfillFindings,
+  TABLE_SIZE_AND_LOCK_GUARD_FROM,
+  MAX_ORDINARY_CONCURRENT_INDEX_PAGES,
+  HOT_ACCESS_EXCLUSIVE_TABLES,
+  TABLE_SIZE_AND_LOCK_GUARD_NAME,
+  stripCommentsAndDollarQuotes,
+  buildTableStatsMap,
+  tableSizeAndLockFindings,
 };
 
 const MD5 = /^[0-9a-f]{32}$/;
@@ -995,8 +1012,14 @@ export function planGuardCheck(files, installed, changed, evidence = {}) {
   return { checked, skipped, prerequisites };
 }
 
-/** Final verdict of one file: the exact half governs; unbatched hot-table backfills fail even when an empty copy installs; the static half decides when it cannot install. */
-export function verdict(exact, pins, guards = { findings: [] }, backfills = { findings: [] }) {
+/** Final verdict of one file: the exact half governs; unbatched hot-table backfills and table-size/hot-lock violations fail even when an empty copy installs; the static half decides when it cannot install. */
+export function verdict(
+  exact,
+  pins,
+  guards = { findings: [] },
+  backfills = { findings: [] },
+  sizeAndLockFindings = []
+) {
   if (exact.outcome === 'guard-refused')
     return { fail: true, by: 'exact', reason: `${exact.guard}: ${exact.detail}` };
   if (exact.outcome === 'unclassified-guard')
@@ -1012,10 +1035,20 @@ export function verdict(exact, pins, guards = { findings: [] }, backfills = { fi
       reason: `${exact.guard}${exact.probe ? ` (${exact.probe})` : ''}: ${exact.detail}`,
     };
   const backfillReasons = (backfills?.findings ?? []).map((b) => `${b.guard}: ${b.reason}`);
-  if (backfillReasons.length)
-    return { fail: true, by: 'static', reason: backfillReasons.join('; ') };
-  if (exact.outcome === 'installed') return { fail: false, by: 'exact' };
+  const sizeAndLockList = Array.isArray(sizeAndLockFindings)
+    ? sizeAndLockFindings
+    : (sizeAndLockFindings?.findings ?? []);
+  const sizeAndLockReasons = sizeAndLockList.map((f) =>
+    f.guard ? `${f.guard}: ${f.reason}` : f.reason
+  );
+  const alwaysFailStatic = [...backfillReasons, ...sizeAndLockReasons];
+  if (exact.outcome === 'installed') {
+    if (alwaysFailStatic.length)
+      return { fail: true, by: 'static', reason: alwaysFailStatic.join('; ') };
+    return { fail: false, by: 'exact' };
+  }
   const reasons = [
+    ...alwaysFailStatic,
     ...pins.stale.map(describe),
     ...guards.findings.map((g) => `${g.guard}: ${g.reason}`),
   ];
@@ -1151,6 +1184,20 @@ function rehearse() {
       '- restored copy: its catalog could not be read; exact results are reported but compared to nothing.'
     );
 
+  // Read captured table-stats.json when present (exported by capture job into
+  // window-rehearsal-schema and downloaded into CAPTURE_DIR) so Check 1 can
+  // enforce MAX_ORDINARY_CONCURRENT_INDEX_PAGES against production rel_pages.
+  const tableStatsPath = join(CAPTURE_DIR, 'table-stats.json');
+  const tableStatsRows = existsSync(tableStatsPath)
+    ? parseTableStats(readFileSync(tableStatsPath, 'utf8'))
+    : [];
+  const tableStatsMap = buildTableStatsMap(tableStatsRows);
+  if (tableStatsRows.length) {
+    say(
+      `- table-size metadata: loaded ${tableStatsRows.length} tables from table-stats.json (ordinary concurrent-index ceiling: ${MAX_ORDINARY_CONCURRENT_INDEX_PAGES} rel_pages).`
+    );
+  }
+
   // Static answers first, before any file or event trigger touches the copy.
   const statics = new Map();
   for (const name of plan.checked) {
@@ -1179,7 +1226,8 @@ function rehearse() {
             };
     }
     const backfills = unbatchedHotTableBackfillFindings(sql);
-    statics.set(name, { sql, pins, guards, backfills, fns });
+    const sizeAndLock = tableSizeAndLockFindings(name, sql, tableStatsMap);
+    statics.set(name, { sql, pins, guards, backfills, sizeAndLock, fns });
   }
 
   // As postgres, the role production's event triggers belong to: Supabase
@@ -1227,7 +1275,7 @@ function rehearse() {
   const guardFns = arm.armed.map((a) => a.fn);
   let failed = false;
   for (const name of plan.checked) {
-    const { sql, pins, guards, backfills, fns } = statics.get(name);
+    const { sql, pins, guards, backfills, sizeAndLock, fns } = statics.get(name);
     let exact;
     try {
       const r = psql(instrumentProbesSQL(pinRehearsalSQL(name, sql)));
@@ -1236,7 +1284,7 @@ function rehearse() {
     } catch (e) {
       exact = { outcome: 'not-installable', detail: e.message };
     }
-    const v = verdict(exact, pins, guards, backfills);
+    const v = verdict(exact, pins, guards, backfills, sizeAndLock);
     failed ||= v.fail;
     say('');
     say(`#### \`${name}\`: ${v.fail ? '**FAIL**' : 'ok'} (decided by the ${v.by} half)`);
@@ -1249,6 +1297,7 @@ function rehearse() {
     for (const f of pins.findings) say(`  - pin: ${describe(f)} -> ${f.verdict}`);
     for (const g of guards.findings) say(`  - guard: ${g.guard}: ${g.reason}`);
     for (const b of backfills.findings) say(`  - backfill: ${b.guard}: ${b.reason}`);
+    for (const s of sizeAndLock) say(`  - table-size/lock: ${s.guard}: ${s.reason}`);
     if (backfills.exemptedBy)
       say(
         `  - note: unbatched backfill guard exempted by ${backfills.exemptedBy.tag}: ${backfills.exemptedBy.reason}`
@@ -1266,7 +1315,7 @@ function rehearse() {
   say('');
   if (failed) {
     say(
-      "A migration this pull request adds or changes would be refused by one of production's DDL guards after merge. Fix the file as the refusal says (move a pin or declare `-- @stale-pin-ok`; register a money RPC in ca_money_rpc_registry ABOVE its CREATE FUNCTION; never set a function back to a superseded body; batch hot-table UPDATE / INSERT ... SELECT with a WHERE / LIMIT / cursor or declare `-- @bounded-backfill:` / `-- @offline-budget:`), then push again."
+      "A migration this pull request adds or changes would be refused by one of production's DDL guards after merge. Fix the file as the refusal says (move a pin or declare `-- @stale-pin-ok`; register a money RPC in ca_money_rpc_registry ABOVE its CREATE FUNCTION; never set a function back to a superseded body; batch hot-table UPDATE / INSERT ... SELECT with a WHERE / LIMIT / cursor or declare `-- @bounded-backfill:` / `-- @offline-budget:`; move hot-table exclusive DDL or non-concurrent DROP INDEX into `-- @install-window: daily-maintenance`; avoid unbudgeted CREATE INDEX CONCURRENTLY on tables exceeding MAX_ORDINARY_CONCURRENT_INDEX_PAGES or declare `-- @large-table-index-ok:`), then push again."
     );
     return 1;
   }

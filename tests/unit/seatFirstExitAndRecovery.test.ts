@@ -121,9 +121,9 @@ describe('seat-first can turn back ON, not only off', () => {
   });
 });
 
-describe('only a heads-up SNG is seat-first in the game lobby panel', () => {
+describe('the persisted format decides seat-first entry in the game lobby panel', () => {
   it('multi-seat SNGs are not sent down the seat-first path', () => {
     const panel = read('components/lobby/GameLobbyPanel.tsx');
-    expect(panel).toContain("entry.kind === 'sng' && entry.capacity > 0 && entry.capacity <= 2");
+    expect(panel).toContain("entry.kind === 'sng' && isSeatFirstTournament(t)");
   });
 });

@@ -6,10 +6,6 @@
  * Phase timings mirror the constants in BombPotOverlay.tsx (T_FUSE etc.) and
  * scale with --animation-speed, the table-wide multiplier.
  *
- * ART UPGRADE 2026-08-21: the bomb body is the throwables 3D render, radially
- * masked so its black studio backdrop vanishes into the felt. Everything else
- * here (wick flame, sparks, fireball, shockwaves, embers, smoke, exploding
- * letters) is original CSS.
  */
 
 .bomb-pot-overlay {
@@ -42,16 +38,12 @@
   }
 }
 
-/* The 3D render. The radial mask is what makes the studio-black backdrop
-   disappear — without it the bomb arrives as a black square on the felt. */
 .bpo-bomb-art {
   width: 100%;
   height: 100%;
   object-fit: contain;
   -webkit-user-drag: none;
   user-select: none;
-  -webkit-mask-image: radial-gradient(circle, #000 58%, transparent 76%);
-  mask-image: radial-gradient(circle, #000 58%, transparent 76%);
 }
 
 /* Fallback bomb when the render cannot load — a plain dark sphere + cap.
@@ -150,89 +142,12 @@
 
 .bpo-wick {
   position: absolute;
-  top: 12%;
-  right: 20%;
-  width: 30px;
-  height: 40px;
-}
-
-/* Outer flame body — teardrop, flickering scale + lean */
-.bpo-wick-flame {
-  position: absolute;
-  inset: 0;
-  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
-  background: radial-gradient(
-    ellipse at 50% 70%,
-    #fff7c4 0%,
-    #ffd23e 34%,
-    #ff8a1c 62%,
-    rgba(255, 80, 0, 0) 82%
-  );
-  transform-origin: 50% 100%;
-  animation: bpoFlicker calc(0.16s * var(--bpo-s)) ease-in-out infinite alternate;
-}
-
-/* Hot white core, flickering off-beat from the body so the flame reads alive */
-.bpo-wick-core {
-  position: absolute;
-  left: 27%;
-  top: 30%;
-  width: 46%;
-  height: 50%;
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: radial-gradient(
-    ellipse at 50% 72%,
-    #ffffff 0%,
-    #ffe89a 55%,
-    rgba(255, 200, 80, 0) 86%
-  );
-  transform-origin: 50% 100%;
-  animation: bpoFlickerCore calc(0.11s * var(--bpo-s)) ease-in-out infinite alternate;
-}
-
-@keyframes bpoFlicker {
-  from {
-    transform: scale(0.82, 0.9) rotate(-7deg);
-    opacity: 0.88;
-  }
-  to {
-    transform: scale(1.14, 1.16) rotate(8deg);
-    opacity: 1;
-  }
-}
-
-@keyframes bpoFlickerCore {
-  from {
-    transform: scale(0.7, 0.86) rotate(6deg);
-  }
-  to {
-    transform: scale(1.16, 1.1) rotate(-6deg);
-  }
-}
-
-/* Sparks peeling off the wick and drifting up */
-.bpo-wick-spark {
-  position: absolute;
-  left: 50%;
-  top: 20%;
-  width: 3px;
-  height: 3px;
-  margin-left: -1.5px;
-  border-radius: 50%;
-  background: #ffd876;
-  box-shadow: 0 0 6px rgba(255, 180, 60, 0.9);
-  animation: bpoSpark calc(0.7s * var(--bpo-s)) ease-out infinite;
-}
-
-@keyframes bpoSpark {
-  0% {
-    transform: translate(0, 0) scale(1);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--spark-x), -46px) scale(0.2);
-    opacity: 0;
-  }
+  top: -71.94%;
+  left: -30.58%;
+  width: 172.66%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
 }
 
 /* ── Phase 3: the blast ──────────────────────────────────────────────── */
@@ -494,9 +409,6 @@
   .bpo-bomb--drop,
   .bpo-bomb--fuse,
   .bpo-bomb-glow,
-  .bpo-wick-flame,
-  .bpo-wick-core,
-  .bpo-wick-spark,
   .bpo-flash,
   .bpo-fireball,
   .bpo-shock,

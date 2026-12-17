@@ -272,13 +272,16 @@ describe('bounded isolated Horse journal publisher', () => {
     ]);
     expect((p as unknown as { queuedBytes: number }).queuedBytes).toBe(0);
   });
-  it('subtracts queuedBytes on ACK with horseJournalJson(head) matching enqueue accounting', () => {
+  it('subtracts exact cached enqueue horseJournalJson bytes on ACK without re-canonicalizing head', () => {
     const source = readFileSync(
       join(process.cwd(), 'src/services/HorseDecisionJournal.ts'),
       'utf8'
     );
-    expect(source).toContain('this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));');
+    expect(source).toContain('const bytes = Buffer.byteLength(horseJournalJson(record));');
+    expect(source).toContain('this.queue.push({ record, bytes });');
+    expect(source).toContain('this.queuedBytes = Math.max(0, this.queuedBytes - head.bytes);');
     expect(source).not.toContain('this.queuedBytes -= Buffer.byteLength(JSON.stringify(head));');
+    expect(source).not.toContain('this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));');
   });
   it('counts a Phase 15.1 plan receipt durable only on its exact fsynced ACK, never on enqueue', async () => {
     const w = new FakeWorker(),
@@ -1941,6 +1944,8 @@ describe('/health shows every decision shard, never only the one that answered l
     expect(m.horseDecisionJournalHealth()).toMatchObject({
       mode: 'ready',
       catalogBytes: 4_150_000_000,
+      maxCatalogBytes: 4 * STATS_ARCHIVE.maxCatalogBytes,
+      appliedMaxCatalogBytes: 4 * STATS_ARCHIVE.appliedMaxCatalogBytes,
       publishers: { total: 4, byMode: { ready: 4 } },
     });
 
@@ -2026,6 +2031,7 @@ describe('the journal says why it stopped and shows itself to /health', () => {
       appliedMaxCatalogBytes: null,
       maxCatalogBytes: null,
       catalogBytes: null,
+      freelistBytes: null,
       segments: null,
       maxSegments: null,
       publishedSegments: null,
@@ -2199,6 +2205,65 @@ describe('a writer that never said READY never started', () => {
       await p.stop();
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it('wires freelistBytes through publisher STATS -> health() and sums across relayed shards (2026-12-15 Wave 3B)', async () => {
+    const w = new FakeWorker();
+    const p = new HorseDecisionJournalPublisher(w, () => {});
+    w.emit({ type: 'READY' });
+    p.health();
+    w.emit({
+      type: 'STATS',
+      stats: { archive: { ...STATS_ARCHIVE, freelistBytes: 16_384 } },
+    });
+    expect(p.health().freelistBytes).toBe(16_384);
+    await p.stop();
+
+    const prevDir = process.env.HORSE_DECISION_JOURNAL_DIR;
+    process.env.HORSE_DECISION_JOURNAL_DIR = join(tmpdir(), 'test-journal-freelist');
+    try {
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 8_192,
+          statsAgeMs: 10,
+          reportAgeMs: null,
+        },
+        'shard-a'
+      );
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 24_576,
+          statsAgeMs: 5,
+          reportAgeMs: null,
+        },
+        'shard-b'
+      );
+      const combined = horseDecisionJournalHealth();
+      expect(combined.freelistBytes).toBe(32_768);
+      // Wave 4B: maxCatalogBytes and appliedMaxCatalogBytes sum across all active reporting shards
+      const reportingShards = combined.publishers?.total ?? 2;
+      expect(combined.maxCatalogBytes).toBe(reportingShards * STATS_ARCHIVE.maxCatalogBytes);
+      expect(combined.appliedMaxCatalogBytes).toBe(
+        reportingShards * STATS_ARCHIVE.appliedMaxCatalogBytes
+      );
+    } finally {
+      if (prevDir === undefined) delete process.env.HORSE_DECISION_JOURNAL_DIR;
+      else process.env.HORSE_DECISION_JOURNAL_DIR = prevDir;
     }
   });
 });

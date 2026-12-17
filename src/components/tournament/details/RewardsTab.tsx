@@ -362,9 +362,7 @@ export default function RewardsTab({
   const unitMoney = useCallback(
     (n: number | null | undefined) => {
       if (isSatellite) return planMoney(n ?? 0);
-      return normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
-        ? chips(n)
-        : formatPrizeAtUnit(n, unitCents);
+      return formatPrizeAtUnit(n, unitCents);
     },
     [isSatellite, planMoney, unitCents]
   );
@@ -473,7 +471,9 @@ export default function RewardsTab({
         }
       }
     };
-    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load());
+    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
     void load();
     return () => {
       cancelled = true;
@@ -1669,7 +1669,11 @@ export default function RewardsTab({
                     </span>
                   ) : (
                     <span className="tl-num tl-num--accent rw-prize">
-                      {hasRecordedPrize ? unitMoney(recordedPrize) : prize > 0 ? chips(prize) : '-'}
+                      {hasRecordedPrize
+                        ? unitMoney(recordedPrize)
+                        : prize > 0
+                          ? unitMoney(prize)
+                          : '-'}
                     </span>
                   )}
                 </li>

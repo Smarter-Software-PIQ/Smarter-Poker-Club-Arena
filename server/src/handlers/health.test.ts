@@ -136,6 +136,7 @@ describe('handleHealth', () => {
       appliedMaxCatalogBytes: 6 * 1024 * 1024 * 1024,
       maxCatalogBytes: 6 * 1024 * 1024 * 1024,
       catalogBytes: 6 * 1024 * 1024 * 1024,
+      freelistBytes: 0,
       segments: 500_000,
       maxSegments: 500_000,
       publishedSegments: 499_999,

@@ -106,7 +106,9 @@ export function useMysteryBountyPoolSoFar(
         }
       }
     };
-    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load());
+    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
     void load();
     return () => {
       alive = false;

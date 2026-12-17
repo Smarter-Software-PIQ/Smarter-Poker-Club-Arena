@@ -7,6 +7,7 @@
  * must call a bounded batch pruner function or supply BOTH an explicit `LIMIT`
  * clause and a `-- @bounded-cron-delete: <reason>` comment.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import {
@@ -95,5 +96,26 @@ describe('no unbatched DELETEs in pg_cron jobs', () => {
     const { checkedCount, violations } = checkMigrationsDir(MIGRATIONS_DIR);
     expect(checkedCount).toBeGreaterThan(0);
     expect(violations).toEqual([]);
+  });
+
+  it('staggers high-IOPS pruning crons via cron.alter_job and materializes prune_horse_dealt_hole_cards page (2026-12-15)', () => {
+    const sql = readFileSync(
+      join(
+        MIGRATIONS_DIR,
+        '20261215181000_stagger_pruning_crons_and_materialize_hole_card_prune.sql'
+      ),
+      'utf8'
+    );
+    expect(sql.trimEnd().endsWith('COMMIT;')).toBe(true);
+    expect(sql).toContain('ad077953249c3642cd47fc0df0f059ea');
+    expect(sql).toContain('WITH page AS MATERIALIZED (');
+    expect(sql).toContain('PERFORM cron.alter_job(');
+    expect(sql).not.toMatch(/^\s*UPDATE\s+cron\.job\b/im);
+    expect(sql).toContain("schedule := '6,16,26,36,46,56 * * * *'");
+    expect(sql).toContain('prune_horse_dealt_hole_cards(5000)');
+    expect(sql).toContain("schedule := '1-56/5 * * * *'");
+    expect(sql).toContain('fn_ca_prune_hand_fact_projection_receipts(1500)');
+    expect(sql).toContain("schedule := '8,18,28,38,48,58 * * * *'");
+    expect(sql).toContain('prune_horse_decision_records(10000)');
   });
 });

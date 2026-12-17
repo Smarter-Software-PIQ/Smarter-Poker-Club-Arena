@@ -54,6 +54,10 @@ import {
  */
 
 import { supabase } from './supabase.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { reportError } from './errorReporter.js';
 import { IN_LIST_CHUNK, selectInChunks } from './supabase/chunkedIn.js';
@@ -489,7 +493,7 @@ export class HorseSessionRotator {
     if (!this.lifecycleIsCurrent(generation) || this.inFlightRotations.size > 0) return;
 
     let tracked!: Promise<void>;
-    tracked = this.rotate(generation)
+    tracked = runInBackgroundDbLane('HorseSessionRotator', () => this.rotate(generation))
       .catch((err) => reportError(err, 'HorseSessionRotator.cycle'))
       .finally(() => this.inFlightRotations.delete(tracked));
     this.inFlightRotations.add(tracked);
@@ -1077,20 +1081,24 @@ export class HorseSessionRotator {
 
     // V8: end any due short breaks FIRST — sitting a horse back in is never
     // rate-limited.
-    for (const [key, info] of [...this.breaks]) {
-      if (!this.lifecycleIsCurrent(generation)) return;
-      if (Date.now() < info.sitBackAt) continue;
-      this.breaks.delete(key);
-      try {
-        const breakEngine = this.getEngine(info.tableId);
-        /* The account's own client sat out during the break: the pause is the
-           player's now, and ending the break must not end it (2026-10-22). */
-        if (HorseSessionRotator.clientSitOutStands(breakEngine, info.userId)) continue;
-        breakEngine?.sitOut?.(info.userId, false);
-      } catch (err) {
-        reportError(err, 'HorseSessionRotator.sitBack');
+    const breakLoopContinued = runOutsideBackgroundDbLane(() => {
+      for (const [key, info] of [...this.breaks]) {
+        if (!this.lifecycleIsCurrent(generation)) return false;
+        if (Date.now() < info.sitBackAt) continue;
+        this.breaks.delete(key);
+        try {
+          const breakEngine = this.getEngine(info.tableId);
+          /* The account's own client sat out during the break: the pause is the
+             player's now, and ending the break must not end it (2026-10-22). */
+          if (HorseSessionRotator.clientSitOutStands(breakEngine, info.userId)) continue;
+          breakEngine?.sitOut?.(info.userId, false);
+        } catch (err) {
+          reportError(err, 'HorseSessionRotator.sitBack');
+        }
       }
-    }
+      return true;
+    });
+    if (!breakLoopContinued) return;
 
     /**
      * A BREAK THE PROCESS FORGOT IS STILL A BREAK (2026-09-09).
@@ -1126,7 +1134,10 @@ export class HorseSessionRotator {
         if (HorseSessionRotator.clientSitOutStands(engine, userId)) continue;
         this.sitBackRestoredKeys.add(key);
         try {
-          const res = engine?.sitOut?.(userId, false);
+          const res = runOutsideBackgroundDbLane(() => {
+            const res = engine?.sitOut?.(userId, false);
+            return res;
+          });
           if (res?.success) sitBackRestored++;
         } catch (err) {
           reportError(err, 'HorseSessionRotator.sitBackRestored');
@@ -1208,7 +1219,9 @@ export class HorseSessionRotator {
       );
       if (!horseSeat) continue;
       try {
-        const result = await engine.leaveTable(horseSeat.user_id);
+        const result = await runOutsideBackgroundDbLane(
+          async () => await engine.leaveTable(horseSeat.user_id)
+        );
         if (!this.lifecycleIsCurrent(generation)) return;
         this.noteLeaveResult(tableId, horseSeat.user_id, result);
         if (result.success) {
@@ -1443,7 +1456,7 @@ export class HorseSessionRotator {
           continue;
         }
         try {
-          const result = await engine.leaveTable(uid);
+          const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, uid, result);
           if (result.success) {
@@ -1542,7 +1555,7 @@ export class HorseSessionRotator {
         if (!engine) break;
         const uid = String(goer.user_id);
         try {
-          const result = await engine.leaveTable(uid);
+          const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(drainTableId, uid, result);
           if (result.success) {
@@ -1584,9 +1597,9 @@ export class HorseSessionRotator {
           !this.isLeaveHeld(drainTableId, last, Date.now(), false)
         ) {
           try {
-            const result = await engine.leaveTable(
-              last,
-              ...this.confirmIfOwed(drainTableId, last, engine)
+            const result = await runOutsideBackgroundDbLane(
+              async () =>
+                await engine.leaveTable(last, ...this.confirmIfOwed(drainTableId, last, engine))
             );
             if (!this.lifecycleIsCurrent(generation)) return;
             this.noteLeaveResult(drainTableId, last, result);
@@ -1809,7 +1822,9 @@ export class HorseSessionRotator {
           }
           if (amount >= bb) {
             try {
-              await engine.addChips(seat.user_id, amount);
+              await runOutsideBackgroundDbLane(
+                async () => await engine.addChips!(seat.user_id, amount)
+              );
             } catch (err) {
               reportError(err, 'HorseSessionRotator.topUp');
             }
@@ -2094,7 +2109,9 @@ export class HorseSessionRotator {
         !this.owesBigPotOrbit(best.seat.user_id, engine)
       ) {
         try {
-          const result = await engine.leaveTable(best.seat.user_id);
+          const result = await runOutsideBackgroundDbLane(
+            async () => await engine.leaveTable(best.seat.user_id)
+          );
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, best.seat.user_id, result);
           if (result.success) {
@@ -2139,7 +2156,7 @@ export class HorseSessionRotator {
         });
         if (plan) {
           try {
-            const res = engine.sitOut(seat.user_id, true);
+            const res = runOutsideBackgroundDbLane(() => engine.sitOut!(seat.user_id, true));
             if (res.success) {
               breakTaken = true;
               departedThisCycle.add(`${tableId}:${seat.user_id}`);
@@ -2288,9 +2305,9 @@ export class HorseSessionRotator {
         // HIT AND RUN: alone at the table there is nobody to have hit and run
         // from; a person here confirms and is released at once, and so is a
         // horse.
-        const result = await engine.leaveTable(
-          userId,
-          ...this.confirmIfOwed(c.tableId, userId, engine)
+        const result = await runOutsideBackgroundDbLane(
+          async () =>
+            await engine.leaveTable(userId, ...this.confirmIfOwed(c.tableId, userId, engine))
         );
         if (!this.lifecycleIsCurrent(generation)) return stood;
         this.noteLeaveResult(c.tableId, userId, result);
@@ -2460,9 +2477,8 @@ export class HorseSessionRotator {
           // HIT AND RUN: a horse with a booked tournament leaves the way a
           // person would - it confirms, and its cash seat is blinded off for
           // the owed hands while it plays the tournament.
-          const result = await engine.leaveTable(
-            uid,
-            ...this.confirmIfOwed(s.tableId, uid, engine)
+          const result = await runOutsideBackgroundDbLane(
+            async () => await engine.leaveTable(uid, ...this.confirmIfOwed(s.tableId, uid, engine))
           );
           if (!this.lifecycleIsCurrent(generation)) return left;
           this.noteLeaveResult(s.tableId, uid, result);

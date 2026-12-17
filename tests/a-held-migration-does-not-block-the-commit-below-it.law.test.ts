@@ -871,6 +871,42 @@ describe('prequalification-aware pre-soak step-down and hand-back (O37)', () => 
       'RIG_PATHS = ("server/standby", ".github/workflows/backup-engine.yml")'
     );
     expect(source).toContain('git("merge-base", "--is-ancestor", change, restored_by)');
+
+    // 2026-12-15 (#13422 regression): when server/standby/seed-extract.py changes
+    // without touching backup-engine.yml and a parent run restores the copy minutes
+    // after merge, the copy's timestamp is newer than the change and workflow_sha
+    // has no workflow diff, yet restored_by does not carry the standby rig change.
+    // Rule 2 must ALSO check STANDBY_PATHS under CONTROL against restored_by.
+    at('2026-11-29T16:15:00Z', 'checkout', '-q', '-b', 'standby-only', good);
+    mkdirSync(resolve(f.repo, 'server/standby'), { recursive: true });
+    writeFileSync(resolve(f.repo, 'server/standby/seed-extract.py'), '# club_members fix\n');
+    at('2026-11-29T16:15:00Z', 'add', '-A');
+    at('2026-11-29T16:15:00Z', 'commit', '-q', '-m', 'rig: fix standby seed-extract');
+    const standbyChanged = at('2026-11-29T16:15:00Z', 'rev-parse', 'HEAD');
+    const standbyByParent = runDue(
+      f,
+      {
+        SHA: standbyChanged,
+        CONTROL: standbyChanged,
+        GITHUB_SHA: good,
+        COPY_STAMP: young,
+        COPY_RESTORED_BY: good,
+      },
+      { copyMatchesProduction: true, prequal: { [standbyChanged]: 'passed' } }
+    );
+    expect(standbyByParent.status, standbyByParent.stderr).toBe(0);
+    expect(standbyByParent.stderr).toContain(
+      `RIG CHANGED: this copy was restored by a run of ${good.slice(0, 12)}, which does not carry the Backup standby rig change ${standbyChanged.slice(0, 12)}`
+    );
+    expect(standbyByParent.out).toContain('due=true\n');
+
+    const standbyProven = run(standbyChanged, {
+      COPY_STAMP: young,
+      COPY_RESTORED_BY: standbyChanged,
+    });
+    expect(standbyProven.status, standbyProven.stderr).toBe(0);
+    expect(standbyProven.stderr).not.toContain('RIG CHANGED');
+    expect(standbyProven.out).toContain('due=false\n');
   }, 120_000);
 
   // 2026-12-01: runs 46305666542 and 46598193842 each refused a healthy build

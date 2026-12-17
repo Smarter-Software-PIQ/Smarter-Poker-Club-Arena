@@ -70,12 +70,148 @@ async function tokenForConnection(
 
 // ─── Protocol types — mirror server/src/transport/TableStateHub.ts ────────────
 
+/**
+ * Optional tournament-shared HUD snapshot pushed over the existing Engine
+ * WebSocket when supported by the serving engine. Never contains per-player
+ * private fields (such as hero rank/rebuys on anonymous tables).
+ */
+export interface TournamentEngineHudSnapshot {
+  tournamentId?: string;
+  /** Unambiguous 0-based level index (matching `tournaments.current_level`). */
+  levelIndex?: number;
+  /** 1-based display level number (`levelIndex + 1`). */
+  levelNumber?: number;
+  smallBlind?: number;
+  bigBlind?: number;
+  ante?: number;
+  levelEndsAtMs?: number | null;
+  isBreak?: boolean;
+  breakPhase?: 'last_hand' | 'counting_down' | null;
+  breakEndsAtMs?: number | null;
+  tablesFinishing?: number | null;
+  isClockPaused?: boolean;
+  playersRemaining?: number;
+  averageStack?: number;
+  prizePool?: number;
+  prizePoolFinalized?: boolean;
+  handForHand?: boolean;
+  paidPlaces?: number;
+  isAddOnPeriod?: boolean;
+  mysteryTopBountyCents?: number | null;
+  mysteryRemainingEnvelopes?: number | null;
+  /** Stable server timestamp of the last semantic HUD change (ms). */
+  updatedAtMs?: number;
+  /** Server clock (`server_time_ms`) of the enclosing snapshot frame for freshness gating. */
+  snapshotServerTimeMs?: number;
+}
+
 export type EngineSnapshot = Record<string, unknown> & {
   /** Public virtual hand projected onto a physical Lightning anchor. */
   lightning_observer?: boolean;
   /** Table halt reason when projected by the engine (e.g. 'lightning'). */
   dealing_halted_reason?: string | null;
+  /** Optional shared tournament HUD snapshot pushed by the engine. */
+  tournament_hud_snapshot?: TournamentEngineHudSnapshot | null;
+  tournamentHudSnapshot?: TournamentEngineHudSnapshot | null;
 };
+
+/**
+ * Safely extract an optional shared `TournamentEngineHudSnapshot` from a raw
+ * engine snapshot. Returns `null` when absent or malformed so callers fall back
+ * cleanly to coalesced REST standings reads.
+ */
+export function extractTournamentEngineHudSnapshot(
+  snapshot: EngineSnapshot | null | undefined
+): TournamentEngineHudSnapshot | null {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const raw = (snapshot.tournament_hud_snapshot ??
+    snapshot.tournamentHudSnapshot ??
+    null) as Record<string, unknown> | null;
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+  const out: TournamentEngineHudSnapshot = {};
+  if (typeof raw.tournamentId === 'string' && raw.tournamentId) out.tournamentId = raw.tournamentId;
+  else if (typeof raw.tournament_id === 'string' && raw.tournament_id)
+    out.tournamentId = raw.tournament_id;
+  const levelIndex = num(raw.levelIndex ?? raw.level_index);
+  const levelNumber = num(raw.levelNumber ?? raw.level_number);
+  if (levelIndex !== undefined && levelIndex >= 0) {
+    out.levelIndex = Math.trunc(levelIndex);
+    out.levelNumber =
+      levelNumber !== undefined && levelNumber >= 1 ? Math.trunc(levelNumber) : out.levelIndex + 1;
+  } else if (levelNumber !== undefined && levelNumber >= 1) {
+    out.levelNumber = Math.trunc(levelNumber);
+    out.levelIndex = out.levelNumber - 1;
+  }
+  const smallBlind = num(raw.smallBlind ?? raw.small_blind);
+  if (smallBlind !== undefined && smallBlind > 0) out.smallBlind = smallBlind;
+  const bigBlind = num(raw.bigBlind ?? raw.big_blind);
+  if (bigBlind !== undefined && bigBlind > 0) out.bigBlind = bigBlind;
+  const ante = num(raw.ante);
+  if (ante !== undefined && ante >= 0) out.ante = ante;
+  const levelEndsAtMs = num(raw.levelEndsAtMs ?? raw.level_ends_at_ms);
+  if (levelEndsAtMs !== undefined && levelEndsAtMs > 0)
+    out.levelEndsAtMs = Math.trunc(levelEndsAtMs);
+  else if (raw.levelEndsAtMs === null || raw.level_ends_at_ms === null) out.levelEndsAtMs = null;
+  const isBreak = bool(raw.isBreak ?? raw.is_break);
+  if (isBreak !== undefined) out.isBreak = isBreak;
+  const rawBreakPhase = raw.breakPhase ?? raw.break_phase;
+  if (rawBreakPhase === 'last_hand' || rawBreakPhase === 'counting_down') {
+    out.breakPhase = rawBreakPhase;
+  } else if (rawBreakPhase === null) {
+    out.breakPhase = null;
+  }
+  if (out.breakPhase === 'last_hand') {
+    out.breakEndsAtMs = null;
+  } else {
+    const breakEndsAtMs = num(raw.breakEndsAtMs ?? raw.break_ends_at_ms);
+    if (breakEndsAtMs !== undefined && breakEndsAtMs > 0)
+      out.breakEndsAtMs = Math.trunc(breakEndsAtMs);
+    else if (raw.breakEndsAtMs === null || raw.break_ends_at_ms === null) out.breakEndsAtMs = null;
+  }
+  const tablesFinishing = num(raw.tablesFinishing ?? raw.tables_finishing);
+  if (tablesFinishing !== undefined && tablesFinishing >= 0) {
+    out.tablesFinishing = Math.trunc(tablesFinishing);
+  } else if (raw.tablesFinishing === null || raw.tables_finishing === null) {
+    out.tablesFinishing = null;
+  }
+  const isClockPaused = bool(raw.isClockPaused ?? raw.is_clock_paused);
+  if (isClockPaused !== undefined) out.isClockPaused = isClockPaused;
+  const playersRemaining = num(raw.playersRemaining ?? raw.players_remaining);
+  if (playersRemaining !== undefined)
+    out.playersRemaining = Math.max(0, Math.trunc(playersRemaining));
+  const averageStack = num(raw.averageStack ?? raw.average_stack);
+  if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
+  const prizePool = num(raw.prizePool ?? raw.prize_pool);
+  if (prizePool !== undefined && prizePool >= 0) out.prizePool = prizePool;
+  const prizePoolFinalized = bool(raw.prizePoolFinalized ?? raw.prize_pool_finalized);
+  if (prizePoolFinalized !== undefined) out.prizePoolFinalized = prizePoolFinalized;
+  const handForHand = bool(raw.handForHand ?? raw.hand_for_hand);
+  if (handForHand !== undefined) out.handForHand = handForHand;
+  const paidPlaces = num(raw.paidPlaces ?? raw.paid_places);
+  if (paidPlaces !== undefined && paidPlaces >= 1) out.paidPlaces = Math.trunc(paidPlaces);
+  const isAddOnPeriod = bool(raw.isAddOnPeriod ?? raw.is_addon_period);
+  if (isAddOnPeriod !== undefined) out.isAddOnPeriod = isAddOnPeriod;
+  const mysteryTop = num(raw.mysteryTopBountyCents ?? raw.mystery_top_bounty_cents);
+  if (mysteryTop !== undefined && mysteryTop >= 0)
+    out.mysteryTopBountyCents = Math.trunc(mysteryTop);
+  else if (raw.mysteryTopBountyCents === null || raw.mystery_top_bounty_cents === null)
+    out.mysteryTopBountyCents = null;
+  const mysteryRem = num(raw.mysteryRemainingEnvelopes ?? raw.mystery_remaining_envelopes);
+  if (mysteryRem !== undefined && mysteryRem >= 0)
+    out.mysteryRemainingEnvelopes = Math.trunc(mysteryRem);
+  else if (raw.mysteryRemainingEnvelopes === null || raw.mystery_remaining_envelopes === null)
+    out.mysteryRemainingEnvelopes = null;
+  const updatedAtMs = num(raw.updatedAtMs ?? raw.updated_at_ms);
+  if (updatedAtMs !== undefined && updatedAtMs > 0) out.updatedAtMs = Math.trunc(updatedAtMs);
+  const frameServerTimeMs = num(snapshot.server_time_ms ?? snapshot.serverTimeMs);
+  if (frameServerTimeMs !== undefined && frameServerTimeMs > 0) {
+    out.snapshotServerTimeMs = Math.trunc(frameServerTimeMs);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 export interface ServerSnapshotMessage {
   type: 'SNAPSHOT';

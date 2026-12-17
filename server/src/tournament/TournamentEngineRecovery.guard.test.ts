@@ -80,12 +80,13 @@ describe('tournament table engines recover from their causal generation signal',
     );
   });
 
-  it('advances hand-for-hand from the final real pause edge, never an interval', () => {
+  it('advances hand-for-hand from the final real pause edge via causal one-hand release, never an interval', () => {
     const barrier = sliceMethod(BASE, 'private advanceHandForHandBarrier()');
     expect(barrier).toContain('engines.some((engine) => !engine)');
     expect(barrier).toContain('engines.every((engine) => engine!.isWaitingForHandForHand())');
-    expect(barrier).toContain('for (const engine of engines) engine!.resumeDealing()');
-    expect(barrier).toContain('this.setLifecycleTimeout(() =>');
+    expect(barrier).toContain('this.resumeTableEnginesStaggered(');
+    expect(barrier).toContain('engine.resumeDealingForOneHand()');
+    expect(barrier).not.toContain('this.setLifecycleTimeout(() =>');
     expect(barrier).not.toContain('setLifecycleInterval');
     expect(BASE).not.toContain('handForHandSyncInterval');
   });

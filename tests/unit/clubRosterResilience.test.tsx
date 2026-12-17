@@ -259,7 +259,7 @@ describe('Player Command resilience wiring', () => {
   });
 
   it('uses strict route resolution and gives a failed resolver a working retry path', () => {
-    expect(PAGE).toContain('resolveClubUUIDStrict(routeClub)');
+    expect(PAGE).toContain('resolveClubUUIDStrict(routeClub, resolveController.signal)');
     expect(PAGE).toContain('error instanceof ClubNotFoundError');
     expect(PAGE).toContain('setResolutionAttempt((current) => current + 1)');
     expect(PAGE).toContain('onClick={retryLiveSync}');

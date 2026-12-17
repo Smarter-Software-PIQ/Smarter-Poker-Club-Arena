@@ -1,0 +1,258 @@
+SET test.live='true';
+DO $case$
+DECLARE
+  club uuid:=gen_random_uuid();
+  actor uuid:=gen_random_uuid();
+  staff uuid:=gen_random_uuid();
+  outsider uuid:=gen_random_uuid();
+  league uuid:=gen_random_uuid();
+  host uuid:=gen_random_uuid();
+  owner2 uuid:=gen_random_uuid();
+  id_event uuid;
+  id_rule uuid;
+  req uuid:=gen_random_uuid();
+  req_rule uuid:=gen_random_uuid();
+  fixed_rule uuid:=gen_random_uuid();
+  plan jsonb;
+  original jsonb;
+  rule jsonb;
+  body jsonb:='{"name":"Example","guaranteedPrize":200}';
+  snapshot jsonb;
+  patch jsonb;
+  previous bigint;
+  history_size bigint;
+  art jsonb:='{"theme":"nightly"}';
+BEGIN
+  ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_operator_actions','INSERT');
+  ASSERT NOT has_function_privilege('authenticated','public.fn_admin_remove_tournament_player(uuid,uuid)','EXECUTE');
+  INSERT INTO public.clubs(id,owner_id) VALUES(club,actor);
+  INSERT INTO public.club_members VALUES(club,staff,'admin','active'),(club,outsider,'admin','suspended');
+  INSERT INTO public.clubs(id,owner_id,is_union,union_id) VALUES(league,owner2,true,league),(host,outsider,false,league);
+  INSERT INTO public.unions VALUES(league,owner2);
+  INSERT INTO public.union_admins VALUES(league,staff);
+  PERFORM set_config('test.actor',staff::text,true);
+  plan := jsonb_build_object('name','Series','clubId',club,'config',body||'{"entryCode":"never-expose"}'::jsonb,
+    'active',true,'daysOfWeek',jsonb_build_array(2),'startTimesUtc',jsonb_build_array('18:00'));
+  original:=public.fn_create_tournament_request(club,body,req,staff);
+  ASSERT original->>'success'='true';
+  id_event:=(original->>'tournament_id')::uuid;
+  rule:=public.fn_create_tournament_schedule_request(plan,req_rule,staff);
+  ASSERT rule->>'ok'='true',rule;
+  id_rule:=(rule->>'schedule_id')::uuid;
+  ASSERT id_rule IS NOT NULL;
+  PERFORM set_config('test.actor',actor::text,true);
+  snapshot:=public.mtt_operator_policy(club,NULL);
+  ASSERT snapshot->>'owner'='true' AND snapshot->>'version'='0';
+  ASSERT jsonb_array_length(snapshot->'staff')=1 AND snapshot#>>'{staff,0,id}'=staff::text;
+  ASSERT snapshot::text NOT LIKE '%never-expose%';
+  ASSERT snapshot#>>'{history,0,actor}'=staff::text AND snapshot#>>'{history,0,target}'=id_rule::text;
+  ASSERT snapshot#>>'{history,0,after,config,guaranteedPrize}'='200';
+  patch:=jsonb_build_object('version',0,'userId',staff,'allowed',jsonb_build_array());
+  BEGIN
+    PERFORM public.mtt_operator_policy(club,NULL,patch||jsonb_build_object('userId',outsider));
+    RAISE EXCEPTION 'suspended manager accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='invalid_operator'; END;
+  BEGIN
+    PERFORM public.mtt_operator_policy(club,NULL,patch||'{"allowed":["create","other"]}'::jsonb);
+    RAISE EXCEPTION 'unknown grant';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='invalid_operator_policy'; END;
+  snapshot:=public.mtt_operator_policy(club,NULL,patch);
+  previous:=(snapshot->>'version')::bigint;
+  ASSERT previous>0 AND jsonb_array_length(snapshot#>'{history,0,before,allowed}')=8;
+  ASSERT snapshot#>'{history,0,after,allowed}'='[]'::jsonb;
+  BEGIN
+    PERFORM public.mtt_operator_policy(club,NULL,patch);
+    RAISE EXCEPTION 'stale version accepted';
+  EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='mtt_operator_policy_stale'; END;
+  PERFORM set_config('test.actor',staff::text,true);
+  snapshot:=public.mtt_operator_policy(club,NULL);
+  ASSERT snapshot->>'owner'='false' AND jsonb_array_length(snapshot->'staff')=1;
+  ASSERT snapshot->'history'='[]'::jsonb AND snapshot#>'{staff,0,allowed}'='[]'::jsonb;
+  BEGIN
+    PERFORM public.mtt_operator_policy(club,NULL,patch);
+    RAISE EXCEPTION 'self grant';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='owner_only'; END;
+  SELECT count(*) INTO history_size FROM smarter_private.mtt_operator_actions;
+  ASSERT public.fn_create_tournament_request(club,body,req,staff)=original;
+  ASSERT public.fn_create_tournament_schedule_request(plan,req_rule,staff)=rule;
+  BEGIN
+    PERFORM public.fn_create_tournament_request(club,body,gen_random_uuid(),staff);
+    RAISE EXCEPTION 'fresh creation';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.fn_create_tournament_schedule_request(plan,gen_random_uuid(),staff);
+    RAISE EXCEPTION 'fresh schedule';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.fn_owner_start_tournament_now(id_event);
+    RAISE EXCEPTION 'forced publication';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.set_mtt_artwork(id_event,art,'{}');
+    RAISE EXCEPTION 'artwork write';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.manage_mtt_branding(club,NULL,jsonb_build_object(
+      'action','save','kind','default','id',club,'name','Default','version','0','art',art));
+    RAISE EXCEPTION 'default write';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    INSERT INTO public.tournament_schedules(id,club_id,union_id,config)
+      VALUES(gen_random_uuid(),club,league,'{"type":"mtt"}');
+    RAISE EXCEPTION 'unrelated union admitted';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_scope_changed'; END;
+  BEGIN
+    INSERT INTO public.tournament_schedules(id,club_id,config)
+      VALUES(gen_random_uuid(),club,jsonb_build_object('type','sng','satelliteTargetId',id_event));
+    RAISE EXCEPTION 'satellite bypass';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    UPDATE public.tournament_schedules SET active=false WHERE id=id_rule;
+    RAISE EXCEPTION 'schedule pause';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    UPDATE public.tournaments SET name='Forged' WHERE id=id_event;
+    RAISE EXCEPTION 'rename';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    UPDATE public.tournaments SET buy_in_amount=50,buy_in_fee=5 WHERE id=id_event;
+    RAISE EXCEPTION 'buy-in or fee edited';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  UPDATE public.tournaments SET current_players=1 WHERE id=id_event;
+  ASSERT (SELECT current_players=1 AND buy_in_amount=35 AND buy_in_fee=3.5 FROM public.tournaments WHERE id=id_event);
+  BEGIN
+    INSERT INTO public.managed_game_schedules VALUES('tournament',id_event,'scheduled',now());
+    RAISE EXCEPTION 'scheduled close';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM set_config('app.managed_game_lifecycle','on',true);
+    UPDATE public.tournaments SET status='CANCELLED' WHERE id=id_event;
+    RAISE EXCEPTION 'managed close';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    INSERT INTO public.tournament_stage_transitions VALUES(id_event,2,'reschedule','{}');
+    RAISE EXCEPTION 'reschedule';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.fn_admin_remove_tournament_player(id_event,outsider);
+    RAISE EXCEPTION 'admin refund';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.fixture_removals);
+  ASSERT (SELECT count(*) FROM smarter_private.mtt_operator_actions)=history_size;
+  ASSERT (SELECT count(*) FROM public.tournaments WHERE club_id=club)=1;
+  ASSERT (SELECT count(*) FROM public.tournament_schedules WHERE club_id=club)=1;
+  ASSERT (SELECT start_time>now() AND status='REGISTERING' AND name='Example' AND mtt_artwork='{}'
+    FROM public.tournaments WHERE id=id_event);
+  PERFORM set_config('test.actor',actor::text,true);
+  snapshot:=public.mtt_operator_policy(club,NULL,patch||jsonb_build_object('version',previous,
+    'allowed',jsonb_build_array('edit','publish','refund','recurring')));
+  PERFORM set_config('test.actor',staff::text,true);
+  -- A fixed-format record is outside this policy, but it cannot become
+  -- a new MTT when the actor only has recurring rights.
+  INSERT INTO public.tournament_schedules(id,club_id,active,config) VALUES(fixed_rule,club,false,'{"type":"sng"}');
+  BEGIN
+    UPDATE public.tournament_schedules SET config='{"type":"mtt"}' WHERE id=fixed_rule;
+    RAISE EXCEPTION 'MTT created by retagging a fixed schedule';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  ASSERT public.fn_owner_start_tournament_now(id_event)->>'ok'='true';
+  UPDATE public.tournaments SET name='Changed' WHERE id=id_event;
+  UPDATE public.tournament_schedules SET active=false WHERE id=id_rule;
+  BEGIN
+    UPDATE public.tournaments SET guaranteed_prize=500 WHERE id=id_event;
+    RAISE EXCEPTION 'edit changed money';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    UPDATE public.tournament_schedules SET config='{"guaranteedPrize":500}' WHERE id=id_rule;
+    RAISE EXCEPTION 'recurring changed money';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  ASSERT public.fn_admin_remove_tournament_player(id_event,outsider)->>'ok'='true';
+  ASSERT (SELECT count(*) FROM public.fixture_removals)=1;
+  PERFORM set_config('test.actor',actor::text,true);
+  snapshot:=public.mtt_operator_policy(club,NULL);
+  ASSERT snapshot#>>'{history,0,action}'='refund' AND snapshot#>>'{history,0,after,registered}'='false';
+  ASSERT snapshot#>>'{history,2,before,name}'='Example' AND snapshot#>>'{history,2,after,name}'='Changed';
+  ASSERT snapshot::text NOT LIKE '%never-expose%';
+  -- Grant creation but no artwork authority. Both direct and request-based
+  -- custom art must be refused. Inheriting a default is part of ordinary creation.
+  PERFORM public.manage_mtt_branding(club,NULL,jsonb_build_object(
+    'action','save','kind','default','id',club,'name','Default','version','0','art',art));
+  snapshot:=public.mtt_operator_policy(club,NULL,patch||jsonb_build_object('version',snapshot->'version',
+    'allowed',jsonb_build_array('create','publish')));
+  PERFORM set_config('test.actor',staff::text,true);
+  BEGIN
+    INSERT INTO public.tournaments(id,club_id,guaranteed_prize,mtt_artwork) VALUES(gen_random_uuid(),club,0,art);
+    RAISE EXCEPTION 'custom art bypassed restriction even though it matched default';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    PERFORM public.fn_create_tournament_request(club,'{"name":"Custom","mttArtwork":{"theme":"major"}}',gen_random_uuid(),staff);
+    RAISE EXCEPTION 'receipt art bypass';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  ASSERT NOT EXISTS(SELECT 1 FROM public.tournaments WHERE club_id=club AND name='Custom');
+  INSERT INTO public.tournaments(id,club_id,name,guaranteed_prize) VALUES(gen_random_uuid(),club,'Default',0);
+  ASSERT (SELECT mtt_artwork=art FROM public.tournaments WHERE club_id=club AND name='Default');
+  -- An administrator of both does not carry club rights into the union.
+  PERFORM set_config('test.actor',staff::text,true);
+  INSERT INTO public.tournaments(id,club_id,union_id) VALUES(gen_random_uuid(),host,league);
+  PERFORM set_config('test.actor',owner2::text,true);
+  snapshot:=public.mtt_operator_policy(league,league,patch);
+  ASSERT snapshot->>'owner'='true' AND jsonb_array_length(snapshot->'history')=2;
+  BEGIN
+    PERFORM public.mtt_operator_policy(league,NULL);
+    RAISE EXCEPTION 'wrong scope';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+  PERFORM set_config('test.actor',staff::text,true);
+  BEGIN
+    INSERT INTO public.tournaments(id,club_id,union_id) VALUES(gen_random_uuid(),host,league);
+    RAISE EXCEPTION 'member host bypass';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  BEGIN
+    INSERT INTO public.tournaments(id,club_id,is_private) VALUES(gen_random_uuid(),host,true);
+    RAISE EXCEPTION 'private bypass';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='mtt_operator_permission_denied'; END;
+  PERFORM set_config('test.live','false',true);
+  BEGIN
+    PERFORM public.mtt_operator_policy(league,league);
+    RAISE EXCEPTION 'dead session';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authenticated'; END;
+END $case$;
+
+-- Exercise the actual union toggle and schedule edit adapter with the
+-- same activated-copy guard and role restrictions installed together.
+DO $weekly$
+DECLARE
+  league uuid:=gen_random_uuid();
+  actor uuid:=gen_random_uuid();
+  source jsonb;
+  saved jsonb;
+  draft jsonb;
+  review jsonb;
+  target uuid;
+BEGIN
+  INSERT INTO public.clubs(id,owner_id,is_union,union_id) VALUES(league,actor,true,league);
+  INSERT INTO public.unions VALUES(league,actor);
+  PERFORM set_config('test.actor',actor::text,true);
+  source:=jsonb_build_object('clubId',league,'unionId',league,'name','Daily','active',true,
+    'daysOfWeek',jsonb_build_array(3),'startTimesUtc',jsonb_build_array('18:00'),'timeZone','UTC',
+    'config',jsonb_build_object('type','xmtt','name','Daily','buyIn',10));
+  ASSERT public.fn_upsert_tournament_schedule(source)->>'ok'='true';
+  saved:=public.copy_mtt_week(league,league,jsonb_build_object('prefix','Next',
+      'sources',public.copy_mtt_week(league,league,NULL)->'rules'));
+  target:=(saved#>>'{copies,0}')::uuid;
+  SELECT x INTO draft FROM jsonb_array_elements(saved->'rules') x WHERE x->>'id'=target::text;
+  ASSERT draft->>'canActivate'='true';
+  BEGIN
+    PERFORM public.fn_upsert_tournament_schedule(jsonb_build_object('id',target,'active',true));
+    RAISE EXCEPTION 'unreviewed compact toggle accepted';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='mtt_week_review_required'; END;
+  BEGIN
+    PERFORM public.fn_upsert_tournament_schedule(jsonb_build_object('id',target,'name','Legacy'));
+    RAISE EXCEPTION 'unreviewed implicit edit activation accepted';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='mtt_week_review_required'; END;
+  ASSERT EXISTS(SELECT FROM public.tournament_schedules WHERE id=target AND name='Next Daily' AND NOT active);
+  review:=jsonb_build_object('action','activate','id',target,'version',draft->>'version',
+    'confirmed',true,'times',jsonb_build_array('19:00'));
+  ASSERT public.copy_mtt_week(league,league,review)->>'activated'=target::text;
+  ASSERT public.fn_upsert_tournament_schedule(jsonb_build_object('id',target,'active',false))->>'ok'='true';
+  ASSERT public.fn_upsert_tournament_schedule(jsonb_build_object('id',target,'active',true))->>'ok'='true';
+  ASSERT EXISTS(SELECT FROM public.tournament_schedules WHERE id=target AND active AND start_times_utc=ARRAY['19:00']);
+END $weekly$;

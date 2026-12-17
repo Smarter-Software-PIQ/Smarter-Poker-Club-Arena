@@ -27,7 +27,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, cleanup, act, screen } from '@testing-library/react';
+import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
 
 const fx = vi.hoisted(() => ({
   user: { id: 'viewer' } as { id: string } | null,
@@ -1028,11 +1028,15 @@ it('shows actual manager hand-for-hand state in the mounted table HUD without re
   expect(screen.getByText('Last Rebuy Level')).toBeTruthy();
 });
 
-it('keeps the final rebuy-level notice at the top even with the bottom dock closed', async () => {
+it('reports the final rebuy level to the action pill even with the bottom dock closed', async () => {
   fx.tournamentAnswer = () =>
     ok(running({ late_reg_levels: 9, rebuy_levels: 9, current_level: 8, rebuy_cost: 35 }));
-  await mount({ closed: true });
-  expect(screen.getByTestId('last-level-for-rebuy').textContent).toBe('Last Level For Rebuy');
+  const onSnapshot = vi.fn();
+  await mount({ closed: true, onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: 't1', lastRebuyLevel: true })
+  );
+  expect(screen.queryByTestId('last-level-for-rebuy')).toBeNull();
   expect((hudBar() as HTMLElement).style.display).toBe('none');
 });
 it('removes the final rebuy notice when the clock closes entry before the level ends', async () => {
@@ -1047,8 +1051,34 @@ it('removes the final rebuy notice when the clock closes entry before the level 
         started_at: iso(Date.now() - 90 * 60_000),
       })
     );
-  await mount();
+  const onSnapshot = vi.fn();
+  await mount({ onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: 't1', lastRebuyLevel: false })
+  );
   expect(screen.queryByTestId('last-level-for-rebuy')).toBeNull();
+});
+
+it('updates the pill snapshot when the entry clock closes without a level change', async () => {
+  const startedAt = iso(Date.now() - 90 * 60_000 + 1_000);
+  fx.tournamentAnswer = () =>
+    ok(
+      running({
+        late_reg_levels: 9,
+        rebuy_levels: 9,
+        current_level: 8,
+        rebuy_cost: 35,
+        late_reg_mins: 90,
+        started_at: startedAt,
+        add_on_available: false,
+      })
+    );
+  const onSnapshot = vi.fn();
+  await mount({ collapsed: true, onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ lastRebuyLevel: true }));
+  await advance(2_000);
+  expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ lastRebuyLevel: false }));
+  expect(fx.tournamentReads).toHaveLength(1);
 });
 
 describe('settled hands across the entire MTT update the HUD', () => {
@@ -1244,5 +1274,257 @@ describe('tournament HUD hot-path optimizations', () => {
     // Advancing past the original 10s FIELD_READ_DELAY_MS must NOT fire a redundant duplicate read.
     await advance(FIELD_READ_DELAY_MS + 1_000);
     expect(fx.playerReads).toHaveLength(2);
+  });
+
+  it('paces sustained multi-table MTT standings_changed bursts to at most once every 5s after the leading flush (2026-12-14)', async () => {
+    await mount();
+    expect(fx.playerReads).toHaveLength(1);
+
+    // Leading edge: first settled hand flushes within 100 ms.
+    await act(async () => {
+      for (const notify of [...fx.presentation]) notify({ type: 'standings_changed', payload: {} });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fx.playerReads).toHaveLength(2);
+
+    // 10 more hands settle across 43 tables over the next 4 seconds (every 400 ms).
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+        for (const notify of [...fx.presentation]) {
+          notify({ type: 'standings_changed', payload: {} });
+        }
+      });
+    }
+    // Must NOT hammer PostgREST during the 5-second cooldown window.
+    expect(fx.playerReads).toHaveLength(2);
+
+    // Once the 5-second cooldown elapses, ONE trailing read runs to paint fresh Rank/Left/Avg.
+    await advance(1_200);
+    expect(fx.playerReads).toHaveLength(3);
+  });
+
+  it('preserves confirmed lastRebuyLevel in onSnapshot while hidden, suppresses it once max_rebuys is exhausted, and uses fresh callbacks through memoization', async () => {
+    const snapshots: Array<{ tournamentId: string; lastRebuyLevel: boolean } | null> = [];
+    fx.tournamentAnswer = () =>
+      ok(
+        running({
+          current_level: 2,
+          late_reg_levels: 3,
+          rebuy_levels: 3,
+          rebuy_cost: 50,
+          max_rebuys: 2,
+        })
+      );
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 5000, status: 'playing', rebuys: 1 },
+        { id: 'p2', user_id: 'u-2', chips: 9000, status: 'playing', rebuys: 0 },
+      ]);
+    let closeCount = 0;
+    const { rerender, unmount } = await mount({
+      onSnapshot: (snap) => snapshots.push(snap),
+      onClose: () => {
+        closeCount += 1;
+      },
+    });
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: true });
+
+    // Background tab (hidden=true) retains its confirmed snapshot so MultiTablePage's
+    // unfocused tab pill keeps showing "Last Level For Rebuy".
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        hidden
+        onSnapshot={(snap) => snapshots.push(snap)}
+        onClose={() => {
+          closeCount += 10;
+        }}
+      />
+    );
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: true });
+
+    // Returning to view with a newer onClose closure invokes the latest closure
+    // even when memoization skips the DOM render.
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        hidden={false}
+        onSnapshot={(snap) => snapshots.push(snap)}
+        onClose={() => {
+          closeCount += 10;
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close Tournament Info' }));
+    expect(closeCount).toBe(10);
+
+    // Exhausting max_rebuys suppresses lastRebuyLevel for this hero.
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 5000, status: 'playing', rebuys: 2 },
+        { id: 'p2', user_id: 'u-2', chips: 9000, status: 'playing', rebuys: 0 },
+      ]);
+    await act(async () => {
+      for (const notify of [...fx.presentation]) notify({ type: 'standings_changed', payload: {} });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: false });
+
+    unmount();
+    expect(snapshots.at(-1)).toBeNull();
+  });
+
+  it('syncs tournamentDockStore cleanly on cross-tab localStorage.clear() (StorageEvent.key === null)', async () => {
+    const store = await import('../../src/lib/tournamentDockStore');
+    store.resetTournamentDockStoreForTests();
+    store.toggleTournamentDockCollapsed();
+    store.setTournamentDockClosed(true);
+    expect(store.tournamentDockCollapsed()).toBe(true);
+    expect(store.tournamentDockClosed()).toBe(true);
+    let hits = 0;
+    const unsub = store.subscribeTournamentDock(() => {
+      hits += 1;
+    });
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    expect(store.tournamentDockCollapsed()).toBe(false);
+    expect(store.tournamentDockClosed()).toBe(false);
+    expect(hits).toBeGreaterThan(0);
+    unsub();
+    store.resetTournamentDockStoreForTests();
+  });
+
+  it('syncs Avg stack to BB mode, shows MTT bubble/ITM cues, handles Syncing Clock & online catch-up, touch swipe-to-collapse, and balancer move handoff', async () => {
+    const paidRow = running({
+      current_level: 3, // bigBlind = 200
+      prize_pool_finalized: true,
+      payout_structure: Array.from({ length: 10 }, (_, idx) => ({
+        place: idx + 1,
+        percentage: 10,
+      })),
+    });
+    fx.tournamentAnswer = () => ok(paidRow);
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 9000, status: 'playing' },
+        { id: 'p2', user_id: 'u-2', chips: 8000, status: 'playing' },
+      ]);
+
+    const onSetCollapsed = vi.fn();
+    const onToggle = vi.fn();
+    const onClose = vi.fn();
+
+    const { rerender, unmount } = await mount({
+      playersRemaining: 11,
+      averageStack: 8500,
+      showStackInBB: true,
+      collapsed: false,
+      onToggleCollapsed: onToggle,
+      onSetCollapsed,
+      onClose,
+    });
+
+    // BB mode sync on Avg (level 4 BB = 200 -> 8500 / 200 = 42.5 BB)
+    expect(
+      screen.getByText('Avg').parentElement?.querySelector('.tournament-dock__value')?.textContent
+    ).toBe('42.5 BB');
+    // MTT bubble cue (11 left, 10 paid -> On The Bubble) while Paid stays exact '10'
+    expect(
+      screen.getByText('Paid').parentElement?.querySelector('.tournament-dock__value')?.textContent
+    ).toBe('10');
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
+      'bubble'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'On The Bubble'
+    );
+
+    // In The Money when playersRemaining <= paid
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={10}
+        averageStack={8500}
+        showStackInBB={true}
+        collapsed={false}
+        onToggleCollapsed={onToggle}
+        onSetCollapsed={onSetCollapsed}
+        onClose={onClose}
+      />
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
+      'itm'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'In The Money'
+    );
+
+    // Hand-for-hand fallback + Syncing Clock micro-state
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={11}
+        averageStack={8500}
+        showStackInBB={false}
+        connectionStale={true}
+        handForHandFallback={true}
+        collapsed={false}
+        onToggleCollapsed={onToggle}
+        onSetCollapsed={onSetCollapsed}
+        onClose={onClose}
+      />
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-hand-for-hand')).toBe(
+      'true'
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-syncing')).toBe('true');
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'Syncing Clock'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'Hand For Hand'
+    );
+
+    // Touch swipe-down collapses expanded dock and suppresses trailing synthetic click
+    const dock = document.querySelector('.tournament-dock') as HTMLElement;
+    fireEvent.touchStart(dock, { touches: [{ clientX: 100, clientY: 600 }] });
+    fireEvent.touchMove(dock, { touches: [{ clientX: 102, clientY: 640 }] });
+    fireEvent.touchEnd(dock, { changedTouches: [{ clientX: 102, clientY: 645 }] });
+    expect(onSetCollapsed).toHaveBeenCalledWith(true);
+    fireEvent.click(dock);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    // Touch on close button never triggers swipe collapse
+    onSetCollapsed.mockClear();
+    const closeBtn = screen.getByRole('button', { name: 'Close Tournament Info' });
+    fireEvent.touchStart(closeBtn, { touches: [{ clientX: 300, clientY: 600 }] });
+    fireEvent.touchEnd(closeBtn, { changedTouches: [{ clientX: 300, clientY: 650 }] });
+    expect(onSetCollapsed).not.toHaveBeenCalled();
+
+    // window 'online' triggers immediate catch-up read
+    const readsBeforeOnline = fx.tournamentReads.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(fx.tournamentReads.length).toBeGreaterThan(readsBeforeOnline);
+
+    // Balancer move handoff: advance past 30s warm-cache TTL, unmount, remount with fresh arrivedByMoveAtMs
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(35_000);
+    });
+    unmount();
+    render(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={11}
+        averageStack={8500}
+        arrivedByMoveAtMs={Date.now()}
+      />
+    );
+    // Paints immediately from move handoff instead of flashing "Loading Tournament Info"
+    expect(screen.queryByText('Loading Tournament Info')).toBeNull();
+    expect(document.querySelector('.tournament-hud-bar')).toBeTruthy();
   });
 });

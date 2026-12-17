@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { subscribeTournamentStandings } from '../services/tournamentStandingsUpdates';
 import { reportError } from '../utils/errorReporter';
 import { serverNow } from '../utils/serverClock';
+import { ownTurnActive, whenActionLaneClear } from '../lib/actionLane';
 
 export interface TournamentAddOnBreak {
   phase: 'last_hand' | 'counting_down';
@@ -24,12 +25,56 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
   useEffect(() => {
     setShown(null);
     if (!tournamentId) return;
+    const currentTournamentId = tournamentId;
     let active = true;
     let reading = false;
     let pending = false;
+    let retired = false;
+    let dirty = false;
+    let liveCountdown = false;
     let boundary: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
-      if (!active) return;
+    let stop: (() => void) | null = null;
+    let visibilityAttached = false;
+
+    const onVisibility = () => {
+      if (!active || retired) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'hidden' && dirty) {
+        dirty = false;
+        void load();
+      }
+    };
+
+    const removeListeners = () => {
+      if (stop) {
+        const teardown = stop;
+        stop = null;
+        teardown();
+      }
+      if (visibilityAttached && typeof document !== 'undefined') {
+        visibilityAttached = false;
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+
+    const retire = () => {
+      retired = true;
+      pending = false;
+      dirty = false;
+      liveCountdown = false;
+      if (boundary) {
+        clearTimeout(boundary);
+        boundary = undefined;
+      }
+      removeListeners();
+      setShown(null);
+    };
+
+    async function load() {
+      if (!active || retired) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        dirty = true;
+        return;
+      }
       if (reading) {
         pending = true;
         return;
@@ -37,12 +82,20 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
       reading = true;
       pending = false;
       try {
+        if (!liveCountdown && ownTurnActive()) {
+          await whenActionLaneClear();
+          if (!active || retired) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            dirty = true;
+            return;
+          }
+        }
         const { data: row, error } = await supabase
           .from('tournaments')
           .select(
             'current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, status, add_on_available, addon_from_start, addon_period_triggered, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, addon_cost, addon_chips, buy_in_amount, starting_chips'
           )
-          .eq('id', tournamentId)
+          .eq('id', currentTournamentId)
           .maybeSingle();
         // A queued invalidation requires a trailing read, not discarding this
         // successful owned response: busy tournaments may never become quiet.
@@ -52,6 +105,19 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         if (error) throw error;
         const start = Date.parse(String(row?.addon_period_started_at ?? ''));
         const end = Date.parse(String(row?.addon_period_ends_at ?? ''));
+        // Retire ONLY on genuinely terminal tournament states — never on
+        // `serverNow() >= end`, because `fn_thaw_platform` extends
+        // `addon_period_ends_at` forward after a maintenance freeze.
+        if (
+          row &&
+          (row.add_on_available !== true ||
+            row.prize_pool_finalized === true ||
+            row.status === 'COMPLETED' ||
+            row.status === 'CANCELLED')
+        ) {
+          retire();
+          return;
+        }
         const cost = Number(row?.addon_cost || row?.buy_in_amount);
         /* AN ADD-ON PAYS THE STARTING STACK, EXACTLY (Dan 2026-11-01): "THE
            ADD ON SHOULD BE THE SAME AMOUNT OF CHIPS THAT YOU START WITH IN THE
@@ -95,20 +161,36 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
             Number.isFinite(chips) &&
             chips > 0
           ) {
-            setShown({ tournamentId, phase: 'last_hand', endsAtMs: null, cost, chips });
+            liveCountdown = true;
+            setShown({
+              tournamentId: currentTournamentId,
+              phase: 'last_hand',
+              endsAtMs: null,
+              cost,
+              chips,
+            });
             return;
           }
           if (!eligible || now >= end) {
+            liveCountdown = false;
             setShown(null);
             return;
           }
           const noticeStarts = Math.max(start, end - 60_000);
           if (now < noticeStarts) {
+            liveCountdown = false;
             setShown(null);
             boundary = setTimeout(paint, noticeStarts - now);
             return;
           }
-          setShown({ tournamentId, phase: 'counting_down', endsAtMs: end, cost, chips });
+          liveCountdown = true;
+          setShown({
+            tournamentId: currentTournamentId,
+            phase: 'counting_down',
+            endsAtMs: end,
+            cost,
+            chips,
+          });
           boundary = setTimeout(paint, end - now);
         };
         paint();
@@ -116,20 +198,34 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         if (active && !pending) {
           if (boundary) clearTimeout(boundary);
           boundary = undefined;
+          liveCountdown = false;
           setShown(null);
-          reportError(error, 'useTournamentAddOnBreak.load', { tournamentId });
+          reportError(error, 'useTournamentAddOnBreak.load', { tournamentId: currentTournamentId });
         }
       } finally {
         reading = false;
-        if (active && pending) void load();
+        if (active && pending && !retired) void load();
       }
-    };
-    const stop = subscribeTournamentStandings(tournamentId, () => void load());
-    void load();
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+      visibilityAttached = true;
+    }
+    stop = subscribeTournamentStandings(currentTournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
+    if (retired) {
+      removeListeners();
+    } else {
+      void load();
+    }
     return () => {
       active = false;
-      stop();
-      if (boundary) clearTimeout(boundary);
+      removeListeners();
+      if (boundary) {
+        clearTimeout(boundary);
+        boundary = undefined;
+      }
     };
   }, [tournamentId]);
   return shown?.tournamentId === tournamentId ? shown : null;

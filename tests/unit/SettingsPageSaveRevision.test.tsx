@@ -12,6 +12,10 @@ function deferred<T>() {
 }
 
 const mocks = vi.hoisted(() => ({
+  accessToken: '',
+  legacy: vi.fn(),
+  readMuted: vi.fn(),
+  saveType: vi.fn(),
   persistAccountSettings: vi.fn(),
   writeSettingsPageCache: vi.fn(() => true),
   updateTableSettings: vi.fn(),
@@ -42,7 +46,13 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
 }));
 
 vi.mock('../../src/lib/authUtils', () => ({
-  readLocalSession: () => ({ userId: 'account-a' }),
+  readLocalSession: () => ({ userId: 'account-a', accessToken: mocks.accessToken }),
+}));
+
+vi.mock('../../src/lib/notificationTypeMute', async (original) => ({
+  ...(await original<typeof import('../../src/lib/notificationTypeMute')>()),
+  fetchMutedNotificationTypes: mocks.readMuted,
+  setNotificationTypeEnabled: mocks.saveType,
 }));
 
 vi.mock('../../src/hooks/useTableSettings', () => ({
@@ -80,6 +90,7 @@ vi.mock('../../src/lib/supabase', () => {
     };
     builder.eq = () => builder;
     builder.maybeSingle = () => {
+      if (table === 'user_notification_preferences') return mocks.legacy();
       if (table === 'profiles' && selected.includes('is_vip')) {
         return Promise.resolve({ data: { is_vip: false, tier: null }, error: null });
       }
@@ -149,6 +160,9 @@ import SettingsPage from '../../src/pages/SettingsPage';
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  mocks.accessToken = '';
+  mocks.legacy.mockResolvedValue({ data: null, error: null });
+  mocks.readMuted.mockResolvedValue(new Set());
   mocks.profileSettings = null;
   mocks.tableSettings = {
     isSoundEnabled: true,
@@ -169,6 +183,55 @@ beforeEach(() => {
 });
 
 describe('Settings Page Save Revision', () => {
+  it('keeps a muted tournament start off when the older account preference arrives last', async () => {
+    const legacy = deferred<{ data: { tournament_reminders: boolean }; error: null }>();
+    mocks.accessToken = 'fixture';
+    mocks.legacy.mockReturnValue(legacy.promise);
+    mocks.readMuted.mockResolvedValue(new Set(['tournament_starting']));
+    mocks.persistAccountSettings.mockResolvedValue({ ok: true });
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>
+    );
+    const toggle = await screen.findByRole('checkbox', { name: 'Tournament Reminders' });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await act(async () => legacy.resolve({ data: { tournament_reminders: true }, error: null }));
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(mocks.saveType).toHaveBeenCalledWith('tournament_starting', true, 'fixture')
+    );
+    expect(mocks.saveType).toHaveBeenCalledWith('late_reg_closing', true, 'fixture');
+  });
+
+  it('honors a legacy opt-out even when the push types are enabled', async () => {
+    mocks.accessToken = 'fixture';
+    mocks.legacy.mockResolvedValue({ data: { tournament_reminders: false }, error: null });
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>
+    );
+    const toggle = await screen.findByRole('checkbox', { name: 'Tournament Reminders' });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(mocks.saveType).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unsynced reminder edit visible if there is no matching push session', async () => {
+    mocks.persistAccountSettings.mockResolvedValue({ ok: true });
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Tournament Reminders' }));
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('Could Not Sync'))
+    );
+    expect(mocks.saveType).not.toHaveBeenCalled();
+  });
+
   it('adopts delayed authoritative table settings after the profile read without changing account-only settings', async () => {
     mocks.profileSettings = { soundEnabled: false, friendAlerts: false };
     const view = render(

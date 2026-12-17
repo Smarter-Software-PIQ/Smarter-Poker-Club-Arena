@@ -2213,6 +2213,362 @@ sys.exit(0)
 PY_MEMORY_GROWTH
 }
 
+# Extract one compact JSONL latency-regression sample from an already-fetched
+# /health payload (Wave 7B, 0 extra HTTP requests). Malformed input records
+# `parseError: true` so the judge fails closed when telemetry is unreadable.
+extract_soak_latency_sample() {
+  local ts="$1"
+  python3 -c '
+import json, sys
+
+ts_raw = sys.argv[1]
+try:
+    ts = int(ts_raw)
+except ValueError:
+    ts = 0
+
+try:
+    h = json.load(sys.stdin)
+    if not isinstance(h, dict):
+        raise ValueError("not_object")
+except Exception:
+    print(json.dumps({"t": ts, "parseError": True}))
+    sys.exit(0)
+
+def pick_mode(gap, mode):
+    by_mode = gap.get("byMode") if isinstance(gap, dict) else None
+    m = by_mode.get(mode) if isinstance(by_mode, dict) else None
+    if not isinstance(m, dict):
+        return None
+    return {
+        "samples": m.get("samples"),
+        "p50Ms": m.get("p50Ms"),
+        "p90Ms": m.get("p90Ms"),
+        "p95Ms": m.get("p95Ms"),
+        "maxMs": m.get("maxMs"),
+        "over": m.get("over"),
+    }
+
+gap = h.get("nextHandGap") if isinstance(h.get("nextHandGap"), dict) else {}
+slowest_list = gap.get("slowest") if isinstance(gap.get("slowest"), list) else []
+slowest0 = slowest_list[0] if slowest_list and isinstance(slowest_list[0], dict) else None
+
+el = h.get("eventLoop") if isinstance(h.get("eventLoop"), dict) else {}
+el_recent = el.get("recentWindow") if isinstance(el.get("recentWindow"), dict) else {}
+event_loop = {
+    "p99Ms": el.get("p99Ms"),
+    "maxMs": el.get("maxMs"),
+    "recentP99Ms": el_recent.get("p99Ms"),
+    "recentMaxMs": el_recent.get("maxMs"),
+}
+
+edb = h.get("eventDbBulkhead") if isinstance(h.get("eventDbBulkhead"), dict) else {}
+event_db_bulkhead = {
+    "refusedFull": edb.get("refusedFullTotal", edb.get("refusedFull")),
+    "parkTimeouts": edb.get("parkTimeoutsTotal", edb.get("parkTimeouts")),
+}
+
+bdb = h.get("backgroundDbBulkhead") if isinstance(h.get("backgroundDbBulkhead"), dict) else {}
+background_db_bulkhead = {
+    "parkTimeoutsTotal": bdb.get("parkTimeoutsTotal"),
+    "refusedFullTotal": bdb.get("refusedFullTotal"),
+}
+
+sample = {
+    "t": ts,
+    "cash": pick_mode(gap, "cash"),
+    "tournament": pick_mode(gap, "tournament"),
+    "slowest": slowest0,
+    "eventLoop": event_loop,
+    "eventDbBulkhead": event_db_bulkhead,
+    "backgroundDbBulkhead": background_db_bulkhead,
+}
+print(json.dumps(sample, separators=(",", ":")))
+' "$ts"
+}
+
+# Judge Backup soak latency regressions from the 15s /health JSONL samples
+# (Wave 7B). Skips the initial 120s warmup, requires >= 10 hands per mode to
+# judge mode p95, and fails closed on missing/unreadable/corrupted sample files.
+# Mode: `enforce` (default) exits 1 on hard failure; `advisory` logs and exits 0.
+# Exit codes: 0 pass (or advisory), 1 hard latency regression, 2 unreadable.
+judge_soak_latency_regression() {
+  local soak="$1" samples_file="$2" gate_mode="${3:-${STANDBY_LATENCY_GATE_MODE:-enforce}}"
+  [[ "$soak" =~ ^[0-9]+$ ]] || {
+    printf '%s\n' '{"status": "unreadable", "verdict": "fail", "reason": "soak_seconds_invalid"}'
+    return 2
+  }
+  python3 - "$soak" "$samples_file" "$gate_mode" <<'PY_LATENCY_REGRESSION'
+import json, math, statistics, sys
+
+WARMUP_SECONDS = 120
+MIN_MODE_HANDS = 10
+CASH_P95_FAIL_MS = 2500.0
+TOURNAMENT_P95_FAIL_MS = 3000.0
+EVENT_LOOP_P99_FAIL_MS = 150.0
+EVENT_LOOP_FAIL_CONSECUTIVE = 3
+CASH_P95_WARN_MS = 1800.0
+TOURNAMENT_P95_WARN_MS = 2200.0
+EVENT_LOOP_P99_WARN_MS = 80.0
+
+soak = int(sys.argv[1])
+samples_path = sys.argv[2]
+raw_mode = (sys.argv[3] or 'enforce').strip().lower()
+mode = 'advisory' if raw_mode == 'advisory' else 'enforce'
+
+rules = {
+    'warmupSeconds': WARMUP_SECONDS,
+    'minModeHands': MIN_MODE_HANDS,
+    'cashP95FailMs': CASH_P95_FAIL_MS,
+    'tournamentP95FailMs': TOURNAMENT_P95_FAIL_MS,
+    'eventLoopP99FailMs': EVENT_LOOP_P99_FAIL_MS,
+    'eventLoopFailConsecutive': EVENT_LOOP_FAIL_CONSECUTIVE,
+    'cashP95WarnMs': CASH_P95_WARN_MS,
+    'tournamentP95WarnMs': TOURNAMENT_P95_WARN_MS,
+    'eventLoopP99WarnMs': EVENT_LOOP_P99_WARN_MS,
+}
+
+base = {
+    'status': 'unreadable',
+    'verdict': 'fail',
+    'mode': mode,
+    'soakSeconds': soak,
+    'rules': rules,
+    'failures': [],
+    'warnings': [],
+}
+
+
+def finite_num(v):
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)) and math.isfinite(v):
+        return float(v)
+    return None
+
+
+try:
+    with open(samples_path, encoding='utf-8') as handle:
+        raw_lines = [line.strip() for line in handle if line.strip()]
+except OSError as exc:
+    base['reason'] = 'samples_file_unreadable'
+    print(json.dumps(base))
+    print(f'standby-engine: latency_regression_unreadable: {exc}', file=sys.stderr)
+    sys.exit(2)
+
+if not raw_lines:
+    base['reason'] = 'samples_file_empty'
+    print(json.dumps(base))
+    print('standby-engine: latency_regression_unreadable: samples_file_empty', file=sys.stderr)
+    sys.exit(2)
+
+valid = []
+corrupted = 0
+for line in raw_lines:
+    try:
+        obj = json.loads(line)
+    except Exception:
+        corrupted += 1
+        continue
+    if not isinstance(obj, dict) or obj.get('parseError') is True:
+        corrupted += 1
+        continue
+    ts = finite_num(obj.get('t'))
+    if ts is None or ts <= 0:
+        corrupted += 1
+        continue
+    valid.append((int(ts), obj))
+
+if not valid or corrupted > len(raw_lines) / 2:
+    base['reason'] = 'samples_corrupted'
+    base['totalLines'] = len(raw_lines)
+    base['corruptedLines'] = corrupted
+    print(json.dumps(base))
+    print(
+        f'standby-engine: latency_regression_unreadable: samples_corrupted '
+        f'(valid={len(valid)}, corrupted={corrupted}, total={len(raw_lines)})',
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+valid.sort(key=lambda pair: pair[0])
+t0 = valid[0][0]
+settled = [obj for ts, obj in valid if (ts - t0) >= WARMUP_SECONDS]
+warmup_skipped = len(valid) - len(settled)
+
+if not settled:
+    base['reason'] = 'no_settled_samples'
+    base['validSamples'] = len(valid)
+    base['warmupSkipped'] = warmup_skipped
+    print(json.dumps(base))
+    print(
+        f'standby-engine: latency_regression_unreadable: no_settled_samples '
+        f'(valid={len(valid)}, warmupSkipped={warmup_skipped})',
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+cash_p95s = []
+tourney_p95s = []
+el_p99s = []
+el_maxs = []
+consec_el_fail = 0
+max_consec_el_fail = 0
+max_edb_park_timeouts = 0.0
+max_edb_refused_full = 0.0
+max_bdb_park_timeouts = 0.0
+max_bdb_refused_full = 0.0
+
+for obj in settled:
+    c = obj.get('cash')
+    if isinstance(c, dict):
+        c_n = finite_num(c.get('samples'))
+        c_p95 = finite_num(c.get('p95Ms'))
+        if c_n is not None and c_n >= MIN_MODE_HANDS and c_p95 is not None:
+            cash_p95s.append(c_p95)
+    tr = obj.get('tournament')
+    if isinstance(tr, dict):
+        tr_n = finite_num(tr.get('samples'))
+        tr_p95 = finite_num(tr.get('p95Ms'))
+        if tr_n is not None and tr_n >= MIN_MODE_HANDS and tr_p95 is not None:
+            tourney_p95s.append(tr_p95)
+    el = obj.get('eventLoop')
+    if isinstance(el, dict):
+        p99 = finite_num(el.get('recentP99Ms'))
+        if p99 is None:
+            p99 = finite_num(el.get('p99Ms'))
+        mx = finite_num(el.get('recentMaxMs'))
+        if mx is None:
+            mx = finite_num(el.get('maxMs'))
+        if p99 is not None:
+            el_p99s.append(p99)
+            if p99 > EVENT_LOOP_P99_FAIL_MS:
+                consec_el_fail += 1
+                if consec_el_fail > max_consec_el_fail:
+                    max_consec_el_fail = consec_el_fail
+            else:
+                consec_el_fail = 0
+        else:
+            consec_el_fail = 0
+        if mx is not None:
+            el_maxs.append(mx)
+    else:
+        consec_el_fail = 0
+    edb = obj.get('eventDbBulkhead')
+    if isinstance(edb, dict):
+        pt = finite_num(edb.get('parkTimeouts'))
+        if pt is None:
+            pt = finite_num(edb.get('parkTimeoutsTotal'))
+        rf = finite_num(edb.get('refusedFull'))
+        if rf is None:
+            rf = finite_num(edb.get('refusedFullTotal'))
+        if pt is not None and pt > max_edb_park_timeouts:
+            max_edb_park_timeouts = pt
+        if rf is not None and rf > max_edb_refused_full:
+            max_edb_refused_full = rf
+    bdb = obj.get('backgroundDbBulkhead')
+    if isinstance(bdb, dict):
+        bpt = finite_num(bdb.get('parkTimeoutsTotal'))
+        brf = finite_num(bdb.get('refusedFullTotal'))
+        if bpt is not None and bpt > max_bdb_park_timeouts:
+            max_bdb_park_timeouts = bpt
+        if brf is not None and brf > max_bdb_refused_full:
+            max_bdb_refused_full = brf
+
+cash_p95_med = round(statistics.median(cash_p95s), 1) if cash_p95s else None
+tourney_p95_med = round(statistics.median(tourney_p95s), 1) if tourney_p95s else None
+el_p99_med = round(statistics.median(el_p99s), 2) if el_p99s else None
+el_p99_max = round(max(el_p99s), 2) if el_p99s else None
+el_max_peak = round(max(el_maxs), 2) if el_maxs else None
+
+failures = []
+warnings = []
+
+if cash_p95_med is not None:
+    if cash_p95_med > CASH_P95_FAIL_MS:
+        failures.append(f'cash_p95_exceeded:{cash_p95_med}ms>{int(CASH_P95_FAIL_MS)}ms')
+    elif cash_p95_med > CASH_P95_WARN_MS:
+        warnings.append(f'cash_p95_elevated:{cash_p95_med}ms>{int(CASH_P95_WARN_MS)}ms')
+
+if tourney_p95_med is not None:
+    if tourney_p95_med > TOURNAMENT_P95_FAIL_MS:
+        failures.append(f'tournament_p95_exceeded:{tourney_p95_med}ms>{int(TOURNAMENT_P95_FAIL_MS)}ms')
+    elif tourney_p95_med > TOURNAMENT_P95_WARN_MS:
+        warnings.append(f'tournament_p95_elevated:{tourney_p95_med}ms>{int(TOURNAMENT_P95_WARN_MS)}ms')
+
+if max_consec_el_fail >= EVENT_LOOP_FAIL_CONSECUTIVE:
+    failures.append(
+        f'event_loop_p99_sustained:{max_consec_el_fail}_samples>{int(EVENT_LOOP_P99_FAIL_MS)}ms'
+    )
+elif el_p99_med is not None and el_p99_med > EVENT_LOOP_P99_WARN_MS:
+    warnings.append(f'event_loop_p99_elevated:{el_p99_med}ms>{int(EVENT_LOOP_P99_WARN_MS)}ms')
+
+if max_edb_park_timeouts > 0:
+    failures.append(f'event_db_bulkhead_park_timeouts:{int(max_edb_park_timeouts)}')
+if max_edb_refused_full > 0:
+    failures.append(f'event_db_bulkhead_refused_full:{int(max_edb_refused_full)}')
+
+if max_bdb_park_timeouts > 0:
+    warnings.append(f'background_db_bulkhead_park_timeouts:{int(max_bdb_park_timeouts)}')
+if max_bdb_refused_full > 0:
+    warnings.append(f'background_db_bulkhead_refused_full:{int(max_bdb_refused_full)}')
+
+would_fail = len(failures) > 0
+if would_fail and mode == 'enforce':
+    status = 'fail'
+    verdict = 'fail'
+    rc = 1
+elif would_fail and mode == 'advisory':
+    status = 'advisory_fail'
+    verdict = 'pass'
+    rc = 0
+else:
+    status = 'pass'
+    verdict = 'pass'
+    rc = 0
+
+summary = {
+    'status': status,
+    'verdict': verdict,
+    'mode': mode,
+    'wouldFail': would_fail,
+    'soakSeconds': soak,
+    'totalLines': len(raw_lines),
+    'validSamples': len(valid),
+    'corruptedLines': corrupted,
+    'warmupSkipped': warmup_skipped,
+    'settledSamples': len(settled),
+    'failures': failures,
+    'warnings': warnings,
+    'metrics': {
+        'cashP95MedianMs': cash_p95_med,
+        'cashJudgedSamples': len(cash_p95s),
+        'tournamentP95MedianMs': tourney_p95_med,
+        'tournamentJudgedSamples': len(tourney_p95s),
+        'eventLoopP99MedianMs': el_p99_med,
+        'eventLoopP99MaxMs': el_p99_max,
+        'eventLoopMaxPeakMs': el_max_peak,
+        'maxConsecutiveEventLoopP99OverFail': max_consec_el_fail,
+        'eventDbBulkheadParkTimeoutsMax': int(max_edb_park_timeouts),
+        'eventDbBulkheadRefusedFullMax': int(max_edb_refused_full),
+        'backgroundDbBulkheadParkTimeoutsMax': int(max_bdb_park_timeouts),
+        'backgroundDbBulkheadRefusedFullMax': int(max_bdb_refused_full),
+    },
+    'rules': rules,
+}
+print(json.dumps(summary))
+if rc == 1:
+    print(f'standby-engine: FAIL latency regression: {", ".join(failures)}', file=sys.stderr)
+elif warnings or would_fail:
+    print(
+        f'standby-engine: latency regression advisory ({status}): '
+        f'failures={failures} warnings={warnings}',
+        file=sys.stderr,
+    )
+sys.exit(rc)
+PY_LATENCY_REGRESSION
+}
+
 wait_auto_recovery() {
   local sha="$1" container_id="$2" before="$3" deadline=$(( $(date +%s) + $4 )) count h l
   [[ "$before" =~ ^[0-9]+$ ]] || return 1
@@ -3314,6 +3670,7 @@ cmd_certify() {
   local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
+  local latency_regression_check='null' lr_rc=0 latency_samples=''
   local lightning_invariants_check='null' li_rc=0
   local posture_fast_fail=0
   valid_sha "$sha"
@@ -3456,6 +3813,7 @@ cmd_certify() {
   # (judge_soak_memory_growth; sampled every pass of the loop below).
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
+  latency_regression_check='null'; lr_rc=0; latency_samples=''
   if [ "$verdict" = pass ]; then
     sleep 60
     soak_started=$(date +%s)
@@ -3463,6 +3821,7 @@ cmd_certify() {
     local end=$(( $(date +%s) + soak ))
     local dealt=0 h
     mem_samples=$(mktemp)
+    latency_samples=$(mktemp)
     while [ "$(date +%s)" -lt "$end" ]; do
       [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] || { record 'crashed_during_soak'; break; }
       h=$(health); l=$(printf '%s' "$h" | health_field liveness)
@@ -3470,7 +3829,9 @@ cmd_certify() {
       n=$(printf '%s' "$h" | health_field dealRate.handsInWindow); [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$dealt" ] && dealt=$n
       mem_rss=$(printf '%s' "$h" | health_field memory.rssMb)
       mem_container=$(timeout 10 docker stats --no-stream --format '{{.MemUsage}}' "$CONTAINER" 2>/dev/null | awk '{print $1}') || mem_container=''
-      printf '%s\t%s\t%s\n' "$(date +%s)" "${mem_rss:--}" "${mem_container:--}" >> "$mem_samples"
+      local sample_ts; sample_ts=$(date +%s)
+      printf '%s\t%s\t%s\n' "$sample_ts" "${mem_rss:--}" "${mem_container:--}" >> "$mem_samples"
+      printf '%s' "$h" | extract_soak_latency_sample "$sample_ts" >> "$latency_samples"
       sleep 15
     done
     [ "$(date +%s)" -ge "$end" ] && soak_completed=1
@@ -3522,10 +3883,24 @@ cmd_certify() {
       elif [ "$mg_rc" -ne 0 ]; then
         record 'memory_growth_unreadable'
       fi
+      if [ "$soak" -le 0 ]; then
+        latency_regression_check='{"status": "not_judged", "verdict": "pass", "reason": "soak_zero"}'
+      else
+        lr_rc=0
+        latency_regression_check=$(judge_soak_latency_regression "$soak" "$latency_samples" "${STANDBY_LATENCY_GATE_MODE:-enforce}") || lr_rc=$?
+        printf '%s' "$latency_regression_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
+          || { latency_regression_check='{"status": "unreadable", "verdict": "fail", "reason": "judge_failed"}'; [ "$lr_rc" -ne 0 ] || lr_rc=2; }
+        if [ "$lr_rc" -eq 1 ]; then
+          record 'latency_regression_exceeded'
+        elif [ "$lr_rc" -ne 0 ]; then
+          record 'latency_regression_unreadable'
+        fi
+      fi
     else
       memory_growth_check='{"status": "not_judged", "reason": "soak_incomplete"}'
+      latency_regression_check='{"status": "not_judged", "verdict": "pass", "reason": "soak_incomplete"}'
     fi
-    rm -f "$mem_samples"
+    rm -f "$mem_samples" "$latency_samples"
   fi
   if [ "$verdict" = pass ]; then
     if declare -F check_lightning_eviction_invariants >/dev/null; then
@@ -3599,7 +3974,7 @@ cmd_certify() {
   [ ${#reasons[@]} -eq 0 ] || reasons_json=$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
   local script_sha256
   script_sha256=$(sha256sum "${BASH_SOURCE[0]}" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "${BASH_SOURCE[0]}" | cut -d' ' -f1)
-  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" "$lightning_invariants_check" <<PY
+  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" "$lightning_invariants_check" "$latency_regression_check" <<PY
 import json, sys, time
 doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": "$verdict",
        "reasons": $reasons_json, "certifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -3614,6 +3989,7 @@ doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": 
        "clockSkewCheck": json.loads(sys.argv[11]),
        "backupHostPosture": json.loads(sys.argv[12]),
        "lightningEvictionInvariants": json.loads(sys.argv[13]),
+       "latencyRegressionCheck": json.loads(sys.argv[14]),
        "seed": json.load(open("$STATE_DIR/seed.json")) if __import__("os").path.exists("$STATE_DIR/seed.json") else None,
        "database": json.load(open("$STATE_DIR/database.json")) if __import__("os").path.exists("$STATE_DIR/database.json") else None}
 open(sys.argv[1], "w").write(json.dumps(doc, indent=2) + "\n")

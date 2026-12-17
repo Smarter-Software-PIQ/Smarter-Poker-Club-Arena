@@ -889,6 +889,9 @@ export default function UnionStatementsPage() {
 
   const unionLabel = board?.union_name ? titleCase(board.union_name) : 'The Union';
   const memberStatements = (board?.clubs || []).filter((c) => !c.union_house);
+  const issuedStatements = (board?.clubs || []).filter((c) => c.status !== 'missing');
+  const ecoNotBilled =
+    issuedStatements.length > 0 && issuedStatements.every((c) => Boolean(c.weekly_collection));
   const houseStatements = (board?.clubs || []).filter((c) => c.union_house);
 
   const renderStatement = (c: BoardClub) => {
@@ -900,6 +903,7 @@ export default function UnionStatementsPage() {
     const remaining = credited ? (c.remaining_after_credits ?? 0) : Math.abs(c.amount);
     const nothingDue = square || remaining === 0;
     const week = unionStatementWeekLabel(c.period_start_at, c.period_end_at);
+    const billsEco = !c.weekly_collection;
     const pillClass =
       c.status === 'missing'
         ? styles.pillMissing
@@ -921,24 +925,35 @@ export default function UnionStatementsPage() {
             ['Tournament Player Net Loss', c.weekly_player_results.tournament_net_loss],
             ['Total Player Net Loss', c.weekly_player_results.total_net_loss],
             ['Less Club Rakeback Credit', c.weekly_player_results.rakeback_credit],
-            [
-              'ECO Charge Or Credit (Positive Means The Club Pays)',
-              c.weekly_player_results.eco_charge,
-            ],
-            [
-              c.weekly_collection
-                ? 'Weekly Activity Including ECO (Informational)'
-                : 'Full Weekly Net (Positive Club Owes)',
-              c.weekly_player_results.weekly_net_due_to_union,
-            ],
+            // 2026-12-14 (Dan): a weekly collection invoice bills the player
+            // result plus rakeback and nothing else. The retired 10% club
+            // profit (ECO) is not billed, so it is not shown: showing it made
+            // MIDWAY-2026-000064 read as The Felt Society owing 7,735.87 in
+            // a week the union paid them 5,140.57.
+            ...(billsEco
+              ? ([
+                  [
+                    'ECO Charge Or Credit (Positive Means The Club Pays)',
+                    c.weekly_player_results.eco_charge,
+                  ],
+                  [
+                    'Full Weekly Net (Positive Club Owes)',
+                    c.weekly_player_results.weekly_net_due_to_union,
+                  ],
+                ] as Array<[string, number]>)
+              : []),
           ] as Array<[string, number]>)
         : []),
-      ...unionEcoRows(c),
-      ...(c.eco_components || []).map((eco): [string, number] => [
-        `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
-        eco.base,
-      ]),
-      ['Combined ECO Adjustment (Negative Means The Club Pays)', c.eco_amount],
+      ...(billsEco
+        ? ([
+            ...unionEcoRows(c),
+            ...(c.eco_components || []).map((eco): [string, number] => [
+              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
+              eco.base,
+            ]),
+            ['Combined ECO Adjustment (Negative Means The Club Pays)', c.eco_amount],
+          ] as Array<[string, number | null]>)
+        : []),
       ...(c.weekly_collection
         ? ([
             [
@@ -1383,28 +1398,35 @@ export default function UnionStatementsPage() {
                 <dt className={styles.tileLabel}>Still Outstanding</dt>
                 <dd className={styles.tileValue}>{money(totals.outstanding)}</dd>
               </div>
-              <div className={styles.tile}>
-                <dt className={styles.tileLabel}>Combined ECO</dt>
-                <dd
-                  className={`${styles.tileValue} ${totals.eco_amount < 0 ? styles.neg : styles.pos}`}
-                >
-                  {money(totals.eco_amount)}
-                </dd>
-              </div>
-              {(['cash', 'tournament'] as const).map((activity) => (
-                <div className={styles.tile} key={activity}>
-                  <dt className={styles.tileLabel}>
-                    {activity === 'cash' ? 'Cash ECO' : 'Tournament ECO'}
-                  </dt>
-                  <dd className={styles.tileValue}>
-                    {money(
-                      (activity === 'cash'
-                        ? totals.cash_eco_amount
-                        : totals.tournament_eco_amount) ?? null
-                    )}
-                  </dd>
-                </div>
-              ))}
+              {/* 2026-12-14 (Dan): weekly collection invoices do not bill the
+                  retired club profit (ECO), so a week billed only that way
+                  shows no ECO tiles that could read as an amount owed. */}
+              {!ecoNotBilled && (
+                <>
+                  <div className={styles.tile}>
+                    <dt className={styles.tileLabel}>Combined ECO</dt>
+                    <dd
+                      className={`${styles.tileValue} ${totals.eco_amount < 0 ? styles.neg : styles.pos}`}
+                    >
+                      {money(totals.eco_amount)}
+                    </dd>
+                  </div>
+                  {(['cash', 'tournament'] as const).map((activity) => (
+                    <div className={styles.tile} key={activity}>
+                      <dt className={styles.tileLabel}>
+                        {activity === 'cash' ? 'Cash ECO' : 'Tournament ECO'}
+                      </dt>
+                      <dd className={styles.tileValue}>
+                        {money(
+                          (activity === 'cash'
+                            ? totals.cash_eco_amount
+                            : totals.tournament_eco_amount) ?? null
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </>
+              )}
             </dl>
           )}
 
@@ -1415,7 +1437,11 @@ export default function UnionStatementsPage() {
               </span>
               <span>{compactInt(totals.delivered)} Delivered</span>
               <span>{compactInt(totals.paid)} Marked Paid</span>
-              <span>{money(totals.collected)} Collected</span>
+              {/* 2026-12-14 (Dan): money in and money out stay apart. A week
+                  where the union pays a club (MIDWAY-2026-000064, the union
+                  paid The Felt Society) never reads as money collected. */}
+              <span>{money(totals.collected_from_clubs)} Collected From Clubs</span>
+              <span>{money(totals.paid_to_clubs)} Paid Out To Clubs</span>
               <span>{money(totals.rake_generated)} Rake</span>
               {totals.missing > 0 && (
                 <span className={styles.warn}>{compactInt(totals.missing)} With No Statement</span>

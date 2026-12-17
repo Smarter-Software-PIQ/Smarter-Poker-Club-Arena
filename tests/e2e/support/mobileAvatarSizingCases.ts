@@ -7,8 +7,26 @@ import {
 } from '../../../src/components/table/mobileAvatarSize';
 
 export const FIXED_MOBILE_ARTWORK_CASES = [
-  { seats: '9', spectator: 'true', cards: '2', occupiedSeats: '', shortPhone: true },
-  { seats: '9', spectator: 'false', cards: '2', occupiedSeats: '', shortPhone: true },
+  // These existing cash cases qualify the 600px reference viewport. Their
+  // original viewport resizes also made screen.width 600; preserve that exact
+  // media contract and its size floors, now explicitly named. The tournament
+  // boundary below separately qualifies a genuine 320px physical screen.
+  {
+    seats: '9',
+    spectator: 'true',
+    cards: '2',
+    occupiedSeats: '',
+    shortPhone: true,
+    screenMode: 'reference',
+  },
+  {
+    seats: '9',
+    spectator: 'false',
+    cards: '2',
+    occupiedSeats: '',
+    shortPhone: true,
+    screenMode: 'reference',
+  },
   // 2026-11-26: a page too short to give the full-ring felt its whole width.
   // The fixture carries less page chrome than production, so 932 layout px
   // here binds the felt as a 1021 layout px production page does (the
@@ -19,6 +37,7 @@ export const FIXED_MOBILE_ARTWORK_CASES = [
     cards: '2',
     occupiedSeats: '',
     shortPhone: true,
+    screenMode: 'reference',
     layoutHeight: 932,
   },
   { seats: '9', spectator: 'true', cards: '2', occupiedSeats: '' },
@@ -30,6 +49,18 @@ export const FIXED_MOBILE_ARTWORK_CASES = [
   { seats: '6', spectator: 'true', cards: '6', occupiedSeats: '' },
   // Dan 2026-11-18: six-max tournaments take the same size as cash.
   { seats: '6', spectator: 'false', cards: '4', occupiedSeats: '', tournament: 'true' },
+  // The taller tournament dashboard must also preserve the same portrait
+  // floor on the short physical phone, whose table is height-bound.
+  {
+    seats: '6',
+    spectator: 'false',
+    cards: '4',
+    occupiedSeats: '',
+    tournament: 'true',
+    shortPhone: true,
+    screenMode: 'physical',
+    jackpot: 'mini',
+  },
 ] as const;
 
 export type FixedMobileArtworkSettings = (typeof FIXED_MOBILE_ARTWORK_CASES)[number];
@@ -45,7 +76,21 @@ export async function checkFixedMobileArtwork(
   // its approval screenshots, without the preceding test's injected poses.
   const shortPhone = 'shortPhone' in settings;
   const shortHeight = 'layoutHeight' in settings ? settings.layoutHeight : 1065;
-  await page.setViewportSize({ width: 600, height: shortPhone ? shortHeight : 1298 });
+  if (shortPhone) {
+    expect(page.viewportSize()).toEqual({ width: 600, height: shortHeight });
+    expect(
+      await page.evaluate(() => ({
+        width: screen.width,
+        height: screen.height,
+        phoneRules: matchMedia('(max-device-width: 480px)').matches,
+      })),
+      'the short fixture keeps its declared screen and media contract'
+    ).toEqual(
+      settings.screenMode === 'physical'
+        ? { width: 320, height: 568, phoneRules: true }
+        : { width: 600, height: shortHeight, phoneRules: false }
+    );
+  } else await page.setViewportSize({ width: 600, height: 1298 });
   // Dan 2026-11-18: nothing about a portrait's size is kept on the device, so
   // there is no record to clear: a fresh session and a returning one draw the
   // same size (tests/mobile-avatars-never-ratchet-smaller.law.test.ts).
@@ -306,6 +351,66 @@ export async function checkFixedMobileArtwork(
         (await read()).paint.map((p) => p[0]),
         `${actionCaption} cannot resize the locked portraits`
       ).toEqual(withoutCaptions.paint.map((p) => p[0]));
+    }
+    if (settings.seats === '6' && shortPhone && 'tournament' in settings) {
+      // This is the same explicit user preference consumed by Review's real
+      // geometry. Hand/action changes above keep it stable; collapse alone
+      // returns table space and releases the bounded side-caption offsets.
+      const sideCaptions = page.locator(
+        '.seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
+      );
+      const table = page.locator('.table-page');
+      const felt = page.locator('.table-scaler');
+      const expanded = (await felt.boundingBox())!;
+      const expandedArtwork = await page
+        .locator('.seat__avatar-img')
+        .evaluateAll((images) => images.map((image) => image.getBoundingClientRect().height));
+      const expandedOffsets = await sideCaptions.evaluateAll((captions) =>
+        captions.map((caption) => (caption as HTMLElement).style.translate)
+      );
+      await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
+      expect(expandedOffsets.some((offset) => offset && offset !== '0px')).toBe(true);
+      for (const collapsed of [true, false]) {
+        await page.evaluate((collapsed) => {
+          document.documentElement.dataset.tournamentDockCollapsed = String(collapsed);
+          document.dispatchEvent(new Event('fixture-runout'));
+        }, collapsed);
+        await settle();
+        await expect(table).toHaveAttribute('data-tdock', collapsed ? 'collapsed' : 'expanded');
+        const next = (await felt.boundingBox())!;
+        const offsets = await sideCaptions.evaluateAll((captions) =>
+          captions.map((caption) => (caption as HTMLElement).style.translate)
+        );
+        if (collapsed) {
+          await expect(table).not.toHaveAttribute('data-tournament-side-lanes', 'true');
+          expect(next.width * next.height).toBeGreaterThan(expanded.width * expanded.height);
+          expect(offsets, 'collapse releases every tournament-owned side offset').toEqual(
+            offsets.map(() => '')
+          );
+        } else {
+          await expect(table).toHaveAttribute('data-tournament-side-lanes', 'true');
+          expect(next.x).toBeCloseTo(expanded.x, 1);
+          expect(next.y).toBeCloseTo(expanded.y, 1);
+          expect(next.width).toBeCloseTo(expanded.width, 1);
+          expect(next.height).toBeCloseTo(expanded.height, 1);
+          expect(offsets, 'reopen recomputes the same bounded caption placement').toEqual(
+            expandedOffsets
+          );
+        }
+        const heights = await page
+          .locator('.seat__avatar-img')
+          .evaluateAll((images) => images.map((image) => image.getBoundingClientRect().height));
+        heights.forEach((height, i) => expect(height).toBeCloseTo(expandedArtwork[i], 1));
+        const layout = await page.evaluate(readMobileTableLayout, {});
+        expect(
+          layout.violations.filter((v: string) =>
+            /Action Caption|Top Seat|Tab Bar|Plate Covered|Plate Outside|Card Outside|Card.*Covers/.test(
+              v
+            )
+          ),
+          'both explicit dock states retain the fixed portraits and clear displays'
+        ).toEqual([]);
+      }
     }
     await page.evaluate(() => {
       document.documentElement.dataset.actionCaption = '';

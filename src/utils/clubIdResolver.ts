@@ -167,7 +167,9 @@ export async function readFormerSlugClubId(
   clubIdParam: string,
   signal?: AbortSignal
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   if ((await hasSignedInSession()) === false) return null;
+  if (signal?.aborted) return null;
   const former = supabase
     .from('club_slug_history')
     .select('club_id')
@@ -175,6 +177,7 @@ export async function readFormerSlugClubId(
   const { data: formerRow, error: formerError } = await (
     signal ? former.abortSignal(signal) : former
   ).maybeSingle();
+  if (signal?.aborted) return null;
   if (formerError) {
     if ((formerError as { code?: string }).code === HISTORY_CLOSED_TO_THIS_CALLER) return null;
     throw formerError;
@@ -247,6 +250,8 @@ export async function resolveClubUUID(clubIdParam: string, signal?: AbortSignal)
     const query = supabase.from('clubs').select('id').eq(filter.column, filter.value);
     const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
 
+    if (signal?.aborted) return clubIdParam;
+
     /* A FAILED READ IS NOT "NO SUCH CLUB". The error used to be dropped, so an
        RLS refusal, a PostgREST 400 or a dropped connection was indistinguishable
        from a club that does not exist - and the fallback below then handed a
@@ -277,9 +282,12 @@ export async function resolveClubUUID(clubIdParam: string, signal?: AbortSignal)
         const formerClubId = await readFormerSlugClubId(clubIdParam, signal);
         if (formerClubId) return formerClubId;
       } catch (formerError) {
+        if (signal?.aborted) return clubIdParam;
         reportError(formerError, 'clubIdResolver.formerSlug', { clubIdParam });
       }
     }
+
+    if (signal?.aborted) return clubIdParam;
 
     // Fallback: return as-is (will fail downstream, but that's the existing behavior)
     console.warn(`[clubIdResolver] Could not resolve club UUID for: ${clubIdParam}`);
@@ -314,6 +322,9 @@ export async function resolveClubUUIDStrict(
   signal?: AbortSignal
 ): Promise<string> {
   const resolvedId = await resolveClubUUID(clubIdParam, signal);
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  }
   if (!isUUID(resolvedId)) {
     throw new Error(`Club identity could not be resolved for "${clubIdParam}".`);
   }

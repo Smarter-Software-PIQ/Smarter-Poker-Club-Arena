@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
 import { HudSeatPlate } from '../hud/HudSeatPlate';
@@ -46,6 +47,7 @@ import { prefersReducedMotion } from '../../utils/animationSpeed';
 import RiveAvatar from './RiveAvatar';
 import { ActionTimerRing } from './ActionTimerRing';
 import { SeatPlayerName } from './SeatPlayerName';
+import { SeatStackText } from './SeatStackText';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { startMotionBudget } from '../../utils/motionBudget';
 import { bustArtGain, BUST_ART_GAIN } from './bustArtGain';
@@ -3805,17 +3807,17 @@ export const SeatSlot = memo(
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
-          <span
+          <SeatStackText
             className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
-            translate="no"
-            aria-busy={!!player.stackPending}
-          >
-            {player.stackPending
-              ? '...'
-              : showStackInBB
-                ? formatStackAsBB(player.stack, bigBlind)
-                : formatStack(player.stack)}
-          </span>
+            pending={player.stackPending}
+            text={
+              player.stackPending
+                ? '...'
+                : showStackInBB
+                  ? formatStackAsBB(player.stack, bigBlind)
+                  : formatStack(player.stack)
+            }
+          />
 
           {/* Armed time bank — the seat-level replacement for the toast that
               used to be the ONLY feedback for a press that spends nothing yet.
@@ -4154,6 +4156,13 @@ export const SeatSlot = memo(
          *  `> 0` gate), so the hand a player most wants explained was the one
          *  the table went quiet on. A true zero still renders nothing, because
          *  "you broke even" needs no animation. */}
+        {isWinner && typeof netWinAmount === 'number' && netWinAmount > 0 && (
+          <TableEffect
+            key={'chips-' + netWinAmount}
+            kind="chips"
+            value={'+' + wagerFmt(netWinAmount)}
+          />
+        )}
         {isWinner && typeof netWinAmount === 'number' && netWinAmount !== 0 && (
           <div
             className={`seat__net-win${netWinAmount < 0 ? ' seat__net-win--loss' : ''}`}

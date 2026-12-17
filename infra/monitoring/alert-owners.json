@@ -1773,6 +1773,36 @@
       ],
       "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
       "incidentClass": "monitoring_pipeline"
+    },
+    "ClubArenaFleetNextHandGapP95Elevated": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "server/src/engine/NextHandGap.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "table_liveness"
+    },
+    "ClubArenaFleetNextHandGapPhaseSlow": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "server/src/engine/NextHandGap.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "table_liveness"
+    },
+    "ClubArenaFleetSettlementStepSlowP95": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "server/src/engine/ServerTableEngineSettlement.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "table_liveness"
     }
   }
 }

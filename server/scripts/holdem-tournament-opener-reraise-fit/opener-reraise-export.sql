@@ -1,10 +1,11 @@
 -- reraise20 fit export (read-only): NLH tournament hands, 3+ dealt, folds, ONE first-in raise, folds, then a RE-RAISE (raise or all in). Compact public rows + per-seat facts. __FROM__/__TO__ replaced.
 
-with h as (
+with h as materialized (
   select id, big_blind, small_blind, button_seat, created_at, actions, tournament_id
   from hand_history
-  where tournament_id is not null and game_variant = 'nlh' and jsonb_array_length(players) >= 3
+  where tournament_id is not null and game_variant = 'nlh'
     and created_at >= '__FROM__'::timestamptz and created_at < '__TO__'::timestamptz
+    and coalesce(horse_exploit_dealt_count, jsonb_array_length(players)) >= 3
 ), a as (
   select h.id, x.ord, x.v from h, jsonb_array_elements(h.actions) with ordinality as x(v, ord)
   where x.v->>'stage' = 'preflop'

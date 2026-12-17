@@ -180,6 +180,7 @@ describe('universal cross-browser desktop bulletproofing law', () => {
   it('enlarges desktop bet, pot, seat, action, pre-action, and tournament typography with stage compensation and user Text Size preference without touching mobile', () => {
     const tableCss = read('src/pages/TablePage.css');
     const seatCss = read('src/components/table/SeatSlot.css');
+    const dockCss = read('src/components/tournament/TournamentHUD.css');
     const prefs = read('src/lib/desktopPreferences.ts');
     const tablePage = read('src/pages/TablePage.tsx');
     const tabBar = read('src/components/table/TableTabBar.tsx');
@@ -207,14 +208,34 @@ describe('universal cross-browser desktop bulletproofing law', () => {
     expect(tableCss).toContain('.table-page.table-page .cp--compact .cp-amount');
     expect(tableCss).toContain('.table-page .pot-display__amount');
     expect(tableCss).toContain('.table-page .pre-action-btn');
-    expect(tableCss).toContain('.table-page .tournament-dock__value');
     expect(tableCss).toContain('max-width: min(780px, calc(100% - 140px))');
-    expect(tableCss).toContain('width: min(calc(100% - 44px), 700px)');
     expect(tableCss).toContain('pointer-events: none;');
     expect(seatCss).toContain('calc(1.14rem * var(--sp-dt-scale, 1))');
     expect(seatCss).toContain('calc(1.28rem * var(--sp-dt-scale, 1))');
-    expect(read('src/components/tournament/TournamentHUD.css')).toContain(
-      '.table-page--tournament.table-page--desktop-ui'
+    // Dan's 2026-12-15 compact tracker keeps one action-button height.
+    // HUD owns the complete painted frame; desktop Text Size enlarges its
+    // figures only within that fixed body, without reviving TablePage's old
+    // wide/narrow dock overrides or changing the action/reserve geometry.
+    const tableCssNoComments = tableCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(tableCssNoComments).not.toMatch(/\.tournament-dock\b/);
+    expect(dockCss).toContain('width: min(calc(100% - 12px), 760px)');
+    expect(dockCss).toContain(
+      '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'
+    );
+    expect(dockCss).toContain(
+      'height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px))'
+    );
+    expect(dockCss).toContain('.table-page--tournament.table-page--desktop-ui .tournament-dock');
+    expect(dockCss).toContain('.table-page--tournament.table-page--desktop-stage .tournament-dock');
+    expect(dockCss).toMatch(
+      /--dock-number-size:\s*min\(\s*calc\(23px \* var\(--sp-desktop-user-text-mult, 1\)\),\s*calc\(\s*var\(--sp-action-btn-h, 70px\) - 2 \* var\(--dock-inset-y\) - var\(--dock-heading-h\) -\s*var\(--dock-footer-h\) - var\(--dock-label-size\) - 1px\s*\)\s*\)/
+    );
+    expect(dockCss).toMatch(
+      /--dock-clock-size:\s*clamp\(\s*20px,\s*calc\(var\(--sp-action-btn-h, 70px\) \* 0\.36 \* var\(--sp-desktop-user-text-mult, 1\)\),\s*calc\(var\(--sp-action-btn-h, 70px\) \* 0\.52\)\s*\)/
+    );
+    expect(dockCss).toContain(".tournament-dock__value--clock[data-word-clock='true']");
+    expect(dockCss).toContain(
+      'font-size: min(var(--dock-clock-size), calc(var(--sp-action-btn-h, 70px) * 0.4))'
     );
 
     expect(read('src/components/table/ChipAnimation.module.css')).toContain(

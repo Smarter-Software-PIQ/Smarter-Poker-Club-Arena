@@ -2,8 +2,8 @@
  * TABLE MANAGEMENT: RESCHEDULE DAY 2.
  *
  * Mounted beside a tournament row on the club's table-management board. It
- * renders nothing unless the event is BAGGED, the multi-day capability is
- * available, the stage view reports a sealed plan, and the next day is still
+ * renders nothing unless the event is BAGGED, the stage view reports a
+ * sealed plan, and the next day is still
  * `scheduled` (not yet starting). The move goes through
  * fn_operator_reschedule_stage, which checks the operator's club authority and
  * the live session and then runs the one reschedule rule in the database; the

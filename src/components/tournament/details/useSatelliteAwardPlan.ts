@@ -172,7 +172,9 @@ export function useSatelliteAwardPlan(
       }
     };
     // Only a projection moves; the frozen plan is read once.
-    const unsubscribe = live ? subscribeTournamentStandings(tournamentId, () => void load()) : null;
+    const unsubscribe = live
+      ? subscribeTournamentStandings(tournamentId, () => void load(), { minIntervalMs: 5_000 })
+      : null;
     void load();
     return () => {
       retired = true;

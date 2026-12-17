@@ -59,7 +59,7 @@ describe('Quick Join is twice its old size', () => {
 
   it('the sheet stays inside the screen and scrolls, so the last row and Browse Full Lobby are reachable', () => {
     const sheet = rule('.multi-table-page__quickjoin');
-    expect(sheet).toMatch(/max-height: calc\(100dvh - 56px/);
+    expect(sheet).toMatch(/max-height:\s*calc\([\s\S]*100dvh[\s\S]*--ca-notice-top[\s\S]*56px/);
     expect(sheet).toContain('overflow-y: auto');
   });
 

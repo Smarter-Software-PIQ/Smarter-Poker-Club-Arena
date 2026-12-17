@@ -70,6 +70,7 @@ import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashoutsRead } from '../hooks/useClubPendingCashouts';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { reportError } from '../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { runRosterReadWithRetry } from '../utils/rosterReadReliability';
@@ -556,6 +557,7 @@ export default function MemberManagementPage() {
         !controller.signal.aborted &&
         (getIsMounted ? getIsMounted() : true) &&
         isMountedRef.current;
+      const loadStartedAtMs = Date.now();
 
       // A background read leaves the error screen (or the record) in place
       // until it has an answer, so a failed refresh cannot flicker the page.
@@ -581,7 +583,7 @@ export default function MemberManagementPage() {
         }
         let resolved: string;
         try {
-          resolved = await resolveClubUUIDStrict(clubId);
+          resolved = await resolveClubUUIDStrict(clubId, controller.signal);
         } catch (e) {
           if (e instanceof ClubNotFoundError) {
             if (live()) {
@@ -651,6 +653,11 @@ export default function MemberManagementPage() {
           setRefreshFailed(unverified);
           // Publish the verified record without waiting for its independent section.
           setLoading(false);
+          reportSlowLoadIfNeeded('MemberManagementPage.loadDetail', loadStartedAtMs, undefined, {
+            clubId: resolved,
+            range: activeRange,
+            background,
+          });
           void downlineRead.then((downlineResult) => {
             if (!live()) return;
             if (

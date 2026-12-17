@@ -1,3 +1,4 @@
+import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { lobbyLightningMarker } from './lobbyLightningMarker';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import { FIXED_LIMIT_GAME_NAMES } from '../../lib/fixedLimitNames';
@@ -808,6 +809,7 @@ function FavCell({ entry, ctx }: { entry: LobbyEntry; ctx: LobbyRowContext }) {
       aria-label={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
       aria-pressed={isFav}
       title={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
+      onDoubleClick={(event) => event.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         ctx.onToggleFavorite?.(entry.id, !isFav, entry.kind);
@@ -1032,6 +1034,57 @@ function TournamentHeadingRow({
     0.5,
     cash ? undefined : { wrapBelow: 1, maxLines: 2 }
   );
+  // Both mobile and desktop boards share this header. Keep the body row
+  // intact so counts, clocks, favorites and the entry action stay live.
+  const row = entry.raw as LobbyTournamentRow;
+  if (entry.kind === 'mtt' && !isRecordedSatelliteTournament({ ...row })) {
+    const title = mttTitle({ ...row, name: heading });
+    return (
+      <tr
+        className={`lt-tournament-header ${tournamentRowClasses(entry)}${entry.featured ? ' is-featured' : ''}`}
+        data-game-heading={entry.id}
+        data-tournament-heading={entry.id}
+        data-mtt-artwork="true"
+        {...lobbyLedAttributes(entry)}
+        data-kind={entry.kind}
+        role="row"
+        onClick={() => onSelect(entry)}
+        onDoubleClick={() => onActivate(entry)}
+      >
+        <td colSpan={colSpan} role="gridcell">
+          <MttArtwork tournament={row} variant="card">
+            <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
+              <TournamentFormatIcon entry={entry} />
+            </span>
+            <span className="lt-tournament-heading__name">
+              <span
+                className="mtt-scene-title premium-lobby-title-fit"
+                data-length={title.length > 29 ? 'long' : title.length > 16 ? 'medium' : 'short'}
+              >
+                {title}
+              </span>
+              {freeBuyKind && <span className="lt-tournament-heading__format">{freeBuyKind}</span>}
+            </span>
+            <strong className="lt-tournament-heading__guarantee mtt-scene-gtd">{plate}</strong>
+            <span className="mtt-scene-meta">
+              {entry.gameLabel}
+              {entry.guaranteeValue > 0 &&
+                ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
+            </span>
+            <span className="lt-mtt-context">
+              {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
+              {notedCtx && (
+                <span className="lt-heading-badges">
+                  <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
+                  <TaggedSeatMark entry={entry} ctx={notedCtx} />
+                </span>
+              )}
+            </span>
+          </MttArtwork>
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr
       className={`lt-tournament-header ${tournamentRowClasses(entry)}${entry.featured ? ' is-featured' : ''}`}

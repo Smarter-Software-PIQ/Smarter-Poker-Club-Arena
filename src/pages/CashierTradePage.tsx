@@ -2795,18 +2795,30 @@ function CashierTradeWorkspace() {
       const ids = JSON.parse(visibleWalletIds) as string[];
       const balances: Record<string, Partial<Record<SendDestination, number>>> = {};
       try {
+        const chunks: string[][] = [];
         for (let offset = 0; offset < ids.length; offset += 25) {
-          const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-            p_club_id: clubUuid,
-            p_user_ids: ids.slice(offset, offset + 25),
-          });
-          if (error) throw error;
-          if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
-          for (const row of data) {
-            balances[row.user_id] = {};
-            for (const wallet of ['player_wallet', 'agent_wallet'] as const) {
-              if (row[wallet] != null && Number.isFinite(Number(row[wallet])))
-                balances[row.user_id][wallet] = Number(row[wallet]);
+          chunks.push(ids.slice(offset, offset + 25));
+        }
+        const CONCURRENCY = 3;
+        for (let start = 0; start < chunks.length; start += CONCURRENCY) {
+          const responses = await Promise.all(
+            chunks.slice(start, start + CONCURRENCY).map((chunk) =>
+              supabase.rpc('fn_cashier_recipient_wallet_balances', {
+                p_club_id: clubUuid,
+                p_user_ids: chunk,
+              })
+            )
+          );
+          if (!live) return;
+          for (const { data, error } of responses) {
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
+            for (const row of data) {
+              balances[row.user_id] = {};
+              for (const wallet of ['player_wallet', 'agent_wallet'] as const) {
+                if (row[wallet] != null && Number.isFinite(Number(row[wallet])))
+                  balances[row.user_id][wallet] = Number(row[wallet]);
+              }
             }
           }
         }
@@ -3015,23 +3027,34 @@ function CashierTradeWorkspace() {
     void (async () => {
       const result: Record<string, Partial<Record<SendDestination, number>>> = {};
       try {
+        const chunks: string[][] = [];
         for (let offset = 0; offset < ids.length; offset += 25) {
-          const chunk = ids.slice(offset, offset + 25);
-          const { data, error } = await supabase.rpc('fn_cashier_recipient_wallet_balances', {
-            p_club_id: clubUuid,
-            p_user_ids: chunk,
-          });
-          if (error) throw error;
-          if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
-          for (const row of data) {
-            result[row.user_id] = {};
-            for (const wallet of ['player_wallet', 'agent_wallet', 'promo_wallet'] as const) {
-              if (
-                row[wallet] !== null &&
-                row[wallet] !== undefined &&
-                Number.isFinite(Number(row[wallet]))
-              )
-                result[row.user_id][wallet] = Number(row[wallet]);
+          chunks.push(ids.slice(offset, offset + 25));
+        }
+        const CONCURRENCY = 3;
+        for (let start = 0; start < chunks.length; start += CONCURRENCY) {
+          const responses = await Promise.all(
+            chunks.slice(start, start + CONCURRENCY).map((chunk) =>
+              supabase.rpc('fn_cashier_recipient_wallet_balances', {
+                p_club_id: clubUuid,
+                p_user_ids: chunk,
+              })
+            )
+          );
+          if (!live) return;
+          for (const { data, error } of responses) {
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
+            for (const row of data) {
+              result[row.user_id] = {};
+              for (const wallet of ['player_wallet', 'agent_wallet', 'promo_wallet'] as const) {
+                if (
+                  row[wallet] !== null &&
+                  row[wallet] !== undefined &&
+                  Number.isFinite(Number(row[wallet]))
+                )
+                  result[row.user_id][wallet] = Number(row[wallet]);
+              }
             }
           }
         }
@@ -3090,24 +3113,36 @@ function CashierTradeWorkspace() {
     void (async () => {
       try {
         const remaining: Record<string, number> = {};
+        const chunks: string[][] = [];
         for (let offset = 0; offset < ids.length; offset += 100) {
-          const { data, error } = await supabase.rpc('fn_cashier_promo_allowance', {
-            p_club_id: clubUuid,
-            p_user_ids: ids.slice(offset, offset + 100),
-          });
-          if (error) throw error;
-          const res = data as {
-            success?: boolean;
-            capped?: boolean;
-            allowances?: Array<{ user_id?: string; remaining_chips?: number | string }>;
-          } | null;
-          if (!res || res.success !== true || !Array.isArray(res.allowances))
-            throw new Error('Promo Allowance Response Missing');
-          if (res.capped !== true) return;
-          for (const row of res.allowances) {
-            const left = Number(row.remaining_chips);
-            if (typeof row.user_id === 'string' && Number.isFinite(left))
-              remaining[row.user_id] = left;
+          chunks.push(ids.slice(offset, offset + 100));
+        }
+        const CONCURRENCY = 3;
+        for (let start = 0; start < chunks.length; start += CONCURRENCY) {
+          const responses = await Promise.all(
+            chunks.slice(start, start + CONCURRENCY).map((chunk) =>
+              supabase.rpc('fn_cashier_promo_allowance', {
+                p_club_id: clubUuid,
+                p_user_ids: chunk,
+              })
+            )
+          );
+          if (!live) return;
+          for (const { data, error } of responses) {
+            if (error) throw error;
+            const res = data as {
+              success?: boolean;
+              capped?: boolean;
+              allowances?: Array<{ user_id?: string; remaining_chips?: number | string }>;
+            } | null;
+            if (!res || res.success !== true || !Array.isArray(res.allowances))
+              throw new Error('Promo Allowance Response Missing');
+            if (res.capped !== true) return;
+            for (const row of res.allowances) {
+              const left = Number(row.remaining_chips);
+              if (typeof row.user_id === 'string' && Number.isFinite(left))
+                remaining[row.user_id] = left;
+            }
           }
         }
         if (live) setPromoAllowance(remaining);

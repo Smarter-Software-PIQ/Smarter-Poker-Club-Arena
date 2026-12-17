@@ -598,7 +598,8 @@ const FALLBACK_VIP_PLANS: VipPlan[] = [
     priceDiamonds: 2000,
     features: [
       'All VIP Features, All Month',
-      'Daily + Monthly Diamond Bonuses',
+      'Daily Diamond Bonuses',
+      '20 Promo Chips And 500 Diamonds Every Paid Renewal',
       'Time Bank, Offline Protection, Throwables',
       'VIP Badge Across Smarter.Poker',
     ],

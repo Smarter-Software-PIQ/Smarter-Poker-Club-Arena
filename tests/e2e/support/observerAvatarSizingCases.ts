@@ -98,7 +98,7 @@ export function registerObserverAvatarSizingCases(
       topRail
         ? `every top chair stands on the rail: ${topRail.seats}-max ${topRail.spectator === 'true' ? 'spectator' : 'seated'}${topRail.tournament === 'true' ? ' tournament' : ''} at ${topRail.width}x${topRail.height}`
         : mobileArtwork
-          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? ' short physical phone' : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}`
+          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}`
           : `spectators match avatar artwork and retain fixed chairs at ${width}px${emptyBottom ? ' with an empty bottom chair' : ''}`,
       async ({ page, browser }, testInfo) => {
         test.setTimeout(60_000);
@@ -109,9 +109,17 @@ export function registerObserverAvatarSizingCases(
               width: 600,
               height: 'layoutHeight' in mobileArtwork ? mobileArtwork.layoutHeight : 1065,
             },
-            screen: { width: 320, height: 568 },
+            screen:
+              mobileArtwork.screenMode === 'physical'
+                ? { width: 320, height: 568 }
+                : {
+                    width: 600,
+                    height: 'layoutHeight' in mobileArtwork ? mobileArtwork.layoutHeight : 1065,
+                  },
           });
         const root = process.cwd();
+        await page.route('**/*', (route) => route.abort());
+        await page.routeWebSocket('**/*', (socket) => socket.close());
         const { fixtureJs, baseCss } = getObserverFixture(root);
         let interFaceCss = cachedInterFaceCss;
         if (!interFaceCss) {
@@ -174,7 +182,10 @@ export function registerObserverAvatarSizingCases(
             contentType: 'image/webp',
           })
         );
-        await page.setViewportSize({ width, height });
+        // The short-phone context already has its layout viewport and physical
+        // screen. setViewportSize would replace that screen with the viewport
+        // and silently disable the production max-device-width rules.
+        if (!shortPhone) await page.setViewportSize({ width, height });
         await page.route('http://observer.fixture/', (route) =>
           route.fulfill({
             contentType: 'text/html',
@@ -293,6 +304,18 @@ export function registerObserverAvatarSizingCases(
           );
         const before = await measure();
         expect(Math.max(...before.heights) - Math.min(...before.heights)).toBeLessThan(0.05);
+        // Dan 2026-12-15: every occupied tournament plate shares identical width
+        // and height across all observer viewports (320, 467, 600, 652).
+        for (const panel of before.panels) {
+          expect(panel[2], `observer tournament plate width parity at ${width}px`).toBeCloseTo(
+            before.panels[0][2],
+            1
+          );
+          expect(panel[3], `observer tournament plate height parity at ${width}px`).toBeCloseTo(
+            before.panels[0][3],
+            1
+          );
+        }
         const footer = await page.locator('.spectator-footer-bar').boundingBox();
         for (const panel of before.panels.filter(
           (p) => p[0] < footer!.x + footer!.width && p[0] + p[2] > footer!.x
@@ -397,18 +420,80 @@ export function registerObserverAvatarSizingCases(
                 if (seated.artwork.length !== 9) return Infinity;
                 const reference = emptyBottom ? seated.artwork.slice(1) : seated.artwork;
                 const plates = emptyBottom ? seated.panels.slice(1) : seated.panels;
+                const heroPlate = seated.panels[0];
+                // Cash opponents MUST keep their compact dense-ring height (strictly
+                // shorter than the hero's full plate by >10px), so a cash regression
+                // cannot mask a tournament height error.
+                const cashOpponents = emptyBottom ? plates : plates.slice(1);
+                if (cashOpponents.some((p) => p[3] >= heroPlate[3] - 10)) return Infinity;
+                // Dan 2026-12-15: every occupied tournament plate matches the
+                // hero plate's width and height while cash opponents keep their
+                // compact dense-ring height. Because seats center on their
+                // station, each tournament observer plate keeps the same chair
+                // midpoint and shifts its avatar y by half the plate-height
+                // difference while keeping avatar size, rail and chair 0 exact.
                 return Math.max(
-                  ...before.artwork.flatMap((r, i) =>
-                    r.map((v, j) => Math.abs(v - reference[i][j]))
-                  ),
-                  ...before.panels.flatMap((r, i) => r.map((v, j) => Math.abs(v - plates[i][j]))),
+                  ...before.artwork.flatMap((r, i) => {
+                    const plateDeltaY = (before.panels[i][3] - plates[i][3]) / 2;
+                    return [
+                      Math.abs(r[0] - reference[i][0]),
+                      Math.abs(r[1] - (reference[i][1] - plateDeltaY)),
+                      Math.abs(r[2] - reference[i][2]),
+                      Math.abs(r[3] - reference[i][3]),
+                    ];
+                  }),
+                  ...before.panels.flatMap((p, i) => [
+                    Math.abs(p[2] - heroPlate[2]),
+                    Math.abs(p[3] - heroPlate[3]),
+                    Math.abs(p[0] + p[2] / 2 - (plates[i][0] + plates[i][2] / 2)),
+                    Math.abs(p[1] + p[3] / 2 - (plates[i][1] + plates[i][3] / 2)),
+                  ]),
                   ...before.fixed[0].map((v, j) => Math.abs(v - seated.fixed[0][j]))
                 );
               },
               {
                 timeout: 10000,
                 message:
-                  'every occupied portrait, nameplate and the rail match the seated view within one layout pixel',
+                  'every occupied portrait, hero-matched tournament nameplate center/size and the rail match the seated view within one layout pixel',
+              }
+            )
+            .toBeLessThanOrEqual(1);
+
+          // Direct Tournament-Observer vs Tournament-Seated 1:1 parity check:
+          // with both tables in tournament mode and dock closed, plateDeltaY is 0px.
+          await page.reload();
+          await page.evaluate(() => {
+            document.documentElement.dataset.tournament = 'true';
+            document.documentElement.dataset.spectator = 'false';
+            document.documentElement.dataset.emptyBottom = 'false';
+            document.documentElement.dataset.tdock = 'closed';
+          });
+          await page.addScriptTag({ content: fixtureJs });
+          await expect(page.locator('.seat--hero')).toHaveCount(1);
+          await expect
+            .poll(
+              async () => {
+                const seatedTournament = await measure();
+                if (seatedTournament.artwork.length !== 9) return Infinity;
+                const reference = emptyBottom
+                  ? seatedTournament.artwork.slice(1)
+                  : seatedTournament.artwork;
+                const plates = emptyBottom
+                  ? seatedTournament.panels.slice(1)
+                  : seatedTournament.panels;
+                return Math.max(
+                  ...before.artwork.flatMap((r, i) =>
+                    r.map((value, axis) => Math.abs(value - reference[i][axis]))
+                  ),
+                  ...before.panels.flatMap((p, i) =>
+                    p.map((value, axis) => Math.abs(value - plates[i][axis]))
+                  )
+                );
+              },
+              {
+                timeout: 10000,
+                message:
+                  'tournament observer and seated tournament share exact 0px-delta portrait and nameplate rectangles',
               }
             )
             .toBeLessThanOrEqual(1);

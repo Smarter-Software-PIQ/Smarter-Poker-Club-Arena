@@ -14,8 +14,8 @@
     "docs/changelog/2026-10-28-cash-link-union-proof-index.md": "d85de7845b24f6dbecaa56a934001822336a5e2dc52cbd690f7fc1c2d008c6cf",
     ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
-    "scripts/ci/contract-index-recovery.test.mjs": "d349c59e55f35a9f1f39b269664994f33df64fca4170ec209a5ae7d5b3c25fe6",
-    "scripts/ci/apply-recorded-migration.mjs": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
+    "scripts/ci/apply-recorded-migration.mjs": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
     ".github/workflows/apply-merged-migration.yml": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
@@ -301,5 +301,18 @@
     "after": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
     "review": "Reviewed exact 10-line diff. Additions only: one import of runPostCommitLiveProofs from scripts/ci/migration-live-proof-runner.mjs (which reuses check-migrations-are-live.mjs's inlineDeclaredProofs and proofIsRunnable) and a post-COMMIT call placed strictly after atomic history readback and '[apply] APPLIED'. When a migration declares one or more '-- @live-proof:' expressions, each runs inside its own BEGIN READ ONLY ... ROLLBACK transaction on the same connection, logging '[live-proof] PASS' or failing loudly with exit 1 on false/null/error/unrunnable proofs. Zero-proof migrations, --dry-run, ALREADY-APPLIED, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, lock backoff, and transaction_timeout bounds are byte-identical. Unit & end-to-end tests: tests/unit/applyMigrationLiveProof.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
     "reason": "Audits #346 & #348 P3: check-migrations-are-live.mjs skips @live-proof: expressions when schema_migrations matches by name, so broken @live-proof: assertions went unexecuted on ordinary applies."
+  },
+  "atomicCommitIgnoresTrailingComments20261214": {
+    "paths": {
+      "scripts/ci/apply-recorded-migration.mjs": {
+        "before": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+        "after": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee"
+      },
+      "scripts/ci/contract-index-recovery.test.mjs": {
+        "before": "d349c59e55f35a9f1f39b269664994f33df64fca4170ec209a5ae7d5b3c25fe6",
+        "after": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea"
+      }
+    },
+    "review": "Reviewed exact diff. Only the single atomicSQL COMMIT-binding regex in apply-recorded-migration.mjs changes so it anchors to the final uncommented COMMIT; on its own line and ignores trailing blank lines or `-- ...` comment lines (such as rollback notes ending in `-- COMMIT;`). Previously the regex matched `-- COMMIT;` inside a trailing comment, placing the atomic schema_migrations insert inside the comment so production refused the migration with claim unrecorded (#13398/#13402, 2026-12-14). contract-index-recovery.test.mjs adds one regression test exercising standard, trailing-comment, inline-comment, and comment-only COMMIT cases (25/25 pass). All concurrent preamble, recovery, admission, budget, and live-proof logic is byte-identical. No financial, native-fixture, or production qualification is restamped or claimed."
   }
 }

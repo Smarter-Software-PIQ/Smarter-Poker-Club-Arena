@@ -120,6 +120,7 @@ import {
 } from './services/OpponentHudStore.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
+import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -677,6 +678,7 @@ async function performShutdown(): Promise<void> {
   console.log('\n[GameServer] Received shutdown signal...');
   // A stopping engine's final writes are never parked behind an event's bound.
   eventDatabaseBulkhead.openForShutdown();
+  backgroundDatabaseBulkhead.openForShutdown();
 
   // One deadline owns the entire shutdown. The old 18-second pre-drain raced
   // a second 30-second timer that unconditionally exited 0 even when

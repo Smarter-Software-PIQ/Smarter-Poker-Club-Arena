@@ -81,14 +81,26 @@ import { useInRouterContext, useNavigate } from 'react-router-dom';
 import './signUpDialog.css';
 import { WalletService } from '../../services/WalletService';
 import { SpadeConsole } from '../console/SpadeConsole';
-import { formatBuyIn, money, totalBuyIn } from '../../utils/buyIn';
+import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
-import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../../server/src/tournament/tournamentUnit';
+import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
+// Do not pull the artwork catalogue into the initial app bundle. If the lazy
+// import fails, the exact tournament name still identifies the purchase.
+const MttArtwork = lazy(() =>
+  import('@/components/tournament/MttArtwork')
+    .then(({ MttArtwork }) => ({ default: MttArtwork }))
+    .catch((error) => {
+      reportError(error, 'SignUpHost.artwork');
+      return { default: () => <></> };
+    })
+);
 const DiamondsToChipsButton = lazy(() => import('../games/DiamondsToChipsButton'));
 
 export interface SignUpDialogOptions {
+  artworkTournament?: object;
+  signal?: AbortSignal;
   /** Tournament name, shown as its own row. */
   name: string;
   /** `tournaments.buy_in_amount` — the prize-pool share. */
@@ -114,8 +126,8 @@ export interface SignUpDialogOptions {
    *     (`insufficient_diamonds`), so no chip figure belongs on its card.
    *
    * `null` is "could not tell": the head shows the card's own unknown mark,
-   * no wallet is read, and the gate fails open to the server, exactly as R7
-   * already does for a balance that could not be read.
+   * no wallet is read and a wallet debit needs a fresh confirmation after
+   * the currency is known. Free entries and exact tickets have no debit.
    */
   unitCents: number | null;
   isPko?: boolean;
@@ -236,7 +248,9 @@ function SignUpDiamondsDoorRouted({
 /** Mount ONCE at the app root, beside ConfirmHost. */
 export function SignUpHost() {
   const [queue, setQueue] = useState<SignUpRequest[]>([]);
-  const [balance, setBalance] = useState<number | null>(null);
+  // An older wallet read must never appear on the next queued request,
+  // even during the render before the balance effect runs.
+  const [wallet, setWallet] = useState<{ id: number; balance: number | null } | null>(null);
   /**
    * THE QUEUE ITSELF. `queue` state exists only to trigger a render.
    *
@@ -259,8 +273,46 @@ export function SignUpHost() {
   /** Where focus was before we stole it, so it can be given back. */
   const restoreFocusRef = useRef<Element | null>(null);
 
+  /**
+   * R1 + R2: resolve OUTSIDE the state updater, and only ever for the request
+   * whose id was captured when the control was rendered.
+   */
+  const settle = useCallback((id: number, result: boolean) => {
+    if (settledRef.current.has(id)) return;
+    settledRef.current.add(id);
+    const req = queueRef.current.find((r) => r.id === id);
+    queueRef.current = queueRef.current.filter((r) => r.id !== id);
+    if (req) req.resolve(result);
+    setQueue(queueRef.current);
+  }, []);
+
   useEffect(() => {
     const mine = (req: SignUpRequest) => {
+      const { signal } = req.opts;
+      if (signal?.aborted) {
+        req.resolve(false);
+        return;
+      }
+      if (
+        req.opts.tournamentId &&
+        req.opts.userId &&
+        queueRef.current.some(
+          ({ opts }) =>
+            opts.tournamentId === req.opts.tournamentId && opts.userId === req.opts.userId
+        )
+      ) {
+        req.resolve(false);
+        return;
+      }
+      if (signal) {
+        const close = () => settle(req.id, false);
+        signal.addEventListener('abort', close, { once: true });
+        const resolve = req.resolve;
+        req.resolve = (value) => {
+          signal.removeEventListener('abort', close);
+          resolve(value);
+        };
+      }
       // Ref first, synchronously — see R8. State second, purely to re-render.
       queueRef.current = [...queueRef.current, req];
       setQueue(queueRef.current);
@@ -279,7 +331,7 @@ export function SignUpHost() {
         req.resolve(false);
       }
     };
-  }, []);
+  }, [settle]);
 
   const current = queue[0] || null;
   const userId = current?.opts.userId;
@@ -289,32 +341,20 @@ export function SignUpHost() {
   /* A chip wallet belongs on this card only when the entry is priced in chips.
      `undefined` (an options object built without a unit) is treated as the
      unread answer it is. */
-  const unitCents = current?.opts.unitCents ?? null;
-  const pricedInChips = unitCents !== null && normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS;
-  const pricedInDiamonds = unitCents !== null && !pricedInChips;
-
-  /**
-   * R1 + R2: resolve OUTSIDE the state updater, and only ever for the request
-   * whose id was captured when the control was rendered.
-   */
-  const settle = useCallback((id: number, result: boolean) => {
-    if (settledRef.current.has(id)) return;
-    settledRef.current.add(id);
-    const req = queueRef.current.find((r) => r.id === id);
-    queueRef.current = queueRef.current.filter((r) => r.id !== id);
-    if (req) req.resolve(result);
-    setQueue(queueRef.current);
-  }, []);
+  const unit = current?.opts.unitCents;
+  const unitCents = unit === CHIP_UNIT_CENTS || unit === DIAMOND_UNIT_CENTS ? unit : null;
+  const pricedInChips = unitCents === CHIP_UNIT_CENTS;
+  const pricedInDiamonds = unitCents === DIAMOND_UNIT_CENTS;
 
   // Read the balance when a request becomes current, not when the host mounts —
   // a figure fetched at app start would be stale by the time anyone buys in.
   useEffect(() => {
     let alive = true;
     if (!current || !userId || usesTournamentTicket || !pricedInChips) {
-      setBalance(null);
+      setWallet(null);
       return;
     }
-    setBalance(null);
+    setWallet(null);
     (async () => {
       try {
         /* R6: the club that owns this buy-in, not whichever club is ambient.
@@ -328,13 +368,13 @@ export function SignUpHost() {
           userId,
           tournamentId ? { clubId, tournamentId } : { clubId }
         );
-        if (alive) setBalance(r.balance);
+        if (alive) setWallet({ id: current.id, balance: r.balance });
       } catch (e) {
         // readPlayerBalance already reports its own failures and returns null,
         // so this only catches something truly unexpected. Same rule: unknown,
         // never zero.
         reportError(e, 'SignUpHost.balance', { userId });
-        if (alive) setBalance(null);
+        if (alive) setWallet(null);
       }
     })();
     return () => {
@@ -410,9 +450,14 @@ export function SignUpHost() {
 
   const o = current.opts;
   const id = current.id;
+  const balance = wallet?.id === id ? wallet.balance : null;
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  const missingCurrency =
+    !usesTournamentTicket &&
+    unitCents === null &&
+    (Number(o.buyInAmount) > 0 || Number(o.buyInFee) > 0);
   /* The head, at the entry's unit. `--` is this card's own unknown mark, the
      one the balance row has always used for a figure it could not read. */
   const headText =
@@ -472,10 +517,15 @@ export function SignUpHost() {
               ink: 'white' as const,
               className: 'btn-confirm',
               onClick: () => settle(id, true),
-              disabled: short,
+              disabled: short || missingCurrency,
             },
           }}
         >
+          {o.artworkTournament && !o.startsWhenFull && (
+            <Suspense fallback={null}>
+              <MttArtwork tournament={o.artworkTournament} variant="signup" />
+            </Suspense>
+          )}
           <div className="signup-row">
             <span className="signup-label sc-label sc-ink--blue">Tournament</span>
             <span className="signup-value sc-ink--silver">{o.name}</span>
@@ -496,6 +546,9 @@ export function SignUpHost() {
               <span className="signup-label sc-label sc-ink--blue">Entry Fee</span>
               <span className="signup-value sc-ink--silver">
                 {formatBuyIn(o.buyInAmount, o.buyInFee ?? 0, o)}
+                {cost > 0 && unitCents !== null && (
+                  <small className="signup-unit"> {moneyWordAtUnit(unitCents)}</small>
+                )}
               </span>
             </div>
           )}
@@ -541,11 +594,25 @@ export function SignUpHost() {
                   balance === null ? '' : short ? ' signup-value--short' : ' signup-value--ok'
                 }`}
               >
-                {balance === null ? '--' : `${money(balance)} Chips`}
+                {balance === null ? '--' : `${moneyExact(balance)} Chips`}
               </span>
             </div>
           )}
 
+          {pricedInChips && !usesTournamentTicket && balance !== null && !short && cost > 0 && (
+            <div className="signup-row">
+              <span className="signup-label sc-label sc-ink--blue">After Entry</span>
+              <span className="signup-value signup-value--ok">
+                {moneyExact(balance - cost)} Chips
+              </span>
+            </div>
+          )}
+
+          {missingCurrency && (
+            <p className="signup-note signup-note--error" role="alert">
+              Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
+            </p>
+          )}
           {short && (
             <p className="signup-note signup-note--error" role="alert">
               Insufficient Balance. Please Add Chips Via Your Cashier.
@@ -563,6 +630,9 @@ export function SignUpHost() {
               one until its clock, and a starts-when-full Sit And Go until its
               field fills and it launches (migration 20261122185915). A late
               registration cannot be unregistered. */}
+          {o.isLateRegistration && (
+            <p className="signup-note">Late Entries Cannot Be Unregistered</p>
+          )}
           {!o.isLateRegistration && !!startLabel && (
             <p className="signup-note">You Can Unregister Any Time Before The Tournament Starts</p>
           )}

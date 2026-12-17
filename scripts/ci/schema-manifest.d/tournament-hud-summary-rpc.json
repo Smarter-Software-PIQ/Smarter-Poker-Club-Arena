@@ -1,0 +1,5 @@
+{
+  "_owner": "agent/cobalt-hud-summary-rpc/2026-12-16",
+  "_comment": "Item #13b additive read-only RPC public.fn_tournament_hud_summary(uuid, integer); installed by Apply Merged Migration after merge.",
+  "functions": ["fn_tournament_hud_summary"]
+}

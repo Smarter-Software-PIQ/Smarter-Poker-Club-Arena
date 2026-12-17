@@ -109,8 +109,8 @@ describe('every player receives the public add-on break notice', () => {
         addOnNotice={{ cost: 15, chips: 20000 }}
       />
     );
-    expect(screen.getByText('Last Hand Before The Add-On Period')).toBeVisible();
-    expect(screen.getByText('The 60-Second Add-On Starts When Every Table Finishes')).toBeVisible();
+    expect(screen.getByText('Finishing Current Hands')).toBeVisible();
+    expect(screen.getByText('60-Second Add-On Starts When All Tables Finish')).toBeVisible();
     expect(screen.queryByText('All Tables Paused')).toBeNull();
     expect(screen.queryByText('Add-On Closes In')).toBeNull();
     expect(screen.getByRole('timer')).toHaveTextContent('Last Hand');

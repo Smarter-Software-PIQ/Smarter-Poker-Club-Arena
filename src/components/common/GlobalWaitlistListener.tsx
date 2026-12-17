@@ -19,6 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { reportError } from '../../utils/errorReporter';
+import { whenActionLaneClear } from '../../lib/actionLane';
 import type { RealtimeAwarePoll } from '../../lib/realtimeAwarePoll';
 import type { CashSeatOfferDeliverySource } from '../../lib/cashSeatOfferTiming';
 import {
@@ -835,22 +836,67 @@ export default function GlobalWaitlistListener() {
         /* Fail-soft when heartbeat helper cannot load. */
       });
 
-    const handleWakeOrOnline = () => {
+    let wakeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastWakeRunAt = 0;
+    let wakeRecoveryInFlight = false;
+    let wakeRecoveryPending = false;
+    let wakeBypassCooldownPending = false;
+    const WAKE_DEBOUNCE_MS = 150;
+    const WAKE_COOLDOWN_MS = 2_000;
+
+    const runWakeRecovery = async (bypassCooldown = false) => {
       if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (retryCountRef.current >= MAX_RETRIES) {
-        retryCountRef.current = 0;
-        setupChannel();
+      const now = Date.now();
+      if (!bypassCooldown && now - lastWakeRunAt < WAKE_COOLDOWN_MS) return;
+      if (wakeRecoveryInFlight) {
+        if (bypassCooldown) wakeRecoveryPending = true;
+        return;
       }
-      if (watchRetryCountRef.current >= MAX_RETRIES || !watchChannelRef.current) {
-        watchRetryCountRef.current = 0;
-        setupWatchChannel();
+      wakeRecoveryInFlight = true;
+      try {
+        do {
+          wakeRecoveryPending = false;
+          lastWakeRunAt = Date.now();
+          await whenActionLaneClear();
+          if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          if (retryCountRef.current >= MAX_RETRIES) {
+            retryCountRef.current = 0;
+            setupChannel();
+          }
+          if (watchRetryCountRef.current >= MAX_RETRIES || !watchChannelRef.current) {
+            watchRetryCountRef.current = 0;
+            setupWatchChannel();
+          }
+          await refreshWatchedTables();
+        } while (
+          wakeRecoveryPending &&
+          !cleanedUpRef.current &&
+          activeUserIdRef.current === user?.id &&
+          (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+        );
+      } finally {
+        wakeRecoveryInFlight = false;
       }
-      void refreshWatchedTables();
     };
+
+    const scheduleWakeRecovery = (bypassCooldown: boolean) => {
+      if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (bypassCooldown) wakeBypassCooldownPending = true;
+      if (wakeDebounceTimer) clearTimeout(wakeDebounceTimer);
+      wakeDebounceTimer = setTimeout(() => {
+        wakeDebounceTimer = null;
+        const shouldBypass = wakeBypassCooldownPending;
+        wakeBypassCooldownPending = false;
+        void runWakeRecovery(shouldBypass);
+      }, WAKE_DEBOUNCE_MS);
+    };
+    const handleWakeOrOnline = (evt?: Event) => scheduleWakeRecovery(evt?.type === 'online');
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        handleWakeOrOnline();
+        scheduleWakeRecovery(false);
       }
     };
     if (typeof window !== 'undefined') {
@@ -863,6 +909,10 @@ export default function GlobalWaitlistListener() {
 
     return () => {
       cleanedUpRef.current = true;
+      if (wakeDebounceTimer) {
+        clearTimeout(wakeDebounceTimer);
+        wakeDebounceTimer = null;
+      }
       stopFallbackPoll();
       unsubNotif();
       unsubWaitlistChanged();
