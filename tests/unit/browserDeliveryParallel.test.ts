@@ -50,6 +50,7 @@ describe('browser qualification parallel delivery', () => {
               'stats-pagination-proof',
               'plo-lightning-lifecycle-proof',
               'production-e2e',
+              'production-e2e-sweep-shard',
               'live-table-e2e',
               'club-channel-lifecycle-e2e',
             ].includes(name));
