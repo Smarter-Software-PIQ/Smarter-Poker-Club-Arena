@@ -139,6 +139,7 @@ import {
   DELIVERED_SWITCH_CONFIGS_NONE,
   type DeliveredSwitchConfigs,
   deliveredSwitchConfigsNote,
+  ownPublicHistoryAsOfReadGate,
   deliveredSwitchConfigsPrevious,
   horseDecisionReceiptRefusalForGates,
   omahaMathCoreGate,
@@ -1923,7 +1924,7 @@ export class LiveHorseDecisionWorkerClient {
       // COREGUARD: the worker-failure doors read whether the core owned a failed decision.
       noteOmahaMathCoreSwitchDelivered(inForce);
       // determ21: the shared own-history read cache reads ownPublicHistoryIsAsOfItsRead from the same delivery.
-      noteOwnPublicHistoryAsOfReadSwitchDelivered(inForce);
+      noteOwnPublicHistoryAsOfReadSwitchDelivered(ownPublicHistoryAsOfReadGate(inForce));
       return true;
     } catch {
       return false;

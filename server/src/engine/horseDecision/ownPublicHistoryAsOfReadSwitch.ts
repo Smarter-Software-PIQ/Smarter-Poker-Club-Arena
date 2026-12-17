@@ -5,21 +5,12 @@
  * is read here, from the same delivered configuration the workers decide under (the pattern of
  * omahaMathCore/OmahaMathCoreSwitchState.ts). Unreadable or absent: OFF. Never throws.
  */
-import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../HorseOptionSwitch.js';
-
 let on = false;
 
-/** Called where the client hands a worker the switch configuration (null: unreadable, which reads OFF). */
-export function noteOwnPublicHistoryAsOfReadSwitchDelivered(config: unknown): void {
-  try {
-    const parsed = parseOptionSwitchConfig(config);
-    on =
-      parsed.ok &&
-      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
-        .ownPublicHistoryIsAsOfItsRead === true;
-  } catch {
-    on = false;
-  }
+/** Called where the client hands a worker the switch configuration, with the option's state in it as read by
+ *  responseValidation.ownPublicHistoryAsOfReadGate (unreadable reads OFF). Imports nothing: no decision digest moves. */
+export function noteOwnPublicHistoryAsOfReadSwitchDelivered(optionOn: boolean): void {
+  on = optionOn === true;
 }
 
 /** Whether the main thread serves own public history as of its read (the option is ON in the delivered switch). */
