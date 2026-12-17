@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { soundService } from '../../services/SoundService';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
+import { downloadBlob } from '../../utils/downloadCsv';
+import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import './Cinema.css';
 
 const loaders = {
@@ -159,15 +161,12 @@ export function Cinema({
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return;
       const file = new File([blob], 'Smarter-Poker-' + kind + '.png', { type: blob.type });
-      if (navigator.canShare?.({ files: [file] }))
+      const current = () => ref.current?.querySelector('canvas') === canvas;
+      if (!current()) return;
+      if (!IS_NATIVE_BUILD && navigator.canShare?.({ files: [file] }))
         await navigator.share({ files: [file], text: label });
-      else {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = file.name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-      }
+      else if (!(await downloadBlob(file.name, blob, current)))
+        throw new Error('Share unavailable');
     } catch (e) {
       if ((e as Error).name !== 'AbortError') reportError(e, 'Share celebration');
     }
