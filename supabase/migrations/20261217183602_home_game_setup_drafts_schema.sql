@@ -20,7 +20,7 @@ CREATE TABLE public.hg_setup_drafts (
 COMMENT ON TABLE public.hg_setup_drafts IS
  'One server-side Home Game setup wizard draft per account. No street address, coordinates or foreign media. Read and written through hg_setup_draft_* only.';
 ALTER TABLE public.hg_setup_drafts ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.hg_setup_drafts FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON TABLE public.hg_setup_drafts FROM PUBLIC,anon,authenticated,service_role;
 CREATE POLICY hg_setup_drafts_own_read ON public.hg_setup_drafts FOR SELECT TO authenticated USING (owner=auth.uid());
 CREATE POLICY hg_setup_drafts_own_write ON public.hg_setup_drafts FOR ALL TO authenticated USING (owner=auth.uid()) WITH CHECK (owner=auth.uid());
 COMMIT;

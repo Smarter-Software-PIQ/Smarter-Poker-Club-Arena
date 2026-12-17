@@ -58,13 +58,18 @@ CREATE OR REPLACE FUNCTION public.hg_seats_changed()
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions'
 AS $function$
-DECLARE gid uuid; eid uuid;
+DECLARE gid uuid; eid uuid; n jsonb; o jsonb;
 BEGIN
+  -- One function serves several tables, so a column is read from the row as
+  -- jsonb: NEW.<column> names a field that exists only on some of them, which
+  -- plpgsql_check (Club Arena CI) rightly refuses against the first table.
+  n:=CASE WHEN TG_OP<>'DELETE' THEN to_jsonb(NEW) END;
+  o:=CASE WHEN TG_OP<>'INSERT' THEN to_jsonb(OLD) END;
   IF TG_TABLE_NAME='commander_home_games' THEN
-    gid:=coalesce(NEW.group_id,OLD.group_id);
+    gid:=coalesce(n->>'group_id',o->>'group_id')::uuid;
   ELSIF TG_TABLE_NAME='commander_home_seat_reservations' THEN
-    eid:=coalesce(NEW.seat_event_id,OLD.seat_event_id);
-  ELSE eid:=coalesce(NEW.game_id,OLD.game_id); END IF;
+    eid:=coalesce(n->>'seat_event_id',o->>'seat_event_id')::uuid;
+  ELSE eid:=coalesce(n->>'game_id',o->>'game_id')::uuid; END IF;
   IF gid IS NULL THEN SELECT group_id INTO gid FROM public.commander_home_games WHERE id=eid; END IF;
   IF gid IS NOT NULL THEN
     PERFORM smarter_private.hg_board_signal(gid);
@@ -78,27 +83,30 @@ CREATE OR REPLACE FUNCTION public.hg_queue_transition()
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions'
 AS $function$
-DECLARE eid uuid; person uuid;
+DECLARE eid uuid; person uuid; n jsonb; o jsonb;
 BEGIN
+ -- Several tables share this function; columns are read as jsonb (see hg_seats_changed).
+ n:=CASE WHEN TG_OP<>'DELETE' THEN to_jsonb(NEW) END;
+ o:=CASE WHEN TG_OP<>'INSERT' THEN to_jsonb(OLD) END;
  IF TG_TABLE_NAME='commander_home_rsvps' THEN
-   eid:=coalesce(NEW.game_id,OLD.game_id);
-   person:=coalesce(NEW.user_id,OLD.user_id);
+   eid:=coalesce(n->>'game_id',o->>'game_id')::uuid;
+   person:=coalesce(n->>'user_id',o->>'user_id')::uuid;
    IF NOT EXISTS(SELECT 1 FROM public.commander_home_game_tables t WHERE t.game_id=eid AND t.status IN ('open_for_rsvp','running')) THEN RETURN NULL; END IF;
-   IF TG_OP='DELETE' OR NEW.response IN ('no','maybe') THEN
+   IF TG_OP='DELETE' OR n->>'response' IN ('no','maybe') THEN
      UPDATE public.hg_seat_queue SET state='cancelled' WHERE game_id=eid AND user_id=person AND state IN ('waiting','offered');
-   ELSIF NEW.response='waitlist' THEN
+   ELSIF n->>'response'='waitlist' THEN
      INSERT INTO public.hg_seat_queue(game_id,user_id) VALUES(eid,person)
      ON CONFLICT(game_id,user_id) DO UPDATE SET state='waiting',joined_at=clock_timestamp(),offer_id=NULL,
         offered_until=NULL,table_id=NULL,seat_number=NULL WHERE hg_seat_queue.state NOT IN ('waiting','offered');
    END IF;
    PERFORM smarter_private.hg_board_signal((SELECT group_id FROM public.commander_home_games WHERE id=eid));
  ELSIF TG_TABLE_NAME='commander_home_seat_reservations' THEN
-   eid:=coalesce(NEW.seat_event_id,OLD.seat_event_id);
-   IF TG_OP='UPDATE' AND NEW.status=OLD.status AND NEW.seat_number=OLD.seat_number AND NEW.table_id=OLD.table_id THEN RETURN NULL; END IF;
+   eid:=coalesce(n->>'seat_event_id',o->>'seat_event_id')::uuid;
+   IF TG_OP='UPDATE' AND n->>'status'=o->>'status' AND n->>'seat_number'=o->>'seat_number' AND n->>'table_id'=o->>'table_id' THEN RETURN NULL; END IF;
  ELSIF TG_TABLE_NAME='commander_home_games' THEN
-   eid:=NEW.id;
+   eid:=(n->>'id')::uuid;
  ELSE
-   eid:=coalesce(NEW.game_id,OLD.game_id);
+   eid:=coalesce(n->>'game_id',o->>'game_id')::uuid;
  END IF;
  IF EXISTS(SELECT 1 FROM public.hg_seat_queue WHERE game_id=eid AND state IN ('waiting','offered')) THEN
    PERFORM public.hg_refresh_offers(eid);
