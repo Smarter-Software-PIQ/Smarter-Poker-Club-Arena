@@ -74,4 +74,17 @@ BEGIN
 END
 $install$;
 
+-- A tournament that does not exist is refused before anything moves.
+-- @probe-for: public.fn_apply_prize_guarantee_before_atomic_proof
+DO $probe$
+BEGIN
+  IF (public.fn_apply_prize_guarantee_before_atomic_proof(gen_random_uuid(), 'probe') ->> 'reason') IS DISTINCT FROM 'not_found' THEN
+    RAISE EXCEPTION 'fn_apply_prize_guarantee_before_atomic_proof answered for a tournament that does not exist';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
