@@ -148,6 +148,15 @@ describe('manual DDL is refused outside the protected route', () => {
       "EXECUTE 'CREATE TABLE public.ca_manual_ddl_refusal_probe (id integer)';"
     );
     expect(probe).toContain("EXCEPTION WHEN SQLSTATE '55000' THEN");
+    // The rollback must give back the claim this session held, which is the
+    // applier's claim in production and nothing in the plain-psql rehearsal.
+    // Requiring a non-empty claim refused this very file on the copy (2026-12-17).
+    expect(probe).toContain(
+      "v_claim  text := coalesce(current_setting('ca.migration_applier_claim', true), '');"
+    );
+    expect(probe).toContain(
+      "IF coalesce(current_setting('ca.migration_applier_claim', true), '') IS DISTINCT FROM v_claim THEN"
+    );
     expect(probe).toContain(
       "IF to_regclass('public.ca_manual_ddl_refusal_probe') IS NOT NULL THEN"
     );

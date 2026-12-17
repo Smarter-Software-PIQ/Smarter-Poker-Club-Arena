@@ -237,6 +237,15 @@ def main():
               and not exists('public.ca_manual_ddl_refusal_probe') and exists('public.after_probe')
               and su(f"SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='{v2}'") == '1',
               {'notice': err[-400:]})
+        # The pull request rehearsal installs every file as plain psql with no
+        # claim. The probe must hand back exactly what the session held (here,
+        # nothing) instead of demanding a claim it never had (2026-12-17).
+        out, err = allowed('the live refusal probe sent as plain psql with no claim (the pull request rehearsal) completes',
+                           'BEGIN;\n' + probe + '\nCOMMIT;\n', app='Supavisor')
+        check('the unclaimed probe was refused by this guard and left nothing',
+              'a live unclaimed CREATE TABLE was refused and left nothing' in err
+              and not exists('public.ca_manual_ddl_refusal_probe'),
+              {'notice': err[-400:]})
         allowed('the applier\'s concurrent index preamble is admitted before it builds',
                 '-- preamble\nCREATE INDEX CONCURRENTLY IF NOT EXISTS scratch_applier_cic ON public.scratch (note);',
                 app='apply-recorded-migration')

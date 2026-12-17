@@ -356,6 +356,10 @@ DO $refusal_probe$
 DECLARE
   v_msg    text;
   v_detail text;
+  -- What this session held before the probe: the applier's claim in
+  -- production, nothing in the pull request rehearsal (plain psql, no claim).
+  -- The subtransaction's rollback must give back exactly this, whichever it is.
+  v_claim  text := coalesce(current_setting('ca.migration_applier_claim', true), '');
 BEGIN
   IF NOT public.fn_ca_break_window_governs(session_user::text, coalesce(current_setting('application_name', true), '')) THEN
     RETURN;
@@ -376,8 +380,7 @@ BEGIN
   IF to_regclass('public.ca_manual_ddl_refusal_probe') IS NOT NULL THEN
     RAISE EXCEPTION 'the refused manual DDL probe left its table behind' USING ERRCODE = 'P0001';
   END IF;
-  IF current_setting('ca.migration_applier_claim', true) IS NULL
-     OR current_setting('ca.migration_applier_claim', true) = '' THEN
+  IF coalesce(current_setting('ca.migration_applier_claim', true), '') IS DISTINCT FROM v_claim THEN
     RAISE EXCEPTION 'the refused probe did not restore the applier claim' USING ERRCODE = 'P0001';
   END IF;
   RAISE NOTICE 'manual DDL guard: a live unclaimed CREATE TABLE was refused and left nothing (%).', v_msg;
