@@ -717,47 +717,13 @@ heavy_local_stage() {
   fi
   printf '%s\n' "$changed" | grep -qE "$CA_HEAVY_PATHS"
 }
-if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then
-  say "not waiting on the Mac's load: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
-elif [ "$(uname -s)" = Darwin ]; then
-  # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
-  # could not stop dozens of agents from starting their gates in the same
-  # minute: each saw the load fall, and all of them started. A heavy push now
-  # first takes a FIFO slot in the machine's queue (scripts/lib/heavy-queue.sh,
-  # slots = cores / 7) and holds it through git push, so the pre-push hook
-  # under it runs inside this slot and never takes a second one
-  # (HQ_HELD_TICKET). The load wait below still runs after admission, for
-  # load the queue does not see. A broken queue warns and changes nothing.
-  # Check the line: bash scripts/heavy-queue.sh status
-  if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
-  else
-    say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
-  fi
-  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
-  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
-  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
-  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
-  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
-    hq_slots=$(( cores / 7 ))
-    [ "$hq_slots" -ge 1 ] || hq_slots=1
-    per_slot=$(( cores / hq_slots ))
-    [ "$per_slot" -ge 2 ] || per_slot=2
-    [ "$per_slot" -le 6 ] || per_slot=6
-    export VITEST_MAX_THREADS="$per_slot"
-    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
-  fi
-  budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
-  waited=0
-  while [ "$cores" -gt 0 ] && [ "$waited" -lt "$budget" ]; do
-    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
-    [ -n "$load" ] && [ "$load" -lt $(( cores * 3 / 2 )) ] && break
-    [ "$waited" -eq 0 ] && say "waiting for the Mac's load ($load on $cores cores) to fall below $(( cores * 3 / 2 )) before running the gate (up to ${budget}s)"
-    owned sleep 15
-    waited=$(( waited + 15 ))
-  done
-fi
-
+# THE PUSH LOCK COMES BEFORE THE HEAVY SLOT (2026-12-17). Every GitHub push
+# is serialised by the one clone push lock, so a push waiting for that lock is
+# doing no heavy work. It used to take its heavy-queue slot FIRST and then wait
+# up to an hour for the lock while holding the slot: on 2026-12-17 three of the
+# four slots were held by pushes idling in push-lock wait-acquire, and plain
+# pre-push gates queued behind them for 30+ minutes. Waiting for the lock first
+# keeps every slot doing real work.
 # EVERY PUSH HOLDS THE CLONE PUSH LOCK (2026-11-26). The one push lock
 # (scripts/ops/push-lock.mjs, in the shared clone's git common directory, see
 # docs/ops/single-drive-loss.md) only worked for the lanes whose private
@@ -809,6 +775,47 @@ case "$push_remote_url" in
     fi
     ;;
 esac
+
+if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then
+  say "not waiting on the Mac's load: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
+elif [ "$(uname -s)" = Darwin ]; then
+  # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
+  # could not stop dozens of agents from starting their gates in the same
+  # minute: each saw the load fall, and all of them started. A heavy push now
+  # first takes a FIFO slot in the machine's queue (scripts/lib/heavy-queue.sh,
+  # slots = cores / 7) and holds it through git push, so the pre-push hook
+  # under it runs inside this slot and never takes a second one
+  # (HQ_HELD_TICKET). The load wait below still runs after admission, for
+  # load the queue does not see. A broken queue warns and changes nothing.
+  # Check the line: bash scripts/heavy-queue.sh status
+  if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
+    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
+  else
+    say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
+  fi
+  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
+  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
+  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
+  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
+  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
+    hq_slots=$(( cores / 7 ))
+    [ "$hq_slots" -ge 1 ] || hq_slots=1
+    per_slot=$(( cores / hq_slots ))
+    [ "$per_slot" -ge 2 ] || per_slot=2
+    [ "$per_slot" -le 6 ] || per_slot=6
+    export VITEST_MAX_THREADS="$per_slot"
+    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
+  fi
+  budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
+  waited=0
+  while [ "$cores" -gt 0 ] && [ "$waited" -lt "$budget" ]; do
+    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
+    [ -n "$load" ] && [ "$load" -lt $(( cores * 3 / 2 )) ] && break
+    [ "$waited" -eq 0 ] && say "waiting for the Mac's load ($load on $cores cores) to fall below $(( cores * 3 / 2 )) before running the gate (up to ${budget}s)"
+    owned sleep 15
+    waited=$(( waited + 15 ))
+  done
+fi
 
 say "pushing $BRANCH ($HEAD_SHA) to $REMOTE; the pre-push hook can take minutes"
 PHASE=push
