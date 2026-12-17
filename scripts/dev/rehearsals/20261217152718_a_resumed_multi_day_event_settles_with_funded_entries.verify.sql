@@ -59,6 +59,10 @@ DECLARE
   total numeric;
   winner uuid;
   bust_order integer[] := ARRAY[1, 6, 2, 5, 3];   -- humans and horses interleaved
+  v_hand uuid;
+  v_settle uuid;
+  v_before numeric;
+  v_seat record;
   w_before jsonb;
   w_after jsonb;
   snap_launch jsonb;
@@ -365,20 +369,37 @@ BEGIN
       EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
     END LOOP;
     SET LOCAL session_replication_role = replica; -- the hand the engine would have committed
-    UPDATE public.table_seats s SET stack = s.stack + (SELECT b.stack FROM public.table_seats b WHERE b.table_id = day2 AND b.user_id = u[i] AND b.left_at IS NULL)
+    SELECT b.id, b.joined_at, b.stack INTO v_seat FROM public.table_seats b WHERE b.table_id = day2 AND b.user_id = u[i] AND b.left_at IS NULL;
+    v_before := v_seat.stack;
+    UPDATE public.table_seats s SET stack = s.stack + v_before
      WHERE s.table_id = day2 AND s.user_id = winner AND s.left_at IS NULL;
     UPDATE public.table_seats SET stack = 0 WHERE table_id = day2 AND user_id = u[i] AND left_at IS NULL;
     UPDATE public.tournament_players p SET chips = s.stack FROM public.table_seats s
      WHERE p.tournament_id = e AND s.table_id = day2 AND s.user_id = p.user_id AND s.left_at IS NULL;
+    -- The hand's evidence, in the shape the engine's settlement writes it:
+    -- the atomic commit (its settlement hand id and the written stacks), the
+    -- successful settlement receipt, and the zero-stack knockout candidate.
+    v_hand := gen_random_uuid();
+    v_settle := gen_random_uuid();
     INSERT INTO public.hand_atomic_commits (table_id, hand_number, hand_id, payload_hash, stack_result)
-    SELECT day2, 2000000000 + k, gen_random_uuid(), repeat('e', 64),
-           jsonb_build_object('success', true, 'written', jsonb_object_agg(s.user_id::text, s.stack))
+    SELECT day2, 2000000000 + k, v_hand, repeat('e', 64),
+           jsonb_build_object('success', true, 'hand_id', v_settle, 'written', jsonb_object_agg(s.user_id::text, s.stack))
       FROM public.table_seats s WHERE s.table_id = day2 AND s.left_at IS NULL;
+    INSERT INTO public.settlement_idempotency_keys (table_id, hand_id, status, result, attempt_count, first_attempt_at, last_attempt_at, completed_at)
+    SELECT day2, v_settle, 'succeeded',
+           jsonb_build_object('table_id', day2::text, 'hand_number', (2000000000 + k)::text,
+                              'written', jsonb_object_agg(s.user_id::text, s.stack)),
+           1, clock_timestamp(), clock_timestamp(), clock_timestamp()
+      FROM public.table_seats s WHERE s.table_id = day2 AND s.left_at IS NULL;
+    INSERT INTO public.tournament_knockout_candidates (id, tournament_id, eliminated_user_id, table_id, seat_id, seat_joined_at,
+        hand_id, hand_number, stack_before, stack_after, state, created_at)
+    VALUES (gen_random_uuid(), e, u[i], day2, v_seat.id, v_seat.joined_at, v_hand, 2000000000 + k, v_before, 0, 'pending', clock_timestamp());
     UPDATE public.engine_tournament_leases SET heartbeat_at = clock_timestamp() WHERE tournament_id = e;
     SET LOCAL session_replication_role = origin;
     FOREACH t IN ARRAY fixture_tables LOOP
       EXECUTE format('ALTER TABLE public.%I ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', t);
     END LOOP;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
     v_step := 'elimination ' || k;
     r := public.fn_eliminate_tournament_player_atomic(e, u[i], 7 - k, 0, 0);
     IF COALESCE((r ->> 'ok')::boolean, (r ->> 'success')::boolean, true) IS NOT TRUE THEN
