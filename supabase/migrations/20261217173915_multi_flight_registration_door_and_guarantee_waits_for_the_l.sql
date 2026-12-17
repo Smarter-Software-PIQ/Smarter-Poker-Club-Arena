@@ -322,4 +322,18 @@ BEGIN
 END
 $patch$;
 
+-- An event with no flight plan has no entry flight.
+
+-- @probe-for: public.fn_flight_entry_stage
+DO $probe$
+BEGIN
+  IF public.fn_flight_entry_stage('00000000-0000-0000-0000-000000000000'::uuid) IS NOT NULL THEN
+    RAISE EXCEPTION 'fn_flight_entry_stage did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;

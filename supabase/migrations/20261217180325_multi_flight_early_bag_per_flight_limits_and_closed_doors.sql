@@ -183,4 +183,18 @@ BEGIN
 END
 $patch$;
 
+-- Without a flight plan the per-flight count is the event's own count.
+
+-- @probe-for: public.fn_flight_purchase_count
+DO $probe$
+BEGIN
+  IF public.fn_flight_purchase_count('00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, 'rebuy', 3) IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION 'fn_flight_purchase_count did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
