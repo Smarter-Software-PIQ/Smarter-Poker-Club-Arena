@@ -173,7 +173,7 @@ BEGIN
       INTO v_top
       FROM (SELECT * FROM d WHERE d.blks_d > 0 ORDER BY d.blks_d DESC LIMIT c_top) t;
   END IF;
-  DELETE FROM smarter_private.db_io_statement_snapshot;
+  DELETE FROM smarter_private.db_io_statement_snapshot WHERE true;  -- every row: the whole previous baseline is replaced
   INSERT INTO smarter_private.db_io_statement_snapshot
          (queryid, userid, dbid, shared_blks_read, calls, total_exec_ms, snapshot_at)
   SELECT s.queryid, s.userid, s.dbid, sum(s.shared_blks_read), sum(s.calls), sum(s.total_exec_time), v_now
