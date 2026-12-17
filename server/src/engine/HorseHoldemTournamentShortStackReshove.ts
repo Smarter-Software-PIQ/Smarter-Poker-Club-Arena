@@ -32,6 +32,20 @@
  *
  * Pure arithmetic: no clock, no random draw, no identity (nothing reads whether a player is a person or a Horse), no
  * unshown card.
+ *
+ * THE SUCCESSOR (holdemTournamentShortStackReshoveIsPricedOnEveryAnswer, default OFF; lead-21 worker reshove21,
+ * 2026-12-17). The generic final-step law (aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts) hands the option
+ * every answer the option-off engine could give at a node; the predecessor above answers some of them and keeps others
+ * (116 of 116 probe nodes mixed): it keeps an option-off non-all-in re-raise ("kept_raise"), an option-off all in that
+ * covers a live player in a bounty event ("kept_bounty"), and an option-off answer whose own price is not offered. The
+ * option-off answer varies by seed, so the seed passed through those kept paths (the B8 failure of the opener-facing-a-
+ * re-raise price, hand 828881f8). The successor answers EVERY priced node with the best priced action (reshoveBest) in
+ * one canonical form (fold; call for the call amount; all_in for the all in), whatever it was handed. Bounty: in a
+ * bounty event where the Horse covers any live player (any answer could win a head this price does not count), or where
+ * a bounty price option is on (it owns the bounty: never counted twice), the node is not priced and every handed answer
+ * passes through untouched; in a bounty event where the Horse covers nobody no answer can win a head, so the chip price
+ * is exact and the node is priced. Unpriced nodes pass every answer through. With only the predecessor's switch on,
+ * every line below behaves exactly as graded; the successor takes precedence where both are on.
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -56,6 +70,9 @@ import {
 } from './HorseHoldemTournamentShortStackReshove.data.js';
 
 export const RESHOVE_OPTION = 'holdemTournamentShortStackReshoveIsPriced' as const;
+/** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
+export const RESHOVE_EVERY_ANSWER_OPTION =
+  'holdemTournamentShortStackReshoveIsPricedOnEveryAnswer' as const;
 /** The node's deepest effective stack (big blinds): the owner's 3-bet shove line (TOURNAMENT_THREE_BET_SHOVE_MAX_BB). */
 export const RESHOVE_MAX_BB = 25;
 
@@ -237,6 +254,21 @@ export function reshoveChoice(
   return { best, replace: true, gain: bestEv - offEv };
 }
 
+/** The best priced action alone (ties: fold before call before all in); never reads the option-off answer. */
+export function reshoveBest(evs: ReshoveEvs): ReshoveAction {
+  let best: ReshoveAction = 'fold';
+  let bestEv = Number.isFinite(evs.fold) ? evs.fold : 0;
+  for (const a of ['call', 'all_in'] as const) {
+    const v = a === 'all_in' ? evs.all_in : evs[a];
+    if (v === null || !Number.isFinite(v)) continue;
+    if (v > bestEv + 1e-12) {
+      best = a;
+      bestEv = v;
+    }
+  }
+  return best;
+}
+
 // ── The wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What HorseLogic supplies (its own helpers; nothing here re-implements them). */
@@ -249,11 +281,18 @@ export interface ReshoveHost {
   /** The exact pairwise bubble factor against this player for this many chips at risk, null outside the prize zone
    *  or where the context cannot place both players (HorseLogic.opponentPayJumpFactor). */
   pairwiseFactor: (opponent: SeatPlayer, riskChips: number) => number | null;
+  /** The successor only: a bounty price option is on (holdemTournamentAllInPriceCountsTheBounty,
+   *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool or holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool); in a
+   *  bounty event the successor then stands down so the bounty is never counted twice. Absent: false. */
+  bountyPricedElsewhere?: boolean;
 }
 
 export interface ReshovePending {
   readonly shape: ReshoveAction;
-  readonly off: ReshoveAction;
+  /** The option-off answer's shape ('raise': a non-all-in re-raise; 'other': anything else; the successor only). */
+  readonly off: ReshoveAction | 'raise' | 'other';
+  /** True when the successor (RESHOVE_EVERY_ANSWER_OPTION) priced this node. */
+  readonly everyAnswer: boolean;
   readonly evs: ReshoveEvs;
   readonly rangeCell: string;
   readonly realisationCell: string;
@@ -266,13 +305,18 @@ export interface ReshovePending {
 }
 let pending: ReshovePending | null = null;
 /** Why the last decision on the node was not priced (receipts only; HorseLogic fires them by their literal keys). */
-let unpricedWhy: 'kept_raise' | 'kept_bounty' | 'unpriced' | null = null;
+let unpricedWhy: 'kept_raise' | 'kept_bounty' | 'bounty_stand_down' | 'unpriced' | null = null;
 export function clearReshovePending(): void {
   pending = null;
   unpricedWhy = null;
 }
 /** The node was reached but not priced (receipts only). */
-export function reshoveUnpricedOfLastDecision(): 'kept_raise' | 'kept_bounty' | 'unpriced' | null {
+export function reshoveUnpricedOfLastDecision():
+  | 'kept_raise'
+  | 'kept_bounty'
+  | 'bounty_stand_down'
+  | 'unpriced'
+  | null {
   return unpricedWhy;
 }
 /** The priced verdict of the last decision, for receipts, the grade and tests; read only. */
@@ -325,7 +369,9 @@ export function holdemShortStackReshoveReference(
 ): HorseDecision {
   pending = null;
   unpricedWhy = null;
-  if (opts.holdemTournamentShortStackReshoveIsPriced !== true) return decision;
+  // The successor takes precedence where both switches are on.
+  const every = opts.holdemTournamentShortStackReshoveIsPricedOnEveryAnswer === true;
+  if (!every && opts.holdemTournamentShortStackReshoveIsPriced !== true) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || player.cards.length !== 2) return decision;
@@ -387,8 +433,20 @@ export function holdemShortStackReshoveReference(
   const canShove = !legal || legal.includes('all_in') || legal.includes('raise');
   const allInTo = heroTotal;
   const off = shapeOf(decision, allInTo);
-  // A non-all-in re-raise is never replaced; anything that is not fold, call or all in is left alone.
-  if (off !== 'fold' && off !== 'call' && off !== 'all_in') {
+  // The successor's bounty stand-down: a state-only test, before anything reads the handed answer, so every handed
+  // answer passes through untouched alike. Covering a live player, any answer could win a head this price does not
+  // count; a bounty price option on owns the bounty (never counted twice).
+  if (
+    every &&
+    host.bountyEvent &&
+    (host.bountyPricedElsewhere === true || live.some((p) => heroTotal >= total(p) - 1e-9))
+  ) {
+    unpricedWhy = 'bounty_stand_down';
+    return decision;
+  }
+  // The predecessor: a non-all-in re-raise is never replaced; anything that is not fold, call or all in is left alone.
+  // The successor prices every answer (a kept answer carries the seed into the answer).
+  if (!every && off !== 'fold' && off !== 'call' && off !== 'all_in') {
     unpricedWhy = 'kept_raise';
     return decision;
   }
@@ -462,7 +520,7 @@ export function holdemShortStackReshoveReference(
       bubble,
     });
   }
-  if (off === 'all_in' && host.bountyEvent && coversOne) {
+  if (!every && off === 'all_in' && host.bountyEvent && coversOne) {
     unpricedWhy = 'kept_bounty';
     return decision;
   }
@@ -477,10 +535,43 @@ export function holdemShortStackReshoveReference(
     answerers: canShove && answerers.length > 0 ? answerers : null,
   });
   const usable: ReshoveEvs = canCall ? evs : { ...evs, call: Number.NaN };
-  const choice = reshoveChoice(usable, off);
+  if (every) {
+    // One canonical answer: the best priced action whatever was handed; the handed object only where it already is it.
+    const best = reshoveBest(usable);
+    const thinkTime = decision.thinkTime;
+    const out: HorseDecision =
+      best === 'fold'
+        ? { action: 'fold', thinkTime }
+        : best === 'call'
+          ? { action: 'call', amount: call, thinkTime }
+          : { action: 'all_in', thinkTime };
+    const handedAmount = decision.amount ?? null;
+    const same =
+      decision.action === out.action &&
+      (out.action === 'call'
+        ? handedAmount !== null && Math.abs(Number(handedAmount) - call) < 1e-9
+        : handedAmount === null);
+    pending = {
+      shape: best,
+      off,
+      everyAnswer: true,
+      evs,
+      rangeCell: opened.cell,
+      realisationCell: rr.cell,
+      foldCells,
+      bubble: bubbleMax,
+      allInTo,
+      effBB,
+      callers: callerPlayers.length,
+      changed: !same,
+    };
+    return same ? decision : out;
+  }
+  const choice = reshoveChoice(usable, off as ReshoveAction);
   pending = {
-    shape: choice.replace ? choice.best : off,
+    shape: choice.replace ? choice.best : (off as ReshoveAction),
     off,
+    everyAnswer: false,
     evs,
     rangeCell: opened.cell,
     realisationCell: rr.cell,

@@ -131,6 +131,8 @@ interface FinalStepOption {
   /** The HorseLogic wrapper that runs it as the last step of the decision. */
   wrapper: string;
   option: string;
+  /** Names a second probe of the same option (another host state). */
+  label?: string;
   reference: Reference;
   /** Probe nodes: its own node across depths and hands (and, through the other option's spots, nodes not its own). */
   spots: RaiseDefenceSpotSpec[];
@@ -141,6 +143,11 @@ const OPENER_SPOTS = RERAISE_GRID.flatMap(([d, o, op, r, to]) =>
 const RESHOVE_SPOTS = RESHOVE_GRID.flatMap(([d, r, op, cl, h]) =>
   SAMPLE.map((c) => reshoveSpot(d, r, op, cl, h, comboOf(c)))
 );
+/** The same nodes with the hero shorter than everyone (covers nobody: in a bounty event no answer can win a head). */
+const SHORT_HERO_RESHOVE_SPOTS = RESHOVE_SPOTS.slice(0, 60).map((s) => ({
+  ...s,
+  stacks: { ...s.stacks, [s.hero]: Math.round(s.stacks[s.hero] * 0.6) },
+}));
 const openerHost = {
   inScope: true,
   read: () => null,
@@ -170,11 +177,35 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
       }),
     spots: [...RESHOVE_SPOTS, ...OPENER_SPOTS.slice(0, 20)],
   },
+  {
+    wrapper: 'holdemShortStackReshoveFinal',
+    option: 'holdemTournamentShortStackReshoveIsPricedOnEveryAnswer',
+    reference: (d, p, gs, o) =>
+      holdemShortStackReshoveReference(d, p, gs, o, {
+        inScope: true,
+        bountyEvent: false,
+        pairwiseFactor: () => null,
+      }),
+    spots: [...RESHOVE_SPOTS, ...OPENER_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemShortStackReshoveFinal',
+    option: 'holdemTournamentShortStackReshoveIsPricedOnEveryAnswer',
+    label: ' (a bounty event: stands down where it covers a live player)',
+    reference: (d, p, gs, o) =>
+      holdemShortStackReshoveReference(d, p, gs, o, {
+        inScope: true,
+        bountyEvent: true,
+        pairwiseFactor: () => null,
+      }),
+    spots: [...RESHOVE_SPOTS.slice(0, 40), ...SHORT_HERO_RESHOVE_SPOTS],
+  },
 ];
 /**
  * Fail the law today; reported to the lane lead (lead-21, reraise21 WHY.md), each default OFF. The predecessor of the
  * opener price is graded NOT MET and superseded by ...OnEveryAnswer; the re-shove price keeps an option-off non-all-in
- * re-raise ("kept_raise") the same way.
+ * re-raise ("kept_raise") the same way and is superseded by holdemTournamentShortStackReshoveIsPricedOnEveryAnswer
+ * (lead-21 reshove21), which passes this law.
  */
 const KNOWN_SEED_PASSTHROUGH = new Set([
   'holdemTournamentOpenerFacingReraiseIsPriced',
@@ -225,7 +256,7 @@ describe("a final-step option's answer is one function of the state", () => {
     }
   });
   for (const o of FINAL_STEP_OPTIONS) {
-    it(`${o.option}: switch off, every handed answer passes through untouched`, () => {
+    it(`${o.option}${o.label ?? ''}: switch off, every handed answer passes through untouched`, () => {
       const r = probe(o, false);
       expect(r.identityKept).toBe(true);
       expect(r.mixed + r.one_answer).toBe(0);
@@ -236,7 +267,7 @@ describe("a final-step option's answer is one function of the state", () => {
         expect(r.mixed).toBeGreaterThan(0);
       }, 300_000);
     else
-      it(`${o.option}: switch on, every node passes through or gives one answer for every handed answer`, () => {
+      it(`${o.option}${o.label ?? ''}: switch on, every node passes through or gives one answer for every handed answer`, () => {
         const r = probe(o, true);
         expect(r.mixed).toBe(0);
         expect(r.one_answer).toBeGreaterThan(0);
