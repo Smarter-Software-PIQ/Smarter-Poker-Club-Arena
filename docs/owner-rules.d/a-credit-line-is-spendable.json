@@ -1,0 +1,9 @@
+{
+  "id": "a-credit-line-is-spendable",
+  "rule": "A credit line is spendable",
+  "words": "WHEN A AGENT IS PROMOTED ... THEY ALSO NEED TO BE ASSIGNED 'PRE PAID' OR CREDIT LINE, (AND IF SO, THEN HOW MUCH) AND BALANCES BE TRACKED AND PAYABLE ACCORDINGLY... OWNERS AND CO OWNERS CAN AND SHOULD HAVE AGENT WALLETS, THAT WAS A MISTAKE. CHIPS MUST FLOW FROM THE MAIN BANK TO THE AGENT WALLET TO SEND OUT TO AGENTS AND PLAYERS.",
+  "wordsKind": "verbatim",
+  "date": "2026-08-31",
+  "dateSource": "earliest commit of the law (1e8264c2d); the law does not state the date of the order",
+  "law": "tests/a-credit-line-is-spendable.law.test.ts"
+}

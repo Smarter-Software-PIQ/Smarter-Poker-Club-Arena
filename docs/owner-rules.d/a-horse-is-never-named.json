@@ -1,0 +1,9 @@
+{
+  "id": "a-horse-is-never-named",
+  "rule": "A horse is never named",
+  "words": "NOTHING SHOULD EVER REVEAL A HORSES IDENTITY.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-21",
+  "dateSource": "earliest commit of the law (603f1e9a7); the law does not state the date of the order",
+  "law": "tests/a-horse-is-never-named.law.test.ts"
+}

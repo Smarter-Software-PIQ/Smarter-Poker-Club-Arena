@@ -1,0 +1,9 @@
+{
+  "id": "club-operations-is-not-on-player-management",
+  "rule": "Club operations is not on player management",
+  "words": "CLUB OPERATIONS, IS NOT SUPPOSED TO APPEAR ON TOP OF THE PLAYER MANAGEMENT PAGE, ITS SUPPOSED TO BE INSIDE THE HAMBURGER MENU. REMOVE THE LINK AT THE TOP AND PLACE IT THERE.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-29",
+  "dateSource": "earliest commit of the law (43ea93c0d); the law does not state the date of the order",
+  "law": "tests/club-operations-is-not-on-player-management.law.test.ts"
+}

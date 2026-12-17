@@ -6085,6 +6085,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             attempt.started = true;
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
+            this.endParkedBetweenHands();
             // Causal Hand-for-Hand one-hand release (Wave 4B): re-arm pauseAfterHand()
             // at the exact instant the released hand starts, never via a 500ms timer race.
             if (this.armPauseOnNextHandStart) {

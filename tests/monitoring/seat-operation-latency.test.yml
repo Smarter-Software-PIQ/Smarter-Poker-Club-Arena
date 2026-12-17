@@ -1,0 +1,176 @@
+# SeatOperationSlowP95 / SeatOperationNearTimeout (2026-12-17).
+# Proves: a healthy buy-in stream stays quiet; a slow buy-in with healthy
+# between-hands calls fires after 5 minutes with cause seat_function; the same
+# slow buy-in while the between-hands calls are slow too fires with cause
+# database_wide (and not seat_function); a slow window under 3 calls stays
+# quiet; one cash-out past 10 s fires SeatOperationNearTimeout at once.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 1m
+tests:
+  - name: healthy seat operations never fire
+    interval: 1m
+    input_series:
+      # Dec 12 shape: 10 buy-ins a minute, all under 1 s.
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="1000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="3000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="5000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="10000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="+Inf"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_count{job="engine_game_server",operation="buy_in"}'
+        values: '0+10x30'
+    alert_rule_test:
+      - alertname: SeatOperationSlowP95
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: SeatOperationNearTimeout
+        eval_time: 20m
+        exp_alerts: []
+
+  - name: slow buy-ins with healthy between-hands calls name the seat function
+    interval: 1m
+    input_series:
+      # 10 buy-ins a minute: 2 under 1 s, 4 under 3 s, 9 under 5 s, all under 10 s.
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="1000"}'
+        values: '0+2x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="3000"}'
+        values: '0+4x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="5000"}'
+        values: '0+9x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="10000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="+Inf"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_count{job="engine_game_server",operation="buy_in"}'
+        values: '0+10x30'
+      # Between-hands calls: 100 a minute, all under 500 ms.
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="hand_commit",le="500"}'
+        values: '0+100x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="hand_commit",le="1000"}'
+        values: '0+100x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="hand_commit",le="5000"}'
+        values: '0+100x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="hand_commit",le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - alertname: SeatOperationSlowP95
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: SeatOperationSlowP95
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              cause: seat_function
+              operation: buy_in
+            exp_annotations:
+              summary: 'Seat operation buy_in p95 is 7.5k ms (bound 3000 ms); the time is inside the seat function'
+              description: |
+                The 5-minute p95 of buy_in attempts is over 3000 ms
+                for 5 minutes while the between-hands database calls answer at
+                their usual speed, so the database is not slow for everyone: the
+                seat function itself is (its own row locks, wallet and seat writes,
+                or a statement inside it reading from disk). Players wait that long
+                to sit down or cash out, and a slow cash-out holds the next deal.
+              runbook: 'docs/runbooks/seat-operation-latency.md'
+      - alertname: SeatOperationNearTimeout
+        eval_time: 12m
+        exp_alerts: []
+
+  - name: slow buy-ins while every database call is slow name the database
+    interval: 1m
+    input_series:
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="1000"}'
+        values: '0+2x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="3000"}'
+        values: '0+4x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="5000"}'
+        values: '0+9x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="10000"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="buy_in",le="+Inf"}'
+        values: '0+10x30'
+      - series: 'poker_seat_operation_duration_ms_count{job="engine_game_server",operation="buy_in"}'
+        values: '0+10x30'
+      # Between-hands calls: half over 2 s.
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="f06_lifecycle",le="500"}'
+        values: '0+20x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="f06_lifecycle",le="1000"}'
+        values: '0+40x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="f06_lifecycle",le="2000"}'
+        values: '0+50x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="f06_lifecycle",le="5000"}'
+        values: '0+100x30'
+      - series: 'poker_db_rpc_duration_ms_bucket{job="engine_game_server",rpc_group="f06_lifecycle",le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - alertname: SeatOperationSlowP95
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              cause: database_wide
+              operation: buy_in
+            exp_annotations:
+              summary: 'Seat operation buy_in p95 is 7.5k ms (bound 3000 ms); every database call is slow'
+              description: |
+                The 5-minute p95 of buy_in attempts is over 3000 ms
+                for 5 minutes and the between-hands database calls are over 1000 ms
+                at p95 as well, so the database or the path to it is slow for every
+                call, not only for seats. Read the database disk-wait and lost-reply
+                alerts first.
+              runbook: 'docs/runbooks/seat-operation-latency.md'
+
+  - name: a slow window with fewer than 3 calls stays quiet
+    interval: 1m
+    input_series:
+      # One cash-out every 5 minutes, each 4 s.
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="cash_out",le="3000"}'
+        values: '0x30'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="cash_out",le="5000"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5 5 5 5 5 6'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="cash_out",le="10000"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5 5 5 5 5 6'
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="cash_out",le="+Inf"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5 5 5 5 5 6'
+      - series: 'poker_seat_operation_duration_ms_count{job="engine_game_server",operation="cash_out"}'
+        values: '0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5 5 5 5 5 6'
+    alert_rule_test:
+      - alertname: SeatOperationSlowP95
+        eval_time: 25m
+        exp_alerts: []
+
+  - name: one cash-out past 10 s fires at once
+    interval: 1m
+    input_series:
+      - series: 'poker_seat_operation_duration_ms_bucket{job="engine_game_server",operation="cash_out",le="10000"}'
+        values: '0+2x30'
+      - series: 'poker_seat_operation_duration_ms_count{job="engine_game_server",operation="cash_out"}'
+        values: '0+2x10 23+2x20'
+    alert_rule_test:
+      - alertname: SeatOperationNearTimeout
+        eval_time: 9m
+        exp_alerts: []
+      - alertname: SeatOperationNearTimeout
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              cause: seat_function_tail
+              operation: cash_out
+            exp_annotations:
+              summary: 'A cash_out attempt took over 10 s in the last 10 minutes'
+              description: |
+                At least one cash_out attempt took longer than
+                10000 ms in the last 10 minutes. A healthy seat operation never
+                took 5 s on Dec 10-12; a call this long is a lock wait or a
+                statement timeout, and the player or the table waited for it.
+              runbook: 'docs/runbooks/seat-operation-latency.md'

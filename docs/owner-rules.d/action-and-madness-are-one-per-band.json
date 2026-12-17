@@ -1,0 +1,9 @@
+{
+  "id": "action-and-madness-are-one-per-band",
+  "rule": "Action and madness are one per band",
+  "words": "WE NEED TO CONSOLIDATE 'ACTION' AND 'MADNESS' TO ONE GAME PER BLIND CATEGORY. ONE MICRO, ONE SMALL, ONE MID, AND ONE HIGH PER GAME TYPE. 'CLASSIC' SHOULD HAVE ALL THE GAME SAME STAKES IT HAS.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-06",
+  "dateSource": "earliest commit of the law (7a1d19390); the law does not state the date of the order",
+  "law": "tests/actionAndMadnessAreOnePerBand.law.test.ts"
+}
