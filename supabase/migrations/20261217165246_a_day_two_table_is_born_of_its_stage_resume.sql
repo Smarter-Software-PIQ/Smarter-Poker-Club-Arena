@@ -149,4 +149,11 @@ BEGIN
 END
 $install$;
 
+-- Both are row triggers and cannot be called directly. They are fired through a
+-- real Day 2 table insert on production's triggers by
+-- scripts/dev/rehearsals/20261217213000_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql,
+-- and the plpgsql_check gate covers every branch of both bodies.
+-- @probe-exempt: public.trg_lock_and_classify_tournament_table is a BEFORE INSERT row trigger on tournament tables; the funded multi-day settlement rehearsal fires it through a real Day 2 table insert for a BAGGED event with a resume in progress
+-- @probe-exempt: public.trg_validate_tournament_table_origin is a deferred row trigger on tournament_table_origins; the funded multi-day settlement rehearsal fires it at the commit of a real Day 2 table insert
+
 COMMIT;
