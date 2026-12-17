@@ -316,4 +316,24 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_bbj_promo_facts(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_bbj_promo_facts(uuid) TO authenticated, service_role;
 
+-- Run all three new bodies inside the install transaction, always undone.
+-- The filler runs against the Midway pool with a cut before any contribution
+-- (its locked insert and heal paths run and find nothing); the two readers
+-- run for KINGS CLUB's pool, which has no contributions, as its owner, so the
+-- operator branch and every rollup read execute without summing real rows.
+-- @probe-for: public.fn_bbj_pool_hours_fill
+-- @probe-for: public.fn_bbj_pool_facts
+-- @probe-for: public.fn_bbj_promo_facts
+DO $probe$
+BEGIN
+  PERFORM public.fn_bbj_pool_hours_fill('f9806a7f-e7a2-47d2-a676-36336e3a5337'::uuid, '2000-01-01T00:00:00Z'::timestamptz);
+  PERFORM set_config('request.jwt.claims',
+    '{"sub":"47965354-0e56-43ef-931c-ddaab82af765","role":"authenticated"}', true);
+  PERFORM * FROM public.fn_bbj_pool_facts('6077bff0-68a6-4323-96f0-75adf012340e'::uuid);
+  PERFORM * FROM public.fn_bbj_promo_facts('6077bff0-68a6-4323-96f0-75adf012340e'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
