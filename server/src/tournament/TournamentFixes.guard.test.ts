@@ -391,10 +391,7 @@ describe('a table move must never leave a player holding two live seats', () => 
    * (15,000 against a true 2,728,737 in Union Grand Championship).
    */
   it('moves source and destination through one receipt authority', () => {
-    const move = sliceMethod(
-      code(MANAGER),
-      'private async executePlayerMovesOwned(moves: MoveInstruction[])'
-    );
+    const move = sliceMethod(code(MANAGER), 'private async executePlayerMovesOwned(');
     const request = move.indexOf('requestTournamentSeatMoveAtBoundary(input, boundary)');
     const success = move.indexOf('moved++;', request);
     expect(request).toBeGreaterThanOrEqual(0);
@@ -498,9 +495,7 @@ describe('no seating path may write a second live seat in the same tournament', 
 
   it('a move has one database authority and no compensating seat writes', () => {
     const src = code(MANAGER);
-    const fn = src.slice(
-      src.indexOf('private async executePlayerMovesOwned(moves: MoveInstruction[])')
-    );
+    const fn = src.slice(src.indexOf('private async executePlayerMovesOwned('));
     const end = fn.indexOf('protected async waitForHandComplete');
     const move = fn.slice(0, end);
     expect(move).toContain('requestTournamentSeatMoveAtBoundary(input, boundary)');

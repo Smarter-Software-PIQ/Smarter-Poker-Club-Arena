@@ -654,7 +654,7 @@ describe('tournament seat exits have one hard authority', () => {
     const boundary = sliceMethod(manager, 'private requestTournamentSeatMoveAtBoundary(');
 
     expect(wrapper).toContain('runWithTournamentSeatMoveAuthority');
-    expect(wrapper).toContain('this.executePlayerMovesOwned(moves)');
+    expect(wrapper).toContain('this.executePlayerMovesOwned(moves, boundaryBoard)');
     expect(owned).toContain('this.requestTournamentSeatMoveAtBoundary(input, boundary)');
     expect(boundary).toContain('moveTournamentPlayerAtomically');
     for (const method of [wrapper, owned, boundary]) {
