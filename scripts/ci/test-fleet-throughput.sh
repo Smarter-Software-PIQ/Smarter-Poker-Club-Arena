@@ -72,6 +72,8 @@ route --verify.receivers=codex-inbox \
 route --verify.receivers=codex-inbox \
   alertname=EventDbBulkheadOpen severity=warning component=database
 route --verify.receivers=codex-inbox \
+  alertname=EventDbBetweenHandsCallsWaiting severity=warning component=database
+route --verify.receivers=codex-inbox \
   alertname=EngineCoreOutOfHeadroom severity=warning component=engine
 
 # The Reliability Controller's own critical health alerts must reach email
