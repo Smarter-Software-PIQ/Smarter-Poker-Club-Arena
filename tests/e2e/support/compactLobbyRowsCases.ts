@@ -810,7 +810,9 @@ export function registerCompactLobbyRowsCases() {
           contentType: 'application/json',
         });
         await testInfo.attach(`tournament-title-cards-${width}px-${dense}`, {
-          body: await table.screenshot(),
+          // The board is the entire fixture. Capture it at device scale without
+          // scrolling the live, ticking table through a second stability check.
+          body: await page.screenshot({ fullPage: true }),
           contentType: 'image/png',
         });
       });
