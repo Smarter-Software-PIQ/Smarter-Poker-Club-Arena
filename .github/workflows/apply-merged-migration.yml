@@ -235,6 +235,7 @@ jobs:
           # export, the wait runs to 1500 s (the job allows 35 minutes); a queue of
           # earlier applier runs keeps its 900 s.
           export_deadline=$(( $(date +%s) + 1500 ))
+          installs_done=""
           while :; do
             earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apply-merged-migration.yml/runs?per_page=100" \
               --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | .[] | \"\(.id) \(.status) \(.created_at)\"" 2>/dev/null)
@@ -251,17 +252,41 @@ jobs:
             # still queued ten minutes after creation with ZERO jobs is that
             # orphan and is skipped by name. An unreadable job count is NOT
             # zero: that run stays ahead (CLAUDE.md 10.86 rule 1).
+            # ONLY AN INSTALL STILL TO FINISH IS AHEAD (2026-12-17). A run stays
+            # "not completed" until its follow-up jobs end too: the Backup
+            # wake and the refusal report. Runs 50170034194 and 50170165158:
+            # 20261217164610 installed at 22:29Z, its Backup wake then sat
+            # queued for a runner (500+ runs queued repo-wide), and every
+            # later file waited 900 s behind a run that had nothing left to
+            # install, was REFUSED, and queued a refusal report of its own
+            # that held the next file the same way. So each earlier run is
+            # read for its own `Apply <file>` job: once that job is completed
+            # the run is not ahead, whatever its follow-up jobs are doing.
+            # A run is remembered once it is seen finished, and the scan stops
+            # at the first run still installing, so a poll costs one jobs read
+            # however long the queue is. An unreadable job list is NOT
+            # finished: that run stays ahead (CLAUDE.md 10.86 rule 1).
             ahead=0
             while read -r id status created; do
               [ -n "$id" ] || continue
+              [[ " $installs_done " == *" $id "* ]] && continue
+              jobs=""; apply_status=""
+              read -r jobs apply_status < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '"\(.total_count) \([.jobs[] | select(.name | startswith("Apply ")) | .status][0] // "none")"' 2>/dev/null)
               if [ "$status" = queued ] && (( $(date +%s) - $(date -d "$created" +%s) > 600 )); then
-                jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq .total_count 2>/dev/null)
                 if [ "$jobs" = 0 ]; then
                   echo "[queue] run $id queued since $created with no job; GitHub will never start it, so it is not ahead"
+                  installs_done="$installs_done $id"
                   continue
                 fi
               fi
+              if [ "$apply_status" = completed ]; then
+                echo "[queue] run $id finished its install; its follow-up jobs do not hold the queue, so it is not ahead"
+                installs_done="$installs_done $id"
+                continue
+              fi
               ahead=$((ahead + 1))
+              break
             done <<< "$earlier"
             exporting=0
             if [[ "$ahead" == "0" ]]; then
