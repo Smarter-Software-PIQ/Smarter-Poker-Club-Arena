@@ -515,17 +515,15 @@ export function buildTournamentConfig(
       isMtt && config.restartTournamentEvery
         ? clampInt(config.restartEveryMinutes ?? 60, 5, RESTART_MAX_MINUTES)
         : undefined,
-    /* MULTI-DAY IS NOT BUILT, SO IT IS NOT SENT (2026-08-26).
-       `is_multi_day` and `total_days` are stored, badged in two places, and
-       read by NOTHING that runs a tournament: there is no day end, no Day 2
-       resume, no flight merge, and nothing has ever written
-       `flight_end_chips_snapshot`. An event with the flag set played down to a
-       single winner in one session while the lobby card said Multi-Day.
-       `trg_tournaments_refuse_unbuilt_multi_day` now refuses the write at the
-       database, for every caller including the engine; this keeps the client
-       from composing a payload that would be refused. 0 of 34,072 production
-       tournaments ever set it, so nothing is taken away.
-       Delete both of these lines in the commit that implements Day 2. */
+    /* THE BADGE IS WRITTEN BY THE SEAL, NEVER BY THIS PAYLOAD (2026-12-17).
+       A multi-day event is created through the day schedule: the staged
+       create request inserts the row and seals its stage plan in one
+       transaction, and `fn_seal_tournament_stage_plan` writes `is_multi_day`
+       and `total_days` there. `trg_tournaments_refuse_unbuilt_multi_day`
+       refuses both columns from every other writer, an INSERT included, so a
+       payload carrying them would be refused. Without a sealed plan an event
+       with the flag would play down to a single winner in one session while
+       the lobby card said Multi-Day; that is why these stay off here. */
     isMultiDay: false,
     totalDays: undefined,
   } as TournamentConfig;

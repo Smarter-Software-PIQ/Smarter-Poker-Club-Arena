@@ -100,7 +100,8 @@ import RegistrationApprovalsPanel from '../RegistrationApprovalsPanel';
 import TournamentDealReview from '../TournamentDealReview';
 import { HandForHandBanner } from '../HandForHandBanner';
 import MultiDayStagePanel from './MultiDayStagePanel';
-import { isBaggedStatus } from '../../../utils/multiDaySchedule';
+import { isBaggedStatus, multiDayProgressLabel } from '../../../utils/multiDaySchedule';
+import { useTournamentStageView } from '../../../hooks/useTournamentStageView';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
 import {
   activationStatusLine,
@@ -229,6 +230,12 @@ export default function DetailOverviewTab({
         moves: a running level clock, or a countdown to a start time. ── */
   const [tick, setTick] = useState(0);
   const status = String(tournament?.status || '').toUpperCase();
+  /* A multi-day event is one row: its day comes from the sealed stage plan,
+     never from day_number. Read only for an event that carries the badge. */
+  const { view: stageView } = useTournamentStageView(
+    tournament?.is_multi_day ? tournament.id : null,
+    status
+  );
   const isRunning = tournamentInPlay(status);
   const handForHand = useTournamentHandForHand(tournament.id, currentUserId, isRunning);
   const closingStatus = tournamentClosingStatus(status);
@@ -845,7 +852,7 @@ export default function DetailOverviewTab({
       rows.push({
         key: 'days',
         label: 'Multi-Day',
-        value: `Day ${Number(t.day_number) || 1} Of ${Number(t.total_days) || 2}`,
+        value: multiDayProgressLabel(stageView, t.total_days),
       });
     }
     return rows;
@@ -868,6 +875,7 @@ export default function DetailOverviewTab({
     satellitePlan,
     podiumPrize,
     clockPaused,
+    stageView,
     maintenanceBreak.active,
     tick,
   ]);

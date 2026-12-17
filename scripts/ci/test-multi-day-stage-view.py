@@ -58,6 +58,18 @@ MIG = F.MIG
 CANDIDATE = '20260924063656_multi_day_stage_view_and_operator_doors.sql'
 SAFETY = '20261216182322_multi_day_accepted_custody_and_stack_evidence.sql'
 QUALIFIERS = '20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql'
+BADGE = '20261217060744_a_sealed_stage_plan_is_the_only_door_to_the_multi_day_badge.sql'
+# The two launch-only money authorities, loaded from their newest definitions.
+# md5(prosrc) read from production on 2026-12-17: the bodies proven here are
+# the bodies that run there.
+LAUNCH_ONLY = [
+    ('20261002083400_a_table_start_reads_only_the_hands_after_its_settled_mark_an.sql',
+     'fn_guard_tournament_start_readiness', '12257089f9e652db4bf9cf9ddb83565b'),
+    ('20261114161610_a_guarantee_moves_no_chips_until_every_entry_window_closes.sql',
+     'fn_ca_fund_overlay_on_lock', '82a4cbb3ab21eb829954fed645632be6'),
+    ('20260828021141_guard_completed_ranks_survivors.sql',
+     'trg_tournaments_rank_before_complete', '8fcb5c68f8b848463095a792a05b5ea3'),
+]
 ELIMINATED = 'e1000000-0000-4000-8000-000000000099'
 LEGACY = 'a1000000-0000-4000-8000-0000000000aa'
 T1, T2, T4, CLUB = F.T1, F.T2, F.T4, F.CLUB
@@ -242,6 +254,8 @@ def run_all(c, capability):
         c.psql("SET ROLE %s; SELECT public.fn_tournament_stage_qualifiers('%s',1);" % (role, T1),
                error='permission denied')
 
+    install_badge_door(c)
+
     c.psql("INSERT INTO auth.sessions VALUES ('%s');" % SESSION)
     c.psql("INSERT INTO public.harness_game_creators VALUES ('%s','%s');" % (CLUB, OPERATOR))
     for uid in USERS + [OPERATOR, RAILBIRD]:
@@ -307,8 +321,12 @@ def run_all(c, capability):
     assert other['reason'] == 'plan_already_sealed', other
     assert count(c, 'tournament_stage_plans') == '1'
     assert c.val("SELECT count(*) FROM public.tournament_stage_transitions WHERE kind='seal'") == '1'
-    assert c.val("SELECT count(*) FROM public.tournaments WHERE id='%s' AND NOT is_multi_day AND total_days=1" % T1) == '1'
+    # R6 (20261217060744): the seal writes the badge with the plan. This line
+    # pinned "never writes the badge" until the guard admitted a sealed plan.
+    assert c.val("SELECT count(*) FROM public.tournaments WHERE id='%s' AND is_multi_day AND total_days=2" % T1) == '1'
+    assert c.val("SELECT count(*) FROM public.tournaments WHERE is_multi_day OR total_days > 1") == '1'
     ok('seal_door_delegates_validation_and_replays_one_receipt', 'two invalid plans refused by the RPC; one seal')
+    badge_door_cases(c)
 
     # ---- the read before the launch ---------------------------------------------
     before = view(c, USERS[0])
@@ -500,6 +518,344 @@ def run_all(c, capability):
     ok('after_the_resume_each_player_reads_only_their_own_day_two_chair', '6 chairs, horse included')
 
     verify_creation_replay(c)
+    verify_two_day_run_against_one_session_control(c)
+
+GUARD_MD5 = "SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_tournaments_refuse_unbuilt_multi_day()'::regprocedure"
+SEAL_MD5 = "SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_seal_tournament_stage_plan(uuid,jsonb)'::regprocedure"
+GUARD_TRIGGER = ("SELECT oid::text || ':' || md5(pg_get_triggerdef(oid)) FROM pg_trigger"
+                 " WHERE tgrelid='public.tournaments'::regclass AND tgname='trg_tournaments_refuse_unbuilt_multi_day'")
+BADGE_REFUSED = 'written only by a sealed stage plan'
+STRUCTURE_REFUSED = 'Multi flight tournament structure is not built'
+BADGE_PERMANENT = 'badge of a sealed event is permanent'
+STRUCTURE = [('day_number', '2'), ('parent_tournament_id', "'%s'" % T2), ('survivors_advance_to', "'%s'" % T2),
+             ('flight_number', '2'), ('flight_end_chips_snapshot', "'{}'::jsonb")]
+
+
+def install_badge_door(c):
+    """R6 (20261217060744). Installs over production's exact two bodies, refuses
+    any drift without changing anything, and leaves the trigger untouched."""
+    source = (MIG / BADGE).read_text()
+    before = (c.val(GUARD_MD5), c.val(SEAL_MD5))
+    # md5(prosrc) of both functions as read from production on 2026-12-17.
+    assert before == ('428b31045fc54a32e6207a6c15200cf5', 'af99631497291f3264a7c9d02d1bc24b'), before
+    trigger = c.val(GUARD_TRIGGER)
+    c.psql(source.replace('428b31045fc54a32e6207a6c15200cf5', 'changed'), error='MULTI_DAY_GUARD_SOURCE_CHANGED')
+    # The seal pin fails after the guard was replaced: the transaction undoes both.
+    c.psql(source.replace('af99631497291f3264a7c9d02d1bc24b', 'changed'), error='STAGE_SEAL_SOURCE_CHANGED')
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET total_days = 2 WHERE id = '%s'; COMMIT;" % LEGACY)
+    c.psql(source, error='MULTI_DAY_BADGE_ALREADY_PRESENT')
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET total_days = 1 WHERE id = '%s'; COMMIT;" % LEGACY)
+    assert (c.val(GUARD_MD5), c.val(SEAL_MD5)) == before
+    c.psql(source)
+    assert c.val(GUARD_MD5) != before[0] and c.val(SEAL_MD5) != before[1]
+    assert c.val(GUARD_TRIGGER) == trigger, 'the seven-column trigger was dropped or re-created'
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 4, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    # The preimage pins make a second install a refusal, never a second patch.
+    c.psql(source, error='MULTI_DAY_GUARD_SOURCE_CHANGED')
+    # Every earlier live proof of the chain still holds on the patched seal.
+    for name in (SAFETY, CANDIDATE):
+        for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', (MIG / name).read_text(), re.M):
+            assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    F.ok('badge_door_installs_over_the_exact_production_bodies_only',
+         'guard or seal drift and an existing badge refused; trigger untouched; %d proofs' % len(proofs))
+
+
+def badge_door_cases(c):
+    """Called with T1 sealed (and so badged), T4 unsealed, the capability deployed."""
+    marker = "SELECT set_config('app.multi_day_stage_seal', '%s', true);"
+    # ---- no sealed plan: refused, marker or not, UPDATE or INSERT ------------
+    for column, value in [('is_multi_day', 'true'), ('total_days', '3')]:
+        c.psql("UPDATE public.tournaments SET %s = %s WHERE id = '%s';" % (column, value, T4), error=BADGE_REFUSED)
+        c.psql("BEGIN; %s UPDATE public.tournaments SET %s = %s WHERE id = '%s'; COMMIT;"
+               % (marker % T4, column, value, T4), error=BADGE_REFUSED)
+    c.psql("BEGIN; %s UPDATE public.tournaments SET is_multi_day = true, total_days = 2 WHERE id = '%s'; COMMIT;"
+           % (marker % T4, T4), error=BADGE_REFUSED)
+    c.psql("INSERT INTO public.tournaments (name, status, is_multi_day, total_days) VALUES ('born badged', 'REGISTERING', true, 2);",
+           error=BADGE_REFUSED)
+    c.psql("INSERT INTO public.tournaments (name, status, total_days) VALUES ('born long', 'REGISTERING', 2);", error=BADGE_REFUSED)
+    # A restart clone copies both badge columns of its source and arrives as an INSERT.
+    c.psql("BEGIN; %s INSERT INTO public.tournaments (name, status, club_id, tournament_type, variant, is_multi_day, total_days)"
+           " SELECT name, 'REGISTERING', club_id, tournament_type, variant, is_multi_day, total_days"
+           " FROM public.tournaments WHERE id = '%s'; COMMIT;" % (marker % T1, T1), error=BADGE_REFUSED)
+
+    # ---- a sealed plan, badge taken off for the test only (rolled back) -------
+    def unbadged(statements, error=None):
+        script = ("BEGIN; SET LOCAL session_replication_role = replica;"
+                  " UPDATE public.tournaments SET is_multi_day = false, total_days = 1 WHERE id = '%s';"
+                  " %s SET LOCAL session_replication_role = origin; %s ROLLBACK;" % (T1, statements[0], statements[1]))
+        return c.psql(script, error=error) if error else c.psql(script)
+    write = "UPDATE public.tournaments SET is_multi_day = true, total_days = %d WHERE id = '" + T1 + "';"
+    unbadged(('', write % 2), error=BADGE_REFUSED)                                  # no marker
+    unbadged(('', (marker % T4) + write % 2), error=BADGE_REFUSED)                  # another event's marker
+    unbadged(('', (marker % T1) + write % 3), error=BADGE_REFUSED)                  # not the plan's day count
+    unbadged(('', (marker % T1) + "UPDATE public.tournaments SET total_days = 2 WHERE id = '%s';" % T1),
+             error=BADGE_REFUSED)                                                   # a count without the flag
+    unbadged(("UPDATE public.platform_capabilities SET readiness = 'tested'"
+              " WHERE capability_id = 'tournament.multi_day.single_flight';", (marker % T1) + write % 2),
+             error=BADGE_REFUSED)                                                   # capability withdrawn
+    out = unbadged(('', (marker % T1) + write % 2 +
+                    " SELECT is_multi_day::text || ':' || total_days FROM public.tournaments WHERE id = '%s';" % T1))
+    assert out.splitlines()[-1] == 'true:2', out                                    # exactly what the seal does
+
+    # ---- the five structure columns: refused always ---------------------------
+    for target in (T1, T4):
+        for column, value in STRUCTURE:
+            c.psql("UPDATE public.tournaments SET %s = %s WHERE id = '%s';" % (column, value, target), error=STRUCTURE_REFUSED)
+            c.psql("BEGIN; %s UPDATE public.tournaments SET %s = %s WHERE id = '%s'; COMMIT;"
+                   % (marker % target, column, value, target), error=STRUCTURE_REFUSED)
+    c.psql("INSERT INTO public.tournaments (name, status, day_number) VALUES ('day two', 'REGISTERING', 2);", error=STRUCTURE_REFUSED)
+
+    # ---- a written badge is permanent ------------------------------------------
+    for change in ('is_multi_day = false', 'total_days = 1', 'total_days = 3', 'is_multi_day = false, total_days = 1'):
+        c.psql("UPDATE public.tournaments SET %s WHERE id = '%s';" % (change, T1), error=BADGE_PERMANENT)
+        c.psql("BEGIN; %s UPDATE public.tournaments SET %s WHERE id = '%s'; COMMIT;" % (marker % T1, change, T1),
+               error=BADGE_PERMANENT)
+    # A whole-row write that names the columns without changing them passes, sealed or not.
+    c.psql("UPDATE public.tournaments SET is_multi_day = true, total_days = 2 WHERE id = '%s';" % T1)
+    c.psql("UPDATE public.tournaments SET is_multi_day = false, total_days = 1 WHERE id = '%s';" % T4)
+    assert c.val("SELECT count(*) FROM public.tournaments WHERE is_multi_day OR total_days > 1") == '1'
+    F.ok('badge_refused_without_a_sealed_plan_admitted_with_one_structure_always_refused',
+         'spoofed marker, wrong day count, withdrawn capability, INSERT and restart clone refused; badge permanent')
+
+    # ---- what the seal now refuses, on events of its own (rolled back) --------
+    def trial(columns, end_level):
+        plan = {'time_zone': 'UTC', 'stages': [{'stage_no': 1, 'end_after_level': end_level}, PLAN['stages'][1]]}
+        out = c.psql("BEGIN; INSERT INTO public.tournaments (id, name, club_id, status, tournament_type, variant, start_time, %s)"
+                     " VALUES ('%s', 'Seal Trial', '%s', 'REGISTERING', 'MTT', 'nlh', now() + interval '1 hour', %s);"
+                     " SET LOCAL ROLE service_role;"
+                     " SELECT (public.fn_seal_tournament_stage_plan('%s', '%s'::jsonb))::text;"
+                     " RESET ROLE;"
+                     " SELECT is_multi_day::text || ':' || total_days FROM public.tournaments WHERE id = '%s';"
+                     " ROLLBACK;" % (', '.join(columns), MISSING, CLUB, ', '.join(str(v) for v in columns.values()),
+                                     MISSING, json.dumps(plan), MISSING)).splitlines()
+        return json.loads(out[-2]), out[-1]
+    got, badge = trial({'late_reg_levels': 6, 'restart_every_minutes': 60}, 12)
+    assert got == {'ok': False, 'reason': 'restart_series_not_multi_day'} and badge == 'false:1', (got, badge)
+    # The add-on window is the entry cutoff PLUS addon_levels (20260830212857),
+    # so Day 1 ending at level 7 would bag inside it. The old test read max(6, 6, 1) = 6.
+    addon = {'late_reg_levels': 6, 'rebuy_levels': 6, 'addon_levels': 1, 'add_on_available': 'true'}
+    got, badge = trial(addon, 7)
+    assert got.get('reason') == 'entry_window_crosses_day_end' and got.get('entry_levels') == 7 and badge == 'false:1', got
+    got, badge = trial(addon, 8)
+    assert got.get('ok') is True and badge == 'true:2', (got, badge)
+    got, badge = trial({'late_reg_levels': 4, 'add_on_available': 'true'}, 5)     # an add-on with no level count is one level
+    assert got.get('entry_levels') == 5 and badge == 'false:1', got
+    got, badge = trial({'late_reg_levels': 4, 'rebuy_levels': 6, 'addon_levels': 2}, 8)
+    assert got.get('entry_levels') == 8 and badge == 'false:1', got
+    got, badge = trial({'late_reg_levels': 4}, 5)                                 # no add-on: the cutoff alone
+    assert got.get('ok') is True and badge == 'true:2', (got, badge)
+    assert count(c, 'tournament_stage_plans') == '1'
+    F.ok('seal_refuses_a_restart_series_and_a_day_end_inside_the_add_on_window',
+         'cutoff plus add-on levels; nothing sealed on refusal')
+
+
+EVENT = 'a1000000-0000-4000-8000-0000000000e1'     # the two-day event
+CONTROL = 'a1000000-0000-4000-8000-0000000000e2'   # the same field, one session
+NEVER = 'a1000000-0000-4000-8000-0000000000e3'     # REGISTERING, to prove the launch-only triggers are armed
+EVENT_LEASE = 'b1000000-0000-4000-8000-0000000000e1'
+MONEY_COLUMNS = ('prize_pool', 'total_rake', 'bounty_pool', 'guaranteed_prize', 'payout_structure',
+                 'prize_pool_finalized', 'current_players', 'starting_chips', 'late_reg_levels', 'rebuy_levels',
+                 'addon_levels', 'club_id', 'union_id', 'day_number', 'parent_tournament_id', 'flight_number')
+
+
+def money_image(c, tournament):
+    return c.val("SELECT jsonb_build_object(%s)::text FROM public.tournaments t WHERE t.id = '%s'"
+                 % (', '.join("'%s', t.%s" % (k, k) for k in MONEY_COLUMNS), tournament))
+
+
+def roster_image(c, tournament):
+    return c.val("SELECT jsonb_agg(jsonb_build_array(user_id, chips, status, current_bounty, rebuys, add_on) ORDER BY user_id)::text"
+                 " FROM public.tournament_players WHERE tournament_id = '%s'" % tournament)
+
+
+def felt(c, tournament):
+    return c.val("SELECT count(*) || ':' || COALESCE(sum(s.stack), 0)::bigint FROM public.table_seats s"
+                 " JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = '%s' AND s.left_at IS NULL" % tournament)
+
+
+def play_day_one(c, tournament, tables, hand_base, lease=None):
+    """The launch stand-in of the foundation harness, for any event: RUNNING at
+    the end of level 12, six entries (one a horse), every stack equal to its
+    last accepted hand."""
+    sql = ["BEGIN;", "SET LOCAL session_replication_role = replica;",
+           "UPDATE public.tournaments SET status='RUNNING', started_at=now()-interval '3 hours', current_level=12,"
+           " level_started_at=now()-interval '20 minutes', blind_level_state='{\"index\":12,\"small_blind\":300,\"big_blind\":600,\"ante\":600}'"
+           " WHERE id = '%s';" % tournament,
+           "INSERT INTO public.tournament_launch_receipts (tournament_id, launch_id, started_at, completed_at, lease_generation)"
+           " VALUES ('%s', gen_random_uuid(), now()-interval '3 hours', now()-interval '3 hours', gen_random_uuid());" % tournament]
+    for tid in tables:
+        sql.append("INSERT INTO public.tables (id, tournament_id, club_id, status, current_players, name)"
+                   " VALUES ('%s','%s','%s','running',3,'Day 1');" % (tid, tournament, CLUB))
+    for i, uid in enumerate(USERS):
+        horse = "'%s'" % uid if uid == HORSE else 'NULL'
+        sql.append("INSERT INTO public.tournament_players (tournament_id, user_id, username, chips, status, table_id, seat_number, current_bounty, club_id)"
+                   " VALUES ('%s','%s','player%d',%d,'playing','%s',%d,%d,'%s');"
+                   % (tournament, uid, i, STACKS[i], tables[i // 3], (i % 3) + 1, 100 + i, CLUB))
+        sql.append("INSERT INTO public.table_seats (table_id, seat_number, user_id, stack, status, horse_id, club_id)"
+                   " VALUES ('%s',%d,'%s',%d,'active',%s,'%s');" % (tables[i // 3], (i % 3) + 1, uid, STACKS[i], horse, CLUB))
+    sql.append("INSERT INTO public.tournament_players (tournament_id, user_id, username, chips, status, current_bounty)"
+               " VALUES ('%s','%s','busted',0,'eliminated',0);" % (tournament, ELIMINATED))
+    for t_index, tid in enumerate(tables):
+        written = {USERS[t_index * 3 + k]: STACKS[t_index * 3 + k] for k in range(3)}
+        sql.append("INSERT INTO public.hand_atomic_commits (table_id, hand_number, hand_id, payload_hash, stack_result)"
+                   " VALUES ('%s', %d, gen_random_uuid(), repeat('c',64), '%s');"
+                   % (tid, hand_base + t_index, json.dumps({'success': True, 'written': written})))
+        sql.append("INSERT INTO public.hand_state_snapshots (table_id, hand_number, is_complete) VALUES ('%s', 201, true);" % tid)
+    if lease:
+        sql.append("INSERT INTO public.engine_tournament_leases (tournament_id, instance_id, lease_generation, protocol_version, heartbeat_at)"
+                   " VALUES ('%s','engine-r6','%s',2,clock_timestamp());" % (tournament, lease))
+    sql.append("COMMIT;")
+    c.psql('\n'.join(sql))
+
+
+def verify_two_day_run_against_one_session_control(c):
+    """One event bagged after level 12 and resumed, beside a control with the
+    same entries that never stops. The stage transitions may move every stack
+    off the felt and back; they may not move a chip, a bounty head, the pool,
+    the rake or the payout table, and they may not launch the event again."""
+    F.set_capability(c, 'deployed', 5)
+    day1 = ['d3000000-0000-4000-8000-00000000000%d' % n for n in (1, 2)]
+    day2 = ['d3000000-0000-4000-8000-00000000000%d' % n for n in (3, 4)]
+    control_tables = ['d3000000-0000-4000-8000-00000000000%d' % n for n in (5, 6)]
+    for tid, name in ((EVENT, 'Two Day R6'), (CONTROL, 'One Session Control'), (NEVER, 'Never Launched R6')):
+        c.psql("INSERT INTO public.tournaments (id, name, club_id, status, tournament_type, variant, start_time,"
+               " late_reg_levels, rebuy_levels, addon_levels, add_on_available, prize_pool, total_rake, bounty_pool,"
+               " guaranteed_prize, payout_structure, current_players)"
+               " VALUES ('%s', '%s', '%s', 'REGISTERING', 'MTT', 'nlh', now() + interval '1 hour', 6, 6, 1, true,"
+               " 6000, 600, 615, 5000, '[{\"place\":1,\"percentage\":65},{\"place\":2,\"percentage\":35}]', 6);" % (tid, name, CLUB))
+    plan = {'time_zone': 'America/Chicago',
+            'stages': [{'stage_no': 1, 'end_after_level': 12}, {'stage_no': 2, 'scheduled_start_utc': '2099-01-01T17:00:00Z'}]}
+    sealed = c.rpc("public.fn_seal_tournament_stage_plan('%s', '%s'::jsonb)" % (EVENT, json.dumps(plan)))
+    assert sealed['ok'] and sealed['stage_count'] == 2, sealed
+    assert c.val("SELECT is_multi_day::text || ':' || total_days FROM public.tournaments WHERE id='%s'" % EVENT) == 'true:2'
+    assert c.val("SELECT is_multi_day::text || ':' || total_days FROM public.tournaments WHERE id='%s'" % CONTROL) == 'false:1'
+    # Every plan in the database carries the badge, the staged-create event included (one transaction).
+    assert c.val("SELECT count(*) FROM public.tournament_stage_plans p JOIN public.tournaments t ON t.id = p.tournament_id"
+                 " WHERE t.is_multi_day IS NOT TRUE OR t.total_days IS DISTINCT FROM p.stage_count") == '0'
+    assert c.val("SELECT count(*) FROM public.tournaments t WHERE (t.is_multi_day OR t.total_days > 1)"
+                 " AND NOT EXISTS (SELECT 1 FROM public.tournament_stage_plans p WHERE p.tournament_id = t.id)") == '0'
+
+    play_day_one(c, EVENT, day1, 1000300, EVENT_LEASE)
+    play_day_one(c, CONTROL, control_tables, 1000400)
+    total = sum(STACKS)
+    assert felt(c, EVENT) == felt(c, CONTROL) == '6:%d' % total
+    money_before, roster_before = money_image(c, EVENT), roster_image(c, EVENT)
+    assert roster_before == roster_image(c, CONTROL)
+    assert json.loads(money_before) == json.loads(money_image(c, CONTROL))
+
+    # ---- the launch-only authorities, as production runs them -----------------
+    c.psql("CREATE TABLE public.harness_rank_calls (tournament_id uuid, at timestamptz DEFAULT clock_timestamp());"
+           " CREATE FUNCTION public.fn_rank_survivors(p_tournament_id uuid) RETURNS integer LANGUAGE plpgsql AS $r$"
+           " BEGIN INSERT INTO public.harness_rank_calls (tournament_id) VALUES (p_tournament_id); RETURN 0; END $r$;")
+    for file_name, name, production_md5 in LAUNCH_ONLY:
+        # Production's registry already lists these; the harness guard asks the same question.
+        c.psql("INSERT INTO public.ca_money_rpc_registry (proname, status, notes)"
+               " VALUES ('%s', 'approved', 'production function loaded by the harness') ON CONFLICT DO NOTHING;" % name)
+        c.psql("SET check_function_bodies = off; " + F.function_source(file_name, name))
+        got = c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.%s()'::regprocedure" % name)
+        assert got == production_md5, (name, got, production_md5)
+    # Attached exactly as production attaches them (pg_get_triggerdef, read 2026-12-17).
+    c.psql("CREATE TRIGGER trg_tournaments_start_readiness BEFORE UPDATE OF status ON public.tournaments"
+           " FOR EACH ROW EXECUTE FUNCTION public.fn_guard_tournament_start_readiness();"
+           " CREATE TRIGGER zz_ca_fund_overlay_on_lock BEFORE UPDATE OF status ON public.tournaments"
+           " FOR EACH ROW EXECUTE FUNCTION public.fn_ca_fund_overlay_on_lock();"
+           " CREATE TRIGGER tournaments_rank_before_complete BEFORE UPDATE ON public.tournaments FOR EACH ROW"
+           " WHEN (NEW.status = 'COMPLETED' AND OLD.status IS DISTINCT FROM 'COMPLETED')"
+           " EXECUTE FUNCTION public.trg_tournaments_rank_before_complete();")
+    # Armed: a real launch reaches both bodies. This fixture has no clubs table and
+    # no payout-terms function, so each one stops at its first read past its entry test.
+    c.psql("UPDATE public.tournaments SET status='RUNNING' WHERE id='%s';" % NEVER, error='clubs')
+    c.psql("BEGIN; ALTER TABLE public.tournaments DISABLE TRIGGER trg_tournaments_start_readiness;"
+           " UPDATE public.tournaments SET status='RUNNING' WHERE id='%s'; ROLLBACK;" % NEVER,
+           error='fn_tournament_payout_terms_committed_v1')
+
+    # ---- Day 1 ends, the field is bagged ----------------------------------------
+    def beat():
+        c.psql("UPDATE public.engine_tournament_leases SET heartbeat_at = clock_timestamp() WHERE tournament_id='%s';" % EVENT)
+    marks = c.psql("SELECT table_id, max(hand_number) FROM public.hand_atomic_commits WHERE table_id IN ('%s','%s') GROUP BY 1 ORDER BY 1;"
+                   % tuple(day1)).splitlines()
+    marks = json.dumps([{'table_id': r.split('|')[0], 'last_hand_number': int(r.split('|')[1])} for r in marks])
+    beat()
+    assert c.rpc("public.fn_begin_stage_end('%s', '%s', 1, 12)" % (EVENT, EVENT_LEASE))['ok']
+    bag = c.rpc("public.fn_bag_tournament_stage('%s', '%s', 1, '%s'::jsonb)" % (EVENT, EVENT_LEASE, marks))
+    assert bag['ok'] and bag['players'] == 6 and float(bag['total_chips']) == total, bag
+    assert c.val("SELECT status FROM public.tournaments WHERE id='%s'" % EVENT) == 'BAGGED'
+    assert felt(c, EVENT) == '0:0'
+    bags = c.val("SELECT count(*) || ':' || sum(stack)::bigint || ':' || sum(bounty_head)::bigint FROM public.tournament_stage_bags WHERE tournament_id='%s'" % EVENT)
+    assert bags == '6:%d:%d' % (total, sum(100 + i for i in range(6))), bags
+    assert roster_image(c, EVENT) == roster_before, 'the bag changed a chip count, a bounty head or a roster status'
+    assert money_image(c, EVENT) == money_before, 'the bag changed the pool, the rake or the payout table'
+    # One qualification per player, no second one whatever the caller.
+    assert c.val("SELECT count(*) || ':' || count(DISTINCT user_id) FROM public.tournament_qualification_entitlements"
+                 " WHERE tournament_id='%s' AND state IN ('active','consumed')" % EVENT) == '6:6'
+    # A bagged event is not cancellable, with or without the cancel paths' own claims.
+    for target in ('CANCELLED', 'COMPLETED', 'COMPLETING'):
+        c.psql("UPDATE public.tournaments SET status='%s' WHERE id='%s';" % (target, EVENT), error='TOURNAMENT_BAGGED_LEAVES_ONLY_BY_STAGE_RESUME')
+    c.psql("BEGIN; SELECT set_config('app.managed_game_lifecycle', 'on', true);"
+           " UPDATE public.tournaments SET status='CANCELLED' WHERE id='%s'; COMMIT;" % EVENT,
+           error='TOURNAMENT_BAGGED_LEAVES_ONLY_BY_STAGE_RESUME')
+    assert c.val("SELECT count(*) FROM public.harness_rank_calls") == '0'
+    F.ok('a_bagged_event_keeps_every_chip_and_cannot_be_cancelled_or_completed',
+         '6 bags, %s chips, pool, rake and payout table unchanged' % format(total, ','))
+
+    # ---- Day 2: resume -------------------------------------------------------------
+    moved = c.rpc("public.fn_reschedule_tournament_stage('%s', 2, clock_timestamp() + interval '2 seconds', 1, 'start now')" % EVENT)
+    assert moved['ok'], moved
+    time.sleep(2.5)
+    for tid in day2:
+        c.psql("INSERT INTO public.tables (id, tournament_id, club_id, status, name) VALUES ('%s','%s','%s','waiting','Day 2');" % (tid, EVENT, CLUB))
+    beat()
+    level = json.dumps({'index': 13, 'small_blind': 400, 'big_blind': 800, 'ante': 800, 'duration_ms': 1200000})
+    resume = 'f3000000-0000-4000-8000-000000000001'
+    began = c.rpc("public.fn_begin_stage_resume('%s', 2, '%s', %d, '%s', '%s'::jsonb)"
+                  % (EVENT, resume, moved['schedule_generation'], EVENT_LEASE, level))
+    assert began['ok'], began
+    entitlements = c.psql("SELECT id FROM public.tournament_qualification_entitlements WHERE tournament_id='%s' ORDER BY id;" % EVENT).splitlines()
+    assert len(entitlements) == 6
+    for n, ent in enumerate(entitlements):
+        seat = "public.fn_seat_stage_entitlement('%s', '%s', '%s', '%s', '%s', %d)" % (
+            EVENT, resume, EVENT_LEASE, ent, day2[n % 2], n // 2 + 1)
+        first = c.rpc(seat)
+        assert first['ok'] and first['replay'] is False, first
+        again = c.rpc(seat)                       # the same chair, answered from its receipt
+        assert again['ok'] and again['replay'] is True, again
+        other = c.rpc(seat.replace("%d)" % (n // 2 + 1), "9)"))   # a second chair for the same qualification
+        assert other.get('ok') is not True or other.get('replay') is True, other
+    assert felt(c, EVENT) == '6:%d' % total, felt(c, EVENT)
+    done = c.rpc("public.fn_complete_stage_resume('%s', '%s', '%s')" % (EVENT, resume, EVENT_LEASE))
+    assert done['ok'] and done['replay'] is False, done
+    assert c.val("SELECT status FROM public.tournaments WHERE id='%s'" % EVENT) == 'RUNNING'
+
+    # BAGGED -> RUNNING passed through the real readiness and overlay bodies without
+    # either acting (either would have raised, as the launch above did), and ranked nobody.
+    assert c.val("SELECT count(*) FROM public.harness_rank_calls") == '0'
+    assert money_image(c, EVENT) == money_before, 'the resume changed the pool, the rake or the payout table'
+    assert json.loads(money_image(c, EVENT)) == json.loads(money_image(c, CONTROL))
+    assert roster_image(c, EVENT) == roster_before == roster_image(c, CONTROL)
+    assert felt(c, EVENT) == felt(c, CONTROL) == '6:%d' % total
+    assert c.val("SELECT count(*) FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id"
+                 " JOIN public.tournament_stage_bags b ON b.tournament_id = t.tournament_id AND b.user_id = s.user_id"
+                 " WHERE t.tournament_id = '%s' AND s.left_at IS NULL AND s.stack = b.stack"
+                 " AND s.horse_id IS NOT DISTINCT FROM b.seat_horse_id" % EVENT) == '6'
+    assert c.val("SELECT count(*) FROM public.tournament_qualification_entitlements WHERE tournament_id='%s' AND state='consumed'" % EVENT) == '6'
+    assert c.val("SELECT count(*) FROM public.tournament_launch_receipts WHERE tournament_id='%s'" % EVENT) == '1'
+    F.ok('resume_fires_neither_readiness_overlay_nor_rank_and_matches_the_one_session_control',
+         'same entries, pool, rake, payout table and bounty heads; bag sum = felt sum = resume sum = %s' % format(total, ','))
+
+    # ---- the finish ranks once, for either event ------------------------------------
+    for tid in (CONTROL, EVENT):
+        c.psql("UPDATE public.tournaments SET status='COMPLETED' WHERE id='%s';" % tid)
+    assert c.val("SELECT string_agg(n::text, ',' ORDER BY tournament_id) FROM (SELECT tournament_id, count(*) n"
+                 " FROM public.harness_rank_calls GROUP BY 1) x") == '1,1'
+    F.ok('a_two_day_event_is_ranked_once_at_its_real_finish', 'control once, two-day event once')
+    c.psql("DROP TRIGGER trg_tournaments_start_readiness ON public.tournaments;"
+           " DROP TRIGGER zz_ca_fund_overlay_on_lock ON public.tournaments;"
+           " DROP TRIGGER tournaments_rank_before_complete ON public.tournaments;")
 
 
 def verify_creation_replay(c):

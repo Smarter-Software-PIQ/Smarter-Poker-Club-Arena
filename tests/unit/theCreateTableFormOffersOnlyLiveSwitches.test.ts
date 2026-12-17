@@ -239,7 +239,7 @@ describe('5e — the Multi-Day switch is gated by the registry and seals a plan'
     );
   });
 
-  it('never writes the flag columns the database guard still refuses', () => {
+  it('never writes the badge columns: the database admits them only from the seal', () => {
     const code = FORM.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
     expect(code).not.toMatch(/isMultiDay:\s*true/);
     expect(code).not.toMatch(/is_multi_day|total_days/);

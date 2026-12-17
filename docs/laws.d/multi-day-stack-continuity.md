@@ -1,0 +1,3 @@
+# tests/multi-day-stack-continuity.law.test.ts
+
+A multi-day tournament keeps every chip through a bag and a resume (MULTI-DAY-DESIGN.md sections 5 and 8, R6, 2026-12-17): the bag refuses to commit unless bags, entitlements, the roster and the emptied felt agree with the accepted hands, a re-seat can never raise the live total above what was bagged, no stage transition writes a wallet, ledger, escrow, pool, rake or payout table, a horse passes through the same rows as a human, and the real-PostgreSQL proof (a two-day event beside a one-session control in `scripts/ci/test-multi-day-stage-view.py`) stays wired into CI with its cases.

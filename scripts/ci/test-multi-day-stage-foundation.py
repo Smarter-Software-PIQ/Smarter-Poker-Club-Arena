@@ -157,6 +157,11 @@ CREATE TABLE public.tournaments (
   on_break boolean DEFAULT false, break_started_at timestamptz, break_ends_at timestamptz,
   addon_period_ends_at timestamptz,
   late_reg_levels integer, rebuy_levels integer, addon_levels integer,
+  -- Read by the seal from R6 (20261217060744) on; unused by the foundation chain.
+  add_on_available boolean DEFAULT false, restart_every_minutes integer,
+  prize_pool numeric DEFAULT 0, total_rake numeric DEFAULT 0, bounty_pool numeric DEFAULT 0,
+  guaranteed_prize numeric DEFAULT 0, payout_structure text, prize_pool_finalized boolean DEFAULT false,
+  current_players integer DEFAULT 0, ended_at timestamptz,
   is_multi_day boolean DEFAULT false, total_days integer DEFAULT 1, day_number integer DEFAULT 1,
   parent_tournament_id uuid, survivors_advance_to uuid, flight_number integer,
   flight_end_chips_snapshot jsonb);

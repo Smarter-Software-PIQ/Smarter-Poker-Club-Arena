@@ -187,6 +187,53 @@ export function nextDayStartsLabel(
   return when ? `Day ${dayNo} Starts ${when}` : null;
 }
 
+// ── Which day it is ─────────────────────────────────────────────────────────
+//
+// A single-flight multi-day event is ONE tournaments row: `day_number` stays 1
+// for its whole life and the sealed stage plan carries the days. Every "Day N"
+// a player reads comes from the stage view. Without a view the answer is
+// unknown, and unknown is never printed as "Day 1".
+
+interface StageDayView {
+  currentStage: { dayNo: number } | null;
+  plan: { stageCount: number } | null;
+}
+
+function wholeDays(value: unknown): number | null {
+  const days = Number(value);
+  return Number.isInteger(days) && days >= 2 ? days : null;
+}
+
+/** The details line: "Day 2 Of 3" from the plan, the day count alone without it. */
+export function multiDayProgressLabel(
+  view: StageDayView | null | undefined,
+  totalDays: unknown
+): string {
+  const dayNo = view?.currentStage?.dayNo;
+  const planned = wholeDays(view?.plan?.stageCount);
+  if (planned !== null && Number.isInteger(dayNo) && (dayNo as number) >= 1) {
+    return `Day ${(dayNo as number).toLocaleString()} Of ${planned.toLocaleString()}`;
+  }
+  const badge = wholeDays(totalDays);
+  return badge !== null ? `${badge.toLocaleString()} Days` : 'Schedule Unavailable';
+}
+
+/**
+ * The day number a lobby card may print for one row. A badged event that has
+ * left registration reads its day from the stage view; with no view the card
+ * prints no day at all. Every other row keeps its own `day_number`.
+ */
+export function lobbyDayNumber(
+  row: { status?: string | null; isMultiDay?: boolean | null; day_number?: number | null },
+  view: StageDayView | null | undefined
+): number | null {
+  const dayNo = view?.currentStage?.dayNo;
+  if (Number.isInteger(dayNo) && (dayNo as number) >= 1) return dayNo as number;
+  const status = String(row.status ?? '').toUpperCase();
+  if (row.isMultiDay && status !== 'ANNOUNCED' && status !== 'REGISTERING') return null;
+  return row.day_number ?? null;
+}
+
 // ── The plan an operator submits ────────────────────────────────────────────
 
 export function localStartProblem(
