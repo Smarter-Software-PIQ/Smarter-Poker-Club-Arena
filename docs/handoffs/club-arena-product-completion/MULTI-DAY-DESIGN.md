@@ -454,3 +454,9 @@ flight refund needs that loop extracted into one shared per-entry function used 
 both the event cancel and the flight cancel, so there is never a second refund
 implementation; until then `fn_begin_flight_start` refuses a thin flight and its
 entries remain registered and unrefunded.
+
+### 12.9 Staged Creation (migration `20261217180843`)
+
+The atomic create-plus-seal request routes a plan whose first stage is
+`"kind": "flight"` to the flight seal; every other plan is unchanged. The client
+sends the flight plan shape of 12.4 through the same request.
