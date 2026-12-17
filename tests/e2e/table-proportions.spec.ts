@@ -3572,6 +3572,13 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               { coveredStacks: [], detachedChairs: [] }
             );
           }
+          // Phones and tablets: their chairs stand in the outboard lanes on
+          // purpose (owner correction October 21), so the desktop rail measure
+          // does not apply, but a wager over a stack plate is the same defect here.
+          if (width < 1024)
+            expect({
+              coveredStacks: bounds.wagerOverlaps.filter((o) => o.kind === 'seat__info'),
+            }).toEqual({ coveredStacks: [] });
           // The ceiling case (every seat in for the largest live stack) is
           // denser than any hand dealt so far: wager boxes may abut one
           // another, but no wager may cover a player's stack plate, and every

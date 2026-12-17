@@ -29,9 +29,11 @@ Four places placed chairs, each with its own flag set: the live table, the share
 
 ## Browser Coverage Added
 
-The Cobalt desktop fixture now also runs at 2560x1440, at a tall narrow 1100x1300 window, at seven and eight seats, and at a ceiling of every seat betting 215,220 behind 2,152,200 stacks, with and without all-in tags (215,220 was the largest live stack in production on 2026-12-17). All pass in Chromium and Firefox. The ceiling cases assert that no wager covers a stack plate by more than 2px and that every chair stays on the rail; their wager boxes may abut each other. These specs run in the required `CSS Beat E2E (multi-table + animations)` check.
+The Cobalt desktop fixture now also runs at 2560x1440, at a tall narrow 1100x1300 window, at seven and eight seats, and at a ceiling of every seat betting 215,220 behind 2,152,200 stacks, with and without all-in tags (215,220 was the largest live stack in production on 2026-12-17). All pass in Chromium and Firefox. The ceiling cases assert that no wager covers a stack plate by more than 2px and that every chair stays on the rail; their wager boxes may abut each other. Phones and the portrait tablet (375x667, 393x852 emulated and physical profile, 768x1024) now also assert that no wager covers a stack plate; their chairs stand in the outboard lanes by owner rule, so the desktop rail measure does not apply to them. These specs run in the required `CSS Beat E2E (multi-table + animations)` check.
 
 ## Measured, Not Changed
+
+- The desktop Firefox project fails its phone-width Cobalt rows on footer text containment on main as well as on this branch (measured 2026-12-17); that project is not in any CI job, and the failure is not table layout.
 
 - A ten-seat desktop ring crowds its top three wagers and action captions together. Production has never created a ten-seat table (`public.tables` by `max_players`, read 2026-12-17: 2, 3, 6, 7, 8 and 9 only), so no ten-seat case is pinned.
 - Desktop Safari (WebKit) at 1920x1080 reports the left side wager's element box overlapping the board's element box, while the painted amount ends before the first card. The CI job does not run a desktop WebKit project, and the box measurement would need to become a painted-area measurement before it could gate; WebKit was also too slow on a two-core runner to finish most cases inside the test's 60s budget.
