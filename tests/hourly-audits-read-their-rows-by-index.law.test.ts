@@ -111,6 +111,9 @@ describe('the hourly audits read their rows by index', () => {
       /r\.metadata->>'satellite_id'\s*=\s*ANY\s*\(ARRAY\(SELECT sats\.id::text FROM sats\)\)/
     );
     expect(body).not.toMatch(/\(r\.metadata->>'satellite_id'\)::uuid\s+IN\s*\(/);
+    // the seat legs are summed once by satellite, never per satellite by LIKE
+    expect(body).toMatch(/seat_pool AS \(/);
+    expect(body).not.toMatch(/idempotency_key\s+LIKE/i);
   });
 
   it('the seat award writer stores satellite_id from a uuid, so its text is canonical', () => {
