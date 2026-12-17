@@ -3985,9 +3985,12 @@ export function bubblePressure(
  * Until then this took big blinds and rebuilt the chips as stackBB * bigBlind, so a caller holding the chips passed
  * chips / bigBlind and got back a stack that differs from them in the last bit for about one value in eight. The
  * caller's risk (the raw chips) then left hero a dust stack where he busts, and the bust was valued as a survival
- * (icmBustPaysPlace off: the factor fell from 4.7 to 1.3 on real final tables). Callers that hold the chips pass
- * them; callers that hold big blinds pass stackBB * gs.bigBlind (the same number as before). Pinned by
- * aPairwisePrizeFactorIsExactMalmuthHarville.law.test.ts.
+ * (icmBustPaysPlace off: the factor fell from 4.7 to 1.3 on real final tables). Since the same day (lead-21 ruling)
+ * every reader of the prize-pressure path takes chips: heroBubbleFactor, payJumpBubbleFactor,
+ * postflopWagerPayoutPrice and icmRisk; each caller passes the stack it holds, never stack / bigBlind. The same
+ * round trip in heroBubbleFactor left hero a dust stack whenever the risk cap was the raw stack, so the paid bust
+ * was valued as a survival and icm_bust_pays_place_factor_changed_seen undercounted. Pinned by
+ * aPairwisePrizeFactorIsExactMalmuthHarville.law.test.ts and anIcmInputIsNeverRebuiltFromBigBlinds.law.test.ts.
  */
 function realIcmInputs(
   gs: HorseGameStateV2,
@@ -4058,7 +4061,7 @@ function tableLocalMutableIndicesOf(
 
 function heroBubbleFactor(
   gs: HorseGameStateV2,
-  stackBB: number,
+  heroChips: number,
   heroUserId?: string,
   riskCapChips?: number
 ): number | null {
@@ -4076,7 +4079,7 @@ function heroBubbleFactor(
     return null;
   }
   try {
-    const inputs = realIcmInputs(gs, explicit, stackBB * gs.bigBlind, heroUserId);
+    const inputs = realIcmInputs(gs, explicit, heroChips, heroUserId);
     if (!inputs) return null;
     // A call against a shorter jam risks only the chips contested.
     const risk =
@@ -4125,7 +4128,7 @@ function heroBubbleFactor(
  */
 export function payJumpBubbleFactor(
   gs: HorseGameStateV2,
-  stackBB: number,
+  heroChips: number,
   heroUserId?: string,
   riskCapChips?: number,
   allowPkoWeighted = false
@@ -4151,7 +4154,7 @@ export function payJumpBubbleFactor(
   if (!payJumpLive) return null;
   const weight = Math.min(1, payoutWeightOfPools(t));
   if (!(weight > 0)) return null;
-  const bf = heroBubbleFactor(gs, stackBB, heroUserId, riskCapChips);
+  const bf = heroBubbleFactor(gs, heroChips, heroUserId, riskCapChips);
   // THE TOURNAMENT DECISION RECORD (lead-14 MTTBET): the factor this decision's reader used (1 = no premium priced);
   // a copy into the open decision's record, never a decision input (BrainTelemetry.noteDecisionBubbleFactor)
   const effective = bf === null || !(bf > 1) ? 1 : 1 + (bf - 1) * weight;
@@ -5435,7 +5438,7 @@ export const HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED = 200;
 
 export function postflopWagerPayoutPrice(
   gs: HorseGameStateV2,
-  stackBB: number,
+  heroChips: number,
   heroUserId?: string,
   allowPkoWeighted = false
 ): 'chips' | 'unknown' | ((riskChips: number) => number) {
@@ -5467,13 +5470,13 @@ export function postflopWagerPayoutPrice(
     !Array.isArray(t.payoutPct) ||
     t.payoutPct.length < 1 ||
     !(gs.bigBlind > 0) ||
-    realIcmInputs(gs, t, stackBB * gs.bigBlind, heroUserId) === null
+    realIcmInputs(gs, t, heroChips, heroUserId) === null
   )
     return 'unknown';
   return (riskChips: number) => {
     const bf = payJumpBubbleFactor(
       gs,
-      stackBB,
+      heroChips,
       heroUserId,
       Math.max(1, riskChips),
       allowPkoWeighted
@@ -5491,11 +5494,15 @@ function heroSeatOf(gs: HorseGameStateV2, heroUserId: string | undefined): numbe
 
 function icmRisk(
   gs: HorseGameStateV2,
-  stackBB: number,
+  heroChips: number,
   useV16Icm: boolean = true,
   useV23End: boolean = true,
   heroUserId?: string
 ): number {
+  // The ICM inputs take the chips themselves (2026-12-17 icm21, never chips / bigBlind * bigBlind); big blinds are
+  // only the depth the legacy heuristic and the endgame trim read (bigBlind 2 where the table has none, as callers
+  // used to divide by).
+  const stackBB = heroChips / (gs.bigBlind > 0 ? gs.bigBlind : 2);
   lastIcmPath = 'legacy';
   // icmRisk v2 (V12, 2026-08-22): real bubble model from TournamentBrainContext.
   const explicit = trustedTournamentContext(gs);
@@ -5541,7 +5548,7 @@ function icmRisk(
     gs.bigBlind > 0
   ) {
     try {
-      const inputs = realIcmInputs(gs, explicit, stackBB * gs.bigBlind, heroUserId);
+      const inputs = realIcmInputs(gs, explicit, heroChips, heroUserId);
       if (!inputs) {
         lastIcmPath = 'identity_unavailable';
         throw new Error('icm_hero_identity_unavailable');
@@ -5552,9 +5559,9 @@ function icmRisk(
         ? opponentPayJumpFactor(
             gs,
             heroUserId,
-            stackBB * gs.bigBlind,
+            heroChips,
             deepestPrizeEquityOpponent(gs, heroSeatOf(gs, heroUserId)),
-            stackBB * gs.bigBlind
+            heroChips
           )
         : null;
       const bf =
@@ -11493,7 +11500,7 @@ function maniacCallDown(
       : 0;
     const risk = icmRisk(
       gs,
-      player.stack / bb,
+      player.stack,
       opts.v16Icm !== false,
       opts.v23Endgame !== false,
       player.user_id
@@ -12447,7 +12454,7 @@ function multiBoardFreerollPricedOpen(
   const riskCap = Math.min(effectiveStack, vi.isPotLimit ? pot : Math.max(pot, effectiveStack));
   const bf =
     isTournamentMode(gs) && gs.bigBlind > 0
-      ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+      ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
       : null;
 
   return priceMultiBoardFreerollOpen({
@@ -12500,7 +12507,7 @@ function multiBoardFreerollPricedFacingBet(
   const riskCap = Math.min(heroStack, toCall + Math.min(deepestOppStack, pot + toCall));
   const bf =
     isTournamentMode(gs) && gs.bigBlind > 0
-      ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+      ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
       : null;
 
   return priceMultiBoardFreerollFacingBet({
@@ -12596,7 +12603,7 @@ function multiBoardNonFreerollPricedOpen(
   const riskCap = Math.min(effectiveStack, vi.isPotLimit ? pot : Math.max(pot, effectiveStack));
   const bf =
     isTournamentMode(gs) && gs.bigBlind > 0
-      ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+      ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
       : null;
 
   return priceMultiBoardNonFreerollOpen({
@@ -12650,7 +12657,7 @@ function multiBoardNonFreerollPricedFacingBet(
   const riskCap = Math.min(heroStack, toCall + Math.min(deepestOppStack, pot + toCall));
   const bf =
     isTournamentMode(gs) && gs.bigBlind > 0
-      ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+      ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
       : null;
 
   return priceMultiBoardNonFreerollFacingBet({
@@ -12735,7 +12742,7 @@ function v17PlayersBehindPriced(
     const riskCap = Math.min(heroStack, 0.67 * Math.max(0, pot));
     const bf =
       isTournamentMode(gs) && gs.bigBlind > 0
-        ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+        ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
         : null;
     return pricePlayersBehindBluff({
       street,
@@ -12782,7 +12789,7 @@ function multiBoardBluffTrimPriced(
   const riskCap = Math.min(effStack, Math.max(0, pot * MULTI_BOARD_BLUFF_REF_POT_FRAC));
   const bf =
     isTournamentMode(gs) && gs.bigBlind > 0
-      ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, riskCap)
+      ? heroBubbleFactor(gs, heroStack, player.user_id, riskCap)
       : null;
 
   return priceMultiBoardBluffTrim({
@@ -12897,7 +12904,7 @@ function horseSlowplayPricedDecision(
 
     const bf =
       isTournamentMode(gs) && gs.bigBlind > 0
-        ? heroBubbleFactor(gs, heroStack / gs.bigBlind, player.user_id, effectiveBet)
+        ? heroBubbleFactor(gs, heroStack, player.user_id, effectiveBet)
         : null;
 
     const verdict = priceMonsterSlowplay({
@@ -15467,7 +15474,7 @@ function omahaMultiwayIsPricedInTournamentsRule(
       const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
       let bf: number | null = null;
       try {
-        bf = payJumpBubbleFactor(gs, player.stack / bb, player.user_id, spot.call);
+        bf = payJumpBubbleFactor(gs, player.stack, player.user_id, spot.call);
       } catch {
         bf = null;
       }
@@ -25085,7 +25092,7 @@ function priceHoldemTournamentPreflopAllInCall(
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
-      player.stack / bb,
+      player.stack,
       player.user_id,
       Math.min(heroTotal, deepestInPot),
       shortBountyOn
@@ -25730,7 +25737,7 @@ function holdemPreflopAllInCallScenarios(
         const bf =
           payJumpBubbleFactor(
             gs,
-            player.stack / bb,
+            player.stack,
             player.user_id,
             Math.min(heroTotal, deepestInPot),
             shortBountyOn
@@ -25922,7 +25929,7 @@ function priceHoldemTournamentPostflopCall(
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
-      player.stack / bb,
+      player.stack,
       player.user_id,
       Math.min(heroTotal, deepest),
       shortBountyOn
@@ -26115,7 +26122,7 @@ function holdemDueHeadOpenJam(
     !(Number.isFinite(stands.amount) && (stands.amount as number) >= deepest - 1e-9)
   )
     return null;
-  const bubbleFactor = payJumpBubbleFactor(gs, player.stack / bb, player.user_id, deepest) ?? 1;
+  const bubbleFactor = payJumpBubbleFactor(gs, player.stack, player.user_id, deepest) ?? 1;
   return priceDueHeadOpenJam({ pot: gs.pot ?? 0, heroBet: player.bet, bubbleFactor, callers });
 }
 
@@ -26262,7 +26269,7 @@ function holdemPoolHeadOpenJam(
     !(Number.isFinite(stands.amount) && (stands.amount as number) >= deepest - 1e-9)
   )
     return null;
-  const bubbleFactor = payJumpBubbleFactor(gs, player.stack / bb, player.user_id, deepest) ?? 1;
+  const bubbleFactor = payJumpBubbleFactor(gs, player.stack, player.user_id, deepest) ?? 1;
   return pricePoolHeadOpenJam({ pot: gs.pot ?? 0, heroBet: player.bet, bubbleFactor, callers });
 }
 
@@ -26409,7 +26416,7 @@ function holdemBountyHeadOpenJam(
     !(Number.isFinite(stands.amount) && (stands.amount as number) >= deepest - 1e-9)
   )
     return null;
-  const bubbleFactor = payJumpBubbleFactor(gs, player.stack / bb, player.user_id, deepest) ?? 1;
+  const bubbleFactor = payJumpBubbleFactor(gs, player.stack, player.user_id, deepest) ?? 1;
   return priceBountyHeadOpenJam({ pot: gs.pot ?? 0, heroBet: player.bet, bubbleFactor, callers });
 }
 
@@ -27960,7 +27967,7 @@ export class HorseLogic {
                       0,
                       icmRisk(
                         effectiveGs,
-                        player.stack / bb,
+                        player.stack,
                         opts.v16Icm !== false,
                         opts.v23Endgame !== false,
                         player.user_id
@@ -28828,7 +28835,7 @@ export class HorseLogic {
         bubbleFactor: (risk) =>
           payJumpBubbleFactor(
             gs,
-            player.stack / gs.bigBlind,
+            player.stack,
             player.user_id,
             risk,
             opts.holdemTournamentShortStackAndBountyIsPriced === true
@@ -32039,7 +32046,7 @@ export class HorseLogic {
         const payJumpCall =
           opponentCall ??
           (opts.nashPushFoldIcm === true || shortBountyNash
-            ? payJumpBubbleFactor(gs, stackBB, player.user_id, depth * bb, shortBountyNash)
+            ? payJumpBubbleFactor(gs, player.stack, player.user_id, depth * bb, shortBountyNash)
             : null);
         if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts))
           noteFire('pay_jump_push_fold_seen');
@@ -32288,7 +32295,7 @@ export class HorseLogic {
             }
           }
           if (opts.nashPushFoldIcm === true) {
-            const payJump71 = payJumpBubbleFactor(gs, stackBB, player.user_id);
+            const payJump71 = payJumpBubbleFactor(gs, player.stack, player.user_id);
             if (payJump71 !== null && telemetryOn(opts)) noteFire('pay_jump_push_fold_seen');
             return nashV2JamProbability({
               hand,
@@ -32657,7 +32664,7 @@ export class HorseLogic {
           const pot38 = Math.max(0.01, contestablePot);
           const riskAdd38 = icmRisk(
             gs,
-            stackBB,
+            player.stack,
             opts.v16Icm !== false,
             opts.v23Endgame !== false,
             player.user_id
@@ -33589,7 +33596,7 @@ export class HorseLogic {
 
     const preflopRisk = icmRisk(
       gs,
-      stackBB,
+      player.stack,
       opts.v16Icm !== false,
       opts.v23Endgame !== false,
       player.user_id
@@ -34256,7 +34263,7 @@ export class HorseLogic {
             const bf =
               payJumpBubbleFactor(
                 gs,
-                stackBB,
+                player.stack,
                 player.user_id,
                 Math.min(heroTotal, raiserTotal),
                 true
@@ -36080,7 +36087,7 @@ export class HorseLogic {
         handKey: planHandKey ?? undefined,
         bubbleFactor:
           params.evIndifference.mode === 'tournament'
-            ? (heroBubbleFactor(gs, player.stack / gs.bigBlind, player.user_id) ?? undefined)
+            ? (heroBubbleFactor(gs, player.stack, player.user_id) ?? undefined)
             : undefined,
         ...(detCoreEv ? { deterministicEv: true } : {}),
       };
@@ -37296,13 +37303,7 @@ export class HorseLogic {
     // opponent tightens HARDER in PLO — thresholds tuned on NLH gaps overplay
     // Omaha hands multiway.
     const risk = useV7
-      ? icmRisk(
-          gs,
-          gs.bigBlind > 0 ? stack / gs.bigBlind : 100,
-          opts.v16Icm !== false,
-          opts.v23Endgame !== false,
-          player.user_id
-        )
+      ? icmRisk(gs, stack, opts.v16Icm !== false, opts.v23Endgame !== false, player.user_id)
       : 0;
     if (tele15 && useV7 && isTournamentMode(gs)) noteFire(`icm_${lastIcmPath}`);
 
@@ -49010,12 +49011,7 @@ export class HorseLogic {
         opts.holdemTournamentIcmCacheIsTableShared === true
           ? HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED
           : HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX;
-      const payout = postflopWagerPayoutPrice(
-        gs,
-        heroStack / gs.bigBlind,
-        player.user_id,
-        allowPkoFirstBet
-      );
+      const payout = postflopWagerPayoutPrice(gs, heroStack, player.user_id, allowPkoFirstBet);
       if (
         payout === 'unknown' ||
         (payout !== 'chips' && (gs.tournament?.stacks?.length ?? 0) > icmFieldMaxFirstBet)
@@ -49207,12 +49203,7 @@ export class HorseLogic {
         opts.holdemTournamentIcmCacheIsTableShared === true
           ? HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED
           : HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX;
-      const payout = postflopWagerPayoutPrice(
-        gs,
-        heroStack / gs.bigBlind,
-        player.user_id,
-        allowPkoBluff
-      );
+      const payout = postflopWagerPayoutPrice(gs, heroStack, player.user_id, allowPkoBluff);
       // a live pay jump on a field larger than icmFieldMaxBluff stands the option down (200 with table-shared cache, 60 off)
       if (
         payout === 'unknown' ||
@@ -49409,7 +49400,7 @@ export class HorseLogic {
         opts.holdemTournamentIcmCacheIsTableShared === true
           ? HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED
           : HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX;
-      const payout = postflopWagerPayoutPrice(gs, heroStack / gs.bigBlind, player.user_id, true);
+      const payout = postflopWagerPayoutPrice(gs, heroStack, player.user_id, true);
       const bubbleFactorFor = (riskChips: number): number => {
         if (payout === 'chips' || payout === 'unknown') return 1;
         if ((gs.tournament?.stacks?.length ?? 0) > icmFieldMax) return 1;
@@ -49782,7 +49773,7 @@ export class HorseLogic {
           const bf =
             payJumpBubbleFactor(
               gs,
-              player.stack / bb,
+              player.stack,
               player.user_id,
               Math.min(heroTotal, raiserTotal),
               true
@@ -52545,12 +52536,7 @@ export class HorseLogic {
       const estAdd = Number.isFinite(legal.amount) ? Math.max(0, legal.amount - heroBet) : 0;
       const bf =
         isTournamentMode(gs) && gs.bigBlind > 0
-          ? (heroBubbleFactor(
-              gs,
-              heroStack / gs.bigBlind,
-              player.user_id,
-              estAdd > 0 ? estAdd : undefined
-            ) ?? 1)
+          ? (heroBubbleFactor(gs, heroStack, player.user_id, estAdd > 0 ? estAdd : undefined) ?? 1)
           : 1;
       const pricedOpponents: CommittingBluffRaiseOpponent[] = pricedCtx.opponents.map((o) => ({
         stack: Number.isFinite(o.stack) ? Math.max(0, o.stack) : 0,
