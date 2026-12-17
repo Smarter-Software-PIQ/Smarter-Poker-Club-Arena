@@ -429,3 +429,14 @@ Still open, in build order:
 3. Thin-flight cancel and refund through the established per-entry refund.
 4. Engine flight mode, then the client, then the R0 lockdown of the legacy
    `tournament_flights` table and staged-create support for flight plans.
+
+### 12.7 The Door And The Guarantee (steps 3 and 5, migrations `20261217173915` and `20261217174003`)
+
+Built as 12.6 items 1 and 2 describe: the three status gates and the custody
+fence each changed by one pinned replacement, the membership written by a
+trigger on the funding receipts (daily window; the door stays closed until it
+is attached), and the guarantee and pool finalization held while a later flight
+is pending. Still open: per-flight re-entry and rebuy counts, ticket entry while
+BAGGED, add-on events with flights (the flight seal must refuse them before the
+capability is offered), thin-flight cancel and refund, the engine flight mode,
+the client, the legacy `tournament_flights` lockdown and staged-create support.
