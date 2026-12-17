@@ -117,43 +117,72 @@ DO $verify$
 DECLARE
   v_n integer; v_starts integer; v_gtd numeric;
 BEGIN
+  -- The catalog is the authority and exists wherever this installs.
   SELECT count(*),
-         coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc)), 0),
-         coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0)), 0)
+         coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')), 0),
+         coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e#>>'{config,guaranteedPrize}')::numeric, 0)), 0)
     INTO v_n, v_starts, v_gtd
-    FROM public.tournament_schedules
-   WHERE active AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid;
+    FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+   WHERE (e->>'active')::boolean;
   IF v_n <> 22 OR v_starts <> 186 OR v_gtd <> 260250 THEN
-    RAISE EXCEPTION 'MIDWAY_CALENDAR_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%', v_n, v_starts, v_gtd;
+    RAISE EXCEPTION 'MIDWAY_CATALOG_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%', v_n, v_starts, v_gtd;
   END IF;
 
-  IF (SELECT count(*) FROM public.tournament_schedules
-       WHERE id IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid, 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid)
-         AND active
-         AND days_of_week = ARRAY[0,1,2,3,4,5,6]
-         AND cardinality(start_times_utc) = 6
-         AND config->>'type' = 'satellite'
-         AND config->>'satelliteTargetName' = 'Nightly 35K (NLH)'
-         AND (config->>'buyIn')::numeric = 5
-         AND (config->>'satelliteSeats')::integer = 1) <> 2 THEN
-    RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_POSTIMAGE_MISMATCH';
+  IF (SELECT count(*)
+        FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+       WHERE e->>'id' IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')
+         AND (e->>'active')::boolean
+         AND e->'days_of_week' = '[0,1,2,3,4,5,6]'::jsonb
+         AND jsonb_array_length(e->'start_times_utc') = 6
+         AND e#>>'{config,type}' = 'satellite'
+         AND e#>>'{config,satelliteTargetName}' = 'Nightly 35K (NLH)'
+         AND (e#>>'{config,buyIn}')::numeric = 5
+         AND (e#>>'{config,satelliteSeats}')::integer = 1) <> 2 THEN
+    RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_CATALOG_POSTIMAGE_MISMATCH';
   END IF;
 
-  IF (SELECT count(*) FROM public.tournament_schedules
-       WHERE active AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid AND name ILIKE '%satellite%') <> 6
-     OR EXISTS (SELECT 1 FROM public.tournament_schedules
-       WHERE active AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid AND name ILIKE '%satellite%'
-         AND name NOT ILIKE 'Sunday Deep Stack Satellite%'
-         AND name <> 'Nightly 35K Satellite 5') THEN
+  IF (SELECT count(*)
+        FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+       WHERE (e->>'active')::boolean AND e->>'name' ILIKE '%satellite%') <> 6
+     OR EXISTS (SELECT 1
+        FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+       WHERE (e->>'active')::boolean AND e->>'name' ILIKE '%satellite%'
+         AND e->>'name' NOT ILIKE 'Sunday Deep Stack Satellite%'
+         AND e->>'name' <> 'Nightly 35K Satellite 5') THEN
     RAISE EXCEPTION 'MIDWAY_ACTIVE_SATELLITES_MISMATCH';
   END IF;
 
   -- No feeder starts in the last stretch before the 7:00 PM event.
   IF EXISTS (SELECT 1
-               FROM public.tournament_schedules s, unnest(s.start_times_utc) AS st(hhmm)
-              WHERE s.id IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid, 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid)
+               FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e,
+                    jsonb_array_elements_text(e->'start_times_utc') AS st(hhmm)
+              WHERE e->>'id' IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')
                 AND st.hhmm > '16:15' AND st.hhmm < '19:00') THEN
     RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_STARTS_TOO_CLOSE_TO_ITS_TARGET';
+  END IF;
+
+  -- The board rows follow the catalog wherever the Midway board exists (a
+  -- schema-only rehearsal copy holds no rows and has nothing to compare).
+  IF EXISTS (SELECT 1 FROM public.tournament_schedules
+              WHERE union_id = 'fade0000-0000-0000-0000-000000000001'::uuid) THEN
+    SELECT count(*),
+           coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc)), 0),
+           coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0)), 0)
+      INTO v_n, v_starts, v_gtd
+      FROM public.tournament_schedules
+     WHERE active AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid;
+    IF v_n <> 22 OR v_starts <> 186 OR v_gtd <> 260250 THEN
+      RAISE EXCEPTION 'MIDWAY_CALENDAR_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%', v_n, v_starts, v_gtd;
+    END IF;
+
+    IF (SELECT count(*) FROM public.tournament_schedules
+         WHERE id IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid, 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid)
+           AND active
+           AND days_of_week = ARRAY[0,1,2,3,4,5,6]
+           AND cardinality(start_times_utc) = 6
+           AND config->>'satelliteTargetName' = 'Nightly 35K (NLH)') <> 2 THEN
+      RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_ROWS_DID_NOT_FOLLOW_THE_CATALOG';
+    END IF;
   END IF;
 END
 $verify$;
