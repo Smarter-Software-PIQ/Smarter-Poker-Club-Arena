@@ -60,8 +60,8 @@ SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'ca_manual_d
 
 | PR | Branch -> base | State at writing |
 | --- | --- | --- |
-| #13547 seal, continuation, single-flight fence (step 2) | `lane-flights-seal` -> main | main merged in (5c178e290), auto-merge on |
-| #13557 flight start, bag, merge (step 4) | `lane-flights-lifecycle` -> `lane-flights-seal` | waits for #13547; then retarget to main, update-branch, arm auto-merge |
+| #13547 seal, continuation, single-flight fence (step 2) | `lane-flights-seal` -> main | main merged in (5c178e290); the seal's tournament lock annotated for the hot-row lock guard (82ba1babe), auto-merge on |
+| #13557 flight start, bag, merge (step 4) | `lane-flights-lifecycle` -> `lane-flights-seal` | all seven flight transition locks annotated (6349db828); the guard set passes on the whole stack merged with main; waits for #13547, then retarget to main, update-branch, arm auto-merge |
 | #13559 later-flight door, guarantee waits for last flight (steps 3, 5) | `lane-flights-door` -> `lane-flights-lifecycle` | same, after #13557 |
 | #13562 early bag, per-flight limits, add-on and ticket doors | `lane-flights-gaps` -> `lane-flights-door` | same, after #13559 |
 | #13564 staged creation seals a flight plan | `lane-flights-create` -> `lane-flights-gaps` | same, after #13562 |
