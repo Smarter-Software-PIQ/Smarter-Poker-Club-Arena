@@ -7,6 +7,9 @@
 --
 -- @live-proof: (SELECT count(*)=1 FROM public.union_pnl_cash_outcome_resolutions WHERE table_id='abb9d0c5-b256-4441-b28d-6d10c950a2e5' AND hand_number=62649848 AND resolution_kind='departed_chair_dealt_after_cashout_settled_late')
 -- @live-proof: (SELECT position('departed_chair_cashout_unproven' IN pg_get_functiondef('public.fn_union_pnl_prove_original_unchanged_stack(uuid,bigint)'::regprocedure))>0)
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_union_pnl_prove_original_unchanged_stack(uuid,bigint)'::regprocedure)) = 'c874a1c81586c81f52a64c31a43a394c')
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_union_pnl_resolve_original_unchanged_stack(uuid,bigint,text)'::regprocedure)) = 'b365e94cd6221756fd284e8e44ffd4dc')
+-- @rehearsal-schema-only-exempt: clears one live hand (#62649848) and re-proves the 3 live unchanged-stack certificates; an empty schema has none of those rows
 --
 -- Reliability alert MondayCloseBlockerFoundEarly (weekly-payout, key
 -- close-blocker:2026-12-21T08:00Z:hands_without_pnl_proof:fade0000...0001):
