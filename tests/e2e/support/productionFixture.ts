@@ -406,6 +406,32 @@ export function liveCashGameIds(rows: readonly unknown[]): string[] {
   return [...live];
 }
 
+/** The most pages MultiTablePage opens at once (MAX_TABLES in src/pages/MultiTablePage.tsx). */
+export const SPECTATOR_GAME_CAP = 4;
+/** The fewest games that still prove a lobby survives opening games around it. */
+export const SPECTATOR_GAME_FLOOR = 2;
+
+/**
+ * HOW MANY SPECTATOR GAMES THE PROOF OPENS (2026-12-17).
+ *
+ * "View Game opens four spectator games" demanded four live cash games and
+ * answered PRODUCTION_LACKS_FIXTURE whenever the floor ran fewer. The owner
+ * turned production volume down on purpose, so for most of a day it ran two:
+ * the proof certified nothing in every run (Post-Deploy E2E 50009929325,
+ * 50031564626) while what it guards, opening games beside a lobby that is
+ * never lost, was testable on two. The target is now every live cash game the
+ * client's own catalogue reports, up to the page cap and never fewer than the
+ * floor. An unread catalogue keeps the cap, so the old fail-closed path
+ * (FIXTURE_ABSENCE_UNPROVEN when the lobby also shows fewer) is unchanged.
+ */
+export function spectatorGameTarget(lobbyRows: readonly unknown[] | null): number {
+  if (!lobbyRows) return SPECTATOR_GAME_CAP;
+  return Math.min(
+    SPECTATOR_GAME_CAP,
+    Math.max(SPECTATOR_GAME_FLOOR, liveCashGameIds(lobbyRows).length)
+  );
+}
+
 /**
  * Fewer live cash cards than a proof needs: production really runs fewer live
  * cash games (absent, a non-verdict), or the catalogue shows enough and the
