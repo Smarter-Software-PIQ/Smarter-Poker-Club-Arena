@@ -1022,6 +1022,7 @@ test.describe('the mobile lobby chrome on production', () => {
       contentType: 'application/json',
     });
     const actionBar = page.locator('.table-tab-bar:visible').first();
+    const opened: string[] = [];
     for (let i = 0; i < ids.length; i++) {
       if (i === 1) {
         await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
@@ -1039,15 +1040,43 @@ test.describe('the mobile lobby chrome on production', () => {
       await expect(lobby).toBeVisible();
       await openLobbyGameSection(lobby, 'ALL');
       await lobby.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
-      const row = lobby.locator(`tr[data-id="${ids[i]}"]:visible`);
+      // Production's live cash tables open and close while this test runs
+      // (horse-only tables follow the hourly cap). So each game comes from the
+      // rows this lobby shows now: the planned one if it is still live, else
+      // the first live game not opened yet. On 2026-12-17 a planned table
+      // closed mid-run and the click waited 120 s for a row that was gone.
+      // tests/view-game-picks-from-the-live-lobby.law.test.ts
+      const unopened = async () =>
+        (
+          await lobby
+            .locator(`${CASH_TABLE_CARD_SELECTOR}:visible`)
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-id')))
+        ).filter((id): id is string => Boolean(id) && !opened.includes(id as string));
+      let pick: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            const live = await unopened();
+            const planned = ids[i];
+            pick = planned && live.includes(planned) ? planned : live[0];
+            return pick ?? null;
+          },
+          {
+            timeout: 20_000,
+            message: `a live cash game not opened yet for spectator page ${i + 1}`,
+          }
+        )
+        .not.toBeNull();
+      opened.push(pick!);
+      const row = lobby.locator(`tr[data-id="${pick!}"]:visible`);
       const details = row.getByRole('button', { name: /^Details:/ });
       // Bring this card into the readable area between the pinned controls.
       await details.evaluate((button) => button.scrollIntoView({ block: 'center' }));
       await details.click();
       await expect(details).toHaveAttribute('aria-expanded', 'true');
       const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
-      await pressCashSpectatorAction(page, panel, ids[i], testInfo);
-      await expect(actionBar.locator(`[data-tabid="${ids[i]}"]`)).toHaveAttribute(
+      await pressCashSpectatorAction(page, panel, pick!, testInfo);
+      await expect(actionBar.locator(`[data-tabid="${pick!}"]`)).toHaveAttribute(
         'aria-current',
         'true',
         { timeout: 20_000 }
