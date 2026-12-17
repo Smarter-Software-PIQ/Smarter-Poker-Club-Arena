@@ -3722,6 +3722,7 @@ jobs:
       - publication-gate
       - post-deploy-verdict
       - club-channel-lifecycle-e2e
+      - record-production-check-outcomes
     # `!cancelled()`, never `always()` (2026-10-26). GitHub does not stop an
     # `always()` job when its run is cancelled, so on main runs 40268560267 and
     # 40269218566 this step's own cancel was accepted, the run was marked
@@ -3763,3 +3764,72 @@ jobs:
           done
           echo "::error::GitHub refused to cancel run $RUN_ID three times, so a stood-down run could not be marked superseded."
           exit 1
+
+  # EVERY JOB RECORDS ITS CONCLUSION FOR THE REVISION IT VERIFIED (2026-12-17).
+  #
+  # On 2026-12-16 26 jobs of this workflow failed and the owner's 7:00 AM digest
+  # named none of them: their outcome lived only in Actions, where the digest
+  # (fn_sp_daily_digest, Supabase service role) cannot read. This last job reads
+  # this attempt's own job list and writes one ledger row per completed job,
+  # scoped proofs included, through fn_ca_record_production_check_outcomes in
+  # one call (migration 20261217154650); fn_sp_digest_attention lists the
+  # previous Chicago day's failures from that ledger only. `!cancelled()`, not
+  # `always()` (see stood-down-is-not-green). No retry: a failed read or write
+  # fails this step out loud.
+  record-production-check-outcomes:
+    needs:
+      - release-gameplay-readback
+      - certification-cleanup-safety
+      - hero-celebration-proof
+      - private-record-client-proof
+      - stats-pagination-proof
+      - plo-lightning-lifecycle-proof
+      - publication-gate
+      - seo-contract
+      - production-e2e
+      - live-table-e2e
+      - club-channel-lifecycle-e2e
+      - tournament-only-verdict
+      - phase1-customization-cutover-seal
+      - post-deploy-verdict
+    if: >-
+      !cancelled() && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Every verification job records its conclusion for the digest
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver post-deploy-e2e
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the pinned database client
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Record every job's conclusion for the exact revision it verified
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SELF_JOB_NAME: Every verification job records its conclusion for the digest
+          WORKFLOW_FILE: post-deploy-e2e.yml
+          CLIENT_SHA: ${{ needs.production-e2e.outputs.client_sha || needs.live-table-e2e.outputs.client_sha }}
+          ENGINE_SHA: ${{ github.event.client_payload.engine_sha }}
+          PUBLISHER_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: node scripts/ci/record-production-check-outcomes.mjs
