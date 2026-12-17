@@ -196,6 +196,79 @@ function readPremiumHeadingGeometry(element: Element) {
     ink.right <= box.right + 1 &&
     ink.top >= box.top - 1 &&
     ink.bottom <= box.bottom + 1;
+  // Illustrated events stack title, guarantee and meta above a live footer.
+  // A title using display:contents has no plaque box of its own.
+  if (element.hasAttribute('data-mtt-artwork')) {
+    const scene = element.querySelector<HTMLElement>('.mtt-scene')!;
+    const frame = scene.getBoundingClientRect();
+    const footer = element.nextElementSibling!;
+    const foot = footer.getBoundingClientRect();
+    const meta = scene.querySelector('.mtt-scene-meta')!;
+    const metaBox = meta.getBoundingClientRect();
+    const notes = [...scene.querySelectorAll('.lt-noted,.lt-tagged,.lt-mtt-context > strong')];
+    const width = frame.width - 4;
+    const base =
+      (title.textContent ?? '').length > 16
+        ? Math.min(30, Math.max(16, width * 0.055))
+        : Math.min(46, Math.max(19, width * 0.08));
+    const price = Math.min(29, Math.max(14, width * 0.052));
+    const cost = footer.querySelector<HTMLElement>('[data-label="Buy-In"]');
+    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status', '.lt-fav'].map(
+      (selector) => footer.querySelector(selector)!.getBoundingClientRect()
+    );
+    return {
+      title: title.textContent,
+      titleSize,
+      titleBase: base,
+      fit,
+      guaranteeSize,
+      guaranteeBase: price,
+      lines: titleInk.length,
+      headingWidth: frame.width,
+      headingHeight: frame.height,
+      checks: {
+        independentSizes:
+          Math.abs(titleSize - base) < 0.15 && Math.abs(guaranteeSize - price) < 0.15,
+        fittedTitle:
+          titleInk.length > 0 &&
+          titleInk.every((ink) => inside(ink, titleBox)) &&
+          title.scrollWidth <= title.clientWidth + 1 &&
+          title.scrollHeight <= title.clientHeight + 1,
+        clearFrame:
+          frame.width >= headBox.width - 4 &&
+          inside(iconBox, frame) &&
+          titleBox.top >= iconBox.bottom &&
+          [...fields, ...plateInk, ...glyphs(meta)].every((ink) => inside(ink, frame)) &&
+          metaBox.bottom <= foot.top &&
+          Math.abs(foot.bottom - frame.bottom) < 1 &&
+          footer.getAttribute('data-id') === element.getAttribute('data-game-heading') &&
+          ['::before', '::after'].every(
+            (side) => getComputedStyle(footer, side).display === 'none'
+          ) &&
+          !!cost &&
+          cost.offsetWidth === 0 &&
+          controls.every(
+            (box, i) =>
+              box.width > 0 &&
+              box.height > 0 &&
+              inside(box, foot) &&
+              (!i || box.left >= controls[i - 1].right)
+          ),
+        clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
+        clearNotes: notes.every((note) => {
+          const box = note.getBoundingClientRect();
+          return inside(box, frame) && box.top >= metaBox.bottom - 1 && box.bottom <= foot.top;
+        }),
+        centeredPlate:
+          Math.abs(plateBox.left + plateBox.width / 2 - frame.left - frame.width / 2) < 1,
+        fittedPlate:
+          plateInk.length > 0 &&
+          plateInk.every((ink) => inside(ink, plateBox)) &&
+          plateBox.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 1 &&
+          plateBox.bottom <= metaBox.top + 1,
+      },
+    };
+  }
   return {
     title: title.textContent,
     titleSize,
@@ -262,8 +335,13 @@ async function readPremiumHeadingPaint(element: Element) {
   const foreground = getComputedStyle(icon, '::after');
   // A chip suppresses its parent background. Its square ring and foreground
   // are separately painted layers, and both must decode from the deployed art.
+  const image = element.querySelector<HTMLImageElement>('.mtt-scene > img');
+  if (element.hasAttribute('data-mtt-artwork') && !image)
+    throw new Error('Missing tournament artwork');
   const backgrounds = [
-    getComputedStyle(element, '::before').backgroundImage,
+    image
+      ? `url("${image.currentSrc || image.src}")`
+      : getComputedStyle(element, '::before').backgroundImage,
     chip
       ? foreground.backgroundImage
       : crestArt
@@ -1365,48 +1443,49 @@ test.describe('the mobile lobby chrome on production', () => {
     const bodyInkOverflows = (elements: Element[]) =>
       elements.flatMap((row) => {
         const box = row.getBoundingClientRect();
-        const insetTop = box.top + box.width * 0.003;
-        const insetBottom = box.top + box.width * 0.102;
-        return [...row.querySelectorAll('td:first-child,td[data-label="Buy-In"]')].flatMap(
-          (cell) => {
-            const failures: {
-              row: string | null;
-              text: string;
-              top: number;
-              bottom: number;
-              minimum: number;
-              maximum: number;
-            }[] = [];
-            const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-            while (walker.nextNode()) {
-              const node = walker.currentNode;
-              const parent = node.parentElement;
-              if (
-                !node.textContent?.trim() ||
-                !parent ||
-                parent.closest('.lt-fav,[aria-hidden="true"]') ||
-                !parent.getBoundingClientRect().width ||
-                getComputedStyle(parent).visibility === 'hidden'
-              )
-                continue;
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              for (const rect of range.getClientRects()) {
-                if (rect.width > 0 && (rect.top < insetTop - 1 || rect.bottom > insetBottom + 1)) {
-                  failures.push({
-                    row: row.getAttribute('data-id'),
-                    text: node.textContent.trim(),
-                    top: rect.top - box.top,
-                    bottom: rect.bottom - box.top,
-                    minimum: insetTop - box.top - 1,
-                    maximum: insetBottom - box.top + 1,
-                  });
-                }
+        const scene = row.previousElementSibling?.hasAttribute('data-mtt-artwork');
+        const insetTop = scene ? box.top + 2 : box.top + box.width * 0.003;
+        const insetBottom = scene ? box.bottom - 2 : box.top + box.width * 0.102;
+        return [
+          ...row.querySelectorAll(scene ? 'td' : 'td:first-child,td[data-label="Buy-In"]'),
+        ].flatMap((cell) => {
+          const failures: {
+            row: string | null;
+            text: string;
+            top: number;
+            bottom: number;
+            minimum: number;
+            maximum: number;
+          }[] = [];
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const parent = node.parentElement;
+            if (
+              !node.textContent?.trim() ||
+              !parent ||
+              parent.closest('.lt-fav,[aria-hidden="true"]') ||
+              !parent.getBoundingClientRect().width ||
+              getComputedStyle(parent).visibility === 'hidden'
+            )
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width > 0 && (rect.top < insetTop - 1 || rect.bottom > insetBottom + 1)) {
+                failures.push({
+                  row: row.getAttribute('data-id'),
+                  text: node.textContent.trim(),
+                  top: rect.top - box.top,
+                  bottom: rect.bottom - box.top,
+                  minimum: insetTop - box.top - 1,
+                  maximum: insetBottom - box.top + 1,
+                });
               }
             }
-            return failures;
           }
-        );
+          return failures;
+        });
       });
     const appearance: unknown[] = [];
     for (const [tab, mode] of [
