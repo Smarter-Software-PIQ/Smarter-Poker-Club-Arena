@@ -75,6 +75,12 @@ BEGIN
   INSERT INTO public.ca_emergency_stops (path, stopped)
   VALUES ('tournament_registration', false), ('positive_issuance', false), ('cashout', false)
   ON CONFLICT (path) DO NOTHING;
+  -- Reference row the creator reads (new starts are not on hold). Best effort:
+  -- only the informational staged create step needs it.
+  BEGIN
+    INSERT INTO public.ca_tournament_start_hold (singleton, blocked) VALUES (true, false);
+  EXCEPTION WHEN OTHERS THEN NULL;
+  END;
   DELETE FROM public.ca_mtt_admission_contract;
   INSERT INTO public.ca_mtt_admission_contract (singleton, abi) VALUES (true, 'unlimited-mtt-v2');
   -- The capability, available IN THIS COPY ONLY.
@@ -380,7 +386,8 @@ BEGIN
     ALTER TABLE public.table_seats DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
     ALTER TABLE public.tournament_players DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
     SET LOCAL session_replication_role = replica; -- fixtures only: bust five, leave one
-    UPDATE public.table_seats s SET left_at = clock_timestamp(), stack = 0, status = 'left'
+    UPDATE public.table_seats s SET left_at = clock_timestamp(), stack = 0, status = 'left',
+           active_game_scope = NULL, active_parent_key = NULL
       FROM public.tables tb WHERE tb.id = s.table_id AND tb.tournament_id = e AND s.user_id <> u[4] AND s.left_at IS NULL;
     UPDATE public.table_seats s SET stack = total
       FROM public.tables tb WHERE tb.id = s.table_id AND tb.tournament_id = e AND s.user_id = u[4] AND s.left_at IS NULL;
