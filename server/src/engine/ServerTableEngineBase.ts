@@ -3730,9 +3730,28 @@ export abstract class ServerTableEngineBase {
   f06AcceptedFinishRequest(
     handNumber: string
   ): { tournamentId: string; leaseGeneration: string; permitId: string } | null {
+    // Asking for the read-back is never a reason the envelope is not sent:
+    // anything but this hand's own live permit asks for nothing.
     const permit = this.f06CurrentPermit;
-    if (!permit || permit.binding.hand_number !== handNumber) return null;
+    if (
+      !permit ||
+      permit.binding?.hand_number !== handNumber ||
+      typeof permit.acceptedFinishRequest !== 'function'
+    )
+      return null;
     return permit.acceptedFinishRequest();
+  }
+  /**
+   * The envelope's extra arguments for hand `handNumber`: the F06 read-back
+   * when this engine holds that hand's attempted permit, otherwise none (the
+   * envelope is then asked exactly as before).
+   */
+  protected f06EnvelopeOptions(
+    handNumber: number
+  ): [] | [{ f06Finish: { tournamentId: string; leaseGeneration: string; permitId: string } }] {
+    if (!this.f06CurrentPermit || !Number.isSafeInteger(handNumber) || handNumber < 0) return [];
+    const f06Finish = this.f06AcceptedFinishRequest(String(handNumber));
+    return f06Finish ? [{ f06Finish }] : [];
   }
 
   private tournamentMovePauseExpiryTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();

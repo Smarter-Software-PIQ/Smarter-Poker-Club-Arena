@@ -4,18 +4,22 @@ const source = readFileSync(
   new URL('../engine/ServerTableEngineSettlement.ts', import.meta.url),
   'utf8'
 );
-const start = source.indexOf(
-  '          const outcome = await processHandPostCommitObligations(v_handHistoryId);'
-);
+const start = source.indexOf('          const outcome = await processHandPostCommitObligations(');
 const end = source.indexOf('          obligationsApplied = true;', start);
 // Execute the exact modified success block, not a duplicate implementation.
 const block = source.slice(start, end + '          obligationsApplied = true;'.length);
-const run = new Function(
+const runBlock = new Function(
   'processHandPostCommitObligations',
   'snap',
   'v_handHistoryId',
   `return (async()=>{let resolvedAddOnCount;let obligationsApplied=false;${block};return {resolvedAddOnCount,obligationsApplied};})()`
 );
+// The block asks the engine for the envelope's F06 read-back arguments; these
+// cases hold no read-back, so the envelope is asked exactly as before.
+const run = {
+  call: (self: object, ...args: unknown[]) =>
+    runBlock.call({ f06EnvelopeOptions: () => [], ...self }, ...args),
+};
 it('actual success block waits for exact accepted permit callback before advancing', async () => {
   const order: string[] = [];
   const self = {

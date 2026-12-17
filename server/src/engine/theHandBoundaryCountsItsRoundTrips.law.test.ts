@@ -398,9 +398,18 @@ describe('the counted path is the real one', () => {
   });
   it('the barrier finishes the accepted permit from the envelope receipt', () => {
     const src = read('./ServerTableEngineSettlement.ts');
-    expect(src).toContain('processHandPostCommitObligations(v_handHistoryId, { f06Finish })');
+    expect(src).toMatch(
+      /processHandPostCommitObligations\(\s*v_handHistoryId,\s*\.\.\.this\.f06EnvelopeOptions\(snap\.handNumber\)\s*\)/
+    );
     expect(src).toMatch(
       /finishF06AcceptedHand\(\s*String\(snap\.handNumber\),\s*v_handHistoryId,\s*outcome\.f06_finish\s*\)/
+    );
+  });
+  it('the read-back door speaks the post-commit contract like the plain envelope', () => {
+    const src = read('../services/supabase/handProjection.ts');
+    expect(src).toMatch(/speakPostCommitContract\(\s+supabase\.rpc\(F06_RECEIPT_DOOR,/);
+    expect(src).toContain(
+      "const F06_RECEIPT_DOOR = 'fn_ca_process_hand_post_commit_obligations_with_f06_receipt';"
     );
   });
   it('the migration that installs the read-back door adds a read and no lock', () => {

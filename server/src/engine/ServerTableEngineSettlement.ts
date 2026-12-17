@@ -3525,17 +3525,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         try {
           /* THE ACCEPTED F06 FINISH RIDES THE ENVELOPE (2026-12-17). The
              envelope's transaction already moves this hand's permit to
-             `accepted` (zzzz_f06_accepted_hand); it now also reads that permit
-             back, so finishF06AcceptedHand below needs no second round trip
-             when the receipt proves it. One serial PostgREST trip less on
-             every tournament hand's settlement barrier. */
-          const f06Finish =
-            this.f06CurrentPermit && Number.isSafeInteger(snap.handNumber) && snap.handNumber >= 0
-              ? this.f06AcceptedFinishRequest(String(snap.handNumber))
-              : null;
-          const outcome = f06Finish
-            ? await processHandPostCommitObligations(v_handHistoryId, { f06Finish })
-            : await processHandPostCommitObligations(v_handHistoryId);
+             `accepted` (zzzz_f06_accepted_hand); asked here, it also reads
+             that permit back, so finishF06AcceptedHand below needs no second
+             round trip when the receipt proves it. One serial PostgREST trip
+             less on every tournament hand's settlement barrier. */
+          const outcome = await processHandPostCommitObligations(
+            v_handHistoryId,
+            ...this.f06EnvelopeOptions(snap.handNumber)
+          );
           if (outcome.ok !== true) {
             throw new Error(`post-commit obligations refused (${outcome.reason ?? 'unknown'})`);
           }

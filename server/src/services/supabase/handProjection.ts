@@ -315,6 +315,10 @@ async function applyHandPostCommitObligations(
     // Contract 2 (20261118073646): this engine reads table_busy and
     // obligation_lock_busy, so it asks for them.
     const f06 = id === handId && !f06ReceiptDoorMissing ? options.f06Finish : undefined;
+    const plainEnvelope = () =>
+      speakPostCommitContract(
+        supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
+      );
     let { data, error } = f06
       ? await speakPostCommitContract(
           supabase.rpc(F06_RECEIPT_DOOR, {
@@ -324,14 +328,12 @@ async function applyHandPostCommitObligations(
             p_permit_id: f06.permitId,
           })
         )
-      : await speakPostCommitContract(
-          supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
-        );
+      : await plainEnvelope();
     if (f06 && error && isMissingFunction(error)) {
+      // The door is not installed yet: no transaction ran. Ask the plain
+      // envelope, and do not pay the refused trip again in this process.
       f06ReceiptDoorMissing = true;
-      ({ data, error } = await speakPostCommitContract(
-        supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
-      ));
+      ({ data, error } = await plainEnvelope());
     }
     // A PostgrestError is a plain object, not an Error. Rethrowing it as-is
     // made every caller that serialised it with String(err) record
