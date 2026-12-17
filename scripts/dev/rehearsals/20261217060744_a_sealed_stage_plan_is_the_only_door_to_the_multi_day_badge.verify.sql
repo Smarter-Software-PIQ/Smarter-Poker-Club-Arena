@@ -26,7 +26,6 @@ DECLARE
   op uuid := gen_random_uuid();
   lease uuid := gen_random_uuid();
   resume uuid := gen_random_uuid();
-  sess uuid := gen_random_uuid();
   day1 uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid()];
   day2 uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid()];
   u uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
@@ -89,8 +88,6 @@ BEGIN
   INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
   VALUES (c, op, 'owner', 'active', 0, now() - interval '30 days');
   UPDATE public.clubs SET owner_id = op WHERE id = c;
-  -- A live browser session for the operator (the staged create door asks for one).
-  INSERT INTO auth.sessions (id, user_id, created_at, updated_at) VALUES (sess, op, now(), now());
   -- REGISTERING, guarantee above the pool: a second launch WOULD fund an overlay.
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status,
       current_players, max_players, min_players, current_level, club_id, prize_pool, total_rake, bounty_pool,
@@ -170,8 +167,12 @@ BEGIN
   -- ----------------------- 2b. the atomic create-plus-seal request (reported)
   v_step := 'staged create request';
   BEGIN
-    PERFORM set_config('request.jwt.claims', jsonb_build_object('role', 'authenticated', 'sub', op, 'session_id', sess)::text, true);
-    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    -- auth.sessions is not writable by this copy's postgres role, so a browser
+    -- session cannot be fixtured. The operator is presented with service
+    -- authority and their own subject: the session check answers as it does
+    -- for the engine, and club authority and everything after it are real.
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('role', 'service_role', 'sub', op)::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
     PERFORM set_config('request.jwt.claim.sub', op::text, true);
     r := public.fn_create_staged_tournament_request(c, jsonb_build_object(
       'name', 'Verify Staged Two Day', 'type', 'mtt', 'gameVariant', 'NLH', 'buyIn', 100, 'startingStack', 10000,
@@ -193,7 +194,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
-  RAISE NOTICE 'VERIFY STEP 2b staged create request (informational, operator fixture is minimal): %', v_staged;
+  RAISE NOTICE 'VERIFY STEP 2b staged create request (informational; service authority with the operator as subject): %', v_staged;
 
   -- ---------------------------------------- fixture: the launch and Day 1 play
   v_step := 'launch fixture';
