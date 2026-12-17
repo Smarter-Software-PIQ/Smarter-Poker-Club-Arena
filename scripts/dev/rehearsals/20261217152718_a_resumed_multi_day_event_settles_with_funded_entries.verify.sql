@@ -368,6 +368,7 @@ BEGIN
     FOREACH t IN ARRAY fixture_tables LOOP
       EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
     END LOOP;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; -- the previous bust's commit boundary
     SET LOCAL session_replication_role = replica; -- the hand the engine would have committed
     SELECT b.id, b.joined_at, b.stack INTO v_seat FROM public.table_seats b WHERE b.table_id = day2 AND b.user_id = u[i] AND b.left_at IS NULL;
     v_before := v_seat.stack;
