@@ -49,7 +49,7 @@ SUPERSEDED BY revisions); each was compared before it was listed.
 - `scripts/new-migration.mjs` gives a taken name a hash tail so it is unique in
   its first 55 characters; `scripts/reserve-migration-version.sh` refuses a
   taken name.
-- `scripts/ci/same-name-migration-files.json` freezes the 37 existing name
+- `scripts/ci/same-name-migration-files.mjs` freezes the 37 existing name
   groups and the 30 same-change pairs. It is never added to.
 - `tests/a-migration-name-is-never-another-files-record.law.test.ts` pins all of
   it, including that every script that reads the ledger by name uses the shared

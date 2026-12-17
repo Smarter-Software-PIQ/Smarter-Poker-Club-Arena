@@ -15,8 +15,8 @@
     ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
     "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
-    "scripts/ci/apply-recorded-migration.mjs": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
-    ".github/workflows/apply-merged-migration.yml": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "scripts/ci/apply-recorded-migration.mjs": "801dfa4f3b9c5bf0c408807d53b93730a78fba92742411837eab4c29fe006820",
+    ".github/workflows/apply-merged-migration.yml": "50366f78b522b5f2673eee2e42fbbe1088f98757a37bcf554ed7d115e65d0ec1",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -323,5 +323,19 @@
       }
     },
     "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (readIndexState, removeOwnInvalidIndex from ./failed-concurrent-index-cleanup.mjs) and, inside the CREATE INDEX CONCURRENTLY preamble loop only, (1) a catalog read of the index name immediately before the build is sent and (2) in the existing failed-build catch, before the session is closed, one call that removes the INVALID index that same failed build left when it was absent before the build, is on the named table and is not unique, identity or constraint-backed (one DROP INDEX CONCURRENTLY IF EXISTS, 5 s lock and 60 s statement budgets, catalog re-read, no retry). The run still exits REFUSED and the migration transaction is still not sent. The cash HASH recovery and serial journal routes are excluded by the same condition on both lines and keep their own exact recovery. Admission, budgets, the recovery pair, the transaction, the ledger insert and live-proof logic are byte-identical. Cause: 20261216163000 left INVALID oid 464391856 on cash_cluster_events after a 600 s cancelled build, blocking three merged migrations for three hours (incident 08f6538b, 2026-12-16). Proven against PostgreSQL 17 by scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "aLedgerRowAnotherFileOwnsIsNotThisFilesRecord20261217Applier": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "after": "801dfa4f3b9c5bf0c408807d53b93730a78fba92742411837eab4c29fe006820",
+    "review": "Reviewed exact diff. One import (ledgerIndex, migrationFiles from ./migration-ledger-match.mjs) and one line after the existing read of supabase_migrations.schema_migrations: the rows the unchanged query returns (version = $1 OR name = $2 OR name = left($2, 55)) are filtered by ledgerIndex(rows, migrationFiles()).rowsFor(file), which drops a row matched only by name when that row's version is the version of a different migration file in the tree, except the 30 frozen same-change pairs in scripts/ci/same-name-migration-files.mjs. The query text, connection, identity, admission, budgets, recovery routes, transaction, ledger insert and live-proof logic are byte-identical. Against production's ledger of 2026-12-17 23:20 UTC (8,555 rows, 7,135 files) the answer changes for exactly one file, 20261217162721. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: apply run 50171827859 answered ALREADY-APPLIED for 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql by naming version 20261214041555, a different migration with the same 60-character name, and ended green with nothing installed; the applier's own read had the same name arm. Law: tests/a-migration-name-is-never-another-files-record.law.test.ts."
+  },
+  "aLedgerRowAnotherFileOwnsIsNotThisFilesRecord20261217Workflow": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "after": "50366f78b522b5f2673eee2e42fbbe1088f98757a37bcf554ed7d115e65d0ec1",
+    "review": "Reviewed exact diff. One change only, inside the queue-timeout ALREADY-APPLIED check of the 'Apply the migration' step: the read-only query returns version and name without LIMIT 1 and prints the rows as JSON, which are piped to node scripts/ci/migration-ledger-match.mjs \"$MIGRATION_FILE\"; that prints the recording version only when a row records this file by version or by a name row no other file owns. An unreadable or empty answer prints nothing, which is the existing REFUSED branch. Comment lines added. Triggers, inputs, concurrency, permissions, environment, timeout, deadlines, the queue count, the Backup export hold, the checkout refresh, older-first pre-step, apply-recorded-migration.mjs invocation, drain, recovery arguments and every other job are byte-identical. No SQL, financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: apply run 50171827859 answered ALREADY-APPLIED for 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql by naming version 20261214041555, a different migration with the same 60-character name, and ended green with nothing installed; the applier's own read had the same name arm. Law: tests/a-migration-name-is-never-another-files-record.law.test.ts."
   }
 }

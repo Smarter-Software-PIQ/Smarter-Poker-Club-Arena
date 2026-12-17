@@ -29,7 +29,7 @@
  * THE RULE. A row matched only by NAME records this file only when that row's
  * version is not the version of a DIFFERENT file in this tree. A row whose
  * version has its own file is that file's record. The one exception is the
- * frozen list in scripts/ci/same-name-migration-files.json (`honoured`): the
+ * frozen list in scripts/ci/same-name-migration-files.mjs (`honoured`): the
  * re-stamped recordings of 2026-08..11, where two files are the same change
  * and production holds one of them; that list is never added to
  * (tests/a-migration-name-is-never-another-files-record.law.test.ts).
@@ -40,10 +40,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SAME_NAME_MIGRATION_FILES } from './same-name-migration-files.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
-export const SAME_NAME_PATH = 'scripts/ci/same-name-migration-files.json';
+export const SAME_NAME_PATH = 'scripts/ci/same-name-migration-files.mjs';
 export const NAME_PREFIX = 55;
 const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 
@@ -52,18 +53,12 @@ export function migrationFiles(root = ROOT) {
   return readdirSync(join(root, 'supabase', 'migrations')).filter((f) => f.endsWith('.sql'));
 }
 
-/** `Map<file, Set<version>>` of the frozen same-change pairs. Throws when unreadable. */
-export function loadHonoured(root = ROOT) {
-  const raw = JSON.parse(readFileSync(join(root, SAME_NAME_PATH), 'utf8'));
-  if (!Array.isArray(raw?.honoured)) throw new Error(`${SAME_NAME_PATH} has no \`honoured\` array`);
+/** `Map<file, Set<version>>` of the frozen same-change pairs. */
+export function loadHonoured() {
   const out = new Map();
-  for (const row of raw.honoured) {
-    const file = String(row?.file ?? '');
-    const v = String(row?.recordedAs ?? '');
-    if (!FILE.test(file) || !/^\d{14}$/.test(v))
-      throw new Error(`${SAME_NAME_PATH}: malformed row ${JSON.stringify(row)}`);
-    if (!out.has(file)) out.set(file, new Set());
-    out.get(file).add(v);
+  for (const row of SAME_NAME_MIGRATION_FILES.honoured) {
+    if (!out.has(row.file)) out.set(row.file, new Set());
+    out.get(row.file).add(String(row.recordedAs));
   }
   return out;
 }

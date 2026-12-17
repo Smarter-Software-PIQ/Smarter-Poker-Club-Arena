@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ledgerIndex, loadHonoured } from '../scripts/ci/migration-ledger-match.mjs';
+import { SAME_NAME_MIGRATION_FILES } from '../scripts/ci/same-name-migration-files.mjs';
 
 /**
  * 2026-12-17, MergedMigrationNotInstalled for 20261217162721. Two different
@@ -16,14 +17,15 @@ const ROOT = resolve(__dirname, '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
 const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 const files = readdirSync(DIR).filter((f) => FILE.test(f));
-const registry = JSON.parse(
-  readFileSync(join(ROOT, 'scripts/ci/same-name-migration-files.json'), 'utf8')
-);
+const registry = SAME_NAME_MIGRATION_FILES as unknown as {
+  honoured: { file: string; recordedAs: string }[];
+  existing: Record<string, string[]>;
+};
 const NAME = 'horse_option_register_holdem_tournament_opener_facing_rerais';
 const FIRST = `20261214041555_${NAME}.sql`;
 const SECOND = `20261217162721_${NAME}.sql`;
 
-describe('a migration name is never another file\'s record', () => {
+describe("a migration name is never another file's record", () => {
   it('no new migration takes a name (first 55 characters) another file has', () => {
     const groups = new Map<string, string[]>();
     for (const f of files) {
@@ -42,7 +44,7 @@ describe('a migration name is never another file\'s record', () => {
       'A new migration has the name of an existing one. The ledger is also read by\n' +
         'name, so the second file of a name was once never installed. Rename the new\n' +
         'file (node scripts/new-migration.mjs picks a free name); never add it to\n' +
-        'scripts/ci/same-name-migration-files.json.\n' +
+        'scripts/ci/same-name-migration-files.mjs.\n' +
         offenders.join('\n')
     ).toEqual([]);
   });
@@ -79,7 +81,7 @@ describe('a migration name is never another file\'s record', () => {
   });
 
   it('a frozen same-change pair still reads as recorded', () => {
-    const honoured = loadHonoured(ROOT);
+    const honoured = loadHonoured();
     for (const [file, versions] of honoured) {
       const version = [...versions][0];
       const ledger = ledgerIndex([{ version, name: FILE.exec(file)![2] }], files, honoured);
