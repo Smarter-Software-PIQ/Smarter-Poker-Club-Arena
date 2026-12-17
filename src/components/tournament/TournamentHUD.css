@@ -408,6 +408,9 @@
    body. Its preference never enlarges the action buttons or the dock reserve. */
 .table-page--tournament.table-page--desktop-ui .tournament-dock,
 .table-page--tournament.table-page--desktop-stage .tournament-dock {
+  /* Allow for the footer rule and font descent within the same frame. */
+  --dock-inset-y: 2.25px;
+  --dock-footer-h: 12px;
   --dock-number-size: min(
     calc(23px * var(--sp-desktop-user-text-mult, 1)),
     calc(

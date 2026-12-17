@@ -338,3 +338,32 @@
     max-height: 400px;
   }
 }
+
+/* A shared hand without recorded geometry lays out its captions in the
+   space above each stack, away from the two adjacent cap plates. */
+.shared-table-stage[data-replay-rail='desktop']:is(
+    [data-seats='7'],
+    [data-seats='8'],
+    [data-seats='9'],
+    [data-seats='10']
+  )
+  .seat-wrapper:not(.seat-wrapper--hero)
+  .seat
+  > .seat__action {
+  top: 0;
+  bottom: auto;
+}
+.shared-table-stage[data-replay-rail='desktop']:is(
+    [data-seats='7'],
+    [data-seats='8'],
+    [data-seats='9'],
+    [data-seats='10']
+  )
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero) {
+  .seat--cards-left > .seat__action {
+    left: 0;
+  }
+  .seat--cards-right > .seat__action {
+    left: 100%;
+  }
+}

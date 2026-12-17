@@ -113,6 +113,8 @@ export interface Size {
   /** Explicit seated tournament presentation; side pods use the phone's
    * outboard lanes without changing the top or bottom station. */
   outboardSideLanes?: boolean;
+  /** The upright desktop oval has horizontal room outside the artwork. */
+  desktopRail?: boolean;
   /** Portrait phones place resting bets directly inside the painted rail. */
   railBets?: boolean;
   /** Zero uses the desktop oval while retaining portrait rail bet placement. */
@@ -624,6 +626,22 @@ export function fitSeatToViewport(
     canvasCentrePx > viewportWidthPx - edge - pod.w
   )
     return seat;
+  // Keep the entire side column on one rail. The old 8% / 10.5% centres
+  // placed the inboard half of a full-size plate in the betting lane.
+  // Fit in stage coordinates so zoom, folding and avatar choice cannot
+  // spread individual chairs into the gutters or pull them onto the felt.
+  if (canvas.desktopRail && !canvas.landscape && maxPlayers >= 7 && seat.y < 100) {
+    if (seat.y < 20) {
+      // The cap centre must sit high enough for the full-size stack
+      // readout and tower above the pot, including enlarged desktop text.
+      // Allow only the plate padding above the half-pod reservation.
+      const cap = canvas.h > 0 ? FELT_WINDOW.top - ((pod.h / 2 - 2) * 100) / canvas.h : seat.y;
+      return { x: seat.x, y: Math.max(0, Math.min(seat.y, cap)) };
+    }
+    const rail = Math.max(0, FELT_WINDOW.left - (50 * pod.w) / canvas.w);
+    const target = seat.x < 50 ? rail : 100 - rail;
+    return { x: Math.max(minX, Math.min(maxX, target)), y: seat.y };
+  }
   // Side pods belong in the screen's outboard lanes, independently of the
   // narrower art. Top caps retain their own rail positions.
   //

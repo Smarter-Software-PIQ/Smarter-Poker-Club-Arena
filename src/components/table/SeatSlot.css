@@ -6700,3 +6700,45 @@
   opacity: 1;
   filter: none;
 }
+
+/* On the upright desktop ring, long action amounts grow outboard from
+   the rail. Leave the same space for the board as the player plate. */
+.table-page--desktop-ui:not(.table-page--desktop-landscape):is(
+    [data-seats='7'],
+    [data-seats='8'],
+    [data-seats='9'],
+    [data-seats='10']
+  ) {
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero) .seat--cards-left > .seat__action {
+    left: min(50%, calc(100% - var(--sp-tag-w, 0px) / 2));
+  }
+  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero) .seat--cards-right > .seat__action {
+    left: max(50%, calc(var(--sp-tag-w, 0px) / 2));
+  }
+  /* Let the base of the bust tuck behind its own plate so the crown
+     clears the tab strip, including on a scaled short desktop stage. */
+  .seat-wrapper--cap .seat:not(.seat--hero) > .seat__avatar-wrap--bust {
+    top: 18px;
+  }
+  .seat-wrapper--cap .seat:not(.seat--hero) > .seat__action {
+    top: var(--sp-tag-h, 20px);
+    bottom: auto;
+  }
+}
+
+/* Anchor the tower on the player's side. A longer amount must grow
+   toward the pot, including when the chip tower has already landed. */
+@media (min-width: 769px), (orientation: landscape) {
+  .seat--cards-right:not(.seat--hero) .chip-physics.cp--compact {
+    flex-direction: row-reverse;
+  }
+}
+
+/* Two adjacent cap wagers share the narrow strip above the pot. Preserve
+   the user's text size and spend less of that strip on horizontal padding. */
+.table-page.table-page--desktop-ui:not(.table-page--desktop-landscape)
+  .seat-wrapper--cap
+  .cp--compact
+  .cp-amount {
+  padding-inline: 3px;
+}

@@ -6425,3 +6425,15 @@ html.reduced-effects .table-page .seat__info,
     font-size: min(1.32rem, calc(0.98rem * var(--sp-dt-scale, 1)));
   }
 }
+
+/* Full-size desktop cap portraits extend above the scaler when their plates
+   sit on the rail. Reserve the crown within the stage, below the tab bar. */
+.table-page--desktop-ui:not(.table-page--desktop-landscape):is(
+    [data-seats='7'],
+    [data-seats='8'],
+    [data-seats='9'],
+    [data-seats='10']
+  )
+  .table-container {
+  --sp-table-top: calc(96px + var(--sp-page-inset-top));
+}

@@ -240,3 +240,54 @@ export function slideClearOfNoteMarker(
   });
   return clear ?? moves[0];
 }
+
+/** Project a wide wager onto nearby obstacle edges. A straight slide can
+ * reach the wrong side of a chair when a button blocks the inward move.
+ * Include diagonal contacts and keep the wager centre inside the canvas. */
+export function clearWagerPosition(
+  rest: CardBox,
+  plates: CardBox[],
+  obstacles: CardBox[],
+  canvas: CardBox,
+  air: number,
+  owner?: CardBox,
+  chairs: CardBox[] = []
+) {
+  const touches = (a: CardBox, b: CardBox) =>
+    a.left < b.left + b.width + air / 2 &&
+    a.left + a.width > b.left - air / 2 &&
+    a.top < b.top + b.height + air / 2 &&
+    a.top + a.height > b.top - air / 2;
+  if (!plates.some((p) => touches(rest, p))) return rest;
+  const xs = new Set([rest.left]),
+    ys = new Set([rest.top]);
+  for (const b of [...plates, ...obstacles]) {
+    xs.add(b.left - rest.width - air).add(b.left + b.width + air);
+    ys.add(b.top - rest.height - air).add(b.top + b.height + air);
+  }
+  let best = rest,
+    cost = Infinity;
+  for (const left of xs) {
+    const x = left + rest.width / 2;
+    if (x < canvas.left || x > canvas.left + canvas.width) continue;
+    for (const top of ys) {
+      if (top < canvas.top || top + rest.height > canvas.top + canvas.height) continue;
+      const distance = Math.hypot(left - rest.left, top - rest.top);
+      if (distance >= cost) continue;
+      const candidate = { width: rest.width, height: rest.height, left, top };
+      if (plates.some((p) => touches(candidate, p))) continue;
+      const chairDistance = (chair: CardBox) =>
+        Math.hypot(
+          x - chair.left - chair.width / 2,
+          top + rest.height / 2 - chair.top - chair.height / 2
+        );
+      if (owner && chairs.some((chair) => chairDistance(chair) < chairDistance(owner))) continue;
+      const score = distance + (obstacles.some((b) => touches(candidate, b)) ? rest.height : 0);
+      if (score < cost) {
+        best = candidate;
+        cost = score;
+      }
+    }
+  }
+  return best;
+}

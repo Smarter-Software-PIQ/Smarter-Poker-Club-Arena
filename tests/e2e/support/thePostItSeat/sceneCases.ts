@@ -438,9 +438,8 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      inboard shoulder the post-it stands on. An all-in puck there covered 9 to
      15 of the post-it's 25 sample points at 1024, 1280 and 1440 wide. The
      table's layout pass now slides such a wager clear
-     (useProtectedCardLayout `clearWagersOfNoteMarkers`). Every chair is put
-     all in here, one at a time; a seat with no post-it, and a wager that was
-     already clear, must rest exactly where the geometry put it.
+     (useProtectedCardLayout `clearSeatWagers`). Every chair is put
+     all in here, one at a time; a wager already clear of plates, actions and post-its must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
   for (const vp of [
@@ -463,6 +462,32 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 ? group
                 : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
             const w = wager.getBoundingClientRect();
+            // A plain wager may now slide only if its actual inherited
+            // rectangle would cover a player readout or board.
+            const delta = (axis: string) => {
+              const key = '--bet-offset-' + axis;
+              return (
+                parseFloat(getComputedStyle(wager).getPropertyValue(key)) -
+                parseFloat(getComputedStyle(wager.parentElement!).getPropertyValue(key))
+              );
+            };
+            const x = w.left - delta('x'),
+              y = w.top - delta('y');
+            const obstructed = Array.from(
+              document.querySelectorAll(
+                '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
+              )
+            ).some((el) => {
+              const r = el.getBoundingClientRect();
+              return (
+                r.width &&
+                r.height &&
+                x < r.right + 1.5 &&
+                x + w.width > r.left - 1.5 &&
+                y < r.bottom + 1.5 &&
+                y + w.height > r.top - 1.5
+              );
+            });
             let covered = 0;
             const under = new Set<string>();
             let markerBox: number[] = [];
@@ -506,6 +531,20 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               allIn: seat.classList.contains('seat--all_in'),
               puck: !!seat.querySelector('.seat__allin-puck'),
               box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+              // Firefox rounds transformed edges separately. Compare the exact
+              // layout size and transform scale, independent of translation.
+              size: [
+                getComputedStyle(wager).width,
+                getComputedStyle(wager).height,
+                ...Array.from(
+                  new DOMMatrix(
+                    getComputedStyle(wager).transform === 'none'
+                      ? undefined
+                      : getComputedStyle(wager).transform
+                  ).toFloat64Array()
+                ).slice(0, 12),
+              ],
+              obstructed,
               slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
               others,
             };
@@ -523,7 +562,11 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           );
           const plain = await measure(chair);
           expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
-          expect(plain.slid, `${who}: a wager moved on a seat with no post-it`).toBe(false);
+          expect(plain.slid, `${who}: only a blocked wager moves`).toBe(plain.obstructed);
+          expect(
+            plain.others,
+            `${who}: no wager over a plate, action or card even without notes`
+          ).toBe(0);
 
           await page.unrouteAll({ behavior: 'ignoreErrors' });
           await mount(
@@ -542,9 +585,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             expect(noted.others, `${who}: the slid wager rests on another box`).toBeLessThanOrEqual(
               plain.others
             );
-            expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
-              plain.box.slice(2)
-            );
+            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
           } else if (noted.box.join() !== plain.box.join()) {
             /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
@@ -560,9 +601,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               touched.length,
               `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
             ).toBeGreaterThan(0);
-            expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
-              plain.box.slice(2)
-            );
+            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
             expect(
               noted.others,
               `${who}: the moved wager rests on another box`

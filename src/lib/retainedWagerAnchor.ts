@@ -21,8 +21,15 @@ export function wagerRestPoint(bet: HTMLElement): WagerAnchor | undefined {
   // paths must measure the same tower point before and after compensation.
   const tower = layoutOrigin(stacks),
     outer = layoutOrigin(bet);
+  // offsetLeft rounds to an integer. The inboard number on right-side
+  // seats changes width by fractional pixels. Use its flex row's layout
+  // width, independent of any slide-in transform, for the far-edge tower.
+  const row = stacks.parentElement;
+  const reversed = row && getComputedStyle(row).flexDirection === 'row-reverse';
   return {
-    x: tower.x - outer.x + stacks.offsetWidth / 2,
+    x: reversed
+      ? parseFloat(getComputedStyle(row).width) - parseFloat(getComputedStyle(stacks).width) / 2
+      : tower.x - outer.x + stacks.offsetWidth / 2,
     y: tower.y - outer.y + stacks.offsetHeight,
   };
 }

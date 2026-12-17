@@ -2140,7 +2140,14 @@ export function createOpponentAvatarLayout(
     }
     // The nine phone chairs belong to the mirrored rail. A player joining,
     // an action caption or a wager must not send a chair across the felt.
-    if (fixedPhoneRail()) {
+    // The upright desktop ring already reserves the entire pod in
+    // fitSeatToViewport. A second per-character search here made opposite
+    // chairs land at different distances from the same rail.
+    const fixedDesktopRail =
+      page.classList.contains('table-page--desktop-ui') &&
+      !page.classList.contains('table-page--desktop-landscape') &&
+      Number(page.dataset.seats) >= 7;
+    if (fixedPhoneRail() || fixedDesktopRail) {
       for (const seat of movableSeats()) {
         seat.style.setProperty('--sp-opponent-x', '0px');
         seat.style.setProperty('--sp-opponent-y', '0px');

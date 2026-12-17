@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignProtectedWagers,
+  clearWagerPosition,
   capWagerSlot,
   clearsWagerBoard,
   firstWagerOnFelt,
@@ -83,5 +84,26 @@ describe('shared measured wager rail assignment', () => {
     expect(wagerBoxesOverlap(box(0), box(37))).toBe(true);
     expect(wagerBoxesOverlap(box(0), box(38))).toBe(false);
     expect(wagerBoxesOverlap(box(0), box(0, 22))).toBe(false);
+  });
+});
+
+describe('wide table wager clearance', () => {
+  it('protects both plates when a raise grows into the stack, without switching owners', () => {
+    const canvas = { left: 0, top: 0, width: 400, height: 660 };
+    const owner = box(0, 200),
+      rival = box(0, 290);
+    const plate = box(10, 220),
+      neighbor = box(10, 260);
+    const clear = box(50, 220);
+    expect(clearWagerPosition(clear, [plate], [], canvas, 3)).toBe(clear);
+    const raise = { ...clear, left: 25, width: 90 };
+    const placed = clearWagerPosition(raise, [plate, neighbor], [], canvas, 3, owner, [
+      owner,
+      rival,
+    ]);
+    expect(wagerBoxesOverlap(placed, plate)).toBe(false);
+    expect(wagerBoxesOverlap(placed, neighbor)).toBe(false);
+    expect(placed.top).toBeLessThan(245);
+    expect(clearWagerPosition(placed, [plate, neighbor], [], canvas, 3)).toBe(placed);
   });
 });

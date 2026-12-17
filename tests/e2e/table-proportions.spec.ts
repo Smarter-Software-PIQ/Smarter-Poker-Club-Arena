@@ -2911,7 +2911,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         if (url.hostname === 'cobalt.fixture' && url.pathname === '/')
           return route.fulfill({
             contentType: 'text/html',
-            body: `<html data-tournament="true" data-seats="9" data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
+            body: `<html data-tournament="true" data-seats="9" data-bet-amount="${width >= 1024 ? 34567 : 120}" data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
           });
         if (url.pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament });
         if (url.pathname === '/rest/v1/tournament_players_public')
@@ -3078,6 +3078,43 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             name: plate.closest('.seat')?.querySelector('.seat__name')?.textContent,
             box: plate.getBoundingClientRect(),
           }));
+          const wagers = [...document.querySelectorAll('.seat__bet-chips')];
+          const wagerOverlaps = wagers.flatMap((bet) => {
+            const r = bet.getBoundingClientRect();
+            return [
+              ...document.querySelectorAll(
+                '.seat__info,.seat__action,.community-area,.pot-display,.seat__bet-chips'
+              ),
+            ].flatMap((element) => {
+              if (element === bet) return [];
+              const box = element.getBoundingClientRect();
+              return box.width &&
+                box.height &&
+                r.left < box.right &&
+                r.right > box.left &&
+                r.top < box.bottom &&
+                r.bottom > box.top
+                ? [
+                    {
+                      kind: element.className,
+                      seat: bet.closest('.seat')?.getAttribute('data-seat-num'),
+                      bet: r.toJSON(),
+                      plate: box.toJSON(),
+                      offset: bet.getAttribute('style'),
+                    },
+                  ]
+                : [];
+            });
+          });
+          const felt = document.querySelector('.table-surface')!.getBoundingClientRect();
+          const offRail = plates.flatMap(({ seat, box, name }) => {
+            const wrapper = seat!.closest<HTMLElement>('.seat-wrapper')!;
+            if (wrapper.matches('.seat-wrapper--hero')) return [];
+            if (wrapper.matches('.seat-wrapper--cap')) return box.top > felt.top + 1 ? [name] : [];
+            const left = parseFloat(wrapper.style.left) < 50;
+            const edge = left ? box.right : box.left;
+            return Math.abs(edge - (left ? felt.left : felt.right)) > box.width / 5 ? [name] : [];
+          });
           const decoded = new Map<string, ImageData>();
           const avatars = [...document.querySelectorAll<HTMLImageElement>('.seat__avatar-img')];
           for (const avatar of avatars) {
@@ -3108,6 +3145,14 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               image.top +
               (image.height - pixels.height * scale) *
                 (style.objectPosition.endsWith('100%') ? 1 : 0.5);
+            // The portrait file has transparent headroom. Check the first
+            // painted row against the clipping edge of the desktop stage.
+            if (stage && avatar.closest('.seat-wrapper--cap')) {
+              const first = pixels.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 12);
+              const crown = top + Math.floor(first / (4 * pixels.width)) * scale;
+              if (first < 0 || crown < stage.getBoundingClientRect().top - 1)
+                offRail.push(owner?.querySelector('.seat__name')?.textContent);
+            }
             return plates.flatMap((plate) => {
               if (plate.seat === owner) return [];
               const firstX = Math.max(0, Math.floor((plate.box.left + 0.5 - left) / scale));
@@ -3274,6 +3319,9 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                 }
               : null;
           return {
+            wagerOverlaps,
+            offRail,
+            wagerCount: wagers.length,
             headerMetadataOverflow,
             plateReadouts,
             dockChrome,
@@ -3497,6 +3545,12 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             'the complete frame uses only its approved painted height'
           ).toBeCloseTo(bounds.collapsed ? 44 * bounds.stageScale : bounds.buttonsHeight[0], 1);
           const heroPlate = bounds.plateReadouts.find((plate) => plate.hero)!;
+          if (bounds.canonicalStage) {
+            expect(bounds.wagerCount).toBeGreaterThan(0);
+            expect({ coveredStacks: bounds.wagerOverlaps, detachedChairs: bounds.offRail }).toEqual(
+              { coveredStacks: [], detachedChairs: [] }
+            );
+          }
           expect(bounds.plateReadouts).toHaveLength(9);
           expect(
             bounds.plateReadouts.flatMap((plate, index) => (plate.folded ? [index] : [])),
