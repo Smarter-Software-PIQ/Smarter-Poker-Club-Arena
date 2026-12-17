@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mapEngineSnapshot } from '../src/utils/mapEngineSnapshot';
 import { selectBoundaryHoldBanner } from '../src/utils/boundaryHoldBanner';
+import { sliceMethod } from './helpers/sourceWindow';
 
 const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -104,27 +105,18 @@ describe('Chests Opening shows during the mystery hold and goes away after', () 
       "private tournamentHoldPresentation: 'mystery_bounty_hold' | null = null;"
     );
     const manager = read('server/src/tournament/TournamentManagerBase.ts');
-    const hold = manager.slice(
-      manager.indexOf('protected holdMysteryActivationBoundary(): void {')
-    );
-    expect(hold.slice(0, 1500)).toContain(
-      "engine.setTournamentHoldPresentation?.('mystery_bounty_hold');"
-    );
-    const release = manager.slice(
-      manager.indexOf('protected releaseMysteryActivationBoundary(): void {')
-    );
-    expect(release.slice(0, 800)).toContain(
+    const hold = sliceMethod(manager, 'protected holdMysteryActivationBoundary(): void {');
+    expect(hold).toContain("engine.setTournamentHoldPresentation?.('mystery_bounty_hold');");
+    const release = sliceMethod(manager, 'protected releaseMysteryActivationBoundary(): void {');
+    expect(release).toContain(
       'for (const engine of engines) engine.setTournamentHoldPresentation?.(null);'
     );
     // A replacement dealer inherits the hold and its name.
-    const replacement = manager.slice(
-      manager.indexOf(
-        'protected prepareManagedTableEngineForPlay(engine: ServerTableEngine): void {'
-      )
+    const replacement = sliceMethod(
+      manager,
+      'protected prepareManagedTableEngineForPlay(engine: ServerTableEngine): void {'
     );
-    expect(replacement.slice(0, 800)).toContain(
-      "engine.setTournamentHoldPresentation?.('mystery_bounty_hold');"
-    );
+    expect(replacement).toContain("engine.setTournamentHoldPresentation?.('mystery_bounty_hold');");
   });
 
   it('TablePage renders the selector from the engine pause owners', () => {

@@ -22,6 +22,7 @@ import {
   UNCAUSED_WAIT_MAX_MS,
   intendedWaitAlert,
 } from './intendedWaitWatch.js';
+import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
 const SRC = process.cwd();
 const managerSrc = readFileSync(join(SRC, 'src/tournament/TournamentManagerBase.ts'), 'utf8');
@@ -354,19 +355,13 @@ describe('a stuck intended wait alerts; an honest one does not', () => {
   });
 
   it('the engine stamps the park once, keeps it through the safety walk, and ends it at release or a dealt hand', () => {
-    const gate = engineSrc.slice(
-      engineSrc.indexOf('protected async awaitPauseGate'),
-      engineSrc.indexOf('protected async awaitPauseGate') + 6000
-    );
+    const gate = sliceMethod(engineSrc, 'protected async awaitPauseGate');
     expect(gate).toContain(
       'if (this.parkedBetweenHandsSinceMs === 0) this.parkedBetweenHandsSinceMs = Date.now();'
     );
-    const release = engineSrc.slice(
-      engineSrc.indexOf('private releasePauseGate'),
-      engineSrc.indexOf('private releasePauseGate') + 6000
-    );
+    const release = sliceMethod(engineSrc, 'private releasePauseGate');
     expect(release).toContain('this.parkedBetweenHandsSinceMs = 0;');
-    const start = dealingSrc.slice(dealingSrc.indexOf('const startExactController = () => {'));
-    expect(start.slice(0, 600)).toContain('this.endParkedBetweenHands();');
+    const start = sliceMethod(dealingSrc, 'const startExactController = () => {');
+    expect(start).toContain('this.endParkedBetweenHands();');
   });
 });
