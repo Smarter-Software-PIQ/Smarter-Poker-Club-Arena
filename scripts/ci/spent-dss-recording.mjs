@@ -18,8 +18,11 @@ export const DSS_READER_SHA256 = 'cfd72fac9f76598ddebe0b4d4e765455970677ee58fda7
 // The December 7 audit also reads Club Commander migration filenames.
 // 2026-12-11: its actions are pinned to commit SHAs (check-actions-pinned.mjs);
 // no other byte changed.
+// 2026-12-17: the drift issue's count read `grep -c` output plus a stray "?"
+// (titling #6782 "~0\n?"); only that COUNT line changed, the retirement
+// reader step is byte-identical.
 export const DSS_WORKFLOW_SHA256 =
-  'd6809a985dc7ad99d9777fdda2f518475f7f515244266a8c61fbfba816107f5f';
+  'f63c0015f3c19a1e110a2a7bfed3da4aa48cda5d4dbddf50adf00fc3a47d3ec8';
 export const DSS_HISTORY_VERSION = '20261012040553';
 export const DSS_HISTORY_FILE =
   'supabase/migrations/20261012040553_ops_dss_joins_midway_union_at_noon_20261012.sql';
