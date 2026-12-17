@@ -171,8 +171,8 @@ const DECISION_INPUT_CACHES: ReadonlyArray<{
   {
     file: 'services/OpponentHudStore.ts',
     reader: 'opponent HUD / profile store (and its record-read memo)',
-    readInstant: /readAt: number;[\s\S]*ra\[u\] = e\.readAt;[\s\S]*packet\.ra = ra;/,
-    how: "OpponentHudPacket.ra: each opponent profile's read instant (record only; the store is write-through, every hand updates it; the record-read memo is keyed by profile content)",
+    readInstant: /readAt: number;[\s\S]*profileReadInstants\([\s\S]*readInstants\[u\] = e\.readAt;/,
+    how: "OpponentHudStore.profileReadInstants: each opponent profile's read instant, given beside the packet and never inside it (the packet is part of the decision key, so it must not carry a wall-clock value; record only; the store is write-through, every hand updates it; the record-read memo is keyed by profile content)",
   },
 ];
 

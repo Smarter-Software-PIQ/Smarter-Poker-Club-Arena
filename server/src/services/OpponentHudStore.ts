@@ -1164,6 +1164,26 @@ export class OpponentHudStore {
   }
   private readonly recordReadCache = new Map<string, OpponentRecordRead>();
 
+  /**
+   * RECORD ONLY (determ21, 2026-12-17): when this engine process last read or wrote each opponent's stored profile
+   * (the entry's readAt, epoch ms; the in-process profile is updated by every hand in between). It is given BESIDE
+   * the packet and never inside it: the packet is a decision input and part of the decision key, so a wall-clock
+   * field in it would make the key and the packet depend on when the cache was filled
+   * (OpponentHudBootFamilies.test.ts: the packets are identical for every arrival order). No decision reads this.
+   */
+  profileReadInstants(
+    family: string | null | undefined,
+    opponentIds: readonly string[]
+  ): Record<string, number> {
+    const readInstants: Record<string, number> = {};
+    if (!isHudFamily(family)) return readInstants;
+    for (const u of opponentIds) {
+      const e = this.cache.get(key(family, u));
+      if (e?.state === 'ready' && Number.isSafeInteger(e.readAt)) readInstants[u] = e.readAt;
+    }
+    return readInstants;
+  }
+
   packetFor(input: {
     family: string | null | undefined;
     cash: boolean;
@@ -1200,33 +1220,27 @@ export class OpponentHudStore {
       }
       if (missing.length) this.warm(missing, family, 'decision');
       noteFire('opponent_hud_packet_attached');
-      const packet = buildHudPacket(
-        family,
-        profiles,
-        // a tournament big blind is chips, not a stake: the family prior
-        priorsForStake(this.priors[family], input.cash ? input.bigBlind : null),
-        input.atMs,
-        input.street,
-        (p, minute, street) => {
-          const k = `${p.family}|${p.user}|${p.hands}|${p.wm}|${street}|${minute}`;
-          let e = this.packetCache.get(k);
-          if (!e) {
-            e = buildHudPacketOpponent(p, minute, street);
-            this.packetCache.set(k, e);
-            while (this.packetCache.size > 4000)
-              this.packetCache.delete(this.packetCache.keys().next().value!);
+      return {
+        opponentHud: buildHudPacket(
+          family,
+          profiles,
+          // a tournament big blind is chips, not a stake: the family prior
+          priorsForStake(this.priors[family], input.cash ? input.bigBlind : null),
+          input.atMs,
+          input.street,
+          (p, minute, street) => {
+            const k = `${p.family}|${p.user}|${p.hands}|${p.wm}|${street}|${minute}`;
+            let e = this.packetCache.get(k);
+            if (!e) {
+              e = buildHudPacketOpponent(p, minute, street);
+              this.packetCache.set(k, e);
+              while (this.packetCache.size > 4000)
+                this.packetCache.delete(this.packetCache.keys().next().value!);
+            }
+            return e;
           }
-          return e;
-        }
-      );
-      // determ21: each opponent's read instant travels with the packet (record only; no decision reads it).
-      const ra: Record<string, number> = {};
-      for (const u of Object.keys(packet.opp)) {
-        const e = this.cache.get(key(family, u));
-        if (e?.state === 'ready' && Number.isSafeInteger(e.readAt)) ra[u] = e.readAt;
-      }
-      packet.ra = ra;
-      return { opponentHud: packet };
+        ),
+      };
     } catch {
       noteFire('opponent_hud_packet_error');
       return {};

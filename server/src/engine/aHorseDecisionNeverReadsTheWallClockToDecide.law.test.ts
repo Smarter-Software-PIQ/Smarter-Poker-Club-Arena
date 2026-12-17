@@ -112,8 +112,9 @@ describe("the hourly mood reads the decision's own time (determ21)", () => {
       expect(horseMoodDecisionTimeMs(gs)).toBe(1_700_000_900_000);
       spy.mockReturnValue(9_999_999_999_999);
       expect(horseMoodDecisionTimeMs(gs)).toBe(1_700_000_900_000);
-      spy.mockRestore();
     } finally {
+      // the wall clock is given back even when an expectation above fails
+      vi.restoreAllMocks();
       if (saved !== undefined) g[HORSE_MOOD_TEST_CLOCK_KEY] = saved;
     }
   });
