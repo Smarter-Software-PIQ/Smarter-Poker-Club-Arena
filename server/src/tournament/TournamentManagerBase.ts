@@ -6763,6 +6763,7 @@ export abstract class TournamentManagerBase {
   protected holdMysteryActivationBoundary(): void {
     if (!this.running) return;
     this.mysteryActivationBoundaryPending = true;
+    this.syncOwedHoldRecord();
     // Mystery owns its pause even when hand-for-hand overlaps it. A clock
     // expiring must never authorize an ITM hand before the chests are sealed.
     for (const engine of this.tableEngines.values()) {
@@ -6775,6 +6776,7 @@ export abstract class TournamentManagerBase {
   protected releaseMysteryActivationBoundary(): void {
     if (!this.mysteryActivationBoundaryPending) return;
     this.mysteryActivationBoundaryPending = false;
+    this.syncOwedHoldRecord();
     const engines = [...this.mysteryActivationBoundaryEngines];
     this.mysteryActivationBoundaryEngines.clear();
     if (!this.running) return;
@@ -7456,9 +7458,29 @@ export abstract class TournamentManagerBase {
    * reported and costs only a graded window, never a hand.
    */
   private handForHandRecorded = false;
+  /** The bubble barrier is armed: startHandForHandSync to stopHandForHandSync. */
+  private handForHandHoldWanted = false;
+  /** Writes leave one after another, so an end can never land before its start. */
+  private owedHoldRecordChain: Promise<void> = Promise.resolve();
+  /**
+   * THE MYSTERY ACTIVATION HOLD IS AN OWED WAIT TOO (2026-12-16). A mystery
+   * bounty parks every table before its next deal until the chest inventory
+   * is sealed (holdMysteryActivationBoundary), and that hold outlives the
+   * bubble: at 04:10:02 UTC on 2026-12-17 tournament 9a651506 burst its
+   * bubble, the interval was closed, and seven tables then stayed parked 11
+   * to 45 s for the last table's hand before MYSTERY BOUNTY OPEN. The watch
+   * graded all seven as unintended delay (after a seat move, p95 +35,983 ms).
+   * So the recorded interval is every tournament-wide owed hold: it stays
+   * open while the bubble barrier or the mystery activation hold owns the
+   * tables, and closes when neither does.
+   */
   private recordHandForHand(active: boolean): void {
-    if (this.handForHandRecorded === active) return;
-    this.handForHandRecorded = active;
+    this.handForHandHoldWanted = active;
+    // A stopped manager owns no hold: its last write always closes the interval.
+    const open =
+      this.running && (this.handForHandHoldWanted || this.mysteryActivationBoundaryPending);
+    if (this.handForHandRecorded === open) return;
+    this.handForHandRecorded = open;
     const report = (why: unknown) => {
       // Never throws: a reporting failure must not reach the bubble barrier.
       try {
@@ -7470,7 +7492,7 @@ export abstract class TournamentManagerBase {
               : String(why);
         reportError(
           new Error(
-            `[Tournament:${String(this.tournamentId).slice(0, 8)}] hand-for-hand ${active ? 'start' : 'end'} not recorded: ${text}`
+            `[Tournament:${String(this.tournamentId).slice(0, 8)}] hand-for-hand ${open ? 'start' : 'end'} not recorded: ${text}`
           ),
           'Tournament.hand_for_hand_record_failed'
         );
@@ -7479,18 +7501,25 @@ export abstract class TournamentManagerBase {
       }
     };
     try {
-      Promise.resolve(
-        supabase.rpc('fn_ca_note_hand_for_hand', {
-          p_tournament_id: this.tournamentId,
-          p_active: active,
-        })
-      ).then((res) => {
-        const error = (res as { error?: unknown } | undefined)?.error;
-        if (error) report(error);
-      }, report);
+      this.owedHoldRecordChain = this.owedHoldRecordChain.then(() =>
+        Promise.resolve(
+          supabase.rpc('fn_ca_note_hand_for_hand', {
+            p_tournament_id: this.tournamentId,
+            p_active: open,
+          })
+        ).then((res) => {
+          const error = (res as { error?: unknown } | undefined)?.error;
+          if (error) report(error);
+        }, report)
+      );
     } catch (error) {
       report(error);
     }
+  }
+
+  /** The mystery activation hold was armed or given back: re-read the interval. */
+  private syncOwedHoldRecord(): void {
+    this.recordHandForHand(this.handForHandHoldWanted);
   }
 
   /** Arm the edge-driven barrier and cover an engine already parked. */

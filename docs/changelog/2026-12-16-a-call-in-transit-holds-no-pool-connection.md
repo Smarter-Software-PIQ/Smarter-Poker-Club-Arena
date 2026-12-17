@@ -55,6 +55,12 @@ The rebuy sub-lane (3 per event, 9 for all events) is unchanged: those calls ser
 
 `backgroundDatabaseBulkhead.ts` (Wave 5B, live since the 19:00 cutover on December 16) bounds non-tournament background sweeps to four requests, described as four of the sixteen pool connections outside tournament reach, and compared that with the in-flight count too. Four requests on the wire hold well under one connection. In its first four hours it parked 13,065 of 82,413 sweep calls, and 88 ran out their deadline while parked: cluster controller passes failed, horse table buy-ins were refused and the tournament brain context could not refresh, all with the pool nearly idle. It now follows the same rule, fed by its own answered calls: a call inside the transit floor is not counted against the four, no measurement means every call counts, and the wire never carries more than twelve. `/health.backgroundDbBulkhead` adds `transitFloorMs`, `inTransit` and `maxOnTheWire`.
 
+## A Third, Smaller Cause: The Mystery Bounty Hold Was Graded As A Delay
+
+At 22:10 Chicago tournament `9a651506` (a mystery bounty) burst its money bubble. A mystery bounty parks every table before its next deal until the chest inventory is sealed, and that hold needs every table between hands. One table was in a 61 second hand, so seven tables waited 11 to 45 seconds until MYSTERY BOUNTY OPEN. That wait is a rule of the format, like hand-for-hand, but the engine closed its recorded owed interval at the bubble burst (22:10:02), so the watch graded the seven hands as unintended delay (after a seat move, p95 +35,983 ms in the 22:15 window).
+
+The recorded interval (`ca_tournament_hand_for_hand`, which the grader already leaves out) is now every tournament-wide owed hold: it stays open while the bubble barrier or the mystery activation hold owns the tables and closes when neither does. The start and end writes now leave one after another, so an end can never land before its start, and a stopped manager always closes its interval. No database change.
+
 ## Hardening
 
 `server/src/services/supabase/aCallInTransitHoldsNoPoolConnection.law.test.ts` replays the measured night millisecond by millisecond against the real bulkhead and holds:
@@ -68,6 +74,8 @@ The rebuy sub-lane (3 per event, 9 for all events) is unchanged: those calls ser
 7. Slow answers cannot raise the floor past 1.5 times the fastest recent answer.
 8. No admission in the source compares a raw in-flight count with a pool fraction.
 9. The background sweep bulkhead holds the same four things: overlapping sweeps are not parked and never hold more than four connections, the plain count parks them (the control), a stalled database closes the four with at most twelve on the wire, and with no measurement the fifth call parks.
+
+`server/src/tournament/aMysteryPhaseOpensAtAHeldBoundary.test.ts` runs the production recorder: the interval the bubble opened stays open through the mystery hold and closes at its release, a mystery hold alone opens and closes its own, an end is never sent while its start is on the wire, a stopped manager closes, and a failed write never reaches the hold.
 
 ## Live Verification
 
