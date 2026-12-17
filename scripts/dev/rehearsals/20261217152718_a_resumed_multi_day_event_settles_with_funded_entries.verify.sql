@@ -420,6 +420,18 @@ BEGIN
 
   -- ------------------------------------------- 7. terminal settlement (real)
   v_step := 'terminal settlement';
+  DECLARE v_fee text;
+  BEGIN
+    BEGIN
+      v_fee := left(public.fn_accounting_tournament_fee_net_plan(e)::text, 400);
+    EXCEPTION WHEN OTHERS THEN v_fee := 'refused ' || SQLSTATE || ' ' || SQLERRM;
+    END;
+    RAISE NOTICE 'VERIFY STEP 6a fee attribution: % | rake records % | fee sources % | fee batches % | history rows %', v_fee,
+      (SELECT count(*) FROM public.rake_records rr WHERE rr.tournament_id = e AND rr.is_tournament),
+      (SELECT count(*) FROM public.accounting_tournament_fee_sources fs WHERE fs.tournament_id = e),
+      (SELECT count(*) FROM public.accounting_tournament_fee_batches fb JOIN public.rake_records rr ON rr.id = fb.rake_record_id WHERE rr.tournament_id = e),
+      (SELECT count(*) FROM public.accounting_agreement_history h WHERE h.club_id = c);
+  END;
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_before FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
   r := public.fn_complete_tournament_terminal(e, winner, 'places');
   IF COALESCE((r ->> 'ok')::boolean, false) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED terminal refused: %', r; END IF;
