@@ -221,8 +221,9 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
       src.indexOf('static readonly BLIND_READ_LEAD_MS')
     );
     expect(arm).toContain('const monotonicMs = performance.now();');
-    expect(arm).toContain(
-      'new CashNextHandSpan(this.tableId, this.handCount, this.loopPhase, monotonicMs)'
+    // Cash and tournament tables both (2026-12-17); span.mode says which.
+    expect(arm).toMatch(
+      /new CashNextHandSpan\(\s*this\.tableId,\s*this\.handCount,\s*this\.loopPhase,\s*monotonicMs,\s*this\.isTournamentTable\(\) \? 'tournament' : 'cash'\s*\)/
     );
     expect(arm).toContain('this.lastCompletionAtMs = now;');
     // End: the span closes beside the metric's own stamp, before the controller.

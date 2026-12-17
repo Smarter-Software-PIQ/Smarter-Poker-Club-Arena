@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { buildSync } from 'esbuild';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { gameLobbyCardBundle, serveFixtureArtwork } from './fixtureBundle';
 
 export function registerGameLobbyCardCases() {
   // Each route/viewport has its own budget for rendering, waitlist toggles,
@@ -17,33 +17,7 @@ export function registerGameLobbyCardCases() {
         // Linux WebKit reached the final click after 30s in CI. Preserve every
         // interaction and leave headroom for the complete journey.
         test.setTimeout(60_000);
-        const bundled = buildSync({
-          entryPoints: ['tests/e2e/support/gameLobbyCardFixture.tsx'],
-          jsx: 'automatic',
-          outfile: 'game-card-fixture.js',
-          bundle: true,
-          write: false,
-          metafile: true,
-          format: 'iife',
-          platform: 'browser',
-          loader: {
-            '.css': 'empty',
-            '.webp': 'dataurl',
-            '.png': 'dataurl',
-            '.svg': 'dataurl',
-            '.jpg': 'dataurl',
-          },
-          define: {
-            'import.meta.env': JSON.stringify({
-              VITE_SUPABASE_URL: 'https://fixture.invalid',
-              VITE_SUPABASE_ANON_KEY: 'local-fixture',
-              VITE_MEDIA_BASE: 'https://fixture.invalid/hub/club-arena/',
-              BASE_URL: '/hub/club-arena/',
-              DEV: true,
-            }),
-            'process.env.NODE_ENV': '"test"',
-          },
-        });
+        const bundled = await gameLobbyCardBundle();
         const readStyle = (file: string): string =>
           readFileSync(resolve(file), 'utf8').replace(
             /^\s*@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/gm,
@@ -55,7 +29,7 @@ export function registerGameLobbyCardCases() {
             'src/styles/metallic-popups.css',
             'src/components/layouts/AppLayout.module.css',
             'src/components/navigation/GlobalHeader.module.css',
-            ...Object.keys(bundled.metafile!.inputs).filter((file) => file.endsWith('.css')),
+            ...bundled.inputs.filter((file) => file.endsWith('.css')),
           ]),
         ];
         const css = sheets.map(readStyle).join('\n');
@@ -99,11 +73,11 @@ export function registerGameLobbyCardCases() {
             return route.fulfill({ body: readFileSync(file) });
           return route.fulfill({ status: 404, body: '' });
         });
+        // Registered after the catch-all, so it answers the fixture's pictures first.
+        await serveFixtureArtwork(page, bundled);
         await page.setViewportSize(viewport);
         await page.goto(`http://game-card.fixture/?kind=${kind}`);
-        await page.addScriptTag({
-          content: bundled.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
-        });
+        await page.addScriptTag({ content: bundled.script });
         if (kind === 'cash-nlh') {
           const header = page.locator('.glp__head');
           const emblem = header.locator('img');

@@ -1,0 +1,9 @@
+{
+  "id": "an-advert-is-a-picture",
+  "rule": "An advert is a picture",
+  "words": "MAKE SURE YOU MAKE THE STANDARD FOR ADS EVERYWHERE INSIDE OF SMARTER.POKER TO BE RESPONSIVE FLUID IMAGES ONLY! AND ANY TIME THEY ARE CLICKED THEY SHOULD BE OPEN AND DIRECTED TO WHATEVER THE AD IS DISPLAYING AS A FULL SCREEN POP UP AS WELL.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-13",
+  "dateSource": "stated in the law",
+  "law": "tests/an-advert-is-a-picture.law.test.ts"
+}

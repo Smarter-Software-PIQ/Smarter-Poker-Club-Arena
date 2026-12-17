@@ -1,0 +1,9 @@
+{
+  "id": "the-iphone-tap-still-submits",
+  "rule": "The iphone tap still submits",
+  "words": "THE LAST TWO PLAYERS TO SIGN UP WITH MY REFERRAL LINK HAVE BOTH STATED THAT AFTER THEY GOT THE CODE VERIFIED THROUGH THE EMAIL, AND GOT TO THE PICK AVATAR / ALIAS THAT IT TOOK AN EXTREMELY LONG TIME TO LOAD/FINISH. THIS NEEDS TO UPDATE INSTANTLY IN REAL TIME ... THEN HARD CODE FIX IT SO THIS CAN NEVER HAPPEN AGIAN",
+  "wordsKind": "verbatim",
+  "date": "2026-10-17",
+  "dateSource": "earliest commit of the law (b001b5153); the law does not state the date of the order",
+  "law": "tests/the-iphone-tap-still-submits.law.test.tsx"
+}

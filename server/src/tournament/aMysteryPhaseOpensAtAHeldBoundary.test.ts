@@ -279,6 +279,9 @@ function recording(rpc: (name: string, args: { p_active: boolean }) => Promise<u
     satelliteQualifierBoundaryPending: false,
     successorDrainRequested: false,
     advanceHandForHandBarrier: vi.fn(),
+    // The intended-wait watch is armed by the same recorder (2026-12-17); its
+    // own law is aStuckIntendedWaitAlerts.law.test.ts.
+    syncIntendedWaitWatch: vi.fn(),
   });
 }
 

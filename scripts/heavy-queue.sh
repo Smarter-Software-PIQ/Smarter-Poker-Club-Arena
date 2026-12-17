@@ -4,7 +4,10 @@
 #   bash scripts/heavy-queue.sh status [--prune]
 #       Who holds a heavy-job slot, who is waiting and in what order, the slot
 #       count and the machine load. --prune also removes tickets whose holder
-#       process is gone (every waiter does this by itself as well).
+#       process is gone, whose worktree no longer exists, or that has held its
+#       slot past the maximum ticket age, terminating a still-running holder
+#       it can positively identify as a queue job (every waiter does this by
+#       itself as well; each reap is logged to <queue>/reaped.log).
 #   bash scripts/heavy-queue.sh run [--label <text>] -- <command> [args...]
 #       Wait FIFO for a slot, run the command, give the slot back. Returns the
 #       command's own exit code. Nothing about the command changes.
@@ -24,7 +27,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/lib/heavy-queue.sh"
 
 usage() {
-  sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -45,7 +48,7 @@ hq_npm_cache() {
 }
 
 cmd_status() {
-  local prune=0 q slots now t state label pid age cwd since running=0 waiting=0 stale=0 line
+  local prune=0 q slots now t state label pid age cwd since running=0 waiting=0 stale=0 idlecount=0 idle= line maxage why
   [ "${1:-}" = --prune ] && prune=1
   q=$(hq_dir) || { echo "heavy-job queue: UNAVAILABLE (no writable queue directory); heavy jobs run unqueued."; return 0; }
   slots=$(hq_slots)
@@ -58,8 +61,11 @@ cmd_status() {
   if typ=$(hq_typical_run "$q"); then
     echo "  typical heavy job: $(( (typ + 59) / 60 )) min (median of the last $(wc -l < "$q/history" | tr -d ' ') runs)"
   fi
+  maxage=$(hq_max_age "$q")
+  echo "  max ticket age: ${maxage}s (a running ticket older than this, or whose worktree is gone, is stale and its slot is free; CA_HEAVY_QUEUE_MAX_AGE)"
   echo "  still running in pre-2026-11-20 queue folders (they hold slots here): $(hq_legacy_running)"
   printf '  %-8s %-7s %-8s %-7s %-40s %s\n' TICKET STATE PID AGE LABEL WORKTREE
+  idle=$(hq_push_lock_waiters)
   for t in "$q"/tickets/*; do
     case "$t" in *.run | *'*') continue ;; esac
     [ -f "$t" ] || continue
@@ -67,10 +73,17 @@ cmd_status() {
     pid=$(hq_field "$t" pid)
     cwd=$(hq_field "$t" cwd)
     since=$(hq_field "$t" enqueued)
-    if ! hq_ticket_alive "$t"; then
+    why=
+    if why=$(hq_ticket_stale "$t" "$maxage"); then
       state=STALE
       stale=$((stale + 1))
-      if [ "$prune" = 1 ]; then hq_reap "$t"; state=REMOVED; fi
+      if [ "$prune" = 1 ]; then hq_reap "$t" "$why"; state=REMOVED; fi
+    elif hq_ticket_idle "$t" "$idle"; then
+      # Waiting for the clone push lock: holds no slot, blocks no one.
+      state=IDLE
+      idlecount=$((idlecount + 1))
+      [ -f "$t.run" ] && since=$(cat "$t.run" 2>/dev/null)
+      why='waits for the clone push lock (push-lock.mjs wait-acquire): it does no heavy work and holds no slot'
     elif [ -f "$t.run" ]; then
       state=RUNNING
       running=$((running + 1))
@@ -83,8 +96,9 @@ cmd_status() {
     age=$(( now - since ))
     line=$(printf '  %-8s %-7s %-8s %-7s %-40s %s' "$((10#$(basename "$t")))" "$state" "$pid" "${age}s" "${label:0:40}" "$cwd")
     echo "$line"
+    [ -n "$why" ] && echo "           $state: ticket $why"
   done
-  echo "  running $running, waiting $waiting, stale $stale"
+  echo "  running $running, waiting $waiting, stale $stale, idle on the push lock $idlecount"
 }
 
 cmd_run() {

@@ -40,10 +40,20 @@
 #   CA_HEAVY_QUEUE_SLOTS=<n>      concurrent heavy jobs (default: cores / 7, min 2)
 #   CA_HEAVY_QUEUE_MAX_WAIT=<s>   longest wait before running anyway (default 2700)
 #   CA_HEAVY_QUEUE_POLL=<s>       poll interval (default 2)
+#   CA_HEAVY_QUEUE_MAX_AGE=<s>    longest a ticket may hold a slot before it is
+#                                 reaped (default max(7200, 10 x median run);
+#                                 see "A SLOT IS NEVER HELD FOREVER" below)
+#   HQ_LOCK_HOLDER=1              set ONLY by a caller that holds the clone push lock
+#                                 (scripts/agent-push.sh): admitted at once, see
+#                                 "THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT"
+#   CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS=off  queue the lock holder like any job (tests)
 #   HQ_HELD_TICKET                set while a slot is held; a nested acquire in a
 #                                 child (the pre-push hook under agent-push) is a
 #                                 no-op, so one push never takes two slots.
 # Bash 3.2 compatible (macOS /bin/bash).
+
+# The lock-holder admission is asked for per call (HQ_LOCK_HOLDER=1 hq_acquire ...), never inherited.
+unset HQ_LOCK_HOLDER 2>/dev/null || true
 
 hq_say() { printf '[heavy-queue] %s\n' "$*" >&2; }
 
@@ -121,7 +131,7 @@ hq_legacy_running() {
     [ -n "$d" ] && [ "$d" != "${HQ_STABLE_DIR:-}" ] || continue
     for t in "$d"/tickets/*; do
       case "$t" in *.run | *'*') continue ;; esac
-      [ -f "$t" ] && [ -f "$t.run" ] && hq_ticket_alive "$t" && n=$((n + 1))
+      [ -f "$t" ] && [ -f "$t.run" ] && ! hq_ticket_stale "$t" >/dev/null && n=$((n + 1))
     done
   done <<EOF
 $(hq_legacy_dirs)
@@ -217,6 +227,10 @@ hq_record_run() {
   case "$began" in '' | *[!0-9]*) return 0 ;; esac
   q=$(dirname "$(dirname "$t")")
   h="$q/history"
+  # A run longer than the maximum ticket age was a hang that got reaped, not a
+  # heavy job: recording it would drag the median (and so the bound) upward.
+  # On 2026-12-17 two hung pushes recorded 423737 s and 425314 s here.
+  [ "$(( $(date +%s) - began ))" -le "$(hq_max_age "$q")" ] 2>/dev/null || return 0
   printf '%s\n' "$(( $(date +%s) - began ))" >> "$h" 2>/dev/null || return 0
   if [ "$(wc -l < "$h" 2>/dev/null | tr -d ' ')" -gt 60 ] 2>/dev/null; then
     tail -n 40 "$h" > "$h.$$" 2>/dev/null && mv -f "$h.$$" "$h" 2>/dev/null
@@ -224,10 +238,100 @@ hq_record_run() {
   return 0
 }
 
-# Median recorded run length in seconds; fails when none is recorded.
+# Median recorded run length in seconds; fails when none is recorded. A line
+# over six hours is a hang recorded by older code, never a typical job.
 hq_typical_run() {
   [ -s "$1/history" ] || return 1
-  sort -n "$1/history" 2>/dev/null | awk '/^[0-9]+$/ { a[n++] = $1 } END { if (n == 0) exit 1; print a[int((n - 1) / 2)] }'
+  sort -n "$1/history" 2>/dev/null | awk '/^[0-9]+$/ && $1 <= 21600 { a[n++] = $1 } END { if (n == 0) exit 1; print a[int((n - 1) / 2)] }'
+}
+
+# A SLOT IS NEVER HELD FOREVER (2026-12-17). Two `agent-push` tickets held two
+# of the four slots for 4.9 days while `status` said "stale 0": their holder
+# pids were alive (each wedged in its exit path on an unbounded push-lock
+# release, one in a worktree that had been deleted), and a live pid was the
+# only staleness rule, so every other push queued behind them. A running
+# ticket is now stale when ANY of these holds:
+#   - its holder pid is gone or now belongs to a later process (as before);
+#   - the worktree it recorded (cwd=) no longer exists;
+#   - it has held the slot longer than the maximum ticket age.
+# The maximum age is CA_HEAVY_QUEUE_MAX_AGE, else max(7200, 10 x the median
+# recorded run). 7200 s covers the longest legitimate agent-push hold: load
+# wait 900 + push-lock wait 3600 + git push deadline 1800 = 6300 s.
+hq_max_age() {
+  local m=${CA_HEAVY_QUEUE_MAX_AGE:-} typ
+  case "$m" in '' | *[!0-9]*) m= ;; esac
+  if [ -z "$m" ]; then
+    m=7200
+    if [ -n "${1:-}" ] && typ=$(hq_typical_run "$1"); then
+      [ $((typ * 10)) -gt "$m" ] && m=$((typ * 10))
+    fi
+  fi
+  printf '%s\n' "$m"
+}
+
+# Prints why ticket $1 is stale and returns 0, or returns 1 for a healthy one.
+# $2 is the maximum age (computed once by callers that scan many tickets).
+hq_ticket_stale() {
+  local t=$1 max=${2:-} cwd began age
+  if ! hq_ticket_alive "$t"; then
+    printf 'has no live holder\n'
+    return 0
+  fi
+  cwd=$(hq_field "$t" cwd)
+  if [ -n "$cwd" ] && [ ! -d "$cwd" ]; then
+    printf 'is stale: its worktree %s no longer exists\n' "$cwd"
+    return 0
+  fi
+  [ -f "$t.run" ] || return 1
+  began=$(cat "$t.run" 2>/dev/null)
+  case "$began" in '' | *[!0-9]*) return 1 ;; esac
+  [ -n "$max" ] || max=$(hq_max_age "$(dirname "$(dirname "$t")")")
+  age=$(( $(date +%s) - began ))
+  if [ "$age" -gt "$max" ]; then
+    printf 'is stale: it has held the slot %ss, over the %ss maximum ticket age (CA_HEAVY_QUEUE_MAX_AGE)\n' "$age" "$max"
+    return 0
+  fi
+  return 1
+}
+
+# A TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT (2026-12-17). Pushes from
+# branches cut before #13548 still run their own copy of agent-push.sh, which
+# takes a heavy slot FIRST and then waits up to an hour in
+# `push-lock.mjs wait-acquire` while holding it. Current code takes the clone
+# push lock first and the slot second. The two orders deadlock: at 12:33
+# Chicago on 2026-12-17 all seven RUNNING tickets were old-order pushes idling
+# in wait-acquire, and the push-lock holder (current order) sat WAITING behind
+# them for a slot, so no push moved until CA_HEAVY_QUEUE_MAX_WAIT (45 min)
+# expired. A holder that is waiting for the push lock is doing no heavy work
+# and cannot proceed until the lock moves, so its ticket is IDLE: it is never
+# counted ahead of a waiter and never counted as running for the load gate.
+# It is not reaped (its holder is alive and within its limits); it simply
+# stops blocking the line.
+# Prints the --pid values of every live `push-lock.mjs wait-acquire`, one per
+# line. CA_HEAVY_QUEUE_LOCK_WAITERS_FILE overrides the ps scan (tests).
+hq_push_lock_waiters() {
+  if [ -n "${CA_HEAVY_QUEUE_LOCK_WAITERS_FILE:-}" ]; then
+    grep -E '^[0-9]+$' "$CA_HEAVY_QUEUE_LOCK_WAITERS_FILE" 2>/dev/null
+    return 0
+  fi
+  ps -A -o command= 2>/dev/null | awk '
+    /push-lock\.mjs wait-acquire/ {
+      for (i = 1; i < NF; i++) if ($i == "--pid" && $(i + 1) ~ /^[0-9]+$/) print $(i + 1)
+    }'
+  return 0
+}
+
+# Is ticket $1 IDLE (its holder pid is in the waiter list $2, newline separated)?
+hq_ticket_idle() {
+  local pid
+  pid=$(hq_field "$1" pid)
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  case "
+${2:-}
+" in *"
+$pid
+"*) return 0 ;; esac
+  return 1
 }
 
 # ", about N min (a heavy job typically runs M min)" for place $2 with $3 slots; empty without history.
@@ -263,10 +367,89 @@ hq_ticket_alive() {
   return 0
 }
 
-# Remove a dead ticket (stale-lock recovery) and say whose it was.
+# Is pid $1 this shell or one of its ancestors? Never terminate those.
+hq_is_self_or_ancestor() {
+  local p=$$ n=0
+  while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null && [ "$n" -lt 64 ]; do
+    [ "$p" = "$1" ] && return 0
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    n=$((n + 1))
+  done
+  return 1
+}
+
+# Can the live holder of ticket $1 be POSITIVELY identified as the heavy-queue
+# job that took it? Its recorded start time must match (same process, not a
+# reused pid), and its command line must equal the one recorded at acquire
+# (cmd=), or, for a ticket older code wrote without cmd=, be one of the queue's
+# own entry points. Anything else is never signalled.
+hq_is_queue_job() {
+  local t=$1 pid start now cmd rec
+  pid=$(hq_field "$t" pid)
+  start=$(hq_field "$t" start)
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  [ -n "$start" ] || return 1
+  now=$(hq_pid_start "$pid")
+  [ -n "$now" ] && [ "$now" = "$start" ] || return 1
+  hq_is_self_or_ancestor "$pid" && return 1
+  cmd=$(ps -o command= -p "$pid" 2>/dev/null | awk '{ $1 = $1; print }')
+  [ -n "$cmd" ] || return 1
+  rec=$(hq_field "$t" cmd)
+  if [ -n "$rec" ]; then
+    [ "$rec" = "$cmd" ] || return 1
+  fi
+  case "$cmd" in
+    *agent-push.sh* | *heavy-queue.sh* | *pre-push*) return 0 ;;
+  esac
+  return 1
+}
+
+# SIGTERM pid $1 and every descendant (a hung exit trap waits on a foreground
+# child, so the shell alone would never act on it), then SIGKILL whatever of
+# that tree is still running five seconds later.
+hq_terminate_tree() {
+  local root=$1 tree p tries=0
+  tree=$(ps -A -o pid= -o ppid= 2>/dev/null | awk -v r="$root" '
+    { parent[$1] = $2; order[NR] = $1 }
+    END {
+      found[r] = 1; grew = 1
+      while (grew) {
+        grew = 0
+        for (i = 1; i <= NR; i++) { p = order[i]; if (!(p in found) && (parent[p] in found)) { found[p] = 1; grew = 1 } }
+      }
+      for (p in found) print p
+    }' | tr '\n' ' ')
+  [ -n "${tree// /}" ] || tree=$root
+  for p in $tree; do kill -TERM "$p" 2>/dev/null; done
+  while [ "$tries" -lt 20 ]; do
+    local alive=
+    for p in $tree; do kill -0 "$p" 2>/dev/null && alive=1; done
+    [ -n "$alive" ] || return 0
+    sleep 0.25
+    tries=$((tries + 1))
+  done
+  for p in $tree; do kill -KILL "$p" 2>/dev/null; done
+  return 0
+}
+
+# Remove a stale ticket (stale-slot recovery), say whose it was and why, and
+# log it to <queue>/reaped.log. A holder that is still running (worktree gone,
+# over the maximum age) is terminated only when hq_is_queue_job identifies it.
 hq_reap() {
-  local t=$1
-  hq_say "recovered a stale slot: ticket $(basename "$t") ($(hq_field "$t" label), pid $(hq_field "$t" pid)) has no live holder."
+  local t=$1 why=${2:-has no live holder} pid label q extra=''
+  pid=$(hq_field "$t" pid)
+  label=$(hq_field "$t" label)
+  q=$(dirname "$(dirname "$t")")
+  if [ "$why" != 'has no live holder' ] && hq_ticket_alive "$t"; then
+    if hq_is_queue_job "$t"; then
+      hq_terminate_tree "$pid"
+      extra="; terminated its process tree (pid $pid)"
+    else
+      extra="; pid $pid was left running (not positively identified as a heavy-queue job)"
+    fi
+  fi
+  hq_say "recovered a stale slot: ticket $(basename "$t") ($label, pid $pid) $why$extra."
+  printf '%s ticket=%s pid=%s label=%s reason=%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$t")" "$pid" "$label" "$why" "$extra" >> "$q/reaped.log" 2>/dev/null
   rm -f "$t" "$t.run" 2>/dev/null
 }
 
@@ -304,8 +487,39 @@ hq_failopen() {
   HQ_TICKET=
 }
 
+# THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT (2026-12-17, harden21).
+#
+# WHAT BROKE. #13548 made scripts/agent-push.sh take the clone push lock
+# (scripts/ops/push-lock.mjs) BEFORE its heavy slot, so a lock holder could
+# wait here; pushes from worktrees that had not merged it still took a slot
+# FIRST and then waited for the lock. On 2026-12-17 the holder of the lock
+# (agent/plo-lead21/determinism-inputs, from 11:53 AM Chicago) waited here for
+# a slot while every running slot was a push waiting for that lock: a cycle,
+# broken only when the waiters ran out their 3600 s lock budget, one by one.
+#
+# THE RULE. The lock is single, so the push holding it is the one push that
+# can make progress; every other push is waiting for it. It is admitted at
+# once, above the slot count, and the cycle cannot form whatever order an
+# older checkout takes the two in. At most ONE such admission exists at a time
+# (the ticket carries lockholder=1; a second live one queues normally), so the
+# Mac runs at most slots + 1 heavy jobs. Every check still runs.
+# Pinned by tests/a-push-holding-the-clone-lock-never-waits-for-a-slot.law.test.ts.
+hq_live_lockholder() { # $1 queue dir, $2 own ticket: is another live ticket admitted as the lock holder?
+  local other maxage
+  maxage=$(hq_max_age "$1")
+  for other in "$1"/tickets/*; do
+    case "$other" in *.run | *'*') continue ;; esac
+    [ "$other" = "$2" ] && continue
+    [ -f "$other" ] && [ -f "$other.run" ] || continue
+    [ "$(hq_field "$other" lockholder)" = 1 ] || continue
+    hq_ticket_stale "$other" "$maxage" >/dev/null && continue
+    return 0
+  done
+  return 1
+}
+
 hq_acquire() {
-  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began
+  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why idle
   HQ_STATE=
   HQ_TICKET=
   if [ "${CA_HEAVY_QUEUE:-on}" = off ]; then
@@ -330,6 +544,7 @@ hq_acquire() {
       printf 'start=%s\n' "$(hq_pid_start "${HQ_OWNER_PID:-$$}")"
       printf 'label=%s\n' "$label"
       printf 'cwd=%s\n' "$PWD"
+      printf 'cmd=%s\n' "$(ps -o command= -p "${HQ_OWNER_PID:-$$}" 2>/dev/null | awk '{ $1 = $1; print }')"
       printf 'enqueued=%s\n' "$(date +%s)"
     } > "$t" 2>/dev/null; then
     hq_unlock "$q"
@@ -339,6 +554,15 @@ hq_acquire() {
   fi
   hq_unlock "$q"
   HQ_TICKET=$t
+  if [ "${HQ_LOCK_HOLDER:-}" = 1 ] && [ "${CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS:-on}" != off ] && ! hq_live_lockholder "$q" "$t"; then
+    printf 'lockholder=1\n' >> "$t" 2>/dev/null
+    date +%s > "$t.run" 2>/dev/null
+    HQ_STATE=admitted
+    HQ_HELD_TICKET=$t
+    export HQ_HELD_TICKET
+    hq_say "admitted $label at once: it holds the clone push lock, and the pushes waiting for that lock may hold every slot (one extra slot at most; no check is skipped)."
+    return 0
+  fi
   slots=$(hq_slots)
   max=${CA_HEAVY_QUEUE_MAX_WAIT:-2700}
   poll=${CA_HEAVY_QUEUE_POLL:-2}
@@ -354,15 +578,23 @@ hq_acquire() {
     fi
     ahead=0
     running=0
+    maxage=$(hq_max_age "$q")
+    idle=$(hq_push_lock_waiters)
     for other in "$q"/tickets/*; do
       case "$other" in *.run | *'*') continue ;; esac
       [ "$other" = "$t" ] && break
       [ -f "$other" ] || continue
-      if hq_ticket_alive "$other"; then
+      # A dead holder, a deleted worktree or a ticket past the maximum age is
+      # stale: its slot is free (see "A SLOT IS NEVER HELD FOREVER").
+      if why=$(hq_ticket_stale "$other" "$maxage"); then
+        hq_reap "$other" "$why"
+      elif hq_ticket_idle "$other" "$idle"; then
+        # Waiting for the push lock: no heavy work, holds no slot (see "A
+        # TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT").
+        :
+      else
         ahead=$((ahead + 1))
         [ -f "$other.run" ] && running=$((running + 1))
-      else
-        hq_reap "$other"
       fi
     done
     legacy=$(hq_legacy_running)

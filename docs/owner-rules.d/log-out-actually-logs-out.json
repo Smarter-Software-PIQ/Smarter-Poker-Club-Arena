@@ -1,0 +1,9 @@
+{
+  "id": "log-out-actually-logs-out",
+  "rule": "Log out actually logs out",
+  "words": "WHEN YOU CLICK THE HAMBURGER MENU, THEN CLICK 'LOG OUT' IT SILENTLY FAILS.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-04",
+  "dateSource": "earliest commit of the law (b35da931d); the law does not state the date of the order",
+  "law": "tests/unit/logOutActuallyLogsOut.law.test.ts"
+}

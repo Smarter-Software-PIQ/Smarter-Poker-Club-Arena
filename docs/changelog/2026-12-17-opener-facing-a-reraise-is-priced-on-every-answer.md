@@ -1,0 +1,3 @@
+# 2026-12-17: the opener facing a re-raise is priced on every answer (default OFF)
+
+New dark option `holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer` (PLO lead-21 worker reraise21), the successor of `holdemTournamentOpenerFacingReraiseIsPriced` (graded NOT MET on determinism only). Same node and measured prices; every priced node is answered with the best of fold, call and all in whatever the option-off answer was (a non-all-in 4-bet included), so the answer is the same on every seed. New generic law: every final-step option gives one answer, or passes through, whatever answer it is handed. Authority: `docs/horse-option-authority.d/holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer.md`.

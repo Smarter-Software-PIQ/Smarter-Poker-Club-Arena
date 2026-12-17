@@ -1,0 +1,9 @@
+{
+  "id": "the-seat-first-board-waits-for-a-person",
+  "rule": "The seat first board waits for a person",
+  "words": "WE SHOULD ONLY HAVE ONE HORSE SITTING AT HAND FULL OF EVENTS, WE ARE AUTO RUNNING WAY TOO MANY ... SIT ONE HORSE AT LIKE 11 DIFFERENT SPINS AND LIKE 6 SIT N GO'S. SPINS AND SIT N GO'S WAIT FOR HUMANS TO JOIN, AFTER 1 HOURS TO 1:20 MINUTES WITH NO HUMANS A SECOND HORSE SITS FOR SPINS, AND THEN WITHIN THE NEXT 30-60 MIN A 3RD HORSE WILL SIT TO PLAY ... FOR SIT N GOES, HORSE WAITS UP TO 4 HOURS FOR A HUMAN TO JOIN, ANYTIME AFTER 3 HOURS AND 4 HOURS A HORSE CAN JOIN TO PLAY ... IF A HUMAN JOINS ANY SIT N GO, IT STARTS. IF A HUMAN SITS AT AN EMPTY TABLE, OTHERS SHOULD JOIN THE SIT N GO WITHIN 3-7 MIN.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-08",
+  "dateSource": "earliest commit of the law (744549f37); the law does not state the date of the order",
+  "law": "server/src/services/theSeatFirstBoardWaitsForAPerson.law.test.ts"
+}
