@@ -58,7 +58,10 @@ describe('a single-flight stage RPC never acts on a flight plan', () => {
     expect(SEAL).not.toMatch(/(DROP|CREATE) TRIGGER \w+ ON public\.tournaments\b/);
   });
 
-  it('the harness executes the rule', () => {
+  it('the harness executes the rule, in a workflow that runs when the rule changes', () => {
+    const workflow = readFileSync(join(ROOT, '.github/workflows/multi-flight-stages.yml'), 'utf8');
+    expect(workflow).toContain('supabase/migrations/20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql');
+    expect(workflow).toContain('python3 -B scripts/ci/test-multi-flight-stages.py');
     const harness = readFileSync(join(ROOT, 'scripts/ci/test-multi-flight-stages.py'), 'utf8');
     for (const name of ['the_single_flight_stage_rpcs_cannot_act_on_a_flight_plan',
       'every_malformed_flight_plan_is_refused_whole', 'an_accepted_flight_event_keeps_its_continuation_after_withdrawal']) {

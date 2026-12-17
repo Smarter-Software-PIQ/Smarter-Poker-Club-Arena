@@ -17,7 +17,7 @@ flight RPCs' marker, and every single-flight RPC writes its receipt in the same
 transaction as its custody writes, so it aborts whole.
 
 **Hardening.** `tests/a-single-flight-stage-rpc-never-acts-on-a-flight-plan.law.test.ts`;
-`scripts/ci/test-multi-flight-stages.py` proves 15 malformed plans refused, the
+`scripts/ci/test-multi-flight-stages.py` (workflow `multi-flight-stages.yml`) proves 15 malformed plans refused, the
 seal and replay, the badge, the live day-end RPC refused whole on a flight plan,
 continuation after withdrawal, the operator door, and the single-flight badge
 unchanged. The guard is patched only from production's exact body

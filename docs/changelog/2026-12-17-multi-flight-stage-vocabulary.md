@@ -22,7 +22,7 @@ and land on the merge day, which none of those allowed.
 unblocked are kept); #13526 must merge first because its preimage is exact.
 
 **Hardening.** `tests/a-flight-entry-is-one-membership-one-bag-one-entitlement.law.test.ts`
-pins the one-to-one rules; `scripts/ci/test-multi-flight-stages.py` (CI shard 1)
+pins the one-to-one rules; `scripts/ci/test-multi-flight-stages.py` (its own workflow, `.github/workflows/multi-flight-stages.yml`)
 runs the whole single-flight chain to the end and then proves every rule on
 real PostgreSQL, horses included. No hot table is touched; production holds no
 row in any table this changes.
