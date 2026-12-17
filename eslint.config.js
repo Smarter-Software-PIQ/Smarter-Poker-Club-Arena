@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import noRefCurrentInMemo from './eslint-rules/no-ref-current-in-memo.js'
 
 export default tseslint.config(
   { ignores: ['dist', 'node_modules'] },
@@ -16,9 +17,13 @@ export default tseslint.config(
     plugins: {
       'react-hooks': reactHooks,
       'react-refresh': reactRefresh,
+      local: { rules: { 'no-ref-current-in-memo': noRefCurrentInMemo } },
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // A memo that reads ref.current never sees a later ref write (the
+      // Lightning deal defect, #13456 -> #13504). eslint-rules/no-ref-current-in-memo.js
+      'local/no-ref-current-in-memo': 'error',
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },

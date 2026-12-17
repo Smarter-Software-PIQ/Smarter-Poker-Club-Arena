@@ -120,9 +120,13 @@ describe('Stats production certification', () => {
     expect(production.needs).toEqual(['publication-gate', 'certification-cleanup-safety']);
     expect(production.if).toContain("needs.publication-gate.outputs.should_run == 'true'");
     const statsGate = commands.indexOf('tests/e2e/stats-deep.spec.ts');
-    const broadSweep = commands.indexOf('tests/e2e/smoke.spec.ts');
+    // Since 2026-12-17 the broad sweep runs in the parallel shard jobs and the
+    // client job merges them after Stats, in the same step.
+    const broadSweep = commands.indexOf('scripts/ci/collect-sweep-shards.sh');
     expect(statsGate).toBeGreaterThan(-1);
     expect(broadSweep).toBeGreaterThan(statsGate);
+    const shards = parse(POST_DEPLOY_WORKFLOW).jobs['production-e2e-sweep-shard'];
+    expect(JSON.stringify(shards.strategy.matrix)).toContain('tests/e2e/smoke.spec.ts');
     expect(commands.match(/tests\/e2e\/stats-deep\.spec\.ts/g)).toHaveLength(1);
   });
 });

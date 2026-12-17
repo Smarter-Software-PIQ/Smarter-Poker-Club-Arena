@@ -274,6 +274,16 @@ describe('heavy-job queue wiring', () => {
     expect(helper).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
   });
 
+  it('agent-push waits for the clone push lock before it takes a heavy slot (2026-12-17)', () => {
+    // Three of four slots sat idle in push-lock wait-acquire while gates queued behind them.
+    const lock = helper.indexOf('wait-acquire \\');
+    const slot = helper.indexOf('hq_acquire "agent-push $BRANCH"');
+    expect(lock).toBeGreaterThan(0);
+    expect(slot).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(slot);
+    expect(slot).toBeLessThan(helper.indexOf('say "pushing $BRANCH ($HEAD_SHA) to $REMOTE'));
+  });
+
   it('the hook queues before every suite it starts and releases in its exit handler', () => {
     const slot = hook.indexOf('ca_heavy_slot() {');
     expect(slot).toBeGreaterThan(0);
