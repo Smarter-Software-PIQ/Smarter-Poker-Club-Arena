@@ -55,11 +55,11 @@ describe('the league deals the payout-aware push/fold where it can act', () => {
 
   it('the option reads a bubble factor above 1 there, and none without the stack list', () => {
     const t = card!.context!.tournament!;
-    // A 12bb seat after posting a 1bb ante: 11bb behind.
-    const bf = payJumpBubbleFactor(gsFor(t, 22), 11, 'league-3');
+    // A 12bb seat after posting a 1bb ante: 11bb behind (22 chips at a 2-chip big blind; the reader takes chips).
+    const bf = payJumpBubbleFactor(gsFor(t, 22), 22, 'league-3');
     expect(bf).not.toBeNull();
     expect(bf!).toBeGreaterThan(1);
     const { stacks: _s, stackByUser: _u, ...bare } = t;
-    expect(payJumpBubbleFactor(gsFor(bare, 22), 11, 'league-3')).toBeNull();
+    expect(payJumpBubbleFactor(gsFor(bare, 22), 22, 'league-3')).toBeNull();
   });
 });

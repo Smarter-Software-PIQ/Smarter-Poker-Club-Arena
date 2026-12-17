@@ -285,3 +285,65 @@ What was built, and where it differs from sections 2 to 9. Harness: `scripts/ci/
 - **Seal** is service-role only in this release and never writes `is_multi_day` or `total_days`; the badge columns stay refused by the unbuilt guard until R6. It refuses a plan whose first day ends at or before the last late-registration, rebuy or add-on level.
 - **Not built here:** the `blocked` stage state and its receipt writer (RPCs return their refusal reason; the engine lane records a refusal it cannot retry), `tournament_flight_memberships` (R7), the client read RPC `ca_tournament_stage_view` and the operator reschedule door (R5 client work; it must wrap the service-role RPC with its own `auth.uid()` check).
 - **Production triggers the harness does not carry**, which the bag or resume passes through and which a dry run on a copy of the production schema must exercise before install: `smarter_private.f06_source_guard` (`a00_f06_source_seat`, `a00_f06_source_roster`, which refuses seat moves on a table with an unacknowledged F06 operation; the bag then rolls back and nothing moves), `aa_tournament_live_seat_proof_lock`, `aa_tournament_player_launch_proof_lock`, `trg_ca_guard_seat_creation` (it admits engine callers), `trg_tables_managed_lifecycle_guard`, `trg_tournament_table_close_requires_empty`, and the other status triggers on `tournaments` listed in the MTT activation witness.
+
+## 12. Multi-Flight (`multi-flight-v1`): Decisions And Build Order (2026-12-17)
+
+Several Day 1 flights feed one merge day. Same row as single-flight (section 2,
+Option A): one `tournaments` row, one escrow, one obligations set, one launch
+receipt; the flights and the days are `tournament_stages` rows of one sealed
+plan with capability `tournament.multi_day.multi_flight`. Switched off behind
+that capability (`planned` in production) until proven.
+
+### 12.1 Recorded Decisions
+
+Settled earlier (section 1) and kept: one surviving qualification per player,
+no stack aggregation, a qualified player cannot buy another flight, re-entry
+only after elimination, PKO heads carry, Mystery Bounty activates on the
+parent. Decided here with the industry-standard answer for each question the
+earlier sections left open:
+
+| Question | Decision |
+| --- | --- |
+| Prize pool | One combined pool: every entry, re-entry, rebuy and add-on across all flights, less rake. |
+| Paid places | Computed once, after the last flight's entry window closes: min(paid depth x total entries, total survivors). Paid depth is read from the creation guard's rule (15% of the field, owner order October 29, `server/src/tournament/mttPayoutDepth.ts`), never hard-coded. |
+| Guarantee | Evaluated once, on the combined pool, at the last flight's entry close. It stands if a later flight is cancelled. |
+| Flight end | Every flight ends after the same fixed level (one `end_after_level` for all flights). |
+| Scheduling | Flights are sequential only, never overlapping: flight N+1 cannot start until flight N is bagged or cancelled. |
+| Flight busts | A flight elimination never cashes. Flight busts rank below every survivor, ordered by the level they busted in, then by elimination order. |
+| Late registration | Each flight has its own late registration (the event's `late_reg_levels`, counted on that flight's clock). No late registration into the merge day. |
+| Re-entry, rebuy, add-on | Limits apply per flight. Free-entry events keep their 1-chip paid rebuys and add-ons (owner rule, `src/utils/freeBuy.ts`), so a pooled flight always carries real chips. |
+| Bounties | Knockout bounties are paid at the bust from the bounty share of entries, in every flight, exactly as single-session. |
+| Thin flight | A flight with fewer than two entries at its start is cancelled and every entry refunded in full, horses identically. |
+| Short stack | No surrender of a surviving short stack to re-enter. |
+
+### 12.2 Records (step 1, migration `20261217164610`)
+
+- `tournament_stage_plans`: capability and rule version only as a pair
+  (`single_flight`/`multi-day-v1`, `multi_flight`/`multi-flight-v1`).
+- `tournament_stages`: `flight_label` (`1A`..`1Z`, unique per event, sealed);
+  `kind = 'flight'` is always `day_no = 1`; a day keeps `day_no <= stage_no`
+  (single-flight still writes `day_no = stage_no`). States gain `registering`
+  (a later flight taking entries) and `cancelled` (an unstarted flight refunded).
+- `tournament_stage_transitions.kind` gains `flight_start_begin`,
+  `flight_start_complete`, `flight_cancel`, `entries_closed`.
+- A bag's clock snapshot and an entitlement may target any later stage (a
+  flight's qualifiers go to the merge day).
+- `tournament_flight_memberships`: one row per flight entry or re-entry, keyed
+  one-to-one on its funding receipt; at most one live (`registered`,
+  `playing`, `qualified`) membership per player per event; moves only
+  `registered -> playing | refunded`, `playing -> eliminated | qualified`;
+  permanent; written only under the stage-writer marker.
+- `tournament_stage_bags.membership_id` UNIQUE: one membership, at most one bag.
+
+### 12.3 Build Order
+
+1. Records (above).
+2. Seal for flight plans; continuation authority for accepted flight events; a
+   fence so the single-flight stage RPCs can never act on a flight plan.
+3. Flight registration door in the registration core (pinned money authority).
+4. Flight start, flight bag scoped to its memberships, merge resume over
+   several source stages, unstarted flight cancel and refund.
+5. Entry close and guarantee/payout-depth deferral to the last flight.
+6. Engine flight mode.
+7. Client.
+8. Restart, horses-identical, pooled-accounting and refund-parity harnesses.

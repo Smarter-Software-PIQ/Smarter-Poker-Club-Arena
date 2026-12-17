@@ -678,12 +678,12 @@ describe('Deliverable 2: holdemTournamentShortStackAndBountyIsPriced', () => {
       bigBlind: 200,
       tournament: { schemaVersion: 1, contextStatus: 'complete', ...pkoT },
     } as never as HorseGameStateV2;
-    expect(payJumpBubbleFactor(pkoGs, 60, 'hero-1', 5000, false)).toBeNull();
-    const pkoBf = payJumpBubbleFactor(pkoGs, 60, 'hero-1', 5000, true);
+    expect(payJumpBubbleFactor(pkoGs, 12000, 'hero-1', 5000, false)).toBeNull();
+    const pkoBf = payJumpBubbleFactor(pkoGs, 12000, 'hero-1', 5000, true);
     expect(pkoBf).not.toBeNull();
     expect(pkoBf!).toBeGreaterThan(1.0);
-    expect(postflopWagerPayoutPrice(pkoGs, 60, 'hero-1', false)).toBe('unknown');
-    const pkoPayout = postflopWagerPayoutPrice(pkoGs, 60, 'hero-1', true);
+    expect(postflopWagerPayoutPrice(pkoGs, 12000, 'hero-1', false)).toBe('unknown');
+    const pkoPayout = postflopWagerPayoutPrice(pkoGs, 12000, 'hero-1', true);
     expect(typeof pkoPayout).toBe('function');
   });
 

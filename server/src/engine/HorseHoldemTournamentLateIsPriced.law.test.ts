@@ -135,25 +135,25 @@ describe('the tournament bluff is priced: the payout price', () => {
             stackByUser: undefined,
           })
         ),
-        20,
+        20 * BB,
         'hero'
       )
     ).toBe('chips');
     expect(
-      postflopWagerPayoutPrice(gsWith(ctx({ playersLeft: 2, spotsPaid: 1 })), 20, 'hero')
+      postflopWagerPayoutPrice(gsWith(ctx({ playersLeft: 2, spotsPaid: 1 })), 20 * BB, 'hero')
     ).toBe('chips');
     expect(
       postflopWagerPayoutPrice(
         gsWith(ctx({ playersLeft: 3, spotsPaid: 1, payoutPct: [100], nearBubble: false })),
-        20,
+        20 * BB,
         'hero'
       )
     ).toBe('chips');
-    expect(postflopWagerPayoutPrice(gsWith(undefined, 'cash'), 20, 'hero')).toBe('chips');
+    expect(postflopWagerPayoutPrice(gsWith(undefined, 'cash'), 20 * BB, 'hero')).toBe('chips');
   });
 
   it('on a priced bubble the bluff risk carries a bubble factor above one', () => {
-    const p = postflopWagerPayoutPrice(gsWith(ctx({})), 20, 'hero');
+    const p = postflopWagerPayoutPrice(gsWith(ctx({})), 20 * BB, 'hero');
     expect(typeof p).toBe('function');
     const f = p as (risk: number) => number;
     expect(f(2000)).toBeGreaterThan(1);
@@ -169,8 +169,8 @@ describe('the tournament bluff is priced: the payout price', () => {
       { isMysteryBounty: true },
       { contextStatus: 'partial' },
     ])
-      expect(postflopWagerPayoutPrice(gsWith(ctx(over)), 20, 'hero')).toBe('unknown');
-    expect(postflopWagerPayoutPrice(gsWith(undefined), 20, 'hero')).toBe('unknown');
+      expect(postflopWagerPayoutPrice(gsWith(ctx(over)), 20 * BB, 'hero')).toBe('unknown');
+    expect(postflopWagerPayoutPrice(gsWith(undefined), 20 * BB, 'hero')).toBe('unknown');
   });
 });
 
