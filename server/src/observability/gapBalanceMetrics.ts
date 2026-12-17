@@ -9,6 +9,13 @@
 
 export type GapBalanceParkOutcome = 'moved' | 'released' | 'deferred';
 
+/**
+ * Where a boundary move's destination chair came from: the board the boundary
+ * drain read moments ago (no second read), the one-chair read at the door, or
+ * the one batched door read a source shedding to several tables makes.
+ */
+export type MoveDoorChairSource = 'boundary_board' | 'door_read' | 'batch_read';
+
 export type BoundaryPlanOutcome =
   | 'hit'
   | 'miss_absent'
@@ -24,6 +31,12 @@ const BOUNDARY_PLAN_OUTCOMES: readonly BoundaryPlanOutcome[] = [
   'miss_epoch',
   'miss_age',
   'miss_source_missing',
+];
+
+const MOVE_DOOR_CHAIR_SOURCES: readonly MoveDoorChairSource[] = [
+  'boundary_board',
+  'door_read',
+  'batch_read',
 ];
 
 export const GAP_BALANCE_PARK_DWELL_BUCKETS_MS: readonly number[] = [
@@ -55,6 +68,16 @@ const boundaryPlanOutcomes: Record<BoundaryPlanOutcome, number> = {
   miss_age: 0,
   miss_source_missing: 0,
 };
+
+const moveDoorChairSources: Record<MoveDoorChairSource, number> = {
+  boundary_board: 0,
+  door_read: 0,
+  batch_read: 0,
+};
+
+export function recordMoveDoorChairSource(source: MoveDoorChairSource): void {
+  moveDoorChairSources[source]++;
+}
 
 export function recordGapBalanceParkDwell(outcome: GapBalanceParkOutcome, dwellMs: number): void {
   const safeMs = Number.isFinite(dwellMs) && dwellMs > 0 ? dwellMs : 0;
@@ -105,6 +128,15 @@ export function gapBalancePrometheusLines(summary: { parked: number; oldestMs: n
       `poker_tournament_boundary_plan_outcomes_total{outcome="${outcome}"} ${boundaryPlanOutcomes[outcome]}`
     );
   }
+  lines.push(
+    '# HELP poker_tournament_move_door_chair_source_total Where a tournament seat move read its destination chair: the boundary drain board just read, a one-chair door read, or a batched door read',
+    '# TYPE poker_tournament_move_door_chair_source_total counter'
+  );
+  for (const source of MOVE_DOOR_CHAIR_SOURCES) {
+    lines.push(
+      `poker_tournament_move_door_chair_source_total{source="${source}"} ${moveDoorChairSources[source]}`
+    );
+  }
   return lines;
 }
 
@@ -117,5 +149,8 @@ export function __resetGapBalanceMetricsForTests(): void {
   }
   for (const outcome of BOUNDARY_PLAN_OUTCOMES) {
     boundaryPlanOutcomes[outcome] = 0;
+  }
+  for (const source of MOVE_DOOR_CHAIR_SOURCES) {
+    moveDoorChairSources[source] = 0;
   }
 }

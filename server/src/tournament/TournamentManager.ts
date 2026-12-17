@@ -91,6 +91,7 @@ import {
 } from './finalTableTransition.js';
 import {
   recordBoundaryPlanOutcome,
+  recordMoveDoorChairSource,
   recordGapBalanceParkDwell,
   type GapBalanceParkOutcome,
 } from '../observability/gapBalanceMetrics.js';
@@ -153,6 +154,15 @@ interface TournamentTableCloseResult {
   tournament_id?: string;
   status?: string;
   current_players?: number;
+}
+
+/**
+ * The balancer board a boundary drain read itself, moments before it moves:
+ * `readAtMs` is when that read answered. See chairFromTheBoundaryBoard.
+ */
+interface BoundaryDoorBoard {
+  readAtMs: number;
+  tables: BalancerTable[];
 }
 
 interface ClaimedTournamentMoveBoundary {
@@ -5511,6 +5521,8 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     let liveTableIds: string[] | null;
     let tables: BalancerTable[] | null;
+    // Set only when this drain read the board itself, at this boundary.
+    let boardReadAtMs: number | null = null;
     if (prepared) {
       ({ liveTableIds, tables } = prepared);
     } else {
@@ -5528,11 +5540,26 @@ export class TournamentManager extends TournamentManagerEliminations {
         liveTableIds.length > 1
           ? await this.loadBalancerTables(liveTableIds, 'balanceAtBoundary')
           : null;
+      boardReadAtMs = Date.now();
       if (!balanceAllowed()) {
         defer();
         return;
       }
     }
+    // The board exactly as read, kept apart from the planner: the chair of the
+    // first move into each destination is taken from it (the door read it
+    // would otherwise repeat; see chairFromTheBoundaryBoard).
+    const boundaryBoard: BoundaryDoorBoard | undefined =
+      boardReadAtMs !== null && tables
+        ? {
+            readAtMs: boardReadAtMs,
+            tables: tables.map((t) => ({
+              ...t,
+              players: t.players.map((p) => ({ ...p })),
+              reservedSeats: t.reservedSeats ? [...t.reservedSeats] : t.reservedSeats,
+            })),
+          }
+        : undefined;
     if (!tables || !this.tableBalancer.shouldRebalance(tables)) {
       if (tables || liveTableIds.length <= 1) {
         // Every fenced source parked during the read is also unneeded on this
@@ -5612,7 +5639,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     // and gives the boundary back when its source is done.
     let movedCount: number;
     try {
-      movedCount = await this.executePlayerMoves(ready);
+      movedCount = await this.executePlayerMoves(ready, boundaryBoard);
     } finally {
       // A successful park probe already claimed its hold. The atomic door
       // normally releases it, but an early return or throw can precede that
@@ -5753,12 +5780,15 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.executePlayerMoves(moves);
   }
 
-  protected executePlayerMoves(moves: MoveInstruction[]): Promise<number> {
+  protected executePlayerMoves(
+    moves: MoveInstruction[],
+    boundaryBoard?: BoundaryDoorBoard
+  ): Promise<number> {
     // Seats change: no board read before this batch settles is a plan.
     this.balanceBoardEpoch++;
     this.seatMoveBatchesInFlight++;
     return this.runWithTournamentSeatMoveAuthority(() =>
-      this.executePlayerMovesOwned(moves)
+      this.executePlayerMovesOwned(moves, boundaryBoard)
     ).finally(() => {
       this.seatMoveBatchesInFlight--;
       this.balanceBoardEpoch++;
@@ -5806,6 +5836,56 @@ export class TournamentManager extends TournamentManagerEliminations {
     return choice.seat >= 1 ? choice.seat : null;
   }
 
+  /**
+   * ═══════════════════════════════════════════════════════
+   *  THE BOUNDARY DRAIN'S OWN BOARD IS THE DOOR READ (2026-12-17)
+   * ═══════════════════════════════════════════════════════
+   *
+   * A parked source cannot deal until its move commits, and everything the
+   * move does after the park is serial: the board read (one wave), the chair
+   * read at the door (a second wave of the same three tables), the move, then
+   * the source's own reload, hand reservation and the two continuation saves.
+   * Production 2026-12-16/17, 1,195 hands dealt by a table that had just moved
+   * a player out: 380 (32%) started more than 250 ms after the owed rest; the
+   * park to the next HAND_START ran p50 1.26 s of a 1.5 s rest, and the
+   * prepared plan was usable at only 18 of 98 parks (58 voided by a moved
+   * board epoch, 22 not ready), so 4 of 5 parked sources paid the board read
+   * AND the door read back to back, about 90 ms apart, for the same rows.
+   *
+   * When the drain read its board fresh at this boundary, that read IS the
+   * read at the door: the planner chose the chair from it moments ago. The
+   * second read is skipped for the first move into each destination while the
+   * board is at most DOOR_BOARD_MAX_AGE_MS old and no break has claimed the
+   * destination since. Anything else (a prepared plan read under the hold, an
+   * older board, a second move into the same destination, a break that began
+   * meanwhile) reads at the door exactly as before. The database door is
+   * still the authority: a chair taken in that window is refused with a clean
+   * rollback and the existing retry reads a fresh chair and sends a new
+   * request id (aMoveTakesAChairThatIsFreeWhenItLands.law.test.ts).
+   *
+   * Returns undefined when the board may not stand in for the door read.
+   */
+  static readonly DOOR_BOARD_MAX_AGE_MS = 150;
+
+  private chairFromTheBoundaryBoard(
+    move: MoveInstruction,
+    board: BoundaryDoorBoard | undefined,
+    destinationsAlreadyAsked: ReadonlySet<string>
+  ): number | null | undefined {
+    if (!board || destinationsAlreadyAsked.has(move.toTableId)) return undefined;
+    const ageMs = Date.now() - board.readAtMs;
+    if (!(ageMs >= 0 && ageMs <= TournamentManager.DOOR_BOARD_MAX_AGE_MS)) return undefined;
+    if (!board.tables.some((table) => table.tableId === move.toTableId)) return undefined;
+    for (const pending of this.durableTournamentBreaks.values()) {
+      if (pending.source_table_id === move.toTableId) return undefined;
+      for (const member of pending.members) {
+        if (!member.winner_request_id && member.destination_table_id === move.toTableId)
+          return undefined;
+      }
+    }
+    return this.pickDoorChairFromTables(move, board.tables);
+  }
+
   private async chairFreeAtTheDoor(move: MoveInstruction): Promise<number | null> {
     return runWithEventDbPriority('high', async () => {
       let tables: BalancerTable[] | null = null;
@@ -5818,8 +5898,14 @@ export class TournamentManager extends TournamentManagerEliminations {
     });
   }
 
-  private async executePlayerMovesOwned(moves: MoveInstruction[]): Promise<number> {
+  private async executePlayerMovesOwned(
+    moves: MoveInstruction[],
+    boundaryBoard?: BoundaryDoorBoard
+  ): Promise<number> {
     let moved = 0;
+    // Destinations this batch has already sent a move to: their chairs have
+    // changed since any board read before the batch, so they read at the door.
+    const destinationsAlreadyAsked = new Set<string>();
     const batch = moves.slice(0, TournamentManagerBase.SWEEP_MUTATION_BATCH_SIZE);
     if (moves.length > batch.length) {
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
@@ -5866,7 +5952,12 @@ export class TournamentManager extends TournamentManagerEliminations {
         // lost-chair retries still read fresh via chairFreeAtTheDoor.
         const uniqueDestIds = [...new Set(sourceMoves.map((move) => move.toTableId))];
         let prefetchedDoorTables: BalancerTable[] | null | undefined = undefined;
-        if (sourceMoves.length > 1 && uniqueDestIds.length > 1) {
+        const boardServesEveryDestination = sourceMoves.every(
+          (move) =>
+            this.chairFromTheBoundaryBoard(move, boundaryBoard, destinationsAlreadyAsked) !==
+            undefined
+        );
+        if (sourceMoves.length > 1 && uniqueDestIds.length > 1 && !boardServesEveryDestination) {
           prefetchedDoorTables = await runWithEventDbPriority('high', async () => {
             try {
               return await this.loadBalancerTables(uniqueDestIds, 'moveChairAtTheDoor');
@@ -5883,6 +5974,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         ): Promise<void> => {
           let chair = initialChair;
           let lostTheChair = false;
+          destinationsAlreadyAsked.add(move.toTableId);
           // Wave 4B: allow up to 2 fresh chair re-picks (3 total attempts) during
           // concurrent late-reg seating bursts, suppressing noisy reportError while retrying.
           for (let doorAttempt = 0; doorAttempt < 3; doorAttempt++) {
@@ -5984,13 +6076,24 @@ export class TournamentManager extends TournamentManagerEliminations {
           // refusal (a clean rollback) gets one fresh read and a new request.
           const resolvedChairs = await Promise.all(
             wave.map(async (move) => {
+              const boardChair = this.chairFromTheBoundaryBoard(
+                move,
+                boundaryBoard,
+                destinationsAlreadyAsked
+              );
+              if (boardChair !== undefined) {
+                recordMoveDoorChairSource('boundary_board');
+                return { move, chair: boardChair };
+              }
               if (
                 prefetchedDoorTables !== undefined &&
                 !consumedPrefetchedDest.has(move.toTableId)
               ) {
                 consumedPrefetchedDest.add(move.toTableId);
+                recordMoveDoorChairSource('batch_read');
                 return { move, chair: this.pickDoorChairFromTables(move, prefetchedDoorTables) };
               }
+              recordMoveDoorChairSource('door_read');
               return { move, chair: await this.chairFreeAtTheDoor(move) };
             })
           );

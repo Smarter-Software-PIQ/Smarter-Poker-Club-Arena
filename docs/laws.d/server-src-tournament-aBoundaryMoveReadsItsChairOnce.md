@@ -1,0 +1,3 @@
+# server/src/tournament/aBoundaryMoveReadsItsChairOnce.law.test.ts
+
+When a boundary drain read its balancer board itself at a parked source's hand boundary, that read is the read at the door: the first move into each destination takes its chair from it while it is at most `DOOR_BOARD_MAX_AGE_MS` (150 ms) old, and no second read of the same rows stands between the park and the move; a plan prepared under the hold, an older board, a second move into one destination, a destination the board does not hold and a destination a break claimed meanwhile all read at the door as before; a chair lost in that window is refused by the database door, rolled back and retried on a fresh read with a new request id; only the boundary drain passes a board, and only one it read fresh.
