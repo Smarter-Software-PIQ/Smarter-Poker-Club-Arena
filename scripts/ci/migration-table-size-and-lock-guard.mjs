@@ -503,6 +503,40 @@ function parseTargetTableList(listText, { allowOnlyAndStar = false } = {}) {
 }
 
 /**
+ * The tables whose production size Check 1 has to know for this file: the
+ * target of every CREATE [UNIQUE] INDEX CONCURRENTLY the size ceiling applies
+ * to (same version floor, window, exemption and extended-budget rules as
+ * tableSizeAndLockFindings). Empty when the ceiling asks nothing of the file.
+ *
+ * WHY (2026-12-16). Check 1 skips a table it has no size for, which is right
+ * for a table the same pull request creates and wrong when no sizes were
+ * loaded at all: with table-stats.json absent or empty the ceiling compared
+ * nothing and passed everything, the same silent pass that let
+ * 20261216163000 reach the 42 GB cash_cluster_events. The caller
+ * (migration-guards-before-merge.mjs) uses this list to answer UNKNOWN, never
+ * pass, when it has such a file and no sizes.
+ *
+ * @param {string} file
+ * @param {string} sql
+ * @returns {string[]} qualified table names, deduplicated
+ */
+export function sizeCheckedConcurrentIndexTables(file, sql) {
+  const basename =
+    String(file ?? '')
+      .split('/')
+      .pop() ?? '';
+  const verMatch = /^(\d{14})(?:_|$)/.exec(basename);
+  if (verMatch && verMatch[1] < TABLE_SIZE_AND_LOCK_GUARD_FROM) return [];
+  const rawSql = String(sql ?? '');
+  if (declaresMaintenanceWindow(rawSql)) return [];
+  if (largeTableIndexExemption(rawSql)) return [];
+  const budget = concurrentIndexBudget(basename, rawSql);
+  if (budget.statementMs > DEFAULT_ORDINARY_CONCURRENT_STATEMENT_MS) return [];
+  const statements = splitTopLevelBy(stripCommentsAndDollarQuotes(rawSql), ';');
+  return [...new Set(extractConcurrentIndexes(rawSql, statements).map((entry) => entry.table))];
+}
+
+/**
  * Evaluate a migration for:
  *   1. Large-table CREATE [UNIQUE] INDEX CONCURRENTLY (rel_pages > MAX_ORDINARY_CONCURRENT_INDEX_PAGES)
  *   2. Hot-table ACCESS EXCLUSIVE / write-blocking DDL outside `-- @install-window: daily-maintenance`

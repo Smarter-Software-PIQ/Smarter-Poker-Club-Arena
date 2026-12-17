@@ -1,0 +1,3 @@
+# tests/a-failed-concurrent-build-leaves-no-stub.law.test.ts
+
+When the migration applier's own CREATE INDEX CONCURRENTLY fails, it removes exactly the INVALID index that build left (absent before the build was sent, on the named table, not unique, identity or constraint) with one DROP INDEX CONCURRENTLY and proves it gone, and never touches an index that was already there; and the pre-merge concurrent-index size ceiling answers UNKNOWN, never pass, when no production table sizes were loaded (incident "Merged Migration Not Installed", 2026-12-16: a 600 s build on the 42 GB cash_cluster_events left a stub that blocked three migrations for three hours and stayed in production fifteen hours).

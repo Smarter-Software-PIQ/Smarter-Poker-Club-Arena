@@ -95,6 +95,7 @@ import {
   stripCommentsAndDollarQuotes,
   buildTableStatsMap,
   tableSizeAndLockFindings,
+  sizeCheckedConcurrentIndexTables,
 } from './migration-table-size-and-lock-guard.mjs';
 
 export {
@@ -109,7 +110,27 @@ export {
   stripCommentsAndDollarQuotes,
   buildTableStatsMap,
   tableSizeAndLockFindings,
+  sizeCheckedConcurrentIndexTables,
 };
+
+/**
+ * The checked files whose concurrent-index size ceiling cannot be judged
+ * because no table sizes were loaded at all. Empty when sizes were loaded or
+ * no checked file builds a concurrent index the ceiling applies to.
+ *
+ * @param {Array<{name: string, sql: string}>} files
+ * @param {Array<unknown>} tableStatsRows
+ * @returns {Array<{name: string, tables: string[]}>}
+ */
+export function unsizedConcurrentIndexFiles(files, tableStatsRows) {
+  if (Array.isArray(tableStatsRows) && tableStatsRows.length > 0) return [];
+  const out = [];
+  for (const file of Array.isArray(files) ? files : []) {
+    const tables = sizeCheckedConcurrentIndexTables(file.name, file.sql);
+    if (tables.length) out.push({ name: file.name, tables });
+  }
+  return out;
+}
 
 const MD5 = /^[0-9a-f]{32}$/;
 
@@ -1196,6 +1217,21 @@ function rehearse() {
     say(
       `- table-size metadata: loaded ${tableStatsRows.length} tables from table-stats.json (ordinary concurrent-index ceiling: ${MAX_ORDINARY_CONCURRENT_INDEX_PAGES} rel_pages).`
     );
+  } else {
+    // A SIZE CEILING WITH NO SIZES IS NOT A PASS (2026-12-16). Check 1 skips a
+    // table it has no size for, so with no sizes loaded it would pass a
+    // concurrent build on any table, 42 GB included. Say which files it could
+    // not judge and answer UNKNOWN.
+    const unsized = unsizedConcurrentIndexFiles(
+      plan.checked.map((name) => ({ name, sql: readFileSync(join(MIG_DIR, name), 'utf8') })),
+      tableStatsRows
+    );
+    if (unsized.length) {
+      say(
+        `- **UNKNOWN**: table-stats.json is missing or empty, so the concurrent-index size ceiling (${MAX_ORDINARY_CONCURRENT_INDEX_PAGES} rel_pages) cannot be judged for ${unsized.map((u) => `\`${u.name}\` (${u.tables.join(', ')})`).join('; ')}; this is not a pass.`
+      );
+      return 2;
+    }
   }
 
   // Static answers first, before any file or event trigger touches the copy.

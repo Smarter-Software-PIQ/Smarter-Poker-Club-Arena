@@ -10,6 +10,7 @@ import { readAppearanceRoots } from './support/appearancePreviewObservation';
 import { rawProfileHeading } from './support/rawProfileHeading';
 import { navigateToRenderedProfile } from './support/renderedProfileNavigation';
 import { readProfileInterfaceMode } from './support/profileInterfaceMode';
+import { expectedHeaderPortraitSrc } from './support/headerPortraitSource';
 import { walletPlayableAmount } from './support/walletPlayableAmount';
 import { expectedWalletChipDisplay } from './support/walletExpectedDisplay';
 
@@ -161,9 +162,16 @@ function observeAccountSignal(page: Page, userId: string) {
     })
   );
 }
-async function expectHeaderPortrait(page: Page, url: string) {
+// `storedUrl` is the value saved in profiles.arena_avatar_url. The header draws
+// library art from the World Hub origin (see support/headerPortraitSource.ts),
+// so the exact rendered address is derived from the stored value, never loosened
+// to a suffix or pattern: a different avatar or a different origin still fails.
+async function expectHeaderPortrait(page: Page, storedUrl: string) {
   const portrait = page.locator('button[aria-label="My Profile"] span img').first();
-  await expect(portrait).toHaveAttribute('src', url, { timeout: PRODUCTION_RESPONSE_TIMEOUT });
+  const rendered = expectedHeaderPortraitSrc(storedUrl);
+  await expect(portrait).toHaveAttribute('src', rendered, {
+    timeout: PRODUCTION_RESPONSE_TIMEOUT,
+  });
   await expect
     .poll(
       () =>
@@ -173,6 +181,11 @@ async function expectHeaderPortrait(page: Page, url: string) {
       { timeout: PRODUCTION_RESPONSE_TIMEOUT }
     )
     .toBe(true);
+  // The image that finished loading is that same address, not a fallback the
+  // header swapped in after an error.
+  expect(
+    await portrait.evaluate((image) => (image instanceof HTMLImageElement ? image.currentSrc : ''))
+  ).toBe(rendered);
 }
 
 function preview(studio: Locator) {
