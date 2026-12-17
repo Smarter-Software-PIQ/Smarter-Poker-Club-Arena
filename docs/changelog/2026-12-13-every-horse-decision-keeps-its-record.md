@@ -29,7 +29,7 @@ Each accepted Horse decision, in cash, tournament and Lightning hands of every g
 
 After the hand's own commit, the records go to a new table, `ca_horse_decision_records` (migration 20261214035854),
 one row per hand, through their own detached writer (`server/src/services/HorseDecisionRecords.ts`). The writer is
-never awaited, never throws, gives up after 5 seconds, sheds past 32 open writes or 100 hands a minute, and rests after
+never awaited, never throws, gives up after 5 seconds, sheds past 32 open writes or 300 hands a minute (100 from December 14 to 17), and rests after
 a failure. A failed write loses only that record.
 
 To read a decision with its cards: join `ca_horse_decision_records` (each element of `decisions`) to
@@ -49,8 +49,11 @@ over six hours (9.0 a hand), about 400,000 decisions a day. On the flag-off chec
 record averaged 128 bytes (largest 412), so a stored hand is about 1.3 KB with its row and index overhead: about
 44,000 inserts and 58 MB a day today. Every hand is kept 30 days, the same for every hand whether or not a person
 was dealt in (a Horse hand is treated like a real hand: retention is never tiered by who was seated), then removed by
-a bounded `pg_cron` job every ten minutes. At today's volume the table holds about 1.7 GB. The writer's ceiling (100
-hands a minute, about 3.2 times today's volume) caps it at about 190 MB a day and 5.6 GB held, whatever the volume.
+a bounded `pg_cron` job every ten minutes. At today's volume the table holds about 1.7 GB. The writer's ceiling was 100
+hands a minute until December 17, sized on the daily average; it shed 23 to 35% of the 8 PM and 9 PM hours, whose
+busiest minute holds 229 hands. It is 300 since (1.3 times that minute): a runaway guard, 15.2 GB held if every minute
+of 30 days ran at it. Storage is bounded by the one 30-day retention, never by shedding
+(`2026-12-17-decision-records-are-kept-at-the-evening-peak.md`).
 
 ## What it does not change
 

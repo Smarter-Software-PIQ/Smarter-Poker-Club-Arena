@@ -10,7 +10,8 @@
  * BOUNDED. At most HORSE_DECISION_RECORDS_IN_FLIGHT_MAX writes are open at once and at most
  * HORSE_DECISION_RECORDS_PER_MINUTE_MAX rows are sent per minute by one engine process; past either, the hand's record
  * is shed and counted. After a failed write the writer rests (one minute, doubling to ten) so a missing table or a
- * struggling database is not asked again for every hand. The tally is on horseDecisionRecordsTally() for /health.
+ * struggling database is not asked again for every hand. The tally (kept, shed by cause, failed, timed out) is
+ * horseDecisionRecordsTally(), published on the engine's /health as `horseDecisionRecords`.
  */
 import { supabase } from './supabase/client.js';
 import { reportThrottled } from './errorReporter.js';
@@ -25,11 +26,23 @@ export { HORSE_DECISION_RECORDS_TABLE };
 export const HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS = 5_000;
 export const HORSE_DECISION_RECORDS_IN_FLIGHT_MAX = 32;
 /**
- * 100 hands a minute is 144,000 a day: about 3.2 times the 44,437 hands of the 24 hours to 2026-12-13 21:45 CST. Every
- * hand is kept 30 days, so at the measured ~1.3 KB a stored hand this caps the table at about 190 MB a day and 5.6 GB
- * held, whatever the volume. Past it, records are shed and counted (shedPerMinute), never queued.
+ * A RUNAWAY GUARD ABOVE THE BUSIEST MEASURED MINUTE, NOT A STORAGE BUDGET (lane lead-21, 2026-12-17).
+ *
+ * It was 100 from December 14 to 17, sized on the DAILY average (44,437 hands a day is 31 a minute). Hands are not
+ * played evenly: measured on hand_history for the seven days to 2026-12-17 06:00 CST (365,325 hands, 52,189 a day),
+ * the busiest 60 seconds held 229 hands, 226 in one clock minute, and the 8 PM hour averages 124 a minute. So the
+ * ceiling shed records in the hours people play: on December 16 the 8 PM hour kept 5,426 rows of 8,362 hands (65%)
+ * and the 9 PM hour 5,177 of 6,713 (77%), about 4,470 hands unrecorded, and it clipped the busiest minutes of eight
+ * other hours of the day (7,915 of the week's five-second marks had more than 100 hands in the minute before them).
+ *
+ * 300 is 1.3 times the busiest measured 60 seconds: no minute of those seven days would have shed. Storage is bounded
+ * by the ONE 30-day retention every hand has (never by shedding, and never differently for a hand with a person): a
+ * stored hand is 1,175 bytes with its index (146 MB for 124,454 rows), so today's volume is 61 MB a day and 1.84 GB
+ * held. The ceiling itself, if every minute of 30 days ran at it, is 432,000 hands and 508 MB a day, 15.2 GB held;
+ * should the table ever need to be smaller, shorten the retention for every hand. Past the ceiling records are shed
+ * and counted (shedPerMinute, on /health as horseDecisionRecords), never queued.
  */
-export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = 100;
+export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = 300;
 export const HORSE_DECISION_RECORDS_REST_MIN_MS = 60_000;
 export const HORSE_DECISION_RECORDS_REST_MAX_MS = 600_000;
 
@@ -37,6 +50,8 @@ const tally = {
   handsWritten: 0,
   decisionsWritten: 0,
   writesFailed: 0,
+  /** Of writesFailed, the writes that gave up at HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS. */
+  writesTimedOut: 0,
   shedInFlight: 0,
   shedPerMinute: 0,
   shedResting: 0,
@@ -57,6 +72,7 @@ export function resetHorseDecisionRecordsWriterForTest(): void {
   tally.handsWritten = 0;
   tally.decisionsWritten = 0;
   tally.writesFailed = 0;
+  tally.writesTimedOut = 0;
   tally.shedInFlight = 0;
   tally.shedPerMinute = 0;
   tally.shedResting = 0;
@@ -120,6 +136,7 @@ export async function writeHorseDecisionRecords(
           : Math.min(restMs * 2, HORSE_DECISION_RECORDS_REST_MAX_MS);
       restUntil = Date.now() + restMs;
       tally.lastError = horseHandReceiptFailureText(error);
+      if (tally.lastError.startsWith('timeout')) tally.writesTimedOut += 1;
       reportThrottled(
         'HorseDecisionRecords.write_failed',
         `horse decision records not written: ${tally.lastError}`

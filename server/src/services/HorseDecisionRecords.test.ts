@@ -145,6 +145,36 @@ describe('the decision-record writer', () => {
     await Promise.all(open);
   }, 15_000);
 
+  /* MEASURED (hand_history, seven days to 2026-12-17 06:00 CST): the busiest 60 seconds held 229 hands and the
+     busiest clock minute 226 (December 16, 8 PM hour). At the ceiling of 100 in force December 14 to 17 that minute
+     kept 100 records. */
+  it('keeps every hand of the busiest measured minute, with headroom', async () => {
+    const BUSIEST_MEASURED_60_SECONDS = 229;
+    expect(HORSE_DECISION_RECORDS_PER_MINUTE_MAX).toBeGreaterThanOrEqual(
+      Math.ceil(BUSIEST_MEASURED_60_SECONDS * 1.25)
+    );
+    for (let i = 0; i < BUSIEST_MEASURED_60_SECONDS; i++)
+      await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    expect(h.sent.length).toBe(BUSIEST_MEASURED_60_SECONDS);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      handsWritten: BUSIEST_MEASURED_60_SECONDS,
+      shedPerMinute: 0,
+      shedInFlight: 0,
+      shedResting: 0,
+    });
+  }, 15_000);
+
+  it('counts a write that timed out apart from the other failures', async () => {
+    h.mode = 'error';
+    await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    expect(horseDecisionRecordsTally()).toMatchObject({ writesFailed: 1, writesTimedOut: 0 });
+    resetHorseDecisionRecordsWriterForTest();
+    h.mode = 'hang';
+    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).toBe(0);
+    expect(horseDecisionRecordsTally()).toMatchObject({ writesFailed: 1, writesTimedOut: 1 });
+    expect(horseDecisionRecordsTally().lastError).toMatch(/^timeout/);
+  }, 15_000);
+
   it('writes nothing for a hand with no Horse record or an unknown roster', async () => {
     expect(await writeHorseDecisionRecords(HAND, META, [], ROSTER)).toBe(0);
     expect(await writeHorseDecisionRecords(HAND, META, RECORDS, undefined)).toBe(0);
