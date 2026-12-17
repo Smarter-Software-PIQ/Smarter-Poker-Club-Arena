@@ -26,6 +26,7 @@ DECLARE
   op uuid := gen_random_uuid();
   lease uuid := gen_random_uuid();
   resume uuid := gen_random_uuid();
+  sess uuid := gen_random_uuid();
   day1 uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid()];
   day2 uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid()];
   u uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
@@ -88,6 +89,8 @@ BEGIN
   INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
   VALUES (c, op, 'owner', 'active', 0, now() - interval '30 days');
   UPDATE public.clubs SET owner_id = op WHERE id = c;
+  -- A live browser session for the operator (the staged create door asks for one).
+  INSERT INTO auth.sessions (id, user_id, created_at, updated_at) VALUES (sess, op, now(), now());
   -- REGISTERING, guarantee above the pool: a second launch WOULD fund an overlay.
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status,
       current_players, max_players, min_players, current_level, club_id, prize_pool, total_rake, bounty_pool,
@@ -167,7 +170,7 @@ BEGIN
   -- ----------------------- 2b. the atomic create-plus-seal request (reported)
   v_step := 'staged create request';
   BEGIN
-    PERFORM set_config('request.jwt.claims', jsonb_build_object('role', 'authenticated', 'sub', op)::text, true);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('role', 'authenticated', 'sub', op, 'session_id', sess)::text, true);
     PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
     PERFORM set_config('request.jwt.claim.sub', op::text, true);
     r := public.fn_create_staged_tournament_request(c, jsonb_build_object(
@@ -373,6 +376,8 @@ BEGIN
   -- door answers for a resumed event whose field is decided.
   v_step := 'terminal settlement attempt';
   BEGIN
+    ALTER TABLE public.table_seats DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+    ALTER TABLE public.tournament_players DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
     SET LOCAL session_replication_role = replica; -- fixtures only: bust five, leave one
     UPDATE public.table_seats s SET left_at = clock_timestamp(), stack = 0, status = 'left'
       FROM public.tables tb WHERE tb.id = s.table_id AND tb.tournament_id = e AND s.user_id <> u[4] AND s.left_at IS NULL;
@@ -383,7 +388,9 @@ BEGIN
      WHERE tournament_id = e AND user_id <> u[4];
     UPDATE public.tournament_players SET chips = total WHERE tournament_id = e AND user_id = u[4];
     SET LOCAL session_replication_role = origin;
-    r := public.fn_complete_tournament_terminal(e, u[4], 'final');
+    ALTER TABLE public.table_seats ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+    ALTER TABLE public.tournament_players ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+    r := public.fn_complete_tournament_terminal(e, u[4], 'places');
     v_terminal := 'answered: ' || left(r::text, 500) || ' | status ' || (SELECT status FROM public.tournaments WHERE id = e);
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_ctx = PG_EXCEPTION_CONTEXT;
