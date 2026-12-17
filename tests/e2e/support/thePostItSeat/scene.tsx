@@ -2,7 +2,7 @@
  * THE SEAT POST-IT SCENE: a phone or desktop table built from the real
  * components, for tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts.
  *
- * Real SeatSlot on the real ring (tableSeatGeometry, fitSeatToViewport), the
+ * Real SeatSlot on the real ring (tableSeatGeometry, fitTableSeats), the
  * real ActionPanel in the real action bar, and the note surfaces wired the
  * way TablePage wires them: `useSeatNotePreview` for the card,
  * `facedAggressorSeat` for the strip, `useNotedPlayerSatDown` for the toast,
@@ -24,7 +24,7 @@ import { seatLayoutFor } from '../../../../src/lib/tableSeatGeometry';
 import {
   betChipOffsetPx,
   chipCollectOffsetPx,
-  fitSeatToViewport,
+  fitTableSeats,
   seatPodPx,
 } from '../../../../src/components/table/tableGeometry';
 import { useProtectedCardLayout } from '../../../../src/hooks/useProtectedCardLayout';
@@ -125,16 +125,25 @@ function Scene() {
   );
 
   const width = innerWidth;
-  const positions = seatLayoutFor(n).map((p) =>
-    fitSeatToViewport(
-      p,
-      size,
-      width,
-      seatPodPx(width, p.y === 100, size.w, { seats: n, canvasHeightPx: size.h }),
-      scalerRef.current?.getBoundingClientRect().left,
-      n
-    )
-  );
+  // Placed through fitTableSeats like the live table. This scene mounts the
+  // embedded table page (no desktop stage, no .table-page--desktop-ui), so
+  // the desktop rail is off here: the rail belongs to the desktop UI page,
+  // which the Cobalt fixture in table-proportions.spec.ts measures. Turning
+  // it on here drew a hybrid production never draws and WebKit's settle
+  // check timed out on it (CSS Beat shard 9, 2026-12-17).
+  const positions = fitTableSeats({
+    ring: seatLayoutFor(n),
+    isHero: (p) => p.y === 100,
+    canvas: size,
+    stageWidthPx: width,
+    canvasLeftPx: scalerRef.current?.getBoundingClientRect().left,
+    portraitViewport: size.h > size.w,
+    desktopRail: false,
+    landscape: false,
+    tournament: false,
+    outboardSideLanes: false,
+    portraitTaper: undefined,
+  });
   const facing = scene.action === 'facing';
   const facingNow = facing;
   const aggressor = scene.aggressor ?? 2;

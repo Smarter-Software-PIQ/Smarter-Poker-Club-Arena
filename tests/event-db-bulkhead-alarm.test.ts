@@ -41,6 +41,24 @@ describe('event database bulkhead Prometheus telemetry and early-warning alarms'
     expect(open!.annotations?.runbook).toBe('docs/runbooks/event-db-bulkhead.md');
   });
 
+  it('pages early, with the cause named, when between-hands calls wait over 250 ms in the bulkhead (2026-12-16)', () => {
+    const waiting = rule('EventDbBetweenHandsCallsWaiting');
+    expect(waiting, 'EventDbBetweenHandsCallsWaiting alert missing').toBeDefined();
+    expect(waiting!.expr).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="high"}');
+    expect(waiting!.expr).toContain(
+      'poker_event_db_bulkhead_queue_wait_ms_bucket{priority="high",le="250"}'
+    );
+    expect(waiting!.for).toBe('5m');
+    expect(waiting!.labels).toMatchObject({ severity: 'warning', component: 'database' });
+    expect(waiting!.annotations?.runbook).toBe('docs/runbooks/event-db-bulkhead.md');
+    // The series it reads is produced by the running engine today, so the rule never reads nothing.
+    const bulkheadSrc = readFileSync(
+      join(ROOT, 'server/src/services/supabase/eventDatabaseBulkhead.ts'),
+      'utf8'
+    );
+    expect(bulkheadSrc).toContain('poker_event_db_bulkhead_queue_wait_ms_bucket{priority=');
+  });
+
   it('publishes all eventDbBulkhead Prometheus series from GameServer /metrics at cold start', () => {
     const bulkheadSrc = readFileSync(
       join(ROOT, 'server/src/services/supabase/eventDatabaseBulkhead.ts'),
@@ -71,5 +89,6 @@ describe('event database bulkhead Prometheus telemetry and early-warning alarms'
     expect(script).toContain('event-db-bulkhead.test.yml');
     expect(script).toContain('alertname=EventDbBulkheadSaturated');
     expect(script).toContain('alertname=EventDbBulkheadOpen');
+    expect(script).toContain('alertname=EventDbBetweenHandsCallsWaiting');
   });
 });

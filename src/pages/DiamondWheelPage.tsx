@@ -652,6 +652,7 @@ export default function DiamondWheelPage() {
       return 'Pick Your Diamond Card Before Another Spin';
     if (preparationError) return preparationError;
     if (!validSpinAmount(price)) return 'Choose A Positive Whole Number Of Diamonds';
+    // ref-read-in-memo: quotedEntry is written with setState(next) in the same tick, and state and price are deps
     if (quoting || (hasVariableEntry(state.contract_version) && quotedEntry.current !== price))
       return 'Checking Your Spin';
     if (!state.available)

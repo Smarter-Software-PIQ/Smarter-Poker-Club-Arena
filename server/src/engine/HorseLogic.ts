@@ -4005,13 +4005,21 @@ export function bubblePressure(
  * snapshot. Shared by icmRisk and heroBubbleFactor so both price the same
  * vector.
  */
+/**
+ * The context's stack vector with hero placed by identity at `heroChips` (CHIPS, never big blinds: 2026-12-17 icm21).
+ * Until then this took big blinds and rebuilt the chips as stackBB * bigBlind, so a caller holding the chips passed
+ * chips / bigBlind and got back a stack that differs from them in the last bit for about one value in eight. The
+ * caller's risk (the raw chips) then left hero a dust stack where he busts, and the bust was valued as a survival
+ * (icmBustPaysPlace off: the factor fell from 4.7 to 1.3 on real final tables). Callers that hold the chips pass
+ * them; callers that hold big blinds pass stackBB * gs.bigBlind (the same number as before). Pinned by
+ * aPairwisePrizeFactorIsExactMalmuthHarville.law.test.ts.
+ */
 function realIcmInputs(
   gs: HorseGameStateV2,
   explicit: NonNullable<HorseGameStateV2['tournament']>,
-  stackBB: number,
+  heroChips: number,
   heroUserId?: string
 ): { stacks: number[]; payouts: number[]; heroIdx: number; riskChips: number } | null {
-  const heroChips = stackBB * gs.bigBlind;
   const stacks = (explicit.stacks ?? []).slice();
   // The current stack can equal another player's cached stack after
   // chips enter the pot. Use the identity map from that same snapshot;
@@ -4093,7 +4101,7 @@ function heroBubbleFactor(
     return null;
   }
   try {
-    const inputs = realIcmInputs(gs, explicit, stackBB, heroUserId);
+    const inputs = realIcmInputs(gs, explicit, stackBB * gs.bigBlind, heroUserId);
     if (!inputs) return null;
     // A call against a shorter jam risks only the chips contested.
     const risk =
@@ -4317,7 +4325,7 @@ function opponentPayJumpFactorUncached(
     !t.stackByUser
   )
     return null;
-  const inputs = realIcmInputs(gs, t, heroChips / gs.bigBlind, heroUserId);
+  const inputs = realIcmInputs(gs, t, heroChips, heroUserId);
   if (!inputs) return null;
   const observed = Object.hasOwn(t.stackByUser, opponent.userId)
     ? t.stackByUser[opponent.userId]
@@ -4445,7 +4453,7 @@ function satelliteSeatBubbleFactorOf(
   )
     return null;
   try {
-    const inputs = realIcmInputs(gs, t, heroBehindChips / gs.bigBlind, heroUserId);
+    const inputs = realIcmInputs(gs, t, heroBehindChips, heroUserId);
     if (!inputs) return null;
     const { stacks, payouts, heroIdx } = inputs;
     if (holdersOnly) {
@@ -5484,7 +5492,7 @@ export function postflopWagerPayoutPrice(
     !Array.isArray(t.payoutPct) ||
     t.payoutPct.length < 1 ||
     !(gs.bigBlind > 0) ||
-    realIcmInputs(gs, t, stackBB, heroUserId) === null
+    realIcmInputs(gs, t, stackBB * gs.bigBlind, heroUserId) === null
   )
     return 'unknown';
   return (riskChips: number) => {
@@ -5558,7 +5566,7 @@ function icmRisk(
     gs.bigBlind > 0
   ) {
     try {
-      const inputs = realIcmInputs(gs, explicit, stackBB, heroUserId);
+      const inputs = realIcmInputs(gs, explicit, stackBB * gs.bigBlind, heroUserId);
       if (!inputs) {
         lastIcmPath = 'identity_unavailable';
         throw new Error('icm_hero_identity_unavailable');

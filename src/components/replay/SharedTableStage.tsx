@@ -37,7 +37,7 @@ import {
   betChipOffsetPx,
   boardCardWidthPx,
   chipCollectOffsetPx,
-  fitSeatToViewport,
+  fitTableSeats,
   seatPodPx,
   tabledCardWidthPx,
   POT_ANCHOR_PCT,
@@ -229,9 +229,19 @@ export default function SharedTableStage({
     portraitTaper: heroSeat ? undefined : 0,
     portraitViewport,
   };
-  const fallbackPositions = ring.map((pos, i) =>
-    fitSeatToViewport(pos, markerSize, size.viewport, pods[i], size.left, ring.length)
-  );
+  const fallbackPositions = fitTableSeats({
+    ring,
+    isHero: (pos) => pos.y >= 100 && pos.x === 50,
+    canvas: size,
+    stageWidthPx: size.viewport,
+    canvasLeftPx: size.left,
+    portraitViewport,
+    desktopRail: markerSize.desktopRail,
+    landscape: false,
+    tournament: isTournament,
+    outboardSideLanes: false,
+    portraitTaper: markerSize.portraitTaper,
+  });
   const hasGeometry = geometry?.seats.length === ring.length;
   const fitted = [...fallbackPositions];
   if (hasGeometry) {
