@@ -130,7 +130,7 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     const client = read('server/src/services/supabase/client.ts');
     expect(client).toContain('export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;');
     expect(client).toContain('export async function warmSupabaseKeepAlivePool(');
-    expect(client).toContain('/rest/v1/');
+    expect(client).toContain("export const SUPABASE_KEEP_ALIVE_WARM_PATH = '/auth/v1/health';");
 
     const gameServer = read('server/src/GameServer.ts');
     expect(gameServer).toContain('warmSupabaseKeepAlivePool');

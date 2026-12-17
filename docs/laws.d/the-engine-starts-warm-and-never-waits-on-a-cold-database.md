@@ -1,0 +1,3 @@
+# server/src/services/supabase/theEngineStartsWarmAndNeverWaitsOnAColdDatabase.law.test.ts
+
+On the real undici pool the engine uses: the boot warm-up's probes (a GET, never a HEAD) leave keep-alive sockets that the first calls after boot reuse with no new connection; a count read (supabase-js `head: true`, an HTTP HEAD) keeps its socket on that pool while callers read the same status, count header and body; a database that accepts and never answers holds the warm-up only for its own deadline (2 s in production); and every way the engine starts (leader, standby, handoff successor, takeover) awaits the warm-up before the leadership claim.
