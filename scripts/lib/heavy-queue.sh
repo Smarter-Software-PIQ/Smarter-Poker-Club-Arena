@@ -43,10 +43,17 @@
 #   CA_HEAVY_QUEUE_MAX_AGE=<s>    longest a ticket may hold a slot before it is
 #                                 reaped (default max(7200, 10 x median run);
 #                                 see "A SLOT IS NEVER HELD FOREVER" below)
+#   HQ_LOCK_HOLDER=1              set ONLY by a caller that holds the clone push lock
+#                                 (scripts/agent-push.sh): admitted at once, see
+#                                 "THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT"
+#   CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS=off  queue the lock holder like any job (tests)
 #   HQ_HELD_TICKET                set while a slot is held; a nested acquire in a
 #                                 child (the pre-push hook under agent-push) is a
 #                                 no-op, so one push never takes two slots.
 # Bash 3.2 compatible (macOS /bin/bash).
+
+# The lock-holder admission is asked for per call (HQ_LOCK_HOLDER=1 hq_acquire ...), never inherited.
+unset HQ_LOCK_HOLDER 2>/dev/null || true
 
 hq_say() { printf '[heavy-queue] %s\n' "$*" >&2; }
 
@@ -287,6 +294,46 @@ hq_ticket_stale() {
   return 1
 }
 
+# A TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT (2026-12-17). Pushes from
+# branches cut before #13548 still run their own copy of agent-push.sh, which
+# takes a heavy slot FIRST and then waits up to an hour in
+# `push-lock.mjs wait-acquire` while holding it. Current code takes the clone
+# push lock first and the slot second. The two orders deadlock: at 12:33
+# Chicago on 2026-12-17 all seven RUNNING tickets were old-order pushes idling
+# in wait-acquire, and the push-lock holder (current order) sat WAITING behind
+# them for a slot, so no push moved until CA_HEAVY_QUEUE_MAX_WAIT (45 min)
+# expired. A holder that is waiting for the push lock is doing no heavy work
+# and cannot proceed until the lock moves, so its ticket is IDLE: it is never
+# counted ahead of a waiter and never counted as running for the load gate.
+# It is not reaped (its holder is alive and within its limits); it simply
+# stops blocking the line.
+# Prints the --pid values of every live `push-lock.mjs wait-acquire`, one per
+# line. CA_HEAVY_QUEUE_LOCK_WAITERS_FILE overrides the ps scan (tests).
+hq_push_lock_waiters() {
+  if [ -n "${CA_HEAVY_QUEUE_LOCK_WAITERS_FILE:-}" ]; then
+    grep -E '^[0-9]+$' "$CA_HEAVY_QUEUE_LOCK_WAITERS_FILE" 2>/dev/null
+    return 0
+  fi
+  ps -A -o command= 2>/dev/null | awk '
+    /push-lock\.mjs wait-acquire/ {
+      for (i = 1; i < NF; i++) if ($i == "--pid" && $(i + 1) ~ /^[0-9]+$/) print $(i + 1)
+    }'
+  return 0
+}
+
+# Is ticket $1 IDLE (its holder pid is in the waiter list $2, newline separated)?
+hq_ticket_idle() {
+  local pid
+  pid=$(hq_field "$1" pid)
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  case "
+${2:-}
+" in *"
+$pid
+"*) return 0 ;; esac
+  return 1
+}
+
 # ", about N min (a heavy job typically runs M min)" for place $2 with $3 slots; empty without history.
 hq_eta_note() {
   local typ waves
@@ -440,8 +487,39 @@ hq_failopen() {
   HQ_TICKET=
 }
 
+# THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT (2026-12-17, harden21).
+#
+# WHAT BROKE. #13548 made scripts/agent-push.sh take the clone push lock
+# (scripts/ops/push-lock.mjs) BEFORE its heavy slot, so a lock holder could
+# wait here; pushes from worktrees that had not merged it still took a slot
+# FIRST and then waited for the lock. On 2026-12-17 the holder of the lock
+# (agent/plo-lead21/determinism-inputs, from 11:53 AM Chicago) waited here for
+# a slot while every running slot was a push waiting for that lock: a cycle,
+# broken only when the waiters ran out their 3600 s lock budget, one by one.
+#
+# THE RULE. The lock is single, so the push holding it is the one push that
+# can make progress; every other push is waiting for it. It is admitted at
+# once, above the slot count, and the cycle cannot form whatever order an
+# older checkout takes the two in. At most ONE such admission exists at a time
+# (the ticket carries lockholder=1; a second live one queues normally), so the
+# Mac runs at most slots + 1 heavy jobs. Every check still runs.
+# Pinned by tests/a-push-holding-the-clone-lock-never-waits-for-a-slot.law.test.ts.
+hq_live_lockholder() { # $1 queue dir, $2 own ticket: is another live ticket admitted as the lock holder?
+  local other maxage
+  maxage=$(hq_max_age "$1")
+  for other in "$1"/tickets/*; do
+    case "$other" in *.run | *'*') continue ;; esac
+    [ "$other" = "$2" ] && continue
+    [ -f "$other" ] && [ -f "$other.run" ] || continue
+    [ "$(hq_field "$other" lockholder)" = 1 ] || continue
+    hq_ticket_stale "$other" "$maxage" >/dev/null && continue
+    return 0
+  done
+  return 1
+}
+
 hq_acquire() {
-  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why
+  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why idle
   HQ_STATE=
   HQ_TICKET=
   if [ "${CA_HEAVY_QUEUE:-on}" = off ]; then
@@ -476,6 +554,15 @@ hq_acquire() {
   fi
   hq_unlock "$q"
   HQ_TICKET=$t
+  if [ "${HQ_LOCK_HOLDER:-}" = 1 ] && [ "${CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS:-on}" != off ] && ! hq_live_lockholder "$q" "$t"; then
+    printf 'lockholder=1\n' >> "$t" 2>/dev/null
+    date +%s > "$t.run" 2>/dev/null
+    HQ_STATE=admitted
+    HQ_HELD_TICKET=$t
+    export HQ_HELD_TICKET
+    hq_say "admitted $label at once: it holds the clone push lock, and the pushes waiting for that lock may hold every slot (one extra slot at most; no check is skipped)."
+    return 0
+  fi
   slots=$(hq_slots)
   max=${CA_HEAVY_QUEUE_MAX_WAIT:-2700}
   poll=${CA_HEAVY_QUEUE_POLL:-2}
@@ -492,6 +579,7 @@ hq_acquire() {
     ahead=0
     running=0
     maxage=$(hq_max_age "$q")
+    idle=$(hq_push_lock_waiters)
     for other in "$q"/tickets/*; do
       case "$other" in *.run | *'*') continue ;; esac
       [ "$other" = "$t" ] && break
@@ -500,6 +588,10 @@ hq_acquire() {
       # stale: its slot is free (see "A SLOT IS NEVER HELD FOREVER").
       if why=$(hq_ticket_stale "$other" "$maxage"); then
         hq_reap "$other" "$why"
+      elif hq_ticket_idle "$other" "$idle"; then
+        # Waiting for the push lock: no heavy work, holds no slot (see "A
+        # TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT").
+        :
       else
         ahead=$((ahead + 1))
         [ -f "$other.run" ] && running=$((running + 1))

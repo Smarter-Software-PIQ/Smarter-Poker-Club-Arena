@@ -334,6 +334,8 @@ trap 'request_stop "push step exceeded ${AGENT_PUSH_PUSH_TIMEOUT_SECONDS}s timeo
 # holder is this shell's pid: a lock the calling wrapper holds stays held.
 PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"
 PUSH_LOCK_TAKEN=
+# Set only after wait-acquire returned 0 for THIS push (never inherited from the environment).
+PUSH_LOCK_HELD=
 # The shared clone's git common directory, read once while the worktree is
 # certainly here: a release must still work after the worktree is deleted.
 PUSH_LOCK_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
@@ -766,6 +768,7 @@ case "$push_remote_url" in
       --owner "agent-push.sh push of $BRANCH $HEAD_SHA" --pid "$MAIN_PID" \
       --branch "$BRANCH" --head "$HEAD_SHA" \
       --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
+      --stale-seconds "${AGENT_PUSH_LOCK_STALE_SECONDS:-2700}" \
       ${gate_args[@]+"${gate_args[@]}"}
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -773,6 +776,7 @@ case "$push_remote_url" in
       say "REFUSED: the clone push lock was not held for this push (push-lock.mjs exit $rc); nothing was pushed."
       exit 4
     fi
+    PUSH_LOCK_HELD=1
     ;;
 esac
 
@@ -789,7 +793,10 @@ elif [ "$(uname -s)" = Darwin ]; then
   # load the queue does not see. A broken queue warns and changes nothing.
   # Check the line: bash scripts/heavy-queue.sh status
   if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
+    # A push that holds the clone push lock never waits for a slot (see "THE
+    # CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT" in scripts/lib/heavy-queue.sh):
+    # every running slot may belong to a push waiting for this lock.
+    HQ_OWNER_PID=$MAIN_PID HQ_LOCK_HOLDER=${PUSH_LOCK_HELD:-0} hq_acquire "agent-push $BRANCH" || true
   else
     say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
   fi

@@ -907,6 +907,18 @@ export const horseDecisionFallbacksTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_decision_fallbacks_total',
   'Horse turns that took the legal check/fold because the decision was rejected (label: reason, the closed set in engine/horseDecision/fallbackReason.ts)'
 );
+/**
+ * A HAND'S DECISION RECORD THAT WAS NOT WRITTEN (2026-12-17, harden21; services/HorseDecisionRecords.ts). The record
+ * writer sheds past its per-minute and open-write ceilings, sheds while it rests after a failed write, and loses the
+ * row of a write that failed. Until now each was a field of the /health tally that nothing scraped, so on December
+ * 16 the 100-a-minute ceiling silently shed about 4,470 hands between 8 and 10 PM (65% and 77% kept) and it was
+ * found two days later by hand. Label cause = per_minute | in_flight | resting | write_failed. Read by the alert
+ * HorseBrainDecisionRecordsLost in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
+ */
+export const horseDecisionRecordsLostTotal: Counter = alwaysOnRegistry.counter(
+  'poker_horse_decision_records_lost_total',
+  'Hands whose Horse decision record was not written (label: cause=per_minute|in_flight|resting|write_failed)'
+);
 export const horseSeatUnactableTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_seat_unactable_total',
   'Horse turns where every commit attempt (intended, check, fold) was rejected'

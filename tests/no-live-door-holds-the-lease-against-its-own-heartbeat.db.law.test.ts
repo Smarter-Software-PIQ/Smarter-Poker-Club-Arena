@@ -61,6 +61,10 @@ const ADMITTED_BY_NAME = new Map<string, string>([
     'its FOR UPDATE is a documented barrier that drains every protocol-2 request before the abort; it runs at resume, before any dealer is built',
   ],
   [
+    'fn_ca_prepare_post_reset_welcome_certification_fixture',
+    "it locks only the leases of the certification fixture club's own board tournaments, which no player event runs under, and deletes them in the same transaction (it ends the lease); re-declared byte-for-byte by 20261217161515 apart from its hand_history probe",
+  ],
+  [
     'fn_f06_prepare_mixed_manager_custody',
     'it locks only a lease whose heartbeat is already stale (F06_MIXED_OLD_LEASE_CHANGED otherwise), so no live heartbeat is behind it',
   ],

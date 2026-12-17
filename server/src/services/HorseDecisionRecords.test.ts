@@ -5,6 +5,7 @@
  * Horse seats only. The hand save calls it with `void` after the hand's own commit (everyHorseDecisionKeepsItsRecord
  * law D), so the hand's settlement has already happened and does not wait.
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ import {
   writeHorseDecisionRecords,
 } from './HorseDecisionRecords.js';
 import type { PendingHorseDecisionRecord } from '../engine/HorseDecisionRecord.js';
+import { horseDecisionRecordsLostTotal } from '../observability/engineInstruments.js';
 
 const HAND = '11111111-2222-3333-4444-555555555555';
 const META = {
@@ -180,5 +182,68 @@ describe('the decision-record writer', () => {
     expect(await writeHorseDecisionRecords(HAND, META, RECORDS, undefined)).toBe(0);
     expect(await writeHorseDecisionRecords(HAND, META, [RECORDS[1]], ROSTER)).toBe(0);
     expect(h.sent).toEqual([]);
+  });
+});
+
+// EVERY LOST RECORD IS COUNTED WHERE AN ALARM READS IT (2026-12-17). On December 16 the per-minute ceiling shed about
+// 4,470 evening hands and only the /health tally knew. Each kind of loss now moves the alarm's counter
+// (poker_horse_decision_records_lost_total{cause}, read by HorseBrainDecisionRecordsLost) together with the tally.
+describe('a lost record is counted where the alarm reads it', () => {
+  const lost = (cause: string) => horseDecisionRecordsLostTotal.get({ cause });
+  it('each kind of loss increments the counter by its cause, and the tally agrees', async () => {
+    const before = {
+      per_minute: lost('per_minute'),
+      in_flight: lost('in_flight'),
+      resting: lost('resting'),
+      write_failed: lost('write_failed'),
+    };
+    // per_minute: the minute's ceiling, then 5 more hands in the same minute
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 16, 2, 0, 0) });
+    for (let i = 0; i < HORSE_DECISION_RECORDS_PER_MINUTE_MAX + 5; i++)
+      await writeHorseDecisionRecords(
+        `${HAND.slice(0, -4)}${String(i).padStart(4, '0')}`,
+        META,
+        RECORDS,
+        ROSTER
+      );
+    expect(lost('per_minute') - before.per_minute).toBe(5);
+    expect(horseDecisionRecordsTally().shedPerMinute).toBe(5);
+    // write_failed then resting: a failed write, then the next hand while the writer rests
+    vi.setSystemTime(Date.UTC(2026, 11, 16, 2, 5, 0));
+    h.mode = 'error';
+    await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    expect(lost('write_failed') - before.write_failed).toBe(1);
+    expect(lost('resting') - before.resting).toBe(1);
+    expect(horseDecisionRecordsTally().writesFailed).toBe(1);
+    expect(horseDecisionRecordsTally().shedResting).toBe(1);
+    // in_flight: the open-write ceiling held by hung writes
+    resetHorseDecisionRecordsWriterForTest();
+    h.mode = 'hang';
+    vi.setSystemTime(Date.UTC(2026, 11, 16, 3, 0, 0));
+    const open = Array.from({ length: HORSE_DECISION_RECORDS_IN_FLIGHT_MAX + 2 }, () =>
+      writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)
+    );
+    await Promise.resolve();
+    expect(lost('in_flight') - before.in_flight).toBe(2);
+    expect(horseDecisionRecordsTally().shedInFlight).toBe(2);
+    await vi.advanceTimersByTimeAsync(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS + 10);
+    await Promise.all(open);
+  });
+
+  it('the writer counts a loss in one place only, and the alarm reads that counter', () => {
+    const src = readFileSync(new URL('./HorseDecisionRecords.ts', import.meta.url), 'utf8');
+    // every tally field of a loss is moved only inside noteLost
+    for (const f of ['shedPerMinute', 'shedInFlight', 'shedResting', 'writesFailed'])
+      expect(src.match(new RegExp(`tally\\.${f} \\+= 1`, 'g'))).toHaveLength(1);
+    expect(src.match(/horseDecisionRecordsLostTotal\.inc\(/g)).toHaveLength(1);
+    const rules = readFileSync(
+      new URL('../../../infra/monitoring/alert-rules.yml', import.meta.url),
+      'utf8'
+    );
+    expect(rules).toContain('- alert: HorseBrainDecisionRecordsLost');
+    expect(rules).toContain(
+      'expr: sum by (cause) (increase(poker_horse_decision_records_lost_total[15m])) >= 10'
+    );
   });
 });

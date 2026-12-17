@@ -12,6 +12,11 @@
 //   - WARNS when it changes a path or a database function another lane owns;
 //   - WARNS when a database function it defines is also defined by another
 //     OPEN pull request (with that pull request's number);
+//   - WARNS when it names an alert it fixes ('Alert: <alertname>') that
+//     another OPEN pull request also names, or names the alert's incident
+//     class ('Incident class: <class>') and its lane is not the class's
+//     owning lane in alertOwners.byIncidentClass (one owner per alert,
+//     2026-12-17: #13500 and #13507 built the same hand-gap fix);
 //   - FAILS only when it touches a LOCKED area (release controls) without
 //     declaring that area's lane.
 // It posts one sticky comment (updated in place, never duplicated) when there
@@ -52,7 +57,26 @@ export function validateOwnershipMap(map) {
     if (!Array.isArray(area.paths) || !Array.isArray(area.functions)) problems.push(`area ${i} needs paths and functions arrays`);
     if (area.locked && !area.why) problems.push(`locked area ${i} must say why`);
   });
+  if (map.alertOwners !== undefined) {
+    const byClass = map.alertOwners?.byIncidentClass;
+    if (!byClass || typeof byClass !== 'object' || Array.isArray(byClass)) {
+      problems.push('alertOwners.byIncidentClass must map each incident class to one lane');
+    } else {
+      for (const [cls, lane] of Object.entries(byClass)) {
+        if (!/^[a-z0-9_]+$/.test(cls)) problems.push(`alert owner class ${cls} must be a lower-case incident class`);
+        if (typeof lane !== 'string') problems.push(`incident class ${cls} must name exactly one lane, not ${JSON.stringify(lane)}`);
+        else if (!map.lanes?.[lane]) problems.push(`incident class ${cls} names unknown lane ${lane}`);
+      }
+    }
+  }
   if (problems.length) throw new Error(`invalid ownership map: ${problems.join('; ')}`);
+}
+
+// The one lane that owns every alert of a Reliability Controller incident
+// class, or null when the map does not name one.
+export function alertOwnerLane(map, incidentClass) {
+  const lane = map.alertOwners?.byIncidentClass?.[String(incidentClass || '').trim().toLowerCase()];
+  return typeof lane === 'string' ? lane : null;
 }
 
 function escapeRe(s) {
@@ -135,8 +159,27 @@ export function declaredLane(body) {
   return m ? m[1].toLowerCase() : null;
 }
 
+// 'Alert: <alertname>' lines (one alert per line, or several separated by
+// commas), in the order written, without duplicates.
+export function declaredAlerts(body) {
+  const out = [];
+  for (const m of String(body || '').matchAll(/^[ \t>*_-]*alert[*_]*\s*:[*_]*[ \t]*(.+)$/gim)) {
+    for (const raw of m[1].split(',')) {
+      const name = raw.replace(/[`*]/g, '').trim();
+      if (name && !out.includes(name)) out.push(name);
+    }
+  }
+  return out;
+}
+
+export function declaredIncidentClass(body) {
+  const m = /^[ \t>*_-]*incident[ \t]+class[*_]*\s*:[*_]*\s*[`*_]*([a-z0-9_]+)/im.exec(body || '');
+  return m ? m[1].toLowerCase() : null;
+}
+
 // The decision, from facts only (no network): testable in isolation.
-//   files: [{ path }]  functions: [name]  otherPrs: [{ number, title, functions: [name] }]
+//   files: [{ path }]  functions: [name]
+//   otherPrs: [{ number, title, functions: [name], alerts: [alertname] }]
 export function evaluate({ map, files, functions, body, otherPrs = [] }) {
   const findings = [];
   const declared = declaredLane(body);
@@ -179,6 +222,23 @@ export function evaluate({ map, files, functions, body, otherPrs = [] }) {
     if (rivals.length) {
       const list = rivals.map((p) => `#${p.number}${p.title ? ` (${p.title})` : ''}`).join(', ');
       findings.push({ level: 'warn', kind: 'open-pr-function', message: `Database function \`${fn}\` is also defined by open pull request ${list}. Whichever merges second replaces the other's body: rebase onto the first and carry its change, or agree which one owns the function.` });
+    }
+  }
+  const alertClass = declaredIncidentClass(body);
+  if (alertClass && map.alertOwners) {
+    const owner = alertOwnerLane(map, alertClass);
+    if (!owner) {
+      findings.push({ level: 'warn', kind: 'unowned-incident-class', message: `This pull request names incident class \`${alertClass}\`, which alertOwners.byIncidentClass in ops/ownership.json does not map to a lane.` });
+    } else if (lane !== owner) {
+      findings.push({ level: 'warn', kind: 'alert-owner', lane: owner, message: `Alerts of incident class \`${alertClass}\` are owned by lane \`${owner}\` (this pull request's lane: \`${lane || 'none'}\`). Only the owning lane fixes the alert; hand what you found to \`${owner}\` unless this is its work.` });
+    }
+  }
+  const alerts = declaredAlerts(body);
+  for (const alert of alerts) {
+    const rivals = otherPrs.filter((p) => (p.alerts || []).includes(alert));
+    if (rivals.length) {
+      const list = rivals.map((p) => `#${p.number}${p.title ? ` (${p.title})` : ''}`).join(', ');
+      findings.push({ level: 'warn', kind: 'open-pr-alert', message: `Alert \`${alert}\` is also being fixed by open pull request ${list}. One owner per alert: agree which pull request carries the fix and close the other before both are built.` });
     }
   }
   return { declared, inferred, lane, findings, locked: findings.some((f) => f.level === 'locked') };
@@ -251,7 +311,7 @@ export async function openPrMigrations(token, repo, self, now = Date.now()) {
   for (let page = 0; page < 6; page++) {
     const data = await graphql(
       token,
-      `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor}nodes{number title headRefOid updatedAt files(first:100){nodes{path changeType}}}}}}`,
+      `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor}nodes{number title body headRefOid updatedAt files(first:100){nodes{path changeType}}}}}}`,
       { owner, name, after }
     );
     const conn = data.repository.pullRequests;
@@ -265,7 +325,8 @@ export async function openPrMigrations(token, repo, self, now = Date.now()) {
       const migrations = (n.files?.nodes || [])
         .filter((f) => MIGRATION_RE.test(f.path) && f.changeType !== 'DELETED')
         .map((f) => f.path);
-      if (migrations.length) prs.push({ number: n.number, title: n.title, sha: n.headRefOid, migrations });
+      const alerts = declaredAlerts(n.body);
+      if (migrations.length || alerts.length) prs.push({ number: n.number, title: n.title, sha: n.headRefOid, migrations, alerts });
     }
     if (stale || !conn.pageInfo.hasNextPage) break;
     after = conn.pageInfo.endCursor;
@@ -365,7 +426,7 @@ async function main() {
 
   let otherPrs = [];
   let note = '';
-  if (ownFunctions.length && token && repo && number) {
+  if ((ownFunctions.length || declaredAlerts(body).length) && token && repo && number) {
     try {
       const listed = await openPrMigrations(token, repo, number);
       const { prs, truncated } = await attachFunctions(token, repo, listed);
@@ -373,7 +434,7 @@ async function main() {
       if (truncated) note = 'More than 200 migration files are open across recently updated pull requests; the 200 most recently updated were compared.';
     } catch (e) {
       // A read that fails is said, never treated as "no overlap".
-      note = `Could not read the other open pull requests (${e.message.slice(0, 200)}); the open-pull-request function comparison did not run.`;
+      note = `Could not read the other open pull requests (${e.message.slice(0, 200)}); the open-pull-request function and alert comparison did not run.`;
     }
   }
 

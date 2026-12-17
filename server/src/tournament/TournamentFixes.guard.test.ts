@@ -393,7 +393,7 @@ describe('a table move must never leave a player holding two live seats', () => 
   it('moves source and destination through one receipt authority', () => {
     const move = sliceMethod(
       code(MANAGER),
-      'private async executePlayerMovesOwned(moves: MoveInstruction[])'
+      'private async executePlayerMovesOwned('
     );
     const request = move.indexOf('requestTournamentSeatMoveAtBoundary(input, boundary)');
     const success = move.indexOf('moved++;', request);
@@ -499,7 +499,7 @@ describe('no seating path may write a second live seat in the same tournament', 
   it('a move has one database authority and no compensating seat writes', () => {
     const src = code(MANAGER);
     const fn = src.slice(
-      src.indexOf('private async executePlayerMovesOwned(moves: MoveInstruction[])')
+      src.indexOf('private async executePlayerMovesOwned(')
     );
     const end = fn.indexOf('protected async waitForHandComplete');
     const move = fn.slice(0, end);
