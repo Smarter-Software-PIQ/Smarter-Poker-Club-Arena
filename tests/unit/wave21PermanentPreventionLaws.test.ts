@@ -52,13 +52,33 @@ describe('Wave 21A: permanent prevention laws (TablePage hero-seat race, core sm
     const highChurnCreateRe =
       /CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:public\.)?([a-z0-9_]+(?:_history|_telemetry|_snapshots|_events|_facts|_wakes|_reservations|_jobs))\b/gi;
 
+    // A byte-exact recording of a direct apply (scripts/ci/recorded-migrations.manifest.json)
+    // cannot gain a line, so for it the settings must arrive in a later migration
+    // that names the relation in an ALTER TABLE ... SET (autovacuum_vacuum_scale_factor ...).
+    const recorded = new Set<string>(
+      JSON.parse(readSrc('scripts/ci/recorded-migrations.manifest.json')).recordings.map(
+        (r: { file: string }) => r.file.split('/').pop()
+      )
+    );
+    const tunedLater = (file: string, table: string) =>
+      files.some(
+        (later) =>
+          later > file &&
+          new RegExp(
+            `ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:public\\.)?${table}\\s+SET\\s*\\([^)]*autovacuum_vacuum_scale_factor`,
+            'i'
+          ).test(readFileSync(resolve(migrationsDir, later), 'utf8'))
+      );
+
     const violations: string[] = [];
     for (const file of files) {
       const sql = readFileSync(resolve(migrationsDir, file), 'utf8');
       const matches = [...sql.matchAll(highChurnCreateRe)];
-      if (matches.length > 0 && !/autovacuum_vacuum_scale_factor/i.test(sql)) {
-        violations.push(`${file}: ${matches.map((m) => m[1]).join(', ')}`);
-      }
+      if (matches.length === 0 || /autovacuum_vacuum_scale_factor/i.test(sql)) continue;
+      const untuned = matches
+        .map((m) => m[1])
+        .filter((table) => !(recorded.has(file) && tunedLater(file, table)));
+      if (untuned.length > 0) violations.push(`${file}: ${untuned.join(', ')}`);
     }
     expect(violations).toEqual([]);
   });

@@ -1,4 +1,4 @@
--- @live-proof: (SELECT count(*) = 3 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indisvalid AND i.relnamespace = 'public'::regnamespace AND i.relname IN ('idx_hg_reports_group_id', 'idx_hg_reports_resolved_by', 'idx_hg_trust_events_actor_id'))
+-- @live-proof: (SELECT count(*) = 3 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indisvalid AND i.relnamespace = 'public'::regnamespace AND i.relname IN ('idx_hg_reports_group_id', 'idx_hg_reports_resolved_by', 'idx_hg_trust_events_actor_id')) AND (SELECT c.reloptions @> ARRAY['autovacuum_vacuum_scale_factor=0.02','autovacuum_vacuum_threshold=500'] FROM pg_catalog.pg_class c WHERE c.oid = to_regclass('public.hg_trust_events'))
 -- 20261217192517_index_the_home_game_foreign_keys_the_direct_apply_left_unind.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
@@ -19,6 +19,14 @@
 -- tests/unit/newMigrationsSecurityDefinerAndFkIndex.law.test.ts refuses the
 -- recording until production carries the index. The recording cannot gain a
 -- line, so the index arrives here.
+--
+-- The same recording creates public.hg_trust_events, an append-only event
+-- log, without the autovacuum settings that
+-- tests/unit/wave21PermanentPreventionLaws.test.ts requires of every
+-- *_events relation created from 2026-12-17 on. The transaction below gives
+-- it the high-churn settings used by 20261216021153 (scale factor 0.02,
+-- threshold 500), so the log is vacuumed by row count instead of waiting for
+-- 20 percent of the relation to go dead.
 --
 -- Built CONCURRENTLY before the transaction (the sanctioned preamble,
 -- scripts/ci/migration-concurrent-preamble.mjs). IF NOT EXISTS lets a
@@ -52,4 +60,11 @@ BEGIN
   END IF;
 END
 $verify$;
+
+ALTER TABLE public.hg_trust_events SET (
+  autovacuum_vacuum_scale_factor = 0.02,
+  autovacuum_vacuum_threshold = 500,
+  autovacuum_analyze_scale_factor = 0.01,
+  autovacuum_analyze_threshold = 250
+);
 COMMIT;
