@@ -1,0 +1,35 @@
+# Every Desktop Ring Holds Its Stations
+
+Fix for the heads-up desktop table whose top (villain) chair was carried across the window, and the hardening that keeps every desktop seat count on its own stations.
+
+## What Players Saw
+
+On a desktop heads-up table the villain's chair did not sit at the top of the table. It was drawn far to the side, measured at 806px from its station at 1280x800 and 796px at 1440x900 (`--sp-opponent-x`), and three-handed tables showed the same slide.
+
+## Why It Broke
+
+`opponentAvatarLayout.ts` runs a per-character spacing search that was written for phones: it tries positions around each chair until the chair's whole box fits inside the page and clears its neighbours. On the staged desktop table the page box starts under the 78px tab bar, and a short ring's top chair is drawn tall enough that its crown starts above that line. No position at the chair's own station could ever pass the bounds test, so the search kept widening and settled on the first sideways spot that did pass, hundreds of pixels away.
+
+The desktop full ring (7 to 10 seats) already skipped the search: an earlier fix pinned those chairs with `fixedDesktopRail`, but it was gated on `seats >= 7`. Six-max is placed by `useProtectedCardLayout.ts` (Dan 2026-10-26: the top villain rises to the tab bar with only the crown clipped). Rings of 2 to 5 seats had no owner on desktop, so they fell through to the phone search.
+
+## Why No Check Caught It
+
+Every desktop browser case in `tests/e2e/table-proportions.spec.ts` drew 7, 8 or 9 seats. No desktop test ever drew a heads-up, three, four or five seat ring, and the rail check in that spec only knew the full-ring shape.
+
+## What Changed
+
+- `fixedDesktopRail` now covers every upright desktop ring, with no seat-count gate. The spacing search never runs on desktop, and no desktop chair is moved sideways (`--sp-opponent-x` is always `0px` there).
+- One narrow vertical step remains, owned by `desktopCrownDrop`: on rings of 2 to 5 seats a top chair whose crown would start above the stage (the page top or the multi-table tab bar, whichever is lower) steps straight down by exactly the missing pixels. The crown is measured from the declared `--sp-art-rise`, not from animation or painted pixels, so it cannot ratchet. Six-max and the full rings are left to their existing owners, so each chair has one owner.
+- A wager-driven owner shift that was briefly widened to desktop during this work was reverted, because it moved a nine-seat top chair 3px at 1170x1050 and covered a plate.
+
+## Hardening
+
+- `tests/every-desktop-ring-holds-its-stations.law.test.ts` (registered in `docs/laws.d/`) pins the source: the desktop rail has no seat gate, the desktop branch sets x to `0px` and only calls `desktopCrownDrop`, the crown drop reads `--sp-art-rise` and is limited to 2 to 5 seats, and the browser matrix carries the short rings.
+- The Cobalt desktop browser matrix now draws heads-up at 1024x768, 1280x800, 1440x900 and 1920x1080, three seats at 1280x800, and six-max at 1280x800 and 1920x1080. A new station check fails any chair whose plate centre leaves its own wrapper by more than a fifth of the plate width. Full-ring rail rules apply only to 7 or more seats, and the painted crown check skips six-max because its crown clip is approved.
+- With the old `opponentAvatarLayout.ts` restored, the heads-up and three seat cases fail with detached chairs, so the check has teeth. With the fix, all 25 Cobalt desktop cases pass in Chromium.
+
+## Measured, Not Changed
+
+- Six-max side wagers still rest outboard of the rail at 1280x800 and 1920x1080. No stack is covered. The felt between the dealer button and the board is 36px tall against a 34px wager plus margins, so the wager allocator has no joint spot on the felt and falls back to the outboard candidate. A fix needs a design change to the board or wager size.
+- Four and five seat desktop rings: chairs now hold their stations, but a side chair's action caption (for example CALL) can overlap the board cards. This was already true before this change.
+- Ten seats: drawn in the fixture on 2026-12-17, the three top chairs' wagers overlap each other and their action captions touch. Production has never dealt a ten-seat table (tournaments and club tables read 2026-12-17: 2, 3, 6, 7, 8 and 9 seats only; table creation offers at most 9), so no ten-seat case is pinned.

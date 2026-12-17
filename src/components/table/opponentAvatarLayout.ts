@@ -1232,6 +1232,51 @@ export function createOpponentAvatarLayout(
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  /* EVERY UPRIGHT DESKTOP RING STANDS ON ITS RAIL (2026-12-17). The desktop
+     ring is placed whole by fitTableSeats, which reserves each pod. The
+     per-character search below was written for phones: on a heads-up desktop
+     table it found no room under the tab bar for the top chair's crown and
+     moved that chair 806px across the window, off the table. Every seat
+     count is now held on its rail here, as seven to nine seats already were,
+     so no measurement can carry a chair away from its own seat. */
+  const fixedDesktopRail = () =>
+    page.classList.contains('table-page--desktop-ui') &&
+    !page.classList.contains('table-page--desktop-landscape');
+  /** The first pixel a chair may paint on: below the table tab bar when the
+   * table sits in a multi-table window, otherwise the table page's own top. */
+  const desktopStageTop = (): number => {
+    const header = page
+      .closest('.multi-table-page')
+      ?.querySelector('.multi-table-page__tab-bar-wrapper');
+    const headerBottom = header ? box(header).top + box(header).height : -Infinity;
+    return Math.max(box(page).top, headerBottom);
+  };
+  /* A desktop top chair whose crown would start above the stage steps
+     straight down by exactly that much, and by nothing else. The crown is the
+     seat box's resting top less `--sp-art-rise`, which SeatSlot.tsx computes
+     from layout offsets and the art's DECLARED scale (never a transformed
+     box, never painted pixels, never an action pill that comes and goes), so
+     every pass during a hand computes the same answer and the chair is placed
+     once. Side and bottom chairs never step. */
+  const desktopCrownDrop = (seat: HTMLElement, stageTop: number, ratio: number): number => {
+    if (!seat.closest('.seat-wrapper--cap,.seat-wrapper--top') || !(ratio > 0)) return 0;
+    // One owner per chair. Full rings (7 to 10) have their caps reserved by
+    // fitTableSeats' desktop rail and are measured by painted crown in the
+    // Cobalt suite; six-max's top pod is raised by useProtectedCardLayout to
+    // the tab bar with only the crown clipped (Dan 2026-10-26). This step is
+    // for the short rings (2 to 5 seats) that nothing else places.
+    const seats = Number(page.dataset.seats);
+    if (!(seats >= 2 && seats <= 5)) return 0;
+    const current = (parseFloat(seat.style.getPropertyValue('--sp-opponent-y')) || 0) * ratio;
+    const seatBox = box(seat);
+    if (!(seatBox.height > 0)) return 0;
+    const rise = parseFloat(getComputedStyle(seat).getPropertyValue('--sp-art-rise')) || 0;
+    const crown = seatBox.top - current - Math.max(0, rise) * ratio;
+    // Two pixels of rounding are tolerated so a ring that already clears the
+    // header is never nudged by a sub-pixel difference.
+    const deficit = stageTop - crown;
+    return deficit > 2 ? Math.ceil(deficit) / ratio : 0;
+  };
   // The two lower opponents share a rail row. Reserve their vertical position
   // before allocating space for wagers and captions around them.
   const fixedLowerRow = (seat: HTMLElement) => {
@@ -2143,15 +2188,20 @@ export function createOpponentAvatarLayout(
     // The upright desktop ring already reserves the entire pod in
     // fitSeatToViewport. A second per-character search here made opposite
     // chairs land at different distances from the same rail.
-    const fixedDesktopRail =
-      page.classList.contains('table-page--desktop-ui') &&
-      !page.classList.contains('table-page--desktop-landscape') &&
-      Number(page.dataset.seats) >= 7;
-    if (fixedPhoneRail() || fixedDesktopRail) {
+    if (fixedPhoneRail() || fixedDesktopRail()) {
+      const stageTop = desktopStageTop();
       for (const seat of movableSeats()) {
-        seat.style.setProperty('--sp-opponent-x', '0px');
-        seat.style.setProperty('--sp-opponent-y', '0px');
-        state.shifts.set(seat, [0, 0]);
+        const drop = fixedPhoneRail() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
+        const x = '0px';
+        const y = `${drop}px`;
+        if (seat.style.getPropertyValue('--sp-opponent-x') !== x)
+          seat.style.setProperty('--sp-opponent-x', x);
+        if (seat.style.getPropertyValue('--sp-opponent-y') !== y) {
+          seat.style.setProperty('--sp-opponent-y', y);
+          changed = true;
+        }
+        delete seat.dataset.opponentLane;
+        state.shifts.set(seat, [0, drop]);
       }
       return changed;
     }

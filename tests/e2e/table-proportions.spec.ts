@@ -2793,6 +2793,16 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1100, 1300, 0],
     [1280, 800, 0, false, { seats: 7 }],
     [1280, 800, 0, false, { seats: 8 }],
+    // 2026-12-17: the short rings. A heads-up table's top chair was carried
+    // 806px across the window by the phone spacing search; every seat count
+    // a desktop deals is measured on its own rail now.
+    [1280, 800, 0, false, { seats: 2 }],
+    [1440, 900, 0, false, { seats: 2 }],
+    [1024, 768, 0, false, { seats: 2 }],
+    [1920, 1080, 0, false, { seats: 2 }],
+    [1280, 800, 0, false, { seats: 3 }],
+    [1280, 800, 0, false, { seats: 6 }],
+    [1920, 1080, 0, false, { seats: 6 }],
     // Browser zoom at 125% and 150% on a 1920x1080 monitor.
     [1536, 864, 0],
     [1280, 720, 0],
@@ -3129,9 +3139,23 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             });
           });
           const felt = document.querySelector('.table-surface')!.getBoundingClientRect();
+          // The full-ring rail law (7 to 10 seats) puts every side plate's inner
+          // edge on the painted rail and every cap above the felt. A short
+          // ring stands on its own approved stations instead; what holds for
+          // every count is that no chair leaves its station sideways.
+          const ringSeats = Number(
+            document.querySelector('.table-page')?.getAttribute('data-seats') ?? 9
+          );
+          const fullRing = ringSeats >= 7;
           const offRail = plates.flatMap(({ seat, box, name }) => {
             const wrapper = seat!.closest<HTMLElement>('.seat-wrapper')!;
             if (wrapper.matches('.seat-wrapper--hero')) return [];
+            // A chair never leaves its own station sideways, whatever the
+            // seat count (the heads-up cap once landed 806px away).
+            const station = wrapper.getBoundingClientRect();
+            if (Math.abs(box.left + box.width / 2 - (station.left + station.width / 2)) > box.width / 5)
+              return [name];
+            if (!fullRing) return [];
             if (wrapper.matches('.seat-wrapper--cap')) return box.top > felt.top + 1 ? [name] : [];
             const left = parseFloat(wrapper.style.left) < 50;
             const edge = left ? box.right : box.left;
@@ -3169,7 +3193,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                 (style.objectPosition.endsWith('100%') ? 1 : 0.5);
             // The portrait file has transparent headroom. Check the first
             // painted row against the clipping edge of the desktop stage.
-            if (stage && avatar.closest('.seat-wrapper--cap')) {
+            // Six-max's top chair rises to the tab bar with only its crown
+            // clipped, by Dan's 2026-10-26 ruling; every other count keeps the
+            // whole painted crown inside the stage.
+            if (stage && ringSeats !== 6 && avatar.closest('.seat-wrapper--cap')) {
               const first = pixels.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 12);
               const crown = top + Math.floor(first / (4 * pixels.width)) * scale;
               if (first < 0 || crown < stage.getBoundingClientRect().top - 1)
@@ -3347,10 +3374,12 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             headerMetadataOverflow,
             plateReadouts,
             dockChrome,
+            // A short ring has no chair at a witness index past its last seat.
             expectedFolded: (document.documentElement.dataset.folded || '')
               .split(',')
               .filter(Boolean)
-              .map(Number),
+              .map(Number)
+              .filter((index) => index < document.querySelectorAll('.seat-wrapper').length),
             collapsed:
               document.querySelector('.tournament-dock')!.getAttribute('data-collapsed') === 'true',
             viewportWidth: document.documentElement.clientWidth,
