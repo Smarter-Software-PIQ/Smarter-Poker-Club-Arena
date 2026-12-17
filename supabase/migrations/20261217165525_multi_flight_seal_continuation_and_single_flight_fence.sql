@@ -478,11 +478,13 @@ BEGIN
 END
 $post$;
 
--- NULL identifiers cannot reach an event, whatever the readiness.
+-- A synthetic event id with no plan cannot reach an event, whatever the
+-- readiness: the seal refuses before it reads a row.
 -- @probe-for: public.fn_seal_tournament_flight_plan
 DO $probe$
 BEGIN
-  IF (public.fn_seal_tournament_flight_plan(NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+  IF (public.fn_seal_tournament_flight_plan('00000000-0000-0000-0000-000000000000'::uuid, NULL)
+        -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
     RAISE EXCEPTION 'fn_seal_tournament_flight_plan accepted NULL';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
