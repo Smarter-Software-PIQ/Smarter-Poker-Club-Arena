@@ -34,7 +34,12 @@
 // or re-entrant), exit 1 = still busy after --wait-seconds (nothing taken, nothing stolen), exit 2 = could
 // not be evaluated. With --gate-script it first asks scripts/ops/core-gate-running.py whether the PLO core
 // gate is running; exit 0 (running) and anything but exit 1 (clear), an unreadable inbox included, are
-// busy: an unreadable inbox is never read as clear.
+// busy: an unreadable inbox is never read as clear. A waiter whose worktree has been deleted stops at its
+// next poll with exit 2 (2026-12-17).
+//
+// release never loops and never waits. scripts/agent-push.sh runs it with a hard time limit, from the
+// clone's common directory (CA_PUSH_LOCK_GIT_COMMON_DIR), and drops its own lock directly when the
+// worktree is gone, so a wedged release can no longer keep a wrapper (and its heavy-queue slot) alive.
 //
 // FIRST COME, FIRST SERVED (2026-12-03). wait-acquire used to be a free-for-all: every waiter polled, and
 // whichever polled first after a release won, so on 2026-12-02 one push waited its whole 60-minute budget
@@ -49,6 +54,7 @@
 // queue and is unchanged.
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -380,6 +386,14 @@ export function runPushLock(argv, deps) {
     const waitInLine = () => {
       let lastLog = null;
       for (;;) {
+        // A WAITER WHOSE WORKTREE IS GONE STOPS (2026-12-17): nothing can be pushed from a deleted
+        // worktree, so waiting out the rest of the budget only holds the heavy-queue slot its wrapper took.
+        if (typeof deps.worktreeGone === 'function' && deps.worktreeGone()) {
+          deps.stdout(
+            'push lock: this worktree no longer exists; stopped waiting. Nothing was taken or stolen.'
+          );
+          return 2;
+        }
         let reason;
         const gate = flags['gate-script'] ? deps.gateState(flags['gate-script']) : null;
         const ahead =
@@ -434,9 +448,20 @@ export function runPushLock(argv, deps) {
 
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
+  // The directory this helper was started in (the worktree), read before anything can delete it.
+  let startCwd = null;
+  try {
+    startCwd = process.cwd();
+  } catch {
+    startCwd = null;
+  }
   try {
     process.exitCode = runPushLock(process.argv.slice(2), {
       gitCommonDir: () => {
+        // agent-push.sh records the clone's common dir while its worktree exists and passes it here, so a
+        // release still finds the lock after the worktree is deleted (2026-12-17).
+        const fixed = process.env.CA_PUSH_LOCK_GIT_COMMON_DIR;
+        if (fixed && existsSync(fixed)) return resolve(fixed);
         const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
           encoding: 'utf8',
         });
@@ -472,6 +497,7 @@ if (isMain) {
         }
       },
       pidAlive: isLiveNonZombiePid,
+      worktreeGone: () => startCwd === null || !existsSync(startCwd),
       now: () => new Date(),
       stdout: (s) => console.log(s),
       // One `ps -o ppid= -p` per step up the tree; never a whole-table listing.
