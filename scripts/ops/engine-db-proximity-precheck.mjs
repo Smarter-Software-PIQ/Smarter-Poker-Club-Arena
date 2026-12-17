@@ -119,7 +119,7 @@ print(json.dumps(out))
 `;
 }
 
-/** One fail-closed ssh attempt. The alias must carry BatchMode and IdentitiesOnly in ~/.ssh/config. */
+/** One fail-closed ssh attempt: one pinned key (-i), BatchMode, IdentitiesOnly, ConnectTimeout. The alias must already carry BatchMode and IdentitiesOnly in ~/.ssh/config. */
 function runOnHost(alias, script) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(alias)) throw new Error(`not an ssh alias: ${alias}`);
   const g = spawnSync('ssh', ['-G', alias], { encoding: 'utf8' });
@@ -131,9 +131,20 @@ function runOnHost(alias, script) {
     };
   }
   const hostname = (cfg.match(/^hostname (\S+)$/m) ?? [])[1] ?? null;
+  // The one pinned key the alias names, passed explicitly as well.
+  const identities = [...cfg.matchAll(/^identityfile (\S+)$/gm)].map((m) => m[1]);
+  if (identities.length !== 1) {
+    return {
+      ok: false,
+      hostname,
+      error: `${alias}: expected exactly one IdentityFile, found ${identities.length}; not connecting`,
+    };
+  }
   const r = spawnSync(
     'ssh',
     [
+      '-i',
+      identities[0].replace(/^~(?=\/)/, process.env.HOME ?? '~'),
       '-o',
       'BatchMode=yes',
       '-o',
