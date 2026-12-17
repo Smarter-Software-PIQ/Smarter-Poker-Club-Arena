@@ -1,0 +1,73 @@
+# A Call In Transit Holds No Pool Connection (2026-12-16)
+
+Incident: "Unintended Delay Between Hands", tournament `all_in_showdown`, reliability incident `7c5dcaa6-3552-4b46-beec-950db7756e68` (33 occurrences, 10 recurrences by 20:56 Chicago on December 16).
+
+## What Players Saw
+
+Tournament hands after an all-in started late. 13:20 to 13:35 Chicago: p95 +966 to +5,409 ms over the 250 ms budget, 97 hands over budget. 20:40 to 20:55 Chicago: p95 +493 to +932 ms, 102 hands over budget, about 70% of them on the hand after a bust. Hands after a tournament seat move ran p95 +1,000 to +2,500 ms in almost every busy five-minute window of the day.
+
+## Two Causes, Not One
+
+**13:20 Chicago: a real database slowdown.** `20261216163000` (Wave 7C) built two indexes `CONCURRENTLY` in the middle of the day: `idx_hand_history_horse_only_created_id` (347 s) and then `idx_cash_cluster_events_feeder_abandoned` on the 42 GB `cash_cluster_events`, which ran the full 600 s statement budget and failed. 52 database jobs timed out in that ten minutes and every engine call slowed. That migration was corrected in place by #13485, the pre-merge table-size guard of #13490 refuses the same statement, and the invalid index it left is removed by `20261216194158` in the 04:00 window.
+
+**20:40 Chicago: no database trouble at all.** No cron job timed out, the edge returned 0 to 11 errors per two minutes, and PostgREST answered the engine in a median of 8 to 17 ms. The delay was made inside the engine, by the event database bulkhead.
+
+## Why It Broke
+
+`eventDatabaseBulkhead.ts` bounds how many requests tournaments may have open: 16 for one event and 24 for all events, written as 40% and 60% of the PostgREST pool (`db_pool = 40`). Those fractions are about pool connections. The code compared them with the engine's own in-flight count, and a request is in flight from the engine for its whole round trip from Ashburn to the database's region.
+
+Measured on serving `d2f09a6f` between 20:20 and 20:56 Chicago:
+
+| What                                              | Value                |
+| ------------------------------------------------- | -------------------- |
+| Engine attempts answered in under 50 ms           | 0% of 1,036,000      |
+| Engine attempts answered in under 100 ms          | about 6%             |
+| Mean engine-side attempt                          | 150 to 210 ms        |
+| PostgREST service time for the same requests, p50 | 8 to 17 ms           |
+| Engine requests a second                          | about 140 (peak 193) |
+| Engine requests open at the edge                  | 14.5 to 22.4         |
+| Pool connections those requests held              | 3.1 to 8.5 of 40     |
+
+140 requests a second at 150 ms each is 21 requests in flight by arithmetic alone, against a bound of 24. So on any busy evening the bulkhead read a pool that was 80% idle as full and parked calls behind it. In the four hours after the 19:00 cutover it parked 146,841 calls. 81,456 of them were `high` between-hands calls (begin hand, load seats, hand commit, seat move): 4,451 waited over 250 ms, 2,585 over 500 ms, 1,373 over a second and 129 over five seconds. Every one of those waits is a late hand.
+
+## How It Got Here
+
+- 2026-11-18: the bulkhead was introduced with absolute numbers (24 per event, 60 for all events) against `db_pool = 100`. The miscount existed from that day, but 60 engine-side slots were more than the traffic ever needed, so it never bound.
+- 2026-12-13: the database moved from 4XL to 2XL and the pool went back to 40. That evening one event filled the pool; #13378 rightly re-derived every limit as a fraction of the pool (16 and 24). The fractions were correct. What they were compared with was not, and 24 engine-side slots is less than a busy night needs.
+- 2026-12-14 to 2026-12-16: #13406, #13409, #13417, #13445, #13455 and #13466 each reordered who waits (priority tiers, reserved `high` slots, a rebuy sub-lane). They moved the wait between callers. None removed it, because the total was still measured against the wrong quantity.
+
+## The Fix
+
+A call still inside the transit floor is not counted against any pool fraction, because it cannot be holding a connection yet. The transit floor is the round trip when the database does no work, measured by the bulkhead from its own answered calls: the fastest decile of the last 256 answers, never more than 1.5 times the fastest answer of the last five to ten minutes, less 10%, and never above 250 ms. Once a call has been out longer than the floor it counts exactly as before. The number of calls past the floor has the same expectation as the connections actually held, so the 40% and 60% now bound what they were written to bound.
+
+It fails toward the old numbers:
+
+- No fresh measurement (boot, a quiet engine, fewer than 50 answers): every call counts from admission, exactly the old behaviour.
+- A database that slows: every call passes the floor and is counted, so the bound closes within one transit time of the first stalled answer. Per-event halving on slow answers is unchanged.
+- A hard ceiling stands behind each bound whatever was measured: three times the bound on the wire (48 for one event, 72 for all events), which also fits the engine's 128-connection keep-alive pool.
+- An engine moved next to its database measures a floor of a few milliseconds and gets the plain in-flight bounds back. No constant has to be remembered and changed, which is how December 13 happened.
+
+The rebuy sub-lane (3 per event, 9 for all events) is unchanged: those calls serialize inside Postgres and their time is database time.
+
+`/health.eventDbBulkhead` now reports `transitFloorMs`, `inTransit` and `maxAllEventsOnTheWire`; `/metrics` adds `poker_event_db_bulkhead_transit_floor_ms` and `poker_event_db_bulkhead_in_transit`.
+
+## Hardening
+
+`server/src/services/supabase/aCallInTransitHoldsNoPoolConnection.law.test.ts` replays the measured night millisecond by millisecond against the real bulkhead and holds:
+
+1. Six events at 140 requests a second in bursts with a 130 ms round trip park nothing, and the connections truly held stay inside 60% of the pool.
+2. Twice that load still parks no between-hands call and the wire stays under the hard ceiling.
+3. The control: the same night under the plain in-flight count parks thousands. If that ever stops being true the replay is no longer the incident.
+4. A database that stops answering closes the bounds, and the wire never passes the hard ceiling.
+5. No measurement means the plain numbers (the 17th call of one event and the 25th of all events park).
+6. An engine next to its database gets the plain numbers back by measurement alone.
+7. Slow answers cannot raise the floor past 1.5 times the fastest recent answer.
+8. No admission in the source compares a raw in-flight count with a pool fraction.
+
+## Live Verification
+
+After the engine release that carries this is serving:
+
+- `/health.eventDbBulkhead.transitFloorMs` is a number near the round trip (not `null`) while tournaments run.
+- `poker_event_db_bulkhead_queue_wait_ms_count{priority="high"}` stops climbing during busy tournament hours while `park_timeouts_total` and `refused_full_total` stay 0.
+- `ca_hand_gap_watch_history` for `tournament` / `all_in_showdown` shows `unintended_p95_ms` under 250 through the 19:00 to 22:00 Chicago tournament hours.
