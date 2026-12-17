@@ -43,7 +43,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION public.fn_ca_prepare_unused_welcome_certification_board_games(p_club_id uuid)
  RETURNS jsonb
