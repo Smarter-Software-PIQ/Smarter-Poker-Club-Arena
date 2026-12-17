@@ -106,7 +106,8 @@ BEGIN
   INSERT INTO public.platform_capabilities (capability_id, rule_version, title, scope, readiness, readiness_evidence, revision)
   VALUES ('tournament.multi_day.single_flight', 'multi-day-v1', 'Multi-Day Tournaments', 'tournament', 'deployed',
           '{"rehearsal":"funded settlement verify query, throwaway copy"}', 1);
-  INSERT INTO public.clubs (id, club_id, name, chip_pool) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Funded Two Day Club', 1000000);
+  -- A house board (is_platform), where horses play: the pilot runs in one.
+  INSERT INTO public.clubs (id, club_id, name, chip_pool, is_platform) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Funded Two Day Club', 1000000, true);
   INSERT INTO auth.users (id, email) VALUES (op, 'verify-fd-op-' || left(c::text, 8) || '@players.example');
   INSERT INTO public.profiles (id, username, display_name) VALUES (op, 'verifyfdop' || left(c::text, 8), 'Verify Operator');
   INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
