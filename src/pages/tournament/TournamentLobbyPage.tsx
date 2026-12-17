@@ -66,7 +66,7 @@ import MidwayMttServerUpdateModal from '../../components/tournament/MidwayMttSer
 import CasinoSurfaceHeader from '../../components/rewards/RewardsSurfaceHeader';
 import { ClubPageSection as SpadeConsole } from '../../components/club/ClubPageSection';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
-import { dayCompleteLabel, nextDayStartsLabel } from '../../utils/multiDaySchedule';
+import { dayCompleteLabel, lobbyDayNumber, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
 import {
   TOURNAMENT_SMART_FILTERS,
@@ -1060,10 +1060,13 @@ function TournamentLobbyBoard() {
       .sort((a, b) => a.order - b.order);
   }, [filteredTournaments]);
 
-  /* Multi-day cards: read the stage view for the BAGGED rows only, and only
-     when the multi-day capability is available. No plan, no line. */
+  /* Multi-day cards: read the stage view for the BAGGED rows and for a badged
+     event in play (its Day 2 is the same row, so day_number cannot say which
+     day it is). No plan, no line. */
   const stageViews = useTournamentStageViews(
-    tournaments.filter((t) => t.status === 'BAGGED').map((t) => t.id)
+    tournaments
+      .filter((t) => t.status === 'BAGGED' || (t.isMultiDay && tournamentInPlay(t.status)))
+      .map((t) => t.id)
   );
   const stageNoteFor = (id: string) => {
     const view = stageViews[id];
@@ -1244,7 +1247,7 @@ function TournamentLobbyBoard() {
             bigBlindAnte: tournament.bigBlindAnte,
             parent_tournament_id: tournament.parent_tournament_id ?? null,
             flight_number: tournament.flight_number ?? null,
-            day_number: tournament.day_number ?? null,
+            day_number: lobbyDayNumber(tournament, stageViews[tournament.id]),
             total_days: tournament.total_days ?? null,
             is_turbo: tournament.is_turbo ?? null,
             blind_speed: tournament.blind_speed ?? null,
