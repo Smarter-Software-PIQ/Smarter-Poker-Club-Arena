@@ -79,13 +79,19 @@ return ParkClock;`)
   describePauseOwners(): string[];
 };
 
+/** The pinned fake clock; assigned in beforeEach once the time is set. */
+let fakeNow: () => number = () => {
+  throw new Error('fake clock not pinned');
+};
+
 /** A table: plays a hand, parks at the gate (awaitPauseGate), is released (releasePauseGate). */
 function table(id: string) {
   const e = new ParkClockCls();
   /** awaitPauseGate's two lines: the resolver, and the stamp only when unset. */
   const park = () => {
     e.handForHandResolve = () => undefined;
-    if (e.parkedBetweenHandsSinceMs === 0) e.parkedBetweenHandsSinceMs = Date.now();
+    // The engine reads Date.now(); here the same pinned fake clock, set in beforeEach.
+    if (e.parkedBetweenHandsSinceMs === 0) e.parkedBetweenHandsSinceMs = fakeNow();
   };
   return Object.assign(e, {
     id,
@@ -197,6 +203,7 @@ describe('a stuck intended wait alerts; an honest one does not', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-17T04:09:54Z'));
+    fakeNow = () => Date.now();
   });
   afterEach(() => vi.useRealTimers());
 
