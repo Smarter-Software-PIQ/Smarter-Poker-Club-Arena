@@ -100,14 +100,28 @@ async function fakeDatabase(answerAfterMs: number | null): Promise<FakeDatabase>
 /** The engine's own keep-alive pool, built exactly as production builds it. */
 function engineDispatcher(): unknown {
   const dispatcher = createSupabaseKeepAliveDispatcher();
-  expect(dispatcher, 'the shared keep-alive pool must be buildable from the global dispatcher').toBeDefined();
+  expect(
+    dispatcher,
+    'the shared keep-alive pool must be buildable from the global dispatcher'
+  ).toBeDefined();
   agents.push(dispatcher as { close?: () => Promise<void> });
   return dispatcher;
 }
 
-/** Let the pool take back the sockets the last answers released (it does so after the body is read). */
-async function settle(): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 20));
+/**
+ * Let the pool take back the sockets the last answers released (it does so a turn or two after the body is
+ * read). Waits on the pool's own statistics, not on the clock: done when nothing is running or queued on it.
+ */
+async function settle(...dispatchers: unknown[]): Promise<void> {
+  for (let turn = 0; turn < 10_000; turn++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const busy = dispatchers.some((d) => {
+      const totals = getSupabaseKeepAliveStats(d)?.totals;
+      return totals !== undefined && totals.running + totals.pending + totals.queued > 0;
+    });
+    if (!busy && turn >= 2) return;
+  }
+  throw new Error('the pool never took its sockets back');
 }
 
 /** A supabase-js count read: `.select('id', { count: 'exact', head: true })` is a HEAD. */
@@ -153,7 +167,7 @@ describe('the engine starts warm (2026-12-17)', () => {
       resolveDispatcher: () => (dispatcher = engineDispatcher()),
     });
     expect(dispatcher).toBeDefined();
-    await settle();
+    await settle(dispatcher);
     // One probe on Node's own global pool (it builds the global dispatcher), three on the engine's pool.
     expect(db.requests()).toBe(4);
     const warmConnections = db.connections();
@@ -163,9 +177,17 @@ describe('the engine starts warm (2026-12-17)', () => {
     expect(db.seen.slice(0, 4)).toEqual(Array(4).fill(`GET ${SUPABASE_KEEP_ALIVE_WARM_PATH}`));
 
     // The first hand: three concurrent between-hands calls, then a second round, all on warm sockets.
-    await Promise.all([handCall(db, dispatcher), handCall(db, dispatcher), handCall(db, dispatcher)]);
-    await settle();
-    await Promise.all([handCall(db, dispatcher), handCall(db, dispatcher), handCall(db, dispatcher)]);
+    await Promise.all([
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+    ]);
+    await settle(dispatcher);
+    await Promise.all([
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+    ]);
     expect(db.requests()).toBe(10);
     expect(db.connections(), 'a first-hand call opened a fresh connection').toBe(warmConnections);
     // /health still reads the pool it reports on.
@@ -175,10 +197,14 @@ describe('the engine starts warm (2026-12-17)', () => {
   it('a count read (HEAD) keeps its socket on the engine pool, where a plain undici pool throws it away', async () => {
     const db = await fakeDatabase(5);
     await fetch(`${db.url}/rest/v1/`, { method: 'HEAD' }); // builds the global dispatcher
-    const Plain = (globalThis as unknown as Record<PropertyKey, { constructor: new (o: object) => unknown }>)[
-      Symbol.for('undici.globalDispatcher.1')
-    ].constructor;
-    const plain = new Plain({ keepAliveTimeout: 30_000, keepAliveMaxTimeout: 60_000, connections: 128 });
+    const Plain = (
+      globalThis as unknown as Record<PropertyKey, { constructor: new (o: object) => unknown }>
+    )[Symbol.for('undici.globalDispatcher.1')].constructor;
+    const plain = new Plain({
+      keepAliveTimeout: 30_000,
+      keepAliveMaxTimeout: 60_000,
+      connections: 128,
+    });
     agents.push(plain as { close?: () => Promise<void> });
     const engine = engineDispatcher();
 
@@ -186,8 +212,10 @@ describe('the engine starts warm (2026-12-17)', () => {
       const before = db.connections();
       const answers: string[] = [];
       for (let i = 0; i < 6; i++) {
-        answers.push(i % 2 === 0 ? await countRead(db, dispatcher) : `post:${await postAnswer(db, dispatcher)}`);
-        await settle();
+        answers.push(
+          i % 2 === 0 ? await countRead(db, dispatcher) : `post:${await postAnswer(db, dispatcher)}`
+        );
+        await settle(dispatcher);
       }
       answers.push(`connections:${db.connections() - before}`);
       return answers;
@@ -218,7 +246,11 @@ describe('the engine starts warm (2026-12-17)', () => {
     await fetch(`${db.url}/rest/v1/`, { method: 'HEAD' });
     const before = db.connections();
     const dispatcher = engineDispatcher();
-    await Promise.all([handCall(db, dispatcher), handCall(db, dispatcher), handCall(db, dispatcher)]);
+    await Promise.all([
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+      handCall(db, dispatcher),
+    ]);
     expect(db.connections() - before).toBe(3);
   });
 
