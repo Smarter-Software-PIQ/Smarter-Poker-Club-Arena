@@ -13329,7 +13329,7 @@ export abstract class ServerTableEngineBase {
    * PER-HAND OPTION RECEIPTS (2026-11-25, HorseHandOptionReceipts): how many executed Horse decisions of THIS hand
    * each listed option changed, by receipt text (`<option>:<before>><after>`, action kinds only, never a card).
    * Counted in memory when a Horse's action is accepted (ServerTableEngineTurns), cleared at the deal, handed
-   * to the settlement snapshot as itself (handHorseListsForSave) and written after the hand's own commit (services/HorseHandReceipts.ts).
+   * to the settlement snapshot as itself and written after the hand's own commit (services/HorseHandReceipts.ts).
    * Nothing reads it to decide or to act.
    */
   protected currentHandOptionReceipts: Map<string, number> = new Map();
@@ -13355,29 +13355,6 @@ export abstract class ServerTableEngineBase {
    * written after the hand's own commit (services/HorseTrialReceipts.ts). Nothing reads it to decide or to act.
    */
   protected currentHandTrialReceipts: import('./HorseTrialHandReceipts.js').HandTrialReceipt[] = [];
-
-  /**
-   * THE HAND'S OWN HORSE LISTS, HANDED OVER (2026-12-17, harden21). Every per-hand collection the turn loop writes
-   * after a Horse action is accepted, given to the hand save AS ITSELF (the same Map and arrays), never as a copy.
-   * A fold that ends the hand settles it synchronously inside the accepting call, before the turn loop notes that
-   * decision; a copy taken at settlement therefore never held it (#13505 for the records; the receipt count, its
-   * pointers and the trial receipts had the same defect). The writers read these only after the hand's commit, and
-   * the deal assigns NEW objects (ServerTableEngineDealing), so a settled hand's lists are its own.
-   * Pinned by aPerHandListReachesTheSaveByReference.law.test.ts, which enumerates the lists from the turn loop.
-   */
-  protected handHorseListsForSave(): {
-    horseOptionReceipts: ReadonlyMap<string, number>;
-    horseOptionReceiptPointers: readonly import('./HorseHandOptionReceipts.js').HandOptionReceiptPointer[];
-    horseDecisionRecords: readonly import('./HorseDecisionRecord.js').PendingHorseDecisionRecord[];
-    horseTrialReceipts: readonly import('./HorseTrialHandReceipts.js').HandTrialReceipt[];
-  } {
-    return {
-      horseOptionReceipts: this.currentHandOptionReceipts,
-      horseOptionReceiptPointers: this.currentHandOptionReceiptPointers,
-      horseDecisionRecords: this.currentHandHorseDecisionRecords,
-      horseTrialReceipts: this.currentHandTrialReceipts,
-    };
-  }
 
   /**
    * vpipFloorLimpFoldsToARaise (default OFF): the Horses whose accepted limp THIS hand was the VPIP floor's one

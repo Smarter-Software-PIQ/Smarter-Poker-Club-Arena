@@ -45,10 +45,7 @@ import { writeHorseTrialReceipts } from '../HorseTrialReceipts.js';
 import { writeHorseHandReceiptPointers } from '../HorseHandReceiptDecisions.js';
 import { writeHorseDecisionRecords } from '../HorseDecisionRecords.js';
 import type { PendingHorseDecisionRecord } from '../../engine/HorseDecisionRecord.js';
-import {
-  handOptionReceiptCounts,
-  type HandOptionReceiptPointer,
-} from '../../engine/HorseHandOptionReceipts.js';
+import type { HandOptionReceiptPointer } from '../../engine/HorseHandOptionReceipts.js';
 import { trialReceiptRows, type HandTrialReceipt } from '../../engine/HorseTrialHandReceipts.js';
 import { buildHorseDailyRollupFacts } from '../HorseDailyRollupFacts.js';
 import { horseDailyRollupContract } from '../HorseDailyRollupContract.js';
@@ -1379,10 +1376,13 @@ export async function logHandHistory(params: {
   // PER-HAND OPTION RECEIPTS (2026-11-25): one row per receipt, only for a committed hand a person was dealt
   // into, never for an all-Horse hand. Same fire-and-forget contract as the fact and review writes above.
   // The table engine hands over the hand's own count (a Map, read here, after the commit, so a hand-ending fold's
-  // receipt noted after settlement is in it); other callers pass the plain count.
-  const optionReceiptCounts =
+  // receipt noted after settlement is in it); other callers pass the plain count. Plain language only (no helper:
+  // logHandHistory is also evaluated outside this module); the writer re-checks every receipt text before a row.
+  const optionReceiptCounts: Readonly<Record<string, number>> | undefined =
     params.horseOptionReceipts instanceof Map
-      ? handOptionReceiptCounts(params.horseOptionReceipts)
+      ? params.horseOptionReceipts.size > 0
+        ? (Object.fromEntries(params.horseOptionReceipts) as Record<string, number>)
+        : undefined
       : (params.horseOptionReceipts as Readonly<Record<string, number>> | undefined);
   if (
     handId &&

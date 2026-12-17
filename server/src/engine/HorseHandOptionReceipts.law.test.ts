@@ -463,11 +463,8 @@ describe('B. nothing awaited on the turn path', () => {
     const settlement = code('engine/ServerTableEngineSettlement.ts');
     // Handed over as the hand's own Map (never copied at settlement: a hand-ending fold is counted after it;
     // aPerHandListReachesTheSaveByReference.law.test.ts), and turned into rows only after the hand's commit.
-    expect(settlement).toContain('...this.handHorseListsForSave(),');
-    expect(settlement).not.toMatch(/this\.currentHandOptionReceipts\b/);
-    expect(code('engine/ServerTableEngineBase.ts')).toContain(
-      'horseOptionReceipts: this.currentHandOptionReceipts,'
-    );
+    expect(settlement).toContain('horseOptionReceipts: this.currentHandOptionReceipts,');
+    expect(settlement.match(/this\.currentHandOptionReceipts\b/g)).toHaveLength(1);
     expect(settlement).not.toMatch(/HorseHandOptionReceipts/);
     // Lightning's copy is the module's total one: a count that is missing, empty or holds anything but
     // receipt texts gives nothing.
@@ -521,9 +518,9 @@ describe('B. nothing awaited on the turn path', () => {
     expect(save.indexOf('void writeHorseHandReceipts(')).toBeGreaterThan(
       save.indexOf('insertHandHistoryRow(')
     );
-    expect(count(save, 'horseOptionReceipts')).toBe(4);
+    expect(count(save, 'horseOptionReceipts')).toBe(5);
     // the hand's Map is read into rows after the commit
-    expect(save.indexOf('const optionReceiptCounts =')).toBeGreaterThan(
+    expect(save.indexOf('const optionReceiptCounts')).toBeGreaterThan(
       save.indexOf('const inserted = await insertHandHistoryRow(')
     );
     const writer = code('services/HorseHandReceipts.ts');

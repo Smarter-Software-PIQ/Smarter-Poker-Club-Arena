@@ -2044,14 +2044,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       bombPot: this.currentHandBombPot,
       // KILL POT: this hand's kill_pot record (kill hand, next kill, cancellation).
       killPot: this.currentHandKillRecord,
-      // THE HAND'S OWN HORSE LISTS (2026-12-17, ServerTableEngineBase.handHorseListsForSave): the option receipt
-      // count, the receipt pointers, the decision records and the trial receipts, each HANDED OVER as the hand's own
-      // object, never copied here. A fold that ends the hand settles it inside the accepting call, BEFORE the turn
-      // loop notes that decision in these lists, so any copy taken here misses the decision that gave the pot away
-      // (records: 145 of 152 hand-ending folds lost, #13505; receipt pointers: 0 of 64 option-changed folds kept in
-      // 14 days were hand-ending). The writers read them only after the hand's commit, and the next deal starts new
-      // ones, so the late note is in them and no later hand can reach them.
-      ...this.handHorseListsForSave(),
+      // THE HAND'S OWN HORSE LISTS (2026-12-17, harden21): the option receipt count, the receipt pointers, the decision
+      // records and the trial receipts, each HANDED OVER as the hand's own object, never copied here. A fold that ends
+      // the hand settles it inside the accepting call, BEFORE the turn loop notes that decision in these lists, so any
+      // copy taken here misses the decision that gave the pot away (records: 145 of 152 hand-ending folds lost, #13505;
+      // receipt pointers: 0 of 64 option-changed folds kept in 14 days were hand-ending). The writers read them only
+      // after the hand's commit, and the next deal starts new ones, so the late note is in them and no later hand can
+      // reach them. Plain language only (no helper): this snapshot is also evaluated outside the engine class
+      // (OriginalPayloadRetry.runtime.mjs). Pinned by aPerHandListReachesTheSaveByReference.law.test.ts.
+      horseOptionReceipts: this.currentHandOptionReceipts,
+      horseOptionReceiptPointers: this.currentHandOptionReceiptPointers,
+      horseDecisionRecords: this.currentHandHorseDecisionRecords,
+      horseTrialReceipts: this.currentHandTrialReceipts,
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
       cadence: this.currentHandCadence,

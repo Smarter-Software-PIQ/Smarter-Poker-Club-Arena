@@ -12,9 +12,10 @@
  * WHY NOTHING CAUGHT IT. Each list had its own law that pinned the COPY's exact text, so the defect was the law.
  *
  * THE LAW. (1) The lists are enumerated from the turn loop's own source: every `this.currentHand*` collection
- * ServerTableEngineTurns mutates is either handed to the save by handHorseListsForSave() as itself, or is named
+ * ServerTableEngineTurns mutates is either handed to the save in the settlement snapshot as itself, or is named
  * below as turn-only and settlement never reads it. A new list added to the turn loop fails here until it is
- * classified. (2) Settlement takes the handed-over lists from that one method, never by name and never copied.
+ * classified. (2) The snapshot hands each one over by a plain `key: this.currentHandX,` line and nothing else in
+ * settlement names it (no copy of any kind).
  * (3) The deal assigns new objects; nothing clears one in place. (4) The writers read them after the commit.
  * (5) Behaviour, on the REAL turn path and HandController: a fold that ends the hand, with an option receipt, a
  * trial receipt and a decision record, is in what settlement took at HAND_COMPLETE. The old copy would not be.
@@ -58,13 +59,14 @@ import { disarmBrainTelemetryForTest } from './BrainTelemetry.js';
 
 const code = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-/** Handed to the hand save as itself by handHorseListsForSave(). */
-const SAVED = [
-  'currentHandOptionReceipts',
-  'currentHandOptionReceiptPointers',
-  'currentHandHorseDecisionRecords',
-  'currentHandTrialReceipts',
-] as const;
+/** Handed to the hand save as itself by the settlement snapshot, under these keys. */
+const SAVED_AS: Record<string, string> = {
+  currentHandOptionReceipts: 'horseOptionReceipts',
+  currentHandOptionReceiptPointers: 'horseOptionReceiptPointers',
+  currentHandHorseDecisionRecords: 'horseDecisionRecords',
+  currentHandTrialReceipts: 'horseTrialReceipts',
+};
+const SAVED = Object.keys(SAVED_AS);
 /** Written by the turn loop but never saved: settlement must not read them at all. */
 const TURN_ONLY: Record<string, string> = {
   currentHandVpipFloorLimps: 'handed back to the same Horse later in the hand; never written',
@@ -113,7 +115,7 @@ describe('a per-hand list reaches the hand save by reference, never by a copy ta
         (SAVED as readonly string[]).includes(name) || name in TURN_ONLY || name in READ_BY_TURNS;
       expect(
         known,
-        `${name} is written by the turn loop: hand it to the save in handHorseListsForSave() or list it as turn-only`
+        `${name} is written by the turn loop: hand it to the save in the settlement snapshot as itself, or list it as turn-only`
       ).toBe(true);
       if (name in TURN_ONLY)
         expect(settle, `${name} is turn-only, so settlement must not read it`).not.toMatch(
@@ -122,39 +124,18 @@ describe('a per-hand list reaches the hand save by reference, never by a copy ta
     }
   });
 
-  it('2. settlement takes them from handHorseListsForSave(), which returns each as itself', () => {
+  it('2. the settlement snapshot hands each one over by a plain reference, and names it nowhere else', () => {
     const settle = code('engine/ServerTableEngineSettlement.ts');
-    expect(settle.split('...this.handHorseListsForSave(),').length - 1).toBe(1);
-    for (const name of SAVED)
-      expect(settle, `settlement names ${name} directly`).not.toMatch(
-        new RegExp(`this\\.${name}\\b`)
-      );
-    const base = code('engine/ServerTableEngineBase.ts');
-    const at = base.indexOf('protected handHorseListsForSave()');
-    expect(at).toBeGreaterThan(0);
-    const body = base.slice(
-      base.indexOf('return {', at),
-      base.indexOf('};', base.indexOf('return {', at))
-    );
-    const props = [...body.matchAll(/^\s*(\w+): (.+),$/gm)].map((m) => [m[1], m[2]]);
-    expect(props.map(([, v]) => v).sort()).toEqual(SAVED.map((n) => `this.${n}`).sort());
-    // no copy of any kind: spread, slice/map/filter/concat, Object.fromEntries, new Map/Set/Array, structuredClone
-    for (const [, v] of props) expect(v).toMatch(/^this\.currentHand[A-Za-z0-9]+$/);
-    for (const name of SAVED)
-      for (const src of [settle, base])
-        expect(src).not.toMatch(
-          new RegExp(
-            `\\.\\.\\.this\\.${name}\\b|this\\.${name}\\.(slice|map|filter|concat|entries)\\(|(fromEntries|new Map|new Set|Array\\.from|structuredClone)\\(this\\.${name}\\b`
-          )
-        );
-    // the save is handed each one under its own name
-    for (const k of [
-      'horseOptionReceipts',
-      'horseOptionReceiptPointers',
-      'horseDecisionRecords',
-      'horseTrialReceipts',
-    ])
-      expect(settle).toContain(`${k}: snap.${k},`);
+    for (const name of SAVED) {
+      const line = `${SAVED_AS[name]}: this.${name},`;
+      expect(settle.split(line).length - 1, line).toBe(1);
+      // the only mention of the list in settlement is that line: no copy, spread, map, fromEntries, filter
+      expect(settle.match(new RegExp(`this\\.${name}\\b`, 'g')), name).toHaveLength(1);
+      // and the save is handed it under the same name
+      expect(settle).toContain(`${SAVED_AS[name]}: snap.${SAVED_AS[name]},`);
+    }
+    // plain language only: the snapshot is also evaluated outside the engine class (OriginalPayloadRetry.runtime.mjs)
+    expect(settle).not.toMatch(/handHorseListsForSave/);
   });
 
   it('3. the deal starts NEW lists; nothing anywhere clears one in place', () => {
@@ -179,7 +160,7 @@ describe('a per-hand list reaches the hand save by reference, never by a copy ta
     const committed = save.indexOf('const inserted = await insertHandHistoryRow(');
     expect(committed).toBeGreaterThan(0);
     for (const read of [
-      'const optionReceiptCounts =',
+      'const optionReceiptCounts',
       'void writeHorseHandReceiptPointers(handId, params.horseOptionReceiptPointers)',
       'void writeHorseDecisionRecords(',
       'trialReceiptRows(handId, params.horseTrialReceipts',
@@ -316,8 +297,18 @@ describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLE
 
   it('three Horse folds, the third ends the hand: all three reach the save; a copy at HAND_COMPLETE holds two', async () => {
     const h = harness();
-    // What settlement does at HAND_COMPLETE, synchronously inside the accepting call: take the hand's lists.
-    let handedOver: ReturnType<typeof h.engine.handHorseListsForSave> | null = null;
+    // What settlement does at HAND_COMPLETE, synchronously inside the accepting call: its own snapshot lines for the
+    // hand's lists, taken from the settlement source and evaluated on this engine.
+    const settle = code('engine/ServerTableEngineSettlement.ts');
+    const lines = SAVED.map((name) => `${SAVED_AS[name]}: this.${name},`);
+    for (const l of lines) expect(settle).toContain(l);
+    const takeSnapshot = new Function(`return { ${lines.join(' ')} };`) as (this: unknown) => {
+      horseOptionReceipts: Map<string, number>;
+      horseOptionReceiptPointers: unknown[];
+      horseDecisionRecords: unknown[];
+      horseTrialReceipts: unknown[];
+    };
+    let handedOver: ReturnType<typeof takeSnapshot> | null = null;
     let copiedTheOldWay: {
       receipts: number;
       pointers: number;
@@ -326,7 +317,7 @@ describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLE
     } | null = null;
     h.hc.onEvent((event) => {
       if (event.type !== 'HAND_COMPLETE') return;
-      handedOver = h.engine.handHorseListsForSave();
+      handedOver = takeSnapshot.call(h.engine);
       copiedTheOldWay = {
         receipts: Object.fromEntries(h.engine.currentHandOptionReceipts)[
           'cashDefenceTrimColdCalls:call>fold'
@@ -355,7 +346,7 @@ describe('5. a fold that ends the hand is in what settlement took at HAND_COMPLE
     // and the next deal cannot reach the settled hand's lists
     const before = lists.horseOptionReceiptPointers;
     h.engine.currentHandOptionReceiptPointers = [];
-    expect(h.engine.handHorseListsForSave().horseOptionReceiptPointers).not.toBe(before);
+    expect(takeSnapshot.call(h.engine).horseOptionReceiptPointers).not.toBe(before);
     expect(before).toHaveLength(3);
   });
 });
