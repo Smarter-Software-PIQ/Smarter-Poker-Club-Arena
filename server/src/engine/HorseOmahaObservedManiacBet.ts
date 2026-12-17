@@ -57,23 +57,24 @@ type Cell = readonly [hits: number, n: number];
  * `any` = the street is unopened at his first turn to act (HUD <s>.betCk); `strong` = his wagers of the street that
  * reached showdown unmucked and were a straight or better (HUD sd.strong.<s>). [hits, opportunities].
  */
-export const OBSERVED_MANIAC_BET_PEOPLE: Readonly<
+const PEOPLE: Readonly<
   Record<
     ObservedManiacGame,
     Readonly<Record<ObservedManiacStreet, { first: Cell; any: Cell; strong: Cell | null }>>
   >
-> = Object.freeze({
-  plo4: Object.freeze({
+> = {
+  plo4: {
     flop: { first: [295, 461], any: [619, 1994], strong: null },
     turn: { first: [193, 274], any: [419, 1130], strong: [49, 118] },
     river: { first: [99, 164], any: [259, 740], strong: [44, 77] },
-  }),
-  plo5: Object.freeze({
+  },
+  plo5: {
     flop: { first: [2400, 4564], any: [3162, 8552], strong: null },
     turn: { first: [781, 1193], any: [2079, 4719], strong: [338, 698] },
     river: { first: [392, 677], any: [1001, 2721], strong: [245, 422] },
-  }),
-});
+  },
+};
+export const OBSERVED_MANIAC_BET_PEOPLE = Object.freeze(PEOPLE);
 
 const rate = (c: Cell): number => (c[1] > 0 ? c[0] / c[1] : 0);
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
