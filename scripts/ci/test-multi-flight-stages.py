@@ -568,8 +568,8 @@ def run_custody(c):
         sql.append("INSERT INTO public.table_seats (table_id, seat_number, user_id, stack, status, horse_id, club_id)"
                    " VALUES ('%s',%d,'%s',%d,'active',%s,'%s');" % (table, i % 3 + 1, user, START,
                                                                     ("'%s'" % user) if user == EV_HORSE else 'NULL', CLUB))
-        sql.append("SELECT set_config('app.multi_day_stage_writer', '%s', true);" % EV)
-        sql.append("UPDATE public.tournament_flight_memberships SET state='playing' WHERE tournament_id='%s' AND user_id='%s';" % (EV, user))
+        # The ordinary launch never touches a membership: it stays 'registered'
+        # and the flight bag reads the seated roster row as the witness.
     sql.append("COMMIT;")
     c.psql('\n'.join(sql))
     lease(c, LEASE_A)

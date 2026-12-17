@@ -374,16 +374,19 @@ BEGIN
   -- (c) THIS flight's field: no entry of it is still unseated, every live
   -- seat is a playing membership of this flight and every playing membership
   -- holds exactly one live seat. Entries that busted are closed first.
+  -- A membership is written 'registered' with its funding receipt; the launch
+  -- or a late seat then seats its roster row. The roster row is the witness.
   IF EXISTS (SELECT 1 FROM public.tournament_flight_memberships m
+               JOIN public.tournament_players p ON p.id = m.registration_id
               WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
-                AND m.state = 'registered') THEN
+                AND m.state IN ('registered', 'playing') AND p.status::text = 'registered') THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'unseated_registrant');
   END IF;
   SELECT count(*) INTO v_players
     FROM public.tournament_flight_memberships m
     JOIN public.tournament_players p ON p.id = m.registration_id AND p.tournament_id = m.tournament_id
    WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
-     AND m.state = 'playing' AND p.status::text = 'playing';
+     AND m.state IN ('registered', 'playing') AND p.status::text = 'playing';
   SELECT count(*), COALESCE(sum(s.stack), 0) INTO v_seats, v_total
     FROM public.table_seats s JOIN public.tables tb ON tb.id = s.table_id
    WHERE tb.tournament_id = p_tournament_id AND s.left_at IS NULL;
@@ -395,14 +398,14 @@ BEGIN
                                          JOIN public.tournament_players p
                                            ON p.id = m.registration_id AND p.tournament_id = m.tournament_id
                                         WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
-                                          AND m.state = 'playing' AND m.user_id = s.user_id
+                                          AND m.state IN ('registered', 'playing') AND m.user_id = s.user_id
                                           AND p.user_id = s.user_id AND p.status::text = 'playing')))
      OR (SELECT count(DISTINCT s.user_id) FROM public.table_seats s JOIN public.tables tb ON tb.id = s.table_id
           WHERE tb.tournament_id = p_tournament_id AND s.left_at IS NULL) <> v_seats
      OR EXISTS (SELECT 1 FROM public.tournament_flight_memberships m
                   JOIN public.tournament_players p ON p.id = m.registration_id
                  WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
-                   AND m.state = 'playing' AND p.status::text NOT IN ('playing', 'eliminated')) THEN
+                   AND m.state IN ('registered', 'playing') AND p.status::text NOT IN ('playing', 'eliminated')) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'roster_seat_mismatch', 'playing', v_players, 'live_seats', v_seats);
   END IF;
   -- One survivor is a qualifier, not a winner: a flight never decides the event.
@@ -434,7 +437,7 @@ BEGIN
   SELECT COALESCE(sum(COALESCE(p.current_bounty, 0)), 0) INTO v_bounty
     FROM public.tournament_flight_memberships m JOIN public.tournament_players p ON p.id = m.registration_id
    WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
-     AND m.state = 'playing' AND p.status::text = 'playing';
+     AND m.state IN ('registered', 'playing') AND p.status::text = 'playing';
   v_break := jsonb_build_object('on_break', COALESCE(v_t.on_break, false),
     'break_started_at', v_t.break_started_at, 'break_ends_at', v_t.break_ends_at,
     'addon_period_ends_at', v_t.addon_period_ends_at);
@@ -444,6 +447,12 @@ BEGIN
   PERFORM set_config('app.multi_day_stage_custody', p_tournament_id::text, true);
   PERFORM set_config('app.multi_flight_stage_rpc', p_tournament_id::text, true);
 
+  UPDATE public.tournament_flight_memberships m
+     SET state = 'playing', state_changed_at = clock_timestamp()
+    FROM public.tournament_players p
+   WHERE m.tournament_id = p_tournament_id AND m.flight_stage_no = p_stage_no
+     AND m.state = 'registered' AND p.id = m.registration_id
+     AND p.status::text IN ('playing', 'eliminated');
   UPDATE public.tournament_flight_memberships m
      SET state = 'eliminated', state_changed_at = clock_timestamp()
     FROM public.tournament_players p
