@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-11T14:16:12.991Z",
-  "auditMax": 294,
+  "asOfUtc": "2026-12-17T05:22:35.196Z",
+  "auditMax": 295,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -354,9 +354,9 @@
       "changedAt": "2026-11-19T09:31:49.449Z"
     },
     "omahaReraisedPotCallIsPriced": {
-      "state": "shadow",
-      "auditId": 290,
-      "changedAt": "2026-12-10T08:37:25.258Z"
+      "state": "off",
+      "auditId": 295,
+      "changedAt": "2026-12-17T05:22:33.695Z"
     },
     "omahaReraisedPotFlopContinueNeedsEquityShape": {
       "state": "off",
