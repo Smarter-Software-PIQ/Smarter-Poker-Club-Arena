@@ -431,6 +431,7 @@ BEGIN
       (SELECT count(*) FROM public.accounting_tournament_fee_sources fs WHERE fs.tournament_id = e),
       (SELECT count(*) FROM public.accounting_tournament_fee_batches fb JOIN public.rake_records rr ON rr.id = fb.rake_record_id WHERE rr.tournament_id = e),
       (SELECT count(*) FROM public.accounting_agreement_history h WHERE h.club_id = c);
+    RAISE NOTICE 'VERIFY STEP 6b fee batches: %', (SELECT jsonb_agg(jsonb_build_object('status', fb.status, 'reason', fb.source_manifest->>'capture_reason')) FROM public.accounting_tournament_fee_batches fb WHERE fb.tournament_id = e);
   END;
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_before FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
   r := public.fn_complete_tournament_terminal(e, winner, 'places');
