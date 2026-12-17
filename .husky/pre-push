@@ -1423,6 +1423,25 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
 fi
 # END TARGETED CLIENT PREFLIGHT
 
+# PRODUCTION-ONLY SPECS (2026-12-17). Some browser specs run only after a
+# publish (post-deploy-e2e.yml), so a change that breaks what they assert is
+# first seen on production: #13267 (header portrait) and #13456 (Lightning
+# deal) both merged green on 2026-12-16/17. tests/e2e/production-spec-guards.json
+# names each spec's contracts, their sources and their pre-merge guards; run
+# the unit guards of every contract this push touches, and refuse a touched
+# contract that has none. Exit 3 (could not read the change set) is reported,
+# not a block: the law test holds the manifest in CI either way.
+if [ -n "$FILES" ] && [ -f "$CA_TREE_TOP/scripts/ci/production-spec-guards.mjs" ]; then
+  CA_PSG_STATUS=0
+  # shellcheck disable=SC2086
+  node "$CA_TREE_TOP/scripts/ci/production-spec-guards.mjs" --run --files $FILES || CA_PSG_STATUS=$?
+  case "$CA_PSG_STATUS" in
+    0) ;;
+    3) echo "[club-arena pre-push] production-spec guards could not tell (exit 3); CI still runs every guard." ;;
+    *) echo "[club-arena pre-push] BLOCKED: a production-only spec's contract is unguarded or its guard failed."; FAIL=1 ;;
+  esac
+fi
+
 # Compile the engine inputs before submission, using its own package root.
 if echo "$FILES" | grep -qE '^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$'; then
   SERVER_TSC="$CA_TREE_TOP/server/node_modules/.bin/tsc"

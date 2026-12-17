@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "about": "Production-only browser specs (run only by post-deploy-e2e.yml, never before merge) and the pre-merge guards of each contract they assert. scripts/ci/production-spec-guards.mjs reads this; tests/production-only-specs-have-pre-merge-guards.law.test.ts keeps it true.",
+  "specs": {
+    "tests/e2e/production-customization-realtime.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "The global header portrait renders the stored avatar at the address GlobalHeader resolves (World Hub origin prefix for /avatars/ paths)",
+          "sources": [
+            "src/components/navigation/GlobalHeader.tsx",
+            "src/utils/avatarGenerator.ts",
+            "tests/e2e/support/headerPortraitSource.ts"
+          ],
+          "guards": [
+            "tests/unit/theHeaderPortraitSpecExpectsWhatTheHeaderRenders.test.tsx",
+            "tests/components/GlobalHeader.test.tsx"
+          ]
+        }
+      ]
+    },
+    "tests/e2e/gameplay-customization-runtime.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "A published Lightning hand deals its cards (thirty flying .deal-animation__card nodes for six seats), including after an engine arrival window with nothing sent after the snapshot",
+          "sources": [
+            "src/pages/TablePage.tsx",
+            "src/lightning/lightningTransitionMotion.ts",
+            "src/components/table/DealAnimation.tsx"
+          ],
+          "guards": [
+            "tests/a-lightning-deal-flies-from-the-frames-it-already-has.law.test.ts",
+            "tests/live-turn/lightning-hero-cards.pw.ts"
+          ]
+        },
+        {
+          "asserts": "Only an awarded hero gets the showdown celebration (confetti and win sound), chops included",
+          "sources": [
+            "src/pages/TablePage.tsx",
+            "src/utils/winningCardTiming.ts",
+            "tests/e2e/support/heroCelebrationProof.ts"
+          ],
+          "guards": [
+            "tests/hero-only-showdown-celebration.law.test.ts"
+          ]
+        }
+      ]
+    }
+  },
+  "unmapped": [
+    "tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts",
+    "tests/e2e/club-data-deep.spec.ts",
+    "tests/e2e/club-lobby.spec.ts",
+    "tests/e2e/daily-challenges-accessibility-responsive.spec.ts",
+    "tests/e2e/daily-missions-database-settlement.spec.ts",
+    "tests/e2e/diamond-arena-route.spec.ts",
+    "tests/e2e/financial-admin-deep.spec.ts",
+    "tests/e2e/mobile-chrome-occlusion.spec.ts",
+    "tests/e2e/mobile-fit-audit.spec.ts",
+    "tests/e2e/mobile-input-zoom.spec.ts",
+    "tests/e2e/mobile-tap-targets.spec.ts",
+    "tests/e2e/production-bounty-guarantee.spec.ts",
+    "tests/e2e/production-cashier-statements.spec.ts",
+    "tests/e2e/production-cashier.spec.ts",
+    "tests/e2e/production-club-channel-lifecycle.spec.ts",
+    "tests/e2e/production-club-members.spec.ts",
+    "tests/e2e/production-csp-violations.spec.ts",
+    "tests/e2e/production-customization-commerce.spec.ts",
+    "tests/e2e/production-daily-missions.spec.ts",
+    "tests/e2e/production-first-run-iphone.spec.ts",
+    "tests/e2e/production-freeze-entry-door.spec.ts",
+    "tests/e2e/production-lightning-lobby-join.spec.ts",
+    "tests/e2e/production-lightning-operator.spec.ts",
+    "tests/e2e/production-live-table-multirun.spec.ts",
+    "tests/e2e/production-live-table-realtime.spec.ts",
+    "tests/e2e/production-mobile-lobby-chrome.spec.ts",
+    "tests/e2e/production-natural-addon.spec.ts",
+    "tests/e2e/production-natural-board-reveal.spec.ts",
+    "tests/e2e/production-notifications.spec.ts",
+    "tests/e2e/production-private-record-failover.spec.ts",
+    "tests/e2e/production-row-channel-owners.spec.ts",
+    "tests/e2e/production-seat-move-announcement.spec.ts",
+    "tests/e2e/production-table-management.spec.ts",
+    "tests/e2e/showdown-beats.spec.ts",
+    "tests/e2e/smoke.spec.ts",
+    "tests/e2e/stats-deep.spec.ts",
+    "tests/e2e/tournament-buy-in-dialog.spec.ts",
+    "tests/e2e/tournament-watch.spec.ts"
+  ]
+}

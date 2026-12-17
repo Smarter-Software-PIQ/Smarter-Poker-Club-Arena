@@ -7,7 +7,7 @@ Runbook for `AddOnBreakLeftHorsesUnserved` in
 ## What it means
 
 ```
-sum(increase(poker_tournament_addon_break_unserved_total[10m])) > 0   severity: warning
+sum(increase(poker_tournament_addon_break_unserved_total[10m])) > 0   severity: critical
 ```
 
 Owner rule, October 25, 2026: "EVERY HORSE, IF THEY ARE IN THE TOURNAMENT, AND
@@ -32,32 +32,84 @@ follow-up; not built.
 
 ## Why it happens
 
-`process_tournament_rebuy` takes the event's `tournaments` row
-`FOR NO KEY UPDATE` before the money step and holds it to commit, so one
-event's add-ons are made one at a time. Measured November 28 - December 13
-(596 events, 29,734 add-ons): 6.75 to 10.6 purchases a second; the Nightly 35K
-of December 12 made 497 in 56.5 seconds of a 58-second usable window. The
-engine sends three at once (`ADD_ON_BREAK_CONCURRENCY`, lowered from eight on
-December 14): with about as much time outside the lock as inside it, three keep
-the lock busy, and a person's add-on queues behind about two Horse purchases
-instead of about seven. More in flight only lengthens the queue on the row. A field above about 500 seated Horses cannot be
-fully served inside 60 seconds until that serialized section is shorter.
+`process_tournament_rebuy` takes the event's exclusive rebuy lane and its
+`tournaments` row and holds both to commit, so one event's add-ons are made
+one at a time. The break can never serve faster than one purchase per lock
+hold, whatever the engine sends.
+
+Measured from `tournament_participant_funding_receipts` and the gateway log:
+
+| When (Chicago)                      | Database      | In flight | Lock hold per purchase | Served in the break         |
+| ----------------------------------- | ------------- | --------- | ---------------------- | --------------------------- |
+| December 10 - 13 morning, 17 breaks | 4XL, 16 cores | 8         | 95 to 130 ms           | 6.7 to 10.2 a second        |
+| December 12 20:53, Nightly 35K      | 4XL           | 8         | 108 ms                 | 497 of 652                  |
+| December 13 21:33 and 14 01:33      | 2XL, 8 cores  | 8         | 146 and 142 ms         | 5.8 and 5.7 a second        |
+| December 14 20:53, Nightly 35K      | 2XL, CPU 96%  | 3         | 374 ms                 | 158 of 728                  |
+| December 15 20:53, Nightly 35K      | 2XL           | 3         | 298 ms                 | 181 of 671                  |
+| December 16 20:53, Nightly 35K      | 2XL           | 3         | 231 ms                 | 245 of 679                  |
+| December 16 09:33, Morning Free Buy | 2XL, quiet    | 3         | 112 ms                 | 274 of 274 offered, in 35 s |
+
+Two separate things happened on and after December 13:
+
+1. **The lock hold doubled to tripled in busy hours.** The database compute
+   was halved on December 13 04:00 (4XL to 2XL,
+   `docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md`). In the breaks that were cut
+   off its CPU was up to 96% busy and I/O wait 17 to 45% (3 to 10% before,
+   `smarter_private.infra_metric_samples`). In quiet hours the hold is what it
+   was (112 ms). This is the larger loss, and no engine setting recovers it:
+   at 231 ms a 60-second break serves about 250 purchases.
+2. **Three in flight left the lock idle.** A purchase spends about 240 ms
+   outside the lock on a quiet database and about 440 ms on a busy one, so
+   three in flight did not always have one waiting: 3 to 46% of commits in
+   the cut-off breaks found the database empty (0.6 to 3.8 seconds of the break
+   in the Nightly 35K, 3.9 to 16.8 seconds in Midway Free Buys).
+   `ADD_ON_BREAK_CONCURRENCY` is eight again since December 17, the value at
+   which 0 to 2% of commits found it empty, and the database bulkhead's rebuy
+   lane is eight wide for that event while its break holds the field
+   (`EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT`). That recovers the idle share
+   (about a tenth on a quiet database, up to about a quarter in the worst
+   Midway Free Buy breaks) and nothing more.
+
+A person's add-on goes from the browser straight to the same function and
+waits on the same lock in arrival order, behind at most the purchases in
+flight. People's add-ons in the cut-off breaks of December 14 and 15 took 376
+to 1,057 ms; the two people who did not add on sent no purchase request.
+
+The add-on cannot start earlier: the function refuses any add-on before
+`addon_period_started_at`, for people and Horses alike, and the engine's first
+purchase is already made 1.0 to 1.8 seconds after it.
 
 ## First checks
 
 1. The engine log line names the event:
    `Add-on break closed with N of M eligible horses unserved (K for lack of time)`
-   and the `ADD-ON BREAK: taken, declined, unserved` line before it. The same
-   `ADD-ON BREAK` line on the first release with three in flight is the live
-   throughput check: compare `taken` for the biggest Nightly event with the
-   ~497 served at eight on December 12.
-2. Purchase pace for that event, read-only:
+   and the `ADD-ON BREAK: taken, declined, unserved` line before it.
+2. Tell a slow database from a field too large for the break. Read-only:
+
    ```sql
-   SELECT count(*), min(claimed_at), max(claimed_at)
-   FROM entry_purchase_idempotency_receipts
-   WHERE key_domain = 'tournament_chip_purchase'
-     AND request->>'rebuy_type' = 'addon'
-     AND request->>'tournament_id' = '<event id>';
+   WITH r AS (
+     SELECT observed_at AS done,
+            (wallet_snapshot->>'created_at')::timestamptz AS started
+       FROM tournament_participant_funding_receipts
+      WHERE operation = 'addon' AND tournament_id = '<event id>'
+   ), g AS (
+     SELECT done, started,
+            extract(epoch FROM done - lag(done) OVER (ORDER BY done)) * 1000 AS gap_ms,
+            lag(done) OVER (ORDER BY done) > started AS one_was_waiting
+       FROM r
+   )
+   SELECT count(*) AS served,
+          round(avg(gap_ms) FILTER (WHERE one_was_waiting)) AS lock_hold_ms,
+          round(avg(gap_ms)) AS ms_per_purchase,
+          count(*) FILTER (WHERE NOT one_was_waiting) AS found_lock_idle
+     FROM g;
    ```
+
+   `lock_hold_ms` near 110 with a field above about 500: the field is too large
+   for 60 seconds. `lock_hold_ms` of 200 or more: the database is slow under
+   load; look at `smarter_private.infra_metric_samples` for the same minutes.
+   `found_lock_idle` above a few percent of `served`: the engine did not keep
+   the lock busy; check `/health` for the event's bulkhead (`parkedByPriority`).
+
 3. Never buy the missed add-ons afterwards by hand or by a job (CLAUDE.md
    10.12); the break is over and the database refuses them.

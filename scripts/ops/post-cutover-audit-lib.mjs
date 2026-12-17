@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { MIN_N as EXPLOIT_MIN_DECISIONS } from './horse-exploit-report-lib.mjs';
 import {
   SWITCH_STATE_FILE,
   buildSwitchStateSnapshotSql,
@@ -157,6 +158,54 @@ export function parseCliArgs(argv) {
 /** Hours of hands before the split that the optional Horse exploit report compares against. */
 export const EXPLOIT_BEFORE_HOURS = 24;
 
+/**
+ * The BEFORE window is history: once the split has happened it can never gain a hand. A decisive cell that is
+ * short there (2026-12-16: 22 of the 50 PLO5 tournament heads-up river decisions in the 24 h before the cutover)
+ * was short for ever, and every re-run said "run again at +3 h". When the 24 h BEFORE window is short, the audit
+ * reads it once more over this many hours instead, so the comparison has a baseline that can fill.
+ */
+export const EXPLOIT_BEFORE_MAX_HOURS = 7 * 24;
+
+/**
+ * The AFTER window grows only while the audit is re-run, and the cutover after the next one replaces the build it
+ * judges. It is read up to this many hours after the split; from then on it is closed, and a cell still short is
+ * the final outcome "insufficient sample by <split + this>", never an open-ended "too few, run again".
+ */
+export const EXPLOIT_AFTER_DEADLINE_HOURS = 24;
+
+/** The decisions a decisive cell needs in each window (the exploit report's MIN_N). Never lowered to get a verdict. */
+export { EXPLOIT_MIN_DECISIONS };
+
+/** One instant as ISO UTC plus its America/Chicago wall time, the way the owner reads times. */
+export function chicagoStamp(ms) {
+  const iso = new Date(ms).toISOString();
+  const local = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  }).format(new Date(ms));
+  return `${iso} (${local})`;
+}
+
+/** The exploit windows for one split: BEFORE (24 h, or EXPLOIT_BEFORE_MAX_HOURS when widened) and AFTER (to now, capped). */
+export function exploitWindows(splitMs, nowMs, { widened = false } = {}) {
+  const deadlineMs = splitMs + EXPLOIT_AFTER_DEADLINE_HOURS * 3_600_000;
+  const beforeHours = widened ? EXPLOIT_BEFORE_MAX_HOURS : EXPLOIT_BEFORE_HOURS;
+  return {
+    splitAt: new Date(splitMs).toISOString(),
+    since: new Date(splitMs - beforeHours * 3_600_000).toISOString(),
+    until: new Date(Math.min(nowMs, deadlineMs)).toISOString(),
+    deadline: new Date(deadlineMs).toISOString(),
+    closed: nowMs >= deadlineMs,
+    beforeHours,
+  };
+}
+
 /** An ISO instant with an explicit zone (the exploit report refuses anything else). */
 export function validateExploitSplitAt(raw) {
   const text = String(raw ?? '').trim();
@@ -177,31 +226,75 @@ export function validateExploitSplitAt(raw) {
  * read are `unknown`. With --strict-exploit a finding or a failed read fails the audit; too few
  * hands stays `unknown` (it is no answer either way).
  */
-export function evaluateExploitReport(result, { strict = false, splitAt, since, until } = {}) {
+export function evaluateExploitReport(
+  result,
+  { strict = false, splitAt, since, until, deadline = null, closed = false, beforeHours = null } = {}
+) {
   const exitCode = result?.exitCode ?? null;
   const gateLine = result?.gateLine ?? null;
-  const details = { splitAt, since, until, exitCode, gateLine, findings: result?.findings ?? [] };
+  const thin = Array.isArray(result?.thin) ? result.thin : [];
+  const details = {
+    splitAt,
+    since,
+    until,
+    deadline,
+    beforeHours,
+    exitCode,
+    gateLine,
+    thin,
+    findings: result?.findings ?? [],
+    outcome: null,
+    outcomeLine: null,
+  };
   const base = { name: 'horse_exploit_report', failures: [], warnings: [], details };
-  if (exitCode === 0) return { ...base, status: 'pass' };
+  const finish = (status, outcome, outcomeLine, list = []) => {
+    details.outcome = outcome;
+    details.outcomeLine = outcomeLine;
+    if (status === 'fail') return { ...base, status, failures: list };
+    return { ...base, status, warnings: list };
+  };
+  if (exitCode === 0) return finish('pass', 'pass', 'OUTCOME: pass');
   if (exitCode === 1) {
     const msg = `the Horse exploit gate fired after ${splitAt} (a realised-cost regression or a large jump at the change): rollback trigger (${gateLine ?? 'see the report'})`;
-    return strict
-      ? { ...base, status: 'fail', failures: [msg] }
-      : { ...base, status: 'warn', warnings: [msg] };
+    return finish(strict ? 'fail' : 'warn', 'finding', `OUTCOME: finding (${strict ? 'fail' : 'warning'})`, [
+      msg,
+    ]);
   }
   if (exitCode === 2) {
-    return {
-      ...base,
-      status: 'unknown',
-      warnings: [
-        `too few Horse decisions after ${splitAt} to judge yet (${gateLine ?? 'exit 2'}); run again at +3 h`,
-      ],
-    };
+    // Three distinct answers, never one open-ended "too few" (CLAUDE.md 10.86 rule 1). The 50 needed stays 50.
+    const short = thin.length
+      ? thin
+          .slice(0, 6)
+          .map(
+            (t) =>
+              `${t.game} ${t.mode} heads-up ${t.street} ${t.window === 1 ? 'before' : 'after'} ${t.n}/${t.needed ?? EXPLOIT_MIN_DECISIONS}`
+          )
+          .join('; ') + (thin.length > 6 ? '; ...' : '')
+      : (gateLine ?? 'exit 2');
+    const by = deadline ? chicagoStamp(Date.parse(deadline)) : null;
+    if (closed && by) {
+      return finish(
+        'warn',
+        'insufficient_sample',
+        `OUTCOME: insufficient sample by ${by}`,
+        [
+          `insufficient sample by ${by}: the windows closed short of ${EXPLOIT_MIN_DECISIONS} decisions per decisive cell (${short}); no verdict for the change at ${splitAt}`,
+        ]
+      );
+    }
+    return finish(
+      'unknown',
+      'pending',
+      `OUTCOME: pending, complete by ${by ?? 'unknown deadline'}`,
+      [
+        `too few Horse decisions so far to judge the change at ${splitAt} (${short}); the after window closes ${by ?? 'at an unknown time'}, then the outcome is final`,
+      ]
+    );
   }
   const msg = `horse-exploit-report did not answer (exit ${exitCode ?? 'none'}${result?.error ? `: ${result.error}` : ''})`;
-  return strict
-    ? { ...base, status: 'fail', failures: [msg] }
-    : { ...base, status: 'unknown', warnings: [msg] };
+  return finish(strict ? 'fail' : 'unknown', 'unread', 'OUTCOME: could not tell (the report did not answer)', [
+    msg,
+  ]);
 }
 
 /**
@@ -1211,10 +1304,13 @@ export async function runPostCutoverAudit(options, deps) {
   if (exploitSplitAt) {
     const splitMs = Date.parse(validateExploitSplitAt(exploitSplitAt));
     const nowMs = deps.now ? deps.now() : Date.now();
-    const window = {
-      splitAt: new Date(splitMs).toISOString(),
-      since: new Date(splitMs - EXPLOIT_BEFORE_HOURS * 3_600_000).toISOString(),
-      until: new Date(nowMs).toISOString(),
+    let window = exploitWindows(splitMs, nowMs);
+    const run = async (w) => {
+      try {
+        return await deps.runExploitReport({ splitAt: w.splitAt, since: w.since, until: w.until });
+      } catch (err) {
+        return { exitCode: null, error: err instanceof Error ? err.message : String(err) };
+      }
     };
     let result;
     if (!(nowMs > splitMs)) {
@@ -1222,13 +1318,29 @@ export async function runPostCutoverAudit(options, deps) {
     } else if (typeof deps.runExploitReport !== 'function') {
       result = { exitCode: null, error: 'no exploit report runner' };
     } else {
-      try {
-        result = await deps.runExploitReport(window);
-      } catch (err) {
-        result = { exitCode: null, error: err instanceof Error ? err.message : String(err) };
+      result = await run(window);
+      // A short BEFORE window can never fill by waiting: read it once more over EXPLOIT_BEFORE_MAX_HOURS.
+      if (result?.exitCode === 2 && (result.thin ?? []).some((t) => t.window === 1)) {
+        const wide = exploitWindows(splitMs, nowMs, { widened: true });
+        const second = await run(wide);
+        if (second && second.exitCode !== null && second.exitCode !== undefined) {
+          window = wide;
+          result = second;
+        }
       }
     }
-    checks.push(evaluateExploitReport(result, { strict: strictExploit, ...window }));
+    const { splitAt, since, until, deadline, closed, beforeHours } = window;
+    checks.push(
+      evaluateExploitReport(result, {
+        strict: strictExploit,
+        splitAt,
+        since,
+        until,
+        deadline,
+        closed,
+        beforeHours,
+      })
+    );
   }
   // 8. The committed switch records against the live rows (only when the caller can read the committed file;
   // read-only, a warning unless strict)
@@ -1337,6 +1449,7 @@ export function formatAuditReportText(report) {
       lines.push(
         `          split=${d.splitAt} window=${d.since}..${d.until} exit=${d.exitCode ?? 'none'}${d.gateLine ? ` ${d.gateLine}` : ''}`
       );
+      if (d.outcomeLine) lines.push(`          ${d.outcomeLine}`);
       for (const f of (d.findings ?? []).slice(0, 3)) lines.push(`          - ${f}`);
     } else if (check.name === 'latency_summary' && check.details) {
       const d = check.details;

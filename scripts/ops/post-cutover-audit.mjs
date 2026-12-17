@@ -49,7 +49,9 @@ Options:
   --max-registry-age-sec <sec>  Max serving registry age in seconds (default: ${DEFAULT_MAX_REGISTRY_AGE_SEC})
   --strict-latency              Fail overall verdict if >100ms starvation alert fires
   --exploit-split-at <ISO>      Also run horse-exploit-report --split-at <ISO> --gate over the 24 h
-                                before it to now, and print its verdict (a warning unless strict)
+                                before it (widened once to 7 days when that is too few) to now, at most
+                                24 h after it, and print its outcome: pass, finding, failed read,
+                                pending (complete by <time>) or insufficient sample by <time>
   --strict-exploit              Fail overall verdict on an exploit-report finding or failed read
   --strict-records              Fail overall verdict when docs/horse-option-switch-state.json does not
                                 hold the live switch rows (a warning otherwise)
@@ -159,9 +161,11 @@ export function createRealDeps({ cwd = REPO_ROOT, supabaseWorkdir, dbUrl = null 
       if (res.error) return { exitCode: null, error: res.error.message };
       let gateLine = null;
       let findings = [];
+      let thin = [];
       try {
         const report = JSON.parse(res.stdout);
         gateLine = report.gate?.line ?? null;
+        thin = Array.isArray(report.gate?.thin) ? report.gate.thin : [];
         findings = (report.findings ?? []).slice(0, 3).map((f) => f.text);
       } catch {
         // exit 64 / 70 print no JSON; the exit code alone is the answer
@@ -170,6 +174,7 @@ export function createRealDeps({ cwd = REPO_ROOT, supabaseWorkdir, dbUrl = null 
         exitCode: res.status,
         gateLine,
         findings,
+        thin,
         error:
           res.status === 0 || res.status === 1 || res.status === 2
             ? null
