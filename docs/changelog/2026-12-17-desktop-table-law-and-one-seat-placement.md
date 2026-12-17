@@ -10,12 +10,12 @@ Every rail rule written for the full ring (#10796, #11058, #11774, #11804) was s
 
 The browser fixture that measures the desktop table (`tests/e2e/support/portraitRailScene.tsx`) assembled its own `fitSeatToViewport` call and passed `desktopRail` itself. The live table (`TablePage.tsx`) had to remember to pass the same flag. Measured 2026-12-17 on main `6bdce6a5e`: removing the flag from the live table, and also removing the per-character rail pin in `opponentAvatarLayout.ts`, left every Cobalt desktop browser case green, because the fixture still placed its chairs correctly. Turning the flag off in the fixture made the same cases fail. The fixture was testing its own copy of the wiring.
 
-Four places placed chairs, each with its own flag set: the live table, the shared hand replay and two browser fixtures. The post-it fixture placed desktop chairs with no rail flag at all, so it measured a layout production never draws on desktop.
+Four places placed chairs, each with its own flag set: the live table, the shared hand replay and two browser fixtures.
 
 ## What Changed
 
 - `fitTableSeats` in `tableGeometry.ts` is now the only way chairs are placed. Every flag is a required field, so a caller cannot leave one out without a type error. The live table, the replay and both fixtures call it; none calls `fitSeatToViewport` directly.
-- The post-it fixture now derives the desktop rail flag the same way the live table does, from the window's desktop eligibility.
+- The post-it fixture mounts the embedded table page (no desktop stage), so it states `desktopRail: false` explicitly; turning it on there drew a hybrid production never draws and WebKit's settle check timed out in CI. The desktop rail is measured on the desktop UI page by the Cobalt fixture.
 - `tests/desktop-table-chairs-and-wagers.law.test.ts` (registered in `docs/laws.d/`):
   - each caller uses `fitTableSeats` only, and the live table passes its real desktop eligibility;
   - 600 seeded desktop rings (7 to 10 seats, canvases 380 to 720px, cash and tournament): every side chair's inner plate edge meets the painted rail, the columns mirror, and top chairs stand above the felt or at the stage top when the canvas has no room;

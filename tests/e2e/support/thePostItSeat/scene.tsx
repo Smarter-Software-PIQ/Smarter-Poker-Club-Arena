@@ -27,7 +27,6 @@ import {
   fitTableSeats,
   seatPodPx,
 } from '../../../../src/components/table/tableGeometry';
-import { isDesktopViewportEligible } from '../../../../src/lib/desktopTableFit';
 import { useProtectedCardLayout } from '../../../../src/hooks/useProtectedCardLayout';
 import { DecisionNoteStrip } from '../../../../src/components/table/notes/DecisionNoteStrip';
 import { SeatNotePreview } from '../../../../src/components/table/notes/SeatNotePreview';
@@ -126,8 +125,12 @@ function Scene() {
   );
 
   const width = innerWidth;
-  // Same flags the live table derives for this window (fitTableSeats): a
-  // desktop window keeps its side chairs on the painted rail here too.
+  // Placed through fitTableSeats like the live table. This scene mounts the
+  // embedded table page (no desktop stage, no .table-page--desktop-ui), so
+  // the desktop rail is off here: the rail belongs to the desktop UI page,
+  // which the Cobalt fixture in table-proportions.spec.ts measures. Turning
+  // it on here drew a hybrid production never draws and WebKit's settle
+  // check timed out on it (CSS Beat shard 9, 2026-12-17).
   const positions = fitTableSeats({
     ring: seatLayoutFor(n),
     isHero: (p) => p.y === 100,
@@ -135,13 +138,7 @@ function Scene() {
     stageWidthPx: width,
     canvasLeftPx: scalerRef.current?.getBoundingClientRect().left,
     portraitViewport: size.h > size.w,
-    desktopRail: isDesktopViewportEligible({
-      viewportWidth: innerWidth,
-      viewportHeight: innerHeight,
-      finePointer: matchMedia('(pointer: fine)').matches,
-      hoverCapable: matchMedia('(hover: hover)').matches,
-      screenWidth: screen.width,
-    }),
+    desktopRail: false,
     landscape: false,
     tournament: false,
     outboardSideLanes: false,
