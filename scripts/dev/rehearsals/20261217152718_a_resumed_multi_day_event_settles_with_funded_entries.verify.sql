@@ -201,9 +201,11 @@ BEGIN
   v_step := 'start time reached';
   UPDATE public.tournaments SET start_time = clock_timestamp() - interval '1 second' WHERE id = e;
   v_step := 'lease claim';
-  r := to_jsonb(public.claim_tournament_lease_v2(e, 'verify-engine', 'verify', NULL, 30));
-  SELECT lease_generation INTO lease FROM public.engine_tournament_leases WHERE tournament_id = e;
-  IF lease IS NULL THEN RAISE EXCEPTION 'VERIFY FAILED no lease: %', r; END IF;
+  lease := gen_random_uuid();
+  r := to_jsonb(public.claim_tournament_lease_v2(e, 'verify-engine', 'verify', lease, 30));
+  IF NOT EXISTS (SELECT 1 FROM public.engine_tournament_leases WHERE tournament_id = e AND lease_generation = lease) THEN
+    RAISE EXCEPTION 'VERIFY FAILED the lease was not claimed: %', r;
+  END IF;
   v_step := 'launch begin';
   fmt := public.fn_ca_tournament_recorded_format(e);
   r := public.fn_begin_tournament_launch_atomic(e, launch, clock_timestamp(), lease, fmt);
