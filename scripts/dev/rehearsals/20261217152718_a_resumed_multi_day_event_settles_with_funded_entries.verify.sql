@@ -15,7 +15,7 @@
 -- FIXTURES (session_replication_role = replica, named as such): reference rows
 -- an empty copy lacks (start hold, emergency stops, admission contract, chip
 -- store coverage, capability row made deployed IN THIS COPY), the club and its
--- treasury, the six players' accounts and opening wallet balances, the level
+-- treasury, the six players' accounts, their accounting-agreement rows and opening wallet balances, the level
 -- clock reaching the Day 1 end, the heartbeat, and the hand results (stack
 -- moves plus a hand_atomic_commits row) that the engine would have committed.
 --
@@ -137,6 +137,13 @@ BEGIN
       INSERT INTO public.ca_horse_club_assignments (horse_id, club_id, manifest_version) VALUES (u[i], c, 'verify-fixture');
     END IF;
   END LOOP;
+  -- The row the club_members accounting_agreement_history trigger writes on a
+  -- member's INSERT (fn_accounting_agreement_capture). The members above were
+  -- written in replica mode, which skips that trigger; production members carry it.
+  INSERT INTO public.accounting_agreement_history (entity_type, entity_key, club_id, subject_user_id, event_type, actor_id, before_terms, after_terms)
+  SELECT 'club_members', m.club_id::text || ':' || m.user_id::text, m.club_id, m.user_id, 'INSERT', NULL, NULL,
+         public.fn_accounting_agreement_terms('club_members', to_jsonb(m))
+    FROM public.club_members m WHERE m.club_id = c;
   SET LOCAL session_replication_role = origin;
   FOREACH t IN ARRAY fixture_tables LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', t);
