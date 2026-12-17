@@ -186,8 +186,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_after FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
-  IF (SELECT count(DISTINCT (w_before ->> x)::numeric - (w_after ->> x)::numeric) FROM unnest(u) x) <> 1
-     OR (SELECT min((w_before ->> x)::numeric - (w_after ->> x)::numeric) FROM unnest(u) x) <= 0 THEN
+  IF (SELECT count(DISTINCT (w_before ->> x::text)::numeric - (w_after ->> x::text)::numeric) FROM unnest(u) x) <> 1
+     OR (SELECT min((w_before ->> x::text)::numeric - (w_after ->> x::text)::numeric) FROM unnest(u) x) <= 0 THEN
     RAISE EXCEPTION 'VERIFY FAILED humans and horses were not charged the same: before %, after %', w_before, w_after;
   END IF;
   report := format('charge %s each (3 humans, 3 horses); escrow %s; funding receipts %s; obligations %s',
