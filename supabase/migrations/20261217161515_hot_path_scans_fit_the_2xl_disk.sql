@@ -1,4 +1,5 @@
 -- 20261217161515_hot_path_scans_fit_the_2xl_disk
+-- @live-proof: (SELECT count(*) = 5 FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('fn_ca_prepare_unused_welcome_certification_board_games', 'fn_ca_prepare_unused_welcome_certification_schedule_spawns', 'fn_ca_prepare_unused_welcome_certification_fixture', 'fn_ca_prepare_post_reset_welcome_certification_fixture', 'fn_complete_first_archived_spin') AND position('OR h.table_id=ANY(' IN p.prosrc) = 0 AND position('OR h.tournament_id=ANY(' IN p.prosrc) = 0 AND position('WHERE tournament_id=t OR table_id=tab' IN p.prosrc) = 0 AND position('t.club_id=p_club_id OR t.schedule_id' IN p.prosrc) = 0)
 --
 -- AN EXISTS PROBE ON A LARGE TABLE NEVER ORS TWO KEYS
 --
