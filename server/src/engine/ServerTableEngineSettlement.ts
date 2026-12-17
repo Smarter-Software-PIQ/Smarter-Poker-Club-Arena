@@ -2044,33 +2044,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       bombPot: this.currentHandBombPot,
       // KILL POT: this hand's kill_pot record (kill hand, next kill, cancellation).
       killPot: this.currentHandKillRecord,
-      // PER-HAND OPTION RECEIPTS: this hand's count, copied (the next deal starts a new one).
-      // Plain language only (no helper): a snapshot is taken wherever settlement runs, and a count that is
-      // not there is simply no receipts. The hand save re-checks every text before it writes a row.
-      // THE TRIAL (2026-12-03): this hand's trial receipts, copied (the next deal starts a new list).
-      horseTrialReceipts:
-        Array.isArray(this.currentHandTrialReceipts) && this.currentHandTrialReceipts.length > 0
-          ? [...this.currentHandTrialReceipts]
-          : undefined,
-      horseOptionReceipts:
-        this.currentHandOptionReceipts instanceof Map && this.currentHandOptionReceipts.size > 0
-          ? (Object.fromEntries(this.currentHandOptionReceipts) as Record<string, number>)
-          : undefined,
-      // WHICH DECISION (2026-12-11): this hand's receipt pointers, copied (the next deal starts a new list).
-      horseOptionReceiptPointers:
-        Array.isArray(this.currentHandOptionReceiptPointers) &&
-        this.currentHandOptionReceiptPointers.length > 0
-          ? this.currentHandOptionReceiptPointers.map((p) => ({ ...p }))
-          : undefined,
-      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this hand's own list, handed over as it is, NOT copied
-      // and not dropped when still empty. A fold that ends the hand settles it inside the accepting call, BEFORE the
-      // turn loop notes that fold's record, so a copy taken here never held the decision that gave the pot away
-      // (2026-12-16: 145 of 152 hand-ending postflop Horse folds in cash hands with a person had no record). The
-      // writer reads the list only after the hand's commit, and the next deal starts a NEW list
-      // (ServerTableEngineDealing), so the late record is in it and no later hand can reach this one.
-      horseDecisionRecords: Array.isArray(this.currentHandHorseDecisionRecords)
-        ? this.currentHandHorseDecisionRecords
-        : undefined,
+      // THE HAND'S OWN HORSE LISTS (2026-12-17, ServerTableEngineBase.handHorseListsForSave): the option receipt
+      // count, the receipt pointers, the decision records and the trial receipts, each HANDED OVER as the hand's own
+      // object, never copied here. A fold that ends the hand settles it inside the accepting call, BEFORE the turn
+      // loop notes that decision in these lists, so any copy taken here misses the decision that gave the pot away
+      // (records: 145 of 152 hand-ending folds lost, #13505; receipt pointers: 0 of 64 option-changed folds kept in
+      // 14 days were hand-ending). The writers read them only after the hand's commit, and the next deal starts new
+      // ones, so the late note is in them and no later hand can reach them.
+      ...this.handHorseListsForSave(),
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
       cadence: this.currentHandCadence,
