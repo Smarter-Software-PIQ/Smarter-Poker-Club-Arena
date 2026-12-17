@@ -1,57 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { build as buildFixture } from 'esbuild';
 import { readFileSync } from 'node:fs';
-
-async function lobbyRowsBundle() {
-  return buildFixture({
-    entryPoints: ['tests/e2e/support/compactLobbyRowsFixture.tsx'],
-    jsx: 'automatic',
-    bundle: true,
-    write: false,
-    outfile: 'rows.js',
-    metafile: true,
-    format: 'iife',
-    platform: 'browser',
-    loader: {
-      '.css': 'empty',
-      '.webp': 'dataurl',
-      '.png': 'dataurl',
-      '.svg': 'dataurl',
-      '.jpg': 'dataurl',
-    },
-    define: {
-      'import.meta.env': JSON.stringify({
-        VITE_SUPABASE_URL: 'https://fixture.invalid',
-        VITE_SUPABASE_ANON_KEY: 'local-fixture',
-        DEV: true,
-        BASE_URL: '/',
-      }),
-      'process.env.NODE_ENV': '"test"',
-    },
-    plugins: [
-      {
-        name: 'no-fixture-transport',
-        setup(build) {
-          build.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
-          build.onResolve({ filter: /\/tableWarmup$/ }, () => ({
-            path: 'warmup',
-            namespace: 'fixture',
-          }));
-          build.onResolve({ filter: /\/ChunkPreloader$/ }, () => ({
-            path: 'prefetch',
-            namespace: 'fixture',
-          }));
-          build.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
-            contents:
-              args.path === 'prefetch'
-                ? 'export const prefetchIntent=()=>({});'
-                : 'export const warmTable=()=>{}; export const observeLobbyTableWarmups=()=>()=>{};',
-          }));
-        },
-      },
-    ],
-  });
-}
+import { lobbyRowsBundle, serveFixtureArtwork } from './fixtureBundle';
 
 export function registerCompactLobbyRowsCases() {
   test('premium cash Details is contained by its own row and favorites remain separate', async ({
@@ -159,12 +108,13 @@ export function registerCompactLobbyRowsCases() {
       .map((file) => readFileSync(file, 'utf8'))
       .join('\n');
     await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+    await serveFixtureArtwork(page, bundle);
     for (const width of [320, 393, 616, 1024]) {
       await page.setViewportSize({ width, height: 800 });
       await page.setContent(
         `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
       );
-      await page.addScriptTag({ content: bundle.outputFiles[0].text });
+      await page.addScriptTag({ content: bundle.script });
       const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
       await expect(table).toBeVisible();
       await expect(table.locator('.lt-seats--game')).toHaveCount(5);
@@ -395,6 +345,7 @@ export function registerCompactLobbyRowsCases() {
           .map((file) => readFileSync(file, 'utf8'))
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+        await serveFixtureArtwork(page, bundle);
         await page.route('**/rpc/fn_mtt_lobby_entry_counts', (route) => {
           const ids: string[] = route.request().postDataJSON().p_tournament_ids;
           return route.fulfill({
@@ -410,7 +361,7 @@ export function registerCompactLobbyRowsCases() {
         await page.setContent(
           `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}body{padding-inline:${inset}px}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
         );
-        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        await page.addScriptTag({ content: bundle.script });
         const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
         await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
         const scenes = table.locator('tr[data-mtt-artwork] .mtt-scene > img');
