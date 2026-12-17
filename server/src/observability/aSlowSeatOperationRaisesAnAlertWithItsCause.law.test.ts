@@ -24,7 +24,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import YAML from 'yaml';
 import {
   alwaysOnRegistry,
   classifySeatOperation,
@@ -54,9 +53,67 @@ interface Rule {
   annotations?: Record<string, string>;
 }
 
+/**
+ * The engine package carries no YAML parser (its build type-checks this file
+ * with server/node_modules only), so the rule file is read with a small
+ * indentation reader that knows the one shape alert-rules.yml uses: a list
+ * item per rule, scalar keys, block scalars (| and >) and one level of maps
+ * (labels, annotations).
+ */
+type Node = string | { [key: string]: Node };
+
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+function unquote(v: string): string {
+  const t = v.trim();
+  return /^'.*'$|^".*"$/.test(t) ? t.slice(1, -1).replace(/''/g, "'") : t;
+}
+
+function readMap(lines: string[], start: number, indent: number): [Record<string, Node>, number] {
+  const out: Record<string, Node> = {};
+  let i = start;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim() || line.trimStart().startsWith('#')) {
+      i++;
+      continue;
+    }
+    if (indentOf(line) < indent) break;
+    const m = /^\s*([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+    if (!m || indentOf(line) !== indent) break;
+    const [, key, rest] = m;
+    i++;
+    if (rest === '|' || rest === '>' || rest === '|-' || rest === '>-') {
+      const body: string[] = [];
+      while (i < lines.length && (!lines[i].trim() || indentOf(lines[i]) > indent)) body.push(lines[i++]);
+      while (body.length && !body[body.length - 1].trim()) body.pop();
+      const cut = Math.min(...body.filter((l) => l.trim()).map(indentOf));
+      out[key] = body.map((l) => l.slice(cut)).join('\n');
+    } else if (rest === '') {
+      const next = lines.slice(i).find((l) => l.trim() && !l.trimStart().startsWith('#'));
+      const [child, after] = readMap(lines, i, next ? indentOf(next) : indent + 2);
+      out[key] = child;
+      i = after;
+    } else {
+      out[key] = unquote(rest);
+    }
+  }
+  return [out, i];
+}
+
 function seatRules(): Rule[] {
-  const doc = YAML.parse(readFileSync(RULES, 'utf8')) as { groups: { rules: Rule[] }[] };
-  return doc.groups.flatMap((g) => g.rules ?? []).filter((r) => ALERTS.includes(r.alert as never));
+  const lines = readFileSync(RULES, 'utf8').split('\n');
+  const rules: Rule[] = [];
+  lines.forEach((line, i) => {
+    const m = /^(\s*)- alert:\s*(\S+)\s*$/.exec(line);
+    if (!m || !ALERTS.includes(m[2] as never)) return;
+    const indent = m[1].length + 2;
+    const [rest] = readMap(lines, i + 1, indent);
+    rules.push({ alert: m[2], ...(rest as Omit<Rule, 'alert'>) });
+  });
+  return rules;
 }
 
 function countOf(operation: string): number {
