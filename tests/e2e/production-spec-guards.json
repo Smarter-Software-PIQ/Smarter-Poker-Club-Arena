@@ -39,8 +39,24 @@
             "src/utils/winningCardTiming.ts",
             "tests/e2e/support/heroCelebrationProof.ts"
           ],
+          "guards": ["tests/hero-only-showdown-celebration.law.test.ts"]
+        }
+      ]
+    },
+    "tests/e2e/production-desktop-table-layout.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "On a live dealing table of every seat count (2 to 9) at 1280x800, 1440x900, 1536x864 and 1920x1080, every chair stays on its station (full rings on the rail), nothing paints over the board, no wager covers a plate, caption, the pot or another wager, and no portrait covers another plate",
+          "sources": [
+            "src/components/table/opponentAvatarLayout.ts",
+            "src/components/table/SeatSlot.css",
+            "src/components/table/SeatSlot.tsx",
+            "src/hooks/useDesktopTableFit.ts",
+            "tests/e2e/support/desktopLiveTableLayout.ts"
+          ],
           "guards": [
-            "tests/hero-only-showdown-celebration.law.test.ts"
+            "tests/e2e/table-proportions.spec.ts",
+            "tests/desktop-live-table-layout-after-every-publish.law.test.ts"
           ]
         }
       ]

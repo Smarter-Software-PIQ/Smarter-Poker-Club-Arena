@@ -443,7 +443,7 @@ describe('BackgroundDatabaseBulkhead (Wave 5B)', () => {
     expect(singletonLines).toContain('poker_background_db_bulkhead_max_in_flight 4');
   });
 
-  it('warmSupabaseKeepAlivePool pre-warms undici dispatcher and fires concurrent HEAD probes under a 2s budget without ever throwing (Wave 7B)', async () => {
+  it('warmSupabaseKeepAlivePool pre-warms undici dispatcher and fires concurrent GET probes under a 2s budget without ever throwing (Wave 7B)', async () => {
     const calls: Array<{ url: string; method: string; hasDispatcher: boolean }> = [];
     const fakeDispatcher = { tag: 'warm-agent' };
     let resolveSecondWave!: () => void;
@@ -467,7 +467,8 @@ describe('BackgroundDatabaseBulkhead (Wave 5B)', () => {
     await warmSupabaseKeepAlivePool(4, { fetchFn: fakeFetch as unknown as typeof fetch });
     expect(fakeFetch).not.toHaveBeenCalled();
 
-    // Explicit opt-in runs 1 cold init HEAD + 3 concurrent warm HEAD probes on dispatcher.
+    // Explicit opt-in runs 1 cold init GET + 3 concurrent warm GET probes on dispatcher (never HEAD:
+    // undici closes the socket after a HEAD, 2026-12-17).
     await warmSupabaseKeepAlivePool(4, {
       url: 'https://example.supabase.co',
       fetchFn: fakeFetch as unknown as typeof fetch,
@@ -476,14 +477,14 @@ describe('BackgroundDatabaseBulkhead (Wave 5B)', () => {
     });
     expect(calls).toHaveLength(4);
     expect(calls[0]).toEqual({
-      url: 'https://example.supabase.co/rest/v1/',
-      method: 'HEAD',
+      url: 'https://example.supabase.co/auth/v1/health',
+      method: 'GET',
       hasDispatcher: false,
     });
     expect(calls.slice(1)).toEqual([
-      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
-      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
-      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
+      { url: 'https://example.supabase.co/auth/v1/health', method: 'GET', hasDispatcher: true },
+      { url: 'https://example.supabase.co/auth/v1/health', method: 'GET', hasDispatcher: true },
+      { url: 'https://example.supabase.co/auth/v1/health', method: 'GET', hasDispatcher: true },
     ]);
 
     // Invalid URL and throwing fetch never reject or throw.
