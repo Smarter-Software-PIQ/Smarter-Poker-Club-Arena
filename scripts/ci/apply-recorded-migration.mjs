@@ -64,6 +64,7 @@ import {
   concurrentIndexBudget,
 } from './migration-concurrent-preamble.mjs';
 import { migrationTransactionShape } from './migration-transaction-shape.mjs';
+import { readIndexState, removeOwnInvalidIndex } from './failed-concurrent-index-cleanup.mjs';
 import { classifyMigration } from './recording-only.mjs';
 import { migrationCostRisks, isCostChecked } from './migration-cost-shape.mjs';
 import { installerClaimRisks, isClaimChecked } from './migration-installer-claim-shape.mjs';
@@ -822,6 +823,18 @@ for (const ix of indexPreamble) {
     );
   }
   const t0 = Date.now();
+  // What the catalog holds for this name before the build is sent. Only an
+  // index that was absent here can be this run's own stub afterwards
+  // (failed-concurrent-index-cleanup.mjs). The cash HASH and serial journal
+  // routes keep their own exact recovery and are never cleaned here.
+  let stateBeforeBuild = null;
+  if (cashHashRecoveryDeadline === null && !serialJournalIndex) {
+    try {
+      stateBeforeBuild = await readIndexState(client, ix);
+    } catch {
+      stateBeforeBuild = null;
+    }
+  }
   try {
     // Session-level and outside any transaction block: CONCURRENTLY requires it.
     if (cashHashRecoveryDeadline !== null) {
@@ -844,13 +857,22 @@ for (const ix of indexPreamble) {
     await client.query(ix.statement);
     await client.query('RESET statement_timeout');
   } catch (e) {
+    const cleanup =
+      cashHashRecoveryDeadline === null && !serialJournalIndex
+        ? await removeOwnInvalidIndex(client, ix, stateBeforeBuild)
+        : { removed: false, reason: 'this route keeps its own exact index recovery' };
     await client.end().catch(() => {});
     console.error(
       `[apply] ${ix.name} did not build after ${Date.now() - t0}ms: ${e.code || ''} ${e.message}`
     );
-    console.error(
-      '[apply] A failed CONCURRENTLY build can leave an INVALID index. Inspect its exact catalog and owning operation; do not blindly redispatch or drop it.'
-    );
+    if (cleanup.removed)
+      console.error(
+        `[apply] The INVALID index this run's failed build left (${ix.schema}.${ix.name}, oid ${cleanup.oid}) was removed with DROP INDEX CONCURRENTLY and is proven gone. Nothing of this build remains; fix why it failed before another dispatch.`
+      );
+    else
+      console.error(
+        `[apply] A failed CONCURRENTLY build can leave an INVALID index, and this run did not remove one (${cleanup.reason}). Inspect its exact catalog and owning operation; do not blindly redispatch or drop it.`
+      );
     console.error(
       '[apply] The migration transaction was NOT sent. Preserve any earlier index operation and inspect its durable outcome.'
     );

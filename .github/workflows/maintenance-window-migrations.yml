@@ -14,6 +14,8 @@ on:
       - 'scripts/ci/install-window-migrations.mjs'
       - 'scripts/ci/read-migration-corpus.mjs'
       - 'scripts/ci/apply-recorded-migration.mjs'
+      - 'scripts/ci/failed-concurrent-index-cleanup.mjs'
+      - 'scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs'
       - 'scripts/ci/migration-session-identity.mjs'
       - 'scripts/ci/migration-install-budget.mjs'
       - 'scripts/ci/migration-concurrent-preamble.mjs'
@@ -57,6 +59,10 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           WINDOW_WORK: ${{ runner.temp }}/pg-window
         run: bash scripts/ci/test-maintenance-window-migrations.sh
+      - name: A failed concurrent build leaves no stub behind
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: node scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs
       - name: The pull-request rehearsal refuses a window file with a missing dependency
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
