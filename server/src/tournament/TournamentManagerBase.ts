@@ -84,6 +84,7 @@ import { describeError, reportError } from '../services/errorReporter.js';
 import { SeatHeadsRefresher, isSeatBountyEvent } from './seatBountyHeads.js';
 import { noteDiamondTournamentTableSkipped } from '../services/cashTablePlayEligibility.js';
 import { IN_LIST_CHUNK, selectInChunks } from '../services/supabase/chunkedIn.js';
+import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { fetchAllRows } from '../services/supabase/pagination.js';
 /**
  * THE TOURNAMENT CEILING IS THE DECK, NOT THE CASH SEAT LAW (2026-08-31).
@@ -4568,18 +4569,30 @@ export abstract class TournamentManagerBase {
   /**
    * Purchases in flight at once while the add-on break holds the field.
    *
-   * THREE, NOT EIGHT (lane lead-20 ruling, December 14, 2026). One event's
-   * purchases serialize in the database (the event's exclusive rebuy lane and
-   * its tournaments row, both held to commit; addoncap20 measured ~120-160 ms
-   * inside and ~120-135 ms round trip outside on the Nightly 35K of December
-   * 12). With the outside time about equal to the inside time, three in flight
-   * already keep the lock busy, so Horse throughput holds; eight only queued
-   * five more Horse purchases on the lock. A person's add-on arrives through the
-   * same lock in arrival order, so it now waits behind about two Horse
-   * purchases instead of about seven. Pinned by TheAddOnBreakServesTheWholeField
-   * (the lock model: same Horses served at 3 as at 8, a person behind at most 2).
+   * EIGHT (lane lead-21, December 17, 2026; three from December 14 to 17).
+   * One event's purchases are made one at a time in the database (the event's
+   * exclusive rebuy lane and its tournaments row, both held to commit), so the
+   * break can never serve faster than one purchase per lock hold. Three was
+   * ruled on a model that put as much time outside that lock as inside it.
+   * Measured from production receipts and gateway logs, December 10 - 17: a
+   * purchase spends about 240 ms outside the lock and about 110 ms inside it
+   * on a quiet database, so three in flight left the lock idle (12 to 46% of
+   * commits in the cut-off breaks found the database empty; 3 to 17 s of a
+   * 60 s break lost), while eight never did (0 to 0.7%). Eight is the value
+   * measured live at the lock's own pace, not a guess between the two.
+   *
+   * What eight does NOT do: the lock hold itself grew from about 105 ms to 208
+   * to 374 ms in busy hours after the database was halved on December 13, and
+   * no number here shortens it. At 231 ms a 60-second break serves about 250
+   * whatever is in flight (docs/runbooks/addon-break-left-horses-unserved.md).
+   *
+   * A person's add-on goes from the browser straight to the same function and
+   * waits on the same lock in arrival order: at most the purchases in flight
+   * are ahead of it, never the rest of the field. The order of Horses is their
+   * id from a rotating cursor; nothing is ordered by who the buyer is. Pinned
+   * by TheAddOnBreakServesTheWholeField (the measured timings).
    */
-  static readonly ADD_ON_BREAK_CONCURRENCY = 3;
+  static readonly ADD_ON_BREAK_CONCURRENCY = 8;
   /** Eligibility reads must finish inside this bounded preparation budget. */
   static readonly ADD_ON_BREAK_PASS_MS = 20_000;
 
@@ -4615,6 +4628,9 @@ export abstract class TournamentManagerBase {
     let nextIndex = 0;
     const batchWasOpen = this.eliminationMutationBatchIsOpen();
     if (!batchWasOpen) this.openEliminationMutationBatch();
+    // No hand of this event is dealt while its field is held, so its rebuy
+    // lane in the database bulkhead is as wide as this pool for the pass.
+    const releaseFieldHold = eventDatabaseBulkhead.holdFieldForAddOnBreak(this.tournamentId);
     const mayContinue = () =>
       Date.now() < passEndsAt &&
       !isMaintenanceFrozen() &&
@@ -4660,6 +4676,7 @@ export abstract class TournamentManagerBase {
         )
       );
     } finally {
+      releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
     }
     return { taken, completed, declined };
