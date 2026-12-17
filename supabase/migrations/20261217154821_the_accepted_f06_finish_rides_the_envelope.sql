@@ -37,7 +37,9 @@
 -- order is unchanged, and the envelope's own answer, retries, refusals and
 -- receipts are byte for byte what they were.
 --
+-- @live-proof: (SELECT prosecdef AND prosrc LIKE '%public.fn_ca_process_hand_post_commit_obligations(p_hand_id)%' AND prosrc LIKE '%lease_generation_checked%' AND proconfig = ARRAY['search_path=pg_catalog, public, smarter_private'] AND has_function_privilege('service_role', oid, 'EXECUTE') AND NOT has_function_privilege('anon', oid, 'EXECUTE') FROM pg_catalog.pg_proc WHERE oid = 'public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt(uuid,uuid,uuid,uuid)'::regprocedure)
 BEGIN;
+SET LOCAL lock_timeout = '1s';
 
 CREATE FUNCTION public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt(
   p_hand_id uuid,
