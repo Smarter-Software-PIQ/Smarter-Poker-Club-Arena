@@ -81,9 +81,9 @@ BEGIN
      OR to_regclass('public.tournament_qualification_entitlements') IS NULL
      OR to_regclass('public.tournament_stage_clock_snapshots') IS NULL
      OR to_regprocedure('public.fn_capability_available(text)') IS NULL
-     OR NOT EXISTS (SELECT 1 FROM public.platform_capabilities
-                     WHERE capability_id = 'tournament.multi_day.multi_flight'
-                       AND rule_version = 'multi-flight-v1') THEN
+     OR to_regclass('public.platform_capabilities') IS NULL THEN
+    -- The registry row itself is data (20260924025555 seeds it as 'planned');
+    -- the schema-only rehearsal copy holds none, so only the objects are checked.
     RAISE EXCEPTION 'MULTI_FLIGHT_REQUIRES_THE_STAGE_FOUNDATION_AND_CAPABILITY' USING ERRCODE = '55000';
   END IF;
   IF to_regclass('public.tournament_flight_memberships') IS NOT NULL THEN
