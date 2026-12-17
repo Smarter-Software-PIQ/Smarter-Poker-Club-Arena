@@ -168,6 +168,34 @@ export function lightningArrivalWindowMs(value: unknown): number {
   return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 2600) : 0;
 }
 
+/** The stable "roster not ready" value: one identity, so it never defeats DealAnimation's memo. */
+export const NO_DEAL_SEATS: number[] = [];
+
+/**
+ * True while a Lightning deal must not read the roster yet: the snapshot on
+ * screen is not the applied snapshot of the hand whose deal is being presented
+ * (a fast fold shows the previous table until the new hand's snapshot lands).
+ *
+ * `presentedHand` comes from a ref that TablePage writes when the deal's
+ * timer fires. A ref change re-runs no memo, so the caller evaluates this on
+ * every render and never inside useMemo (2026-12-17: memoized, it kept the
+ * answer from before the arrival-window timer and the deal never flew).
+ */
+export function lightningDealAwaitsItsRoster(input: {
+  lightningRoom: boolean;
+  presentedHand: number;
+  snapshotHand: number;
+  snapshotApplied: boolean;
+  tableHand: number | undefined;
+}): boolean {
+  return (
+    input.lightningRoom &&
+    (input.snapshotHand !== input.presentedHand ||
+      !input.snapshotApplied ||
+      input.tableHand !== input.presentedHand)
+  );
+}
+
 /** How the arrivals are spaced inside that window, or null for the old short ripple. */
 export function lightningArrivalSpacing(
   windowMs: number
