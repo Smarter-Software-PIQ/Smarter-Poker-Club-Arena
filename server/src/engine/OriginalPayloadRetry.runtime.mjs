@@ -43,6 +43,9 @@ const methods = [
   'fenceTerminalEngine',
   'abandonTerminalBoundaryPersistence',
   'notifyBoundaryPauseWaiters',
+  // The envelope's F06 read-back arguments (theHandBoundaryCountsItsRoundTrips).
+  'f06AcceptedFinishRequest',
+  'f06EnvelopeOptions',
 ].map((n) => method(base, n));
 const uuid = 'abcdef00-0000-4000-8000-000000000001';
 function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {}) {
@@ -242,7 +245,11 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
       small_blind: 1,
       big_blind: 2,
     },
-    timeBankEngine: { getUsesRemaining: () => 1, getPaidUsesRemaining: () => 1, getRemainingSeconds: () => 10 },
+    timeBankEngine: {
+      getUsesRemaining: () => 1,
+      getPaidUsesRemaining: () => 1,
+      getRemainingSeconds: () => 10,
+    },
     engineLeaseAuthorityIsCurrent: () => true,
     isCurrentEngine: () => true,
     isTournamentTable: () => false,
@@ -390,7 +397,8 @@ for (const sqlstate of ['40001', '40P01'])
       assert.equal(h.retainedRequests.length, 1);
       assert.equal(h.p.terminal, false);
       assert.deepEqual(h.sleeps, [250]);
-      assert.deepEqual(h.finish, [['42', uuid]]);
+      // The third argument is the envelope's F06 receipt; this fake permit asks for none.
+      assert.deepEqual(h.finish, [['42', uuid, undefined]]);
     }
   );
 test('first-attempt acceptance completes original F06 custody without a retry', async () => {
@@ -399,7 +407,8 @@ test('first-attempt acceptance completes original F06 custody without a retry', 
   assert.equal(h.calls.length, 1);
   assert.equal(h.sleeps.length, 0);
   assert.equal(h.p.terminal, false);
-  assert.deepEqual(h.finish, [['42', uuid]]);
+  // The third argument is the envelope's F06 receipt; this fake permit asks for none.
+  assert.deepEqual(h.finish, [['42', uuid, undefined]]);
 });
 test('two confirmed rollback retries exhaust with original permit retained', async () => {
   const h = harness([rollback()], { rootB: true });
@@ -416,7 +425,8 @@ test('lost response remains unknown and uses existing identical-payload path', a
   assert.equal(h.calls.length, 2);
   assert.deepEqual(h.calls[0], h.calls[1]);
   assert.deepEqual(h.sleeps, [200]);
-  assert.deepEqual(h.finish, [['42', uuid]]);
+  // The third argument is the envelope's F06 receipt; this fake permit asks for none.
+  assert.deepEqual(h.finish, [['42', uuid, undefined]]);
 });
 test('mixed unknown response and confirmed rollback do not reset or recapture intent', async () => {
   const h = harness([new Error('fetch failed'), rollback(), accepted()]);
