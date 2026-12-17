@@ -20,3 +20,9 @@ recording cannot gain a line, so
 builds them CONCURRENTLY, the same route 20261217154244 took for Commander. The
 foreign-key law now accepts the index from any later migration, so each direct
 apply's follow-up stays its own file.
+
+## Follow-Up Fixes Found By CI
+
+- **Home Group Time Zone Check No Longer Scans The Zone Directory:** the recorded trigger function `fn_validate_home_group_timezone()` checked zones against `pg_timezone_names`, which reads the whole OS zone directory (about 90 ms) on every insert or update. Migration `20261217200119` replaces it with the same refusals and messages, checked by one O(1) `pg_catalog.timezone()` call behind the IANA name shape filter. Proven on a local PostgreSQL 16: Chicago, UTC, Kyiv and Buenos Aires accepted; an unknown zone, an abbreviation, a POSIX offset and blank zones refused with `INVALID_TIMEZONE`.
+- **Trust Events Log Gets Autovacuum Settings:** `hg_trust_events` was created without the high-churn autovacuum settings required of every new `*_events` relation; `20261217192517` now sets them.
+- Both laws (`no-pg-timezone-names-in-row-validators`, Wave 21A autovacuum) accept a byte-exact recording only when a later migration carries the fix by name.
