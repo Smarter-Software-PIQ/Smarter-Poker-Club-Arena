@@ -530,6 +530,9 @@ function createBoundedServiceClient(
           let permit: EventDbPermit | null = null;
           let backgroundPermit: BackgroundDbPermit | null = null;
           let eventOutcome: EventDbOutcome = 'neutral';
+          // The database answered this attempt (any status under 500): only such
+          // an attempt measures the round trip for the background bulkhead.
+          let backgroundAnswered = false;
           let sentAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
@@ -672,6 +675,7 @@ function createBoundedServiceClient(
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
               if (permit)
                 eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
+              backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
               const attemptDurationMs = performance.now() - sentAt;
@@ -686,7 +690,8 @@ function createBoundedServiceClient(
             clearTimeout(t);
             callerSignal?.removeEventListener('abort', onAbort);
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
-            if (backgroundPermit) backgroundDatabaseBulkhead.release(backgroundPermit);
+            if (backgroundPermit)
+              backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
           }
         };
 

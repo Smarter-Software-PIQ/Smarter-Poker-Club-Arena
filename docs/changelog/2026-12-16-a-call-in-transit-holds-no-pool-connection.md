@@ -51,6 +51,10 @@ The rebuy sub-lane (3 per event, 9 for all events) is unchanged: those calls ser
 
 `/health.eventDbBulkhead` now reports `transitFloorMs`, `inTransit` and `maxAllEventsOnTheWire`; `/metrics` adds `poker_event_db_bulkhead_transit_floor_ms` and `poker_event_db_bulkhead_in_transit`.
 
+## The Same Miscount In The Background Sweep Bulkhead
+
+`backgroundDatabaseBulkhead.ts` (Wave 5B, live since the 19:00 cutover on December 16) bounds non-tournament background sweeps to four requests, described as four of the sixteen pool connections outside tournament reach, and compared that with the in-flight count too. Four requests on the wire hold well under one connection. In its first four hours it parked 13,065 of 82,413 sweep calls, and 88 ran out their deadline while parked: cluster controller passes failed, horse table buy-ins were refused and the tournament brain context could not refresh, all with the pool nearly idle. It now follows the same rule, fed by its own answered calls: a call inside the transit floor is not counted against the four, no measurement means every call counts, and the wire never carries more than twelve. `/health.backgroundDbBulkhead` adds `transitFloorMs`, `inTransit` and `maxOnTheWire`.
+
 ## Hardening
 
 `server/src/services/supabase/aCallInTransitHoldsNoPoolConnection.law.test.ts` replays the measured night millisecond by millisecond against the real bulkhead and holds:
@@ -63,6 +67,7 @@ The rebuy sub-lane (3 per event, 9 for all events) is unchanged: those calls ser
 6. An engine next to its database gets the plain numbers back by measurement alone.
 7. Slow answers cannot raise the floor past 1.5 times the fastest recent answer.
 8. No admission in the source compares a raw in-flight count with a pool fraction.
+9. The background sweep bulkhead holds the same four things: overlapping sweeps are not parked and never hold more than four connections, the plain count parks them (the control), a stalled database closes the four with at most twelve on the wire, and with no measurement the fifth call parks.
 
 ## Live Verification
 
@@ -70,4 +75,5 @@ After the engine release that carries this is serving:
 
 - `/health.eventDbBulkhead.transitFloorMs` is a number near the round trip (not `null`) while tournaments run.
 - `poker_event_db_bulkhead_queue_wait_ms_count{priority="high"}` stops climbing during busy tournament hours while `park_timeouts_total` and `refused_full_total` stay 0.
+- `/health.backgroundDbBulkhead.parkTimeoutsTotal` stays 0.
 - `ca_hand_gap_watch_history` for `tournament` / `all_in_showdown` shows `unintended_p95_ms` under 250 through the 19:00 to 22:00 Chicago tournament hours.

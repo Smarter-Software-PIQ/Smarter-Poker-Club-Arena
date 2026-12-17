@@ -27,6 +27,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  BACKGROUND_DB_MAX_IN_FLIGHT,
+  BackgroundDatabaseBulkhead,
+  type BackgroundDbPermit,
+} from './backgroundDatabaseBulkhead.js';
 import { SUPABASE_MAX_CONNECTIONS } from './client.js';
 import {
   ALL_EVENTS_DB_MAX_IN_FLIGHT,
@@ -323,5 +328,132 @@ describe('a call in transit holds no pool connection', () => {
     expect(src).not.toMatch(/state\.inFlight \+ state\.cooling (<|>=) state\.limit\b/);
     expect(src).toContain('this.totalInFlight - this.totalInTransit < this.maxAllEvents');
     expect(src).toContain('state.inFlight - state.inTransit + state.cooling < state.limit');
+  });
+});
+
+/**
+ * The background sweep bulkhead (Wave 5B, four slots) made the same comparison. On d2f09a6f it parked
+ * 13,065 of 82,413 sweep calls in four hours and 88 ran out their deadline parked (cluster controller
+ * passes, horse table buy-ins, the tournament brain context), with the pool nearly idle.
+ */
+async function replaySweeps(shape: {
+  rps: number;
+  burst: number;
+  transitMs: number;
+  serviceMs: (seq: number, at: number) => number;
+  seconds: number;
+  transitHeadroom?: number;
+}) {
+  let clock = 0;
+  const bulkhead = new BackgroundDatabaseBulkhead({
+    now: () => clock,
+    ...(shape.transitHeadroom === undefined ? {} : { transitHeadroom: shape.transitHeadroom }),
+  });
+  type Out = { permit: BackgroundDbPermit; heldFrom: number; answeredAt: number };
+  const out = new Set<Out>();
+  let parkedAfterWarmUp = 0;
+  let peakOnTheWire = 0;
+  let peakHeldAfterWarmUp = 0;
+  let seq = 0;
+  let owed = 0;
+  const send = (permit: BackgroundDbPermit, n: number) =>
+    out.add({
+      permit,
+      heldFrom: clock + shape.transitMs / 2,
+      answeredAt: clock + shape.transitMs + shape.serviceMs(n, clock),
+    });
+  const flush = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  for (clock = 0; clock <= shape.seconds * 1_000; clock++) {
+    for (const call of [...out]) {
+      if (call.answeredAt <= clock) {
+        out.delete(call);
+        bulkhead.release(call.permit, true);
+      }
+    }
+    await flush();
+    owed += shape.rps / 1_000;
+    for (let left = owed >= shape.burst ? shape.burst : 0; left > 0; left--) {
+      owed -= 1;
+      const n = seq++;
+      const askedAt = clock;
+      let admitted: BackgroundDbPermit | Promise<BackgroundDbPermit>;
+      try {
+        admitted = bulkhead.acquire(`sweep-${n % 5}`);
+      } catch {
+        // The park queue is full: refused at once, as every caller already handles.
+        if (askedAt >= WARM_UP_MS) parkedAfterWarmUp++;
+        continue;
+      }
+      if (admitted instanceof Promise) {
+        if (askedAt >= WARM_UP_MS) parkedAfterWarmUp++;
+        void admitted.then((permit) => send(permit, n));
+      } else {
+        send(admitted, n);
+      }
+    }
+    await flush();
+    let held = 0;
+    for (const call of out) if (call.heldFrom <= clock) held++;
+    peakOnTheWire = Math.max(peakOnTheWire, out.size);
+    if (clock >= WARM_UP_MS) peakHeldAfterWarmUp = Math.max(peakHeldAfterWarmUp, held);
+  }
+  return { parkedAfterWarmUp, peakOnTheWire, peakHeldAfterWarmUp, bulkhead };
+}
+
+describe('a background sweep call in transit holds no pool connection either', () => {
+  const sweeps = { rps: 30, burst: 3, transitMs: 130, serviceMs: measuredService, seconds: 20 };
+
+  it('overlapping sweeps on a 130 ms round trip are not parked, and never hold more than the four', async () => {
+    const run = await replaySweeps(sweeps);
+    expect(run.parkedAfterWarmUp, 'a healthy sweep was parked').toBe(0);
+    expect(run.peakHeldAfterWarmUp).toBeLessThanOrEqual(BACKGROUND_DB_MAX_IN_FLIGHT);
+    expect(run.bulkhead.snapshot().transitFloorMs).not.toBeNull();
+  });
+
+  it('the same sweeps under the plain in-flight count are parked (the control)', async () => {
+    const run = await replaySweeps({ ...sweeps, transitHeadroom: 1 });
+    expect(run.parkedAfterWarmUp).toBeGreaterThan(100);
+  });
+
+  it('a database that stops answering closes the four; the wire never passes the hard ceiling', async () => {
+    const run = await replaySweeps({
+      ...sweeps,
+      serviceMs: (seq, at) => (at >= 8_000 ? 600_000 : measuredService(seq)),
+    });
+    const snap = run.bulkhead.snapshot();
+    expect(snap.maxOnTheWire).toBe(BACKGROUND_DB_MAX_IN_FLIGHT * EVENT_DB_TRANSIT_HEADROOM);
+    expect(run.peakOnTheWire).toBeLessThanOrEqual(snap.maxOnTheWire);
+    expect(snap.inTransit).toBe(0);
+    expect(snap.inFlight).toBeGreaterThanOrEqual(BACKGROUND_DB_MAX_IN_FLIGHT);
+    expect(run.parkedAfterWarmUp).toBeGreaterThan(100);
+  });
+
+  it('with no measurement the fifth call parks, as before', () => {
+    const bulkhead = new BackgroundDatabaseBulkhead({ now: () => 0 });
+    for (let i = 0; i < BACKGROUND_DB_MAX_IN_FLIGHT; i++) {
+      expect(bulkhead.acquire('sweep')).not.toBeInstanceOf(Promise);
+    }
+    const fifth = bulkhead.acquire('sweep');
+    expect(fifth).toBeInstanceOf(Promise);
+    (fifth as Promise<unknown>).catch(() => undefined);
+    expect(bulkhead.snapshot()).toMatchObject({ inFlight: 4, parked: 1, transitFloorMs: null });
+    bulkhead.openForShutdown();
+  });
+
+  it('only an answered call measures the round trip, and no admission compares raw in-flight with the four', () => {
+    const src = readFileSync(
+      join(REPO, 'server/src/services/supabase/backgroundDatabaseBulkhead.ts'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/queue\.length === 0 && this\.inFlight < this\.maxInFlight/);
+    expect(src).not.toMatch(/!this\.open && this\.inFlight < this\.maxInFlight && this\.queue/);
+    expect(src).toContain('this.inFlight - this.inTransit(this.now()) < this.maxInFlight');
+    const client = readFileSync(join(REPO, 'server/src/services/supabase/client.ts'), 'utf8');
+    expect(client).toContain('backgroundAnswered = answered.status < 500;');
+    expect(client).toContain(
+      'backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered)'
+    );
   });
 });

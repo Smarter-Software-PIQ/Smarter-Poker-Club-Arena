@@ -21,8 +21,24 @@
  *   `maintenanceSupabase` (`eventBulkhead = false`), tournament-authority calls,
  *   live cash dealing/settlement, `leave_pending`, and human requests NEVER
  *   enter this bulkhead.
+ *
+ * THE FOUR ARE POOL CONNECTIONS, NOT ROUND TRIPS (2026-12-16). Like the event
+ * bulkhead, this one compared a pool figure with the engine's in-flight count,
+ * and a call is in flight for its whole 100+ ms round trip while it holds a
+ * connection for about 10 ms. Four on the wire is well under one connection
+ * held. In its first four hours on d2f09a6f it parked 13,065 of 82,413 sweep
+ * calls and 88 of them ran out their deadline parked: cluster controller
+ * passes failed, horse table buy-ins were refused and the tournament brain
+ * context could not refresh, with the pool nearly idle. So a call still inside
+ * the measured transit floor is not counted against the four (the same
+ * TransitFloorEstimator rule as eventDatabaseBulkhead.ts, fed by this
+ * bulkhead's own answered calls); with no measurement every call counts as
+ * before, and the wire never carries more than EVENT_DB_TRANSIT_HEADROOM times
+ * the bound.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { EVENT_DB_TRANSIT_HEADROOM, TransitFloorEstimator } from './eventDatabaseBulkhead.js';
 
 export const BACKGROUND_DB_MAX_IN_FLIGHT = 4;
 export const BACKGROUND_DB_MAX_PARKED = 256;
@@ -30,6 +46,8 @@ export const BACKGROUND_DB_MAX_PARKED = 256;
 export interface BackgroundDbPermit {
   readonly source: string | null;
   released: boolean;
+  /** When the call was let through (bulkhead clock). Set by the bulkhead. */
+  admittedAt?: number;
 }
 
 interface BackgroundWaiter {
@@ -45,6 +63,12 @@ export interface BackgroundDbBulkheadSnapshot {
   open: boolean;
   inFlight: number;
   maxInFlight: number;
+  /** Hard ceiling on the wire (maxInFlight x transit headroom). */
+  maxOnTheWire: number;
+  /** In-flight calls still inside the transit floor: not counted against maxInFlight. */
+  inTransit: number;
+  /** Measured transit floor in ms; null when there is no measurement and every call counts. */
+  transitFloorMs: number | null;
   parked: number;
   maxParked: number;
   admittedTotal: number;
@@ -58,6 +82,9 @@ export interface BackgroundDbBulkheadSnapshot {
 export interface BackgroundDbBulkheadOptions {
   maxInFlight?: number;
   maxParked?: number;
+  /** Hard ceiling multiple; 1 restores the plain in-flight bound. */
+  transitHeadroom?: number;
+  now?: () => number;
 }
 
 const PASS_THROUGH: BackgroundDbPermit = Object.freeze({ source: null, released: true });
@@ -94,6 +121,11 @@ export function currentBackgroundDbLaneSource(): string | null {
 export class BackgroundDatabaseBulkhead {
   private readonly maxInFlight: number;
   private readonly maxParked: number;
+  private readonly maxOnTheWire: number;
+  private readonly now: () => number;
+  private readonly transit = new TransitFloorEstimator();
+  /** Admitted permits, oldest first, that may still be inside the transit floor. */
+  private recentAdmissions: BackgroundDbPermit[] = [];
   private readonly queue: BackgroundWaiter[] = [];
   private readonly inFlightBySource = new Map<string, number>();
   private inFlight = 0;
@@ -106,6 +138,51 @@ export class BackgroundDatabaseBulkhead {
   constructor(options: BackgroundDbBulkheadOptions = {}) {
     this.maxInFlight = Math.max(1, options.maxInFlight ?? BACKGROUND_DB_MAX_IN_FLIGHT);
     this.maxParked = Math.max(1, options.maxParked ?? BACKGROUND_DB_MAX_PARKED);
+    this.maxOnTheWire = Math.floor(
+      this.maxInFlight * Math.max(1, options.transitHeadroom ?? EVENT_DB_TRANSIT_HEADROOM)
+    );
+    this.now = options.now ?? (() => performance.now());
+  }
+
+  /** The measured transit floor, or null when every call must count. */
+  private transitFloor(at: number): number | null {
+    if (this.maxOnTheWire <= this.maxInFlight) return null;
+    const floor = this.transit.floorMs(at);
+    return floor !== null && floor > 0 ? floor : null;
+  }
+
+  /** In-flight calls still inside the transit floor; they hold no connection yet. */
+  private inTransit(at: number): number {
+    const floor = this.transitFloor(at);
+    const recent = this.recentAdmissions;
+    // With nothing to measure against, keep the list bounded by age alone.
+    const horizon = floor ?? 1_000;
+    let keepFrom = 0;
+    while (
+      keepFrom < recent.length &&
+      (recent[keepFrom].released || at - (recent[keepFrom].admittedAt ?? at) >= horizon)
+    ) {
+      keepFrom++;
+    }
+    if (keepFrom > 0) recent.splice(0, keepFrom);
+    if (floor === null) return 0;
+    let young = 0;
+    for (const permit of recent) {
+      if (!permit.released && at - (permit.admittedAt ?? at) < floor) young++;
+    }
+    return young;
+  }
+
+  /** Room under the bound: calls past the floor against it, every call against the ceiling. */
+  private hasRoom(): boolean {
+    if (this.inFlight >= this.maxOnTheWire) return false;
+    if (this.inFlight < this.maxInFlight) return true;
+    return this.inFlight - this.inTransit(this.now()) < this.maxInFlight;
+  }
+
+  private stampAdmission(permit: BackgroundDbPermit): void {
+    permit.admittedAt = this.now();
+    if (this.maxOnTheWire > this.maxInFlight) this.recentAdmissions.push(permit);
   }
 
   /**
@@ -121,7 +198,8 @@ export class BackgroundDatabaseBulkhead {
     signal?.throwIfAborted();
     const label = source && source.trim().length > 0 ? source.trim() : 'background';
     const permit: BackgroundDbPermit = { source: label, released: false };
-    if (this.queue.length === 0 && this.inFlight < this.maxInFlight) {
+    if (this.queue.length === 0 && this.hasRoom()) {
+      this.stampAdmission(permit);
       this.inFlight++;
       this.admittedTotal++;
       this.inFlightBySource.set(label, (this.inFlightBySource.get(label) ?? 0) + 1);
@@ -156,10 +234,18 @@ export class BackgroundDatabaseBulkhead {
     });
   }
 
-  /** Return a permit and wake the next FIFO waiter if one is parked. Idempotent. */
-  release(permit: BackgroundDbPermit): void {
+  /**
+   * Return a permit and wake the next FIFO waiter if one is parked. Idempotent.
+   * `answered` says the database answered this call (any HTTP status under
+   * 500): only an answered call measures the round trip.
+   */
+  release(permit: BackgroundDbPermit, answered = false): void {
     if (permit.released || permit.source === null) return;
     permit.released = true;
+    if (answered && permit.admittedAt !== undefined && !this.open) {
+      const answeredAt = this.now();
+      this.transit.record(answeredAt - permit.admittedAt, answeredAt);
+    }
     this.inFlight = Math.max(0, this.inFlight - 1);
     const prev = this.inFlightBySource.get(permit.source) ?? 0;
     if (prev <= 1) this.inFlightBySource.delete(permit.source);
@@ -192,6 +278,12 @@ export class BackgroundDatabaseBulkhead {
       open: this.open,
       inFlight: this.inFlight,
       maxInFlight: this.maxInFlight,
+      maxOnTheWire: this.maxOnTheWire,
+      inTransit: this.inTransit(this.now()),
+      transitFloorMs: (() => {
+        const floor = this.transitFloor(this.now());
+        return floor === null ? null : Math.round(floor * 10) / 10;
+      })(),
       parked: this.queue.length,
       maxParked: this.maxParked,
       admittedTotal: this.admittedTotal,
@@ -233,7 +325,7 @@ export class BackgroundDatabaseBulkhead {
   }
 
   private pump(): void {
-    while (!this.open && this.inFlight < this.maxInFlight && this.queue.length > 0) {
+    while (!this.open && this.queue.length > 0 && this.hasRoom()) {
       const waiter = this.queue.shift()!;
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       if (waiter.signal?.aborted) {
@@ -242,6 +334,7 @@ export class BackgroundDatabaseBulkhead {
         waiter.reject(waiter.signal.reason);
         continue;
       }
+      this.stampAdmission(waiter.permit);
       this.inFlight++;
       this.admittedTotal++;
       this.inFlightBySource.set(waiter.source, (this.inFlightBySource.get(waiter.source) ?? 0) + 1);
