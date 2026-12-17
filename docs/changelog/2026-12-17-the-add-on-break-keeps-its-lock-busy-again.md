@@ -23,8 +23,8 @@ receipt's own clock), the gateway request log and
   to 374 ms in busy hours. That began the evening of December 13, at eight in
   flight, the day the database compute was halved (4XL to 2XL), and it is the
   larger part of the loss: at 231 ms a 60-second break serves about 250.
-- Three in flight also left the lock idle for 3 to 17 seconds of the cut-off
-  breaks, because a purchase spends longer outside the lock (about 240 ms
+- Three in flight also left the lock idle for 0.6 to 17 seconds of the cut-off
+  breaks (the least in the Nightly 35K, the most in Midway Free Buys), because a purchase spends longer outside the lock (about 240 ms
   quiet, about 440 ms busy) than the model assumed (130 ms).
 - No person was refused: the two people who did not add on in cut-off breaks
   sent no purchase request; the four who did were served in 376 to 1,057 ms.

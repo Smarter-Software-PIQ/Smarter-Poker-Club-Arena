@@ -60,10 +60,11 @@ Two separate things happened on and after December 13:
    at 231 ms a 60-second break serves about 250 purchases.
 2. **Three in flight left the lock idle.** A purchase spends about 240 ms
    outside the lock on a quiet database and about 440 ms on a busy one, so
-   three in flight did not always have one waiting: 12 to 46% of commits in
-   the cut-off breaks found the database empty (3 to 17 seconds of the break).
+   three in flight did not always have one waiting: 3 to 46% of commits in
+   the cut-off breaks found the database empty (0.6 to 3.8 seconds of the break
+   in the Nightly 35K, 3.9 to 16.8 seconds in Midway Free Buys).
    `ADD_ON_BREAK_CONCURRENCY` is eight again since December 17, the value at
-   which 0 to 0.7% of commits found it empty, and the database bulkhead's rebuy
+   which 0 to 2% of commits found it empty, and the database bulkhead's rebuy
    lane is eight wide for that event while its break holds the field
    (`EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT`). That recovers the idle share
    (about a tenth on a quiet database, up to about a quarter in the worst
