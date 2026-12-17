@@ -28,7 +28,7 @@ while the ref still named the previous hand. PR #13504 moved the gate back to re
     itself.
   - `ClubSettingsPage.tsx` `changedFields`: every baseline write bumps `baselineVersion`, a dependency.
   - `DiamondWheelPage.tsx` spin refusal: `quotedEntry` is written with `setState(next)` in the same tick.
-  - `TablePage.tsx` `foldReveal`: a tracker only this memo writes (rewritten so it reads the ref once).
+  - `TablePage.tsx` `foldReveal`: a tracker only this memo writes (its shape is pinned by `committedFoldIdentity.law.test.ts`).
   - `TablePage.tsx` `lastCompletedHandId`: every viewer and scope ref write lands with a `setHandHistory`.
   - `TablePage.tsx` `heroHandStrengthLive`: the ref is rewritten on every render just above the memo.
   The other Wave 4A changes in #13456 add ref reads only in effects, timers, callbacks and render-prop bodies, which run

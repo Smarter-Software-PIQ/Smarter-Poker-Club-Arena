@@ -3051,18 +3051,17 @@ function LiveTablePage({
      On a Classic table a folded player keeps their avatar and plate for the
      whole hand, exactly as normal poker; the tracker never runs there. */
   const foldRevealRef = useRef<FoldRevealTracker | null>(null);
+  // ref-read-in-memo: the tracker folds one snapshot at a time and only this memo writes it
   const foldReveal = useMemo(() => {
     if (!lightningRoom) {
       foldRevealRef.current = null;
       return null;
     }
-    const next = nextFoldReveal(
-      // ref-read-in-memo: the tracker folds one snapshot at a time; only this memo writes it
+    foldRevealRef.current = nextFoldReveal(
       foldRevealRef.current,
       engineSnapshot as unknown as Record<string, unknown> | null
     );
-    foldRevealRef.current = next;
-    return next;
+    return foldRevealRef.current;
   }, [engineSnapshot, lightningRoom]);
   const lightningObserver = isLightningObserverSnapshot(engineSnapshot);
   lightningObserverRef.current = lightningObserver;
