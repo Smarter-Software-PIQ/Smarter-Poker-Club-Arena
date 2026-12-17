@@ -19,6 +19,8 @@ An event sealed while the capability was available keeps running after it is wit
 | P3 | The restart-series guard is installed (#13515, window migration, installs at the 04:00 anchor after merge) | Q1 | `20261217152718` present; trigger `trg_tournaments_sealed_multi_day_never_repeats` enabled |
 | P4 | The durable blocked stage is installed (#13526) | Q1 | `20261217154119` present |
 | P5 | The engine that writes and reopens blocked stages serves (#13532) | P1's compare against #13532's merge commit | `ahead` or `identical` |
+| P5a | A Day 2 table is born of its stage resume (#13544, window migration, installs at the 04:00 anchor after merge). Without it production refuses the engine's Day 2 table insert (`STALE_TOURNAMENT_LAUNCH_TABLE`), found by the funded rehearsal | Q1 | `20261217165246` present; `tournament_table_origins_kind_check` admits `stage_resume` |
+| P5b | A guarantee overlay is journaled once (#13551). Without it an overlay paid from a club treasury writes two ledger rows for one movement and the entry close is refused by the ledger invariant (-460 balance vs -920 ledger), found by the funded rehearsal | Q1 | `20261217171731` present |
 | P6 | No plan, no badge, no recurring badged row exists yet | Q2 | `0 | 0 | 0` |
 | P7 | Readiness and revision | Q3 | `planned`, revision `1` (or the revision the last recorded event left) |
 | P8 | No maintenance window, freeze or cutover overlaps the pilot's Day 1 end, bag, Day 2 start or finish | `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md` cycle times; 04:00-06:00 daily window (`smarter_private.daily_window_policy`) | the bag and the resume land outside 03:30-06:10 and outside each cycle's minus 30 to plus 10 minutes |
@@ -194,7 +196,7 @@ The client reads readiness through `usePlatformCapability`; the Multi-Day switch
 |-------|-------|
 | Serving engine contains #13482 | P1, 2026-12-17 (compare `da9619c3...a8fc6e79`: ahead 24, behind 0) |
 | Guard, seal, bag, resume through production's triggers | rehearsal run 49994565315 (R6) |
-| Funded create, paid entries, launch, bag, resume and terminal settlement | the funded settlement rehearsal (`scripts/dev/rehearsals/20261217152718_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql`) |
+| Funded create, paid entries (3 humans, 3 horses, 100.00 each), launch, overlay funded once (460.00 from the club treasury), bag, resume, five busts through `fn_eliminate_tournament_player_atomic` | funded settlement rehearsal (`scripts/dev/rehearsals/20261217152718_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql`, branch `lane-multiday2-settlement-rehearsal`); see the final report for the run ids and the terminal settlement outcome |
 | Badge through production's guard and seal in the atomic create | `scripts/ci/test-tournament-staged-create-request.py` (R6 cases) |
 | Restart series refused after the seal | `scripts/ci/test-multi-day-stage-view.py`, `a_sealed_multi_day_event_never_becomes_a_restart_series` |
 | Blocked stage, operator reason, reopen | `scripts/ci/test-multi-day-stage-view.py`, `a_refused_bag_is_a_durable_blocked_stage_...`; `server/src/tournament/MultiDayStageLifecycle.test.ts` |
