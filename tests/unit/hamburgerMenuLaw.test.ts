@@ -244,7 +244,11 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     expect(MENU).toContain('const showVipSignup = !!user?.id && vipKnown && !isVIP;');
     expect(MENU).toContain('{showVipSignup && (');
     const readAt = MENU.indexOf("setIsVIP(data.is_vip || data.tier === 'vip' || false);");
-    expect(MENU.slice(readAt, readAt + 120)).toContain('setVipKnown(true);');
+    // Bounded by the next statement of the same profile read, not a byte count.
+    const nextAt = MENU.indexOf('setPhoneUnverified(data.phone_verified !== true);', readAt);
+    expect(readAt).toBeGreaterThan(-1);
+    expect(nextAt).toBeGreaterThan(readAt);
+    expect(MENU.slice(readAt, nextAt)).toContain('setVipKnown(true);');
   });
 
   it('opens the membership tab with the Monthly plan, the one place a checkout starts', () => {
