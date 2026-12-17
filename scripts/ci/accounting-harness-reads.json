@@ -394,6 +394,7 @@
     "scripts/ci/fixtures/tournament-cancellation-lane/preimages.json",
     "scripts/ci/fixtures/tournament-cancellation-lane/sweep.json",
     "scripts/ci/fixtures/tournament-create-request/current-authority.json",
+    "scripts/ci/fixtures/tournament-create-request/current-badge-authority.json",
     "scripts/ci/fixtures/tournament-create-request/current-dependencies.json",
     "scripts/ci/fixtures/tournament-create-request/current-stage-authority.json",
     "scripts/ci/fixtures/tournament-creation-rules/cases.json",
