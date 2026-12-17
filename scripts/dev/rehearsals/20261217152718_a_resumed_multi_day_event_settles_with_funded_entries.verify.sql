@@ -159,7 +159,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.tournaments WHERE id = e AND is_multi_day AND total_days = 2) THEN
     RAISE EXCEPTION 'VERIFY FAILED the atomic create did not badge the event: %', r;
   END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   report := report || format(' | create: badged, %s', (SELECT jsonb_build_object('buy_in', buy_in_amount, 'fee', buy_in_fee, 'guarantee', guaranteed_prize, 'start', start_time) FROM public.tournaments WHERE id = e));
   RAISE NOTICE 'VERIFY STEP 1 create: %', report;
 
@@ -193,7 +193,7 @@ BEGIN
   END LOOP;
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_after FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
   IF (SELECT count(DISTINCT (w_before ->> x::text)::numeric - (w_after ->> x::text)::numeric) FROM unnest(u) x) <> 1
      OR (SELECT min((w_before ->> x::text)::numeric - (w_after ->> x::text)::numeric) FROM unnest(u) x) <= 0 THEN
@@ -228,17 +228,17 @@ BEGIN
   -- The engine commits each table insert on its own; its deferred origin proof
   -- runs at that commit, while the event is REGISTERING with the incomplete
   -- launch receipt.
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   v_step := 'launch seats';
   FOR i IN 1..6 LOOP
     r := public.fn_assign_tournament_player_seat_atomic(e, u[i], t1, i);
     IF COALESCE((r ->> 'ok')::boolean, true) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED seat % refused: %', i, r; END IF;
-    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   END LOOP;
   v_step := 'launch complete';
   r := public.fn_complete_tournament_launch_atomic(e, launch, lease, fmt);
   IF (r ->> 'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED launch complete refused: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   -- fixture: the level clock reaches the end of late registration (level 2)
   FOREACH t IN ARRAY fixture_tables LOOP
     EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
@@ -252,7 +252,7 @@ BEGIN
   RAISE NOTICE 'VERIFY STEP 4a launch: % | pool before close %', r, (SELECT prize_pool FROM public.tournaments WHERE id = e);
   v_step := 'entry window close';
   r := public.fn_close_tournament_entry_window(e, 'verify.entry_window_close');
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   SELECT jsonb_build_object('status', x.status, 'prize_pool', x.prize_pool, 'total_rake', x.total_rake,
       'guarantee', x.guaranteed_prize, 'finalized', x.prize_pool_finalized, 'payout', x.payout_structure,
       'club_chip_pool', (SELECT chip_pool FROM public.clubs WHERE id = c),
@@ -290,7 +290,7 @@ BEGIN
     FROM (SELECT table_id, max(hand_number) AS n FROM public.hand_atomic_commits WHERE table_id = t1 GROUP BY 1) h;
   r := public.fn_bag_tournament_stage(e, lease, 1, marks);
   IF (r ->> 'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED the bag refused: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   IF (SELECT sum(stack) FROM public.tournament_stage_bags WHERE tournament_id = e) <> total THEN
     RAISE EXCEPTION 'VERIFY FAILED the bag did not hold every chip';
   END IF;
@@ -317,7 +317,7 @@ BEGIN
         all_in_or_fold, allow_rabbit_hunt)
     VALUES (c, e, 'Verify Funded Two Day - Day 2 Table 1', 'tournament', 'nlh', '400/800', 400, 800, 800, 0, 0, 9, 0, 'running', 15, false, false, true)
     RETURNING id INTO day2;
-    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
     report := 'real engine insert accepted';
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_ctx = PG_EXCEPTION_CONTEXT;
@@ -347,7 +347,7 @@ BEGIN
   v_step := 'resume complete';
   r := public.fn_complete_stage_resume(e, resume, lease);
   IF (r ->> 'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED the resume complete refused: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   SELECT jsonb_build_object('status', x.status, 'prize_pool', x.prize_pool, 'total_rake', x.total_rake,
       'guarantee', x.guaranteed_prize, 'finalized', x.prize_pool_finalized, 'payout', x.payout_structure,
       'club_chip_pool', (SELECT chip_pool FROM public.clubs WHERE id = c),
@@ -366,6 +366,7 @@ BEGIN
     i := bust_order[k];
     v_step := 'bust hand fixture ' || k;
     SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; -- the previous bust's commit boundary
+    PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
     FOREACH t IN ARRAY fixture_tables LOOP
       EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
     END LOOP;
@@ -400,14 +401,14 @@ BEGIN
     FOREACH t IN ARRAY fixture_tables LOOP
       EXECUTE format('ALTER TABLE public.%I ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', t);
     END LOOP;
-    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
     v_step := 'elimination ' || k;
     r := public.fn_eliminate_tournament_player_atomic(e, u[i], 7 - k, 0, 0);
     IF COALESCE((r ->> 'ok')::boolean, (r ->> 'success')::boolean, true) IS NOT TRUE THEN
       RAISE EXCEPTION 'VERIFY FAILED elimination % refused: %', k, r;
     END IF;
   END LOOP;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   RAISE NOTICE 'VERIFY STEP 6 busts: five eliminations through the real door';
 
   -- ------------------------------------------- 7. terminal settlement (real)
@@ -415,7 +416,7 @@ BEGIN
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_before FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
   r := public.fn_complete_tournament_terminal(e, winner, 'places');
   IF COALESCE((r ->> 'ok')::boolean, false) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED terminal refused: %', r; END IF;
-  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended','ca.tournament_rebuy_lane']) sk;
   SELECT jsonb_object_agg(m.user_id, m.chip_balance) INTO w_after FROM public.club_members m WHERE m.club_id = c AND m.user_id = ANY (u);
   RAISE NOTICE 'VERIFY STEP 7 terminal: % | status % | winner paid % | escrow % | obligations % | rake records % | ranks %',
     left(r::text, 300), (SELECT status FROM public.tournaments WHERE id = e),
