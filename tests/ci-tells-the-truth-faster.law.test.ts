@@ -460,5 +460,6 @@ it('runs browser installation on the supported Ubuntu image', () => {
   // 12 since 2026-11-19: playwright_browser_cache installs the browsers the
   // other eleven restore, on the same image so its cache key matches theirs.
   // 13 since 2026-12-17: post-deploy-e2e.yml's production-e2e-sweep-shard.
-  expect(browserJobs).toBe(13);
+  // 14 since 2026-12-17: post-deploy-e2e.yml's desktop-table-layout-proof.
+  expect(browserJobs).toBe(14);
 });
