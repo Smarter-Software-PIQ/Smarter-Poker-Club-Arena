@@ -129,8 +129,7 @@ BEGIN
 END
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_ca_guard_declaration_settles_at_commit() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_ca_guard_declaration_settles_at_commit() FROM anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_guard_declaration_settles_at_commit() FROM PUBLIC, anon, authenticated, service_role;
 
 DROP TRIGGER IF EXISTS ca_guard_defs_declaration_settles_at_commit ON public.ca_guard_defs;
 CREATE CONSTRAINT TRIGGER ca_guard_defs_declaration_settles_at_commit
