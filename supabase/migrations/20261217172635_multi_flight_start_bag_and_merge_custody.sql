@@ -192,6 +192,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: ending a flight is a lifecycle transition: no hand, rebuy or move on this event may commit while the flight's tables are fenced for the bag
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -300,6 +301,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: bagging a flight rewrites every surviving stack of the event at once and must exclude concurrent hand commits and lane writers
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -618,6 +620,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: starting a flight is a lifecycle transition that must exclude registration and lane writers while the flight's lease is taken
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -755,6 +758,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: seating runs only inside a flight start the lease already fences, and must not race a concurrent start, bag or merge on the same event
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -928,6 +932,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: completing a flight start flips the event's running stage and must exclude every concurrent writer on the event row
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -1048,6 +1053,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: the merge resume is a lifecycle transition that gathers every flight's bags and must exclude concurrent hand commits and lane writers
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
@@ -1201,6 +1207,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'lease_lost');
   END IF;
   PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id, NULL);
+  -- @lifecycle-exclusive-lock: completing the merge flips the event to its merged day and must exclude every concurrent writer on the event row
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');
