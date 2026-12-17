@@ -26,20 +26,19 @@
 --      The summary is the alert's own (which name, how long is left). A name
 --      pages once at 21 days and again at 7; a certificate only at 7 days,
 --      after two weeks in the fleet's inbox have not renewed it.
---   2. The five new alerts are classified monitoring_self, like the domain
---      alerts in 20261210074614, so none lands in the 'unclassified'
---      fallback.
+--   2. The four new alerts are classified monitoring_self in the data-only
+--      follow-on 20261217185313, which the classification hardening test
+--      installs on its rebuilt controller chain.
 --   Owner decision 2026-12-10 ("NARROW", owner Messenger hears only money)
 --   is untouched: this adds no Messenger message, only the governed page
 --   route the hand-delay alarm already uses, and only for a payment the
 --   owner alone can make or for a certificate days from failing.
 --
 -- Not touched: any player, chip, seat or ledger row. No hot-table lock
--- (ca_owner_page_state has 8 rows; reliability_alert_classes is a small
--- private table).
+-- (ca_owner_page_state has 8 rows).
 --
 -- @probe-exempt: public.fn_ca_a_real_alert_reaches_the_owner trigger function on operational_alert_events, not callable directly; the probe below drives it with a synthetic firing row and unwinds
--- @live-proof: (SELECT public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin21Days', 'critical') = 'domain_renewal' AND public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin7Days', 'critical') = 'domain_renewal' AND public.fn_ca_owner_page_kind('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical') = 'certificate_expiry' AND public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin30Days', 'critical') IS NULL AND public.fn_ca_owner_page_kind('financial-alerts-backfill', 'fn_ca_hand_gap_watch', 'critical') = 'hand_delay' AND (SELECT count(*) FROM public.ca_owner_page_state WHERE kind IN ('domain_renewal', 'certificate_expiry')) = 2 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'WHEN ''domain_renewal'' THEN ''Domain Renewal Due''') > 0 AND (smarter_private.reliability_classify('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical', false)).incident_class = 'monitoring_self' AND (smarter_private.reliability_classify('alertmanager', 'DomainRegistrationExpiresWithin21Days', 'critical', false)).incident_class = 'monitoring_self')
+-- @live-proof: (SELECT public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin21Days', 'critical') = 'domain_renewal' AND public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin7Days', 'critical') = 'domain_renewal' AND public.fn_ca_owner_page_kind('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical') = 'certificate_expiry' AND public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin30Days', 'critical') IS NULL AND public.fn_ca_owner_page_kind('financial-alerts-backfill', 'fn_ca_hand_gap_watch', 'critical') = 'hand_delay' AND (SELECT count(*) FROM public.ca_owner_page_state WHERE kind IN ('domain_renewal', 'certificate_expiry')) = 2 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'WHEN ''domain_renewal'' THEN ''Domain Renewal Due''') > 0)
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -99,88 +98,6 @@ BEGIN
 END
 $patch$;
 
--- The five new alerts are the pager's own road: monitoring_self, never the
--- 'unclassified' fallback. Insert-if-absent then update, as 20261210074614.
-INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
-   default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'DomainRegistrationExpiresWithin21Days', '%', 'monitoring_self',
-       'critical', false, true, ''
- WHERE NOT EXISTS (
-   SELECT 1 FROM smarter_private.reliability_alert_classes
-    WHERE source_pattern = '%' AND alertname_pattern = 'DomainRegistrationExpiresWithin21Days'
-      AND severity_pattern = '%');
-
-UPDATE smarter_private.reliability_alert_classes
-   SET priority = 100,
-       incident_class = 'monitoring_self',
-       default_severity = 'critical',
-       escalate_immediately = false,
-       is_incident = true,
-       note = 'infra/monitoring/alert-rules.yml domain-registration and tls-certificate-expiry groups, read by collect-monitoring-health.sh (20261217184459, follow-up to incident 567fc8dd)'
- WHERE source_pattern = '%' AND alertname_pattern = 'DomainRegistrationExpiresWithin21Days'
-   AND severity_pattern = '%';
-
-INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
-   default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'TlsCertificateExpiresWithin21Days', '%', 'monitoring_self',
-       'warning', false, true, ''
- WHERE NOT EXISTS (
-   SELECT 1 FROM smarter_private.reliability_alert_classes
-    WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiresWithin21Days'
-      AND severity_pattern = '%');
-
-UPDATE smarter_private.reliability_alert_classes
-   SET priority = 100,
-       incident_class = 'monitoring_self',
-       default_severity = 'warning',
-       escalate_immediately = false,
-       is_incident = true,
-       note = 'infra/monitoring/alert-rules.yml domain-registration and tls-certificate-expiry groups, read by collect-monitoring-health.sh (20261217184459, follow-up to incident 567fc8dd)'
- WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiresWithin21Days'
-   AND severity_pattern = '%';
-
-INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
-   default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'TlsCertificateExpiresWithin7Days', '%', 'monitoring_self',
-       'critical', false, true, ''
- WHERE NOT EXISTS (
-   SELECT 1 FROM smarter_private.reliability_alert_classes
-    WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiresWithin7Days'
-      AND severity_pattern = '%');
-
-UPDATE smarter_private.reliability_alert_classes
-   SET priority = 100,
-       incident_class = 'monitoring_self',
-       default_severity = 'critical',
-       escalate_immediately = false,
-       is_incident = true,
-       note = 'infra/monitoring/alert-rules.yml domain-registration and tls-certificate-expiry groups, read by collect-monitoring-health.sh (20261217184459, follow-up to incident 567fc8dd)'
- WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiresWithin7Days'
-   AND severity_pattern = '%';
-
-INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
-   default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'TlsCertificateExpiryUnreadable', '%', 'monitoring_self',
-       'warning', false, true, ''
- WHERE NOT EXISTS (
-   SELECT 1 FROM smarter_private.reliability_alert_classes
-    WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiryUnreadable'
-      AND severity_pattern = '%');
-
-UPDATE smarter_private.reliability_alert_classes
-   SET priority = 100,
-       incident_class = 'monitoring_self',
-       default_severity = 'warning',
-       escalate_immediately = false,
-       is_incident = true,
-       note = 'infra/monitoring/alert-rules.yml domain-registration and tls-certificate-expiry groups, read by collect-monitoring-health.sh (20261217184459, follow-up to incident 567fc8dd)'
- WHERE source_pattern = '%' AND alertname_pattern = 'TlsCertificateExpiryUnreadable'
-   AND severity_pattern = '%';
-
 -- @probe-for: public.fn_ca_owner_page_kind
 -- A synthetic firing 21-day domain row pages the owner with "Domain Renewal
 -- Due"; the 30-day notice and a warning page nobody. Everything unwinds.
@@ -188,7 +105,6 @@ DO $probe$
 DECLARE
   v_owner uuid;
   v_paged bigint;
-  v_name text;
 BEGIN
   IF public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin21Days', 'critical') IS DISTINCT FROM 'domain_renewal'
      OR public.fn_ca_owner_page_kind('alertmanager', 'DomainRegistrationExpiresWithin7Days', 'critical') IS DISTINCT FROM 'domain_renewal'
@@ -200,13 +116,6 @@ BEGIN
      OR public.fn_ca_owner_page_kind('cutover-readiness-watch', 'CutoverReadinessAtRisk', 'critical') IS DISTINCT FROM 'cutover_readiness' THEN
     RAISE EXCEPTION 'fn_ca_owner_page_kind does not map the expiry alerts alone';
   END IF;
-  FOREACH v_name IN ARRAY ARRAY['DomainRegistrationExpiresWithin21Days', 'TlsCertificateExpiresWithin21Days',
-                                'TlsCertificateExpiresWithin7Days', 'TlsCertificateExpiryUnreadable'] LOOP
-    IF (smarter_private.reliability_classify('alertmanager', v_name, 'critical', false)).incident_class
-         IS DISTINCT FROM 'monitoring_self' THEN
-      RAISE EXCEPTION '% did not classify as monitoring_self', v_name;
-    END IF;
-  END LOOP;
   -- The full road, where a page has someone to reach: a synthetic firing
   -- row through the real trigger, then everything unwinds.
   SELECT r.user_id INTO v_owner FROM public.ca_incident_recipients r

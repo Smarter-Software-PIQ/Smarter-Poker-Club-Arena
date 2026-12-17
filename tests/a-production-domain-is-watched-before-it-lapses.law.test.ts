@@ -323,7 +323,7 @@ describe('the delivery-loss email does not share the failure domain, and carries
   });
 });
 
-describe('a lapsing domain or certificate reaches the owner himself (20261217184459)', () => {
+describe('a lapsing domain or certificate reaches the owner (20261217184459)', () => {
   const sql = readFileSync(
     join(
       ROOT,
@@ -365,5 +365,40 @@ describe('a lapsing domain or certificate reaches the owner himself (20261217184
     expect(sql).toContain("'probe-20261217184459'");
     expect(sql).toContain("RAISE EXCEPTION 'a firing 21-day domain alert did not page the owner'");
     expect(sql).toContain("RAISE EXCEPTION 'probe-unwind'");
+  });
+});
+
+describe('the four new expiry alerts are monitoring_self incidents (20261217185313)', () => {
+  const sql = readFileSync(
+    join(
+      ROOT,
+      'supabase/migrations/20261217185313_expiry_alerts_are_monitoring_self_incidents.sql'
+    ),
+    'utf8'
+  );
+
+  it('is one data-only transaction with a live proof', () => {
+    expect(sql.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(sql.match(/^COMMIT;$/gm)).toHaveLength(1);
+    expect(sql).toMatch(/^-- @live-proof: /m);
+    expect(sql).not.toMatch(/\b(CREATE|ALTER|DROP)\s+(TABLE|FUNCTION|INDEX|TRIGGER)\b/i);
+    expect(sql).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it.each([
+    'DomainRegistrationExpiresWithin21Days',
+    'TlsCertificateExpiresWithin21Days',
+    'TlsCertificateExpiresWithin7Days',
+    'TlsCertificateExpiryUnreadable',
+  ])('classifies %s as monitoring_self', (name) => {
+    expect(sql).toContain(`SELECT 100, '%', '${name}', '%', 'monitoring_self',`);
+  });
+
+  it('is installed by the classification hardening test on its rebuilt controller chain', () => {
+    const script = readFileSync(
+      join(ROOT, 'scripts/ci/test-reliability-alert-classification-hardening.py'),
+      'utf8'
+    );
+    expect(script).toContain("'20261217185313_expiry_alerts_are_monitoring_self_incidents.sql',");
   });
 });

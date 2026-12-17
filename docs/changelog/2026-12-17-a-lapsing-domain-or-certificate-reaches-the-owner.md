@@ -43,8 +43,8 @@ it. Recorded, not changed.
 - Migration `20261217184459`: the owner page route gains `domain_renewal`
   (21- and 7-day domain alerts, "Domain Renewal Due") and
   `certificate_expiry` (7-day certificate alert, "Certificate Renewal
-  Failed"), each with its own episode clock; the new alerts classify as
-  `monitoring_self`. No Messenger message is added (owner decision
+  Failed"), each with its own episode clock; the four new alerts classify as
+  `monitoring_self` in the data-only follow-on `20261217185313`. No Messenger message is added (owner decision
   "NARROW", 2026-12-10).
 
 ## Proof
