@@ -644,6 +644,8 @@ import {
 import {
   lightningArrivalSpacing,
   lightningArrivalWindowMs,
+  lightningDealAwaitsItsRoster,
+  NO_DEAL_SEATS,
   lightningExitHoldMs,
   lightningFeltLeaving,
   lightningHeroSeatFromRoster,
@@ -31717,18 +31719,30 @@ function LiveTablePage({
 
   // Stabilized callbacks & memoized props for DealAnimation, TournamentHUD, and
   // TableModalsLayer so high-frequency WS/timer ticks never defeat React.memo.
-  const dealActiveSeats = useMemo(
+  /* THE LIGHTNING ROSTER GATE IS READ ON EVERY RENDER, NEVER MEMOIZED (2026-12-17).
+     `dealPresentationHandRef` is a ref: writing it re-runs no memo. #13456 folded
+     this gate into a useMemo keyed on the snapshot and the roster, and with an
+     engine arrival window the deal starts on a timer AFTER those have landed,
+     so the memo kept the empty list it computed while the ref still named the
+     previous hand. DealAnimation then waited for a roster the page already
+     had and gave up: no cards flew unless a later snapshot happened to arrive.
+     Only the seat list is memoized (it is what DealAnimation's memo compares). */
+  const dealSeatIndexes = useMemo(
     () =>
-      lightningRoom &&
-      (Number(engineSnapshot?.hand_number) !== dealPresentationHandRef.current ||
-        appliedExitSnapshot?.snapshot !== engineSnapshot ||
-        tableState.handNumber !== dealPresentationHandRef.current)
-        ? []
-        : tableState.players
-            .map((p, i) => (p && p.status !== 'sitting_out' && p.status !== 'away' ? i : -1))
-            .filter((i) => i >= 0),
-    [lightningRoom, engineSnapshot, appliedExitSnapshot, tableState.handNumber, tableState.players]
+      tableState.players
+        .map((p, i) => (p && p.status !== 'sitting_out' && p.status !== 'away' ? i : -1))
+        .filter((i) => i >= 0),
+    [tableState.players]
   );
+  const dealActiveSeats = lightningDealAwaitsItsRoster({
+    lightningRoom: Boolean(lightningRoom),
+    presentedHand: dealPresentationHandRef.current,
+    snapshotHand: Number(engineSnapshot?.hand_number),
+    snapshotApplied: appliedExitSnapshot?.snapshot === engineSnapshot,
+    tableHand: tableState.handNumber,
+  })
+    ? NO_DEAL_SEATS
+    : dealSeatIndexes;
   const handleDealAnimationComplete = useCallback(() => {
     setDealAnimationKey(0);
     endDealHold();
