@@ -1591,6 +1591,13 @@ rules now live in the claim itself
 A takeover is recorded as a `claim_superseded` event on the incident with the
 previous claim; nothing is silently deleted.
 
+**Branches and features are claimed the same way (2026-12-17).** Before you
+start work on a branch, `node scripts/agents/claim-branch.mjs claim --branch
+<branch> --feature "<feature>"` (holder: `AGENT_CLAIM_HOLDER`). A second live
+claim on the same branch or feature is refused with the holder named; the
+pre-push hook warns when you push a branch another session holds. Rules:
+[`docs/BRANCH-CLAIMS.md`](docs/BRANCH-CLAIMS.md).
+
 **2. One checkout at a time.** Make worktrees with `scripts/agent-workspace.sh`,
 which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
