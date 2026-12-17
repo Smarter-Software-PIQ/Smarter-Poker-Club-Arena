@@ -2,7 +2,7 @@
  * Felt status banner for tournament boundary holds (2026-11-21, hardened 2026-12-15).
  *
  * When a tournament table is parked between hands waiting on hand-for-hand
- * synchronization, table balancing (tournament_move), final-table deal
+ * synchronization, the Mystery Bounty chests-opening hold, table balancing (tournament_move), final-table deal
  * discussion, solo waiting-for-balance, or terminal closeout, players otherwise
  * stare at a silent idle felt and assume the table froze. This pure selector
  * maps the engine's pause_owners + handForHand + break state into a concise,
@@ -17,6 +17,7 @@
 
 export interface BoundaryHoldBanner {
   kind:
+    | 'chests_opening'
     | 'hand_for_hand'
     | 'tournament_move'
     | 'terminal_closeout'
@@ -99,6 +100,22 @@ export function selectBoundaryHoldBanner(input: {
       kind: 'final_table_deal',
       title: 'Final Table Deal',
       detail: 'Paused While Players Discuss A Deal',
+    };
+  }
+  /*
+   * CHESTS OPENING (2026-12-17). When a Mystery Bounty reaches the money every
+   * table waits, before its next deal, for the last hand still in the air so
+   * the chests open between hands everywhere (that wait protects the chest
+   * payouts). Players sat 11 to 45 s on a "Hand-For-Hand Play" pill, or on a
+   * silent felt after the bubble burst, and read it as a freeze. The engine
+   * names the hold `mystery_bounty_hold` in pause_owners while it owns the
+   * table; it outranks hand-for-hand because it can outlive the bubble.
+   */
+  if (owners.includes('mystery_bounty_hold')) {
+    return {
+      kind: 'chests_opening',
+      title: 'Chests Opening',
+      detail: 'Mystery Bounty Chests Open When Every Table Finishes Its Hand',
     };
   }
   if (owners.includes('hand_for_hand') || input.handForHand === true) {

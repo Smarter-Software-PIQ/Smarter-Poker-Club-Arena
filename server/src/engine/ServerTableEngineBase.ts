@@ -2892,6 +2892,21 @@ export abstract class ServerTableEngineBase {
   /** Last time the paused-too-long alarm fired, so it reports once per window. */
   protected lastPauseAlarmAtMs: number = 0;
   protected handForHandResolve: (() => void) | null = null;
+  /**
+   * When this table parked between hands for the current owed wait; 0 when not
+   * parked (2026-12-17, intendedWaitWatch). Kept across the pause safety
+   * timeout's walk back to the gate (a hand-for-hand park re-enters the gate
+   * every 120 s without dealing), cleared when an authority lifts the gate or a
+   * hand actually starts, so it measures how long the players have really sat.
+   */
+  private parkedBetweenHandsSinceMs = 0;
+  /**
+   * The tournament-wide owed hold that parks this table, named for the felt
+   * (2026-12-17). Set by the tournament manager while the Mystery Bounty
+   * activation hold owns the table so clients show "Chests Opening" instead of
+   * a silent felt; published in pause_owners. Display only: it holds nothing.
+   */
+  private tournamentHoldPresentation: 'mystery_bounty_hold' | null = null;
   /** Escape deadline for the current pause wait; cleared on every real release. */
   private pauseGateTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -11654,6 +11669,7 @@ export abstract class ServerTableEngineBase {
      */
     if (this.handForHandResolve !== null) this.markProgress();
     this.pausedSinceMs = 0;
+    this.parkedBetweenHandsSinceMs = 0;
     this.lastPauseAlarmAtMs = 0;
     this.pauseMaxWaitMs = null;
     this.pauseRequiresExplicitResume = false;
@@ -11934,6 +11950,7 @@ export abstract class ServerTableEngineBase {
     );
     await new Promise<void>((resolve) => {
       this.handForHandResolve = resolve;
+      if (this.parkedBetweenHandsSinceMs === 0) this.parkedBetweenHandsSinceMs = Date.now();
       if (this.weeklyPayoutPauseOwners.size > 0) {
         for (const listener of this.weeklyPayoutBoundaryListeners) {
           try {
@@ -12273,7 +12290,35 @@ export abstract class ServerTableEngineBase {
     if (this.handForHandPaused) owners.push('hand_for_hand');
     if (this.terminalCloseoutPaused) owners.push('terminal_closeout');
     if (this.tournamentMovePauseOwners.size > 0) owners.push('tournament_move');
+    if (this.tournamentHoldPresentation !== null && this.handForHandPaused)
+      owners.push(this.tournamentHoldPresentation);
     return owners;
+  }
+
+  /**
+   * Ms this table has sat parked between hands in the current owed wait, or
+   * null while it is not parked at the gate (playing a hand, or between the
+   * safety timeout and its re-park). Read by the tournament manager's
+   * intended-wait watch; decides nothing here.
+   */
+  msParkedBetweenHands(): number | null {
+    if (this.handForHandResolve === null || this.parkedBetweenHandsSinceMs === 0) return null;
+    return Math.max(0, Date.now() - this.parkedBetweenHandsSinceMs);
+  }
+
+  /** A hand is starting: the park it came from is over. */
+  protected endParkedBetweenHands(): void {
+    this.parkedBetweenHandsSinceMs = 0;
+  }
+
+  /**
+   * Name (or stop naming) the tournament-wide owed hold for the felt. Display
+   * only; republishes the idle snapshot so a parked table shows it at once.
+   */
+  setTournamentHoldPresentation(hold: 'mystery_bounty_hold' | null): void {
+    if (this.tournamentHoldPresentation === hold) return;
+    this.tournamentHoldPresentation = hold;
+    this.notifyPauseOwnersSnapshot();
   }
 
   /** Ms spent in the current by-design pause; 0 when not paused. */
