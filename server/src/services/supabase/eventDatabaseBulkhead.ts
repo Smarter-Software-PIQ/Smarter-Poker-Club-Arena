@@ -63,6 +63,46 @@
  *     handed round the waiting events one at a time, so a large event cannot
  *     starve a small one.
  *
+ * A REQUEST IN TRANSIT IS NOT A BACKEND (2026-12-17)
+ *
+ * The limits above are fractions of the pool, but until this date they were
+ * compared with the engine's count of OPEN REQUESTS, and an open request
+ * spends most of its life on the wire, not in Postgres. Measured on production
+ * 2026-12-17 02:40-02:50 UTC (Prime Time Free Buy rebuy hour, six events,
+ * about 125 engine requests a second): the dominant calls take 2 to 15 ms in
+ * Postgres (`fn_f06_retain_hand_continuation` 10 ms, `table_seats` 2 ms) and
+ * 100 to 130 ms at the edge, Ashburn to Oregon and back. The engine had 24
+ * tournament requests open while they held about 5 backends of the 40. So the
+ * 2026-12-13 sizing (16 an event, 24 for all) parked healthy calls in the
+ * engine every evening from the hour a large event filled: 3,300 parking
+ * lines in 30 minutes, `allEvents=24/24` in 85% of them, small events parked
+ * with `inFlight=0`; owner page "Unintended Delay Between Hands", tournament
+ * all-in showdown p95 +932 ms, fold +887 ms, on hands after neither a bust nor
+ * a seat move. The queue the 2026-12-13 fix took out of PostgREST's pool had
+ * moved into the engine, in front of a pool that was four fifths idle.
+ *
+ * So a request counts against a pool fraction only once it has been open
+ * longer than the fastest answer the engine has measured lately (the transit
+ * floor: the round trip itself, capped at EVENT_DB_TRANSIT_CREDIT_MAX_MS).
+ * Until then it is on the wire and holds no backend. A request the database
+ * is slow to answer (a lock wait, a queued pool slot, a slow statement) passes
+ * the floor and counts for as long as it stays open, at once, without waiting
+ * for its answer: 16 such requests close an event and 24 close all events,
+ * exactly the pool fractions above. Requests still inside the floor are
+ * bounded too, by open ceilings no credit can raise: EVENT_DB_OPEN_PER_BOUND
+ * times an event's bound (24 healthy, the per-event number production ran
+ * from 2026-11-18 to 2026-12-12; 9 throttled), and ALL_EVENTS_DB_MAX_OPEN
+ * (36, nine tenths of the pool) for every event together. With no measured
+ * floor (a fresh process) the credit is zero and every request counts from
+ * the moment it opens, as before.
+ *
+ * ONE EVENT'S HELD REQUESTS DO NOT CLOSE THE OTHERS. A lane that blocks at
+ * once can have more requests in the database than its bound for one transit
+ * time (they were on the wire when it blocked), and together those can reach
+ * the all-events fraction. An event the database is not holding (fewer than
+ * EVENT_DB_MIN_IN_FLIGHT of its own requests past the floor) still opens
+ * requests under the open ceiling, so one event's trouble stays that event's.
+ *
  * WHAT A PARKED CALL IS. Not a new kind of wait. It is parked inside the same
  * per-attempt deadline and caller abort the request would have had on the
  * wire, and it ends the same way: `supabase_timeout`, or the caller's own
@@ -101,6 +141,25 @@ export const EVENT_DB_MAX_IN_FLIGHT = Math.floor(DB_POOL_SIZE * 0.4);
 export const EVENT_DB_MIN_IN_FLIGHT = 6;
 /** Every event together: 60% of the pool; the rest is out of any tournament's reach. */
 export const ALL_EVENTS_DB_MAX_IN_FLIGHT = Math.floor(DB_POOL_SIZE * 0.6);
+/**
+ * Longest time an open request may be presumed on the wire. The credit is the
+ * fastest answer measured over the last EVENT_DB_TRANSIT_FLOOR_WINDOWS windows
+ * (about 100 ms Ashburn to Oregon), never more than this: a database so slow
+ * that even its fastest answer takes longer earns no further credit.
+ */
+export const EVENT_DB_TRANSIT_CREDIT_MAX_MS = 250;
+/** A floor shorter than this earns no credit: with the database that close, an
+ * open request is in the database for most of its life and counts from the start. */
+export const EVENT_DB_TRANSIT_CREDIT_MIN_MS = 20;
+/** Length of one transit-floor window. */
+export const EVENT_DB_TRANSIT_FLOOR_WINDOW_MS = 60_000;
+/** Windows the floor is the minimum of, so a congested minute cannot raise it. */
+export const EVENT_DB_TRANSIT_FLOOR_WINDOWS = 5;
+/** Open requests one event may hold per unit of its bound, in transit or not. */
+export const EVENT_DB_OPEN_PER_BOUND = 1.5;
+/** Open requests of every event together, in transit or not: nine tenths of the
+ * pool at most, whatever the transit credit says. */
+export const ALL_EVENTS_DB_MAX_OPEN = Math.floor(ALL_EVENTS_DB_MAX_IN_FLIGHT * 1.5);
 /**
  * Hard-reserved headroom for `high`-priority between-hands calls (`allocate_hand_number`,
  * `load_seats`, `begin_hand`, `insert_hole_cards`, `commit_hand`, `fn_move_tournament_player`):
@@ -335,6 +394,8 @@ export interface EventDbPermit {
   readonly key: string | null;
   readonly lane?: EventDbConcurrencyLane;
   readonly priority?: EventDbPriority;
+  /** When the slot was taken (bulkhead clock); unset on a parked or pass-through permit. */
+  openedAt?: number;
   released: boolean;
 }
 
@@ -380,6 +441,8 @@ interface EventState {
   readonly normalQueue: Waiter[];
   readonly rebuyQueue: Waiter[];
   readonly coolingTimers: Set<ReturnType<typeof setTimeout>>;
+  /** Permits holding a slot, to tell requests still in transit from requests the database holds. */
+  readonly open: Set<EventDbPermit>;
 }
 
 export interface EventDbBulkheadSnapshot {
@@ -397,6 +460,12 @@ export interface EventDbBulkheadSnapshot {
   maxAllEvents: number;
   /** Non-high fleet ceiling (the remaining `maxAllEvents - maxAllEventsNonHigh` slots are reserved exclusively for `high`). */
   maxAllEventsNonHigh: number;
+  /** Open requests of every event together that no transit credit can exceed. */
+  maxAllEventsOpen: number;
+  /** Open requests past the transit floor: the ones measured against the pool fractions. */
+  countedInFlight: number;
+  /** Milliseconds a request is presumed on the wire (0 until an answer has been measured). */
+  transitCreditMs: number;
   events: Array<{ key: string; inFlight: number; cooling: number; limit: number; parked: number }>;
 }
 
@@ -405,6 +474,8 @@ export interface EventDbBulkheadOptions {
   minPerEvent?: number;
   maxAllEvents?: number;
   maxAllEventsNonHigh?: number;
+  maxAllEventsOpen?: number;
+  openPerBound?: number;
   nonHighPerEventFraction?: number;
   maxRebuyPerEvent?: number;
   maxAllEventsRebuy?: number;
@@ -460,6 +531,9 @@ export class EventDatabaseBulkhead {
   private readonly minPerEvent: number;
   private readonly maxAllEvents: number;
   private readonly maxAllEventsNonHigh: number;
+  private readonly maxAllEventsOpen: number;
+  private readonly maxAllEventsNonHighOpen: number;
+  private readonly openPerBound: number;
   private readonly nonHighPerEventFraction: number;
   private readonly maxRebuyPerEvent: number;
   private readonly maxAllEventsRebuy: number;
@@ -471,6 +545,10 @@ export class EventDatabaseBulkhead {
   /** Events with a parked call, in the order they are next owed a slot. */
   private readonly waiting = new Set<string>();
   private totalInFlight = 0;
+  /** Fastest `ok` answer of the current transit-floor window, and of the completed ones. */
+  private transitWindowStartedAt = Number.NEGATIVE_INFINITY;
+  private transitWindowMinMs = Number.POSITIVE_INFINITY;
+  private readonly transitCompletedMinsMs: number[] = [];
   private totalNonHighInFlight = 0;
   private totalRebuyInFlight = 0;
   /** Fleet-wide anti-starvation counter so continuous midhand traffic across other
@@ -499,6 +577,17 @@ export class EventDatabaseBulkhead {
       options.maxAllEventsNonHigh ??
         (this.maxAllEvents >= 6 ? Math.floor(this.maxAllEvents * 0.67) : this.maxAllEvents),
       this.maxAllEvents
+    );
+    this.openPerBound = Math.max(1, options.openPerBound ?? EVENT_DB_OPEN_PER_BOUND);
+    this.maxAllEventsOpen = Math.max(
+      this.maxAllEvents,
+      options.maxAllEventsOpen ?? Math.floor(this.maxAllEvents * 1.5)
+    );
+    // The `high` reserve holds among open requests too: non-high traffic may hold at most
+    // two thirds of the open ceiling, never less than its share of the counted bound.
+    this.maxAllEventsNonHighOpen = Math.min(
+      this.maxAllEventsOpen,
+      Math.max(this.maxAllEventsNonHigh, Math.floor(this.maxAllEventsOpen * 0.67))
     );
     this.maxRebuyPerEvent = Math.min(
       options.maxRebuyPerEvent ?? EVENT_DB_REBUY_MAX_IN_FLIGHT,
@@ -553,6 +642,7 @@ export class EventDatabaseBulkhead {
         normalQueue: [],
         rebuyQueue: [],
         coolingTimers: new Set(),
+        open: new Set(),
       };
       this.events.set(key, found);
     }
@@ -582,9 +672,11 @@ export class EventDatabaseBulkhead {
       blockingParked === 0 &&
       rebuyRoom &&
       nonHighRoom &&
-      state.inFlight + state.cooling < state.limit &&
-      this.totalInFlight < this.maxAllEvents
+      this.eventHasRoom(state) &&
+      this.allEventsHaveRoomFor(state)
     ) {
+      permit.openedAt = this.now();
+      state.open.add(permit);
       state.inFlight++;
       this.totalInFlight++;
       if (!isHigh) {
@@ -651,6 +743,11 @@ export class EventDatabaseBulkhead {
     const key = permit.key;
     const state = this.events.get(key);
     if (!state) return;
+    state.open.delete(permit);
+    if (outcome === 'ok' && permit.openedAt !== undefined && !this.open) {
+      const answeredAt = this.now();
+      this.noteTransit(answeredAt - permit.openedAt, answeredAt);
+    }
     state.inFlight = Math.max(0, state.inFlight - 1);
     this.totalInFlight = Math.max(0, this.totalInFlight - 1);
     if (permit.lane === 'serialized_rebuy' || permit.priority !== 'high') {
@@ -771,6 +868,9 @@ export class EventDatabaseBulkhead {
       maxPerEvent: this.maxPerEvent,
       maxAllEvents: this.maxAllEvents,
       maxAllEventsNonHigh: this.maxAllEventsNonHigh,
+      maxAllEventsOpen: this.maxAllEventsOpen,
+      countedInFlight: this.countedAllEvents(this.now(), this.transitCreditMs()).all,
+      transitCreditMs: Math.round(this.transitCreditMs()),
       events: [...this.events].map(([key, state]) => ({
         key,
         inFlight: state.inFlight,
@@ -828,6 +928,12 @@ export class EventDatabaseBulkhead {
       '# HELP poker_event_db_bulkhead_in_flight Current in-flight event-scoped database calls across all tournaments',
       '# TYPE poker_event_db_bulkhead_in_flight gauge',
       `poker_event_db_bulkhead_in_flight ${this.totalInFlight}`,
+      '# HELP poker_event_db_bulkhead_counted_in_flight Current in-flight event-scoped database calls open longer than the transit floor (the ones measured against the pool fractions)',
+      '# TYPE poker_event_db_bulkhead_counted_in_flight gauge',
+      `poker_event_db_bulkhead_counted_in_flight ${this.countedAllEvents(nowMs, this.transitCreditMs()).all}`,
+      '# HELP poker_event_db_bulkhead_transit_credit_ms Milliseconds an open event-scoped database call is presumed on the wire; 0 until an answer has been measured',
+      '# TYPE poker_event_db_bulkhead_transit_credit_ms gauge',
+      `poker_event_db_bulkhead_transit_credit_ms ${Math.round(this.transitCreditMs())}`,
       '# HELP poker_event_db_bulkhead_parked_current Current event-scoped database calls parked waiting for a bulkhead slot',
       '# TYPE poker_event_db_bulkhead_parked_current gauge',
       `poker_event_db_bulkhead_parked_current ${parkedCurrent}`,
@@ -883,11 +989,123 @@ export class EventDatabaseBulkhead {
     return Math.max(1, Math.floor(limit * this.nonHighPerEventFraction));
   }
 
+  /** Record one `ok` answer's round trip as evidence of the transit floor. */
+  private noteTransit(elapsedMs: number, at: number): void {
+    if (!(elapsedMs > 0) || !Number.isFinite(elapsedMs)) return;
+    if (at - this.transitWindowStartedAt >= EVENT_DB_TRANSIT_FLOOR_WINDOW_MS) {
+      if (Number.isFinite(this.transitWindowMinMs)) {
+        this.transitCompletedMinsMs.push(this.transitWindowMinMs);
+        while (this.transitCompletedMinsMs.length > EVENT_DB_TRANSIT_FLOOR_WINDOWS - 1) {
+          this.transitCompletedMinsMs.shift();
+        }
+      }
+      this.transitWindowStartedAt = at;
+      this.transitWindowMinMs = elapsedMs;
+    } else if (elapsedMs < this.transitWindowMinMs) {
+      this.transitWindowMinMs = elapsedMs;
+    }
+  }
+
+  /**
+   * How long an open request is presumed on the wire: the fastest answer of the
+   * last few windows, capped. Zero until one has been measured, and zero when
+   * the fastest answer is shorter than EVENT_DB_TRANSIT_CREDIT_MIN_MS, so a
+   * fresh process and a database next door count every request from the
+   * moment it opens.
+   */
+  private transitCreditMs(): number {
+    let floor = this.transitWindowMinMs;
+    for (const min of this.transitCompletedMinsMs) if (min < floor) floor = min;
+    if (!Number.isFinite(floor) || floor < EVENT_DB_TRANSIT_CREDIT_MIN_MS) return 0;
+    return Math.min(floor, EVENT_DB_TRANSIT_CREDIT_MAX_MS);
+  }
+
+  /** One event's open requests that have outlived the transit credit. */
+  private countedOpen(
+    state: EventState,
+    at: number,
+    creditMs: number
+  ): { all: number; nonHigh: number } {
+    let all = 0;
+    let nonHigh = 0;
+    for (const permit of state.open) {
+      if (at - (permit.openedAt ?? at) < creditMs) continue;
+      all++;
+      if (permit.lane === 'serialized_rebuy' || permit.priority !== 'high') nonHigh++;
+    }
+    return { all, nonHigh };
+  }
+
+  private countedAllEvents(at: number, creditMs: number): { all: number; nonHigh: number } {
+    let all = 0;
+    let nonHigh = 0;
+    for (const state of this.events.values()) {
+      const counted = this.countedOpen(state, at, creditMs);
+      all += counted.all;
+      nonHigh += counted.nonHigh;
+    }
+    return { all, nonHigh };
+  }
+
+  /**
+   * Whether the event may open one more request. Under its bound: yes, with no
+   * clock read. At or over it: only while the requests the database is holding
+   * (open past the transit credit) are under the bound, and never past the
+   * open ceiling.
+   */
+  private eventHasRoom(state: EventState): boolean {
+    if (state.inFlight + state.cooling < state.limit) return true;
+    const creditMs = this.transitCreditMs();
+    if (creditMs <= 0) return false;
+    if (state.inFlight >= Math.floor(state.limit * this.openPerBound)) return false;
+    return this.countedOpen(state, this.now(), creditMs).all + state.cooling < state.limit;
+  }
+
+  /** Cheap necessary condition for any event to open a request: the pump's loop guard. */
+  private anyEventMayOpen(): boolean {
+    if (this.totalInFlight < this.maxAllEvents) return true;
+    return this.transitCreditMs() > 0 && this.totalInFlight < this.maxAllEventsOpen;
+  }
+
+  /**
+   * The same rule for every event together, asked for one event. When the
+   * requests the database holds have reached the all-events fraction, an event
+   * that holds fewer than the floor of them itself may still open one: the
+   * held requests are another event's.
+   */
+  private allEventsHaveRoomFor(state: EventState): boolean {
+    if (this.totalInFlight < this.maxAllEvents) return true;
+    const creditMs = this.transitCreditMs();
+    if (creditMs <= 0) return false;
+    if (this.totalInFlight >= this.maxAllEventsOpen) return false;
+    const at = this.now();
+    if (this.countedAllEvents(at, creditMs).all < this.maxAllEvents) return true;
+    return this.countedOpen(state, at, creditMs).all < this.minPerEvent;
+  }
+
   private canAdmitNonHigh(state: EventState): boolean {
-    return (
-      state.nonHighInFlight < this.perEventNonHighLimit(state.limit) &&
-      this.totalNonHighInFlight < this.maxAllEventsNonHigh
-    );
+    const eventLimit = this.perEventNonHighLimit(state.limit);
+    const eventUnder = state.nonHighInFlight < eventLimit;
+    const allUnder = this.totalNonHighInFlight < this.maxAllEventsNonHigh;
+    if (eventUnder && allUnder) return true;
+    const creditMs = this.transitCreditMs();
+    if (creditMs <= 0) return false;
+    const at = this.now();
+    const ownCounted = this.countedOpen(state, at, creditMs).nonHigh;
+    if (!eventUnder) {
+      if (state.nonHighInFlight >= Math.floor(eventLimit * this.openPerBound)) return false;
+      if (ownCounted >= eventLimit) return false;
+    }
+    if (!allUnder) {
+      if (this.totalNonHighInFlight >= this.maxAllEventsNonHighOpen) return false;
+      if (
+        this.countedAllEvents(at, creditMs).nonHigh >= this.maxAllEventsNonHigh &&
+        ownCounted >= this.perEventNonHighLimit(this.minPerEvent)
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private canAdmitRebuy(state: EventState): boolean {
@@ -949,11 +1167,11 @@ export class EventDatabaseBulkhead {
    *  3. Break ties by fewest in-flight slots, then round-robin waiting order.
    */
   private pump(): void {
-    while (this.waiting.size > 0 && this.totalInFlight < this.maxAllEvents) {
+    while (this.waiting.size > 0 && this.anyEventMayOpen()) {
       let anyNormalReady = false;
       for (const key of this.waiting) {
         const state = this.events.get(key);
-        if (!state || state.inFlight + state.cooling >= state.limit) continue;
+        if (!state || !this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
         if (
           this.canAdmitNonHigh(state) &&
           (state.normalQueue.length > 0 || this.canAdmitRebuy(state))
@@ -980,7 +1198,7 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        if (state.inFlight + state.cooling >= state.limit) continue;
+        if (!this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
         if (!this.hasAdmissibleWaiter(state)) continue;
         let rank: 0 | 1 | 2 | 3 = this.nextPriorityRank(state);
         if (forceNormalTurn && rank === 1) {
@@ -1088,6 +1306,8 @@ export class EventDatabaseBulkhead {
       for (let i = 0; i < EVENT_DB_QUEUE_WAIT_BUCKETS_MS.length; i++) {
         if (waitedMs <= EVENT_DB_QUEUE_WAIT_BUCKETS_MS[i]) hist.buckets[i]++;
       }
+      waiter.permit.openedAt = this.now();
+      bestState.open.add(waiter.permit);
       bestState.inFlight++;
       this.totalInFlight++;
       if (waiter.lane === 'serialized_rebuy' || waiter.priority !== 'high') {
@@ -1195,7 +1415,7 @@ export class EventDatabaseBulkhead {
       if (at - state.lastLoggedAt < LOG_INTERVAL_MS) return;
       state.lastLoggedAt = at;
       this.log(
-        `[EventDbBulkhead] tournament ${key} ${what}: bound=${state.limit} inFlight=${state.inFlight} cooling=${state.cooling} parked=${this.parkedCount(state)} allEvents=${this.totalInFlight}/${this.maxAllEvents} nonHigh=${this.totalNonHighInFlight}/${this.maxAllEventsNonHigh}`
+        `[EventDbBulkhead] tournament ${key} ${what}: bound=${state.limit} inFlight=${state.inFlight} cooling=${state.cooling} parked=${this.parkedCount(state)} allEvents=${this.totalInFlight}/${this.maxAllEvents} nonHigh=${this.totalNonHighInFlight}/${this.maxAllEventsNonHigh} counted=${this.countedAllEvents(at, this.transitCreditMs()).all} transitMs=${Math.round(this.transitCreditMs())}`
       );
     } catch {
       /* reporting must never disturb a request */
