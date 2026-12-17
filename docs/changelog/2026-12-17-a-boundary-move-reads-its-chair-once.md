@@ -85,11 +85,49 @@ It removes one of about eight serial round trips. It does not change:
 - The four trips after the move (seat reload, hand reservation, two
   continuation saves, about 556 ms). They need the roster the move leaves.
 
+## The Bust Path Was Traced And Holds No Engine Await
+
+After the completion hold a tournament bust performs no await and no
+database read in the engine (pinned by
+`server/src/engine/noUnintendedDelayBetweenHands.law.test.ts`, "a tournament
+bust after the hold performs zero awaits or database reads"). The elimination
+is recorded by the sweep off the dealing path, once and in order, through
+`fn_eliminate_tournament_player_atomic`.
+
+The slow hands counted as after a bust are tables that busted a player and
+were then parked as a balance source. Worked example, table f28c53df, event
+bb0a8980, 2026-12-17 Chicago 09:45: settlement 15:45:38.09 UTC, move deferred
+at 15:45:39.44, two eliminations queued on the event lane finished at
+15:45:41.04 and 15:45:49.24, the next hand started 15:45:54.33. The 11 s went
+to the event change lane, not to the engine.
+
+pg_stat_statements at 11:05 Chicago, cumulative:
+
+| Function                                | Calls  | Mean at DB | Buffers per call |
+| --------------------------------------- | ------ | ---------- | ---------------- |
+| `process_tournament_rebuy`              | 35,064 | 1,184 ms   | 38,580           |
+| `fn_move_tournament_player`             | 14,160 | 156 ms     | 3,514            |
+| `fn_eliminate_tournament_player_atomic` | 8,850  | 68 ms      | 2,513            |
+| `fn_f06_retain_hand_continuation`       | 2.05 M | 10 ms      | 357              |
+
+The elimination itself runs 68 ms at the database; the 1,038 ms average seen
+at the edge on 2026-12-16 is time spent waiting for the event lane, which a
+rebuy holds for a mean 1.2 s while it reads about 300 MB of buffers. That is
+the remaining tail for both busts and moves. It is a database change to the
+rebuy function and is left to its own reviewed migration; nothing here
+touches the rebuy, elimination or move functions.
+
+Database disk was restored to 6,000 IOPS and 300 MB/s at 10:58 Chicago on
+2026-12-17. In the hour before (15:00 to 16:00 UTC), 33 of 931 hands after a
+bust and 34 of 207 after a move were over budget. Tournament volume after the
+restore was too low at the time of writing to measure an after figure.
+
 ## The Continuation Write Was Measured And Left Alone
 
 `fn_f06_retain_hand_continuation`: 517,705 calls in 24 hours against 47,628
-committed hands, 10.9 a hand, p50 123 ms, p90 156 ms, p99 270 ms at the
-database (171 ms mean seen by the engine). Each call is one controller batch:
+committed hands, 10.9 a hand, p50 123 ms, p90 156 ms, p99 270 ms at the API
+edge (171 ms mean seen by the engine, 10 ms mean execution inside the
+database, so most of each call is the round trip and lock wait). Each call is one controller batch:
 the anchor, the opening batch, then one per player action. The lane persists a
 batch before any consumer sees it, and the database accepts only
 `sequence + 1`. Fewer calls would mean showing an action before it is durable
