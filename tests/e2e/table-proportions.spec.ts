@@ -2795,12 +2795,19 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1280, 800, 0, false, { seats: 8 }],
     // 2026-12-17: the short rings. A heads-up table's top chair was carried
     // 806px across the window by the phone spacing search; every seat count
-    // a desktop deals is measured on its own rail now.
+    // a desktop deals is measured on its own rail now. Four and five seat
+    // rings stand their side chairs level with the board, so their action
+    // captions are measured against the board cards too.
     [1280, 800, 0, false, { seats: 2 }],
     [1440, 900, 0, false, { seats: 2 }],
     [1024, 768, 0, false, { seats: 2 }],
     [1920, 1080, 0, false, { seats: 2 }],
     [1280, 800, 0, false, { seats: 3 }],
+    [1280, 800, 0, false, { seats: 4 }],
+    [1280, 800, 0, false, { seats: 5 }],
+    [1920, 1080, 0, false, { seats: 4 }],
+    [1920, 1080, 0, false, { seats: 5 }],
+    [1024, 768, 0, false, { seats: 5 }],
     [1280, 800, 0, false, { seats: 6 }],
     [1920, 1080, 0, false, { seats: 6 }],
     // Browser zoom at 125% and 150% on a 1920x1080 monitor.

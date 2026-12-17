@@ -6,7 +6,9 @@ Branch: `claude/desktop-table-every-ring`. Lane: `club-arena-client`.
 
 - Heads-up and three-handed desktop villain chair no longer slides sideways. Root cause, fix and hardening are in `docs/changelog/2026-12-17-every-desktop-ring-holds-its-stations.md`.
 - Files: `src/components/table/opponentAvatarLayout.ts`, `tests/every-desktop-ring-holds-its-stations.law.test.ts`, `docs/laws.d/every-desktop-ring-holds-its-stations.md`, `tests/e2e/table-proportions.spec.ts` (shared spec: Cobalt matrix gained 2, 3 and 6 seat desktop cases and a station check).
-- Checks run locally: law and layout unit set (vitest) all pass, `tsc --noEmit` clean, eslint clean on changed files (one older unused-variable warning in the spec), all 25 Cobalt desktop cases pass in Chromium.
+- Checks run locally: law and layout unit set (vitest) all pass, `tsc --noEmit` clean, eslint clean on changed files (one older unused-variable warning in the spec), all 30 Cobalt cases pass in Chromium.
+- Four and five seat action captions no longer cover the board cards (`src/components/table/SeatSlot.css`).
+- Renders checked for the PR's visual gate: `/mnt/project-files/club-arena/renders/2026-12-17-desktop-every-ring/` (2, 3, 4, 5, 6 and 9 seat desktop, two phones).
 
 ## What The Next Session Must Do
 
@@ -17,7 +19,6 @@ Branch: `claude/desktop-table-every-ring`. Lane: `club-arena-client`.
 ## Still Open (Measured, Needs Design)
 
 - Six-max desktop side wagers rest outboard of the rail (1280x800, 1920x1080). The felt gap between dealer button and board is 36px against a 34px wager plus margins, so no felt spot exists. Options: smaller desktop wager pill, smaller board on six-max desktop, or moving the dealer button reservation.
-- Four and five seat desktop rings: a side chair's action caption can overlap the board cards. Not pinned in the browser matrix because of this.
 - Ten seats: top three wagers overlap each other. Production has never dealt a ten-seat table and creation offers at most nine seats.
 - There is no live production desktop layout check after each publish (phones have one).
 - Not yet measured on desktop: multi-table tiles, watching-only view, Firefox at browser zoom, desktop Safari (WebKit, non-gating).

@@ -24,8 +24,15 @@
  *     step allowed is a straight drop that brings a short ring's top crown
  *     under the tab bar, computed from declared layout (never painted pixels
  *     or the action pill), so it cannot change during a hand;
- *   - the Cobalt browser matrix draws 2, 3 and 6 seat desktop rings and fails
- *     any chair whose plate leaves its own station sideways.
+ *   - the Cobalt browser matrix draws 2, 3, 4, 5 and 6 seat desktop rings
+ *     and fails any chair whose plate leaves its own station sideways.
+ *
+ * Four and five seat rings (same day): their side chairs stand level with
+ * the board, and the outboard caption rule was gated to 7 to 10 seats, so a
+ * CALL caption centred on the chair spread over the first and last board
+ * cards at 1280x800. Short rings now grow the caption outboard from the
+ * chair's centre; the 4 and 5 seat browser cases check captions against
+ * the board cards.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -35,6 +42,7 @@ const root = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
 const layout = read('src/components/table/opponentAvatarLayout.ts');
 const suite = read('tests/e2e/table-proportions.spec.ts');
+const seatCss = read('src/components/table/SeatSlot.css');
 
 const between = (source: string, start: string, end: string) => {
   const from = source.indexOf(start);
@@ -67,8 +75,19 @@ describe('every desktop ring holds its stations', () => {
   });
 
   it('the desktop browser matrix draws the short rings and checks every station', () => {
-    for (const seats of [2, 3, 6])
+    for (const seats of [2, 3, 4, 5, 6])
       expect(suite).toMatch(new RegExp(`\\[\\d+, \\d+, 0, false, \\{ seats: ${seats} \\}\\]`));
     expect(suite).toMatch(/A chair never leaves its own station sideways/);
+  });
+
+  it('short-ring side captions grow outboard from the chair centre', () => {
+    const rule = between(
+      seatCss,
+      ".table-page--desktop-ui:not(.table-page--desktop-landscape):is(\n    [data-seats='2'],",
+      '\n}\n'
+    );
+    for (const seats of [3, 4, 5]) expect(rule).toMatch(new RegExp(`\\[data-seats='${seats}'\\]`));
+    expect(rule).toMatch(/\.seat--cards-left > \.seat__action \{\s*left: calc\(50% - var\(--sp-tag-w, 0px\) \/ 2\);/);
+    expect(rule).toMatch(/\.seat--cards-right\s*> \.seat__action \{\s*left: calc\(50% \+ var\(--sp-tag-w, 0px\) \/ 2\);/);
   });
 });
