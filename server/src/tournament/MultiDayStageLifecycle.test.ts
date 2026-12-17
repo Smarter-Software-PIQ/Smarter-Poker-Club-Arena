@@ -849,7 +849,7 @@ describe('a blocked day is asked again by its next owner (20261217154119)', () =
     variant: 'freezeout',
     blind_structure: structure,
     current_level: 2,
-    level_started_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+    level_started_at: '2026-12-17T15:00:00.000Z',
     prize_pool_finalized: true,
     on_break: false,
   };
