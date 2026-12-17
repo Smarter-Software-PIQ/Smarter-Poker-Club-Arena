@@ -49,8 +49,9 @@
  *   6. A JSONPath: the string begins "$." or "$[", or is a lone "$" root in a
  *      file that uses JSONPath, or the default of a parameter named for a path.
  *   7. Anything inside a type annotation: types never render.
- *   8. One file, named in SKIP_FILES below with its reason. Nothing else
- *      belongs on that list.
+ *   8. Two files, named in SKIP_FILES below with their reasons (the tracker
+ *      export, and the VIP membership price on the menu's Sign Up For VIP
+ *      row). Nothing else belongs on that list.
  *
  * WHAT IT READS (2026-10-11): src/, server/src, public/, .github/scripts (the
  * estate digest posts its lines into the owner's Club Arena notifications),
@@ -95,8 +96,17 @@ const SKIP_DIRS = new Set([
  * pins "No money may be written as a bare number on an action line"). Taking
  * the symbol out would make every exported cash hand unreadable to the tool it
  * is exported for.
+ *
+ * src/components/navigation/vipSignupMenuCopy.ts holds the VIP membership
+ * price lines of the hamburger menu's Sign Up For VIP row. Dan, 2026-12-17:
+ * "THEY SHOULD BOTH SAY $1" (the World Hub row and this one). It is a real
+ * card charge in US dollars, never a chip amount, and it is the only rendered
+ * dollar sign in Club Arena.
  */
-const SKIP_FILES = new Set(['src/utils/pokerStarsExport.ts']);
+const SKIP_FILES = new Set([
+  'src/utils/pokerStarsExport.ts',
+  'src/components/navigation/vipSignupMenuCopy.ts',
+]);
 const IS_TEST_FILE = (rel) =>
   /(^|\/)(tests?|e2e|__tests__)\//.test(rel) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel);
 
@@ -264,7 +274,11 @@ function sqlAllowance(value, before, after, callee) {
     .replace(/\$\d+/g, (m, off, s) =>
       SQL_PARAM_BEFORE.test(s.slice(0, off)) || s.slice(off + m.length).startsWith('::') ? '' : m
     );
-  if (rest.endsWith('$') && !/^\s*(?:\|\||,)/.test(after) && !/^(?:concat|concat_ws|format)$/i.test(callee)) {
+  if (
+    rest.endsWith('$') &&
+    !/^\s*(?:\|\||,)/.test(after) &&
+    !/^(?:concat|concat_ws|format)$/i.test(callee)
+  ) {
     rest = rest.slice(0, -1);
   }
   return rest.includes('$') ? null : 'sql-machinery';
@@ -381,7 +395,9 @@ export function scanSql(rel, source, firstLine = 1) {
       } else if (value.includes("'")) {
         // Dynamic SQL quoting its own literals: read it as SQL, one level in.
         out.push(...scanSql(rel, value, startLine));
-      } else if (!sqlAllowance(value, before, source.slice(i, i + 16), calls[calls.length - 1] ?? '')) {
+      } else if (
+        !sqlAllowance(value, before, source.slice(i, i + 16), calls[calls.length - 1] ?? '')
+      ) {
         out.push(`${rel}:${startLine}: ${value.replace(/\s+/g, ' ').trim().slice(0, 120)}`);
       }
       keep(' __lit__ ');
@@ -442,8 +458,10 @@ function main() {
         // so its copy is judged where it lives: on the live catalog, in the
         // manifest row's liveVerdict. A new migration cannot wear this: its
         // bytes cannot hash to a version production holds.
-        return classifyMigration(`supabase/migrations/${f.split('/').pop()}`, { repo: ROOT })
-          .manifestMatched !== true;
+        return (
+          classifyMigration(`supabase/migrations/${f.split('/').pop()}`, { repo: ROOT })
+            .manifestMatched !== true
+        );
       });
   const htmlFiles = SOURCE_OVERRIDE
     ? walk(SOURCE_OVERRIDE, new Set(['.html']))
