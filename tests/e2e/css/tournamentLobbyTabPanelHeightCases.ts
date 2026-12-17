@@ -19,6 +19,17 @@ import { readFileSync } from 'node:fs';
  * This loads the real stylesheet stack in the order the lobby gets it, with a
  * header as tall as the measured plaque header, and measures the panel at a
  * phone and at the production verification viewport.
+ *
+ * 2026-12-17: post-deploy run 50031564626 failed the same assertion again,
+ * this time on a running 10 Chip Spin opened from its felt: the next-game
+ * notice plus the Diamond Spin plaque, meta row, terms and IN PROGRESS + WATCH
+ * made a header of about 500px, and the panel kept under 150px. This harness
+ * had not seen it because it pinned its own header with an inline
+ * `flex:none`, so the case could only ever measure a header of the size it
+ * chose. The header now carries its height as content and the shell's own
+ * flex rules decide, with the measured Spin header as a second case: the
+ * panel keeps its floor, the footer stays on screen and the header scrolls
+ * inside itself so its last control is still reachable.
  */
 const SHEETS = [
   'src/pages/tournament/TournamentDetails.css',
@@ -43,14 +54,20 @@ const TABS = [
 
 /** The plaque header measured in the render harness (mystery bounty event). */
 const HEADER_PX = 312;
+/** A running Spin opened from its felt (run 50031564626): notice + header, about 500px. */
+const SPIN_HEADER_PX = 440;
+const NOTICE_PX = 70;
 
 export function registerTournamentLobbyTabPanelHeightCases() {
-  for (const [width, height] of [
-    [375, 667],
-    [393, 852],
-    [1280, 720],
+  for (const [width, height, header, notice] of [
+    [375, 667, HEADER_PX, 0],
+    [393, 852, HEADER_PX, 0],
+    [1280, 720, HEADER_PX, 0],
+    [375, 667, SPIN_HEADER_PX, NOTICE_PX],
+    [1280, 720, SPIN_HEADER_PX, NOTICE_PX],
   ] as const) {
-    test(`the tournament lobby tab panel keeps real height with nine tabs at ${width}x${height}`, async ({
+    const subject = notice ? ' under a running Spin header and its notice' : '';
+    test(`the tournament lobby tab panel keeps real height with nine tabs${subject} at ${width}x${height}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height });
@@ -58,7 +75,8 @@ export function registerTournamentLobbyTabPanelHeightCases() {
       await page.setContent(
         `<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}${styles}</style>
         <div class="tournament-details console-lobby arena-workspace" data-embedded="true" style="--details-h:${height}px">
-          <header class="details-header" style="height:${HEADER_PX}px;box-sizing:border-box;flex:none">Event</header>
+          ${notice ? `<div role="status" class="tournament-recovery-notice tournament-recovery-notice--next-game" style="height:${notice}px;box-sizing:border-box"><p>Next game</p></div>` : ''}
+          <header class="details-header"><div style="height:${header}px">Event</div><button type="button" class="header-last">Watch</button></header>
           <div class="details-tabs" role="tablist">${TABS.map(
             (label, i) =>
               `<button type="button" role="tab" aria-selected="${i === 0}" class="tab ${i === 0 ? 'active' : ''}">${label}</button>`
@@ -76,6 +94,7 @@ export function registerTournamentLobbyTabPanelHeightCases() {
           minTabHeight: Math.min(...tabs.map((t) => t.offsetHeight)),
           strip: strip.getBoundingClientRect().height,
           panel: document.querySelector('.details-content')!.getBoundingClientRect().height,
+          footerBottom: document.querySelector('.details-footer')!.getBoundingClientRect().bottom,
         };
       });
       expect(
@@ -90,6 +109,22 @@ export function registerTournamentLobbyTabPanelHeightCases() {
         geometry.panel,
         'the tab panel must have room to show a tab, on a phone as much as anywhere'
       ).toBeGreaterThanOrEqual(200);
+      expect(geometry.footerBottom, 'the footer stays on screen').toBeLessThanOrEqual(height + 0.5);
+
+      /* The header gave way by scrolling, never by clipping: its last control
+         can still be brought into view and tapped. */
+      const lastControl = await page.locator('.header-last').evaluate((button) => {
+        button.scrollIntoView({ block: 'nearest' });
+        const rect = button.getBoundingClientRect();
+        const host = button.closest('.details-header')!.getBoundingClientRect();
+        return (
+          rect.top >= host.top - 0.5 &&
+          rect.bottom <= host.bottom + 0.5 &&
+          document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) ===
+            button
+        );
+      });
+      expect(lastControl, 'the header scrolls to its last control').toBe(true);
 
       /* Every tab stays reachable: brought into view the way
          TournamentDetails.tsx does it, each one lies whole inside the rail

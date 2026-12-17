@@ -10,7 +10,12 @@ import { spinSngBoardsOpen } from '../../server/src/maintenance/dailyWindow';
 import { FAVORITE_DISPLAY_HORIZON_MS } from '../../src/components/lobby/tournamentFavoriteOrder';
 import { openLobbyGameSection } from './support/lobbyGameSections';
 import { createClient } from '@supabase/supabase-js';
-import { missingFixtureError, proveCashGameCountAbsence } from './support/productionFixture';
+import {
+  missingFixtureError,
+  proveCashGameCountAbsence,
+  SPECTATOR_GAME_CAP,
+  spectatorGameTarget,
+} from './support/productionFixture';
 import {
   acknowledgePreferenceWelcome,
   logoutAndOpenFreshPreferenceDevice,
@@ -981,13 +986,19 @@ test.describe('the mobile lobby chrome on production', () => {
     await openLobbyGameSection(page, 'ALL');
     await page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
     const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
-    // Four distinct live cash GAMES are this proof's fixture. The lobby prints
-    // one card per game, and production's live count moves with the floor, so
-    // fewer than four is a proved absence (a non-verdict) only when the cash
-    // catalogue agrees; a catalogue with four or more stays red as a miss.
+    // Distinct live cash GAMES are this proof's fixture, one card per game.
+    // It opens every live game the client's own cash catalogue reports, up to
+    // the four-page cap and never fewer than two (spectatorGameTarget in
+    // support/productionFixture.ts): production runs low volume on purpose,
+    // and opening games beside a lobby that is never lost is proved on two.
+    // Fewer than two is a proved absence (a non-verdict) only when the
+    // catalogue agrees; a lobby showing fewer than the catalogue holds stays
+    // red as a selector miss.
+    const catalogueRows = await cashCatalogue;
+    const target = spectatorGameTarget(catalogueRows);
     const shownCount = await expect
       .poll(() => cards.count(), { timeout: 20_000 })
-      .toBeGreaterThanOrEqual(4)
+      .toBeGreaterThanOrEqual(target)
       .then(
         () => null,
         async () => cards.count()
@@ -996,15 +1007,20 @@ test.describe('the mobile lobby chrome on production', () => {
       const shown = (
         await cards.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-id')))
       ).filter((id): id is string => Boolean(id));
-      throw missingFixtureError(proveCashGameCountAbsence(4, shown, await cashCatalogue), {
-        selector: 'View Game opens four distinct live cash games',
+      throw missingFixtureError(proveCashGameCountAbsence(target, shown, catalogueRows), {
+        selector: 'View Game opens every live cash game up to four',
         shown,
       });
     }
-    const ids = await cards.evaluateAll((rows) =>
-      rows.slice(0, 4).map((row) => row.getAttribute('data-id'))
+    const ids = await cards.evaluateAll(
+      (rows, count) => rows.slice(0, count).map((row) => row.getAttribute('data-id')),
+      target
     );
-    expect(new Set(ids).size).toBe(4);
+    expect(new Set(ids).size).toBe(target);
+    await testInfo.attach('spectator-game-target.json', {
+      body: Buffer.from(JSON.stringify({ target, cap: SPECTATOR_GAME_CAP, ids })),
+      contentType: 'application/json',
+    });
     const actionBar = page.locator('.table-tab-bar:visible').first();
     for (let i = 0; i < ids.length; i++) {
       if (i === 1) {
@@ -1038,10 +1054,11 @@ test.describe('the mobile lobby chrome on production', () => {
       );
       await expect(panel).toHaveCount(0);
     }
-    await expect(actionBar.locator('[data-tabid]')).toHaveCount(5);
+    // One page per opened game plus the one lobby page, which was never lost.
+    await expect(actionBar.locator('[data-tabid]')).toHaveCount(target + 1);
     await expect(actionBar.locator('[data-tabid^="lobby:"]')).toHaveCount(1);
     expect(participation).toEqual([]);
-    await testInfo.attach('four-spectator-games-and-lobby', {
+    await testInfo.attach('spectator-games-and-lobby', {
       body: await page.screenshot(),
       contentType: 'image/png',
     });

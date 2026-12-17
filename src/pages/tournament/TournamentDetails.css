@@ -525,6 +525,34 @@
   overflow: visible;
 }
 
+/* ── THE TAB PANEL KEEPS A FLOOR; THE EVENT HEADER GIVES WAY (2026-12-17) ──
+
+   Post-Deploy E2E 50031564626 failed "the tab panel must have room to show a
+   tab": opened from the felt of a running 10 Chip Spin at 1280x720, the
+   Tournament Lobby stacked the next-game notice, the Diamond Spin plaque, the
+   meta row, the terms line and IN PROGRESS + WATCH above the tabs, about 500px
+   of header, and the one growing tab panel was left under 150px. The shell
+   gave the panel `min-height: 0` and the header `flex: 0 0 auto`, so whatever
+   the header grew to, the panel paid for it, and on a phone it paid more.
+
+   Now the panel keeps a floor and, when the column is short, the header is
+   the band that yields: it shrinks and scrolls inside itself, so every header
+   control stays reachable and the tabs, the panel and the footer stay on
+   screen. When the header fits, nothing changes. Rendered at 375x667,
+   393x852 and 1280x720 by tests/e2e/css/tournamentLobbyTabPanelHeightCases.ts
+   with the measured Spin header; docs/changelog/2026-12-17-production-checks-follow-the-product.md. */
+.tournament-details > .details-content {
+  min-height: min(220px, 45%);
+}
+
+.tournament-details > .details-header {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* Inner lists can still scroll when constrained, but must pass vertical
    gestures to the tab panel at their edges (including when they fit entirely).
    Containment on .tl-scroll trapped wheel/touch input over the centre of every
