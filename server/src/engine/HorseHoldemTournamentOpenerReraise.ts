@@ -27,6 +27,20 @@
  *
  * Pure arithmetic: no clock, no random draw, no identity (nothing reads whether the re-raiser is a person or a Horse;
  * he is told apart only by his own record), no unshown card.
+ *
+ * THE SUCCESSOR (holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer, default OFF; lead-21 worker reraise21,
+ * 2026-12-17). The predecessor above was graded once (Dec 14 hands) and failed only its determinism bar: at hand
+ * 828881f8 seat 6 the option-off answer was a non-all-in 4-bet on two seeds and an all in on the third; the predecessor
+ * keeps an option-off non-all-in 4-bet ("kept_raise") and an option-off all in deeper than OPENER_RERAISE_JAM_MAX_BB, so
+ * the seed passed through those two kept paths. The successor answers EVERY priced node with the best priced action
+ * (openerReraiseBest) whatever the option-off answer was, a non-all-in 4-bet and a deep all in included, and writes the
+ * answer in one canonical form (fold; call for the call; all_in for the all in), so the answer is one function of the
+ * cards, the stacks and the measured tables. Why the 4-bet is not priced as a fourth candidate: the re-raiser's answer
+ * to a non-all-in 4-bet is measured on Horses only (4,471 answered 4-bets Nov 23 - Dec 13 from 986 re-raisers, 3 of them
+ * with a person re-raising), pricing it needs two more measured layers (a called 4-bet pot's realisation, the answer to a
+ * 5-bet: 176 in three weeks), and the engine's own 4-bet size does not exist on a seed whose off answer is not a 4-bet.
+ * Where the node cannot be priced (no measured range or equity) the option-off answer passes through untouched, the same
+ * for every off answer. With only the predecessor's switch on, every line below behaves exactly as graded.
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -55,6 +69,9 @@ import {
 } from './HorseHoldemTournamentOpenerReraise.data.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
+/** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
+export const OPENER_RERAISE_EVERY_ANSWER_OPTION =
+  'holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer' as const;
 /** The all in is offered only at this effective depth (big blinds) or less. */
 export const OPENER_RERAISE_JAM_MAX_BB = 40;
 
@@ -211,6 +228,21 @@ export function openerReraiseChoice(
   return { best, replace: true, gain: bestEv - offEv };
 }
 
+/** The best priced action alone (ties: fold before call before all in); never reads the option-off answer. */
+export function openerReraiseBest(evs: OpenerReraiseEvs): OpenerReraiseAction {
+  let best: OpenerReraiseAction = 'fold';
+  let bestEv = Number.isFinite(evs.fold) ? evs.fold : 0;
+  for (const a of ['call', 'all_in'] as const) {
+    const v = a === 'all_in' ? evs.all_in : evs[a];
+    if (v === null || !Number.isFinite(v)) continue;
+    if (v > bestEv + 1e-12) {
+      best = a;
+      bestEv = v;
+    }
+  }
+  return best;
+}
+
 // ── The wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What HorseLogic supplies (its own helpers; nothing here re-implements them). */
@@ -226,7 +258,10 @@ export interface OpenerReraiseHost {
 
 export interface OpenerReraisePending {
   readonly shape: OpenerReraiseAction;
-  readonly off: OpenerReraiseAction;
+  /** The option-off answer's shape ('raise': a non-all-in 4-bet; 'other': anything else; the successor only). */
+  readonly off: OpenerReraiseAction | 'raise' | 'other';
+  /** True when the successor (OPENER_RERAISE_EVERY_ANSWER_OPTION) priced this node. */
+  readonly everyAnswer: boolean;
   readonly evs: OpenerReraiseEvs;
   readonly rangeCell: string;
   readonly realisationCell: string | null;
@@ -294,7 +329,9 @@ export function holdemOpenerReraiseReference(
 ): HorseDecision {
   pending = null;
   unpricedWhy = null;
-  if (opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
+  // The successor takes precedence where both switches are on.
+  const every = opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
+  if (!every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || player.cards.length !== 2) return decision;
@@ -348,13 +385,15 @@ export function holdemOpenerReraiseReference(
   const jam3 = raiser.is_all_in === true || raiserRole.kind === 'rejam';
   const callEnds = jam3 || call >= player.stack - 1e-9 || raiser.stack <= 1e-9;
   const off = shapeOf(decision, Math.max(allInTo, player.bet + call));
-  // A non-all-in 4-bet is never replaced; anything that is not fold, call or all in is left alone.
-  if (off !== 'fold' && off !== 'call' && off !== 'all_in') {
+  // The predecessor: a non-all-in 4-bet is never replaced; anything that is not fold, call or all in is left alone.
+  // The successor prices every answer (the kept 4-bet carried the seed into the answer: hand 828881f8 seat 6).
+  if (!every && off !== 'fold' && off !== 'call' && off !== 'all_in') {
     unpricedWhy = 'kept_raise';
     return decision;
   }
   // Where the call itself ends the betting, the all in IS the call.
-  const offShape: OpenerReraiseAction = off === 'all_in' && callEnds ? 'call' : off;
+  const offShape: OpenerReraiseAction | 'raise' | 'other' =
+    off === 'all_in' && callEnds ? 'call' : off;
   const blinds = gs.blindSeats as { smallBlind?: number | null; bigBlind?: number } | undefined;
   const seat: ReraiserSeat =
     raiser.seat === blinds?.smallBlind ? 'sb' : raiser.seat === blinds?.bigBlind ? 'bb' : 'other';
@@ -400,7 +439,9 @@ export function holdemOpenerReraiseReference(
       villainAddBB: (allInTo - raiser.bet) / bb,
     };
   }
-  if (off === 'all_in' && !callEnds && !jamOffered) return decision; // a deep all in: outside what this prices
+  // The predecessor: a deep all in is outside what it prices and is kept. The successor replaces it with the best of
+  // fold and call (the all in is not offered there), like any other answer.
+  if (!every && off === 'all_in' && !callEnds && !jamOffered) return decision;
   const bubbleCall = host.pairwiseFactor(raiser, call) ?? 1;
   const bubbleJam = jam ? (host.pairwiseFactor(raiser, allInTo - player.bet) ?? 1) : 1;
   const evs = openerReraiseEvs({
@@ -413,10 +454,22 @@ export function holdemOpenerReraiseReference(
     jam,
   });
   const usable: OpenerReraiseEvs = canCall ? evs : { ...evs, call: Number.NaN };
-  const choice = openerReraiseChoice(usable, offShape);
+  if (every)
+    return everyAnswer(decision, offShape, openerReraiseBest(usable), {
+      evs,
+      rangeCell: measured.cell,
+      realisationCell,
+      foldCell,
+      bubble: Math.max(bubbleCall, bubbleJam),
+      allInTo: Math.max(allInTo, player.bet + call),
+      call,
+      legal,
+    });
+  const choice = openerReraiseChoice(usable, offShape as OpenerReraiseAction);
   pending = {
-    shape: choice.replace ? choice.best : offShape,
+    shape: choice.replace ? choice.best : (offShape as OpenerReraiseAction),
     off: offShape,
+    everyAnswer: false,
     evs,
     rangeCell: measured.cell,
     realisationCell,
@@ -434,4 +487,52 @@ export function holdemOpenerReraiseReference(
     return { action: 'call', amount: call, thinkTime };
   }
   return { action: 'all_in', thinkTime };
+}
+
+/**
+ * The successor's answer: the best priced action in one canonical form, whatever the option-off answer was. The
+ * option-off decision object is returned only where it already IS that canonical answer (same action, and for the call
+ * the same amount), so every seed gives the same action and amount.
+ */
+function everyAnswer(
+  decision: HorseDecision,
+  offShape: OpenerReraiseAction | 'raise' | 'other',
+  best: OpenerReraiseAction,
+  p: {
+    evs: OpenerReraiseEvs;
+    rangeCell: string;
+    realisationCell: string | null;
+    foldCell: string | null;
+    bubble: number;
+    allInTo: number;
+    call: number;
+    legal: readonly string[] | null;
+  }
+): HorseDecision {
+  const thinkTime = decision.thinkTime;
+  let out: HorseDecision;
+  if (best === 'fold') out = { action: 'fold', thinkTime };
+  else if (best === 'call')
+    out =
+      p.legal && !p.legal.includes('call') && p.legal.includes('all_in')
+        ? { action: 'all_in', thinkTime }
+        : { action: 'call', amount: p.call, thinkTime };
+  else out = { action: 'all_in', thinkTime };
+  const same =
+    decision.action === out.action &&
+    (out.action !== 'call' ||
+      Math.abs((Number(decision.amount) || 0) - (out.amount as number)) < 1e-9);
+  pending = {
+    shape: best,
+    off: offShape,
+    everyAnswer: true,
+    evs: p.evs,
+    rangeCell: p.rangeCell,
+    realisationCell: p.realisationCell,
+    foldCell: p.foldCell,
+    bubble: p.bubble,
+    allInTo: p.allInTo,
+    changed: !same,
+  };
+  return same ? decision : out;
 }

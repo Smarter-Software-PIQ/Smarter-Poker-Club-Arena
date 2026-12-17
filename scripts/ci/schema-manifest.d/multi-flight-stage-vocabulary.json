@@ -1,0 +1,14 @@
+{
+  "_owner": "lane-flights-schema (tournaments lane). Migration 20261217164610_multi_flight_stage_vocabulary_and_flight_memberships: the multi-flight stage vocabulary and the flight membership record; installed through apply-merged-migration after merge.",
+  "tables": ["tournament_flight_memberships"],
+  "functions": [
+    "fn_tournament_stage_flight_label_is_sealed",
+    "fn_flight_membership_rows_are_rpc_owned",
+    "fn_flight_membership_rows_never_truncate"
+  ],
+  "columns": {
+    "tournament_stages": ["flight_label"],
+    "tournament_stage_bags": ["membership_id"],
+    "tournament_flight_memberships": ["id", "tournament_id", "flight_stage_no", "user_id", "registration_id", "funding_receipt_id", "operation", "state", "created_at", "state_changed_at", "transaction_id"]
+  }
+}

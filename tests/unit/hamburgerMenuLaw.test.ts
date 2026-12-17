@@ -217,3 +217,73 @@ describe('6. Verify Your Phone Number is the top choice under the profile card f
     expect(MENU_CSS).toContain('.verifyPhonePlate {');
   });
 });
+
+/**
+ * Dan, 2026-12-17, verbatim: "the top setting under both the world hub page,
+ * and the poker arena page in the hamburger menu's should be 'sign up for
+ * vip'. where they are offered the $1 Monthly VIP for the first month 25 Chips
+ * & 500 Diamonds."
+ */
+describe('7. Sign Up For VIP is the top setting for every player who is not a member', () => {
+  const HOOK = read('src/hooks/useVipIntroEligibility.ts');
+
+  it('renders the plate above Table Studio and every other row in the drawer', () => {
+    const railAt = MENU.indexOf('className={styles.utilityRail}');
+    const vipAt = MENU.indexOf('className={styles.vipSignupPlate}');
+    const studioAt = MENU.indexOf('aria-label="Open Table Studio"');
+    const profileAt = MENU.indexOf('className={styles.profilePlate}');
+    expect(railAt).toBeGreaterThan(-1);
+    expect(vipAt).toBeGreaterThan(railAt);
+    expect(studioAt).toBeGreaterThan(vipAt);
+    expect(profileAt).toBeGreaterThan(vipAt);
+    expect(MENU.slice(railAt, vipAt)).not.toContain('className={styles.navItem}');
+    expect(MENU_CSS).toContain('.vipSignupPlate {');
+  });
+
+  it('is shown only once the profile read has said the player is not a member', () => {
+    expect(MENU).toContain('const showVipSignup = !!user?.id && vipKnown && !isVIP;');
+    expect(MENU).toContain('{showVipSignup && (');
+    const readAt = MENU.indexOf("setIsVIP(data.is_vip || data.tier === 'vip' || false);");
+    // Bounded by the next statement of the same profile read, not a byte count.
+    const nextAt = MENU.indexOf('setPhoneUnverified(data.phone_verified !== true);', readAt);
+    expect(readAt).toBeGreaterThan(-1);
+    expect(nextAt).toBeGreaterThan(readAt);
+    expect(MENU.slice(readAt, nextAt)).toContain('setVipKnown(true);');
+  });
+
+  it('opens the membership tab with the Monthly plan, the one place a checkout starts', () => {
+    expect(MENU).toContain('onClick={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}');
+    expect(HOOK).toContain(
+      "export const VIP_MEMBERSHIP_PURCHASE_PATH = '/marketplace?tab=membership&plan=vip-monthly';"
+    );
+    expect(APP).toContain('path="marketplace"');
+  });
+
+  it('offers the first month with 25 Chips and 500 Diamonds only when the server says so', async () => {
+    const hook = await import('../../src/hooks/useVipIntroEligibility');
+    expect(hook.VIP_SIGNUP_MENU_LABEL).toBe('Sign Up For VIP');
+    expect(hook.VIP_SIGNUP_MENU_INTRO_LINE).toBe(
+      'First Month 1 USD With 25 Chips And 500 Diamonds'
+    );
+    const line = hook.vipSignupMenuLine;
+    expect(line({ eligible: true, priceLine: hook.VIP_INTRO_PRICE_LINE, reasonLine: null })).toBe(
+      hook.VIP_SIGNUP_MENU_INTRO_LINE
+    );
+    // A returning subscriber is told the price they will actually pay.
+    expect(
+      line({ eligible: false, priceLine: hook.VIP_REGULAR_PRICE_LINE, reasonLine: null })
+    ).toBe(hook.VIP_REGULAR_PRICE_LINE);
+    expect(
+      line({
+        eligible: false,
+        priceLine: hook.VIP_REGULAR_PRICE_LINE,
+        reasonLine: hook.VIP_INTRO_VERIFY_CONTACT_LINE,
+      })
+    ).toBe(hook.VIP_INTRO_VERIFY_CONTACT_LINE);
+    // Unknown, and the native app, name no price at all.
+    expect(line({ eligible: null, priceLine: null, reasonLine: null })).toBe(
+      hook.VIP_SIGNUP_MENU_UNKNOWN_LINE
+    );
+    expect(hook.VIP_SIGNUP_MENU_UNKNOWN_LINE).not.toMatch(/USD|\d/);
+  });
+});
