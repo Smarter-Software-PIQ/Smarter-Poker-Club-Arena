@@ -3,7 +3,7 @@ import { soundService } from '../../services/SoundService';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { downloadBlob } from '../../utils/downloadCsv';
-import { IS_NATIVE_BUILD } from '../../lib/appBase';
+import { shareButtonLabel, shareFile, canShareFile } from '../../lib/share';
 import './Cinema.css';
 
 const loaders = {
@@ -160,13 +160,17 @@ export function Cinema({
     try {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return;
-      const file = new File([blob], 'Smarter-Poker-' + kind + '.png', { type: blob.type });
       const current = () => ref.current?.querySelector('canvas') === canvas;
       if (!current()) return;
-      if (!IS_NATIVE_BUILD && navigator.canShare?.({ files: [file] }))
-        await navigator.share({ files: [file], text: label });
-      else if (!(await downloadBlob(file.name, blob, current)))
-        throw new Error('Share unavailable');
+      await shareFile({
+        source: 'Cinema.' + kind,
+        title: label,
+        filename: 'Smarter-Poker-' + kind + '.png',
+        blob,
+        download: async (name, image) => {
+          if (!(await downloadBlob(name, image, current))) throw new Error('Share unavailable');
+        },
+      });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') reportError(e, 'Share celebration');
     }
@@ -183,7 +187,7 @@ export function Cinema({
       {ready && !failed && (
         <div className="arena-film-controls">
           <button type="button" onClick={share}>
-            Share
+            {shareButtonLabel('image', canShareFile('image/png', 'celebration.png'))}
           </button>
           <button type="button" onClick={close}>
             Close
