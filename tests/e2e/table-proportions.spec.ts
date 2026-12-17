@@ -2776,6 +2776,13 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [768, 1024, 20],
     [1280, 800, 0],
     [1280, 450, 0],
+    // Reported 2026-12-16 from a near-square desktop window; only 1280 wide
+    // was measured before, so every other desktop shape could regress unseen.
+    [1024, 768, 0],
+    [1170, 1050, 0],
+    [1440, 900, 0],
+    // A tall native monitor draws the table without the canonical stage.
+    [1920, 1080, 0],
   ] as const)
     test(`Cobalt collapse returns table space at ${width}x${height}${physicalPhone ? ' physical phone' : ''}`, async ({
       page: nativePage,
@@ -3545,7 +3552,9 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             'the complete frame uses only its approved painted height'
           ).toBeCloseTo(bounds.collapsed ? 44 * bounds.stageScale : bounds.buttonsHeight[0], 1);
           const heroPlate = bounds.plateReadouts.find((plate) => plate.hero)!;
-          if (bounds.canonicalStage) {
+          // Every desktop shape, staged or native: a stack hidden behind a
+          // wager is the same defect whichever layout drew it.
+          if (width >= 1024) {
             expect(bounds.wagerCount).toBeGreaterThan(0);
             expect({ coveredStacks: bounds.wagerOverlaps, detachedChairs: bounds.offRail }).toEqual(
               { coveredStacks: [], detachedChairs: [] }
@@ -3722,7 +3731,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       const expanded = await measure();
       assertClear(expanded);
       expect(expanded.canonicalStage, 'desktop uses the production canonical stage').toBe(
-        width >= 1024
+        width >= 1024 && height < 1080
       );
       const expandedImage = testInfo.outputPath('cobalt-expanded.png');
       await page.screenshot({ path: expandedImage });
