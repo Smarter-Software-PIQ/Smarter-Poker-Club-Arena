@@ -126,8 +126,7 @@ const WALLET_SEAT_RPCS = new Set([
   'fn_cash_hourly_table_drain_candidate',
 ]);
 
-/** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
-export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
+function requestPathname(input: string | URL | Request): string {
   const raw =
     typeof input === 'string'
       ? input
@@ -136,18 +135,27 @@ export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
         : typeof Request !== 'undefined' && input instanceof Request
           ? input.url
           : String(input);
-  let pathname: string;
   try {
-    pathname = new URL(raw).pathname;
+    return new URL(raw).pathname;
   } catch {
-    pathname = raw.split('?')[0] ?? raw;
+    return raw.split('?')[0] ?? raw;
   }
+}
+
+function rpcNameOfPath(pathname: string): string | null {
   const rpcIdx = pathname.indexOf('/rest/v1/rpc/');
-  if (rpcIdx >= 0) {
-    const rpcName = pathname
-      .slice(rpcIdx + '/rest/v1/rpc/'.length)
-      .split('/')[0]
-      .toLowerCase();
+  if (rpcIdx < 0) return null;
+  return pathname
+    .slice(rpcIdx + '/rest/v1/rpc/'.length)
+    .split('/')[0]
+    .toLowerCase();
+}
+
+/** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
+export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
+  const pathname = requestPathname(input);
+  const rpcName = rpcNameOfPath(pathname);
+  if (rpcName !== null) {
     if (
       F06_CONTINUATION_RPCS.has(rpcName) ||
       rpcName.startsWith('fn_ca_retain_hand_') ||
@@ -183,6 +191,80 @@ export const dbRpcDurationMs: Histogram = alwaysOnRegistry.histogram(
   [5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000]
 );
 
+/**
+ * SEAT OPERATIONS ARE TIMED, ONE BY ONE (2026-12-17).
+ *
+ * From 2026-12-13 a buy-in took 2.2 s on average and some took almost 30 s
+ * (pg_stat_statements, atomic_table_buyin: 1,954 calls, mean 2,251 ms, max
+ * 29,908 ms; fn_cashout_seat_occupancy: 1,388 calls, mean 1,688 ms, max
+ * 29,785 ms) and nothing alerted. The only histogram that saw these calls,
+ * `poker_db_rpc_duration_ms`, folds them into `wallet_seat` / `rpc_other`
+ * with ten other functions and stops at 5,000 ms, so neither its p95 nor its
+ * tail could say "a buy-in is slow". This one names the operation, and its
+ * buckets have edges at the alert bounds (SEAT_OPERATION_P95_BOUND_MS and
+ * SEAT_OPERATION_NEAR_TIMEOUT_MS), so the SeatOperationSlowP95 and
+ * SeatOperationNearTimeout rules in infra/monitoring/alert-rules.yml compare
+ * against an exact bucket edge, not an interpolation.
+ *
+ * Humans and horses buy in through the same database function
+ * (atomic_table_buyin); a human's call is made by the browser, a horse's by
+ * this engine. The engine's calls (hundreds to thousands a day) therefore
+ * measure the function every player waits on; browser buy-ins (5 to 31 a day
+ * on Dec 10-12) are too few for a 5-minute p95 on their own.
+ *
+ * One attempt is one observation: the time from sending the request to the
+ * answer (database plus the Ashburn-Oregon transit), the same interval
+ * `poker_db_rpc_duration_ms` measures. Pinned in
+ * aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts.
+ */
+export const SEAT_OPERATIONS = ['buy_in', 'horse_funding', 'cash_out'] as const;
+export type SeatOperation = (typeof SEAT_OPERATIONS)[number];
+
+export const SEAT_OPERATION_RPCS: Readonly<Record<string, SeatOperation>> = Object.freeze({
+  atomic_table_buyin: 'buy_in',
+  fn_horse_fund_from_treasury: 'horse_funding',
+  fn_cashout_seat_occupancy: 'cash_out',
+  fn_cashout_unfunded_seat_occupancy: 'cash_out',
+  atomic_table_cashout: 'cash_out',
+});
+
+/**
+ * Measured healthy, read-only, from the Supabase edge logs (response
+ * origin time of the engine's calls; the engine adds about 100 to 130 ms of
+ * transit). Dec 12 (last full day before the 2XL disk): 5-minute p95 of
+ * atomic_table_buyin median 577 ms, 99th percentile 2,165 ms, max 2,873 ms
+ * (258 windows, 4,102 calls); fn_cashout_seat_occupancy median 312 ms, 99th
+ * percentile 2,524 ms, max 2,955 ms (139 windows, 1,533 calls);
+ * fn_horse_fund_from_treasury daily p95 308 ms, max 2,730 ms. No healthy call
+ * on Dec 10-12 took 5 s. Dec 16 (2XL): atomic_table_buyin daily p95
+ * 3,691 ms, fn_cashout_seat_occupancy daily p95 10,096 ms, 9 cash-out windows
+ * with p95 over 4 s.
+ */
+export const SEAT_OPERATION_P95_BOUND_MS = 3000;
+export const SEAT_OPERATION_NEAR_TIMEOUT_MS = 10000;
+/** The between-hands calls are "slow everywhere" above this p95 (healthy Dec 12 max 340 ms, Dec 16 max 697 ms). */
+export const HAND_PATH_SLOW_P95_MS = 1000;
+
+export const SEAT_OPERATION_BUCKETS_MS = [
+  100, 250, 500, 1000, 2000, SEAT_OPERATION_P95_BOUND_MS, 5000, SEAT_OPERATION_NEAR_TIMEOUT_MS,
+  20000, 30000,
+];
+
+/** The seat operation a Supabase fetch target performs, or null. */
+export function classifySeatOperation(input: string | URL | Request): SeatOperation | null {
+  const rpcName = rpcNameOfPath(requestPathname(input));
+  if (rpcName === null) return null;
+  return Object.prototype.hasOwnProperty.call(SEAT_OPERATION_RPCS, rpcName)
+    ? SEAT_OPERATION_RPCS[rpcName]
+    : null;
+}
+
+export const seatOperationDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_seat_operation_duration_ms',
+  'Seat operation attempt duration (ms): buy_in (atomic_table_buyin), horse_funding (fn_horse_fund_from_treasury), cash_out (fn_cashout_*_seat_occupancy, atomic_table_cashout)',
+  SEAT_OPERATION_BUCKETS_MS
+);
+
 /** Record one Supabase HTTP/RPC attempt into `poker_db_rpc_duration_ms` and `poker_rpc_total`. Never throws. */
 export function recordDbRpcAttempt(input: string | URL | Request, durationMs: number): void {
   try {
@@ -190,6 +272,8 @@ export function recordDbRpcAttempt(input: string | URL | Request, durationMs: nu
     rpcTotal.inc(1, { method: rpcGroup });
     if (Number.isFinite(durationMs) && durationMs >= 0) {
       dbRpcDurationMs.observe(durationMs, { rpc_group: rpcGroup });
+      const operation = classifySeatOperation(input);
+      if (operation !== null) seatOperationDurationMs.observe(durationMs, { operation });
     }
   } catch {
     /* metrics must never affect DB requests */
