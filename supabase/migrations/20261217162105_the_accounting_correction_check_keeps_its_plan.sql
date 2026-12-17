@@ -76,6 +76,26 @@ BEGIN
 END
 $function$;
 
+-- @probe-for: public.fn_accounting_correction_is_unverified
+DO $probe$
+DECLARE
+  v_invoice uuid;
+BEGIN
+  -- A real invoice (reaches the settlement_invoices/chip_ledger join) and an
+  -- unknown id (must be false); both must run on the new plpgsql body.
+  SELECT i.id INTO v_invoice FROM public.settlement_invoices i
+   WHERE i.source_ledger_id IS NOT NULL ORDER BY i.created_at DESC LIMIT 1;
+  IF v_invoice IS NOT NULL THEN
+    PERFORM public.fn_accounting_correction_is_unverified(v_invoice);
+  END IF;
+  IF public.fn_accounting_correction_is_unverified('00000000-0000-0000-0000-000000000000'::uuid) THEN
+    RAISE EXCEPTION 'an unknown invoice reported as an unverified correction';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $post$
 BEGIN
   IF (SELECT l.lanname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
