@@ -13461,15 +13461,15 @@ export abstract class ServerTableEngineBase {
   /**
    * PER-HAND OPTION RECEIPTS (2026-11-25, HorseHandOptionReceipts): how many executed Horse decisions of THIS hand
    * each listed option changed, by receipt text (`<option>:<before>><after>`, action kinds only, never a card).
-   * Counted in memory when a Horse's action is accepted (ServerTableEngineTurns), cleared at the deal, copied
-   * into the settlement snapshot and written after the hand's own commit (services/HorseHandReceipts.ts).
+   * Counted in memory when a Horse's action is accepted (ServerTableEngineTurns), cleared at the deal, handed
+   * to the settlement snapshot as itself and written after the hand's own commit (services/HorseHandReceipts.ts).
    * Nothing reads it to decide or to act.
    */
   protected currentHandOptionReceipts: Map<string, number> = new Map();
   /**
    * WHICH DECISION (2026-12-11, lead-18 guard-v2; HorseHandOptionReceipts.noteHandOptionReceiptPointers): each
    * accepted Horse decision that carried a receipt, with its street, seat, action ordinal and OFF action kind.
-   * Noted after acceptance, cleared at the deal, copied into the settlement snapshot and written after the hand's
+   * Noted after acceptance, cleared at the deal, handed to the settlement snapshot as itself and written after the hand's
    * own commit (services/HorseHandReceiptDecisions.ts). Nothing reads it to decide or to act.
    */
   protected currentHandOptionReceiptPointers: import('./HorseHandOptionReceipts.js').HandOptionReceiptPointer[] =
@@ -13477,14 +13477,14 @@ export abstract class ServerTableEngineBase {
   /**
    * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, lead-20 evidence20; HorseDecisionRecord.ts): each accepted
    * Horse decision of this hand with its ordinal, seat, route and priced EVs. Noted after acceptance, cleared at the
-   * deal, copied into the settlement snapshot and written after the hand's own commit
+   * deal, handed to the settlement snapshot as itself and written after the hand's own commit
    * (services/HorseDecisionRecords.ts). Nothing reads it to decide or to act.
    */
   protected currentHandHorseDecisionRecords: import('./HorseDecisionRecord.js').PendingHorseDecisionRecord[] =
     [];
   /**
    * THE TRIAL (2026-12-03, HorseTrialHandReceipts): this hand's trial receipts, each with its accepted action's
-   * ordinal and the chips the Horses had put in before it. Cleared at the deal, copied into the settlement snapshot,
+   * ordinal and the chips the Horses had put in before it. Cleared at the deal, handed to the settlement snapshot as itself,
    * written after the hand's own commit (services/HorseTrialReceipts.ts). Nothing reads it to decide or to act.
    */
   protected currentHandTrialReceipts: import('./HorseTrialHandReceipts.js').HandTrialReceipt[] = [];
