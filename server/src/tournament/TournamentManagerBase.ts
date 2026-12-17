@@ -7501,17 +7501,24 @@ export abstract class TournamentManagerBase {
       }
     };
     try {
-      this.owedHoldRecordChain = this.owedHoldRecordChain.then(() =>
-        Promise.resolve(
-          supabase.rpc('fn_ca_note_hand_for_hand', {
-            p_tournament_id: this.tournamentId,
-            p_active: open,
-          })
-        ).then((res) => {
-          const error = (res as { error?: unknown } | undefined)?.error;
-          if (error) report(error);
-        }, report)
-      );
+      this.owedHoldRecordChain = this.owedHoldRecordChain.then(() => {
+        // A write that throws before it is sent must not break the chain for
+        // the writes behind it, and must never surface as an unhandled rejection.
+        try {
+          return Promise.resolve(
+            supabase.rpc('fn_ca_note_hand_for_hand', {
+              p_tournament_id: this.tournamentId,
+              p_active: open,
+            })
+          ).then((res) => {
+            const error = (res as { error?: unknown } | undefined)?.error;
+            if (error) report(error);
+          }, report);
+        } catch (error) {
+          report(error);
+          return undefined;
+        }
+      });
     } catch (error) {
       report(error);
     }

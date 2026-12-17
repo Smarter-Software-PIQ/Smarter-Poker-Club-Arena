@@ -344,6 +344,23 @@ describe('the mystery activation hold is an owed wait the grader can see', () =>
     expect(sent).toEqual([true, false]);
   });
 
+  it('a write that throws before it is sent does not break the writes behind it', async () => {
+    const sent: boolean[] = [];
+    let first = true;
+    const r = recording((_name, args) => {
+      if (first) {
+        first = false;
+        throw new Error('Unexpected database RPC');
+      }
+      sent.push(args.p_active);
+      return Promise.resolve();
+    });
+    r.holdMysteryActivationBoundary();
+    r.releaseMysteryActivationBoundary();
+    await settle();
+    expect(sent).toEqual([false]);
+  });
+
   it('a failed write is reported and never thrown into the hold', async () => {
     const r = recording(async () => {
       throw new Error('fetch failed');

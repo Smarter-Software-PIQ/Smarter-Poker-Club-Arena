@@ -61,6 +61,10 @@ At 22:10 Chicago tournament `9a651506` (a mystery bounty) burst its money bubble
 
 The recorded interval (`ca_tournament_hand_for_hand`, which the grader already leaves out) is now every tournament-wide owed hold: it stays open while the bubble barrier or the mystery activation hold owns the tables and closes when neither does. The start and end writes now leave one after another, so an end can never land before its start, and a stopped manager always closes its interval. No database change.
 
+## The Engine Image Compile Had No Room Left
+
+This fix could not merge at first: the engine image compile check failed. The compile is held to a fixed heap ceiling (924 MiB, 100 MiB under the 1024 MiB heap the image build grants). Measured on main `33e864526fe`, the compile finishes at 924 MiB and aborts at 922, so every engine pull request of the day had passed with under 2 MiB to spare and the next one of any size would fail. Nothing was left to cut: of the program's 1,336 files only 57 (1.2% of the source) are not reachable from the engine's entry point, and most of those are review tools that operations run from the image. The image build heap is now 1152 MiB and the ceiling 1024 MiB, inside the 2048 MiB bounded builder, with the measurement recorded in `server/Dockerfile` and `scripts/ci/engine-emit-heap-headroom.mjs`. This branch compiles at a peak of about 950 MiB.
+
 ## Hardening
 
 `server/src/services/supabase/aCallInTransitHoldsNoPoolConnection.law.test.ts` replays the measured night millisecond by millisecond against the real bulkhead and holds:

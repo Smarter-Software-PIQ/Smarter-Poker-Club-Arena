@@ -45,7 +45,16 @@ COPY src/ ./src/
 # Linux build at this heap peaked at 1261 MiB of cgroup memory including page
 # cache, so the heap sits 88% and the builder 62% above the measured need.
 # Resource CI proves exact runtime output.
-RUN ulimit -c 0 && node --max-old-space-size=1024 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
+# 2026-12-16: the heap is 1152 MiB. The runtime program is 1,336 files and
+# 3.11 million syntax nodes and every one of them is engine runtime or an ops
+# tool run from dist (57 files, 1.2% of the source, are not reachable from
+# index.ts and most of those are the journal and corrective review tools), so
+# there is nothing left to cut: main at 33e864526fe finishes the emit at 924
+# MiB and aborts at 922, and a 600-line engine fix needed 926. At that need
+# the 1024 MiB heap had 98 MiB left. 1152 MiB restores the room, still inside
+# the 2048 MiB no-swap builder (scripts/build-engine-image.sh); the fixed
+# ceiling in scripts/ci/engine-emit-heap-headroom.mjs moves to 1024 with it.
+RUN ulimit -c 0 && node --max-old-space-size=1152 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
 
 FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
 
