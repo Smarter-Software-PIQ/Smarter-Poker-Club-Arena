@@ -895,3 +895,104 @@ jobs:
         run: |
           [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The merged-migration verdict is missing.'; exit 1; }
           exit "$CODE"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # AN INSTALLED MIGRATION WITH NO FILE IS NAMED WITHIN THE HOUR (2026-12-17)
+  #
+  # Eighteen Commander and World Hub migrations were applied straight to
+  # production through the management API (created_by on each history row)
+  # under versions no repository held. The pull-request ledger check gives an
+  # installed gap 24 hours of grace, so the first anyone heard of them was every
+  # Club Arena pull request failing, days later, with no applier named.
+  #
+  # This job asks the same question every hour on the audit's existing timer
+  # and keeps ONE `migration-drift` issue naming each gap older than an hour,
+  # who applied it, the lane its name points to and the hours left before it
+  # fails every pull request. It applies, records and repairs nothing; the issue
+  # is its only write. Exit 2 is COULD NOT TELL and is never read as clean.
+  # docs/changelog/2026-12-17-installed-migrations-recorded-and-drift-tracked.md
+  # ───────────────────────────────────────────────────────────────────────────
+  installed_migrations_have_files:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Every installed migration is written down within the hour
+    runs-on: ubuntu-latest
+    # The GitHub App key for the sibling migration index lives only here.
+    environment: github-app-main
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Mint a read-only estate token for the sibling migration index
+        id: estate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: Smarter-Poker
+          repositories: Smarter-Poker-World-Hub,smarter-poker-commander
+          permission-contents: read
+
+      - name: Name every installed migration with no file
+        id: drift
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ steps.estate-token.outputs.token }}
+        run: |
+          set +e
+          node scripts/ci/check-applied-migrations-are-recorded.mjs --json > /tmp/installed-gaps.json
+          gap_code=$?
+          code=2
+          if [ "$gap_code" = 0 ]; then
+            node scripts/ci/installed-migration-drift-issue.mjs /tmp/installed-gaps.json /tmp/drift-body.md 2>&1 | tee /tmp/drift.log
+            code=${PIPESTATUS[0]}
+          else
+            echo "check-applied-migrations-are-recorded exited ${gap_code}: COULD NOT TELL" | tee /tmp/drift.log
+          fi
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          title=$(sed -n 's/^title=//p' /tmp/drift.log | head -1)
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          { echo "## Installed migrations with no file"; echo '```'; cat /tmp/drift.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the one migration-drift issue current
+        if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.drift.outputs.code }}
+          TITLE: ${{ steps.drift.outputs.title }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label migration-drift --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 1 ]; then
+            printf '\n\nLatest run: %s\n' "$RUN" >> /tmp/drift-body.md
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/drift-body.md
+            else
+              gh api "repos/$GITHUB_REPOSITORY/labels" -f name=migration-drift -f color=B60205 >/dev/null 2>&1 || true
+              gh issue create --repo "$GITHUB_REPOSITORY" --label migration-drift --title "$TITLE" --body-file /tmp/drift-body.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" --comment "Every installed migration older than an hour has a file on a main branch. Run: $RUN"
+          fi
+
+      - name: Carry the verdict
+        if: always()
+        env:
+          CODE: ${{ steps.drift.outputs.code }}
+        run: |
+          [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The installed-migration verdict is missing.'; exit 1; }
+          exit "$CODE"

@@ -47,7 +47,16 @@ done
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || refuse "not inside a git checkout"
 cd "$ROOT"
 HELPER="$ROOT/scripts/dev/draft-migration-rehearsal.mjs"
-gh_own() { env -u GH_TOKEN -u GITHUB_TOKEN gh "$@"; }
+# gh's own login when it has one (the owner's Mac: the exported fine-grained
+# GH_TOKEN is refused workflow dispatch, CLAUDE.md section 11), otherwise the
+# ambient token, which in a cloud session IS the only identity. Decided exactly
+# as scripts/agent-push.sh decides (2026-12-17: stripping it unconditionally
+# made every cloud run end "UNKNOWN: the repository could not be read").
+GH_TOKEN_STRIP=()
+if env -u GH_TOKEN -u GITHUB_TOKEN gh auth status >/dev/null 2>&1; then
+  GH_TOKEN_STRIP=(-u GH_TOKEN -u GITHUB_TOKEN)
+fi
+gh_own() { env ${GH_TOKEN_STRIP[@]+"${GH_TOKEN_STRIP[@]}"} gh "$@"; }
 
 branch=$(git symbolic-ref --quiet --short HEAD) || refuse "HEAD is detached; check out your branch"
 head=$(git rev-parse HEAD)
@@ -63,7 +72,8 @@ if [ -n "$verify" ]; then
 fi
 node "$HELPER" check-inputs "$branch" "$rel" || refuse "inputs rejected"
 
-repo=$(gh_own repo view --json nameWithOwner -q .nameWithOwner) || unknown "the repository could not be read from GitHub"
+# REST, not `gh repo view`: that is GraphQL, which a cloud session's proxy refuses.
+repo=$(gh_own api 'repos/{owner}/{repo}' --jq .full_name) || unknown "the repository could not be read from GitHub"
 since=$(date -u -v-1M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)
 args=(workflow run "$WF" --repo "$repo" --ref main -f "ref=$branch")
 [ -z "$rel" ] || args+=(-f "verify_sql_path=$rel")
