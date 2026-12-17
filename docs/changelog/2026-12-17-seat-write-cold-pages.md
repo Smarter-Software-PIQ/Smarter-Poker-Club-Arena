@@ -31,12 +31,26 @@ be judged over 74 days and ten weekly closes rather than four days.
    pinned by `tests/phase14-reindex-workflow-and-cutover-runbook.law.test.ts`),
    or was kept on purpose by `20261212204344`.
 2. Online index rebuilds through `.github/workflows/reindex-concurrently-bloat.yml`
-   (Stage 3 of `docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md`), measure-only run
-   50087860216 first: `idx_hand_history_time_identity` 2.05 GiB to 184 MiB and
-   `idx_hand_history_created` 1.30 GiB to 61 MiB. The second rebuild hit the
-   5 s lock timeout while dropping its old copy, leaving the invalid
-   `idx_hand_history_created_ccold` (1.30 GiB); `cleanup-invalid-only` run
-   50108987803 dropped it with `DROP INDEX CONCURRENTLY`.
+   (Stage 3 of `docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md`), after measure-only
+   run 50087860216, in off-peak minutes, all on `public.hand_history`:
+
+   | Index                                 |   Before |   After |
+   | ------------------------------------- | -------: | ------: |
+   | `idx_hand_history_time_identity`      | 2.05 GiB | 184 MiB |
+   | `idx_hand_history_created`            | 1.30 GiB |  61 MiB |
+   | `idx_hand_history_table_created_id`   | 1.12 GiB | 160 MiB |
+   | `idx_hand_history_hand_number_lookup` | 1.05 GiB |  61 MiB |
+   | `uq_hand_history_global_hand_number`  | 1.05 GiB |  61 MiB |
+   | `idx_hand_history_table_handnum`      |  824 MiB | 110 MiB |
+   | `idx_hand_history_tournament_created` |  632 MiB |  37 MiB |
+   | `hand_history_pkey`                   |  450 MiB |  86 MiB |
+   | `idx_hand_history_table_created`      |  265 MiB | 110 MiB |
+
+   About 8.7 GiB became about 0.87 GiB; every hand save writes each of these.
+   Three rebuilds hit the 5 s lock timeout while dropping the old copy and left
+   an invalid `_ccold` index (still written by every insert until dropped);
+   `cleanup-invalid-only` runs 50108987803 and the one after run 50109470598
+   dropped them with `DROP INDEX CONCURRENTLY`. No invalid index remains.
 
 ## Why It Grew This Way
 
