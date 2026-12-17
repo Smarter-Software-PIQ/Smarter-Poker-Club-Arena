@@ -1185,23 +1185,63 @@ BEGIN
     RAISE EXCEPTION 'cashier club_members money-trigger declarations missing';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'club_members'
-      AND policyname = 'cashier_downline_read' AND cmd = 'SELECT'
-      AND roles @> ARRAY['authenticated']::name[]
-      AND qual LIKE '%fn_club_viewer_can_transact(%'
+  -- 20261215063240 replaced the per-row fn_club_viewer_can_transact probes with
+  -- two zero-argument set helpers. Once it is installed the policies must read
+  -- those helpers, and the helpers must keep the properties the boundary rests on.
+  IF EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261215063240'
+       AND name = 'set_based_agent_member_boundary_rls'
   ) THEN
-    RAISE EXCEPTION 'club_members cashier_downline_read policy drift';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'agents'
-      AND policyname = 'agents_cashier_scoped_read' AND cmd = 'SELECT'
-      AND roles @> ARRAY['authenticated']::name[]
-      AND qual LIKE '%fn_club_viewer_can_transact(%'
-  ) THEN
-    RAISE EXCEPTION 'agents cashier-scoped policy drift';
+    IF (SELECT count(*) FROM pg_proc p
+        WHERE p.pronamespace = 'public'::regnamespace
+          AND p.proname IN ('fn_viewer_all_scope_club_ids', 'fn_viewer_downline_member_keys')
+          AND p.pronargs = 0 AND p.prosecdef AND p.provolatile = 's'
+          AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%')
+          AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+          AND has_function_privilege('authenticated', p.oid, 'EXECUTE')) <> 2 THEN
+      RAISE EXCEPTION 'cashier set-based viewer helper drift';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'club_members'
+        AND policyname = 'cashier_downline_read' AND cmd = 'SELECT'
+        AND roles @> ARRAY['authenticated']::name[]
+        AND qual LIKE '%fn_viewer_downline_member_keys(%'
+        AND qual NOT LIKE '%fn_club_viewer_can_transact(%'
+    ) THEN
+      RAISE EXCEPTION 'club_members cashier_downline_read policy drift';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'agents'
+        AND policyname = 'agents_cashier_scoped_read' AND cmd = 'SELECT'
+        AND roles @> ARRAY['authenticated']::name[]
+        AND qual LIKE '%fn_viewer_all_scope_club_ids(%'
+        AND qual LIKE '%fn_viewer_downline_member_keys(%'
+        AND qual NOT LIKE '%fn_club_viewer_can_transact(%'
+    ) THEN
+      RAISE EXCEPTION 'agents cashier-scoped policy drift';
+    END IF;
+  ELSE
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'club_members'
+        AND policyname = 'cashier_downline_read' AND cmd = 'SELECT'
+        AND roles @> ARRAY['authenticated']::name[]
+        AND qual LIKE '%fn_club_viewer_can_transact(%'
+    ) THEN
+      RAISE EXCEPTION 'club_members cashier_downline_read policy drift';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'agents'
+        AND policyname = 'agents_cashier_scoped_read' AND cmd = 'SELECT'
+        AND roles @> ARRAY['authenticated']::name[]
+        AND qual LIKE '%fn_club_viewer_can_transact(%'
+    ) THEN
+      RAISE EXCEPTION 'agents cashier-scoped policy drift';
+    END IF;
   END IF;
 
   IF (SELECT count(*) FROM pg_trigger

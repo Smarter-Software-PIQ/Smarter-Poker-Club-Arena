@@ -75,4 +75,20 @@ describe('agent_member_boundary RLS stays set-based (Wave 3 hardening)', () => {
       ).toContain('fn_viewer_downline_member_keys');
     }
   });
+  it('the post-deploy cashier contract certifies the set-based policies, not the per-row probes they replaced', () => {
+    // 2026-12-16: the contract still required fn_club_viewer_can_transact in both
+    // policies after this migration installed, so every production run failed with
+    // "club_members cashier_downline_read policy drift" on a correct database.
+    const contract = readFileSync('scripts/verification-harness/cashier-release-contract.sql', 'utf8');
+    const start = contract.indexOf(`WHERE version = '${WAVE3_RLS_VERSION}'`);
+    expect(start, 'the contract must branch on the set-based migration').toBeGreaterThan(0);
+    const end = contract.indexOf('  ELSE\n', start);
+    expect(end).toBeGreaterThan(start);
+    const installed = contract.slice(start, end);
+    expect(installed).toContain("qual LIKE '%fn_viewer_downline_member_keys(%'");
+    expect(installed).toContain("qual LIKE '%fn_viewer_all_scope_club_ids(%'");
+    expect(installed.match(/qual NOT LIKE '%fn_club_viewer_can_transact\(%'/g)?.length).toBe(2);
+    expect(installed).toContain("NOT has_function_privilege('anon', p.oid, 'EXECUTE')");
+    expect(installed).not.toMatch(/qual LIKE '%fn_club_viewer_can_transact\(%'/);
+  });
 });
