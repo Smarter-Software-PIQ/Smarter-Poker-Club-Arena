@@ -59,7 +59,12 @@ describe('the N-1 guard and a version production already holds', () => {
   it('the rehearsal passes production\'s installed list, not the pull request\'s', () => {
     const wf = readFileSync(join(ROOT, '.github/workflows/window-migrations-install-before-merge.yml'), 'utf8');
     expect(wf).toContain('--repo . --installed "$INSTALLED"');
-    const step = wf.slice(wf.indexOf('Changed migrations preserve N-1 serving-engine compatibility'));
-    expect(step.slice(0, 600)).toContain('INSTALLED: ${{ runner.temp }}/in/installed.txt');
+    // The one step, bounded by the next step's `- name:` line.
+    const start = wf.indexOf('- name: Changed migrations preserve N-1 serving-engine compatibility');
+    expect(start).toBeGreaterThan(0);
+    const end = wf.indexOf('\n      - name:', start + 1);
+    const step = wf.slice(start, end > start ? end : undefined);
+    expect(step).toContain('INSTALLED: ${{ runner.temp }}/in/installed.txt');
+    expect(step).toContain('--installed "$INSTALLED"');
   });
 });
