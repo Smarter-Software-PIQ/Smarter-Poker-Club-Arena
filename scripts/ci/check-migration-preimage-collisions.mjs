@@ -332,7 +332,8 @@ function isPostImageAssertionContext(
   normalizedSig,
   doBlocks,
   createFnOffsets,
-  inPlaceRewriteOffsets
+  inPlaceRewriteOffsets,
+  alterFnOffsets
 ) {
   const enclosing = doBlocks.find((b) => matchOffset >= b.bodyStart && matchOffset < b.bodyEnd);
   if (enclosing && /post/i.test(enclosing.tag)) return true;
@@ -346,10 +347,12 @@ function isPostImageAssertionContext(
   const raiseMatch = /\braise\s+exception\s+'([^']*)'/i.exec(after);
   if (raiseMatch && /post[-_ ]?image/i.test(raiseMatch[1])) return true;
 
-  // Check if CREATE OR REPLACE FUNCTION or an in-place DO rewrite for this EXACT
-  // normalized signature (never a sibling overload!) appeared earlier in this file.
+  // Check if CREATE OR REPLACE FUNCTION, ALTER FUNCTION SET/RESET/..., or an in-place DO rewrite
+  // for this EXACT normalized signature (never a sibling overload!) appeared earlier in this file.
   const createEnd = createFnOffsets.get(normalizedSig);
   if (createEnd !== undefined && createEnd <= matchOffset) return true;
+  const alterEnd = alterFnOffsets?.get(normalizedSig);
+  if (alterEnd !== undefined && alterEnd <= matchOffset) return true;
   const rewriteEnd = inPlaceRewriteOffsets.get(normalizedSig);
   if (rewriteEnd !== undefined && rewriteEnd <= matchOffset) return true;
 
@@ -500,6 +503,58 @@ function extractCreateFunctionFirstOffsets(code) {
 }
 
 /**
+ * ALTER FUNCTION statements that mutate pg_get_functiondef() output (e.g. SET/RESET
+ * GUC config like work_mem/statement_timeout/search_path, SECURITY, volatility,
+ * STRICT, PARALLEL, COST, ROWS, LEAKPROOF) invalidate any earlier tracked
+ * post-image MD5 for that exact signature unless this migration also declares
+ * the new post-image MD5.
+ */
+function extractAlterFunctionFirstOffsets(code) {
+  const offsets = new Map();
+  if (!/\balter\s+function\b/i.test(code)) return offsets;
+  const alterFnRe =
+    /\balter\s+function\s+(?:(?:"?([A-Za-z_][A-Za-z0-9_]*)"?)\s*\.\s*)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(/gi;
+  let am;
+  while ((am = alterFnRe.exec(code)) !== null) {
+    const schema = (am[1] || 'public').toLowerCase();
+    const fn = am[2].toLowerCase();
+    let i = am.index + am[0].length;
+    let depth = 1;
+    let inSingle = false;
+    while (i < code.length && depth > 0) {
+      const ch = code[i];
+      if (inSingle) {
+        if (ch === "'" && code[i + 1] === "'") i += 1;
+        else if (ch === "'") inSingle = false;
+      } else if (ch === "'") {
+        inSingle = true;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+      }
+      i += 1;
+    }
+    if (depth !== 0) continue;
+    const tail = code.slice(i, i + 120);
+    if (
+      !/^\s*(?:set\s+(?!schema\b)|reset\b|security\b|immutable\b|stable\b|volatile\b|strict\b|called\s+on\s+null\b|returns\s+null\b|parallel\b|cost\b|rows\b|(?:not\s+)?leakproof\b)/i.test(
+        tail
+      )
+    ) {
+      continue;
+    }
+    const rawParams = code.slice(am.index + am[0].length, i - 1);
+    const paramTypes = splitTopLevelParams(rawParams)
+      .map(extractParamType)
+      .filter((t) => t !== null);
+    const sig = normalizeSignature(`${schema}.${fn}(${paramTypes.join(',')})`);
+    if (!offsets.has(sig)) offsets.set(sig, i);
+  }
+  return offsets;
+}
+
+/**
  * Extract declared pre-image MD5 pins and post-image MD5 outputs from a
  * single SQL migration.
  */
@@ -604,10 +659,12 @@ export function extractMigrationMd5Pins(sql) {
   const code = stripCommentsPreservingLines(src);
   const doBlocks = hasMd5 || hasGetDef ? findDoBlocks(code) : [];
   const createFnOffsets = hasFn ? extractCreateFunctionFirstOffsets(code) : new Map();
+  const alterFnOffsets = hasFn ? extractAlterFunctionFirstOffsets(code) : new Map();
   const inPlaceRewriteOffsets = hasGetDef
     ? extractInPlaceRewriteFirstOffsets(code, doBlocks)
     : new Map();
   const redefinedSigs = new Set(createFnOffsets.keys());
+  for (const sig of alterFnOffsets.keys()) redefinedSigs.add(sig);
   for (const sig of inPlaceRewriteOffsets.keys()) redefinedSigs.add(sig);
   if (!hasMd5) {
     return { preImages: [], postImages: [], redefinedSigs };
@@ -677,7 +734,8 @@ export function extractMigrationMd5Pins(sql) {
           normalizedSig,
           doBlocks,
           createFnOffsets,
-          inPlaceRewriteOffsets
+          inPlaceRewriteOffsets,
+          alterFnOffsets
         )
       ) {
         postImages.push({
@@ -889,7 +947,8 @@ export function extractMigrationMd5Pins(sql) {
         normalizedSig,
         doBlocks,
         createFnOffsets,
-        inPlaceRewriteOffsets
+        inPlaceRewriteOffsets,
+        alterFnOffsets
       )
     ) {
       if (hashes.length === 1) {
