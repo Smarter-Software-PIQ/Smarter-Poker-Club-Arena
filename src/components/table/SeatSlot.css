@@ -6709,10 +6709,12 @@
     [data-seats='9'],
     [data-seats='10']
   ) {
-  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero) .seat--cards-left > .seat__action {
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero) .seat--cards-left > .seat__action {
     left: min(50%, calc(100% - var(--sp-tag-w, 0px) / 2));
   }
-  .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero) .seat--cards-right > .seat__action {
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero)
+    .seat--cards-right
+    > .seat__action {
     left: max(50%, calc(var(--sp-tag-w, 0px) / 2));
   }
   /* Let the base of the bust tuck behind its own plate so the crown
