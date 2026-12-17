@@ -121,6 +121,44 @@
  * engine-side ceiling of EVENT_DB_TRANSIT_HEADROOM times each bound, which
  * no measurement can raise.
  *
+ * THE ALL-EVENTS CEILING ON THE WIRE IS THE MEASURED PEAK, NOT THE POOL (2026-12-17)
+ *
+ * #13508 capped one event's ceiling on the wire (30) and left this one open:
+ * every event together may have ALL_EVENTS_DB_MAX_ON_THE_WIRE (72) calls on
+ * the wire, and the pool has 40 connections, so a database that stalls all at
+ * once can be sent more tournament calls than it has connections. It was
+ * measured before anybody moved it, and it stays at 72.
+ *
+ * Edge logs for the engine's address, 02:24-02:52 UTC on 2026-12-17 (the busy
+ * night, 139 requests a second, a healthy database): requests on the wire
+ * were a median of 23 to 28, a 99th percentile of 38 to 42 and a peak of 47
+ * to 54, while the connections those requests held were a median of 4 to 6
+ * and a 99th percentile of 16 to 22. Nearly all of them are event calls (at
+ * 06:05 UTC the same edge count read 5.3 and this bulkhead's own gauge 6).
+ * A ceiling at the pool would have been passed by about one request in a
+ * hundred on a healthy night and parked every one of them: the incident of
+ * 2026-12-16 again, for a pool that was four fifths idle.
+ *
+ * No admission rule can do better, because a call already sent cannot be
+ * called back. Whatever was sent inside one transit time lands on a stalled
+ * database whether or not the engine has noticed: 13 calls on average at 140
+ * requests a second and 95 ms, and the whole peak when hands end together.
+ * Keeping the calls a stall can hold under the pool means keeping the wire
+ * under the pool, and the healthy wire is over it every busy minute.
+ *
+ * What the ceiling is for, then. When the whole database stalls the pool is
+ * full at any ceiling, cash calls included; the calls past the pool (32 at
+ * most) wait in PostgREST's own queue and are served in the first service
+ * time after it recovers. The bounds above still close on the calls held (24,
+ * then 36 for an event that is not being held) within one transit time, so
+ * nothing is added to the stall after it is seen. 72 is four thirds of the
+ * measured peak, and with the background sweeps' ceiling (12) it leaves the
+ * engine's HTTP pool more than a database pool's worth of connections for
+ * cash and service work. Lowering it parks a healthy night; raising it only
+ * lengthens that queue. Either needs a new measurement, which is why the peak
+ * is now on /metrics (poker_event_db_bulkhead_in_flight_peak) beside the
+ * ceiling (poker_event_db_bulkhead_on_the_wire_ceiling).
+ *
  * Limits are per engine process. Production runs one dealing process.
  */
 
@@ -232,6 +270,15 @@ export const EVENT_DB_MAX_PARKED = 512;
  * (2.6x to 7x). 1 restores the plain in-flight bounds.
  */
 export const EVENT_DB_TRANSIT_HEADROOM = 3;
+/**
+ * Every event's calls on the wire together: 72 at db_pool = 40. Deliberately
+ * above the pool, because the healthy wire is (measured peak 54 on the busy
+ * night of 2026-12-16; see "THE ALL-EVENTS CEILING ON THE WIRE" above). Pinned
+ * by theAllEventsWireCeilingIsTheMeasuredPeakNotThePool.law.test.ts.
+ */
+export const ALL_EVENTS_DB_MAX_ON_THE_WIRE = Math.floor(
+  ALL_EVENTS_DB_MAX_IN_FLIGHT * EVENT_DB_TRANSIT_HEADROOM
+);
 /**
  * ONE EVENT'S HELD CALLS DO NOT CLOSE THE OTHERS (2026-12-17).
  *
@@ -588,6 +635,8 @@ export interface EventDbBulkheadSnapshot {
   transitFloorMs: number | null;
   /** In-flight calls still inside the transit floor: not counted against the pool fractions. */
   inTransit: number;
+  /** Most calls on the wire at one moment since this process started. */
+  peakInFlight: number;
   events: Array<{ key: string; inFlight: number; cooling: number; limit: number; parked: number }>;
 }
 
@@ -680,6 +729,8 @@ export class EventDatabaseBulkhead {
   private totalRebuyInFlight = 0;
   /** Events whose add-on break holds the field, with the number of open holds. */
   private readonly heldFields = new Map<string, number>();
+  /** Most calls on the wire at one moment since this process started. */
+  private peakInFlight = 0;
   /** Fleet-wide anti-starvation counter so continuous midhand traffic across other
    *  tournaments cannot starve a tournament's normal sweep/rebuy-window reads. */
   private globalConsecutiveMidhandServed = 0;
@@ -1025,6 +1076,7 @@ export class EventDatabaseBulkhead {
       transitFloorMs:
         this.transitFloorNow === null ? null : Math.round(this.transitFloorNow * 10) / 10,
       inTransit: this.totalInTransit,
+      peakInFlight: this.peakInFlight,
       events: [...this.events].map(([key, state]) => ({
         key,
         inFlight: state.inFlight,
@@ -1086,6 +1138,12 @@ export class EventDatabaseBulkhead {
       '# HELP poker_event_db_bulkhead_in_transit In-flight event-scoped database calls still inside the measured transit floor (on the wire, holding no pool connection, not counted against the pool-fraction bounds)',
       '# TYPE poker_event_db_bulkhead_in_transit gauge',
       `poker_event_db_bulkhead_in_transit ${this.totalInTransit}`,
+      '# HELP poker_event_db_bulkhead_in_flight_peak Most event-scoped database calls on the wire at one moment since this engine process started; the measurement the all-events ceiling on the wire is set from',
+      '# TYPE poker_event_db_bulkhead_in_flight_peak gauge',
+      `poker_event_db_bulkhead_in_flight_peak ${this.peakInFlight}`,
+      '# HELP poker_event_db_bulkhead_on_the_wire_ceiling Hard engine-side ceiling on event-scoped database calls on the wire across all tournaments; no call is admitted past it whatever the transit floor says',
+      '# TYPE poker_event_db_bulkhead_on_the_wire_ceiling gauge',
+      `poker_event_db_bulkhead_on_the_wire_ceiling ${this.onTheWireCeiling(this.maxAllEvents)}`,
       '# HELP poker_event_db_bulkhead_transit_floor_ms Measured round-trip time to the database when it does no work; -1 when there is no measurement and every in-flight call counts against the bounds',
       '# TYPE poker_event_db_bulkhead_transit_floor_ms gauge',
       `poker_event_db_bulkhead_transit_floor_ms ${this.transitFloorNow === null ? -1 : Math.round(this.transitFloorNow)}`,
@@ -1226,6 +1284,8 @@ export class EventDatabaseBulkhead {
   /** A call was let through: remember when, for the transit count and the floor. */
   private stampAdmission(permit: EventDbPermit): void {
     permit.admittedAt = this.now();
+    // Both callers count the call in flight on their next line.
+    if (this.totalInFlight + 1 > this.peakInFlight) this.peakInFlight = this.totalInFlight + 1;
     if (this.transitHeadroom > 1) this.recentAdmissions.push(permit);
   }
 
