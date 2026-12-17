@@ -244,7 +244,7 @@ describe('the Session Complete card', () => {
 
   it('offers a trial viewer VIP at the server price and goes to the VIP purchase flow', () => {
     mocked.priceLine =
-      'First Month 1 USD With 500 Diamonds And 25 Chips, Then 20 USD Per Month. Cancel Anytime.';
+      'First Month 1 USD With 500 Diamonds And 25 Chips, Then 20 USD Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime.';
     noteHudSessionPacket(view({ access: 'trial', trialHandsLeft: 0, handNumber: 7 }));
     renderHost();
     act(() => publishSessionSummary(payload({ closeTableId: 'table' })));
@@ -279,7 +279,7 @@ describe('the Session Complete card', () => {
   it('renders the HUD recap and VIP trial offer on the Tournament Ranking finish card and ends the record on close', async () => {
     await import('../../src/components/tournament/TournamentRankingCard');
     mocked.priceLine =
-      'First Month 1 USD With 500 Diamonds And 25 Chips, Then 20 USD Per Month. Cancel Anytime.';
+      'First Month 1 USD With 500 Diamonds And 25 Chips, Then 20 USD Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime.';
     noteHudSessionPacket(
       view({
         tableId: 'tourney-table-1',
