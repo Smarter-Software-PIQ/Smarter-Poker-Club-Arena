@@ -1,0 +1,80 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaObservedManiacBetIsPricedOnHisOwnRecord",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-21 worker maniac21 2026-12-17. PLO4/PLO5 cash turn and river, a Horse heads-up facing the first wager of the street; default off (read === true). Diagnosis (lane plo-lead16-01BNteGa/maniac21/DIAGNOSIS.md): on Dec 16 2026 a person at 92% VPIP won 939 bb without showdown in 104 PLO4 hands; the preflop side read him as an observed maniac raiser, and after the flop every turn and river fold was the facing-bet price on people's pooled cell with his own 72-hour shown-bet cell empty (13 of 22 turn folds, 7 of 11 river folds) and his lifetime record unread. With the option on, a bettor who is an observed maniac raiser on his own record (the existing detector; never the shared presumption) with 40 or more lifetime hands is priced on his own numbers: his bet frequency on each street of the hand he bet first beside people's rate (the chain; value share = people's / chain), and, where his 72-hour cell is empty, his lifetime shown wagers of the street beside people's. Call or fold, both ways; never a raise. Preflop width never moves the share. PLO6, the flop, raises, multiway pots, tournaments and Hold'em are untouched.",
+    "since": "2026-12-17",
+    "receipts": [
+      {
+        "key": "omaha_observed_maniac_bet_seen",
+        "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the bettor of a heads-up turn or river first wager was an observed maniac raiser on his own record (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "omaha_observed_maniac_bet_thin_record",
+        "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the bettor met the detector but held fewer than 40 lifetime hands in the HUD packet: the price stood as served (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "omaha_observed_maniac_bet_priced",
+        "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the facing-bet price read the non-value share from the bettor own bet frequencies and shown wagers (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "omaha_observed_maniac_bet_share_raised",
+        "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the bettor own record raised the non-value share above the served people cell (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "omaha_observed_maniac_bet_share_lowered",
+        "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the bettor own record lowered the non-value share below the served people cell (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
+      }
+    ]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": "FACING_BET_EV",
+  "omahaReferenceRuleBasis": {
+    "omaha_observed_maniac_bet_seen": "FACING_BET_EV",
+    "omaha_observed_maniac_bet_thin_record": "FACING_BET_EV",
+    "omaha_observed_maniac_bet_priced": "FACING_BET_EV",
+    "omaha_observed_maniac_bet_share_raised": "FACING_BET_EV",
+    "omaha_observed_maniac_bet_share_lowered": "FACING_BET_EV"
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "inside omahaFacingBetEv's heads-up people price on the PLO4/PLO5 cash turn and river: an observed maniac's first wager is priced on his own bet frequencies and shown wagers (default OFF)"
+  },
+  "costLaw": "engine/anOmahaObservedManiacBetIsPricedOnHisOwnRecordIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["turn", "river"],
+    "companions": ["omahaFacingBetEv", "omahaFacingBetPriorIsPeopleMeasured"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_observed_maniac_bet_priced"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_observed_maniac_bet_is_priced_on_his_own_record",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord": true
+      },
+      "b": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true
+      }
+    }
+  ]
+}
