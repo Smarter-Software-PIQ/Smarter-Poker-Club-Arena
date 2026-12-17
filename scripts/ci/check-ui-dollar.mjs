@@ -68,6 +68,7 @@ import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { classifyMigration } from './recording-only.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../');
 const SOURCE_OVERRIDE = process.env.UI_DOLLAR_SOURCE_DIR
@@ -434,7 +435,15 @@ function main() {
     ? walk(SOURCE_OVERRIDE, new Set(['.sql']))
     : walk(join(ROOT, 'supabase/migrations'), new Set(['.sql']), [], false).filter((f) => {
         const version = /(\d{14})_[^/]*\.sql$/.exec(f)?.[1];
-        return version !== undefined && version >= SQL_SINCE;
+        if (version === undefined || version < SQL_SINCE) return false;
+        // A VERIFIED RECORDING IS HISTORY, LIKE A FILE BEFORE SQL_SINCE
+        // (2026-12-17). Its bytes are what production already ran (manifest
+        // row, md5 bound by scripts/ci/recording-only.mjs) and can never change,
+        // so its copy is judged where it lives: on the live catalog, in the
+        // manifest row's liveVerdict. A new migration cannot wear this: its
+        // bytes cannot hash to a version production holds.
+        return classifyMigration(`supabase/migrations/${f.split('/').pop()}`, { repo: ROOT })
+          .manifestMatched !== true;
       });
   const htmlFiles = SOURCE_OVERRIDE
     ? walk(SOURCE_OVERRIDE, new Set(['.html']))
