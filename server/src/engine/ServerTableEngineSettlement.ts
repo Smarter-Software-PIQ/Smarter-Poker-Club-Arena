@@ -79,6 +79,7 @@ import {
   recordBBJNearMiss,
   resolveJackpotSiblingClubIds,
   supabase,
+  type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import type { HandEvent, SeatedPlayer } from '../types.js';
 import * as EngineMetrics from '../observability/engineInstruments.js';
@@ -2044,33 +2045,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       bombPot: this.currentHandBombPot,
       // KILL POT: this hand's kill_pot record (kill hand, next kill, cancellation).
       killPot: this.currentHandKillRecord,
-      // PER-HAND OPTION RECEIPTS: this hand's count, copied (the next deal starts a new one).
-      // Plain language only (no helper): a snapshot is taken wherever settlement runs, and a count that is
-      // not there is simply no receipts. The hand save re-checks every text before it writes a row.
-      // THE TRIAL (2026-12-03): this hand's trial receipts, copied (the next deal starts a new list).
-      horseTrialReceipts:
-        Array.isArray(this.currentHandTrialReceipts) && this.currentHandTrialReceipts.length > 0
-          ? [...this.currentHandTrialReceipts]
-          : undefined,
-      horseOptionReceipts:
-        this.currentHandOptionReceipts instanceof Map && this.currentHandOptionReceipts.size > 0
-          ? (Object.fromEntries(this.currentHandOptionReceipts) as Record<string, number>)
-          : undefined,
-      // WHICH DECISION (2026-12-11): this hand's receipt pointers, copied (the next deal starts a new list).
-      horseOptionReceiptPointers:
-        Array.isArray(this.currentHandOptionReceiptPointers) &&
-        this.currentHandOptionReceiptPointers.length > 0
-          ? this.currentHandOptionReceiptPointers.map((p) => ({ ...p }))
-          : undefined,
-      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this hand's own list, handed over as it is, NOT copied
-      // and not dropped when still empty. A fold that ends the hand settles it inside the accepting call, BEFORE the
-      // turn loop notes that fold's record, so a copy taken here never held the decision that gave the pot away
-      // (2026-12-16: 145 of 152 hand-ending postflop Horse folds in cash hands with a person had no record). The
-      // writer reads the list only after the hand's commit, and the next deal starts a NEW list
-      // (ServerTableEngineDealing), so the late record is in it and no later hand can reach this one.
-      horseDecisionRecords: Array.isArray(this.currentHandHorseDecisionRecords)
-        ? this.currentHandHorseDecisionRecords
-        : undefined,
+      // THE HAND'S OWN HORSE LISTS (2026-12-17, harden21): the option receipt count, the receipt pointers, the decision
+      // records and the trial receipts, each HANDED OVER as the hand's own object, never copied here. A fold that ends
+      // the hand settles it inside the accepting call, BEFORE the turn loop notes that decision in these lists, so any
+      // copy taken here misses the decision that gave the pot away (records: 145 of 152 hand-ending folds lost, #13505;
+      // receipt pointers: 0 of 64 option-changed folds kept in 14 days were hand-ending). The writers read them only
+      // after the hand's commit, and the next deal starts new ones, so the late note is in them and no later hand can
+      // reach them. Plain language only (no helper): this snapshot is also evaluated outside the engine class
+      // (OriginalPayloadRetry.runtime.mjs). Pinned by aPerHandListReachesTheSaveByReference.law.test.ts.
+      horseOptionReceipts: this.currentHandOptionReceipts,
+      horseOptionReceiptPointers: this.currentHandOptionReceiptPointers,
+      horseDecisionRecords: this.currentHandHorseDecisionRecords,
+      horseTrialReceipts: this.currentHandTrialReceipts,
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
       cadence: this.currentHandCadence,
@@ -4777,7 +4763,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         diagnostic?.phase('local_teardown');
         this.tearDownDepartedSeats();
         const leaveSignalGenAtSweepStart = this.leaveSignalGeneration;
-        const { cashedOutIds, pendingMoves } = await this.readCashHandDepartures(diagnostic);
+        const { cashedOutIds, pendingMoves, departuresStillSettling } =
+          await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
         if (!afterDepartures) return;
@@ -4792,6 +4779,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // Swaps and other move reasons keep their existing announcement rule.
         // Keep the complete list for durable swap-hold reconciliation; the
         // executor selects which moves may land at this completed boundary.
+        //
+        // 2026-12-17: moves land "after the leavers", so while a leaver's
+        // cash-out is still settling they wait for the next boundary. A move
+        // is a seat write under the same table lock the cash-out holds; sent
+        // now it would put this boundary, and the deal, back behind the slow
+        // cash-out. Nor is this sweep clean: the next deal sweeps again.
+        if (departuresStillSettling) return;
         await this.executePendingSeatMoves({ announcedOnly: true }, pendingMoves, diagnostic);
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
@@ -5100,6 +5094,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     cashedOutIds: Array<{ userId: string; occupancyId: string }>;
     /** `null` is a read that FAILED - never an empty list (CLAUDE.md 10.86). */
     pendingMoves: PendingSeatMove[] | null;
+    /**
+     * 2026-12-17: a leaving seat's cash-out was still running when the deal
+     * stopped waiting for it. Its outcome lands later through the callbacks.
+     */
+    departuresStillSettling?: boolean;
   }> {
     const prefetched = this.prefetchedPendingMovesRead;
     this.prefetchedPendingMovesRead = null;
@@ -5115,6 +5114,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     const allowed = this.lifecycleCanMutate();
     this.recordLeavePendingGuard(diagnostic, 'read_departures_entry', allowed);
     if (!allowed) return { cashedOutIds: [], pendingMoves: null };
+    let departuresStillSettling = false;
+    const dealWait = this.departureDealWait(
+      () => {
+        departuresStillSettling = true;
+      },
+      // A late departure gets what step 6 gives one it was handed: the
+      // teardown (onDeparted above already queued it) and the Cluster wake.
+      (userId, occupancyId) => {
+        this.clearCashoutOutcomeUnconfirmed(occupancyId);
+        if (!this.lifecycleCanMutate()) return;
+        this.tearDownDepartedSeats([{ userId, occupancyId }]);
+        this.wakeClusterGame('seat_left');
+      }
+    );
     diagnostic?.departures.phase('departure_sweep');
     if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
     const [leaves, moves] = await runWithEventDbPriority('high', () =>
@@ -5147,9 +5160,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             if (!this.holdsSeatForPresentation(userId)) return false;
             this.noteHeldDeparture(userId, occupancyId);
             this.confirmedHeldLeavePending?.add(occupancyId);
+            // The money moves during the push, once this settlement has landed.
+            this.startHeldDepartureCashout(userId, occupancyId);
             return true;
           },
-          (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
+          (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
+          // 2026-12-17: the deal waits for these cash-outs at most
+          // DEPARTURE_DEAL_WAIT_MS; a slower one finishes alongside it.
+          ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
         ),
         prefetchedPendingMovesPromise
           ? prefetchedPendingMovesPromise
@@ -5172,6 +5190,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       diagnostic?.selectFailure('move_read');
       throw moves.reason;
     }
-    return { cashedOutIds: leaves.value, pendingMoves: moves.value };
+    return {
+      cashedOutIds: leaves.value,
+      pendingMoves: moves.value,
+      ...(departuresStillSettling ? { departuresStillSettling } : {}),
+    };
   }
 }

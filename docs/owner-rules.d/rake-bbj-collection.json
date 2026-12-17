@@ -1,0 +1,9 @@
+{
+  "id": "rake-bbj-collection",
+  "rule": "Rake bbj collection",
+  "words": "POT DOESN'T NEED TO BE 10 BB FOR THE BBJ TO BE TAKEN OUT... IF THERE IS A FLOP, BBJ SHOULD BE RAKED (3 OR MORE PLAYERS DEALT INTO THE HAND). BAD BEAT JACKPOT IS ONLY PAID OUT IF THERE IS MORE THEN 10 BB IN THE POT... BIG DIFFERENCE.",
+  "wordsKind": "verbatim",
+  "date": "2026-08-30",
+  "dateSource": "earliest commit of the law (8970a032b); the law does not state the date of the order",
+  "law": "server/src/engine/RakeBBJCollection.law.test.ts"
+}

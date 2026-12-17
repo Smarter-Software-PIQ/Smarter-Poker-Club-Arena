@@ -1,0 +1,9 @@
+{
+  "id": "hub-tab-is-a-browser-tab",
+  "rule": "Hub tab is a browser tab",
+  "words": "when you click the + button from inside the club lobby i should be able to go anywhere, its basically opening up a new browser tab internally, it shouldn't be limited to just poker, if i open the + tab, go to the lobby then hit the hub button and go to social, media, or trivia or training or any other world hub page, I should still see my action bar, I should still be able to swipe right or left to move back and forth between pages.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-05",
+  "dateSource": "earliest commit of the law (8af7bb34f); the law does not state the date of the order",
+  "law": "tests/hub-tab-is-a-browser-tab.law.test.ts"
+}

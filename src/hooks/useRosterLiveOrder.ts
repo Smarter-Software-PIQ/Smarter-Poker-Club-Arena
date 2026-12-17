@@ -120,6 +120,7 @@ export function useLiveStates<T extends LiveRankedRow>(
   presence: PresenceAnswer
 ): ReadonlyMap<string, LiveState> {
   const previous = useRef<ReadonlyMap<string, LiveState>>(new Map());
+  // ref-read-in-memo: identity cache this memo writes itself; it only keeps unchanged rows' objects stable
   return useMemo(() => {
     const next = new Map<string, LiveState>();
     for (const row of rows) {

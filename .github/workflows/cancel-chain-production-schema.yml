@@ -1,0 +1,73 @@
+name: Cancel chain on production's schema
+
+# Runs scripts/ci/test-cancel-chain-on-production-schema.py on PostgreSQL 16
+# and 17 against the newest schema-only capture of production that
+# window-migrations-install-before-merge.yml exported read-only (artifact
+# window-rehearsal-schema). The harness refuses any fixture unless every
+# function atomic_cancel_tournament reaches, and every trigger on the tables it
+# writes, equals scripts/ci/cancel-chain/production-identity.json; a capture
+# that moved past the pins answers COULD NOT TELL (exit 3, red), never green.
+# Nothing here reads a production credential or connects to production: the
+# capture is a GitHub artifact of this repository. No timer (CLAUDE.md 10.85).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/ci/cancel-chain/**
+      - scripts/ci/test-cancel-chain-on-production-schema.py
+      - .github/workflows/cancel-chain-production-schema.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: cancel-chain-production-schema-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: The cancel chain refunds every entry exactly once on production's schema (PostgreSQL ${{ matrix.pg }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ['16', '17']
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 (its pg_restore reads the capture for both servers)
+        run: |
+          set -euo pipefail
+          PG_PACKAGES="postgresql-17 postgresql-client-17" \
+            bash .github/actions/install-postgres-17/install.sh
+          ls /usr/lib/postgresql/16/bin/postgres /usr/lib/postgresql/17/bin/pg_restore
+      - name: Fetch the newest capture of production's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/actions/artifacts?name=window-rehearsal-schema&per_page=30" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::COULD NOT TELL: no unexpired window-rehearsal-schema artifact exists"; exit 3
+          fi
+          mkdir -p "$RUNNER_TEMP/capture"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/capture/capture.zip"
+          unzip -q -o "$RUNNER_TEMP/capture/capture.zip" -d "$RUNNER_TEMP/capture"
+          test -s "$RUNNER_TEMP/capture/schema.dump"
+          echo "capture artifact $id"
+      - name: Prove it on PostgreSQL ${{ matrix.pg }}
+        run: |
+          python3 -B scripts/ci/test-cancel-chain-on-production-schema.py \
+            --dump "$RUNNER_TEMP/capture/schema.dump" \
+            --pg-bin /usr/lib/postgresql/${{ matrix.pg }}/bin \
+            --restore-bin /usr/lib/postgresql/17/bin \
+            --output artifacts/cancel-chain-${{ matrix.pg }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: cancel-chain-pg${{ matrix.pg }}
+          path: artifacts/cancel-chain-${{ matrix.pg }}
+          retention-days: 14

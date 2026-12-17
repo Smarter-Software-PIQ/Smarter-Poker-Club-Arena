@@ -5199,11 +5199,14 @@ jobs:
   # Build the disposable harness once per exact PR event. Production has its own build.
   css-beats-build:
     needs: changes
+    # Same admission as css-beats-e2e plus a server change. The daily run on
+    # main has no changes output, so it never builds here: the beats build
+    # their own bundle, as they always do without a server change.
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-      needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true') &&
-      needs.changes.outputs.server == 'true'
+      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+       ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+        needs.changes.outputs.head_current != 'false' &&
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))) && needs.changes.outputs.server == 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
@@ -5373,10 +5376,15 @@ jobs:
     # The required aggregates stay on `always()`, so a cancelled run still
     # reports red, never skipped-as-green. See ci-supersede.yml and
     # tests/superseded-ci-stops-at-the-push.law.test.ts.
+    # The daily "is main actually green" run (35 6 * * *) runs the beats too,
+    # with no diff to select from, so every case runs against main itself.
+    # Until 2026-12-17 main never ran them: a WebKit case that timed out on
+    # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-      needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
+      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+       ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+        needs.changes.outputs.head_current != 'false' &&
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
     # TWO HALVES, ONE GATE (2026-10-01). The required check named
     # "CSS Beat E2E (multi-table + animations)" is now `css-beats-gate`, at the
     # end of this file, and it passes only when this job AND
@@ -5517,6 +5525,11 @@ jobs:
         run: |
           set -euo pipefail
           probe=scripts/ci/webkit-table-reload.mjs
+          # The daily run on main has no base to compare: qualify main's worker.
+          if [ -z "${CI_BASE_SHA:-}" ]; then
+            node "$probe"
+            exit 0
+          fi
           if git diff --quiet "$CI_BASE_SHA" HEAD -- public/sw-bus.js "$probe"; then
             exit 0
           fi
@@ -5880,10 +5893,15 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   diamond-playfield-e2e:
     needs: changes
+    # The daily "is main actually green" run (35 6 * * *) runs the beats too,
+    # with no diff to select from, so every case runs against main itself.
+    # Until 2026-12-17 main never ran them: a WebKit case that timed out on
+    # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-      needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
+      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+       ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+        needs.changes.outputs.head_current != 'false' &&
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
     name: Diamond playfield shard ${{ matrix.shard }}/3 (software WebGL)
     # Separate VMs retain one software-WebGL worker each and the complete cases.
     strategy:
@@ -5998,9 +6016,10 @@ jobs:
   css-beats-gate:
     needs: [changes, css-beats-e2e, diamond-playfield-e2e]
     if: >-
-      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-      needs.changes.outputs.head_current != 'false' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
+      always() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+       ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+        needs.changes.outputs.head_current != 'false' &&
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
     name: CSS Beat E2E (multi-table + animations)
     runs-on: ubuntu-latest
     timeout-minutes: 5

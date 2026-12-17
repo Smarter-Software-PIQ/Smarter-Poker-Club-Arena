@@ -1,0 +1,9 @@
+{
+  "id": "lightning-six-seat-only",
+  "rule": "Lightning six seat only",
+  "words": "classic games never get lightning games, only action and madness, make all lightning games 6 handed.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-19",
+  "dateSource": "stated in the law",
+  "law": "tests/lightning/lightning-six-seat-only.law.test.ts"
+}

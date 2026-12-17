@@ -1714,8 +1714,12 @@ test.describe('production routed gameplay customization', () => {
           await page.goto(`table/${tableId}`, { waitUntil: 'domcontentloaded' });
           expect(await page.evaluate(() => screen.width)).toBe(393);
           const root = page.locator('.multi-table-page__table-slot--active .table-page');
-          await expectClassicCountdownOnFelt(root);
+          // The table mounts first, on the same 30 s the writer and reader pages
+          // get below. "Hidden" alone is true of a table that is not there yet, and
+          // the countdown's default 5 s was being spent on the mount itself.
+          await expect(root).toBeVisible({ timeout: 30_000 });
           await expect(root.locator('.table-art-cover')).toBeHidden({ timeout: 30_000 });
+          await expectClassicCountdownOnFelt(root);
           await expect(root.locator('.seat-wrapper--hero .seat__info')).toBeVisible();
           const geometry = await root.evaluate((el) => {
             const rect = (selector: string) => {

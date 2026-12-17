@@ -1,0 +1,13 @@
+{
+  "id": "new-players-are-always-big-blind-first",
+  "rule": "A new Lightning player's first hand is the big blind",
+  "words": "NEW PLAYERS SHOULD ALWAYS BE BB FIRST.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-24",
+  "dateSource": "earliest commit of the law (426ff6137); the law does not state the date of the order",
+  "law": "server/src/lightning/ANewPlayersFirstLightningHandIsTheBigBlind.law.test.ts",
+  "alsoCitedBy": [
+    "server/src/lightning/ALightningConversionSeatIsNotANewcomer.law.test.ts",
+    "tests/a-voided-lightning-hand-gives-back-its-blind-stamps.law.test.ts"
+  ]
+}

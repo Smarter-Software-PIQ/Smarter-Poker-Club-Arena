@@ -1,0 +1,9 @@
+{
+  "id": "the-spin-treasury-and-the-stack",
+  "rule": "The spin treasury and the stack",
+  "words": "after all 3 buy ins are paid for, rake is taken out and sent to the rake treasury, and all remaining funds from the buy in goes to the [spins] treasury, in real time as soon as the 3rd buy in is paid for.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-01",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/theSpinTreasuryAndTheStack.law.test.ts"
+}

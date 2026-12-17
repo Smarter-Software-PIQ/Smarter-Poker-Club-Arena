@@ -80,7 +80,13 @@ export function classifyHeldStall(t: HeldTableObservation): HeldTableStall | nul
     return { reason: 'held_by_boundary', heldBy: owners, msHeld };
   if (t.heldOriginal && msHeld > HELD_STALL_MS)
     return { reason: 'held_original_unstarted', heldBy: owners, msHeld };
-  if (owners.length > 0 && owners.every((o) => o === 'hand_for_hand')) {
+  // The Mystery Bounty hold names itself on the felt (2026-12-17) but is the
+  // same tournament-wide owed park as hand-for-hand, with the same bound here;
+  // the tournament manager's intended-wait watch is what pages on it.
+  if (
+    owners.length > 0 &&
+    owners.every((o) => o === 'hand_for_hand' || o === 'mystery_bounty_hold')
+  ) {
     return msHeld > HAND_FOR_HAND_STALL_MS
       ? { reason: 'hand_for_hand_overlong', heldBy: owners, msHeld }
       : null;

@@ -347,9 +347,12 @@ describe('the CLI', () => {
       return [];
     };
     const fetchMetricsText = async () => METRICS_ZERO;
+    // one hour of window: one page (a multi-day window is paged by day: aReadThatTimesOutIsUnknown.test.ts)
+    const now = () => Date.parse('2026-11-24T16:00:00Z');
     const ok = await runWatch([HOLDEM, '--since', SINCE], {
       queryDb: byQuery,
       fetchMetricsText,
+      now,
       stdout: (s: string) => out.push(s),
     });
     expect(ok.exitCode).toBe(0);
@@ -365,6 +368,7 @@ describe('the CLI', () => {
     const dirty = await runWatch([HOLDEM, '--since', SINCE], {
       queryDb: byQuery,
       fetchMetricsText,
+      now,
       stdout: () => {},
     });
     expect(dirty.exitCode).toBe(1);

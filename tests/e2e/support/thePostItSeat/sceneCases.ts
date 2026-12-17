@@ -209,6 +209,18 @@ export async function settle(page: Page, budgetMs = 8000) {
       const deadline = performance.now() + budget;
       let last = '';
       let quiet = 0;
+      /* Why the last quiet run was broken, taken INSIDE the loop. The report
+         used to diff two snapshots read back to back after the loop, with no
+         frame between them, so it could only ever say "shifted: []": a
+         WebKit scene that never settled reported nothing moving at all
+         (CSS Beat shard 9, 2026-12-17). Each reset now records what broke
+         it: the boxes that differed from the previous pass, a portrait that
+         lost its size, or a finite animation, plus how often each happened. */
+      const els = () => Array.from(document.querySelectorAll(MEASURED));
+      let lastEls = els();
+      let shifted: string[] = [];
+      const resets = { boxes: 0, animations: 0, portraits: 0, nodesReplaced: 0 };
+      let unsizedSeen = 0;
       while (performance.now() < deadline) {
         const running = finite();
         for (const a of running) blockers.add(describe(a));
@@ -216,21 +228,39 @@ export async function settle(page: Page, budgetMs = 8000) {
         await frame();
         await frame();
         const now = snapshot();
-        quiet = now === last && !finite().length && !unsizedPortraits() ? quiet + 1 : 0;
+        const nowEls = els();
+        const animating = finite().length > 0;
+        const unsized = unsizedPortraits();
+        unsizedSeen = Math.max(unsizedSeen, unsized);
+        if (last && now !== last) {
+          resets.boxes++;
+          if (
+            nowEls.length !== lastEls.length ||
+            nowEls.some((element, index) => element !== lastEls[index])
+          )
+            resets.nodesReplaced++;
+          const prev = last.split('|');
+          shifted = now
+            .split('|')
+            .map((v, i) =>
+              v !== prev[i] ? `${String(nowEls[i]?.className)}: ${prev[i]} -> ${v}` : ''
+            )
+            .filter(Boolean)
+            .slice(0, 6);
+        }
+        if (animating) resets.animations++;
+        if (unsized) resets.portraits++;
+        quiet = now === last && !animating && !unsized ? quiet + 1 : 0;
         last = now;
+        lastEls = nowEls;
         if (quiet >= 2) return true;
       }
       const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
-      const prev = last.split('|');
-      const cur = snapshot().split('|');
-      const els = Array.from(document.querySelectorAll(MEASURED));
-      const shifted = cur
-        .map((v, i) => (v !== prev[i] ? `${els[i]?.className}: ${prev[i]} -> ${v}` : ''))
-        .filter(Boolean)
-        .slice(0, 6);
       return JSON.stringify({
         moving: moving.slice(0, 6),
         shifted,
+        resets,
+        unsizedSeen,
         unsizedPortraits: unsizedPortraits(),
       });
     },

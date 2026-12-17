@@ -32,6 +32,18 @@ export const BINDS_FROM = '20261206000000';
  */
 const GRANDFATHERED_UNINDEXED_FKS = new Set<string>([
   '20261206045003_owner_wallet_claims_settle_available_chips.sql::smarter_private.owner_wallet_claim_installments.claim_op',
+  // Byte-exact recordings of direct applies (2026-12-17): the file cannot gain
+  // a line production never ran, so the index is built by
+  // 20261217154244_index_the_commander_foreign_keys_the_direct_applies_left_uni.sql,
+  // which the last test below requires to cover each of these.
+  '20261213103347_commander_prelude_inbound_receipts.sql::public.commander_sms_inbound_receipts.venue_id',
+  '20261213203934_commander_rewards_engine_v2_schema_and_tables.sql::public.commander_reward_point_adjustments.member_id',
+  '20261213203934_commander_rewards_engine_v2_schema_and_tables.sql::public.commander_reward_tier_events.member_id',
+  // Same shape for the Home Games direct apply of 2026-12-17, indexed by
+  // 20261217192517_index_the_home_game_foreign_keys_the_direct_apply_left_unind.sql.
+  '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.group_id',
+  '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.resolved_by',
+  '20261217171640_home_game_trust_safety_schema.sql::public.hg_trust_events.actor',
 ]);
 
 const ROOT = resolve(__dirname, '../..');
@@ -494,5 +506,27 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
 
     expect(definerViolations, 'SECURITY DEFINER hardening violations').toEqual([]);
     expect(fkViolations, 'Unindexed foreign-key columns on new tables').toEqual([]);
+  });
+
+  it('every recorded direct apply grandfathered here is indexed by a later migration', () => {
+    // Any migration after the recording may carry the index, so each direct
+    // apply's follow-up stays its own file (20261217154244 for Commander,
+    // 20261217192517 for Home Games).
+    const all = readdirSync(MIG_DIR)
+      .filter((f) => f.endsWith('.sql') && /^\d{14}_/.test(f))
+      .sort();
+    for (const key of GRANDFATHERED_UNINDEXED_FKS) {
+      if (!key.startsWith('2026121')) continue;
+      const [file, qualified] = key.split('::');
+      const [schema, table, column] = qualified.split('.');
+      const pattern = new RegExp(
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS \\w+\\s+ON ${schema}\\.${table} \\(${column}\\)`
+      );
+      const later = all.filter((f) => f.slice(0, 14) > file.slice(0, 14));
+      expect(
+        later.some((f) => pattern.test(readFileSync(join(MIG_DIR, f), 'utf8'))),
+        `${key}: no later migration builds its index`
+      ).toBe(true);
+    }
   });
 });
