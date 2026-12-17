@@ -111,6 +111,43 @@ describe('dollar signs never reach arena display copy', () => {
       expect(config).toContain(`./src/lib/arenaDisplay/${file}`);
   });
 
+  it('keeps the symbol only on an element marked as the VIP membership price', () => {
+    /* Dan, 2026-12-17: "THEY SHOULD BOTH SAY $1" (the Sign Up For VIP row). */
+    const marked = renderToStaticMarkup(
+      <button data-usd-price="vip-membership" aria-label="Sign Up For VIP. $1 First Month">
+        <span data-usd-price="vip-membership">$1 First Month With 25 Chips And 500 Diamonds</span>
+        <span>$5 Chips</span>
+      </button>
+    );
+    expect(marked).toContain('aria-label="Sign Up For VIP. $1 First Month"');
+    expect(marked).toContain('>$1 First Month With 25 Chips And 500 Diamonds<');
+    // An unmarked child of a marked element is still cleaned.
+    expect(marked).toContain('>5 Chips<');
+    // Any other token, or the bare attribute, earns nothing.
+    const other = renderToStaticMarkup(
+      <p data-usd-price="chips">
+        <span data-usd-price="">$25</span>$10
+      </p>
+    );
+    expect(other).not.toContain('$');
+    // The marker is used by the menu row and nowhere else in the app.
+    const users = execFileSync(
+      'git',
+      ['grep', '-l', '-e', 'VIP_USD_PRICE_PROPS', '-e', 'data-usd-price', '--', 'src'],
+      {
+        encoding: 'utf8',
+      }
+    )
+      .trim()
+      .split('\n')
+      .sort();
+    expect(users).toEqual([
+      'src/components/navigation/HamburgerMenu.tsx',
+      'src/components/navigation/vipSignupMenuCopy.ts',
+      'src/lib/arenaDisplay/text.ts',
+    ]);
+  });
+
   it('applies the same rule in the production and development runtime', () => {
     expect(createElement('span', { title: '$5' }, '$25').props).toMatchObject({
       title: '5',

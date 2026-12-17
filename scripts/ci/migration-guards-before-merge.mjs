@@ -672,6 +672,11 @@ export const NOT_REHEARSED = {
   ca_backup_export_refuses_ddl:
     'refuses while a Backup export is in progress (state) for operator sessions (session), not by what the file does',
   ca_backup_export_refuses_drops: 'the same backup-export state guard on sql_drop',
+  ca_manual_ddl_refused:
+    'refuses every non-temporary DDL from a postgres session that is not the claimed migration applier, the management API migration route or a recorded override; the rehearsal sends files as plain psql without a claim, so on the copy it would refuse every later migration for who sent it, not for what it does (native proof: scripts/ci/test-manual-ddl-is-refused-postgres.py)',
+  ca_manual_ddl_refused_drops: 'the same session guard on sql_drop',
+  ca_manual_ddl_refused_concurrent:
+    'the same session guard on ddl_command_start, for CONCURRENTLY index builds that cannot run in a transaction',
 };
 const REHEARSED_SCHEMAS = new Set(['public', 'smarter_private']);
 

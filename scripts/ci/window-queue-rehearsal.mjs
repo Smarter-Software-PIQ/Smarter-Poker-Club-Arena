@@ -39,6 +39,7 @@ import {
 import { matchedByName, supersededBy } from './check-migrations-are-live.mjs';
 import { loadAliases } from './migration-aliases.mjs';
 import { ledgerIndex, migrationFiles } from './migration-ledger-match.mjs';
+import { NOT_REHEARSED } from './migration-guards-before-merge.mjs';
 
 export const MIGRATION_FILE = /^(\d{14})_[a-z0-9_]+\.sql$/;
 
@@ -181,6 +182,37 @@ export function rehearsalSchemaOnlyExemptReason(sql) {
   if (!m) return null;
   const reason = m[1].trim();
   return reason.length >= 20 ? reason : null;
+}
+
+/**
+ * SESSION AND WALL-CLOCK GUARDS DO NOT JUDGE A FILE ON THE COPY (2026-12-17,
+ * PR #13607). The copy installs every file as plain psql with no applier
+ * claim. A file that arms a guard refusing by WHO sends DDL or WHEN (the
+ * manual DDL guard, the break-window and release-freeze guards, the
+ * backup-export guard) turned every later file, and plpgsql_check's own
+ * scaffolding, into a refusal for who sent it, not for what it does:
+ * "manual DDL refused: CREATE SCHEMA supabase_migrations is not from the
+ * protected migration route". The names come from one list, NOT_REHEARSED in
+ * migration-guards-before-merge.mjs, which already keeps them off the exact
+ * guard rehearsal for the same reason; each has its own native proof. Run as
+ * the copy's superuser after every file that installs. Only a guard that is
+ * present and enabled is touched, and each one disarmed is named.
+ */
+export function disarmSessionGuardsSQL(names = Object.keys(NOT_REHEARSED)) {
+  for (const n of names)
+    if (!/^[a-z_][a-z0-9_]*$/.test(n)) throw new Error(`bad event trigger name ${n}`);
+  const list = names.map((n) => `'${n}'`).join(', ');
+  return `DO $ca_disarm$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT evtname FROM pg_catalog.pg_event_trigger
+            WHERE evtname IN (${list}) AND evtenabled <> 'D'
+            ORDER BY evtname LOOP
+    EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', r.evtname);
+    RAISE NOTICE 'ca-disarmed %', r.evtname;
+  END LOOP;
+END $ca_disarm$;
+`;
 }
 
 export function readTree(dir) {
@@ -586,7 +618,8 @@ export function analyzeExplainPlan(explainJson, hotTableStats) {
     }
     if (node.Plan) walk(node.Plan);
     const nodeType = node['Node Type'];
-    const relName = typeof node['Relation Name'] === 'string' ? node['Relation Name'].toLowerCase() : null;
+    const relName =
+      typeof node['Relation Name'] === 'string' ? node['Relation Name'].toLowerCase() : null;
     if (nodeType === 'Seq Scan' && relName) {
       const stat = lookup.get(relName);
       if (stat && Number(stat.est_rows) >= HOT_TABLE_ROW_THRESHOLD) {
@@ -738,11 +771,15 @@ function runExplainViaPsql(psqlArgv, statement, precedingDdl = []) {
   // transaction forces Postgres to pick any usable index and fall back to
   // Seq Scan ONLY when no selective index can answer the predicate.
   const explainSql = buildExplainSql(statement, precedingDdl);
-  const res = spawnSync(psqlArgv[0], [...psqlArgv.slice(1), '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'], {
-    input: explainSql,
-    encoding: 'utf8',
-    timeout: 15_000,
-  });
+  const res = spawnSync(
+    psqlArgv[0],
+    [...psqlArgv.slice(1), '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'],
+    {
+      input: explainSql,
+      encoding: 'utf8',
+      timeout: 15_000,
+    }
+  );
   if (res.status !== 0) {
     return {
       plan: null,
@@ -776,6 +813,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(
       JSON.stringify(planRehearsal(readTree(dir), installed, changed, evidenceFromEnv())) + '\n'
     );
+  } else if (cmd === 'disarm-session-guards') {
+    process.stdout.write(disarmSessionGuardsSQL());
   } else if (cmd === 'sql') {
     process.stdout.write(rehearsalSQL(a, readFileSync(join(dir, a), 'utf8')));
   } else if (cmd === 'schema-only-exempt') {
@@ -788,7 +827,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const stats = parseTableStats(readFileSync(a, 'utf8'));
     const singleMode = b === '--file';
     const changedNames = singleMode
-      ? [String(c || '').trim().replace(/^supabase\/migrations\//, '')].filter(Boolean)
+      ? [
+          String(c || '')
+            .trim()
+            .replace(/^supabase\/migrations\//, ''),
+        ].filter(Boolean)
       : lines(b).map((p) => p.replace(/^supabase\/migrations\//, ''));
     const psqlStr = (process.env.REHEARSAL_PSQL || '').trim();
     if (!psqlStr) {

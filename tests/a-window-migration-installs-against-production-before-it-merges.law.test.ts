@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import { NOT_REHEARSED } from '../scripts/ci/migration-guards-before-merge.mjs';
 import {
+  disarmSessionGuardsSQL,
   pendingFloor,
   planRehearsal,
   rehearsalSQL,
@@ -160,5 +162,25 @@ describe('the window queue is rehearsed in the installer order before merge', ()
       rehearsalSchemaOnlyExemptReason('-- @rehearsal-schema-only-exempt: too short\nBEGIN; COMMIT;')
     ).toBeNull();
     expect(rehearsalSchemaOnlyExemptReason('BEGIN; SELECT 1; COMMIT;')).toBeNull();
+  });
+
+  it('disarms every session and wall-clock guard a file arms on the copy, after each install, from the one NOT_REHEARSED list (PR #13607)', () => {
+    const sql = disarmSessionGuardsSQL();
+    for (const name of Object.keys(NOT_REHEARSED)) expect(sql).toContain(`'${name}'`);
+    expect(sql).toContain('ALTER EVENT TRIGGER %I DISABLE');
+    expect(sql).toContain("evtenabled <> 'D'");
+    expect(Object.keys(NOT_REHEARSED)).toEqual(
+      expect.arrayContaining([
+        'ca_manual_ddl_refused',
+        'ca_manual_ddl_refused_drops',
+        'ca_manual_ddl_refused_concurrent',
+      ])
+    );
+    expect(() => disarmSessionGuardsSQL(['bad; DROP'])).toThrow();
+    const sh = read('scripts/ci/rehearse-window-queue.sh');
+    const installs = sh.match(/NEEDS_RESEED=1\n\s+disarm_session_guards/g) ?? [];
+    expect(installs.length).toBe(2);
+    expect(sh).toContain('"${ADMIN_PSQL[@]}"');
+    expect(sh).toContain('disarm-session-guards');
   });
 });
