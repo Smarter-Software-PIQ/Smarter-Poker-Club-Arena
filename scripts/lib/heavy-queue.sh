@@ -287,6 +287,46 @@ hq_ticket_stale() {
   return 1
 }
 
+# A TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT (2026-12-17). Pushes from
+# branches cut before #13548 still run their own copy of agent-push.sh, which
+# takes a heavy slot FIRST and then waits up to an hour in
+# `push-lock.mjs wait-acquire` while holding it. Current code takes the clone
+# push lock first and the slot second. The two orders deadlock: at 12:33
+# Chicago on 2026-12-17 all seven RUNNING tickets were old-order pushes idling
+# in wait-acquire, and the push-lock holder (current order) sat WAITING behind
+# them for a slot, so no push moved until CA_HEAVY_QUEUE_MAX_WAIT (45 min)
+# expired. A holder that is waiting for the push lock is doing no heavy work
+# and cannot proceed until the lock moves, so its ticket is IDLE: it is never
+# counted ahead of a waiter and never counted as running for the load gate.
+# It is not reaped (its holder is alive and within its limits); it simply
+# stops blocking the line.
+# Prints the --pid values of every live `push-lock.mjs wait-acquire`, one per
+# line. CA_HEAVY_QUEUE_LOCK_WAITERS_FILE overrides the ps scan (tests).
+hq_push_lock_waiters() {
+  if [ -n "${CA_HEAVY_QUEUE_LOCK_WAITERS_FILE:-}" ]; then
+    grep -E '^[0-9]+$' "$CA_HEAVY_QUEUE_LOCK_WAITERS_FILE" 2>/dev/null
+    return 0
+  fi
+  ps -A -o command= 2>/dev/null | awk '
+    /push-lock\.mjs wait-acquire/ {
+      for (i = 1; i < NF; i++) if ($i == "--pid" && $(i + 1) ~ /^[0-9]+$/) print $(i + 1)
+    }'
+  return 0
+}
+
+# Is ticket $1 IDLE (its holder pid is in the waiter list $2, newline separated)?
+hq_ticket_idle() {
+  local pid
+  pid=$(hq_field "$1" pid)
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  case "
+${2:-}
+" in *"
+$pid
+"*) return 0 ;; esac
+  return 1
+}
+
 # ", about N min (a heavy job typically runs M min)" for place $2 with $3 slots; empty without history.
 hq_eta_note() {
   local typ waves
@@ -441,7 +481,7 @@ hq_failopen() {
 }
 
 hq_acquire() {
-  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why
+  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why idle
   HQ_STATE=
   HQ_TICKET=
   if [ "${CA_HEAVY_QUEUE:-on}" = off ]; then
@@ -492,6 +532,7 @@ hq_acquire() {
     ahead=0
     running=0
     maxage=$(hq_max_age "$q")
+    idle=$(hq_push_lock_waiters)
     for other in "$q"/tickets/*; do
       case "$other" in *.run | *'*') continue ;; esac
       [ "$other" = "$t" ] && break
@@ -500,6 +541,10 @@ hq_acquire() {
       # stale: its slot is free (see "A SLOT IS NEVER HELD FOREVER").
       if why=$(hq_ticket_stale "$other" "$maxage"); then
         hq_reap "$other" "$why"
+      elif hq_ticket_idle "$other" "$idle"; then
+        # Waiting for the push lock: no heavy work, holds no slot (see "A
+        # TICKET WAITING FOR THE PUSH LOCK HOLDS NO SLOT").
+        :
       else
         ahead=$((ahead + 1))
         [ -f "$other.run" ] && running=$((running + 1))
