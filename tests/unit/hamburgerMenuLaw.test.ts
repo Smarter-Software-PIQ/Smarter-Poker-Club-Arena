@@ -259,31 +259,31 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     expect(APP).toContain('path="marketplace"');
   });
 
-  it('offers the first month with 25 Chips and 500 Diamonds only when the server says so', async () => {
-    const hook = await import('../../src/hooks/useVipIntroEligibility');
-    expect(hook.VIP_SIGNUP_MENU_LABEL).toBe('Sign Up For VIP');
-    expect(hook.VIP_SIGNUP_MENU_INTRO_LINE).toBe(
-      'First Month 1 USD With 25 Chips And 500 Diamonds'
-    );
-    const line = hook.vipSignupMenuLine;
-    expect(line({ eligible: true, priceLine: hook.VIP_INTRO_PRICE_LINE, reasonLine: null })).toBe(
-      hook.VIP_SIGNUP_MENU_INTRO_LINE
+  it('offers the 1 dollar first month with 25 Chips and 500 Diamonds only when the server says so', async () => {
+    // Dan, 2026-12-17, on this row and the World Hub's: "THEY SHOULD BOTH SAY $1".
+    const copy = await import('../../src/components/navigation/vipSignupMenuCopy');
+    expect(copy.VIP_SIGNUP_MENU_LABEL).toBe('Sign Up For VIP');
+    expect(copy.VIP_SIGNUP_MENU_INTRO_LINE).toBe('$1 First Month With 25 Chips And 500 Diamonds');
+    const line = copy.vipSignupMenuLine;
+    expect(line({ eligible: true, reason: null, priceLine: 'x' })).toBe(
+      copy.VIP_SIGNUP_MENU_INTRO_LINE
     );
     // A returning subscriber is told the price they will actually pay.
-    expect(
-      line({ eligible: false, priceLine: hook.VIP_REGULAR_PRICE_LINE, reasonLine: null })
-    ).toBe(hook.VIP_REGULAR_PRICE_LINE);
-    expect(
-      line({
-        eligible: false,
-        priceLine: hook.VIP_REGULAR_PRICE_LINE,
-        reasonLine: hook.VIP_INTRO_VERIFY_CONTACT_LINE,
-      })
-    ).toBe(hook.VIP_INTRO_VERIFY_CONTACT_LINE);
-    // Unknown, and the native app, name no price at all.
-    expect(line({ eligible: null, priceLine: null, reasonLine: null })).toBe(
-      hook.VIP_SIGNUP_MENU_UNKNOWN_LINE
+    expect(line({ eligible: false, reason: null, priceLine: 'x' })).toBe(
+      '$20 Per Month. Cancel Anytime.'
     );
-    expect(hook.VIP_SIGNUP_MENU_UNKNOWN_LINE).not.toMatch(/USD|\d/);
+    expect(line({ eligible: false, reason: 'verify_contact', priceLine: 'x' })).toBe(
+      'Verify Your Email Or Phone To Unlock The $1 First Month'
+    );
+    // Unknown, and the native app, name no price at all.
+    expect(line({ eligible: null, reason: null, priceLine: null })).toBe(
+      copy.VIP_SIGNUP_MENU_UNKNOWN_LINE
+    );
+    expect(line({ eligible: true, reason: null, priceLine: null })).toBe(
+      copy.VIP_SIGNUP_MENU_UNKNOWN_LINE
+    );
+    expect(copy.VIP_SIGNUP_MENU_UNKNOWN_LINE).not.toMatch(/[$\d]|USD/);
+    // The row's elements carry the marker that lets the symbol render.
+    expect(MENU).toContain('{...VIP_USD_PRICE_PROPS}');
   });
 });

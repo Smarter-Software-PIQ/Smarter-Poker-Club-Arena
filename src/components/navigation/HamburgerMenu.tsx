@@ -59,10 +59,9 @@ import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
 import {
   useVipIntroEligibility,
-  vipSignupMenuLine,
   VIP_MEMBERSHIP_PURCHASE_PATH,
-  VIP_SIGNUP_MENU_LABEL,
 } from '../../hooks/useVipIntroEligibility';
+import { vipSignupMenuLine, VIP_SIGNUP_MENU_LABEL, VIP_USD_PRICE_PROPS } from './vipSignupMenuCopy';
 import { fetchQuickLinkClubs, type QuickLinkClub } from '../../utils/clubQuickLink';
 import {
   LeaderboardService,
@@ -1318,6 +1317,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             type="button"
             className={styles.vipSignupPlate}
             data-menu-top="vip-signup"
+            {...VIP_USD_PRICE_PROPS}
             onClick={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}
             aria-label={`${VIP_SIGNUP_MENU_LABEL}. ${vipSignupLine}`}
           >
@@ -1328,7 +1328,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             </span>
             <span>
               <span className={styles.vipSignupLabel}>{VIP_SIGNUP_MENU_LABEL}</span>
-              <span className={styles.vipSignupDescription}>{vipSignupLine}</span>
+              <span className={styles.vipSignupDescription} {...VIP_USD_PRICE_PROPS}>
+                {vipSignupLine}
+              </span>
             </span>
             <span className={styles.navArrow} aria-hidden="true">
               ›
