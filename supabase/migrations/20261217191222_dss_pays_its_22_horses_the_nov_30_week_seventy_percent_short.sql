@@ -71,7 +71,7 @@ DECLARE
   v_probe  boolean := COALESCE(current_setting('ca.horse_seventy_nov30_probe', true), '') = 'on';
   v_users  uuid[];
   v_case   jsonb; v_user uuid; v_amount numeric; v_owed numeric; v_rows integer; v_name text;
-  v_key    text; v_reason text; v_adj uuid; v_leg uuid;
+  v_key    text; v_reason text; v_adj uuid; v_leg uuid; v_leg_ok boolean;
   v_wallet numeric; v_after numeric; v_bank numeric; v_bank_after numeric; v_bank_open numeric;
   v_paid   numeric := 0; v_receipts jsonb := '[]'::jsonb;
 BEGIN
@@ -167,10 +167,20 @@ BEGIN
     IF (SELECT count(*) FROM public.chip_ledger WHERE idempotency_key = v_key) <> 1 THEN
       RAISE EXCEPTION 'the credit to % wrote other than one journal leg', v_name;
     END IF;
-    SELECT l.id INTO STRICT v_leg FROM public.chip_ledger l
-     WHERE l.idempotency_key = v_key AND l.amount = v_amount AND l.category = 'settlement'
-       AND l.from_type = 'club_treasury' AND l.from_entity_id = c_club
-       AND l.to_type = 'player_wallet' AND l.to_entity_id = v_user AND l.club_id = c_club;
+    -- The leg is read by its key alone and its shape checked here. Read with
+    -- the shape in the WHERE clause, production's planner walked the Deep
+    -- Stack Society bank's whole outbound history instead of the key's unique
+    -- index, and the first install was refused by the 10 s statement timeout
+    -- at this line (2026-12-17 23:27 UTC, nothing paid).
+    SELECT l.id,
+           (l.amount = v_amount AND l.category = 'settlement'
+            AND l.from_type = 'club_treasury' AND l.from_entity_id = c_club
+            AND l.to_type = 'player_wallet' AND l.to_entity_id = v_user AND l.club_id = c_club)
+      INTO STRICT v_leg, v_leg_ok
+      FROM public.chip_ledger l WHERE l.idempotency_key = v_key;
+    IF v_leg_ok IS NOT TRUE THEN
+      RAISE EXCEPTION 'the journal leg for % is not one bank-to-wallet settlement of %', v_name, v_amount;
+    END IF;
     IF (SELECT count(*) FROM public.wallet_credit_idempotency k
          WHERE k.key = v_key AND k.user_id = v_user AND k.amount = v_amount) <> 1 THEN
       RAISE EXCEPTION 'the idempotency receipt for % is missing', v_name;
