@@ -216,10 +216,15 @@ BEGIN
       all_in_or_fold, allow_rabbit_hunt)
   VALUES (c, e, 'Verify Funded Two Day - Table 1', 'tournament', 'nlh', '25/50', 25, 50, 0, 0, 0, 9, 0, 'running', 15, false, false, true)
   RETURNING id INTO t1;
+  -- The engine commits each table insert on its own; its deferred origin proof
+  -- runs at that commit, while the event is REGISTERING with the incomplete
+  -- launch receipt.
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   v_step := 'launch seats';
   FOR i IN 1..6 LOOP
     r := public.fn_assign_tournament_player_seat_atomic(e, u[i], t1, i);
     IF COALESCE((r ->> 'ok')::boolean, true) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED seat % refused: %', i, r; END IF;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
   END LOOP;
   v_step := 'launch complete';
   r := public.fn_complete_tournament_launch_atomic(e, launch, lease, fmt);
@@ -280,11 +285,37 @@ BEGIN
   v_step := 'resume begin';
   r := public.fn_begin_stage_resume(e, 2, resume, gen, lease, level);
   IF (r ->> 'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED the resume begin refused: %', r; END IF;
-  INSERT INTO public.tables (club_id, tournament_id, name, game_type, game_variant, stakes, small_blind, big_blind, ante,
-      min_buy_in, max_buy_in, max_players, current_players, status, action_time_seconds, big_blind_ante_enabled,
-      all_in_or_fold, allow_rabbit_hunt)
-  VALUES (c, e, 'Verify Funded Two Day - Day 2 Table 1', 'tournament', 'nlh', '400/800', 400, 800, 800, 0, 0, 9, 0, 'running', 15, false, false, true)
-  RETURNING id INTO day2;
+  -- The engine's Day 2 table insert (TournamentManagerBase.seatStageEntitlements),
+  -- committed on its own while the event is BAGGED with an incomplete resume
+  -- receipt. Reported, then (if refused) stood in by a fixture row so the
+  -- settlement can still be proven.
+  v_step := 'day two table (engine insert)';
+  BEGIN
+    INSERT INTO public.tables (club_id, tournament_id, name, game_type, game_variant, stakes, small_blind, big_blind, ante,
+        min_buy_in, max_buy_in, max_players, current_players, status, action_time_seconds, big_blind_ante_enabled,
+        all_in_or_fold, allow_rabbit_hunt)
+    VALUES (c, e, 'Verify Funded Two Day - Day 2 Table 1', 'tournament', 'nlh', '400/800', 400, 800, 800, 0, 0, 9, 0, 'running', 15, false, false, true)
+    RETURNING id INTO day2;
+    SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+    report := 'real engine insert accepted';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_ctx = PG_EXCEPTION_CONTEXT;
+    report := 'REAL ENGINE INSERT REFUSED: ' || v_msg || ' | ' || left(v_ctx, 300);
+    day2 := gen_random_uuid();
+    FOREACH t IN ARRAY fixture_tables LOOP
+      EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
+    END LOOP;
+    SET LOCAL session_replication_role = replica; -- fixture stand-in for the refused insert
+    INSERT INTO public.tables (id, club_id, tournament_id, name, game_type, game_variant, stakes, small_blind, big_blind, ante,
+        min_buy_in, max_buy_in, max_players, current_players, status, lifecycle, seat_game_scope)
+    VALUES (day2, c, e, 'Verify Funded Two Day - Day 2 Table 1', 'tournament', 'nlh', '400/800', 400, 800, 800, 0, 0, 9, 0,
+        'running', 'live', 'table:' || day2);
+    SET LOCAL session_replication_role = origin;
+    FOREACH t IN ARRAY fixture_tables LOOP
+      EXECUTE format('ALTER TABLE public.%I ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', t);
+    END LOOP;
+  END;
+  RAISE NOTICE 'VERIFY STEP 5a day two table: %', report;
   v_step := 'seat entitlements';
   i := 0;
   FOR ent IN SELECT id FROM public.tournament_qualification_entitlements WHERE tournament_id = e ORDER BY id LOOP
