@@ -1,0 +1,9 @@
+{
+  "id": "a-short-all-in-is-called-by-a-big-stack",
+  "rule": "A short all in is called by a big stack",
+  "words": "WHEN A PLAYER SHOVES ALL IN WITH LESS THEN 3 BB A STACK OF 20 OR MORE BB SHOULD BE CALLING WITH ALMOST ANYTHING IN A TOURNAMENT.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-26",
+  "dateSource": "earliest commit of the law (0b09c7914); the law does not state the date of the order",
+  "law": "server/src/engine/aShortAllInIsCalledByABigStack.law.test.ts"
+}

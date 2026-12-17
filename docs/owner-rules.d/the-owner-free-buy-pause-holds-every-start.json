@@ -1,0 +1,9 @@
+{
+  "id": "the-owner-free-buy-pause-holds-every-start",
+  "rule": "The owner free buy pause holds every start",
+  "words": "shut down ALL Free Buy tournaments 100% until the hand-delay problem is fixed",
+  "wordsKind": "recorded intent (the law records the order's intent, not a quote)",
+  "date": "2026-11-17",
+  "dateSource": "stated in the law",
+  "law": "tests/the-owner-free-buy-pause-holds-every-start.law.test.ts"
+}

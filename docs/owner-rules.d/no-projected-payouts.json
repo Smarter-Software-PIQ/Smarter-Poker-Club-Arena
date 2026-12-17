@@ -1,0 +1,9 @@
+{
+  "id": "no-projected-payouts",
+  "rule": "No projected payouts",
+  "words": "NEVER EVER USE 'PROJECTED PAYOUTS' ANYWHERE AND EVER. YOU ONLY USE ACTUAL REAL TIME TOTALS!",
+  "wordsKind": "verbatim",
+  "date": "2026-11-07",
+  "dateSource": "earliest commit of the law (4d830e266); the law does not state the date of the order",
+  "law": "tests/no-projected-payouts.law.test.tsx"
+}
