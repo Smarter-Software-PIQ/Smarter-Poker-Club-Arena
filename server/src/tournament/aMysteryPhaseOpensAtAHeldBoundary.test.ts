@@ -97,6 +97,7 @@ function fixture(over: Record<string, unknown> = {}) {
     satelliteQualifierBoundaryPending: false,
     isCohortSatellite: vi.fn(() => false),
     advanceHandForHandBarrier: vi.fn(),
+    syncOwedHoldRecord: vi.fn(),
     setLifecycleTimeout: vi.fn((cb: () => void) => {
       timers.push(cb);
       return timers.length as unknown as ReturnType<typeof setTimeout>;
@@ -237,5 +238,135 @@ describe('the mystery phase opens at a boundary the engine holds', () => {
     expect(base).toMatch(
       /this\.satelliteQualifierBoundaryPending \|\|\s+this\.mysteryActivationBoundaryPending\s+\)\s+return;/
     );
+  });
+});
+
+/*
+ * THE MYSTERY ACTIVATION HOLD IS AN OWED WAIT (2026-12-16). At 04:10:02 UTC on
+ * 2026-12-17 tournament 9a651506 burst its bubble, the recorded hand-for-hand
+ * interval was closed, and seven tables stayed parked 11 to 45 s for the last
+ * table's hand before MYSTERY BOUNTY OPEN. The hand-gap watch graded all seven
+ * as unintended delay. These cases execute the production recorder.
+ */
+const recorder = ts.transpileModule(
+  `class Recorder {
+  handForHandRecorded = false;
+  handForHandHoldWanted = false;
+  owedHoldRecordChain = Promise.resolve();
+  ${method('recordHandForHand')}
+  ${method('syncOwedHoldRecord')}
+  ${method('holdMysteryActivationBoundary')}
+  ${method('releaseMysteryActivationBoundary')}
+}
+return Recorder;`,
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }
+).outputText;
+
+function recording(rpc: (name: string, args: { p_active: boolean }) => Promise<unknown>) {
+  const Cls = new Function('supabase', 'reportError', recorder)({ rpc }, vi.fn());
+  return Object.assign(new Cls(), {
+    running: true,
+    tournamentId: 'mystery-owed-hold',
+    mysteryActivationBoundaryPending: false,
+    mysteryActivationBoundaryEngines: new Set(),
+    tableEngines: new Map(),
+    onBreak: false,
+    stageEndPause: null,
+    addOnDrainPending: false,
+    addOnBreakActive: false,
+    addOnBreakOwnsPause: false,
+    handForHandActive: false,
+    satelliteQualifierBoundaryPending: false,
+    successorDrainRequested: false,
+    advanceHandForHandBarrier: vi.fn(),
+  });
+}
+
+describe('the mystery activation hold is an owed wait the grader can see', () => {
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  it('the interval the bubble opened stays open through the mystery hold and closes at its release', async () => {
+    const sent: boolean[] = [];
+    const r = recording(async (_name, args) => void sent.push(args.p_active));
+    r.recordHandForHand(true); // the bubble barrier arms
+    r.holdMysteryActivationBoundary(); // the bursting bust may open the chests
+    r.recordHandForHand(false); // BUBBLE BURST
+    await settle();
+    expect(sent, 'the bubble burst closed an interval the mystery hold still owns').toEqual([true]);
+    r.releaseMysteryActivationBoundary(); // MYSTERY BOUNTY OPEN
+    await settle();
+    expect(sent).toEqual([true, false]);
+  });
+
+  it('a mystery hold with no bubble opens and closes its own interval', async () => {
+    const sent: boolean[] = [];
+    const r = recording(async (_name, args) => void sent.push(args.p_active));
+    r.holdMysteryActivationBoundary();
+    r.releaseMysteryActivationBoundary();
+    await settle();
+    expect(sent).toEqual([true, false]);
+  });
+
+  it('an end never lands before its start, however slow the start is', async () => {
+    const order: string[] = [];
+    let releaseStart!: () => void;
+    const r = recording((_name, args) => {
+      if (args.p_active) {
+        return new Promise<void>((resolve) => {
+          releaseStart = () => {
+            order.push('start answered');
+            resolve();
+          };
+        });
+      }
+      order.push('end sent');
+      return Promise.resolve();
+    });
+    r.holdMysteryActivationBoundary();
+    r.releaseMysteryActivationBoundary();
+    await settle();
+    expect(order, 'the end was sent while the start was still on the wire').toEqual([]);
+    releaseStart();
+    await settle();
+    expect(order).toEqual(['start answered', 'end sent']);
+  });
+
+  it('a stopped manager owns no hold: its last write closes the interval', async () => {
+    const sent: boolean[] = [];
+    const r = recording(async (_name, args) => void sent.push(args.p_active));
+    r.recordHandForHand(true);
+    r.mysteryActivationBoundaryPending = true;
+    r.running = false;
+    r.recordHandForHand(false); // stopHandForHandSync from the fence
+    await settle();
+    expect(sent).toEqual([true, false]);
+  });
+
+  it('a write that throws before it is sent does not break the writes behind it', async () => {
+    const sent: boolean[] = [];
+    let first = true;
+    const r = recording((_name, args) => {
+      if (first) {
+        first = false;
+        throw new Error('Unexpected database RPC');
+      }
+      sent.push(args.p_active);
+      return Promise.resolve();
+    });
+    r.holdMysteryActivationBoundary();
+    r.releaseMysteryActivationBoundary();
+    await settle();
+    expect(sent).toEqual([false]);
+  });
+
+  it('a failed write is reported and never thrown into the hold', async () => {
+    const r = recording(async () => {
+      throw new Error('fetch failed');
+    });
+    expect(() => r.holdMysteryActivationBoundary()).not.toThrow();
+    await settle();
+    expect(r.mysteryActivationBoundaryPending).toBe(true);
   });
 });

@@ -2066,7 +2066,11 @@ describe('every host mutation path obeys the durable release authority', () => {
     const heaps = [...dockerfile.matchAll(/^RUN .*--max-old-space-size=(\d+)/gm)].map((m) =>
       Number(m[1])
     );
-    expect(heaps).toEqual([1024]);
+    // 2026-12-16: 1152 (it was 1024). The emit on main finished at a 924 MiB
+    // limit and aborted at 922, with nothing left to cut from the program
+    // (scripts/ci/engine-emit-heap-headroom.mjs holds the measurement). It is
+    // still under two thirds of the builder, which is the rule below.
+    expect(heaps).toEqual([1152]);
     const limit = Number(/^BUILD_MEMORY_BYTES=(\d+)$/m.exec(imageBuilderSource)?.[1]);
     expect(limit).toBe(2048 * 1024 * 1024);
     // The builder stays bounded with no swap, and the heap leaves native and
