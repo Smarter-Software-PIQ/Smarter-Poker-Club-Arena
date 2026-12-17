@@ -437,7 +437,10 @@ jobs:
         env:
           MIG_DIR: ${{ runner.temp }}/mig
           CHANGED: ${{ runner.temp }}/in/changed.txt
-        run: node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir "$MIG_DIR" --changed "$CHANGED" --repo .
+          # Production's own installed versions (the capture job's read): a
+          # recording of SQL production already ran is not judged (2026-12-17).
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+        run: node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir "$MIG_DIR" --changed "$CHANGED" --repo . --installed "$INSTALLED"
       # Which uninstalled files are pending rather than history: the git half
       # of window-queue-rehearsal.mjs isPending (a late merge with an old stamp
       # is pending however old the stamp).
