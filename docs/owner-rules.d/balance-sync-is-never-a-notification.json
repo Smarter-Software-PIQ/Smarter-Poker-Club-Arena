@@ -1,0 +1,9 @@
+{
+  "id": "balance-sync-is-never-a-notification",
+  "rule": "Balance sync is never a notification",
+  "words": "THIS PUSH NOTIFICATION HAS GOT TO STOP APPEARING",
+  "wordsKind": "verbatim",
+  "date": "2026-10-22",
+  "dateSource": "earliest commit of the law (530bb0096); the law does not state the date of the order",
+  "law": "tests/balance-sync-is-never-a-notification.law.test.ts"
+}

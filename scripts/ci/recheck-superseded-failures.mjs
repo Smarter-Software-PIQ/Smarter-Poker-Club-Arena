@@ -22,6 +22,12 @@
  *      files AS WRITTEN AT THE RELEASE PRODUCTION NOW SERVES (git checkout of
  *      tests/e2e and playwright.config.ts at that SHA, restored afterwards), so
  *      a spec the newer release legitimately changed is not a false red.
+ *      The re-run is also TOLD that release: every variable a spec reads as "the
+ *      client release I must see" (CLIENT_RELEASE_ENV) is set to it. Until
+ *      2026-12-17 the re-run inherited the superseded SHA, so a spec that checks
+ *      build-info.json failed on the version it was told to expect, and a plain
+ *      publish overlap was reported as a reproduced defect (run 50136677814:
+ *      expected 8dfd2a73, production served cc6179b5).
  *   3. The re-run passes, or the failed tests no longer exist at that release:
  *      exit 3, a non-verdict exactly as before.
  *   4. The re-run fails: exit 4. The failure reproduced on the newer release; it
@@ -39,6 +45,19 @@ export const NON_VERDICT_EXIT = 3;
 export const REPRODUCED_EXIT = 4;
 const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
 const RESTORED_PATHS = ['tests/e2e', 'playwright.config.ts'];
+/** Every variable a production spec reads as the client release it must find live. */
+export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED_CLIENT_SHA'];
+
+/**
+ * The environment of the re-run: each client release variable the caller set
+ * names the release production now serves. A variable the caller left unset
+ * stays unset, and the engine release (EXPECTED_ENGINE_SHA) is never touched.
+ */
+export function recheckEnv(env, live) {
+  const out = { ...env };
+  for (const name of CLIENT_RELEASE_ENV) if (out[name]) out[name] = live;
+  return out;
+}
 
 /** Every test of a Playwright JSON report that ended unexpectedly, by file and title. */
 export function failedTests(report) {
@@ -162,7 +181,10 @@ function main() {
     const run = spawnSync(
       'npx',
       ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', '--pass-with-no-tests'],
-      { stdio: 'inherit', env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: recheckReport } }
+      {
+        stdio: 'inherit',
+        env: { ...recheckEnv(process.env, live), PLAYWRIGHT_JSON_OUTPUT_NAME: recheckReport },
+      }
     );
     rerunExit = run.status ?? 1;
   } finally {

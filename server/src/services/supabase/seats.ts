@@ -589,6 +589,68 @@ export type PendingLeaveSeat = {
 };
 
 /**
+ * A held departure the engine already knows about. `presettled` is the
+ * cash-out the engine started while the hand was still being presented
+ * (ServerTableEngineSeating.startHeldDepartureCashout): true means that exact
+ * occupancy's cash-out committed and its receipt was verified, so the
+ * departure is reported without a second round trip. Anything else (false,
+ * or a rejection) means nothing is known and the seat takes the ordinary door.
+ */
+export type KnownLeavingSeat = PendingLeaveSeat & {
+  presettled?: Promise<boolean>;
+};
+
+/**
+ * THE NEXT DEAL DOES NOT WAIT FOR A SLOW CASH-OUT (2026-12-17).
+ *
+ * A departing seat is kept out of the next deal by two facts the deal already
+ * reads: its durable `leave_pending = true` (the deal's candidate filter) and,
+ * once the wait below ends, the unconfirmed-cashout quarantine (#13431). The
+ * deal never needed the cash-out's ANSWER, only the chair. Waiting for it put
+ * the whole table behind one row-lock wait: production Dec 16, 307 cash-outs,
+ * 18 hit the 10 s statement_timeout and the successes ran p95 5.6 s, p99 8.5 s
+ * (edge logs); Dec 17 after the disk restore, p50 193 ms but 3 of 22 still
+ * 5.2-5.8 s. So the caller says how long the deal may wait. A cash-out still
+ * running when that ends keeps running, untouched: the same one RPC, the same
+ * arguments, the same single commit and receipt. Its outcome is delivered
+ * through the same callbacks as before, later; the caller keeps the chair
+ * quarantined until then and joins the work on stop and drain.
+ */
+export interface LeavePendingDealWait {
+  /** How long the next deal waits for this sweep's cash-outs. */
+  dealWaitMs: number;
+  /** A seat whose cash-out was still running when the wait ended. Its chair stays out of every deal until its outcome lands. */
+  onDetached: (userId: string, occupancyId: string) => void;
+  /** The cash-outs that continue after the wait. Never rejects. The engine's stop and drain join it. */
+  onDetachedWork: (work: Promise<void>) => void;
+  /** A seat whose cash-out committed after the wait ended: the returned list no longer carries it. */
+  onLateDeparted?: (userId: string, occupancyId: string) => void;
+}
+
+/** processLeavePending's last two arguments, for callers that add them only when needed. */
+export type LeavePendingTrailingArgs = [
+  knownLeavingSeats?: readonly KnownLeavingSeat[],
+  dealWait?: LeavePendingDealWait,
+];
+
+/**
+ * Departure cash-outs this process has sent and not yet heard back from, by
+ * occupancy. A later sweep that finds the same occupancy still
+ * `leave_pending` (its commit has not landed) never sends a second request:
+ * the first one's callbacks report it. Cleared when the request settles.
+ */
+const departureCashoutsInFlight = new Map<string, Promise<void>>();
+
+/** True while this process is waiting on a departure cash-out for the occupancy. */
+export function isDepartureCashoutInFlight(occupancyId: string | null | undefined): boolean {
+  return typeof occupancyId === 'string' && departureCashoutsInFlight.has(occupancyId);
+}
+
+export function __departureCashoutsInFlightForTest(): number {
+  return departureCashoutsInFlight.size;
+}
+
+/**
  * Read-only enumeration of seats marked `leave_pending = true` at a table.
  * Deliberately does NOT select `stack`: cash-out amounts come exclusively from
  * the locked read inside `atomic_seat_cashout_locked`.
@@ -689,7 +751,12 @@ export async function processLeavePending(
    * seat is ever cashed out twice, shaving a full sequential DB RTT off the
    * post-pot-push departure path.
    */
-  knownLeavingSeats?: readonly PendingLeaveSeat[]
+  knownLeavingSeats?: readonly KnownLeavingSeat[],
+  /**
+   * 2026-12-17: how long the next deal waits for these cash-outs. Absent:
+   * the sweep waits for every one of them, as it always did.
+   */
+  dealWait?: LeavePendingDealWait
 ): Promise<Array<{ userId: string; occupancyId: string }>> {
   /* Deliberately does NOT select `stack`. This query only ENUMERATES which
      seats asked to leave; the amount comes from the locked read inside
@@ -701,11 +768,20 @@ export async function processLeavePending(
   const dispatchedOccupancies = new Set<string>();
   const dispatchedUsers = new Set<string>();
   const tasks: Array<Promise<void>> = [];
+  /** Seats sent, by occupancy, and the ones whose outcome has landed. */
+  const dispatchedSeats = new Map<string, PendingLeaveSeat>();
+  const settledOccupancies = new Set<string>();
+  /** True once the deal stopped waiting: later outcomes still go to the callbacks. */
+  let detached = false;
 
   const handleSeatOutcome = (
     seat: PendingLeaveSeat,
     out: { lockedMs: number | null; failed: boolean; lightning: boolean }
   ): void => {
+    settledOccupancies.add(seat.occupancy_id);
+    // After the wait ended this boundary's diagnostic is finished: an outcome
+    // that lands later must not reopen it.
+    const trace = detached ? undefined : diagnostic;
     // LIGHTNING (2026-09-25): the player is in a live Lightning hand. Not a
     // failure and not a refusal of the leave: `leave_pending` stays set, the
     // seat is untouched, and the next pass asks again. Never reported as
@@ -718,9 +794,9 @@ export async function processLeavePending(
       // Refusal does not cancel the accepted departure. Keep the durable
       // pending flag so a new engine process reads the same occupancy after
       // restart; the in-memory countdown callback is presentation only.
-      diagnostic?.phase('departure_locked_callback');
+      trace?.phase('departure_locked_callback');
       onLocked?.(seat.user_id, out.lockedMs, seat.occupancy_id);
-      diagnostic?.phase('departure_processing');
+      trace?.phase('departure_processing');
       return;
     }
     // Any other failure: the seat is untouched (one transaction) and the next
@@ -729,13 +805,39 @@ export async function processLeavePending(
       onSeatFailed?.(seat.user_id, seat.occupancy_id);
       return;
     }
+    if (detached) {
+      // The list was returned when the deal stopped waiting; this departure is
+      // reported through the callbacks alone.
+      onDeparted?.(seat.user_id, seat.occupancy_id);
+      dealWait?.onLateDeparted?.(seat.user_id, seat.occupancy_id);
+      return;
+    }
     cashedOut.push({ userId: seat.user_id, occupancyId: seat.occupancy_id });
     // Reported here, not at the return, so a later seat's failure cannot take
     // this departure down with it (see onDeparted above).
-    diagnostic?.phase('departure_departed_callback');
+    trace?.phase('departure_departed_callback');
     onDeparted?.(seat.user_id, seat.occupancy_id);
-    diagnostic?.phase('departure_processing');
+    trace?.phase('departure_processing');
   };
+
+  /** One cash-out per occupancy per process, sent once and recorded as in flight. */
+  const dispatch = (seat: PendingLeaveSeat, run: () => Promise<void>): void => {
+    dispatchedOccupancies.add(seat.occupancy_id);
+    dispatchedUsers.add(seat.user_id);
+    dispatchedSeats.set(seat.occupancy_id, seat);
+    const task: Promise<void> = run().finally(() => {
+      if (departureCashoutsInFlight.get(seat.occupancy_id) === task) {
+        departureCashoutsInFlight.delete(seat.occupancy_id);
+      }
+    });
+    departureCashoutsInFlight.set(seat.occupancy_id, task);
+    tasks.push(task);
+  };
+  /** Already sent by this sweep, or by an earlier sweep whose answer has not landed. */
+  const alreadySent = (seat: PendingLeaveSeat): boolean =>
+    dispatchedOccupancies.has(seat.occupancy_id) ||
+    dispatchedUsers.has(seat.user_id) ||
+    departureCashoutsInFlight.has(seat.occupancy_id);
 
   // Start enumerating all leave_pending seats immediately.
   const pendingSeatsPromise = readLeavePendingSeats(tableId, diagnostic);
@@ -747,37 +849,33 @@ export async function processLeavePending(
     for (const knownSeat of knownLeavingSeats) {
       if (holdSeat?.(knownSeat.user_id, knownSeat.occupancy_id)) continue;
       if (isCashoutDestinationMissingCoolingDown(knownSeat.occupancy_id)) continue;
-      if (
-        dispatchedOccupancies.has(knownSeat.occupancy_id) ||
-        dispatchedUsers.has(knownSeat.user_id)
-      ) {
-        continue;
-      }
-      dispatchedOccupancies.add(knownSeat.occupancy_id);
-      dispatchedUsers.add(knownSeat.user_id);
-      tasks.push(
-        (async () => {
-          const out: { lockedMs: number | null; failed: boolean; lightning: boolean } = {
-            lockedMs: null,
-            failed: false,
-            lightning: false,
-          };
-          await atomicCashout(knownSeat.user_id, tableId, knownSeat.seat_number, {
-            occupancyId: knownSeat.occupancy_id,
-            leaveMode: 'voluntary',
-            onLocked: (ms) => {
-              out.lockedMs = ms;
-            },
-            onFailed: () => {
-              out.failed = true;
-            },
-            onLightningHandInProgress: () => {
-              out.lightning = true;
-            },
-          });
+      if (alreadySent(knownSeat)) continue;
+      dispatch(knownSeat, async () => {
+        const out: { lockedMs: number | null; failed: boolean; lightning: boolean } = {
+          lockedMs: null,
+          failed: false,
+          lightning: false,
+        };
+        // Settled during the push: report it, no second round trip.
+        if (knownSeat.presettled && (await knownSeat.presettled.catch(() => false))) {
           handleSeatOutcome(knownSeat, out);
-        })()
-      );
+          return;
+        }
+        await atomicCashout(knownSeat.user_id, tableId, knownSeat.seat_number, {
+          occupancyId: knownSeat.occupancy_id,
+          leaveMode: 'voluntary',
+          onLocked: (ms) => {
+            out.lockedMs = ms;
+          },
+          onFailed: () => {
+            out.failed = true;
+          },
+          onLightningHandInProgress: () => {
+            out.lightning = true;
+          },
+        });
+        handleSeatOutcome(knownSeat, out);
+      });
     }
   }
 
@@ -802,36 +900,58 @@ export async function processLeavePending(
   for (const seat of pendingSeats) {
     if (holdSeat?.(seat.user_id, seat.occupancy_id)) continue;
     if (isCashoutDestinationMissingCoolingDown(seat.occupancy_id)) continue;
-    if (dispatchedOccupancies.has(seat.occupancy_id) || dispatchedUsers.has(seat.user_id)) continue;
-    dispatchedOccupancies.add(seat.occupancy_id);
-    dispatchedUsers.add(seat.user_id);
-    tasks.push(
-      (async () => {
-        const out: { lockedMs: number | null; failed: boolean; lightning: boolean } = {
-          lockedMs: null,
-          failed: false,
-          lightning: false,
-        };
-        await atomicCashout(seat.user_id, tableId, seat.seat_number, {
-          occupancyId: seat.occupancy_id,
-          // The database applies durable forced authority for this exact occupancy.
-          leaveMode: 'voluntary',
-          onLocked: (ms) => {
-            out.lockedMs = ms;
-          },
-          onFailed: () => {
-            out.failed = true;
-          },
-          onLightningHandInProgress: () => {
-            out.lightning = true;
-          },
-        });
-        handleSeatOutcome(seat, out);
-      })()
-    );
+    if (alreadySent(seat)) continue;
+    dispatch(seat, async () => {
+      const out: { lockedMs: number | null; failed: boolean; lightning: boolean } = {
+        lockedMs: null,
+        failed: false,
+        lightning: false,
+      };
+      await atomicCashout(seat.user_id, tableId, seat.seat_number, {
+        occupancyId: seat.occupancy_id,
+        // The database applies durable forced authority for this exact occupancy.
+        leaveMode: 'voluntary',
+        onLocked: (ms) => {
+          out.lockedMs = ms;
+        },
+        onFailed: () => {
+          out.failed = true;
+        },
+        onLightningHandInProgress: () => {
+          out.lightning = true;
+        },
+      });
+      handleSeatOutcome(seat, out);
+    });
   }
   if (tasks.length > 0) {
-    await Promise.all(tasks);
+    const all = Promise.all(tasks);
+    const waitMs = dealWait?.dealWaitMs;
+    if (dealWait && typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs >= 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const landed = await Promise.race([
+        all.then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), waitMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (!landed) {
+        detached = true;
+        for (const [occupancyId, seat] of dispatchedSeats) {
+          if (!settledOccupancies.has(occupancyId)) dealWait.onDetached(seat.user_id, occupancyId);
+        }
+        dealWait.onDetachedWork(
+          all.then(
+            () => undefined,
+            (err) => reportError(err, 'processLeavePending.detached_cashout_failed', { tableId })
+          )
+        );
+        // A copy: the deal reads who left by now, and nothing added later.
+        return [...cashedOut];
+      }
+    } else {
+      await all;
+    }
   }
 
   // Each confirmed atomicCashout already updates the player count in its

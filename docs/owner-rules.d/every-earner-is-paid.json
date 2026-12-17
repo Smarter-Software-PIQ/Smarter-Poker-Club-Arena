@@ -1,0 +1,9 @@
+{
+  "id": "every-earner-is-paid",
+  "rule": "Every earner is paid",
+  "words": "IT IS AN ABSOLUTE MUST THAT PLAYERS ALWAYS 100% GET PAID OUT OF EVERY SINGLE MTT, SPIN OR HEADS UP THEY PLAY (IF THEY EARNED A PAYOUT).",
+  "wordsKind": "verbatim",
+  "date": "2026-09-01",
+  "dateSource": "earliest commit of the law (fe6609d6b); the law does not state the date of the order",
+  "law": "server/src/tournament/EveryEarnerIsPaid.law.test.ts"
+}

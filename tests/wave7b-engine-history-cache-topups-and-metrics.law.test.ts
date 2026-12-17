@@ -98,13 +98,20 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
   it('3. parallelizes leave_pending & evictExpiredSitOuts and avoids table_unlock recount lock race with heldDepartures', () => {
     const seats = read('server/src/services/supabase/seats.ts');
     const leaveFn = sliceMethod(seats, 'export async function processLeavePending(');
-    expect(leaveFn).toContain('knownLeavingSeats?: readonly PendingLeaveSeat[]');
+    // KnownLeavingSeat is PendingLeaveSeat plus the cash-out started during the
+    // push (2026-12-17, AHeldDepartureCashesOutDuringThePush.law.test.ts).
+    expect(leaveFn).toContain('knownLeavingSeats?: readonly KnownLeavingSeat[]');
+    expect(seats).toContain('export type KnownLeavingSeat = PendingLeaveSeat & {');
     expect(leaveFn).toContain(
       'const pendingSeatsPromise = readLeavePendingSeats(tableId, diagnostic);'
     );
     expect(leaveFn).toContain('dispatchedOccupancies');
     expect(leaveFn).toContain('dispatchedUsers');
-    expect(leaveFn).toContain('await Promise.all(tasks);');
+    // 2026-12-17 (ALeavingSeatsCashOutDoesNotHoldTheDeal.law.test.ts): still one
+    // parallel join of every seat's cash-out; the deal may stop waiting for it
+    // after the bound, and without a bound it is awaited whole, as before.
+    expect(leaveFn).toContain('const all = Promise.all(tasks);');
+    expect(leaveFn).toContain('await all;');
     expect(leaveFn).toContain('if (tasks.length > 0) await Promise.allSettled(tasks);');
 
     const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
@@ -127,7 +134,7 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     const client = read('server/src/services/supabase/client.ts');
     expect(client).toContain('export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;');
     expect(client).toContain('export async function warmSupabaseKeepAlivePool(');
-    expect(client).toContain('/rest/v1/');
+    expect(client).toContain("export const SUPABASE_KEEP_ALIVE_WARM_PATH = '/auth/v1/health';");
 
     const gameServer = read('server/src/GameServer.ts');
     expect(gameServer).toContain('warmSupabaseKeepAlivePool');

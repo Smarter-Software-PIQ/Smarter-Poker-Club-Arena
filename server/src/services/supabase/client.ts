@@ -138,6 +138,51 @@ type UndiciDispatcherCtor = new (opts: {
 
 const UNDICI_GLOBAL_DISPATCHER_SYMBOL = Symbol.for('undici.globalDispatcher.1');
 
+/**
+ * A HEAD REQUEST KEEPS ITS SOCKET (2026-12-17).
+ *
+ * undici closes the connection after every HEAD request it sends
+ * (client-h1.js sets kReset for HEAD, undici issue 258: "interop with
+ * misbehaving servers that may send a body in the response"). Every
+ * supabase-js count read, `.select(col, { count: 'exact', head: true })`, is
+ * a HEAD, and the engine sends about 3,170 of them an hour (edge logs,
+ * 2026-12-17 18:00-19:00 UTC: tournament_players 2,132, hand_history 483,
+ * rake_records 200, wallet_transactions 129, ...). Each one threw its warm
+ * socket away, so the next call on the pool paid a fresh TCP and TLS
+ * handshake: about one a second all day, the churn incident 1e532243 Phase 6
+ * set this pool up to end. It also made the boot warm-up's HEAD probes warm
+ * nothing.
+ *
+ * Supabase answers through Cloudflare, which never sends a body on a HEAD
+ * answer (RFC 9110 section 9.3.2), and undici already tells its parser that
+ * an answer to HEAD has no body whatever its Content-Length says, so the
+ * socket is safe to reuse. A request's own `reset` is applied after the HEAD
+ * rule, so this pool sets `reset: false` on a HEAD that asks for nothing
+ * else. Only this pool, only Supabase's origin, only HEAD; nothing about the
+ * request or its answer changes. Pinned on the real undici pool by
+ * theEngineStartsWarmAndNeverWaitsOnAColdDatabase.law.test.ts.
+ */
+interface UndiciDispatchOptions {
+  method?: string;
+  reset?: boolean | null;
+}
+type UndiciDispatcherBase = new (...args: never[]) => {
+  dispatch(opts: UndiciDispatchOptions, handler: unknown): boolean;
+};
+
+export function keepSocketsAcrossHead(Base: UndiciDispatcherCtor): UndiciDispatcherCtor {
+  const DispatcherBase = Base as unknown as UndiciDispatcherBase;
+  class KeepSocketsAcrossHead extends DispatcherBase {
+    override dispatch(opts: UndiciDispatchOptions, handler: unknown): boolean {
+      if (opts && opts.method === 'HEAD' && opts.reset == null) {
+        return super.dispatch({ ...opts, reset: false }, handler);
+      }
+      return super.dispatch(opts, handler);
+    }
+  }
+  return KeepSocketsAcrossHead as unknown as UndiciDispatcherCtor;
+}
+
 export function createSupabaseKeepAliveDispatcher(
   globalObj: Record<PropertyKey, unknown> = globalThis as unknown as Record<PropertyKey, unknown>
 ): unknown | undefined {
@@ -147,7 +192,8 @@ export function createSupabaseKeepAliveDispatcher(
       | undefined;
     const ctor = existing?.constructor;
     if (typeof ctor !== 'function') return undefined;
-    return new (ctor as UndiciDispatcherCtor)({
+    const KeepAcrossHead = keepSocketsAcrossHead(ctor as UndiciDispatcherCtor);
+    return new KeepAcrossHead({
       keepAliveTimeout: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
       keepAliveMaxTimeout: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
       connections: SUPABASE_MAX_CONNECTIONS,
@@ -334,6 +380,8 @@ function resolveSupabaseKeepAliveDispatcher(): unknown | undefined {
 }
 
 export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;
+/** The warm-up probe: a GET (never HEAD, which undici closes after) that never reaches Postgres. */
+export const SUPABASE_KEEP_ALIVE_WARM_PATH = '/auth/v1/health';
 
 export interface WarmSupabaseKeepAlivePoolOptions {
   /** Override base URL for unit testing; defaults to process SUPABASE_URL. */
@@ -351,11 +399,25 @@ export interface WarmSupabaseKeepAlivePoolOptions {
 /**
  * Boot-time HTTP/TLS keep-alive pool pre-warm (Wave 7B, 2026-12-16).
  *
- * Fires 1 lightweight `HEAD /rest/v1/` probe to trigger Node's lazy undici
+ * Fires 1 lightweight `GET /auth/v1/health` probe to trigger Node's lazy undici
  * global dispatcher initialization, initializes `sharedSupabaseDispatcher` via
  * `resolveSupabaseKeepAliveDispatcher()`, then opens `Math.max(1, connections - 1)`
  * concurrent warm TLS keep-alive sockets on that dispatcher under a strict
  * 2,000 ms deadline. Strictly best-effort: never throws and never blocks boot.
+ *
+ * A WARM SOCKET MUST SURVIVE ITS PROBE (2026-12-17). The probe was `HEAD
+ * /rest/v1/` until this date, and undici closes every connection after a HEAD
+ * request (client-h1.js sets kReset for HEAD, undici issue 258), so each of
+ * the four warm sockets was torn down the moment it answered and the first
+ * calls after every boot opened their own: the warm-up warmed nothing. The
+ * probe is now a GET, so its socket goes back to the pool, and its body is
+ * read to the end, because a body left unread or cancelled can cost the
+ * socket too. It is GoTrue's health check on the same origin (one pool per
+ * origin, so every Supabase call shares these sockets): a few bytes that never
+ * reach Postgres or its pre-request hook. GET /rest/v1/ is not an option: it
+ * builds the whole OpenAPI document (about 2.3 s at the edge on 2026-12-17).
+ * Pinned by theEngineStartsWarmAndNeverWaitsOnAColdDatabase.law.test.ts on
+ * the real undici pool.
  */
 export async function warmSupabaseKeepAlivePool(
   connections = 4,
@@ -368,7 +430,7 @@ export async function warmSupabaseKeepAlivePool(
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
-    targetUrl = new URL('/rest/v1/', parsed).toString();
+    targetUrl = new URL(SUPABASE_KEEP_ALIVE_WARM_PATH, parsed).toString();
   } catch {
     return;
   }
@@ -388,12 +450,13 @@ export async function warmSupabaseKeepAlivePool(
     const probe = async (dispatcher?: unknown): Promise<void> => {
       try {
         const res = await fetchFn(targetUrl, {
-          method: 'HEAD',
+          method: 'GET',
           headers,
           signal,
           ...(dispatcher !== undefined ? { dispatcher } : {}),
         } as RequestInit);
-        void res?.body?.cancel?.().catch(() => {});
+        // Read to the end so the socket goes back to the pool (see above).
+        await res?.arrayBuffer?.();
       } catch {
         /* best-effort warm-up: ignore transport/timeout errors */
       }

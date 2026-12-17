@@ -1,0 +1,9 @@
+{
+  "id": "a-horse-throws-at-every-player",
+  "rule": "A horse throws at every player",
+  "words": "MAKE SURE THE 'THROWABLES' AREN'T ONLY TARGETING HUMANS, ITS SHOULD BE TARGETING ANY AND ALL PLAYERS AT THE TABLE",
+  "wordsKind": "verbatim",
+  "date": "2026-11-12",
+  "dateSource": "stated in the law",
+  "law": "tests/a-horse-throws-at-every-player.law.test.ts"
+}

@@ -70,6 +70,7 @@ import {
   summarizeStyleConfigReceipts,
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
+import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -121,7 +122,7 @@ export function resolveSupabaseWorkdir(explicitWorkdir = '', repoRoot = REPO_ROO
 
 export function defaultQueryDb(
   sql,
-  { supabaseBin = 'supabase', cwd = REPO_ROOT, workdir = '' } = {}
+  { supabaseBin = 'supabase', cwd = REPO_ROOT, workdir = '', timeoutMs = 60_000 } = {}
 ) {
   const effectiveWorkdir = resolveSupabaseWorkdir(workdir, cwd);
   const args = ['db', 'query', '--linked', '-o', 'json', '--agent=no'];
@@ -134,7 +135,8 @@ export function defaultQueryDb(
     encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'pipe'],
     maxBuffer: 16 * 1024 * 1024,
-    timeout: 60_000,
+    // 60 s for the switch's own reads and writes; a read-only caller may ask for longer, never past the bound.
+    timeout: boundedReadTimeoutMs(timeoutMs),
   });
   return parseSupabaseQueryJson(stdout);
 }

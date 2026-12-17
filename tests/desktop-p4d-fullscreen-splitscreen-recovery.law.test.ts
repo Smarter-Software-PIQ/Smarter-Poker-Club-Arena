@@ -69,8 +69,8 @@ describe('LAW: PR 4D desktop fullscreen -> split-screen & tab-return recovery', 
 
     expect(cardLayout).toContain('if (isHiddenByDisplayNone()) return;');
     expect(cardLayout).toContain('Math.round(tableRenderScale(scaler) * 1000)');
-    expect(cardLayout).toContain("document.addEventListener('fullscreenchange', schedule)");
-    expect(cardLayout).toContain("window.addEventListener('resize', schedule)");
+    expect(cardLayout).toContain("document.addEventListener('fullscreenchange', scheduleExternal)");
+    expect(cardLayout).toContain("window.addEventListener('resize', scheduleExternal)");
     expect(cardLayout).toContain("fan.style.removeProperty('--sp-fan-clear-x')");
     expect(cardLayout).not.toContain('placeHiddenFans(');
 

@@ -43,6 +43,27 @@ export const VIP_INTRO_REGULAR_USD = 20;
  * 1 USD first month includes 500 Diamonds and 25 Chips (Dan, 2026-12-14).
  */
 export const VIP_INTRO_PRICE_LINE = `First Month ${VIP_INTRO_FIRST_MONTH_USD} USD With 500 Diamonds And 25 Chips, Then ${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
+/**
+ * The hamburger menu's top row (Dan, 2026-12-17: "the top setting ... should
+ * be 'sign up for vip'. where they are offered the $1 Monthly VIP for the first
+ * month 25 Chips & 500 Diamonds"). One short line per server answer, so the
+ * row never promises the first-month price to an account that pays the
+ * regular one; unknown (and the native app) names no price at all.
+ */
+export const VIP_SIGNUP_MENU_LABEL = 'Sign Up For VIP';
+export const VIP_SIGNUP_MENU_INTRO_LINE = `First Month ${VIP_INTRO_FIRST_MONTH_USD} USD With 25 Chips And 500 Diamonds`;
+export const VIP_SIGNUP_MENU_UNKNOWN_LINE = 'Unlimited Play And Every VIP Perk';
+
+export function vipSignupMenuLine(answer: {
+  eligible: boolean | null;
+  priceLine: string | null;
+  reasonLine: string | null;
+}): string {
+  if (answer.priceLine === null) return VIP_SIGNUP_MENU_UNKNOWN_LINE;
+  if (answer.eligible === true) return VIP_SIGNUP_MENU_INTRO_LINE;
+  return answer.reasonLine ?? answer.priceLine;
+}
+
 export const VIP_REGULAR_PRICE_LINE = `${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
 export const VIP_INTRO_VERIFY_CONTACT_LINE = `Verify Your Email Or Phone To Unlock The ${VIP_INTRO_FIRST_MONTH_USD} USD First Month`;
 

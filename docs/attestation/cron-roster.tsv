@@ -267,6 +267,13 @@
 # (6 * * * * -> 9 * * * *), club-tournament-leaderboard-fold (11,41 * * * * ->
 # 24,54 * * * *), and retention-sweep (23 * * * * -> 33 * * * *, keeping every
 # minute at <= 3 hourly-only jobs and all 9 heavy hourly audits >= 5m apart).
+# 2026-12-17 (Lane E, 2XL background load): active unchanged at 198. Heavy
+# sweeps leave the hourly tournament break (:50-:05), when every table pauses,
+# resumes and posts its add-ons at once: union-integrity-sweep (3 -> 6),
+# ca-ratchet-watch-hourly (56 -> 16), refresh-player-stats-hourly (51 -> 13),
+# club-tournament-leaderboard-fold (24,54 -> 12,42), and db-saturation-selftest
+# leaves ca-pay-backed-payout-shortfalls-hourly's minute (26 -> 48). All 9 heavy
+# hourly audits stay > 2 minutes apart and >= 5 from spin_unpaid_check.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -337,7 +344,7 @@ ca-payout-guarantee-check-hourly	29 * * * *
 ca-promo-profit-hourly-sweep	4-59/10 * * * *
 ca-quick-reconcile-5m	8-59/10 * * * *
 ca-rabbit-hunt-offers-prune	3-53/10 * * * *
-ca-ratchet-watch-hourly	56 * * * *
+ca-ratchet-watch-hourly	16 * * * *
 ca-resolve-cleared-incidents-hourly	23 * * * *
 ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
@@ -360,7 +367,7 @@ cashout-overdue-owner-notify	4-59/5 * * * *
 cleanup-hole-cards	0 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
-club-tournament-leaderboard-fold	24,54 * * * *
+club-tournament-leaderboard-fold	12,42 * * * *
 commander-audit-chain-nightly	35 4 * * *
 commander-purge-expired-exports	23 * * * *
 commander-test-week-auto-runner	1-59/2 * * * *
@@ -373,7 +380,7 @@ daily-missions-reset-alerts-0002-utc	2 0 * * *
 daily-missions-retention-daily	23 5 * * *
 daily-missions-reward-expiry	7 0 * * *
 daily-window-lobby-watchdog	*/5 9-10 * * *
-db-saturation-selftest	26 * * * *
+db-saturation-selftest	48 * * * *
 diamond-spin-daily-settlement	5 5,6 * * *
 flag-garbage-tournaments	15 3 * * *
 game-management-events-retention	7,17,27,37,47 * * * *
@@ -423,7 +430,7 @@ rate-limit-prune	17 3 * * *
 reconcile-club-member-daily-profit	35 0 * * *
 reconcile-ledger-integrity-6h	55 */6 * * *
 reconcile-tournament-denormals	* * * * *
-refresh-player-stats-hourly	51 * * * *
+refresh-player-stats-hourly	13 * * * *
 reliability-controller-runbooks	1-59/2 * * * *
 reliability-controller-tick	* * * * *
 resolve-friend-challenges	4,19,34,49 * * * *
@@ -450,7 +457,7 @@ tourney_money_conservation_hourly	12 * * * *
 tourney_payout_sweep_detect_daily	31 2 * * *
 training_leaderboard_refresh_every_5m	7-57/10 * * * *
 ungated-money-rpc-check	15 4 * * *
-union-integrity-sweep	3 * * * *
+union-integrity-sweep	6 * * * *
 union-law-selftest	20 0 * * *
 union-pnl-inventory-layer-precompute	22 * * * *
 union-rake-rollup-catchup	55 * * * *

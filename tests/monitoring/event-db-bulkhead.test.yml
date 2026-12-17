@@ -117,3 +117,32 @@ tests:
       - alertname: EventDbBulkheadOpen
         eval_time: 14m
         exp_alerts: []
+
+  - name: between-hands calls waiting over 250 ms fire after 5m and stay quiet at the healthy rate
+    interval: 1m
+    input_series:
+      # Healthy (Dec 17 morning): about 0.4 parked over 250 ms a minute. 3 parked a minute, all under 250.
+      - series: 'poker_event_db_bulkhead_queue_wait_ms_count{job="engine_game_server",priority="high"}'
+        values: '0+3x20 60+22x30'
+      - series: 'poker_event_db_bulkhead_queue_wait_ms_bucket{job="engine_game_server",priority="high",le="250"}'
+        values: '0+3x20 60+4x30'
+    alert_rule_test:
+      - alertname: EventDbBetweenHandsCallsWaiting
+        eval_time: 19m
+        exp_alerts: []
+      - alertname: EventDbBetweenHandsCallsWaiting
+        eval_time: 32m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+            exp_annotations:
+              summary: 'Between-hands database calls are waiting over 250 ms in the engine event bulkhead'
+              description: |
+                More than 50 high-priority (between-hands) event database calls in
+                5 minutes waited over 250 ms for an EventDatabaseBulkhead slot, for
+                5 minutes. Hands will start late. Check /health eventDbBulkhead
+                (transitFloorMs, inTransit, events) and the [EventDbBulkhead]
+                engine log lines before suspecting the database.
+              runbook: 'docs/runbooks/event-db-bulkhead.md'
+

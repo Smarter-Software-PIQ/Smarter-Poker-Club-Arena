@@ -1,0 +1,9 @@
+{
+  "id": "seat-first-starts-on-seats-not-clocks",
+  "rule": "Seat first starts on seats not clocks",
+  "words": "SPINS AND HEADS UP DO NOT HAVE 'SCHEDULED TIMES' THEY START WHEN 3 PLAYERS HAVE BOUGHT IN AND PAID FOR SPINS, AND WHEN TWO PLAYERS FOR HEADS UP!",
+  "wordsKind": "verbatim",
+  "date": "2026-09-01",
+  "dateSource": "stated in the law",
+  "law": "server/src/tournament/seatFirstStartsOnSeatsNotClocks.law.test.ts"
+}
