@@ -35,7 +35,8 @@ docker run --rm --network none --read-only \
     mtt-started-late.test.yml engine-release-owner.test.yml database-replies-lost.test.yml \
     reliability-controller-health.test.yml hand-memory-domain-missing.test.yml \
     event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml \
-    designed-cash-closed-window.test.yml pager-delivery-failing.test.yml
+    designed-cash-closed-window.test.yml pager-delivery-failing.test.yml \
+    name-and-certificate-expiry.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the

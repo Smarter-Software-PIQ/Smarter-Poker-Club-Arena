@@ -1764,6 +1764,46 @@
       "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
       "incidentClass": "monitoring_pipeline"
     },
+    "DomainRegistrationExpiresWithin21Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiresWithin21Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiresWithin7Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiryUnreadable": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
     "DomainRegistrationExpiryUnreadable": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
