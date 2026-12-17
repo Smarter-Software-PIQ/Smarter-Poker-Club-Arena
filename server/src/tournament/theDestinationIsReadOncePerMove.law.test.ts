@@ -106,7 +106,7 @@ function harness(doorReads: BalancerTable[][], entryClosed = true) {
   const planned = (tables: BalancerTable[], ageMs = 100): PlannedFromBoard => ({
     tables,
     epoch: manager.balanceBoardEpoch,
-    readAtMs: Date.now() - ageMs,
+    readAtMs: NOW - ageMs,
   });
   return { manager, planned, doorReadCount };
 }
@@ -124,7 +124,13 @@ const move = (toSeat = 3, toTableId = DESTINATION_ID, playerId = PLAYER) => ({
 const occupied = () =>
   new TournamentSeatMoveRefusedError('tournament move destination seat is occupied');
 
+// The clock is pinned: every age in this law is measured from NOW, and the
+// engine's own reads of the clock (board age, landing times, the prepared
+// plan's timestamp) see the same instant.
+const NOW = Date.UTC(2026, 11, 17, 18, 24, 15, 205);
+
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
   moveRpc.mockReset();
   reportError.mockReset();
   moveRpc.mockImplementation(async (input: any) => receipt(input));
