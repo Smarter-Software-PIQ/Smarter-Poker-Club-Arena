@@ -53,6 +53,7 @@ import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
 import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
   renderBrainWatchcountersPrometheus,
@@ -6974,6 +6975,11 @@ export class GameServer {
       // and the last failure class, so a lost receipt is visible without a shell.
       // Pure counter read; it cannot throw.
       horseHandReceipts: horseHandReceiptsSnapshot(),
+      // Per-hand decision record writes (2026-12-17): hands kept, shed (by the
+      // per-minute ceiling, the open-write ceiling, the rest after a failure),
+      // failed and timed out, so a hand without its record is visible without
+      // counting rows against hands. Pure counter read; it cannot throw.
+      horseDecisionRecords: horseDecisionRecordsTally(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),

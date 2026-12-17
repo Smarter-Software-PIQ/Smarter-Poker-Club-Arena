@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceEnclosingBlock } from './helpers/sourceWindow';
 
 const ROOT = resolve(__dirname, '..');
 const MIG = readFileSync(
@@ -117,5 +118,47 @@ describe('every Horse decision keeps its record: the table', () => {
     expect(writer).toContain('.from(HORSE_DECISION_RECORDS_TABLE)');
     expect(writer).toContain(".upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })");
     expect(writer).not.toMatch(/\.(update|delete|select)\(/);
+  });
+
+  // 2026-12-17: the writer shed 23 to 35% of the 8 PM and 9 PM hours for three evenings and nothing outside the
+  // engine could see it (the gap was found by counting rows against hands).
+  it('publishes the writer tally (kept, shed, failed, timed out) on the public health payload', () => {
+    const gs = readFileSync(resolve(ROOT, 'server/src/GameServer.ts'), 'utf8');
+    expect(gs).toMatch(
+      /import \{ horseDecisionRecordsTally \} from '\.\/services\/HorseDecisionRecords\.js';/
+    );
+    // In the same object as the other published Horse health fields.
+    const near = sliceEnclosingBlock(gs, 'horseDecisionRecords: horseDecisionRecordsTally(),');
+    expect(near).toContain('horseHandReceipts: horseHandReceiptsSnapshot(),');
+    expect(near).toContain('horseUpgradeManifest: computeHorseUpgradeActivationManifest(),');
+    const writer = readFileSync(
+      resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'),
+      'utf8'
+    );
+    for (const field of [
+      'handsWritten',
+      'decisionsWritten',
+      'writesFailed',
+      'writesTimedOut',
+      'shedInFlight',
+      'shedPerMinute',
+      'shedResting',
+      'lastError',
+    ])
+      expect(sliceEnclosingBlock(writer, 'handsWritten: 0,')).toContain(`${field}:`);
+  });
+
+  it('bounds storage by the one retention, never by a ceiling under the busiest measured minute', () => {
+    const writer = readFileSync(
+      resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'),
+      'utf8'
+    );
+    const ceiling = Number(
+      /export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = (\d+);/.exec(writer)?.[1]
+    );
+    // hand_history, seven days to 2026-12-17 06:00 CST: 229 hands in the busiest 60 seconds.
+    expect(ceiling).toBeGreaterThanOrEqual(Math.ceil(229 * 1.25));
+    // The writer never looks at who was seated to decide what to keep.
+    expect(writer).not.toMatch(/hasHuman|has_human|isHorse\b.*shed/);
   });
 });
