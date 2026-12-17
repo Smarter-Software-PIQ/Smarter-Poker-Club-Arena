@@ -22,6 +22,8 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 
+import { sliceBetween } from './helpers/sourceWindow';
+
 // @ts-expect-error plain ESM module
 import {
   OWN_STUB_DROP_LOCK_TIMEOUT_MS,
@@ -177,7 +179,9 @@ describe('the applier removes exactly the stub its own failed build left', () =>
       'cashHashRecoveryDeadline === null && !serialJournalIndex'
     );
     // It still refuses after a failed build: cleaning the stub is not installing the migration.
-    expect(loop.slice(cleanup, cleanup + 2_000)).toContain('process.exit(EXIT_REFUSED)');
+    expect(
+      sliceBetween(loop, 'await removeOwnInvalidIndex(client, ix, stateBeforeBuild)', 'let valid;')
+    ).toContain('process.exit(EXIT_REFUSED)');
   });
 
   it('the native proof runs against PostgreSQL 17 on every pull request that touches the applier', () => {
@@ -240,7 +244,11 @@ describe('a size ceiling with no sizes is not a pass', () => {
     const guards = read('scripts/ci/migration-guards-before-merge.mjs');
     const at = guards.indexOf('const unsized = unsizedConcurrentIndexFiles(');
     expect(at).toBeGreaterThan(0);
-    const block = guards.slice(at, at + 900);
+    const block = sliceBetween(
+      guards,
+      'const unsized = unsizedConcurrentIndexFiles(',
+      '// Static answers first'
+    );
     expect(block).toContain('**UNKNOWN**');
     expect(block).toContain('this is not a pass');
     expect(block).toContain('return 2;');
