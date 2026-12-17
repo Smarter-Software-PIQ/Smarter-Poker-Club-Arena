@@ -81,12 +81,32 @@ BEGIN
   END LOOP;
   SET LOCAL session_replication_role = replica; -- fixtures only
   INSERT INTO public.ca_chip_store_coverage (store, treatment, counted_by, notes) VALUES
+    -- Production's full chip store registry (read 2026-12-17).
     ('player_wallet', 'counted', 'member_wallets + member_promo', 'production registry row'),
     ('club_treasury', 'counted', 'treasuries', 'production registry row'),
     ('union_bank', 'counted', 'union_wallets', 'production registry row'),
     ('table_stack', 'counted', 'felt', 'production registry row'),
     ('prize_liability', 'counted', 'tournament_liability', 'production registry row'),
-    ('bounty_liability', 'counted', 'tournament_liability', 'production registry row')
+    ('bounty_liability', 'counted', 'tournament_liability', 'production registry row'),
+    ('agent_wallet', 'counted', 'agent_wallets', 'production registry row'),
+    ('bbj_pool', 'counted', 'bbj_pools', 'production registry row'),
+    ('chip_retirement', 'noncirculating', NULL, 'production registry row'),
+    ('club_wallet', 'counted', 'club_wallets', 'production registry row'),
+    ('credit_facility', 'uncounted', NULL, 'production registry row'),
+    ('credit_receivable', 'uncounted', NULL, 'production registry row'),
+    ('escrow', 'counted', 'ticket_escrow', 'production registry row'),
+    ('insurance_bank', 'counted', 'club_insurance + union insurance_wallet', 'production registry row'),
+    ('issuance_reserve', 'noncirculating', NULL, 'production registry row'),
+    ('leaderboard_round', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('opening_setup', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('promo_wallet', 'counted', 'club_promo + agent_promo + union promo_wallet', 'production registry row'),
+    ('rakeback_payable', 'uncounted', NULL, 'production registry row'),
+    ('refund_payable', 'uncounted', NULL, 'production registry row'),
+    ('settlement_suspense', 'uncounted', NULL, 'production registry row'),
+    ('spin_reserve', 'counted', 'spin_pools + union spin_reserve_wallet', 'production registry row'),
+    ('system_burn', 'noncirculating', NULL, 'production registry row'),
+    ('system_mint', 'noncirculating', NULL, 'production registry row'),
+    ('union_wallet', 'counted', 'union_wallets', 'production registry row')
   ON CONFLICT (store) DO NOTHING;
   INSERT INTO auth.users (id, email) VALUES ('2d1cd6c3-5700-4af9-a271-d4863fdab20d', 'system-actor@players.example')
   ON CONFLICT (id) DO NOTHING;
