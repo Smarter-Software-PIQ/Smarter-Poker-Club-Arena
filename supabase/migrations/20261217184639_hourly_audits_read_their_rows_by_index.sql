@@ -1,5 +1,5 @@
 -- 20261217184639_hourly_audits_read_their_rows_by_index
--- @live-proof: ((SELECT count(*) = 5 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('idx_tournament_payouts_paid_positive', 'idx_rake_records_satellite_seat_by_satellite', 'idx_tables_union_game_live', 'idx_tables_private_union_visible', 'idx_tournaments_private_union_visible') AND i.indisvalid AND i.indisready AND i.indislive) AND to_regclass('public.idx_tournament_payouts_paid_money') IS NULL AND to_regclass('public.idx_user_daily_challenges_daily_streak') IS NULL AND (SELECT pg_catalog.pg_get_functiondef('public.fn_satellite_conservation_audit(integer)'::regprocedure) LIKE '%ANY (ARRAY(SELECT sats.id::text FROM sats))%'))
+-- @live-proof: ((SELECT count(*) = 5 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('idx_tournament_payouts_paid_positive', 'idx_rake_records_satellite_seat_by_satellite', 'idx_tables_union_game_live', 'idx_tables_private_union_visible', 'idx_tournaments_private_union_visible') AND i.indisvalid AND i.indisready AND i.indislive) AND (SELECT pg_catalog.pg_get_functiondef('public.fn_satellite_conservation_audit(integer)'::regprocedure) LIKE '%ANY (ARRAY(SELECT sats.id::text FROM sats))%'))
 --
 -- THE HOURLY AUDITS READ THEIR ROWS BY INDEX (2026-12-17, Lane E of the 2XL swarm)
 --
@@ -29,7 +29,8 @@
 -- Changes (indexes only change how rows are found, never which):
 --   * idx_tournament_payouts_paid_positive (paid_at) WHERE amount > 0, the
 --     same row set as the broken index (user_id is NOT NULL), and the broken
---     index is dropped (0 scans; it can only cost writes).
+--     index is dropped by 20261217193718 in the maintenance window (0 scans;
+--     it can only cost writes).
 --   * idx_rake_records_satellite_seat_by_satellite on the seat award's
 --     satellite_id text, and fn_satellite_conservation_audit reads the day's
 --     satellites through it. Identity: fn_award_satellite_seat writes
@@ -48,7 +49,7 @@
 --     are the governance check's own WHERE clauses, so the check counts
 --     exactly the same rows from indexes that hold only those rows (today: a
 --     few live union tables and none of the private ones).
---   * idx_user_daily_challenges_daily_streak is dropped: its predicate
+--   * idx_user_daily_challenges_daily_streak is dropped (by 20261217193718): its predicate
 --     requires assigned_date ~ '^\d{4}-\d{2}-\d{2}$', no function and no
 --     client query carries that clause, and it has 0 scans in every snapshot
 --     epoch; it only cost a write per completed challenge.
@@ -80,12 +81,12 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tournaments_private_union_visible
   ON public.tournaments (id)
   WHERE COALESCE(is_private, false) AND union_id IS NOT NULL;
 
--- The two unusable indexes are dropped CONCURRENTLY, outside the transaction:
--- a plain DROP INDEX takes ACCESS EXCLUSIVE on tournament_payouts and
--- user_daily_challenges (scripts/ci/migration-table-size-and-lock-guard.mjs).
-DROP INDEX CONCURRENTLY IF EXISTS public.idx_tournament_payouts_paid_money;
-
-DROP INDEX CONCURRENTLY IF EXISTS public.idx_user_daily_challenges_daily_streak;
+-- The two unusable indexes are dropped by the companion window migration
+-- 20261217193718 in the 04:00 Chicago break: a plain DROP INDEX takes ACCESS
+-- EXCLUSIVE on tournament_payouts and user_daily_challenges
+-- (scripts/ci/migration-table-size-and-lock-guard.mjs), and the applier admits
+-- nothing but CREATE INDEX CONCURRENTLY IF NOT EXISTS before BEGIN
+-- (scripts/ci/migration-concurrent-preamble.mjs).
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';

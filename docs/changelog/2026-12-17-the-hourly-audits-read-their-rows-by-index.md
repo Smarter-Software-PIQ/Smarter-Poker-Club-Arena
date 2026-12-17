@@ -46,3 +46,21 @@ refuses it (the pre-merge DDL guard check and
 named it). Both drops now run as `DROP INDEX CONCURRENTLY IF EXISTS` before the
 verifying transaction, the same route the five new indexes take. The live proof
 is unchanged: both old names must be gone.
+
+## Follow-up 2: the two drops move to the maintenance window
+
+`DROP INDEX CONCURRENTLY` before `BEGIN;` is refused by the applier, which
+admits only `CREATE INDEX CONCURRENTLY IF NOT EXISTS` there
+(`scripts/ci/migration-concurrent-preamble.mjs`;
+`tests/unit/aMergedMigrationIsInstallable.test.ts` and the Phase 4 hygiene law
+both named it). The lock guard's own message had advised that route, so two
+gates gave advice that could not be followed together. The two drops now live
+in `20261217193718_the_hourly_audits_drop_their_two_unusable_indexes_in_the_mai`,
+a `-- @install-window: daily-maintenance` file that installs in the 04:00
+Chicago break, refuses to run unless `idx_tournament_payouts_paid_positive` is
+valid, and refuses to drop a unique, primary, replica-identity or
+constraint-backed index. Its live proof carries the "both old names are gone"
+check that moved out of 20261217184639. The guard no longer advises
+`DROP INDEX CONCURRENTLY`, and
+`tests/a-lock-guard-advises-only-an-installable-route.law.test.ts` keeps its
+advice on the one route that installs.
