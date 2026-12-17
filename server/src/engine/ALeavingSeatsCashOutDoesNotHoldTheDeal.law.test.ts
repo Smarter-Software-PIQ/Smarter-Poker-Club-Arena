@@ -184,7 +184,12 @@ function dealable(engine: any, seat: { occupancy_id: string; leave_pending?: boo
   return seat.leave_pending !== true && !engine.isCashoutOutcomeUnconfirmed(seat.occupancy_id);
 }
 
-async function runSettlementBoundary(ordering: 'today' | 'bounded', scenario: Scenario) {
+async function runSettlementBoundary(
+  ordering: 'today' | 'bounded',
+  scenario: Scenario,
+  // The pinned fake clock, read inside the describe block where beforeEach fixes it.
+  clock: () => number
+) {
   const money = mockDatabase(scenario);
   vi.mocked(pushFinancialUpdate).mockClear();
   const engine = cashTable(ordering);
@@ -195,10 +200,10 @@ async function runSettlementBoundary(ordering: 'today' | 'bounded', scenario: Sc
     reported.push(occupancyId);
     remember(userId, occupancyId);
   };
-  const started = Date.now();
+  const started = clock();
   let releasedAt: number | null = null;
   const boundary = engine.readCashHandDepartures().then((r: any) => {
-    releasedAt = Date.now() - started;
+    releasedAt = clock() - started;
     return r;
   });
   await vi.advanceTimersByTimeAsync(20_000);
@@ -213,6 +218,7 @@ async function runSettlementBoundary(ordering: 'today' | 'bounded', scenario: Sc
 describe("a leaving seat's cash-out does not hold the next deal", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T18:13:00Z'));
     vi.restoreAllMocks();
   });
   afterEach(() => {
@@ -223,8 +229,8 @@ describe("a leaving seat's cash-out does not hold the next deal", () => {
   it.each(SCENARIOS)(
     '$name: identical requests, receipts and final outcome to today; the deal is released by 1.5 s',
     async (scenario) => {
-      const today = await runSettlementBoundary('today', scenario);
-      const bounded = await runSettlementBoundary('bounded', scenario);
+      const today = await runSettlementBoundary('today', scenario, () => Date.now());
+      const bounded = await runSettlementBoundary('bounded', scenario, () => Date.now());
 
       // MONEY: exactly one request, byte-identical arguments, either ordering.
       expect(today.money).toHaveLength(1);
