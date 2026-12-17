@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
@@ -42,11 +43,14 @@ const sh = (args, ok = '') => {
 };
 
 /** Every version already spoken for: this tree, main, and every remote branch. */
+const takenNames = new Set();
 function takenVersions() {
   const taken = new Set();
   const add = (name) => {
-    const m = /(\d{14})_/.exec(name);
-    if (m) taken.add(m[1]);
+    const m = /(\d{14})_([a-z0-9_]+)\.sql$/.exec(name);
+    if (!m) return;
+    taken.add(m[1]);
+    takenNames.add(m[2].slice(0, 55));
   };
 
   if (existsSync(DIR)) readdirSync(DIR).forEach(add);
@@ -73,10 +77,26 @@ function stamp(d) {
          `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
 }
 
-const slug = (process.argv.slice(2).join(' ') || 'migration')
-  .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
+const fullSlug = (process.argv.slice(2).join(' ') || 'migration')
+  .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+let slug = fullSlug.slice(0, 60);
 
 const taken = takenVersions();
+// A NAME IS NEVER REUSED (2026-12-17). The installers and gates also match the
+// ledger by name, cut at 55 characters. Two Horse options whose names share
+// their first 37 characters produced two files named
+// horse_option_register_holdem_tournament_opener_facing_rerais; the first
+// installed and the second (20261217162721) then read as ALREADY-APPLIED on
+// every dispatch. When the cut name is taken, the tail becomes a hash of the
+// WHOLE description, so the name is unique inside its first 55 characters.
+if (takenNames.has(slug.slice(0, 55))) {
+  for (let salt = 0; ; salt++) {
+    const tag = createHash('sha256').update(`${fullSlug}#${salt}`).digest('hex').slice(0, 8);
+    const candidate = `${fullSlug.slice(0, 46).replace(/_+$/, '')}_${tag}`;
+    if (!takenNames.has(candidate.slice(0, 55))) { slug = candidate; break; }
+  }
+  console.error(`name taken by another migration; using ${slug}`);
+}
 const now = new Date();
 let version = stamp(now);
 let bumped = 0;

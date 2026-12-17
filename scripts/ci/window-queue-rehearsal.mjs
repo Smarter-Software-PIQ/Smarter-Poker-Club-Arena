@@ -38,6 +38,7 @@ import {
 } from './maintenance-window-migrations.mjs';
 import { matchedByName, supersededBy } from './check-migrations-are-live.mjs';
 import { loadAliases } from './migration-aliases.mjs';
+import { ledgerIndex, migrationFiles } from './migration-ledger-match.mjs';
 
 export const MIGRATION_FILE = /^(\d{14})_[a-z0-9_]+\.sql$/;
 
@@ -95,7 +96,9 @@ export function isPending(name, version, installed, evidence = {}) {
   const names = evidence.recordedNames;
   if (names && names.size) {
     const prefixes = new Set([...names].map((n) => n.slice(0, 55)));
-    if (matchedByName(name, names, prefixes)) return false;
+    // A name row another file owns is not this file's record (2026-12-17,
+    // scripts/ci/migration-ledger-match.mjs): such a file is still judged below.
+    if (!evidence.foreignOnly?.(name) && matchedByName(name, names, prefixes)) return false;
   }
   if (evidence.aliasedFiles?.has(name)) return false;
   if (evidence.recentlyAdded?.has(name)) return true;
@@ -212,6 +215,22 @@ export function evidenceFromEnv(env = process.env, repo) {
           .filter(Boolean)
       )
     : null;
+  let foreignOnly = null;
+  if (namesText) {
+    try {
+      const ledger = ledgerIndex(
+        namesText
+          .split('\n')
+          .map((l) => l.split('\t'))
+          .filter((c) => c[0] && c[1])
+          .map((c) => ({ version: c[0].trim(), name: c[1].trim() })),
+        migrationFiles(repo)
+      );
+      foreignOnly = (name) => ledger.foreignOnly(name);
+    } catch {
+      foreignOnly = null;
+    }
+  }
   const addedText = read(env.RECENTLY_ADDED);
   const recentlyAdded = addedText
     ? new Set(
@@ -229,6 +248,7 @@ export function evidenceFromEnv(env = process.env, repo) {
     recordedNames: recordedNames && recordedNames.size ? recordedNames : null,
     recentlyAdded: recentlyAdded && recentlyAdded.size ? recentlyAdded : null,
     aliasedFiles,
+    foreignOnly,
   };
 }
 

@@ -96,6 +96,7 @@ import {
 import { splitConcurrentPreamble } from './migration-concurrent-preamble.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
 import { readMigrationCorpus } from './read-migration-corpus.mjs';
+import { ledgerIndex, migrationFiles } from './migration-ledger-match.mjs';
 
 const DIR = 'supabase/migrations';
 const APPLIER = fileURLToPath(new URL('./apply-recorded-migration.mjs', import.meta.url));
@@ -197,12 +198,9 @@ try {
       declared.map((f) => f.slice(15, -4).slice(0, 55)),
     ]
   );
-  const versions = new Set(recorded.map((r) => r.version));
-  const names = new Set(recorded.map((r) => r.name));
-  queued = declared.filter((f) => {
-    const slug = f.slice(15, -4);
-    return !versions.has(f.slice(0, 14)) && !names.has(slug) && !names.has(slug.slice(0, 55));
-  });
+  // A name row another file owns is not this file's record (2026-12-17).
+  const ledger = ledgerIndex(recorded, migrationFiles());
+  queued = declared.filter((f) => !ledger.isRecorded(f));
 } catch (e) {
   finish(3, `UNKNOWN - could not read schema_migrations: ${e.message}`);
 }

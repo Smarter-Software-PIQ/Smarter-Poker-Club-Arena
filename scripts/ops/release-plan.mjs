@@ -63,6 +63,7 @@ import {
 } from '../ci/maintenance-window-migrations.mjs';
 import { splitConcurrentPreamble } from '../ci/migration-concurrent-preamble.mjs';
 import { supersededBy } from '../ci/check-migrations-are-live.mjs';
+import { ledgerIndex, migrationFiles } from '../ci/migration-ledger-match.mjs';
 
 export const VERDICTS = Object.freeze({
   READY: 'READY',
@@ -385,14 +386,9 @@ async function readQueue(deps, declared, includeInstalled) {
     const { rows } = await client.query(
       `SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version, name`
     );
-    const versions = new Set(rows.map((r) => r.version));
-    const names = new Set(rows.map((r) => r.name));
-    const queued = candidates.filter((d) => {
-      const slug = d.file.slice(15, -4);
-      return (
-        !versions.has(d.file.slice(0, 14)) && !names.has(slug) && !names.has(slug.slice(0, 55))
-      );
-    });
+    // A name row another file owns is not this file's record (2026-12-17).
+    const ledger = ledgerIndex(rows, migrationFiles());
+    const queued = candidates.filter((d) => !ledger.isRecorded(d.file));
     return {
       state: 'read',
       queued,

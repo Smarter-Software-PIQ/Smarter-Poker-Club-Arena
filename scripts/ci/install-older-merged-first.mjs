@@ -67,6 +67,7 @@
  *          --migration <file> --ssl-root-cert <path> [--dry-run]
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { ledgerIndex } from './migration-ledger-match.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
@@ -95,12 +96,9 @@ const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 export function pendingOlderFiles({ target, files, readSql, installed }) {
   const t = FILE.exec(target);
   if (!t) throw new Error(`"${target}" is not a migration filename`);
-  const versions = new Set();
-  const names = new Set();
-  for (const r of installed) {
-    versions.add(String(r.version));
-    names.add(String(r.name));
-  }
+  // Recorded by version, or by a name row no other file owns
+  // (scripts/ci/migration-ledger-match.mjs, 2026-12-17).
+  const recorded = ledgerIndex(installed, files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
@@ -109,7 +107,7 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
     if (!m) continue;
     const [, version, slug] = m;
     if (version < ORDER_FLOOR || version >= t[1]) continue;
-    if (versions.has(version) || names.has(slug) || names.has(slug.slice(0, 55))) continue;
+    if (recorded.isRecorded(f)) continue;
     const sql = readSql(f);
     if (supersededBy(sql, files)) {
       superseded.push(f);
@@ -215,12 +213,9 @@ export function pendingNewerDrainFiles({
     ? utcVersionAt(cycleWin.cycleStartMs - THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES * 60_000)
     : null;
 
-  const versions = new Set();
-  const names = new Set();
-  for (const r of installed) {
-    versions.add(String(r.version));
-    names.add(String(r.name));
-  }
+  // Recorded by version, or by a name row no other file owns
+  // (scripts/ci/migration-ledger-match.mjs, 2026-12-17).
+  const recorded = ledgerIndex(installed, files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
@@ -230,7 +225,7 @@ export function pendingNewerDrainFiles({
     if (!m) continue;
     const [, version, slug] = m;
     if (version < ORDER_FLOOR || version <= t[1]) continue;
-    if (versions.has(version) || names.has(slug) || names.has(slug.slice(0, 55))) continue;
+    if (recorded.isRecorded(f)) continue;
     const sql = readSql(f);
     if (supersededBy(sql, files)) {
       superseded.push(f);

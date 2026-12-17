@@ -31,6 +31,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { ledgerIndex, migrationFiles } from './migration-ledger-match.mjs';
 
 export const MIGRATION_DIR = join('supabase', 'migrations');
 const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
@@ -72,12 +73,9 @@ export function windowMigrationCreators(root) {
 }
 
 /** "Queued" exactly as the window installer reads it: no version or name row. */
-export function isRecorded(file, recorded) {
-  const version = file.slice(0, 14);
-  const slug = file.slice(15, -4);
-  return recorded.some(
-    (row) => row.version === version || row.name === slug || row.name === slug.slice(0, 55)
-  );
+export function isRecorded(file, recorded, files = migrationFiles()) {
+  // A name row another file owns is not this file's record (2026-12-17).
+  return ledgerIndex(recorded, files).isRecorded(file);
 }
 
 /** The bytes protected main holds for this file, or null when they cannot be read. */

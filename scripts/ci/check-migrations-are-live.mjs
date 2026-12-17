@@ -97,6 +97,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { loadAliases } from './migration-aliases.mjs';
+import { ledgerIndex } from './migration-ledger-match.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
@@ -738,6 +739,21 @@ function main() {
   );
   if (recorded.size === 0) die('schema_migrations returned no names at all');
   const recordedPrefixes = new Set([...recorded].map((n) => n.slice(0, NAME_PREFIX)));
+  // A NAME ROW ANOTHER FILE OWNS IS NOT THIS FILE'S RECORD (2026-12-17). Two
+  // different migrations shared one 60-character name; the first installed and
+  // step 1 then read the second as live for good. Such a file goes on to
+  // objects and proofs. scripts/ci/migration-ledger-match.mjs.
+  const ledger = ledgerIndex(
+    rows(
+      psql(
+        `select version || '|' || name from supabase_migrations.schema_migrations where name is not null`
+      )
+    ).map((line) => {
+      const i = line.indexOf('|');
+      return { version: line.slice(0, i), name: line.slice(i + 1) };
+    }),
+    readdirSync(DIR)
+  );
   if (!/^\d{8,14}$/.test(floor))
     die(`the window floor ${JSON.stringify(floor)} is not a version stamp`);
   const appliedMd5ByVersion = new Map(
@@ -770,7 +786,7 @@ function main() {
   const superseded = [];
   for (const file of files) {
     const slug = file.slice(file.indexOf('_') + 1, -4);
-    if (matchedByName(file, recorded, recordedPrefixes)) continue;
+    if (!ledger.foreignOnly(file) && matchedByName(file, recorded, recordedPrefixes)) continue;
     if (aliasedLive(file)) continue;
     const sql = readFileSync(join(DIR, file), 'utf8');
     if (matchedByOwnBytes(file, sql, appliedMd5ByVersion)) continue;

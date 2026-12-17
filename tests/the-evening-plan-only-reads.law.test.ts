@@ -153,6 +153,8 @@ describe('the evening plan only reads', () => {
           '../ci/maintenance-window-migrations.mjs',
           '../ci/migration-concurrent-preamble.mjs',
           '../ci/check-migrations-are-live.mjs',
+          // read-only: indexes ledger rows against the file listing (2026-12-17)
+          '../ci/migration-ledger-match.mjs',
         ],
         `unexpected local import ${spec}`
       ).toContain(spec);

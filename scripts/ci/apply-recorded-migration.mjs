@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readOwnerMigrationWindow, ownerWindowState } from './owner-window-migration.mjs';
+import { ledgerIndex, migrationFiles } from './migration-ledger-match.mjs';
 /**
  * ===========================================================================
  *  APPLY ONE MERGED-BUT-UNAPPLIED MIGRATION, FROM ITS OWN BYTES
@@ -466,7 +467,9 @@ try {
       WHERE version = $1 OR name = $2 OR name = left($2, 55)`,
     [version, slug]
   );
-  already = rows;
+  // A row matched by name that is ANOTHER file's own record is not this
+  // file's record (scripts/ci/migration-ledger-match.mjs, 2026-12-17).
+  already = ledgerIndex(rows, migrationFiles()).rowsFor(file);
 } catch (e) {
   await client.end().catch(() => {});
   unknown(`could not read schema_migrations: ${e.message}`);

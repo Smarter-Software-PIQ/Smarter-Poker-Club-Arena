@@ -280,6 +280,12 @@ jobs:
                 # An earlier applier run's newer-drain step can install this file while
                 # still finishing its own work (e.g. #48911685588). Check
                 # schema_migrations read-only before posting a false refusal alert.
+                # A NAME ROW ANOTHER FILE OWNS IS NOT THIS FILE (2026-12-17): run
+                # 50171827859 answered ALREADY-APPLIED for 20261217162721 by naming
+                # version 20261214041555, a different migration with the same
+                # 60-character name, and ended green with nothing installed. The
+                # rows are judged by scripts/ci/migration-ledger-match.mjs; an
+                # unreadable answer is empty, which is REFUSED, never recorded.
                 if [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
                    && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
                    && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
@@ -298,13 +304,13 @@ jobs:
                     (async () => {
                       await client.connect();
                       const { rows } = await client.query(
-                        "SELECT version FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55) LIMIT 1",
+                        "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
                         [version, slug]
                       );
                       await client.end();
-                      if (rows.length > 0) process.stdout.write(String(rows[0].version || version));
+                      process.stdout.write(JSON.stringify(rows));
                     })().catch(() => { client.end().catch(() => {}); });
-                  ' 2>/dev/null)
+                  ' 2>/dev/null | node scripts/ci/migration-ledger-match.mjs "$MIGRATION_FILE" 2>/dev/null)
                   if [[ -n "$already_recorded" ]]; then
                     echo "[apply] ALREADY-APPLIED (drained by earlier run): $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
                     echo "code=0" >> "$GITHUB_OUTPUT"
