@@ -89,4 +89,48 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_process_hand_post_commit_obligations_with
 COMMENT ON FUNCTION public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt(uuid, uuid, uuid, uuid) IS
   'The post-commit envelope unchanged, plus the hand''s accepted F06 permit read back in the same transaction (no lock, no write) so the engine''s accepted finish needs no second round trip. 2026-12-17.';
 
+-- The probe runs the new body once and undoes it. On production it replays the
+-- newest completed tournament envelope (the envelope's own already-completed
+-- answer takes no lock and writes nothing) and requires its accepted permit to
+-- come back; everywhere it also requires an unknown hand to answer not_found
+-- with no receipt. Fixtures are read through the hand_number index (0.2 ms).
+-- @probe-for: public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt
+DO $probe$
+DECLARE
+  h record;
+  v jsonb;
+BEGIN
+  SELECT p.permit_id, p.tournament_id, p.generation, p.evidence_id INTO h
+    FROM (SELECT c0.hand_id, c0.table_id, c0.hand_number,
+                 c0.post_commit_payload IS NOT NULL AS has_payload,
+                 c0.post_commit_completed_at
+            FROM public.hand_atomic_commits c0
+           ORDER BY c0.hand_number DESC
+           LIMIT 2000) c
+    JOIN smarter_private.f06_hand_permits p
+      ON p.table_id = c.table_id AND p.hand_number = c.hand_number
+   WHERE c.has_payload AND c.post_commit_completed_at IS NOT NULL
+     AND p.state = 'accepted' AND p.evidence_id = c.hand_id
+   LIMIT 1;
+  IF FOUND THEN
+    v := public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt(
+      h.evidence_id, h.tournament_id, h.generation, h.permit_id);
+    IF (v->>'ok') IS DISTINCT FROM 'true'
+       OR (v->'f06_finish'->>'permit_id') IS DISTINCT FROM h.permit_id::text
+       OR (v->'f06_finish'->>'state') IS DISTINCT FROM 'accepted'
+       OR (v->'f06_finish'->>'evidence_id') IS DISTINCT FROM h.evidence_id::text
+       OR jsonb_typeof(v->'f06_finish'->'lease_current') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'probe: the accepted permit was not read back: %', v;
+    END IF;
+  END IF;
+  v := public.fn_ca_process_hand_post_commit_obligations_with_f06_receipt(
+    gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
+  IF (v->>'reason') IS DISTINCT FROM 'not_found' OR v ? 'f06_finish' THEN
+    RAISE EXCEPTION 'probe: the plain answer changed: %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
