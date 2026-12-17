@@ -262,6 +262,45 @@ jobs:
         run: bash .github/scripts/audit-publish-provenance.sh
 
   # ───────────────────────────────────────────────────────────────────────────
+  # EVERY PUBLISHED CLIENT GETS A COMPLETE VERDICT (2026-12-17).
+  #
+  # Post-Deploy E2E keeps one running and one pending client lane, and a newer
+  # run replaces the pending one (runs 50031213162 and 50044557336 on
+  # 2026-12-17). The recorder files that as "the run that replaced it carries
+  # the verdict" and check-main-is-green steps over cancelled runs, so nothing
+  # checked that a later verdict really covered the replaced publish. This job
+  # names, for every publish in the last 30 hours, the complete client verdict
+  # (its own or a newer run's, which tested it or a descendant) that covers it,
+  # and fails when a publish has none after 6 hours. Read-only; exit 3 (could
+  # not read) is a failure here too, never a pass.
+  # scripts/ci/every-publish-gets-a-verdict.mjs;
+  # tests/every-publish-gets-a-verdict.law.test.ts.
+  # ───────────────────────────────────────────────────────────────────────────
+  every_publish_has_a_verdict:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null
+    name: Every published client has a complete verdict
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Name the verdict that covers every publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node scripts/ci/every-publish-gets-a-verdict.mjs "$GITHUB_REPOSITORY" 30 6 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ───────────────────────────────────────────────────────────────────────────
   # THE SAME QUESTION, ASKED OF THE ENGINE.
   #
   # The job above asks whether the CLIENT bundle is main. Nothing asked it of
