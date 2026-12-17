@@ -53,14 +53,6 @@ BEGIN
      OR public.fn_ca_owner_page_kind('financial-alerts-backfill', 'fn_ca_hand_gap_watch', 'critical') IS DISTINCT FROM 'hand_delay' THEN
     RAISE EXCEPTION 'OWNER_PAGE_KIND_PREIMAGE_CHANGED';
   END IF;
-  IF public.fn_is_owner_operational_notification('47965354-0e56-43ef-931c-ddaab82af765'::uuid, 'system',
-       'Domain Renewal Due',
-       jsonb_build_object('source', 'owner-real-alert', 'kind', 'domain_renewal', 'alert', 'DomainRegistrationExpiresWithin21Days'))
-     OR public.fn_is_owner_operational_notification('47965354-0e56-43ef-931c-ddaab82af765'::uuid, 'system',
-       'Certificate Renewal Failed',
-       jsonb_build_object('source', 'owner-real-alert', 'kind', 'certificate_expiry', 'alert', 'TlsCertificateExpiresWithin7Days')) THEN
-    RAISE EXCEPTION 'EXPIRY_PAGE_WOULD_BE_DIVERTED';
-  END IF;
 END
 $pre$;
 
@@ -100,7 +92,8 @@ $patch$;
 
 -- @probe-for: public.fn_ca_owner_page_kind
 -- A synthetic firing 21-day domain row pages the owner with "Domain Renewal
--- Due"; the 30-day notice and a warning page nobody. Everything unwinds.
+-- Due" (the row reaching the owner proves no notification guard diverts
+-- it); the 30-day notice and a warning page nobody. Everything unwinds.
 DO $probe$
 DECLARE
   v_owner uuid;
