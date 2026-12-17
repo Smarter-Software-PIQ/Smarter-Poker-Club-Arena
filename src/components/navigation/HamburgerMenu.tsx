@@ -57,6 +57,11 @@ import { CLUB_ARENA_SUPPORT_NAV, getClubArenaNavigation } from '../../config/clu
 import { switchClubTarget } from '../../utils/clubScopedPath';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
+import {
+  useVipIntroEligibility,
+  VIP_MEMBERSHIP_PURCHASE_PATH,
+} from '../../hooks/useVipIntroEligibility';
+import { vipSignupMenuLine, VIP_SIGNUP_MENU_LABEL, VIP_USD_PRICE_PROPS } from './vipSignupMenuCopy';
 import { fetchQuickLinkClubs, type QuickLinkClub } from '../../utils/clubQuickLink';
 import {
   LeaderboardService,
@@ -185,12 +190,20 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   );
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
   const [isVIP, setIsVIP] = useState(false);
+  /* Sign Up For VIP is the top row for everyone who is not a member (Dan
+     2026-12-17). `isVIP` starts false before the profile is read, so "not a
+     member" is only believed once that read has answered: a member is never
+     shown a sign-up plate while the drawer loads. */
+  const [vipKnown, setVipKnown] = useState(false);
   /* An unverified player is offered the welcome package (30-day VIP card and
      500 diamonds) from here too (2026-10-23): invite signups land in Club
      Arena, not the Hub home screen, so the Hub menu entry alone was never seen. */
   const [phoneUnverified, setPhoneUnverified] = useState(false);
   const [isPlatformStaff, setIsPlatformStaff] = useState(false);
   const { diamonds: diamondBalance } = useWalletStore();
+  const showVipSignup = !!user?.id && vipKnown && !isVIP;
+  const vipIntro = useVipIntroEligibility(isOpen && showVipSignup);
+  const vipSignupLine = vipSignupMenuLine(vipIntro);
   // Bible V8 §11.1: User table settings (12 toggles) from Supabase
   const {
     settings: tableSettings,
@@ -858,6 +871,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             /* `profiles.show_stack_bb` is NOT read here any more — see the note
                where the second query used to be. */
             setIsVIP(data.is_vip || data.tier === 'vip' || false);
+            setVipKnown(true);
             /* Dan 2026-12-03: every player who has not verified their phone
                number yet (including VIP / null rows) must see the top-of-menu
                Verify Your Phone Number link right under their profile card. */
@@ -1293,6 +1307,36 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             Close
           </button>
         </div>
+
+        {/* Sign Up For VIP: the top setting (Dan 2026-12-17). It opens the
+            membership tab with the Monthly plan in view, the one place a
+            checkout starts; the line under it is the server's own answer for
+            this account. */}
+        {showVipSignup && (
+          <button
+            type="button"
+            className={styles.vipSignupPlate}
+            data-menu-top="vip-signup"
+            {...VIP_USD_PRICE_PROPS}
+            onClick={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}
+            aria-label={`${VIP_SIGNUP_MENU_LABEL}. ${vipSignupLine}`}
+          >
+            <span className={styles.vipSignupCrown} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M3 8.2l4.4 3.5L12 4.6l4.6 7.1L21 8.2l-1.7 9.3H4.7L3 8.2zm2 11h14v1.6H5v-1.6z" />
+              </svg>
+            </span>
+            <span>
+              <span className={styles.vipSignupLabel}>{VIP_SIGNUP_MENU_LABEL}</span>
+              <span className={styles.vipSignupDescription} {...VIP_USD_PRICE_PROPS}>
+                {vipSignupLine}
+              </span>
+            </span>
+            <span className={styles.navArrow} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

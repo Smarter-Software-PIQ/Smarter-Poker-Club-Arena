@@ -9,11 +9,14 @@ import { deriveContext } from './TournamentBrainContext.js';
 import { HorseLogic } from '../engine/HorseLogic.js';
 import { decidePreflopV7 } from '../engine/HorsePreflop.js';
 
-const icmRisk = (
+/** icmRisk takes the hero's chips (2026-12-17); these cases are written in big blinds. */
+const icmRiskOnChips = (
   HorseLogic.__testables as unknown as {
-    icmRisk: (gs: Record<string, unknown>, stackBB: number) => number;
+    icmRisk: (gs: Record<string, unknown>, heroChips: number) => number;
   }
 ).icmRisk;
+const icmRisk = (gs: Record<string, unknown>, stackBB: number): number =>
+  icmRiskOnChips(gs, stackBB * Number(gs.bigBlind));
 
 const row = (over: Record<string, unknown> = {}) => ({
   format_contract: 'mtt-v1',

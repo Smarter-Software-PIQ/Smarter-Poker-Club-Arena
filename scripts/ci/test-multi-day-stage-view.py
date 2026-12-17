@@ -59,6 +59,7 @@ CANDIDATE = '20260924063656_multi_day_stage_view_and_operator_doors.sql'
 SAFETY = '20261216182322_multi_day_accepted_custody_and_stack_evidence.sql'
 QUALIFIERS = '20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql'
 BADGE = '20261217060744_a_sealed_stage_plan_is_the_only_door_to_the_multi_day_badge.sql'
+NO_SERIES = '20261217152718_a_sealed_multi_day_event_never_becomes_a_restart_series.sql'
 # The two launch-only money authorities, loaded from their newest definitions.
 # md5(prosrc) read from production on 2026-12-17: the bodies proven here are
 # the bodies that run there.
@@ -327,6 +328,7 @@ def run_all(c, capability):
     assert c.val("SELECT count(*) FROM public.tournaments WHERE is_multi_day OR total_days > 1") == '1'
     ok('seal_door_delegates_validation_and_replays_one_receipt', 'two invalid plans refused by the RPC; one seal')
     badge_door_cases(c)
+    sealed_event_never_repeats(c)
 
     # ---- the read before the launch ---------------------------------------------
     before = view(c, USERS[0])
@@ -652,6 +654,63 @@ def badge_door_cases(c):
     assert count(c, 'tournament_stage_plans') == '1'
     F.ok('seal_refuses_a_restart_series_and_a_day_end_inside_the_add_on_window',
          'cutoff plus add-on levels; nothing sealed on refusal')
+
+
+SERIES_REFUSED = 'A multi day event cannot repeat'
+
+
+def sealed_event_never_repeats(c):
+    """20261217152718. T1 is sealed and badged, T4 is not. Before the install a
+    restart setting could be written on the sealed event (the gap); after it,
+    no caller may, while an unsealed event and a cleared setting stay free."""
+    source = (MIG / NO_SERIES).read_text()
+    # The gap as it was: admitted, rolled back.
+    c.psql("BEGIN; UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; ROLLBACK;" % T1)
+    # A row that already breaks the rule refuses the install and changes nothing.
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; COMMIT;" % T1)
+    c.psql(source, error='MULTI_DAY_RESTART_SERIES_ALREADY_PRESENT')
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s'; COMMIT;" % T1)
+    assert c.val("SELECT count(*) FROM pg_proc WHERE proname = 'fn_tournaments_sealed_multi_day_never_repeats'") == '0'
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 3, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    assert '@install-window: daily-maintenance' in source and '@locks: public.tournaments' in source
+    # Every caller, the engine's service role included, is refused on the sealed event.
+    # Production grants service_role UPDATE of this column and SELECT of the plans (read 2026-12-17).
+    c.psql("GRANT SELECT ON public.tournaments TO service_role;"
+           " GRANT UPDATE (restart_every_minutes) ON public.tournaments TO service_role;"
+           " GRANT SELECT ON public.tournament_stage_plans TO service_role;")
+    for minutes in (5, 60, 10080):
+        c.psql("UPDATE public.tournaments SET restart_every_minutes = %d WHERE id = '%s';" % (minutes, T1), error=SERIES_REFUSED)
+        c.psql("SET ROLE service_role; UPDATE public.tournaments SET restart_every_minutes = %d WHERE id = '%s';"
+               % (minutes, T1), error=SERIES_REFUSED)
+    # A plan without a badge is refused too (badge taken off for the test only, rolled back).
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET is_multi_day = false, total_days = 1 WHERE id = '%s';"
+           " SET LOCAL session_replication_role = origin;"
+           " UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; COMMIT;" % (T1, T1),
+           error=SERIES_REFUSED)
+    # The other order: a series set first cannot be badged by the seal's own write.
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET is_multi_day = false, total_days = 1, restart_every_minutes = 60 WHERE id = '%s';"
+           " SET LOCAL session_replication_role = origin;"
+           " SELECT set_config('app.multi_day_stage_seal', '%s', true);"
+           " UPDATE public.tournaments SET is_multi_day = true, total_days = 2 WHERE id = '%s'; COMMIT;" % (T1, T1, T1),
+           error=SERIES_REFUSED)
+    # Clearing or zeroing the setting, and any unrelated edit, pass on the sealed event.
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s';" % T1)
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = 0 WHERE id = '%s';" % T1)
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s';" % T1)
+    # An unsealed, unbadged event may still become a series (rolled back).
+    c.psql("BEGIN; UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; ROLLBACK;" % T4)
+    assert c.val("SELECT count(*) FROM public.tournaments WHERE COALESCE(restart_every_minutes, 0) > 0"
+                 " AND (is_multi_day OR total_days > 1)") == '0'
+    F.ok('a_sealed_multi_day_event_never_becomes_a_restart_series',
+         'edit after the seal refused for every caller; plan alone refuses; seal over a series refused; unsealed free')
 
 
 EVENT = 'a1000000-0000-4000-8000-0000000000e1'     # the two-day event

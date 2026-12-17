@@ -1,0 +1,9 @@
+{
+  "id": "a-full-ring-feeder-starts-with-the-last-two",
+  "rule": "A full ring feeder starts with the last two",
+  "words": "FOR 9 HANDED GAMES, ONCE 4 OR MORE PLAYERS ARE ON THE WAITING LIST, IT WILL REMOVE THE LAST TWO PLAYERS TO SIT IN THE FULL GAME AND MOVE THEM TO THE 'FEEDER GAME'. THEN THE 2ND TABLE STARTS. THOSE 2 PLAYERS ARE 'FIRST TO MOVE' AND WILL MOVE OVER ANYTIME ANOTHER PLAYER FROM THE MAIN GAME, LEAVES OR BUSTS, IF A NEW PLAYER JOINS THE FEEDER GAME, THE MAIN GAME DOESN'T GET A NEW PLAYER UNTIL THE FEEDER GAME HAS 7 PLAYERS. THEN FIRST ON THE LIST MOVES. IF ITS A 6 MAX GAME, 'FEEDER GAME' GAME STARTS HEADS UP.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-08",
+  "dateSource": "stated in the law",
+  "law": "tests/a-full-ring-feeder-starts-with-the-last-two.law.test.ts"
+}
