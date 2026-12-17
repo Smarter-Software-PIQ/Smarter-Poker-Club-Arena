@@ -18,6 +18,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { HORSE_REFERENCE_DECISION_SOURCE_FILES } from './HorseReferenceDecisionSources.js';
+import {
+  HORSE_MOOD_TEST_CLOCK_KEY,
+  horseMoodDecisionTimeMs,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
+import { vi } from 'vitest';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLOCK = /performance\.now|Date\.now|process\.hrtime|new Date\(\)/;
@@ -88,5 +94,27 @@ describe('a Horse decision never reads the wall clock to decide, except where na
 
   it('the deciding list may only shrink', () => {
     expect(listed.filter((u) => u.use === 'deciding').length).toBeLessThanOrEqual(DECIDING_MAX);
+  });
+});
+
+describe("the hourly mood reads the decision's own time (determ21)", () => {
+  const gs = {
+    actionHistory: [{ timestamp: 1_700_000_000_000 }, { timestamp: 1_700_000_900_000 }],
+  } as unknown as HorseGameStateV2;
+  it('live: decisionTimeMs wins over everything, whatever the wall clock says (live play unchanged)', () => {
+    const g = globalThis as Record<string, unknown>;
+    const saved = g[HORSE_MOOD_TEST_CLOCK_KEY];
+    try {
+      delete g[HORSE_MOOD_TEST_CLOCK_KEY];
+      const spy = vi.spyOn(Date, 'now').mockReturnValue(5);
+      expect(horseMoodDecisionTimeMs(gs, 1_800_000_000_000)).toBe(1_800_000_000_000);
+      // a replay without decisionTimeMs: the hand's recorded time, never the replay machine's clock
+      expect(horseMoodDecisionTimeMs(gs)).toBe(1_700_000_900_000);
+      spy.mockReturnValue(9_999_999_999_999);
+      expect(horseMoodDecisionTimeMs(gs)).toBe(1_700_000_900_000);
+      spy.mockRestore();
+    } finally {
+      if (saved !== undefined) g[HORSE_MOOD_TEST_CLOCK_KEY] = saved;
+    }
   });
 });

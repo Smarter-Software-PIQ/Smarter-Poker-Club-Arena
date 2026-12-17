@@ -9883,6 +9883,20 @@ function moodClockMs(): number {
   return typeof pinned === 'number' && Number.isFinite(pinned) ? pinned : Date.now();
 }
 
+/**
+ * THE MOOD HOUR IS THE DECISION'S OWN TIME (determ21, 2026-12-17, lead-21 ruling): the decision's decisionTimeMs
+ * (every live decision carries it, so live play is unchanged), else the suite's pinned hour, else the latest recorded
+ * action time of the hand (so a replay without decisionTimeMs reproduces the mood it was dealt under), and the wall
+ * clock only for a decision with no time at all (an untimed offline fixture).
+ */
+export function horseMoodDecisionTimeMs(gs: HorseGameStateV2, decisionTimeMs?: number): number {
+  if (typeof decisionTimeMs === 'number' && Number.isFinite(decisionTimeMs)) return decisionTimeMs;
+  const pinned = (globalThis as Record<string, unknown>)[HORSE_MOOD_TEST_CLOCK_KEY];
+  if (typeof pinned === 'number' && Number.isFinite(pinned)) return pinned;
+  const recorded = holdemDecisionAtMs(gs);
+  return recorded > 0 ? recorded : moodClockMs();
+}
+
 function moodOf(userId: string, decisionTimeMs = moodClockMs()): number {
   const key = userId + '|' + Math.floor(decisionTimeMs / 3_600_000);
   let h = 17;
@@ -28504,7 +28518,7 @@ export class HorseLogic {
       const m01 =
         opts.horseCoreEvIsDeterministic === true
           ? 0.5
-          : moodOf(player.user_id, opts.decisionTimeMs);
+          : moodOf(player.user_id, horseMoodDecisionTimeMs(gs, opts.decisionTimeMs));
       params.bluffFreq *= 0.88 + 0.24 * m01;
       params.aggression *= 0.96 + 0.08 * m01;
     }

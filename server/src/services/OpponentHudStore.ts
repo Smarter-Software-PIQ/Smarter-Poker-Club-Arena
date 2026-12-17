@@ -1200,27 +1200,33 @@ export class OpponentHudStore {
       }
       if (missing.length) this.warm(missing, family, 'decision');
       noteFire('opponent_hud_packet_attached');
-      return {
-        opponentHud: buildHudPacket(
-          family,
-          profiles,
-          // a tournament big blind is chips, not a stake: the family prior
-          priorsForStake(this.priors[family], input.cash ? input.bigBlind : null),
-          input.atMs,
-          input.street,
-          (p, minute, street) => {
-            const k = `${p.family}|${p.user}|${p.hands}|${p.wm}|${street}|${minute}`;
-            let e = this.packetCache.get(k);
-            if (!e) {
-              e = buildHudPacketOpponent(p, minute, street);
-              this.packetCache.set(k, e);
-              while (this.packetCache.size > 4000)
-                this.packetCache.delete(this.packetCache.keys().next().value!);
-            }
-            return e;
+      const packet = buildHudPacket(
+        family,
+        profiles,
+        // a tournament big blind is chips, not a stake: the family prior
+        priorsForStake(this.priors[family], input.cash ? input.bigBlind : null),
+        input.atMs,
+        input.street,
+        (p, minute, street) => {
+          const k = `${p.family}|${p.user}|${p.hands}|${p.wm}|${street}|${minute}`;
+          let e = this.packetCache.get(k);
+          if (!e) {
+            e = buildHudPacketOpponent(p, minute, street);
+            this.packetCache.set(k, e);
+            while (this.packetCache.size > 4000)
+              this.packetCache.delete(this.packetCache.keys().next().value!);
           }
-        ),
-      };
+          return e;
+        }
+      );
+      // determ21: each opponent's read instant travels with the packet (record only; no decision reads it).
+      const ra: Record<string, number> = {};
+      for (const u of Object.keys(packet.opp)) {
+        const e = this.cache.get(key(family, u));
+        if (e?.state === 'ready' && Number.isSafeInteger(e.readAt)) ra[u] = e.readAt;
+      }
+      packet.ra = ra;
+      return { opponentHud: packet };
     } catch {
       noteFire('opponent_hud_packet_error');
       return {};

@@ -91,7 +91,7 @@
       "line": "return typeof pinned === 'number' && Number.isFinite(pinned) ? pinned : Date.now();",
       "count": 1,
       "use": "deciding",
-      "reason": "the Horse's hourly mood (moodClockMs): by owner design live Horses keep a time-of-day mood; a decision that passes decisionTimeMs uses it instead and tests pin it. Time-of-day dependent, not load dependent. Named for the lead: a decision replayed at another hour without decisionTimeMs can differ."
+      "reason": "the Horse's hourly mood clock, reached only by a decision with no decisionTimeMs, no pinned test hour and no timed action (an untimed offline fixture): live decisions carry decisionTimeMs and replays use the hand's recorded action time (horseMoodDecisionTimeMs, determ21). Time-of-day, never load."
     },
     {
       "file": "src/engine/HorseLogic.ts",

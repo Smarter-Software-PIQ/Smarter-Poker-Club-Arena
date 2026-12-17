@@ -88,6 +88,11 @@ export interface OpponentHudPacket {
   /** population priors for this family */
   pri: HudPriors;
   opp: Record<string, HudPacketOpponent>;
+  /** RECORD ONLY (determ21, 2026-12-17): per opponent, when this engine process last read or wrote his stored
+   *  profile (OpponentHudStore readAt, epoch ms); the in-process profile is updated by every hand in between. Carried
+   *  to the consumer so a decision record can say how old its HUD read was; no decision reads it. Absent on packets
+   *  built without a store (tests, replays). */
+  ra?: Record<string, number>;
 }
 
 const round = (x: number): number => Math.round(x * 100) / 100;
