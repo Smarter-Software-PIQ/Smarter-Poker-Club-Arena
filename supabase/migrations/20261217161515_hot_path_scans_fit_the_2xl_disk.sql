@@ -1415,6 +1415,16 @@ BEGIN
  RETURN result;
 END $function$;
 
+-- Probes: each function below acts only on a reserved fixture or archived operation
+-- and refuses every other argument, so a probe cannot reach the changed probe.
+-- The change is one EXISTS split into two over the same table; EXPLAIN (GENERIC_PLAN)
+-- of every probe was checked against production (header).
+-- @probe-exempt: public.fn_ca_prepare_unused_welcome_certification_board_games runs only for a reserved certification fixture club and deletes its board; any other club id raises its own refusal, so no argument reaches the changed EXISTS without a live fixture
+-- @probe-exempt: public.fn_ca_prepare_unused_welcome_certification_schedule_spawns runs only for a reserved certification fixture club and deletes its schedule spawns; any other club id raises its own refusal before the changed EXISTS
+-- @probe-exempt: public.fn_ca_prepare_unused_welcome_certification_fixture runs only for a reserved certification fixture club and deletes the fixture; any other club id raises its own refusal before the changed EXISTS
+-- @probe-exempt: public.fn_ca_prepare_post_reset_welcome_certification_fixture runs only for a post-reset certification fixture club and deletes its rows; any other club id raises its own refusal before the changed EXISTS
+-- @probe-exempt: public.fn_complete_first_archived_spin completes one archived Spin operation by id and expected source hash; any other operation id raises its own refusal before the changed EXISTS
+
 -- Grants restated exactly as production holds them (CREATE OR REPLACE keeps
 -- them; stated here so the file says who may call each function).
 REVOKE ALL ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_board_games(uuid) FROM PUBLIC, anon, authenticated, service_role;
