@@ -60,7 +60,33 @@ TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unc
 # Later migrations that classify an alert added to infra/monitoring after
 # TARGET. Each is a data-only insert-if-absent into reliability_alert_classes
 # that installs on this chain; the 100%-classified assertion below covers them.
-FOLLOW_ON_CLASSIFICATIONS = [
+# They are discovered, not listed by hand: a hand-kept list made every new
+# alert's classification migration fail this proof until someone edited this
+# file (2026-12-17, EventDbBetweenHandsCallsWaiting). A follow-on is any
+# migration after TARGET that inserts into reliability_alert_classes and runs
+# no DDL and whose insert columns all exist on this chain's table (a later
+# migration that writes columns added by another schema migration is proved by
+# that migration's own test, not skipped on error here).
+_DDL = re.compile(r'^\s*(create|alter|drop|grant|revoke|truncate)\b', re.IGNORECASE | re.MULTILINE)
+_INSERTS_CLASS = re.compile(r'insert\s+into\s+smarter_private\.reliability_alert_classes\s*\(([^)]*)\)', re.IGNORECASE)
+
+
+def follow_on_classifications(table_columns: set[str]) -> list[str]:
+    found = []
+    for path in sorted(MIGRATIONS.glob('*.sql')):
+        if path.name <= TARGET.name or path == DOMAIN_REGISTRATION_CLASSIFICATION:
+            continue
+        text = path.read_text(encoding='utf-8')
+        inserts = _INSERTS_CLASS.findall(text)
+        if not inserts or _DDL.search(text):
+            continue
+        columns = {c.strip().strip('"').lower() for cols in inserts for c in cols.split(',')}
+        if columns <= table_columns:
+            found.append(path.name)
+    return found
+
+
+FOLLOW_ON_CLASSIFICATIONS_PINNED = [
     '20261210053117_world_hub_unreachable_from_monitoring_is_a_monitoring_self_i.sql',
     '20261214081401_add_on_break_left_horses_unserved_is_a_tournament_lifecycle_.sql',
 ]
@@ -317,7 +343,14 @@ def main() -> None:
         r = psql(['-f', str(TARGET)])
         assert r.returncode == 0, f'Migration install failed:\n{r.stderr}'
         ok('migration 20261125022248 installed cleanly on PG17')
-        for name in FOLLOW_ON_CLASSIFICATIONS:
+        table_columns = set(sql("""
+            SELECT string_agg(column_name, ',') FROM information_schema.columns
+            WHERE table_schema = 'smarter_private' AND table_name = 'reliability_alert_classes'
+        """).split(','))
+        follow_ons = follow_on_classifications(table_columns)
+        missing = [n for n in FOLLOW_ON_CLASSIFICATIONS_PINNED if n not in follow_ons]
+        assert not missing, f'discovery lost a known follow-on classification: {missing}'
+        for name in follow_ons:
             r = psql(['-f', str(MIGRATIONS / name)])
             assert r.returncode == 0, f'Follow-on classification {name} failed:\n{r.stderr}'
             ok(f'follow-on classification {name} installed cleanly on PG17')
