@@ -66,6 +66,15 @@ line, so every comment said "Still drifting (~0\n?)".
   rules (one transaction, `SET LOCAL lock_timeout`, concurrent index builds), exactly as
   `tests/unit/aMergedMigrationIsInstallable.test.ts` already did: a recording is never sent.
 
+- `scripts/ci/check-ui-dollar.mjs` reads a verified recording as history, exactly as it reads a file before
+  `SQL_SINCE`: its bytes can never change, so its copy is judged on the live catalog and written in the manifest row.
+  20261214040354 still writes `Buy-In: $%s` into `commander_cash_transactions.notes`, a Club Commander venue's
+  real-money cash ledger that no Club Arena surface reads; that live text belongs to the Commander lane and is named in
+  its manifest row. Pinned by `tests/unit/aRecordingIsJudgedOnTheLiveCatalog.test.ts`.
+- `Production's DDL guards pass before merge` refused two recordings for CHECK constraints production had held since
+  2026-12-13; the N-1 guard now skips a version production holds (separate pull request, see
+  `docs/changelog/2026-12-17-the-n-minus-1-guard-skips-what-production-holds.md`), because that check runs main's code.
+
 ## Hardening: Why Not A Database Refusal
 
 A database control was examined and is not safe. The management API session logs in as `postgres` with
@@ -105,3 +114,4 @@ Pinned by `tests/unit/rehearsalUsesTheAmbientTokenInTheCloud.test.ts`.
 - pg_cron `commander-test-week-auto-runner` still runs every two minutes (Commander lane decides whether the test week
   continues).
 - 19 KINGS CLUB invite offers (475.00) are all still `pending` (World Hub lane).
+- `commander_enroll_member_bundle` still writes a dollar sign into the Commander venue cash ledger note (Commander lane).

@@ -2984,9 +2984,9 @@
       "recoveredFrom": "public.fn_ca_migration_text(20261214040354) md5 71b23bab8438a26976be920fcc9eda79, equal to the committed file bytes",
       "issue": "Commander enroll-member bundle checkout (Dec 14): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes (Commander branch feat/quick-renew-bundle-20261213 carries the API that calls it). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
-        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+        "check-ui-dollar: the venue cash-ledger note format('Tournament: %s (Buy-In: $%s, Fee: $%s) (ID: %s)') carries a dollar sign"
       ],
-      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+      "liveVerdict": "Read 2026-12-17 10:20 Chicago: commander_enroll_member_bundle(bigint,jsonb,uuid,numeric,text,uuid,text,uuid,date,text,jsonb) is SECURITY DEFINER, search_path pinned, EXECUTE for service_role only, and still writes the dollar-sign note into public.commander_cash_transactions.notes (body md5 c909f45a03292c2acbc04884ef953ebf). That note is a physical Commander venue's real-money cash ledger, read only in Club Commander; no Club Arena surface reads commander_cash_transactions. The finding is true of production and belongs to the Commander lane (the source of this function lives in smarter-poker-commander); it is named in docs/changelog/2026-12-17-installed-migrations-recorded-and-drift-tracked.md."
     },
     {
       "version": "20261215022636",
