@@ -252,12 +252,18 @@ describe('phase8-strength-assemble', () => {
       import path from 'node:path';
       const read=p=>readFileSync(path.resolve('..',p));
       const runtime=guardPolicyDigest(read), qualification=guardQualificationSourceDigest(read);
-      const changed=file=>p=>p===file?Buffer.concat([read(p),Buffer.from('changed')]):read(p);
+      // Change-sensitivity uses one small stand-in per file: both digests hash each listed file's bytes as given and
+      // never parse them, so a stand-in proves the same property as real content. Real content (about 48 MB over 525
+      // files on 2026-12-17) made the per-file loop about 1,600 full digests and timed this case out at 60 s.
+      const stub=p=>Buffer.from('stand-in:'+p);
+      const changed=file=>p=>p===file?Buffer.from('changed:'+p):stub(p);
+      const stubRuntime=guardPolicyDigest(stub), stubQualification=guardQualificationSourceDigest(stub);
       const selector='server/src/engine/HorseTournamentCatastropheGuardSelection.ts';
       process.stdout.write(JSON.stringify({runtimeFiles:GUARD_RUNTIME_POLICY_SOURCE_FILES, qualificationFiles:GUARD_QUALIFICATION_SOURCE_FILES,
         runtime, qualification, consumerRuntimeFiles:HORSE_CATASTROPHE_GUARD_POLICY_SOURCE_FILES.map(p=>'server/'+p), consumerQualificationFiles:HORSE_CATASTROPHE_GUARD_QUALIFICATION_SOURCE_FILES, sharedRuntime:horseCatastropheGuardPolicyDigest(p=>read('server/'+p)),
-        runtimeFailures:GUARD_RUNTIME_POLICY_SOURCE_FILES.filter(p=>guardPolicyDigest(changed(p))===runtime||guardQualificationSourceDigest(changed(p))===qualification),
-        qualificationFailures:GUARD_QUALIFICATION_SOURCE_FILES.filter(p=>guardQualificationSourceDigest(changed(p))===qualification),
+        runtimeFailures:GUARD_RUNTIME_POLICY_SOURCE_FILES.filter(p=>guardPolicyDigest(changed(p))===stubRuntime||guardQualificationSourceDigest(changed(p))===stubQualification),
+        qualificationFailures:GUARD_QUALIFICATION_SOURCE_FILES.filter(p=>guardQualificationSourceDigest(changed(p))===stubQualification),
+        stubRuntime, stubQualification,
         workflowRuntime:guardPolicyDigest(changed('.github/workflows/horse-phase8-strength-league.yml')),
         workflowQualification:guardQualificationSourceDigest(changed('.github/workflows/horse-phase8-strength-league.yml')),
         selectorRuntime:guardPolicyDigest(changed(selector)), selectorQualification:guardQualificationSourceDigest(changed(selector))}), () => process.exit(0));
@@ -306,10 +312,10 @@ describe('phase8-strength-assemble', () => {
       expect(digest.runtime).toBe(digest.sharedRuntime);
       expect(digest.runtimeFailures).toEqual([]);
       expect(digest.qualificationFailures).toEqual([]);
-      expect(digest.workflowRuntime).toBe(digest.runtime);
-      expect(digest.workflowQualification).not.toBe(digest.qualification);
-      expect(digest.selectorRuntime).toBe(digest.runtime);
-      expect(digest.selectorQualification).toBe(digest.qualification);
+      expect(digest.workflowRuntime).toBe(digest.stubRuntime);
+      expect(digest.workflowQualification).not.toBe(digest.stubQualification);
+      expect(digest.selectorRuntime).toBe(digest.stubRuntime);
+      expect(digest.selectorQualification).toBe(digest.stubQualification);
     },
     RUN_TIMEOUT_MS
   );
