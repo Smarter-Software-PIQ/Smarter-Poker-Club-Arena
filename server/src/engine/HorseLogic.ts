@@ -22021,7 +22021,7 @@ function omahaFacingBetEvCount(
     observedManiacBox.hit &&
     answer
   ) {
-    const rng = saveFastRandom();
+    const observedManiacPosition = saveFastRandom();
     const offAnswer = (() => {
       try {
         return withRecordCensusSuspended(() =>
@@ -22037,7 +22037,7 @@ function omahaFacingBetEvCount(
       } catch {
         return null;
       } finally {
-        restoreFastRandom(rng);
+        restoreFastRandom(observedManiacPosition);
       }
     })();
     if (offAnswer !== null && offAnswer.verdict.call !== answer.verdict.call) {
