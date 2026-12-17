@@ -1,6 +1,6 @@
 # holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence: NOT RUN** (graded later, once). Its bars were written and hashed before the option code existed and before any hand of its grade window was read (lane record `plo-lead16-01BNteGa/reraise21/BARS.md`, sha256 `d10a5b62b664cc2e12dde98d9d3a989042b4cf9d035cf152e26e4c1b0a16c4de`, 2026-12-17 Chicago); the grade window is every hand dealt from 2026-12-17 00:00 Chicago, and the one grade runs from `reraise21/job/grade.sh` with an end no earlier than 2026-12-18 00:00 Chicago (it refuses below 300 changed decisions). This file does not switch anything on.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET** (not graded yet; graded later, once). Its bars were written and hashed before the option code existed and before any hand of its grade window was read (lane record `plo-lead16-01BNteGa/reraise21/BARS.md`, sha256 `d10a5b62b664cc2e12dde98d9d3a989042b4cf9d035cf152e26e4c1b0a16c4de`, 2026-12-17 Chicago); the grade window is every hand dealt from 2026-12-17 00:00 Chicago, and the one grade runs from `reraise21/job/grade.sh` with an end no earlier than 2026-12-18 00:00 Chicago (it refuses below 300 changed decisions). This file does not switch anything on.
 
 Built 2026-12-17 by PLO lead-21 worker reraise21 (branch `agent/plo-lead21/reraise21`).
 
@@ -18,7 +18,10 @@ Receipts: `holdem_tournament_opener_reraise_every_priced_seen`, `_every_kept_see
 
 ## Prior anchor
 
-As the predecessor: with no record the re-raiser is his cell's measured population (each player once), pulled toward its parent with the weight of 20 players; his own record stretches the range only past two standard errors (`rejamOwnScale`). No unshown cards: the engine reads only the deciding Horse's own cards and the fitted shares.
+- Baseline: with no record the re-raiser is the measured population of his cell (each player once); the answer is the best priced action against that cell (the predecessor's tables, unchanged).
+- Population weight: the cell's own measurement is pulled toward its parent with the weight of 20 players; a refused cell is its parent.
+- Own record: his re-raise share over the population's stretches his range only past two standard errors at 10 or more opportunities, bounded 0.5-3 (`rejamOwnScale`).
+- No unshown cards: the engine reads only the deciding Horse's own cards and the fitted shares; the fit read the re-raiser's class only where he put chips in.
 
 ## Evidence
 
