@@ -7,6 +7,9 @@ scripts/ci/test-multi-day-stage-foundation.py: that harness is run to the end
 first (every one of its cases passes again here), so the multi-flight
 migrations install on exactly the chain production holds. Then:
 
+  step 2 (20261217165525): the flight seal, its operator door, continuation
+    and the fence around the single-flight stage RPCs (see run_seal).
+
   step 1 (20261217164610): the stage vocabulary and the flight memberships.
     - refuses any drifted preimage and changes nothing;
     - installs over the original vocabulary AND over #13526's (blocked /
@@ -43,6 +46,7 @@ MIGRATIONS = 'supabase/migrations'
 assert MIG == HERE.parents[1] / MIGRATIONS
 
 VOCABULARY = '20261217164610_multi_flight_stage_vocabulary_and_flight_memberships.sql'
+SEAL = '20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql'
 
 MF = 'a3000000-0000-4000-8000-000000000001'      # a multi-flight event
 MF_OTHER = 'a3000000-0000-4000-8000-000000000002'
@@ -179,6 +183,9 @@ ROLLBACK;""" % (body(source), stage_check, kind_check))
     assert sealed == 'day1-,day2-', sealed
     ok('single_flight_rows_keep_their_meaning', 'capability and rule version only as a pair')
 
+
+def run_vocabulary_cases(c):
+    ok = F.ok
     # ---- flight stages ---------------------------------------------------
     seed_flight_plan(c, MF)
     base = "BEGIN; %s INSERT INTO public.tournament_stages (tournament_id, stage_no, kind, day_no, flight_label, scheduled_start_utc) VALUES ('%s', 9, %%s, '2099-02-01T00:00:00Z'); COMMIT;" % (writer(MF), MF)
@@ -251,9 +258,182 @@ ROLLBACK;""" % (body(source), stage_check, kind_check))
            " bounty_head, source_table_id, source_seat_id, source_seat_number, membership_id) VALUES"
            " ('%s', 1, 'c3000000-0000-4000-8000-000000000001', gen_random_uuid(), '%%s', 5000, 0, gen_random_uuid(),"
            " gen_random_uuid(), 1, '%s');" % (MF, h))
-    c.psql("BEGIN; %s %s %s %s COMMIT;" % (writer(MF), bag, row % HORSE, row % P3),
+    flight_rpc = "SELECT set_config('app.multi_flight_stage_rpc', '%s', true);" % MF
+    c.psql("BEGIN; %s %s %s %s %s COMMIT;" % (writer(MF), flight_rpc, bag, row % HORSE, row % P3),
            error='tournament_stage_bags_membership_id_key')
     ok('a_membership_yields_at_most_one_bag')
+
+
+MF2 = 'a3000000-0000-4000-8000-000000000003'    # sealed through the RPC
+MF3 = 'a3000000-0000-4000-8000-000000000004'    # created before readiness
+MF4 = 'a3000000-0000-4000-8000-000000000005'    # sealed through the operator door
+SF = 'a3000000-0000-4000-8000-000000000006'     # a later single-flight event
+
+
+def flight_plan(flights=2, end=12, days=1, labels=None, ends=None, starts=None, extra=None):
+    stages = []
+    for i in range(flights):
+        stage = {'stage_no': i + 1, 'kind': 'flight', 'flight_label': (labels or [])[i] if labels else '1' + chr(65 + i),
+                 'end_after_level': (ends[i] if ends else end)}
+        if i:
+            stage['scheduled_start_utc'] = (starts[i] if starts else '2099-01-0%dT17:00:00Z' % i)
+        stages.append(stage)
+    for d in range(days):
+        n = flights + d
+        stage = {'stage_no': n + 1, 'kind': 'day', 'day_no': d + 2, 'scheduled_start_utc': '2099-02-0%dT17:00:00Z' % (d + 1)}
+        if d < days - 1:
+            stage['end_after_level'] = end + 8 * (d + 1)
+        stages.append(stage)
+    if extra:
+        extra(stages)
+    return {'time_zone': 'America/Chicago', 'stages': stages}
+
+
+def seal_flights(c, tournament, plan):
+    return c.rpc("public.fn_seal_tournament_flight_plan('%s', '%s'::jsonb)" % (tournament, json.dumps(plan)))
+
+
+def set_multi_flight(c, readiness, revision):
+    evidence = "'{\"harness\":\"test-multi-flight-stages\"}'::jsonb" if readiness in ('deployed', 'production_verified') else "'{}'::jsonb"
+    c.psql("SET request.jwt.claims = '{\"role\":\"service_role\"}'; SELECT public.fn_set_capability_readiness("
+           "'tournament.multi_day.multi_flight', '%s', 'multi-flight-v1', %d, %s);" % (readiness, revision, evidence))
+
+
+def new_event(c, tournament, late=4, name='Flights'):
+    c.psql("INSERT INTO public.tournaments (id, name, club_id, status, tournament_type, variant, start_time, late_reg_levels,"
+           " rebuy_levels, addon_levels) VALUES ('%s', '%s', '%s', 'REGISTERING', 'MTT', 'nlh', now() + interval '1 hour', %d, 0, 0);"
+           % (tournament, name, CLUB, late))
+
+
+def run_seal(c):
+    ok = F.ok
+    source = (MIG / SEAL).read_text()
+    guard_md5 = "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.fn_tournaments_refuse_unbuilt_multi_day()'::regprocedure"
+    # The guard this chain installs is the body production holds (read 2026-12-17).
+    assert c.val(guard_md5) == 'ecd1f31f6276d2a974886465245f9f72', c.val(guard_md5)
+    c.psql(source.replace("'ecd1f31f6276d2a974886465245f9f72'", "'changed'"), error='MULTI_DAY_GUARD_SOURCE_CHANGED')
+    assert c.val("SELECT to_regprocedure('public.fn_seal_tournament_flight_plan(uuid,jsonb)') IS NULL") == 't'
+    new_event(c, MF3)          # accepted while multi-flight is planned
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 5, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    c.psql(source, error='MULTI_FLIGHT_SEAL_NAME_TAKEN')
+    for name in (V.CANDIDATE, V.SAFETY, V.QUALIFIERS, VOCABULARY):
+        for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', (MIG / name).read_text(), re.M):
+            assert c.val('SELECT (%s)::text' % proof) == 'true', (name, proof)
+    ok('seal_installs_over_the_production_guard_only', '%d proofs; guard drift and a second install refused' % len(proofs))
+
+
+def run_seal_cases(c):
+    ok = F.ok
+
+    # ---- capability gate -------------------------------------------------
+    assert seal_flights(c, MF3, flight_plan())['reason'] == 'capability_unavailable'
+    set_multi_flight(c, 'deployed', 1)
+    assert seal_flights(c, MF3, flight_plan())['reason'] == 'acceptance_version_missing'
+    new_event(c, MF2)
+    new_event(c, MF4)
+    ok('the_seal_needs_the_capability_and_the_events_own_acceptance')
+
+    # ---- plan validation -------------------------------------------------
+    bad = [
+        (flight_plan(flights=1), 'stage_count_out_of_range'),
+        (flight_plan(flights=1, days=2), 'flight_count_out_of_range'),
+        (flight_plan(labels=['1A', '1C']), 'flight_order_invalid'),
+        (flight_plan(ends=[12, 13]), 'flight_end_levels_differ'),
+        (flight_plan(starts=[None, '2000-01-01T00:00:00Z']), 'stage_start_invalid'),
+        (flight_plan(flights=3, starts=[None, '2099-01-02T17:00:00Z', '2099-01-01T17:00:00Z']), 'stage_start_invalid'),
+        (flight_plan(flights=3, days=0), 'merge_day_missing'),
+        (flight_plan(end=4), 'entry_window_crosses_day_end'),
+        (flight_plan(extra=lambda st: st[-1].__setitem__('day_no', 3)), 'day_order_invalid'),
+        (flight_plan(extra=lambda st: st[-1].__setitem__('end_after_level', 20)), 'stage_end_level_invalid'),
+        (flight_plan(extra=lambda st: st[2].__setitem__('flight_label', '1C')), 'day_order_invalid'),
+        (flight_plan(extra=lambda st: st[0].__setitem__('day_no', 1)), 'flight_order_invalid'),
+        (flight_plan(extra=lambda st: st.insert(1, st.pop(2)) or [x.__setitem__('stage_no', i + 1) for i, x in enumerate(st)]),
+         'flight_count_out_of_range'),
+        (flight_plan(flights=3, extra=lambda st: st.insert(2, st.pop(3)) or st[2].__setitem__('end_after_level', 20)
+                     or [x.__setitem__('stage_no', i + 1) for i, x in enumerate(st)]),
+         'flight_order_invalid'),
+        (flight_plan(extra=lambda st: st[0].__setitem__('note', 'x')), 'plan_shape_invalid'),
+    ]
+    for plan, reason in bad:
+        answer = seal_flights(c, MF2, plan)
+        assert answer.get('reason') == reason, (reason, answer, plan)
+    assert c.val("SELECT count(*) FROM public.tournament_stage_plans WHERE tournament_id = '%s'" % MF2) == '0'
+    ok('every_malformed_flight_plan_is_refused_whole', '%d plans' % len(bad))
+
+    # ---- a valid seal ----------------------------------------------------
+    plan = flight_plan(flights=3, days=2)
+    sealed = seal_flights(c, MF2, plan)
+    assert sealed['ok'] is True and sealed['replay'] is False and sealed['flights'] == 3 and sealed['days'] == 3, sealed
+    rows = c.val("SELECT string_agg(stage_no || kind || day_no || COALESCE(flight_label, '-') || COALESCE(end_after_level::text, 'n') || state, ',' ORDER BY stage_no)"
+                 " FROM public.tournament_stages WHERE tournament_id = '%s'" % MF2)
+    assert rows == '1flight11A12planned,2flight11B12planned,3flight11C12planned,4day2-20planned,5day3-nplanned', rows
+    assert c.val("SELECT is_multi_day || ':' || total_days FROM public.tournaments WHERE id = '%s'" % MF2) == 'true:3'
+    assert seal_flights(c, MF2, plan)['replay'] is True
+    assert seal_flights(c, MF2, flight_plan())['reason'] == 'plan_already_sealed'
+    single = {'time_zone': 'UTC', 'stages': [{'stage_no': 1, 'end_after_level': 12},
+                                             {'stage_no': 2, 'scheduled_start_utc': '2099-01-01T17:00:00Z'}]}
+    assert c.rpc("public.fn_seal_tournament_stage_plan('%s', '%s'::jsonb)" % (MF2, json.dumps(single)))['reason'] == 'plan_already_sealed'
+    c.psql("UPDATE public.tournaments SET total_days = 5 WHERE id = '%s';" % MF2, error='permanent')
+    ok('a_flight_plan_seals_once_with_its_badge', '3 flights, days 2 and 3, total_days 3, replay and conflict answered')
+
+    # ---- the fence -------------------------------------------------------
+    insert = ("BEGIN; %s %s INSERT INTO public.tournament_stage_transitions (tournament_id, stage_no, kind, idempotency_key, facts)"
+              " VALUES ('%s', 1, '%s', '%s', '{}'); ROLLBACK;")
+    for kind in ('day_end', 'bag', 'reschedule', 'resume_begin', 'resume_complete'):
+        c.psql(insert % (writer(MF2), '', MF2, kind, kind + ':probe'), error='MULTI_FLIGHT_STAGE_NEEDS_THE_FLIGHT_RPCS')
+    c.psql(insert % (writer(MF2), "SELECT set_config('app.multi_flight_stage_rpc', '%s', true);" % MF2, MF2,
+                     'flight_start_begin', 'flight:probe'))
+    c.psql(insert % (writer(MF2), "SELECT set_config('app.multi_flight_stage_rpc', '%s', true);" % F.T1, MF2,
+                     'flight_start_begin', 'flight:probe'), error='MULTI_FLIGHT_STAGE_NEEDS_THE_FLIGHT_RPCS')
+    # A single-flight plan is untouched by the fence.
+    c.psql(insert % (writer(F.T1), '', F.T1, 'reschedule', 'reschedule:probe'))
+    # And the real single-flight RPC refuses as a whole on a flight plan.
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET status='RUNNING', current_level=12, started_at=now() WHERE id='%s';"
+           " INSERT INTO public.engine_tournament_leases (tournament_id, instance_id, lease_generation, protocol_version, heartbeat_at)"
+           " VALUES ('%s','engine-f','%s',2,clock_timestamp()); COMMIT;" % (MF2, MF2, F.LEASE))
+    c.psql("SET ROLE service_role; SELECT public.fn_begin_stage_end('%s', '%s', 1, 12);" % (MF2, F.LEASE),
+           error='MULTI_FLIGHT_STAGE_NEEDS_THE_FLIGHT_RPCS')
+    assert c.val("SELECT state FROM public.tournament_stages WHERE tournament_id='%s' AND stage_no=1" % MF2) == 'planned'
+    ok('the_single_flight_stage_rpcs_cannot_act_on_a_flight_plan', 'five receipt kinds and the live day-end RPC refused whole')
+
+    # ---- continuation ----------------------------------------------------
+    assert c.val("SELECT public.fn_can_continue_multi_flight('%s')" % MF2) == 't'
+    assert c.val("SELECT public.fn_can_continue_multi_day('%s')" % MF2) == 'f'
+    assert c.val("SELECT public.fn_can_continue_multi_flight('%s')" % F.T1) == 'f'
+    revision = int(c.val("SELECT revision FROM public.platform_capabilities WHERE capability_id = 'tournament.multi_day.multi_flight'"))
+    set_multi_flight(c, 'tested', revision)
+    assert c.val("SELECT public.fn_can_continue_multi_flight('%s')" % MF2) == 't'
+    assert seal_flights(c, MF4, flight_plan())['reason'] == 'capability_unavailable'
+    ok('an_accepted_flight_event_keeps_its_continuation_after_withdrawal', 'single-flight continuation not widened')
+
+    # ---- the operator door -----------------------------------------------
+    set_multi_flight(c, 'deployed', revision + 1)
+    door = "public.fn_operator_seal_flight_plan('%s', '%s'::jsonb)" % (MF4, json.dumps(flight_plan()))
+    answer = V.as_user(c, 'f7000000-0000-4000-8000-0000000000f1', door)
+    assert answer.get('reason') == 'not_authorised', answer
+    V.as_user(c, V.OPERATOR, door, session=V.DEAD_SESSION, error='SESSION_REVOKED')
+    c.psql("SET ROLE anon; SELECT %s;" % door, error='permission denied')
+    answer = V.as_user(c, V.OPERATOR, door)
+    assert answer['ok'] is True and answer['days'] == 2, answer
+    assert V.as_user(c, V.OPERATOR, door)['replay'] is True
+    c.psql("SET ROLE authenticated; SELECT public.fn_seal_tournament_flight_plan('%s', '{}'::jsonb);" % MF4,
+           error='permission denied')
+    ok('the_operator_door_seals_for_club_operators_only')
+
+    # ---- single-flight badge unchanged -----------------------------------
+    new_event(c, SF, name='Later Two Day')
+    sealed = c.rpc("public.fn_seal_tournament_stage_plan('%s', '%s'::jsonb)" % (SF, json.dumps(single)))
+    assert sealed['ok'] is True, sealed
+    assert c.val("SELECT is_multi_day || ':' || total_days FROM public.tournaments WHERE id = '%s'" % SF) == 'true:2'
+    c.psql("BEGIN; SELECT set_config('app.multi_day_stage_seal', '%s', true);"
+           " UPDATE public.tournaments SET is_multi_day = true, total_days = 2 WHERE id = '%s'; COMMIT;" % (MF3, MF3),
+           error='written only by a sealed stage plan')
+    ok('the_single_flight_badge_and_the_unsealed_refusal_are_unchanged')
 
 
 def main():
@@ -274,6 +454,9 @@ def main():
             c.start()
             V.run_all(c, capability)
             run_vocabulary(c)
+            run_seal(c)
+            run_vocabulary_cases(c)
+            run_seal_cases(c)
         finally:
             c.stop()
     print('PASS multi-flight stages: %d cases on PostgreSQL %s' % (len(F.PASSED), F.PG))
