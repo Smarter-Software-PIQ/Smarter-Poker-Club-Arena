@@ -130,6 +130,17 @@ BEGIN
 END;
 $function$;
 
+-- Runs the new body once, over the real last 24 hours, inside a subtransaction
+-- that is always undone; any error but the sentinel rolls the migration back.
+-- @probe-for: public.fn_tournament_double_paid_obligations
+DO $probe$
+BEGIN
+  PERFORM count(*) FROM public.fn_tournament_double_paid_obligations(24);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 REVOKE ALL ON FUNCTION public.fn_tournament_double_paid_obligations(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_tournament_double_paid_obligations(integer) TO service_role;
 
