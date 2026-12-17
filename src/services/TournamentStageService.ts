@@ -19,6 +19,7 @@ export type StageState =
   | 'planned'
   | 'running'
   | 'day_ending'
+  | 'blocked'
   | 'bagged'
   | 'scheduled'
   | 'resuming'
@@ -28,6 +29,7 @@ const STAGE_STATES: readonly StageState[] = [
   'planned',
   'running',
   'day_ending',
+  'blocked',
   'bagged',
   'scheduled',
   'resuming',
@@ -442,6 +444,80 @@ export function rescheduleStage(args: {
     p_expected_generation: args.expectedGeneration,
     p_reason: args.reason,
   });
+}
+
+/**
+ * NEEDS ATTENTION (20261217154119). A day whose bag was refused by a proof
+ * only a fix can clear is `blocked`; fn_operator_stage_attention tells the
+ * event's operators which day and why. Players and railbirds are refused by
+ * the database. A read that fails is `unknown`, never "all clear".
+ */
+export interface StageAttention {
+  needsAttention: boolean;
+  stageNo: number | null;
+  dayNo: number | null;
+  reason: string | null;
+  blockedAt: string | null;
+}
+
+export type StageAttentionRead =
+  | { status: 'ok'; attention: StageAttention }
+  | { status: 'refused'; reason: string }
+  | { status: 'unknown'; reason: string };
+
+export async function readStageAttention(tournamentId: string): Promise<StageAttentionRead> {
+  try {
+    const { data, error } = await runWithRequestDeadline((signal) =>
+      supabase
+        .rpc('fn_operator_stage_attention', { p_tournament_id: tournamentId })
+        .abortSignal(signal)
+    );
+    if (error) return { status: 'unknown', reason: error.message || 'read_failed' };
+    if (!isObj(data)) return { status: 'unknown', reason: 'malformed' };
+    if (data.ok === false) return { status: 'refused', reason: str(data.reason) ?? 'refused' };
+    if (data.ok !== true || data.tournament_id !== tournamentId) {
+      return { status: 'unknown', reason: 'malformed' };
+    }
+    if (data.needs_attention === false) {
+      return {
+        status: 'ok',
+        attention: { needsAttention: false, stageNo: null, dayNo: null, reason: null, blockedAt: null },
+      };
+    }
+    const stageNo = int(data.stage_no);
+    if (data.needs_attention !== true || stageNo === null || stageNo < 1) {
+      return { status: 'unknown', reason: 'malformed' };
+    }
+    return {
+      status: 'ok',
+      attention: {
+        needsAttention: true,
+        stageNo,
+        dayNo: int(data.day_no) ?? stageNo,
+        reason: str(data.reason),
+        blockedAt: str(data.blocked_at),
+      },
+    };
+  } catch (error) {
+    return { status: 'unknown', reason: error instanceof Error ? error.message : 'read_failed' };
+  }
+}
+
+/** Why a day is held, in the words an operator reads. */
+export function stageBlockMessage(reason: string | null): string {
+  const known: Record<string, string> = {
+    felt_differs_from_accepted_hand: 'A Stack On The Felt Does Not Match The Last Accepted Hand',
+    stack_invalid: 'A Stack On The Felt Is Not A Valid Chip Count',
+    roster_seat_mismatch: 'The Roster And The Seats Do Not Agree',
+    unseated_registrant: 'A Registered Player Has No Seat',
+    hand_in_flight: 'A Hand Is Still Being Recorded',
+    watermark_mismatch: 'A Table Recorded A Hand After The Day Ended',
+    watermark_tables_mismatch: 'The Open Tables Changed While The Day Ended',
+    failed: 'The Day Could Not Be Bagged',
+    blocked: 'The Day Could Not Be Bagged',
+  };
+  if (reason && known[reason]) return known[reason];
+  return 'The Day Could Not Be Bagged';
 }
 
 /** A refusal reason from either door, in the words an operator reads. */
