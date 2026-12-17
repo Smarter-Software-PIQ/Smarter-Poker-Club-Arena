@@ -1,3 +1,4 @@
+import { Award } from '../motion/Bounty';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MYSTERY BOUNTY CELEBRATION — the whole room hears about the big one
@@ -124,6 +125,9 @@ interface TournamentEventEnvelope {
 
 /** What is on screen right now. */
 interface Celebration {
+  amount: number;
+  player: string;
+  unit: string;
   id: number;
   text: string;
   /** 1 for the top prize, 2 or 3 for the ones below it. Drives the intensity. */
@@ -304,43 +308,46 @@ function EventMysteryBountyCelebration({ tournamentId }: { tournamentId: string 
 
   /* ── SHOW ONE ─────────────────────────────────────────────────────────── */
 
-  const raise = useCallback((text: string, rank: number) => {
-    /* Never stack. A second big pull while one is on screen is dropped rather
+  const raise = useCallback(
+    (text: string, rank: number, amount: number, player: string, unit: string) => {
+      /* Never stack. A second big pull while one is on screen is dropped rather
        than queued: two celebrations in a row reads as a bug, and the second
        player's prize is still on the Rewards tab either way. */
-    if (busyRef.current) return;
+      if (busyRef.current) return;
 
-    const now = Date.now();
-    const last = shownRef.current.get(text);
-    if (last !== undefined && now - last < REPEAT_COOLDOWN_MS) return;
-    shownRef.current.set(text, now);
-    if (shownRef.current.size > 40) {
-      for (const [k, at] of shownRef.current) {
-        if (now - at > REPEAT_COOLDOWN_MS) shownRef.current.delete(k);
-      }
-    }
-
-    busyRef.current = true;
-    idRef.current += 1;
-    setExiting(false);
-    setCurrent({ id: idRef.current, text, rank });
-
-    clearTimers();
-    timersRef.current.push(
-      setTimeout(() => {
-        if (liveRef.current) setExiting(true);
-      }, VISIBLE_MS - EXIT_MS)
-    );
-    timersRef.current.push(
-      setTimeout(() => {
-        busyRef.current = false;
-        if (liveRef.current) {
-          setCurrent(null);
-          setExiting(false);
+      const now = Date.now();
+      const last = shownRef.current.get(text);
+      if (last !== undefined && now - last < REPEAT_COOLDOWN_MS) return;
+      shownRef.current.set(text, now);
+      if (shownRef.current.size > 40) {
+        for (const [k, at] of shownRef.current) {
+          if (now - at > REPEAT_COOLDOWN_MS) shownRef.current.delete(k);
         }
-      }, VISIBLE_MS)
-    );
-  }, []);
+      }
+
+      busyRef.current = true;
+      idRef.current += 1;
+      setExiting(false);
+      setCurrent({ id: idRef.current, text, rank, amount, player, unit });
+
+      clearTimers();
+      timersRef.current.push(
+        setTimeout(() => {
+          if (liveRef.current) setExiting(true);
+        }, VISIBLE_MS - EXIT_MS)
+      );
+      timersRef.current.push(
+        setTimeout(() => {
+          busyRef.current = false;
+          if (liveRef.current) {
+            setCurrent(null);
+            setExiting(false);
+          }
+        }, VISIBLE_MS)
+      );
+    },
+    []
+  );
 
   /* ── LISTEN TO THE SERVER ─────────────────────────────────────────────── */
 
@@ -388,7 +395,13 @@ function EventMysteryBountyCelebration({ tournamentId }: { tournamentId: string 
         `${puller} Just Pulled ${article} Mystery Bounty Worth ${figure}${moneySuffixAtUnit(unitCents)}`
       );
 
-      raise(text, rank);
+      raise(
+        text,
+        rank,
+        amount,
+        puller,
+        normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS ? 'CHIPS' : 'DIAMONDS'
+      );
     });
 
     if (channel.state !== 'joined') {
@@ -419,6 +432,7 @@ function EventMysteryBountyCelebration({ tournamentId }: { tournamentId: string 
 
   return (
     <div className="mbcel" role="status" aria-live="polite">
+      <Award key={current.id} award={current} />
       <div
         key={current.id}
         className={`mbcel__card mbcel__card--r${current.rank} ${exiting ? 'mbcel__card--out' : ''}`}

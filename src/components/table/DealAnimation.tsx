@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 import { observeDealPresentationTiming } from '../../utils/dealPresentationTiming';
 /**
  * =================================================================================
@@ -555,6 +556,9 @@ export function DealFlight({
          flightDurationMs(). Inline var out-specifies the CSS breakpoints. */
       style={flightStyle}
     >
+      {!paused && rate === 1 && startOffset === 0 && (
+        <TableEffect kind="pitch" frame={frame} url={cardBackCompactImageUrl(cardBack)} />
+      )}
       {frame.cards.map((card) => (
         <div
           key={card.id}

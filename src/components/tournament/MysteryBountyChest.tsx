@@ -1,3 +1,4 @@
+import { Board, Artwork, pickClass } from '../motion/Bounty';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MYSTERY BOUNTY CHEST — click-to-open reveal, synced to the whole table
@@ -550,7 +551,8 @@ export default function MysteryBountyChest({
 
       if (playSoundsRef.current) {
         try {
-          soundService.playMysteryChestOpen();
+          if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('pick');
+          else soundService.playMysteryChestOpen();
         } catch {
           /* best effort */
         }
@@ -564,7 +566,7 @@ export default function MysteryBountyChest({
         setPhase('explosion');
         if (playSoundsRef.current) {
           try {
-            soundService.playMysteryChestExplosion();
+            if (offerSlotsRef.current !== 3) soundService.playMysteryChestExplosion();
           } catch {
             /* best effort */
           }
@@ -599,7 +601,8 @@ export default function MysteryBountyChest({
         setPhase('revealed');
         if (playSoundsRef.current) {
           try {
-            soundService.playMysteryBountyReveal();
+            if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('reveal');
+            else soundService.playMysteryBountyReveal();
           } catch {
             /* best effort */
           }
@@ -725,7 +728,8 @@ export default function MysteryBountyChest({
     setPhase('landing');
     if (playSoundsRef.current) {
       try {
-        soundService.playMysteryChestLand();
+        if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('arrive');
+        else soundService.playMysteryChestLand();
       } catch {
         /* best effort */
       }
@@ -882,7 +886,7 @@ export default function MysteryBountyChest({
     <div
       className={`mbc mbc--${phase}${isJackpot ? ' mbc--jackpot' : ''}${
         pressed ? ' mbc--pressed' : ''
-      }${choosing ? ' mbc--choosing' : ''}`}
+      }${choosing ? (offerSlots === 3 ? ' mbc--choosing mbc--commander' : ' mbc--choosing') : ''}`}
       style={{ ['--mbc-tension' as string]: tension, ['--mbc-tier' as string]: tier.color }}
       role="dialog"
       aria-modal="true"
@@ -1067,54 +1071,85 @@ export default function MysteryBountyChest({
             role="group"
             aria-label="Pick A Mystery Chest"
           >
-            {Array.from({ length: offerSlots }, (_, i) => i + 1).map((slot) => {
-              /* EVERY CHEST STAYS ON SCREEN (Dan 2026-10-25). The picked one
+            <Board
+              enabled={offerSlots === 3}
+              player={data.knockerName}
+              selected={phase === 'revealed' && pickedSlot != null ? pickedSlot - 1 : null}
+              status={
+                phase === 'locked' ? (
+                  (canTap ? 'Choose A Chest' : 'Waiting For The Player') + ' · ' + secondsLeft
+                ) : phase === 'revealed' && amountKnown ? (
+                  <>Won {figure(safeDataAmount)}</>
+                ) : (
+                  'Mystery Bounty'
+                )
+              }
+            >
+              {Array.from({ length: offerSlots }, (_, i) => i + 1).map((slot) => {
+                /* EVERY CHEST STAYS ON SCREEN (Dan 2026-10-25). The picked one
                  opens; once the award is revealed the other two open beside
                  it and show what they held. Until the server's answer lands
                  they stay sealed with a "?", never hidden. */
-              const isPicked = pickedSlot === slot;
-              const choice = data.choices?.find((c) => c.slot === slot);
-              const showValue = phase === 'revealed';
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  className={`mbc__pick${canTap ? ' mbc__pick--tappable' : ''}${
-                    isPicked ? ' mbc__pick--picked' : ''
-                  }${opened && !isPicked ? ' mbc__pick--other' : ''}${
-                    showValue && choice ? ' mbc__pick--shown' : ''
-                  }`}
-                  onClick={() => handlePick(slot)}
-                  disabled={!canTap}
-                  aria-label={canTap ? `Pick Chest ${slot}` : `Mystery Chest ${slot}`}
-                  style={{ ['--mbc-p' as string]: slot - 1 }}
-                >
-                  <span className="mbc__pick-glow" aria-hidden="true" />
-                  {artOk ? (
-                    <img className="mbc__pick-img" src={CHEST_IMG} alt="" draggable={false} />
-                  ) : (
-                    <span className="mbc__pick-css" aria-hidden="true" />
-                  )}
-                  <span className="mbc__pick-num">{slot}</span>
-                  {showValue && (
-                    <span className="mbc__pick-plate">
-                      <span className="mbc__pick-plate-label">
-                        {isPicked ? (isWinner ? 'Your Prize' : 'The Prize') : 'Could Have Been'}
+                const isPicked = pickedSlot === slot;
+                const choice = data.choices?.find((c) => c.slot === slot);
+                const showValue = phase === 'revealed';
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    data-outcome={!showValue ? 'closed' : isPicked ? 'won' : 'other'}
+                    className={`${offerSlots === 3 ? pickClass + ' ' : ''}mbc__pick${canTap ? ' mbc__pick--tappable' : ''}${
+                      isPicked ? ' mbc__pick--picked' : ''
+                    }${opened && !isPicked ? ' mbc__pick--other' : ''}${
+                      showValue && choice ? ' mbc__pick--shown' : ''
+                    }`}
+                    onClick={() => handlePick(slot)}
+                    disabled={!canTap}
+                    aria-label={canTap ? `Pick Chest ${slot}` : `Mystery Chest ${slot}`}
+                    style={{
+                      ['--mbc-p' as string]: slot - 1,
+                      ['--phase' as string]: -0.15 - slot * 1.17 + 's',
+                      ['--drop' as string]: (slot - 1) * 180 + 'ms',
+                      ['--open' as string]:
+                        (isPicked ? 700 : slot === (pickedSlot === 1 ? 2 : 1) ? 1840 : 2320) + 'ms',
+                    }}
+                  >
+                    {offerSlots === 3 ? (
+                      <>
+                        <Artwork open={showValue} />
+                        <span className="mbc__pick-num">{slot}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="mbc__pick-glow" aria-hidden="true" />
+                        {artOk ? (
+                          <img className="mbc__pick-img" src={CHEST_IMG} alt="" draggable={false} />
+                        ) : (
+                          <span className="mbc__pick-css" aria-hidden="true" />
+                        )}
+                        <span className="mbc__pick-num">{slot}</span>
+                      </>
+                    )}
+                    {showValue && (
+                      <span className="mbc__pick-plate">
+                        <span className="mbc__pick-plate-label">
+                          {isPicked ? (isWinner ? 'Your Prize' : 'The Prize') : 'Could Have Been'}
+                        </span>
+                        <span
+                          className={`mbc__pick-plate-amount${isPicked ? '' : ' mbc__other-amount'}`}
+                        >
+                          {choice
+                            ? figure(choice.amount)
+                            : isPicked && amountKnown
+                              ? figure(displayAmount)
+                              : '?'}
+                        </span>
                       </span>
-                      <span
-                        className={`mbc__pick-plate-amount${isPicked ? '' : ' mbc__other-amount'}`}
-                      >
-                        {choice
-                          ? figure(choice.amount)
-                          : isPicked && amountKnown
-                            ? figure(displayAmount)
-                            : '?'}
-                      </span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                    )}
+                  </button>
+                );
+              })}
+            </Board>
           </div>
         )}
 
@@ -1173,7 +1208,7 @@ export default function MysteryBountyChest({
               </div>
             )}
             <div className="mbc__tier" style={{ color: tier.color }}>
-              {tier.label}
+              {/^small\s+prize$/i.test(tier.label.trim()) ? 'Mystery Bounty' : tier.label}
             </div>
             <div className="mbc__amount" style={{ ['--mbc-tier' as string]: tier.color }}>
               {/* Never a 0 standing in for a prize this seat has not been

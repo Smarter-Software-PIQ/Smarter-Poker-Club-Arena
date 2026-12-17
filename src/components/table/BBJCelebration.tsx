@@ -1,3 +1,4 @@
+import { Cinema } from '../motion/Cinema';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  BBJ CELEBRATION — Bad Beat Jackpot Explosion Effect
@@ -85,8 +86,8 @@ interface Particle {
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const CELEBRATION_DURATION = 10000; // 10 seconds total
-const FADE_START = 8000; // Start fading at 8s
+const CELEBRATION_DURATION = 11500; // full 11-second film
+const FADE_START = 11000;
 const PARTICLE_COUNT = 300;
 const FIREWORK_ROUNDS = 5;
 
@@ -193,13 +194,12 @@ export function BBJCelebration({
     startTimeRef.current = Date.now();
 
     // Epic ascending BBJ fanfare on the explosion
-    if (soundsAllowedRef.current) soundService.playBadBeatJackpot();
+    // Cinema owns the full audio track.
 
     // Phase transitions
     const t1 = setTimeout(() => {
       setPhase('reveal');
       // Second-stage reveal sting — stacks on the ongoing fanfare
-      if (soundsAllowedRef.current) soundService.playSpinResult();
     }, 1500);
     const t2 = setTimeout(() => setPhase('breakdown'), 3500);
     const t3 = setTimeout(() => setPhase('fadeout'), FADE_START);
@@ -442,6 +442,13 @@ export function BBJCelebration({
         aria-live="assertive"
         aria-label={`${kind === 'mini' ? 'Mini Bad Beat Jackpot' : 'Bad Beat Jackpot'} Hit. Total Payout ${asset === 'diamonds' ? amount(totalPayout) + ' Diamonds' : formatTableChips(totalPayout)}.`}
       >
+        <Cinema
+          kind="bbj"
+          allowed={soundsAllowed}
+          data={{ name: kind, total: amount(totalPayout), share: '+' + amount(heroShare) }}
+          label={(kind === 'mini' ? 'Mini ' : '') + 'Bad Beat Jackpot ' + amount(totalPayout)}
+          close={dismiss}
+        />
         {/* Canvas layer for particles */}
         <canvas ref={canvasRef} className="bbj-canvas" />
 
