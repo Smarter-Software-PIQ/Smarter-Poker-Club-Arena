@@ -493,4 +493,22 @@ EXCEPTION WHEN raise_exception THEN
 END
 $probe$;
 
+-- Signed out, the operator door refuses before it reads a row.
+-- @probe-for: public.fn_operator_seal_flight_plan
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  BEGIN
+    PERFORM public.fn_operator_seal_flight_plan('00000000-0000-0000-0000-000000000000'::uuid, '{}'::jsonb);
+    RAISE EXCEPTION 'Unauthenticated flight plan seal accepted';
+  EXCEPTION WHEN SQLSTATE '28000' THEN
+    IF SQLERRM <> 'Authentication required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
