@@ -982,7 +982,7 @@ describe('the tournament decision record through the real worker (lead-15 HARDEN
     // (the reader HorseLogic's priced rules call), exactly as a v57 roll or a priced rule would leave them.
     const decide: HorseDecisionWorkerDependencies['decide'] = (player, gs, ...rest) => {
       noteDecisionSource('harden15_runtime_probe');
-      read.push(payJumpBubbleFactor(gs, player.stack / gs.bigBlind, player.user_id, 20));
+      read.push(payJumpBubbleFactor(gs, player.stack, player.user_id, 20));
       return defaultHorseDecisionWorkerDependencies.decide(player, gs, ...rest);
     };
     const h = harness(true, decide),
