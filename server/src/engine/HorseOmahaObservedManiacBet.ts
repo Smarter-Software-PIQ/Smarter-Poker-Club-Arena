@@ -170,7 +170,8 @@ export function omahaObservedManiacBetScale(
     );
   }
   chain = clamp(chain, OBSERVED_MANIAC_BET_CHAIN.min, OBSERVED_MANIAC_BET_CHAIN.max);
-  const qF = Math.max(0, 1 - (1 - q0) / chain);
+  // a chain of exactly 1 (no bet record of his own: every rate is people's) leaves the served share untouched
+  const qF = chain === 1 ? q0 : Math.max(0, 1 - (1 - q0) / chain);
   let shownRatio = 1;
   const sh = input.shown;
   if (input.cellShown === 0 && sh && sh.n > 0 && sh.people > 0 && sh.people < 1) {

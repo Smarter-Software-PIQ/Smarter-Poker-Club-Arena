@@ -20567,7 +20567,8 @@ function omahaObservedManiacBetScaleOf(
       const { stat, people } = observedManiacStatOf(variant, w);
       const r = hudStat(bettorId, variant, stat, people, false, true);
       hands = Math.max(hands, r.hands);
-      return { own: r.n > 0 ? r.p : null, people };
+      // no opportunity of his own yet: the shrunk rate is people's rate (ratio 1 for that street)
+      return { own: r.p, people };
     });
     if (!(hands >= OBSERVED_MANIAC_BET_MIN_HANDS)) {
       if (tele) noteFire('omaha_observed_maniac_bet_thin_record');
@@ -20590,8 +20591,8 @@ function omahaObservedManiacBetScaleOf(
     if (!scaled || !Number.isFinite(scaled.scale)) return null;
     if (tele) {
       noteFire('omaha_observed_maniac_bet_priced');
-      if (scaled.scale > 1) noteFire('omaha_observed_maniac_bet_share_raised');
-      else if (scaled.scale < 1) noteFire('omaha_observed_maniac_bet_share_lowered');
+      if (scaled.scale > 1 + 1e-9) noteFire('omaha_observed_maniac_bet_share_raised');
+      else if (scaled.scale < 1 - 1e-9) noteFire('omaha_observed_maniac_bet_share_lowered');
     }
     return scaled.scale;
   } catch {
