@@ -719,7 +719,7 @@ describe('the ICM gate: a chip-adding conversion pays the survival premium', () 
       const st = tournament(facingAfterCheck(ACES, 16, share), ctx);
       const risk = HorseLogic.__testables.icmRisk(
         st.gs,
-        st.hero.stack / st.gs.bigBlind,
+        st.hero.stack,
         true,
         true,
         st.hero.user_id

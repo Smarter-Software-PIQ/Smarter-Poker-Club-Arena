@@ -1611,8 +1611,10 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     );
     const reloadProbe = browserJob.steps[install + 1];
     expect(reloadProbe.name).toBe('Verify bounded table reloads in Linux WebKit');
+    // Repinned 2026-12-17: the probe now qualifies main's worker on the daily
+    // run, which has no base to compare (tests/the-css-beat-runs-on-main-daily.law.test.ts).
     expect(createHash('sha256').update(JSON.stringify(reloadProbe)).digest('hex')).toBe(
-      'c93386856823824ac3ae62dfb9a7046c2b9dcafbb38724ff04a9229785666560'
+      '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
     );
     browserJob.steps.splice(install + 1, 1);
     normalizePhoneTableLayoutAddition(browserJob);
@@ -1671,8 +1673,10 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
     // Moved 2026-11-11 (merge queue): the build job also runs for merge_group,
     // its if/CA_BUILD_PURPOSE name that event; nothing else in the job changed.
+    // Repinned 2026-12-17: its if now mirrors css-beats-e2e's daily-run
+    // admission (still needs a server change, so main's daily run skips it).
     expect(exactHash(browserBuild)).toBe(
-      'e5524e6e97074ff751fe1a1da7a0a7f4d1797d9a92fdc5e28e3a368655db8644'
+      'a71a048c37f27f346bc27bf6e0a1c7a8a4b3e2306c553ac0ce3019d2bcbf99b9'
     );
     expect(browserJob.needs).toEqual(['changes', 'css-beats-build']);
     browserJob.needs = 'changes';
@@ -1844,9 +1848,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // (tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts).
       // 2026-12-02: and the note post-it render spec
       // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
-      'css-beats-e2e': '12f0690f91d7f7e110039d93f1a78a852cde5a7aab6f2cec67239d62825658f3',
-      'diamond-playfield-e2e': '64bf4d44870ecc46a7cd8de9b62346fd28f0cbebe928c835a404a6e45823a393',
-      'css-beats-gate': '79747df21d67d09db6eaee0451c2e2cb8befbfdac82fc45c497760bb4d8521f2',
+      // Repinned 2026-12-17: the three CSS Beat jobs also run on main's daily
+      // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
+      'css-beats-e2e': '2b2577e34a61e68f22f57e09387d94e1b1bbfb5e7b264bfa4f1f0713e4b414d6',
+      'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
+      'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
       // diamond-playfield-e2e restore the Playwright browsers and Ubuntu
       // packages this scheduled job saves on main; install commands unchanged.

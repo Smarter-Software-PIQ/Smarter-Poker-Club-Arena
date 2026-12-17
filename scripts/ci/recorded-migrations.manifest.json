@@ -3015,6 +3015,34 @@
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
       "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261217161320",
+      "name": "home_game_group_timezone_source",
+      "file": "supabase/migrations/20261217161320_home_game_group_timezone_source.sql",
+      "md5": "18d2fae52f8e8f1a53da4c5c0a53d9b0",
+      "appliedToProductionAt": "2026-12-17T16:13:20Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217161320) md5 18d2fae52f8e8f1a53da4c5c0a53d9b0, equal to the committed file bytes",
+      "issue": "Home Games group time zone source (Dec 17, 10:13 AM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 13:24 Chicago: public.commander_home_groups.timezone defaults to 'America/Chicago'; constraint commander_home_groups_timezone_present exists and is validated; trigger trg_validate_home_group_timezone is enabled; public.fn_validate_home_group_timezone() is SECURITY INVOKER with no anon or authenticated EXECUTE."
+    },
+    {
+      "version": "20261217171640",
+      "name": "home_game_trust_safety_schema",
+      "file": "supabase/migrations/20261217171640_home_game_trust_safety_schema.sql",
+      "md5": "a33761ad5a580a8f74aa0c47dd04fd69",
+      "appliedToProductionAt": "2026-12-17T17:16:40Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217171640) md5 a33761ad5a580a8f74aa0c47dd04fd69, equal to the committed file bytes",
+      "issue": "Home Games trust and safety tables (Dec 17, 11:16 AM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request; PR #13567's 20261217183046_home_game_trust_safety.sql requires these tables to exist. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 13:24 Chicago: public.hg_terms_acceptance, public.hg_trust_events and public.hg_reports exist with RLS on, no anon privilege, authenticated SELECT only on hg_terms_acceptance (own-row policy), and 0 rows each. hg_reports.group_id and hg_reports.resolved_by and hg_trust_events.actor have no leading index; the index migration that follows this recording builds them."
     }
   ]
 }

@@ -47,6 +47,7 @@ describe('browser qualification parallel delivery', () => {
             [
               'private-record-client-proof',
               'hero-celebration-proof',
+              'desktop-table-layout-proof',
               'stats-pagination-proof',
               'plo-lightning-lifecycle-proof',
               'production-e2e',

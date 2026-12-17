@@ -24,15 +24,28 @@
  *  (2) the same on 400 generated fields (3-10 alive, tied payouts, partial risks, a fold cost);
  *  (3) HorseLogic.opponentPayJumpFactor end to end on the 200 spots (the opponent found by identity in the context's
  *      vector): the clamped factor, null below OPPONENT_PRIZE_EQUITY_MIN_FACTOR.
+ *  (4) HorseLogic.payJumpBubbleFactor (through heroBubbleFactor, the reader of the live call and jam prices) end to
+ *      end on the 200 spots, given the hero's chips and a risk cap of his whole stack: the field-wide factor
+ *      against the largest other stack, risk min(hero, largest other), clamped 1..5, null at 1. Until the lead-21
+ *      ruling (2026-12-17) heroBubbleFactor rebuilt hero's chips as (chips / bigBlind) * bigBlind while the cap stayed
+ *      the raw chips: hero kept a dust stack where he busts (paid bust off: the bust priced as a survival).
+ *  (5) The receipt icm_bust_pays_place_factor_changed_seen counts exactly the reads in which the paid bust moved the
+ *      factor: on the 200 spots the counter rises once per spot where hero busts and the two valuations differ (it
+ *      undercounted while the dust stack hid the bust).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   OPPONENT_PRIZE_EQUITY_MIN_FACTOR,
   opponentPayJumpFactor,
+  payJumpBubbleFactor,
   withOpponentPrizeEquity,
 } from './HorseLogic.js';
-import { pairwiseBubbleFactor, withIcmBustPaysPlace } from './IcmModel.js';
+import {
+  icmBustPaysPlaceFactorChangeCount,
+  pairwiseBubbleFactor,
+  withIcmBustPaysPlace,
+} from './IcmModel.js';
 import { NO_BOUNTY, buildSpot, uid } from './AShortStackJamPricesThePayJump.test-support.js';
 
 interface Spot {
@@ -246,5 +259,81 @@ describe('LAW: the pairwise prize factor is exact Malmuth-Harville against that 
     }
     // the law must price real spots, not pass by returning null everywhere
     expect(priced).toBeGreaterThan(100);
+  });
+
+  const fieldSpot = (s: Spot) => {
+    const seatStacks: Record<number, number> = {};
+    s.stacks.forEach((v, i) => (seatStacks[i + 1] = v));
+    const pay = pct(s.pay);
+    const { gs } = buildSpot({
+      stacks: seatStacks,
+      dealer: 1,
+      sb: 2,
+      bb: 3,
+      hero: s.hero + 1,
+      foldedBefore: [],
+      tournament: {
+        ...NO_BOUNTY,
+        playersLeft: s.stacks.length,
+        spotsPaid: pay.length,
+        inMoney: s.stacks.length <= pay.length,
+        finalTable: true,
+        nearBubble: true,
+        payoutPct: pay,
+        stacks: s.stacks.slice(),
+        stackByUser: Object.fromEntries(s.stacks.map((v, i) => [uid(i + 1), v])),
+      },
+    });
+    return { gs, pay };
+  };
+  /** The largest other stack (the first of equals), as IcmModel.bubbleFactor reads it. */
+  const largestOther = (st: number[], h: number) => {
+    let o = -1;
+    for (let i = 0; i < st.length; i++) if (i !== h && (o < 0 || st[i]! > st[o]!)) o = i;
+    return o;
+  };
+
+  it('HorseLogic.payJumpBubbleFactor prices the 200 real spots at the exact field-wide factor, from the chips', () => {
+    let priced = 0;
+    for (const s of SPOTS) {
+      const { gs, pay } = fieldSpot(s);
+      const hero = s.stacks[s.hero]!;
+      const o = largestOther(s.stacks, s.hero);
+      const risk = Math.min(hero, s.stacks[o]!);
+      for (const bustPays of [true, false]) {
+        const got = withIcmBustPaysPlace(bustPays, () =>
+          payJumpBubbleFactor(gs, hero, uid(s.hero + 1), hero)
+        );
+        const exact = independentFactor(s.stacks, pay, s.hero, o, risk, bustPays);
+        if (!(exact > 1)) expect(got).toBeNull();
+        else {
+          expect(got).not.toBeNull();
+          expect(Math.abs(got! - exact)).toBeLessThan(1e-9);
+          priced++;
+        }
+      }
+    }
+    expect(priced).toBeGreaterThan(100);
+  });
+
+  it('icm_bust_pays_place_factor_changed_seen counts every read the paid bust moved, and only those', () => {
+    let expected = 0;
+    const before = icmBustPaysPlaceFactorChangeCount();
+    for (const s of SPOTS) {
+      const { gs, pay } = fieldSpot(s);
+      const hero = s.stacks[s.hero]!;
+      const o = largestOther(s.stacks, s.hero);
+      const risk = Math.min(hero, s.stacks[o]!);
+      const busts = hero <= s.stacks[o]!;
+      if (
+        busts &&
+        independentFactor(s.stacks, pay, s.hero, o, risk, true) !==
+          independentFactor(s.stacks, pay, s.hero, o, risk, false)
+      )
+        expected++;
+      withIcmBustPaysPlace(true, () => payJumpBubbleFactor(gs, hero, uid(s.hero + 1), hero));
+    }
+    expect(expected).toBeGreaterThan(20);
+    expect(icmBustPaysPlaceFactorChangeCount() - before).toBe(expected);
   });
 });

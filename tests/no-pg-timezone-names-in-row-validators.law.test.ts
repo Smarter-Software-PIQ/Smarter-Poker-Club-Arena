@@ -97,6 +97,23 @@ describe('row-level validators never scan pg_timezone_names', () => {
 
   it('no migration from 20261208074455 onward introduces pg_timezone_names in a CHECK constraint or trigger function', () => {
     const postCutoff = migrations.filter((file) => file.slice(0, 14) >= CUTOFF_MIGRATION);
+    // A byte-exact recording of a direct apply (scripts/ci/recorded-migrations.manifest.json)
+    // cannot gain a line. Its trigger function passes only when a later migration is the
+    // latest definition of that same function and that definition no longer scans the zone
+    // directory, so production runs the O(1) body.
+    const recorded = new Set<string>(
+      JSON.parse(
+        readFileSync(join(ROOT, 'scripts', 'ci', 'recorded-migrations.manifest.json'), 'utf8')
+      ).recordings.map((r: { file: string }) => r.file.split('/').pop())
+    );
+    const replacedLater = (file: string, functionName: string) => {
+      const latest = findLatestFunctionDefinition(migrations, functionName);
+      return (
+        latest !== null &&
+        latest.migration > file &&
+        !/\bpg_timezone_names\b/i.test(stripSqlComments(latest.body))
+      );
+    };
     const offenders: string[] = [];
 
     for (const file of postCutoff) {
@@ -111,7 +128,7 @@ describe('row-level validators never scan pg_timezone_names', () => {
       }
 
       const fnHeaderRe =
-        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+[\w."]+\s*\([^)]*\)\s+RETURNS\s+trigger\b/gi;
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([\w."]+)\s*\([^)]*\)\s+RETURNS\s+trigger\b/gi;
       let fnMatch: RegExpExecArray | null;
       while ((fnMatch = fnHeaderRe.exec(stripped)) !== null) {
         const tail = stripped.slice(fnMatch.index);
@@ -121,7 +138,10 @@ describe('row-level validators never scan pg_timezone_names', () => {
         const bodyStart = asMatch.index + asMatch[0].length;
         const bodyEnd = tail.indexOf(tag, bodyStart);
         if (bodyEnd === -1) continue;
-        if (/\bpg_timezone_names\b/i.test(tail.slice(bodyStart, bodyEnd))) {
+        if (
+          /\bpg_timezone_names\b/i.test(tail.slice(bodyStart, bodyEnd)) &&
+          !(recorded.has(file) && replacedLater(file, fnMatch[1]))
+        ) {
           offenders.push(`${file} (trigger function references pg_timezone_names)`);
         }
       }

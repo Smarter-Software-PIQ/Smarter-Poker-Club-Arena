@@ -33,9 +33,7 @@ describe('LAW: the pay-jump reader records the bubble factor it used', () => {
     enableBrainTelemetry();
     const { gs, hero } = buildSpot();
     const r = withDecisionFireScope(() =>
-      withIcmBustPaysPlace(true, () =>
-        payJumpBubbleFactor(gs, hero.stack / gs.bigBlind, hero.user_id, RISK)
-      )
+      withIcmBustPaysPlace(true, () => payJumpBubbleFactor(gs, hero.stack, hero.user_id, RISK))
     );
     expect(r.value).not.toBeNull();
     expect(r.value!).toBeGreaterThan(1);
@@ -56,9 +54,7 @@ describe('LAW: the pay-jump reader records the bubble factor it used', () => {
       },
     });
     const r = withDecisionFireScope(() =>
-      withIcmBustPaysPlace(true, () =>
-        payJumpBubbleFactor(gs, hero.stack / gs.bigBlind, hero.user_id, RISK)
-      )
+      withIcmBustPaysPlace(true, () => payJumpBubbleFactor(gs, hero.stack, hero.user_id, RISK))
     );
     expect(r.value).toBeNull();
     expect(r.tournamentNote.bubbleFactor).toBeNull();
@@ -90,7 +86,7 @@ describe('LAW: the pay-jump reader records the bubble factor it used', () => {
     enableBrainTelemetry();
     const { gs, hero } = buildSpot();
     const f = withIcmBustPaysPlace(true, () =>
-      payJumpBubbleFactor(gs, hero.stack / gs.bigBlind, hero.user_id, RISK)
+      payJumpBubbleFactor(gs, hero.stack, hero.user_id, RISK)
     );
     expect(f).not.toBeNull();
     expect(decisionTournamentNoteSoFar()).toBeUndefined();
