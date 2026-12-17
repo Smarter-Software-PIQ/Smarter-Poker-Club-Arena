@@ -145,7 +145,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', op::text, true);
   cfg := jsonb_build_object(
     'name', 'Verify Funded Two Day', 'type', 'mtt', 'gameVariant', 'NLH', 'buyIn', 100, 'startingStack', 10000,
-    'minPlayers', 2, 'maxPlayers', 100, 'tableSize', 9, 'lateRegistrationLevels', 0, 'guaranteedPrize', 1000,
+    'minPlayers', 2, 'maxPlayers', 100, 'tableSize', 9, 'lateRegistrationLevels', 2, 'guaranteedPrize', 1000,
     'startTime', to_char((now() + interval '20 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'blindStructure', jsonb_build_array(jsonb_build_object('level', 1, 'smallBlind', 25, 'bigBlind', 50, 'ante', 0, 'durationMinutes', 20)),
     'payoutStructure', jsonb_build_array(jsonb_build_object('place', 1, 'percentage', 100)), 'payoutPercent', 15);
@@ -235,6 +235,17 @@ BEGIN
   r := public.fn_complete_tournament_launch_atomic(e, launch, lease, fmt);
   IF (r ->> 'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED launch complete refused: %', r; END IF;
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
+  -- fixture: the level clock reaches the end of late registration (level 2)
+  FOREACH t IN ARRAY fixture_tables LOOP
+    EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER aaa_ca_refuse_replica_money_write', t);
+  END LOOP;
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.tournaments SET current_level = 3, blind_level_state = '{"index":3,"small_blind":100,"big_blind":200,"ante":25}' WHERE id = e;
+  SET LOCAL session_replication_role = origin;
+  FOREACH t IN ARRAY fixture_tables LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', t);
+  END LOOP;
+  RAISE NOTICE 'VERIFY STEP 4a launch: % | pool before close %', r, (SELECT prize_pool FROM public.tournaments WHERE id = e);
   v_step := 'entry window close';
   r := public.fn_close_tournament_entry_window(e, 'verify.entry_window_close');
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; PERFORM set_config(sk, '', true) FROM unnest(ARRAY['ca.ledger_tally','ca.ledger_tally_ver','ca.ledger_tally_checked','ca.guarantee_entry_period_ended']) sk;
