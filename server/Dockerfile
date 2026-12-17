@@ -54,7 +54,20 @@ COPY src/ ./src/
 # the 1024 MiB heap had 98 MiB left. 1152 MiB restores the room, still inside
 # the 2048 MiB no-swap builder (scripts/build-engine-image.sh); the fixed
 # ceiling in scripts/ci/engine-emit-heap-headroom.mjs moves to 1024 with it.
-RUN ulimit -c 0 && node --max-old-space-size=1152 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
+# 2026-12-17: the heap is 384 MiB and no longer grows with the engine. One tsc
+# program held every file's syntax tree to the end, so each raise only bought
+# days. src/build/emit-runtime.mjs runs the same compiler, options and root files
+# in batches of at most 1 MiB of source (a larger file alone), one program at
+# a time; noCheck, noResolve and isolatedModules make each file's output
+# depend only on that file, and Resource CI still compares every emitted file
+# with the full checked build. On main 6bdce6a5e29 (Node 22.23.3) it finishes
+# at a 160 MiB heap where tsc needed 924 and peaks at 526 MiB RSS against
+# 1,125. The builder has one CPU, so CPU time is build time: the larger
+# semi-space keeps young-generation collection cheap with the small heap, and
+# single-threaded GC stops collector threads competing for that one CPU. Over
+# five alternating runs the emit took 13.9 s of CPU (median) against tsc's
+# 14.8. The headroom check runs this exact line with a fixed 256 MiB ceiling.
+RUN ulimit -c 0 && node --max-old-space-size=384 --max-semi-space-size=64 --single-threaded-gc src/build/emit-runtime.mjs --project tsconfig.emit.json
 
 FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
 
