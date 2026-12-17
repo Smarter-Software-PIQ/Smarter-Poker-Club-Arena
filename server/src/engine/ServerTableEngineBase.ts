@@ -3706,13 +3706,33 @@ export abstract class ServerTableEngineBase {
   }
   /** Existing accepted settlement calls this with its exact committed hand UUID.
    * The SQL evidence check is authoritative; local completion is insufficient. */
-  async finishF06AcceptedHand(handNumber: string, evidenceId: string): Promise<void> {
+  async finishF06AcceptedHand(
+    handNumber: string,
+    evidenceId: string,
+    envelopeReceipt?: unknown
+  ): Promise<void> {
     const permit = this.f06CurrentPermit;
     if (!permit || permit.binding.hand_number !== handNumber)
       throw new Error('f06_hand_identity_mismatch');
-    await permit.finish('accepted', evidenceId);
+    // The envelope's own transaction read this permit back as accepted
+    // (acceptFinishReceipt checks every field finish() checks). Anything less
+    // sends fn_f06_finish_hand, the authoritative door, exactly as before.
+    if (envelopeReceipt === undefined || !permit.acceptFinishReceipt(envelopeReceipt, evidenceId))
+      await permit.finish('accepted', evidenceId);
     if (this.f06CurrentPermit !== permit) throw new Error('f06_permit_replaced');
     this.f06CurrentPermit = null;
+  }
+  /**
+   * What the settlement barrier asks the envelope to read back for the
+   * accepted finish of `handNumber`, or null when this engine holds no
+   * attempted permit for exactly that hand (then nothing extra is asked).
+   */
+  f06AcceptedFinishRequest(
+    handNumber: string
+  ): { tournamentId: string; leaseGeneration: string; permitId: string } | null {
+    const permit = this.f06CurrentPermit;
+    if (!permit || permit.binding.hand_number !== handNumber) return null;
+    return permit.acceptedFinishRequest();
   }
 
   private tournamentMovePauseExpiryTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();

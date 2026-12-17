@@ -118,6 +118,14 @@ export type HandPostCommitResult = {
   oldest_pending_hand_id?: string;
   oldest_pending_hand_number?: number;
   oldest_pending_committed_at?: string;
+  /**
+   * The hand's F06 permit read back inside the envelope's own transaction
+   * (fn_ca_process_hand_post_commit_obligations_with_f06_receipt), present only
+   * when it was asked for, the envelope applied, the permit is `accepted` with
+   * this hand as evidence and the writer's lease was current. Read by
+   * F06HandPermit.acceptFinishReceipt; never trusted for anything else.
+   */
+  f06_finish?: Record<string, unknown>;
 };
 
 import {
@@ -166,6 +174,32 @@ export interface HandPostCommitOptions {
    * own queued answer back.
    */
   shouldContinue?: () => boolean;
+  /**
+   * Ask the envelope for this hand to read back its F06 permit in the same
+   * transaction (the accepted finish then costs no round trip). Applies to the
+   * requested hand only, never to a predecessor the walk helps.
+   */
+  f06Finish?: { tournamentId: string; leaseGeneration: string; permitId: string };
+}
+
+/**
+ * The read-back door is installed by migration; an engine deployed before the
+ * migration lands asks the plain envelope instead. Only "this function does
+ * not exist" switches it off (the request never reached a transaction), and
+ * only for this process.
+ */
+let f06ReceiptDoorMissing = false;
+const F06_RECEIPT_DOOR = 'fn_ca_process_hand_post_commit_obligations_with_f06_receipt';
+function isMissingFunction(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  const code = String(e?.code ?? '');
+  return (
+    code === 'PGRST202' || (code === '42883' && String(e?.message ?? '').includes(F06_RECEIPT_DOOR))
+  );
+}
+/** Specs only. */
+export function resetF06ReceiptDoorForTest(): void {
+  f06ReceiptDoorMissing = false;
 }
 
 /**
@@ -280,9 +314,25 @@ async function applyHandPostCommitObligations(
   const apply = async (id: string): Promise<HandPostCommitResult> => {
     // Contract 2 (20261118073646): this engine reads table_busy and
     // obligation_lock_busy, so it asks for them.
-    const { data, error } = await speakPostCommitContract(
-      supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
-    );
+    const f06 = id === handId && !f06ReceiptDoorMissing ? options.f06Finish : undefined;
+    let { data, error } = f06
+      ? await speakPostCommitContract(
+          supabase.rpc(F06_RECEIPT_DOOR, {
+            p_hand_id: id,
+            p_tournament_id: f06.tournamentId,
+            p_lease_generation: f06.leaseGeneration,
+            p_permit_id: f06.permitId,
+          })
+        )
+      : await speakPostCommitContract(
+          supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
+        );
+    if (f06 && error && isMissingFunction(error)) {
+      f06ReceiptDoorMissing = true;
+      ({ data, error } = await speakPostCommitContract(
+        supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
+      ));
+    }
     // A PostgrestError is a plain object, not an Error. Rethrowing it as-is
     // made every caller that serialised it with String(err) record
     // "[object Object]" - see describeError. Carry the detail in a real Error
