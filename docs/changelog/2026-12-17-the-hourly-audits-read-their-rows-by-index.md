@@ -34,3 +34,15 @@ Four other large zero-scan indexes (`idx_rake_attributions_union_gap_record_play
 
 - `tests/hourly-audits-read-their-rows-by-index.law.test.ts`: the five indexes stay, the satellite audit stays on its index, and the seat award writer keeps the canonical uuid text that makes the read identical.
 - `tests/a-partial-index-never-names-a-not-null-column.law.test.ts`: every later partial index whose predicate says `<column> IS NOT NULL` must declare `-- @nullable: <table>.<column>`, so a predicate PostgreSQL 17 can never match is not written again.
+
+## Follow-up: the two drops are concurrent
+
+The first version dropped `idx_tournament_payouts_paid_money` and
+`idx_user_daily_challenges_daily_streak` with a plain `DROP INDEX` inside the
+transaction. That takes ACCESS EXCLUSIVE on `tournament_payouts` and
+`user_daily_challenges`, and production's table-size and hot-table lock guard
+refuses it (the pre-merge DDL guard check and
+`tests/a-large-table-index-or-hot-lock-fails-before-merge.law.test.ts` both
+named it). Both drops now run as `DROP INDEX CONCURRENTLY IF EXISTS` before the
+verifying transaction, the same route the five new indexes take. The live proof
+is unchanged: both old names must be gone.

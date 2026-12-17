@@ -80,6 +80,13 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tournaments_private_union_visible
   ON public.tournaments (id)
   WHERE COALESCE(is_private, false) AND union_id IS NOT NULL;
 
+-- The two unusable indexes are dropped CONCURRENTLY, outside the transaction:
+-- a plain DROP INDEX takes ACCESS EXCLUSIVE on tournament_payouts and
+-- user_daily_challenges (scripts/ci/migration-table-size-and-lock-guard.mjs).
+DROP INDEX CONCURRENTLY IF EXISTS public.idx_tournament_payouts_paid_money;
+
+DROP INDEX CONCURRENTLY IF EXISTS public.idx_user_daily_challenges_daily_streak;
+
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
@@ -96,9 +103,6 @@ BEGIN
   END LOOP;
 END
 $verify$;
-
-DROP INDEX IF EXISTS public.idx_tournament_payouts_paid_money;
-DROP INDEX IF EXISTS public.idx_user_daily_challenges_daily_streak;
 
 CREATE OR REPLACE FUNCTION public.fn_satellite_conservation_audit(p_hours integer DEFAULT 24)
  RETURNS TABLE(satellite_id uuid, satellite_name text, pool numeric, ticket_cost numeric, awardable integer, seats_funded integer, cash_paid numeric, unpaid_winners integer, excess_disbursed numeric)
