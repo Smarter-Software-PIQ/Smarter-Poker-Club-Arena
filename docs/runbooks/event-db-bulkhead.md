@@ -1,6 +1,6 @@
 # Event Database Bulkhead
 
-Use this runbook for `EventDbBulkheadSaturated` (warning) and
+Use this runbook for `EventDbBulkheadSaturated` (warning), `EventDbBetweenHandsCallsWaiting` (warning) and
 `EventDbBulkheadOpen` (warning) in the `postgres-health` group of
 `infra/monitoring/alert-rules.yml`. Both observe; neither retries, repairs or
 restarts anything.
@@ -16,6 +16,19 @@ one congested tournament cannot starve PostgREST or other tables.
   `poker_event_db_bulkhead_refused_full_total` increases over 5 minutes for 1
   minute. That means callers waited until their deadline expired in the
   bulkhead queue or hit the per-event parked-waiter cap.
+- **`EventDbBetweenHandsCallsWaiting`** (added 2026-12-17): fires when more
+  than 50 high-priority (between-hands) calls in 5 minutes waited over 250 ms
+  for a bulkhead slot, for 5 minutes. Hands are about to start late, and the
+  cause is in the engine's bulkhead, not the database. On 2026-12-16 the
+  bulkhead parked about 18 such calls a minute with a healthy database because
+  it counted calls still in transit against pool-sized bounds (fixed by
+  #13500). First read `/health eventDbBulkhead`: `transitFloorMs` null for
+  long means the floor is not being measured and every call counts;
+  `inFlight` at the bound with `inTransit` near 0 means calls are really held
+  at the database (look at the database next); `inFlight` at the bound with
+  `inTransit` high means bursts on the wire are hitting the on-the-wire
+  ceiling. The `[EventDbBulkhead] ... is parking calls` log lines carry the
+  same fields.
 - **`EventDbBulkheadOpen`**: fires when `poker_event_db_bulkhead_open == 1`
   persists for 5 minutes. `openForShutdown()` should only be open during a
   brief engine shutdown; a running engine with `open == 1` has no bulkhead
