@@ -12,6 +12,7 @@ on:
     paths:
       - supabase/migrations/20261217164610_multi_flight_stage_vocabulary_and_flight_memberships.sql
       - supabase/migrations/20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql
+      - supabase/migrations/20261217172635_multi_flight_start_bag_and_merge_custody.sql
       - scripts/ci/test-multi-flight-stages.py
       - scripts/ci/test-multi-day-stage-view.py
       - scripts/ci/test-multi-day-stage-foundation.py
