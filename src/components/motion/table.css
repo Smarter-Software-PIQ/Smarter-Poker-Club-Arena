@@ -1,11 +1,11 @@
-.sw__disc-wrap {
+:where(.sw) .sw__disc-wrap {
   isolation: isolate;
 }
-.sw__disc {
+:where(.sw) .sw__disc {
   transform-style: preserve-3d;
-  animation: seatDisc 1.38s both;
+  animation: arenaSpinSeatDisc 1.38s both;
 }
-@keyframes seatDisc {
+@keyframes arenaSpinSeatDisc {
   0% {
     transform: translate3d(0, -8px, -85px) rotateX(50deg);
   }
@@ -16,26 +16,26 @@
     transform: none;
   }
 }
-.sw__disc {
+:where(.sw) .sw__disc {
   box-shadow: 0 0 34px #327dcd77;
   border-radius: 50%;
 }
-.sw__status-sub {
+:where(.sw) .sw__status-sub {
   color: #dcf4ff;
 }
-.sw__hub {
+:where(.sw) .sw__hub {
   box-shadow: 0 3px 14px #000b;
 }
-.sw__prize {
+:where(.sw) .sw__prize {
   filter: drop-shadow(0 4px 2px #010717);
 }
-.bpw__disc-wrap {
+:where(.bpw) .bpw__disc-wrap {
   filter: drop-shadow(0 9px 9px #000b);
 }
-.sko__stamp {
+:where(.sko) .sko__stamp {
   filter: drop-shadow(0 2px #620314) drop-shadow(0 6px 3px #000b);
 }
-.sw__count {
+:where(.sw) .sw__count {
   font-family: 'Inter', sans-serif;
   font-weight: 900;
   color: transparent;
@@ -45,21 +45,21 @@
     drop-shadow(0 15px 13px #001629);
   text-shadow: none;
 }
-.sw__stage {
+:where(.sw) .sw__stage {
   perspective: 850px;
 }
-.sw__disc-wrap {
+:where(.sw) .sw__disc-wrap {
   width: min(89vw, 454px, 58svh);
 }
-.sw__hub-brand {
+:where(.sw) .sw__hub-brand {
   font-size: clamp(10px, 2.5vw, 14px);
   line-height: 1.2;
   max-width: 64%;
   white-space: normal;
   color: white;
 }
-.sw__hub-mult,
-.sw__prize {
+:where(.sw) .sw__hub-mult,
+:where(.sw) .sw__prize {
   font-family: Inter, sans-serif;
   letter-spacing: -0.035em;
   background: linear-gradient(#fff 15%, #d3edff 44%, #76a4d7 52%, #eefaff 76%, white);
@@ -70,10 +70,10 @@
   font-weight: 950;
   font-variant-numeric: tabular-nums;
 }
-.sw__hub-mult {
+:where(.sw) .sw__hub-mult {
   font-size: clamp(18px, 6vw, 29px);
 }
-.sw__result {
+:where(.sw) .sw__result {
   margin: 10px auto 0;
   padding: 8px 12px;
   width: min(81%, 330px);
@@ -95,33 +95,33 @@
     0 14px 20px #0009,
     inset 0 2px 5px #020a16;
 }
-.sw__result .sw__split {
+:where(.sw) .sw__result .sw__split {
   background: linear-gradient(#08111d, #112941);
   border: 1px solid #50799f;
   box-shadow: 0 2px 3px #000a;
 }
-.sw__result .sw__hype {
+:where(.sw) .sw__result .sw__hype {
   color: #c6eaff;
   letter-spacing: 0.18em;
 }
-.sw__status-sub {
+:where(.sw) .sw__status-sub {
   font: 700 15px Inter;
   letter-spacing: 0.07em;
 }
-.sw__status {
+:where(.sw) .sw__status {
   margin-top: 18px;
 }
-.sw__seg:not(.sw__seg--lit):not(.sw__seg--winner):not(.sw__seg--locked) .sw__seg-metal {
+:where(.sw) .sw__seg:not(.sw__seg--lit):not(.sw__seg--winner):not(.sw__seg--locked) .sw__seg-metal {
   fill: #0e2649;
 }
-.sw__seg-label {
+:where(.sw) .sw__seg-label {
   filter: drop-shadow(0 1px 1px #000);
 }
-.sw__seg--winner .sw__seg-face {
+:where(.sw) .sw__seg--winner .sw__seg-face {
   stroke: #ff4868;
   stroke-width: 3px;
 }
-.sw__selector {
+:where(.sw) .sw__selector {
   width: 7%;
   left: 46.5%;
   top: 10.5%;
@@ -130,10 +130,10 @@
   .sw--result .sw__disc-wrap {
     width: min(75vw, 47svh);
   }
-  .sw__result {
+  :where(.sw) .sw__result {
     padding: 4px 10px;
   }
-  .sw__prize {
+  :where(.sw) .sw__prize {
     font-size: 35px;
   }
 }

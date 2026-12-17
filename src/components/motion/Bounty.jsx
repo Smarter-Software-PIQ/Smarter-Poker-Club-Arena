@@ -10,7 +10,12 @@ function Medal({ amount, unit }) {
   const n = amount.toLocaleString('en-US', { maximumFractionDigits: 2 }),
     size = Math.min(170, (570 / n.length) * 1.6);
   return (
-    <svg className="metal" viewBox="0 0 800 210" role="img" aria-label={n + ' ' + unit}>
+    <svg
+      className="arena-mystery-metal"
+      viewBox="0 0 800 210"
+      role="img"
+      aria-label={n + ' ' + unit}
+    >
       <defs>
         {[
           '#fffffa #ffeeba #fbc468 #b06513 #ffda78 #fff7be #ffbb46',
@@ -85,7 +90,7 @@ function Medal({ amount, unit }) {
         </text>
       </g>
       <g mask="url(#arena-cut)">
-        <path className="shine" fill="url(#arena-shine)" d="M0 0h150L65 210H-85Z" />
+        <path className="arena-mystery-shine" fill="url(#arena-shine)" d="M0 0h150L65 210H-85Z" />
       </g>
     </svg>
   );
@@ -100,7 +105,7 @@ function Scene({ theme, playing, award }) {
   }, []);
   const scene = { backgroundImage: 'url(' + chestScene(theme) + ')' };
   return (
-    <div className={s.scene + ' ' + (playing ? 'roll' : 'still')}>
+    <div className={s.scene + ' ' + (playing ? 'arena-mystery-roll' : 'arena-mystery-still')}>
       <div className={s.stars} />
       <div className={s.dust}>
         {Array.from({ length: 56 }, (_, i) => (
@@ -115,20 +120,20 @@ function Scene({ theme, playing, award }) {
         ))}
       </div>
       <Effects className={s.fx} selected={playing && opened ? 1 : null} />
-      <div className={s.board + ' board'}>
+      <div className={s.board + ' arena-mystery-board'}>
         <div className={s.mast}>
           <div className={s.title} style={scene}>
             Mystery Bounty
           </div>
         </div>
-        <div className="name">
+        <div className="arena-mystery-name">
           <b>{award.player}</b> Just Pulled {award.rank === 1 ? 'The' : 'A'} Top Bounty!
         </div>
-        <div className={s.choices + ' row'}>
+        <div className={s.choices + ' arena-mystery-row'}>
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className={s.pick + ' chest'}
+              className={s.pick + ' arena-mystery-chest'}
               data-outcome={!opened ? 'closed' : i === 1 ? 'won' : 'other'}
               style={{
                 '--phase': -0.15 - i * 1.17 + 's',
@@ -136,7 +141,7 @@ function Scene({ theme, playing, award }) {
                 '--open': [1840, 700, 2320][i] + 'ms',
               }}
             >
-              <span className={s.platform + ' base'} style={scene}>
+              <span className={s.platform + ' arena-mystery-base'} style={scene}>
                 <span className={s.shadow} />
               </span>
               <span className={s.object} data-chest-art="">
@@ -155,7 +160,7 @@ function Scene({ theme, playing, award }) {
             </div>
           ))}
         </div>
-        <div className="award">
+        <div className="arena-mystery-award">
           <Medal amount={award.amount} unit={award.unit} />
         </div>
       </div>

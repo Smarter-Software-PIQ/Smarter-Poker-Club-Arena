@@ -12,17 +12,17 @@
   position: fixed;
 }
 .arena-bounty-award {
-  .board {
+  .arena-mystery-board {
     aspect-ratio: 1.65;
     width: min(100cqw, 165cqh);
   }
-  .row {
+  .arena-mystery-row {
     bottom: 3cqw;
   }
-  .base {
+  .arena-mystery-base {
     mask-image: linear-gradient(transparent, #000 14%, transparent 36%);
   }
-  .name {
+  .arena-mystery-name {
     position: absolute;
     z-index: 6;
     top: 16cqw;
@@ -32,11 +32,11 @@
       sans-serif;
     text-shadow: 0 3px 5px #000;
   }
-  .name b {
+  .arena-mystery-name b {
     color: var(--trim);
     font-weight: 900;
   }
-  .award {
+  .arena-mystery-award {
     position: absolute;
     bottom: 0.6cqw;
     left: 18%;
@@ -44,36 +44,36 @@
     filter: drop-shadow(0 0.6cqw 0.45cqw #000);
     z-index: 4;
   }
-  .metal {
+  .arena-mystery-metal {
     display: block;
     width: 100%;
   }
-  .chest:not(:nth-child(2)) {
+  .arena-mystery-chest:not(:nth-child(2)) {
     filter: none;
   }
-  .chest:nth-child(2) {
+  .arena-mystery-chest:nth-child(2) {
     z-index: 1;
   }
-  .chest[data-outcome='other'] [data-chest-art] {
+  .arena-mystery-chest[data-outcome='other'] [data-chest-art] {
     filter: brightness(0.7);
   }
-  .still * {
+  .arena-mystery-still * {
     animation-delay: -9s !important;
   }
-  .roll .board {
+  .arena-mystery-roll .arena-mystery-board {
     animation:
       arena-stageIn 0.6s backwards,
       arena-leave 0.34s 5.66s forwards;
   }
-  .roll .name {
+  .arena-mystery-roll .arena-mystery-name {
     animation: arena-claim 0.55s 0.4s both;
   }
-  .roll .award {
+  .arena-mystery-roll .arena-mystery-award {
     animation:
       arena-claim 0.52s 1.93s both,
       arena-pulse 0.56s 4.05s;
   }
-  .shine {
+  .arena-mystery-shine {
     animation: arena-shine 2.8s 2.32s infinite both;
   }
   @keyframes arena-shine {
@@ -116,70 +116,70 @@
     }
   }
   @media (max-aspect-ratio: 1/1) {
-    .board {
+    .arena-mystery-board {
       aspect-ratio: 0.8;
     }
-    .row {
+    .arena-mystery-row {
       bottom: 34cqw;
       transform: scale(1.04);
     }
-    .name {
+    .arena-mystery-name {
       top: 26cqw;
       font-size: 4.4cqw;
     }
-    .award {
+    .arena-mystery-award {
       bottom: 13cqw;
       width: 112%;
       left: -6%;
     }
-    .chest:nth-child(2) [data-chest-art] {
+    .arena-mystery-chest:nth-child(2) [data-chest-art] {
       scale: 1.43;
       transform-origin: 50% 95%;
     }
-    .chest:not(:nth-child(2)) [data-chest-art] {
+    .arena-mystery-chest:not(:nth-child(2)) [data-chest-art] {
       translate: 0 -74%;
     }
-    .base {
+    .arena-mystery-base {
       display: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .roll .board,
-    .roll .name,
-    .roll .award,
-    .shine {
+    .arena-mystery-roll .arena-mystery-board,
+    .arena-mystery-roll .arena-mystery-name,
+    .arena-mystery-roll .arena-mystery-award,
+    .arena-mystery-shine {
       animation: none;
     }
-    .shine {
+    .arena-mystery-shine {
       display: none;
     }
   }
 
-  .name {
+  .arena-mystery-name {
     text-shadow:
       0 2px 4px #00102b,
       0 0 0.24em #00102b,
       0 0 0.35em #00102b;
   }
-  .award {
+  .arena-mystery-award {
     z-index: 5;
   }
-  .board > div:first-child {
+  .arena-mystery-board > div:first-child {
     z-index: 4;
   }
-  .board > div:first-child > div {
+  .arena-mystery-board > div:first-child > div {
     mask-composite: add;
   }
-  .still .shine {
+  .arena-mystery-still .arena-mystery-shine {
     animation-delay: -1.5s !important;
   }
   @media (min-aspect-ratio: 1/1) {
-    .board {
+    .arena-mystery-board {
       width: min(100cqw, 161cqh);
     }
   }
   @media (max-aspect-ratio: 1/1) {
-    .board {
+    .arena-mystery-board {
       width: min(100cqw, 79cqh);
     }
   }
@@ -191,11 +191,11 @@
     );
   }
   @media (min-aspect-ratio: 1/1) {
-    .award {
+    .arena-mystery-award {
       width: 60%;
       left: 20%;
     }
-    .chest [data-chest-art] {
+    .arena-mystery-chest [data-chest-art] {
       scale: 0.95;
       transform-origin: 50% 10%;
     }
