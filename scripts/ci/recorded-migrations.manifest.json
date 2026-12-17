@@ -2763,6 +2763,258 @@
         }
       ],
       "liveVerdict": "Read 2026-12-10 10:50 Chicago: fn_cash_hourly_table_range gives 0-2:4, 3-13:2, 14-17:4, 18-21:6, 22-23:4 for 2026-12-11; current hour 10 reads target_min 1, table_cap 2; fn_cash_hourly_table_capacity_census returns no table with a human; every function stays service_role only."
+    },
+    {
+      "version": "20261212163655",
+      "name": "commander_test_week_20261212_auto_runner",
+      "file": "supabase/migrations/20261212163655_commander_test_week_20261212_auto_runner.sql",
+      "md5": "9b063649386e12c9f126d4e14342ac09",
+      "appliedToProductionAt": "2026-12-12T16:36:55Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261212163655) md5 9b063649386e12c9f126d4e14342ac09, equal to the committed file bytes",
+      "issue": "Commander test-week automation (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account and never committed to any repository (no byte match on any Commander or Club Arena branch). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-no-new-band-aids: schedules periodic work (cron job commander-test-week-auto-runner) without a periodic-work line"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: smarter_private.commander_test_week_tick() is SECURITY DEFINER, EXECUTE for no browser role and not for service_role; cron job commander-test-week-auto-runner is active on 1-59/2 * * * *. It drives the Commander test-week simulation; it pays, re-drives and repairs nothing on the Club Arena side. Whether the test week should still run belongs to the Commander lane."
+    },
+    {
+      "version": "20261212172402",
+      "name": "commander_test_week_20261212_varied_runner",
+      "file": "supabase/migrations/20261212172402_commander_test_week_20261212_varied_runner.sql",
+      "md5": "8d71c01f45904bba2103732704ea4f9d",
+      "appliedToProductionAt": "2026-12-12T17:24:02Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261212172402) md5 8d71c01f45904bba2103732704ea4f9d, equal to the committed file bytes",
+      "issue": "Commander test-week automation, varied runner (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account; replaces the tick function of 20261212163655; never committed to any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: smarter_private.commander_test_week_tick() is SECURITY DEFINER with search_path pinned and EXECUTE for no anon, authenticated or service_role caller; only the pg_cron job commander-test-week-auto-runner (recorded with 20261212163655) runs it."
+    },
+    {
+      "version": "20261213042741",
+      "name": "commander_seat_open_calls",
+      "file": "supabase/migrations/20261213042741_commander_seat_open_calls.sql",
+      "md5": "083fb70f167144063aa351b8663fa96a",
+      "appliedToProductionAt": "2026-12-13T04:27:41Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213042741) md5 083fb70f167144063aa351b8663fa96a, equal to the committed file bytes; also byte-identical to the author's file 20261213043000_commander_seat_open_calls.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213043000_commander_seat_open_calls.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.commander_seat_open_calls does not REVOKE ALL from service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.commander_seat_open_calls has RLS on and grants only INSERT, SELECT, UPDATE to service_role (no anon, authenticated or PUBLIC grant), which is the end state the finding asks for. All four functions: EXECUTE for service_role only."
+    },
+    {
+      "version": "20261213051243",
+      "name": "commander_automatic_seat_call_sms_opt_in",
+      "file": "supabase/migrations/20261213051243_commander_automatic_seat_call_sms_opt_in.sql",
+      "md5": "8798f5bdcae6ab76a834496fec2308e7",
+      "appliedToProductionAt": "2026-12-13T05:12:43Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213051243) md5 8798f5bdcae6ab76a834496fec2308e7, equal to the committed file bytes; also byte-identical to the author's file 20261213044000_commander_automatic_seat_call_sms_opt_in.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213044000_commander_automatic_seat_call_sms_opt_in.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213062417",
+      "name": "commander_seat_open_call_privileges",
+      "file": "supabase/migrations/20261213062417_commander_seat_open_call_privileges.sql",
+      "md5": "b2596ee2b29b3ac998a81cda4eee94eb",
+      "appliedToProductionAt": "2026-12-13T06:24:17Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213062417) md5 b2596ee2b29b3ac998a81cda4eee94eb, equal to the committed file bytes; also byte-identical to the author's file 20261213053000_commander_seat_open_call_privileges.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213053000_commander_seat_open_call_privileges.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213103345",
+      "name": "commander_seat_open_sms_readiness",
+      "file": "supabase/migrations/20261213103345_commander_seat_open_sms_readiness.sql",
+      "md5": "34ccad0d42bc0324b879d6b1e1eb29e1",
+      "appliedToProductionAt": "2026-12-13T10:33:45Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213103345) md5 34ccad0d42bc0324b879d6b1e1eb29e1, equal to the committed file bytes; also byte-identical to the author's file 20261213060000_commander_seat_open_sms_readiness.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213060000_commander_seat_open_sms_readiness.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213103347",
+      "name": "commander_prelude_inbound_receipts",
+      "file": "supabase/migrations/20261213103347_commander_prelude_inbound_receipts.sql",
+      "md5": "969ca4d8fc60dda8bd65dec34dabb863",
+      "appliedToProductionAt": "2026-12-13T10:33:47Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213103347) md5 969ca4d8fc60dda8bd65dec34dabb863, equal to the committed file bytes; also byte-identical to the author's file 20261213061000_commander_prelude_inbound_receipts.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213061000_commander_prelude_inbound_receipts.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213110317",
+      "name": "expand_commander_tournament_types_for_template_library",
+      "file": "supabase/migrations/20261213110317_expand_commander_tournament_types_for_template_library.sql",
+      "md5": "8803d4c1ea678c293232c2054115e0ea",
+      "appliedToProductionAt": "2026-12-13T11:03:17Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213110317) md5 8803d4c1ea678c293232c2054115e0ea, equal to the committed file bytes",
+      "issue": "Commander tournament template library (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213173105",
+      "name": "commander_r7_deadlock_rpcs_and_invites_delete",
+      "file": "supabase/migrations/20261213173105_commander_r7_deadlock_rpcs_and_invites_delete.sql",
+      "md5": "872fb8d55cd0ff8d3e898e943b8a1738",
+      "appliedToProductionAt": "2026-12-13T17:31:05Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213173105) md5 872fb8d55cd0ff8d3e898e943b8a1738, equal to the committed file bytes",
+      "issue": "Commander R7 deadlock RPCs (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a split of Commander main's 20261213170000_commander_r7_deadlock_constraints_and_invites_delete.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213173121",
+      "name": "commander_r7_invites_and_closed_games_constraints",
+      "file": "supabase/migrations/20261213173121_commander_r7_invites_and_closed_games_constraints.sql",
+      "md5": "2242d750c19f9176f3e2e80704d0e543",
+      "appliedToProductionAt": "2026-12-13T17:31:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213173121) md5 2242d750c19f9176f3e2e80704d0e543, equal to the committed file bytes",
+      "issue": "Commander R7 constraints (Dec 13): the second half of the same split of Commander main's 20261213170000; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213203934",
+      "name": "commander_rewards_engine_v2_schema_and_tables",
+      "file": "supabase/migrations/20261213203934_commander_rewards_engine_v2_schema_and_tables.sql",
+      "md5": "23531481187d36c3265e215112eb345d",
+      "appliedToProductionAt": "2026-12-13T20:39:34Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213203934) md5 23531481187d36c3265e215112eb345d, equal to the committed file bytes",
+      "issue": "Commander rewards engine v2 schema (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a condensed form of Commander main's 20261213110000_commander_rewards_engine_v2_and_plans_hardening.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213204033",
+      "name": "commander_rewards_engine_v2_rpcs",
+      "file": "supabase/migrations/20261213204033_commander_rewards_engine_v2_rpcs.sql",
+      "md5": "fb24b18e94d407f6e2b1d25115ed816f",
+      "appliedToProductionAt": "2026-12-13T20:40:33Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213204033) md5 fb24b18e94d407f6e2b1d25115ed816f, equal to the committed file bytes",
+      "issue": "Commander rewards engine v2 RPCs (Dec 13): the RPC half of the same condensed apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213230528",
+      "name": "commander_member_ops_17_suite",
+      "file": "supabase/migrations/20261213230528_commander_member_ops_17_suite.sql",
+      "md5": "3d61791ffe2321eb71bd3447553ec627",
+      "appliedToProductionAt": "2026-12-13T23:05:28Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230528) md5 3d61791ffe2321eb71bd3447553ec627, equal to the committed file bytes",
+      "issue": "Commander member ops 17-item suite (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.commander_sister_exclusion_hashes does not REVOKE ALL from service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.commander_sister_exclusion_hashes has RLS on and grants only DELETE, INSERT, SELECT, UPDATE to service_role; no browser role holds any privilege. commander_enroll_member_with_payment and commander_merge_duplicate_members are SECURITY DEFINER, search_path pinned, EXECUTE for service_role only."
+    },
+    {
+      "version": "20261213230722",
+      "name": "commander_phase5_forensic_hardening",
+      "file": "supabase/migrations/20261213230722_commander_phase5_forensic_hardening.sql",
+      "md5": "8437a3881ac3431104b0eed2f30da733",
+      "appliedToProductionAt": "2026-12-13T23:07:22Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230722) md5 8437a3881ac3431104b0eed2f30da733, equal to the committed file bytes",
+      "issue": "Commander phase 5 forensic hardening (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213230947",
+      "name": "commander_merge_rpc_audit_category_fix",
+      "file": "supabase/migrations/20261213230947_commander_merge_rpc_audit_category_fix.sql",
+      "md5": "314a0c4eab3896f275375a79d450366d",
+      "appliedToProductionAt": "2026-12-13T23:09:47Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230947) md5 314a0c4eab3896f275375a79d450366d, equal to the committed file bytes",
+      "issue": "Commander merge RPC audit category fix (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261214040354",
+      "name": "commander_enroll_member_bundle_checkout",
+      "file": "supabase/migrations/20261214040354_commander_enroll_member_bundle_checkout.sql",
+      "md5": "71b23bab8438a26976be920fcc9eda79",
+      "appliedToProductionAt": "2026-12-14T04:03:54Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261214040354) md5 71b23bab8438a26976be920fcc9eda79, equal to the committed file bytes",
+      "issue": "Commander enroll-member bundle checkout (Dec 14): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes (Commander branch feat/quick-renew-bundle-20261213 carries the API that calls it). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-ui-dollar: the venue cash-ledger note format('Tournament: %s (Buy-In: $%s, Fee: $%s) (ID: %s)') carries a dollar sign"
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 Chicago: commander_enroll_member_bundle(bigint,jsonb,uuid,numeric,text,uuid,text,uuid,date,text,jsonb) is SECURITY DEFINER, search_path pinned, EXECUTE for service_role only, and still writes the dollar-sign note into public.commander_cash_transactions.notes (body md5 c909f45a03292c2acbc04884ef953ebf). That note is a physical Commander venue's real-money cash ledger, read only in Club Commander; no Club Arena surface reads commander_cash_transactions. The finding is true of production and belongs to the Commander lane (the source of this function lives in smarter-poker-commander); it is named in docs/changelog/2026-12-17-installed-migrations-recorded-and-drift-tracked.md."
+    },
+    {
+      "version": "20261215022636",
+      "name": "club_invite_chip_offers_table",
+      "file": "supabase/migrations/20261215022636_club_invite_chip_offers_table.sql",
+      "md5": "83f406545b12688bdb24e86dcae86129",
+      "appliedToProductionAt": "2026-12-15T02:26:36Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261215022636) md5 83f406545b12688bdb24e86dcae86129, equal to the committed file bytes",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): applied through the Supabase MCP under the owner's Supabase management API account as the table half of World Hub main's 20261215022753_club_invite_chip_offers_explicit_grants.sql, which World Hub recorded under its own later version only. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.club_invite_chip_offers does not REVOKE ALL from public, anon, authenticated and service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.club_invite_chip_offers has RLS on; authenticated holds SELECT only, through policy club_invite_chip_offers_self_read (auth.uid() = user_id); anon and PUBLIC hold nothing (World Hub's 20261215022753 re-issued the explicit grants). 19 offers, all pending, 475.00 in total."
+    },
+    {
+      "version": "20261215022659",
+      "name": "club_invite_chip_offers_claim_rpc_and_seed",
+      "file": "supabase/migrations/20261215022659_club_invite_chip_offers_claim_rpc_and_seed.sql",
+      "md5": "6370354fc8f8286838ff906da44f2e10",
+      "appliedToProductionAt": "2026-12-15T02:26:59Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261215022659) md5 6370354fc8f8286838ff906da44f2e10, equal to the committed file bytes",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): the claim RPC and the 19-player seed half of the same apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
     }
   ]
 }

@@ -15,6 +15,9 @@ import {
   pathPatternToRegExp,
   COMMENT_MARKER,
   currentDescription,
+  alertOwnerLane,
+  declaredAlerts,
+  declaredIncidentClass,
 } from './ownership-check.mjs';
 
 const map = loadOwnershipMap();
@@ -175,4 +178,76 @@ test('a re-run reads the description as it is now, not the replayed event payloa
   });
   assert.equal(fallback, stale);
   assert.match(said.join('\n'), /could not read the live description/);
+});
+
+// ONE OWNER PER ALERT (2026-12-17). On 2026-12-16 #13500 and #13507 built the
+// same fix for the hand-gap alert (fn_ca_hand_gap_watch, class table_liveness)
+// and #13507 was thrown away; it declared `club-arena-engine`, a lane this map
+// does not have.
+test('every incident class names exactly one known lane', () => {
+  const byClass = map.alertOwners.byIncidentClass;
+  assert.ok(Object.keys(byClass).length >= 21);
+  for (const [cls, lane] of Object.entries(byClass)) {
+    assert.equal(typeof lane, 'string', cls);
+    assert.ok(map.lanes[lane], `${cls} names unknown lane ${lane}`);
+    assert.equal(alertOwnerLane(map, cls), lane);
+  }
+  assert.equal(alertOwnerLane(map, 'TABLE_LIVENESS'), 'table-engine');
+  assert.equal(alertOwnerLane(map, 'no_such_class'), null);
+});
+
+test('an alert owner that is a list, an unknown lane or not a map is refused', () => {
+  const lanes = { a: { description: 'a', sources: ['x'] } };
+  const bad = (alertOwners) => () => validateOwnershipMap({ lanes, areas: [], alertOwners });
+  assert.throws(bad({ byIncidentClass: { table_liveness: ['a', 'a'] } }), /must name exactly one lane/);
+  assert.throws(bad({ byIncidentClass: { table_liveness: 'b' } }), /names unknown lane b/);
+  assert.throws(bad({ byIncidentClass: [] }), /must map each incident class/);
+  assert.doesNotThrow(bad({ byIncidentClass: { table_liveness: 'a' } }));
+});
+
+test('Alert and Incident class lines are read in plain, bold, bulleted and comma forms', () => {
+  assert.deepEqual(declaredAlerts('Lane: x\nAlert: `Unintended Delay Between Hands`\n- **Alert:** A, B\nAlertmanager: no'), [
+    'Unintended Delay Between Hands',
+    'A',
+    'B',
+  ]);
+  assert.deepEqual(declaredAlerts('no alert here'), []);
+  assert.deepEqual(declaredAlerts('Alert: `fn_ca_hand_gap_watch`'), ['fn_ca_hand_gap_watch'], 'underscores in a name are kept');
+  assert.equal(declaredIncidentClass('**Incident class:** `table_liveness`'), 'table_liveness');
+  assert.equal(declaredIncidentClass('Lane: x'), null);
+});
+
+test('two open PRs fixing the same alert are each told about the other (#13500 and #13507, 2026-12-16)', () => {
+  const r = evaluate({
+    map,
+    files: [{ path: 'server/src/tournament/x.ts' }],
+    functions: [],
+    body: 'Lane: table-engine\nAlert: fn_ca_hand_gap_watch\nIncident class: table_liveness',
+    otherPrs: [
+      { number: 13500, title: 'hand gap fix', functions: [], alerts: ['fn_ca_hand_gap_watch'] },
+      { number: 13501, title: 'other', functions: [], alerts: ['SomethingElse'] },
+    ],
+  });
+  const dup = r.findings.filter((f) => f.kind === 'open-pr-alert');
+  assert.equal(dup.length, 1);
+  assert.match(dup[0].message, /#13500 \(hand gap fix\)/);
+  assert.ok(!dup[0].message.includes('#13501'));
+  assert.ok(!r.findings.some((f) => f.kind === 'alert-owner'), 'table-engine owns table_liveness');
+  assert.equal(r.locked, false);
+});
+
+test('a PR fixing an alert another lane owns is warned and named the owner', () => {
+  const r = evaluate({
+    map,
+    files: [{ path: 'server/src/tournament/x.ts' }],
+    functions: [],
+    body: 'Lane: club-arena-engine\nAlert: fn_ca_hand_gap_watch\nIncident class: table_liveness',
+  });
+  assert.ok(r.findings.some((f) => f.kind === 'unknown-lane'));
+  const own = r.findings.find((f) => f.kind === 'alert-owner');
+  assert.equal(own.lane, 'table-engine');
+  assert.match(own.message, /owned by lane `table-engine`/);
+  const unowned = evaluate({ map, files: [], functions: [], body: 'Lane: table-engine\nIncident class: made_up' });
+  assert.ok(unowned.findings.some((f) => f.kind === 'unowned-incident-class'));
+  assert.equal(unowned.locked, false);
 });

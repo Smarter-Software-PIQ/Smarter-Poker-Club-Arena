@@ -3,6 +3,8 @@
  * option pull request on 2026-12-09..11, on fixture trees: one complete option, then one tree per gap. Each FAIL
  * names its remedy and the file to edit. docs/ops/horse-option-preflight.md.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as P from '../../scripts/ops/horse-option-preflight-lib.mjs';
 
@@ -500,6 +502,78 @@ describe('horse option preflight: the engine image carries what the change impor
   it('the preflight runs the engine-emit law hosted CI runs', () => {
     expect(P.SERVER_OPTION_LAWS).toContain(
       'src/engine/aRuntimeSourceImportsOnlyEmittedJson.law.test.ts'
+    );
+  });
+});
+
+// THE FLAG-OFF CHECK HAS THREE ANSWERS (2026-12-17). The preflight used to report any non-zero flag-off exit as FAIL
+// with the remedy "a difference with the option off is a behaviour change": a missing scratch folder read as a
+// behaviour change. An UNKNOWN answer (exit 3, or 2 from an older tree, or a report whose verdict is UNKNOWN) is
+// NOT RUN with its reason; only exit 1 / DIFFERENCES is a FAIL, and only a CLEAN 0 differences is a PASS.
+describe('horse option preflight: a flag-off refusal is NOT RUN, never a difference', () => {
+  const refusal =
+    'HORSE-FLAG-OFF VERDICT=UNKNOWN exit=3 reason=REFUSING: scratch dir /x/prize2/tmp/fo does not exist or is not writable';
+  it('maps the three answers from a run', () => {
+    expect(P.flagOffVerdict({ status: 3, out: refusal })).toEqual({
+      status: P.NOT_RUN,
+      verdict: 'UNKNOWN',
+      reason: 'REFUSING: scratch dir /x/prize2/tmp/fo does not exist or is not writable',
+    });
+    // an older tree's exit 2 with only its stderr line is still UNKNOWN, with the line as the reason
+    expect(
+      P.flagOffVerdict({
+        status: 2,
+        out: '[horse-flag-off-check] REFUSING: scratch dir /y does not exist',
+      })
+    ).toMatchObject({
+      status: P.NOT_RUN,
+      verdict: 'UNKNOWN',
+      reason: 'REFUSING: scratch dir /y does not exist',
+    });
+    expect(P.flagOffVerdict({ status: null, out: '' })).toMatchObject({
+      status: P.NOT_RUN,
+      verdict: 'UNKNOWN',
+    });
+    expect(
+      P.flagOffVerdict({
+        status: 0,
+        out: '0 differences\nHORSE-FLAG-OFF VERDICT=CLEAN exit=0 (0 differences)',
+      })
+    ).toEqual({ status: P.PASS, verdict: 'CLEAN', reason: '' });
+    expect(
+      P.flagOffVerdict({
+        status: 1,
+        out: '4 differences\nHORSE-FLAG-OFF VERDICT=DIFFERENCES exit=1',
+      })
+    ).toEqual({ status: P.FAIL, verdict: 'DIFFERENCES', reason: '' });
+  });
+  it('maps a report file the same way', () => {
+    const unknown = JSON.stringify({
+      verdict: 'UNKNOWN',
+      ran: false,
+      exit: 3,
+      reason: 'no tsx',
+      differences: null,
+    });
+    expect(P.flagOffVerdict({ report: unknown })).toEqual({
+      status: P.NOT_RUN,
+      verdict: 'UNKNOWN',
+      reason: 'no tsx',
+    });
+    expect(
+      P.flagOffVerdict({ report: JSON.stringify({ verdict: 'CLEAN', differences: 0 }) })
+    ).toMatchObject({
+      status: P.PASS,
+    });
+  });
+  it('the preflight uses it for both the run and the report', () => {
+    const src = readFileSync(
+      path.join(__dirname, '../../scripts/ops/horse-option-preflight.mjs'),
+      'utf8'
+    );
+    expect(src.match(/P\.flagOffVerdict\(/g)).toHaveLength(2);
+    expect(src).not.toMatch(
+      /r\.status === 0 && \/\\b0 differences\\b\/\.test\(r\.out\) \? P\.PASS : P\.FAIL/
     );
   });
 });

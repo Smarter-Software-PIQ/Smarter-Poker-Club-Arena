@@ -41,6 +41,17 @@ const DECLARE = 'fn_ca_declare_guard_redefinition';
 /** Ratchet added after an unapplied migration tried to declare an unlisted trigger. */
 const DECLARATION_TARGET_LAW =
   '20261006012010_a_resolved_incident_never_predates_its_detection.sql';
+/**
+ * Ratchet added after 20261216170723 declared fn_ca_financial_alert_to_incident
+ * BEFORE patching it (baselining the old text) and altered
+ * fn_poker_diamond_cashout without declaring it at all; the blanket
+ * "file mentions the declaration" skip let both through. From this migration on
+ * every redefined guard must be declared by name, and the database settles each
+ * declaration at COMMIT (constraint trigger ca_guard_defs_declaration_settles_at_commit),
+ * so where in the transaction the declaration sits no longer matters.
+ */
+const PER_GUARD_LAW = '20261217154010_a_guard_declaration_settles_at_commit.sql';
+const SETTLE_TRIGGER = 'ca_guard_defs_declaration_settles_at_commit';
 /** Ratchet added after 20261122222254 patched a guard via pg_get_functiondef(::regprocedure) + EXECUTE. */
 const REGPROCEDURE_PATCH_LAW =
   '20261122222254_a_sit_and_go_whose_launch_has_begun_cannot_be_unregistered.sql';
@@ -346,7 +357,11 @@ describe('a declared guard change is recorded, not raised', () => {
     const offenders: string[] = [];
     for (const m of migrationCorpus()) {
       if (m.name < LAW) continue; // history: the declaration did not exist yet
-      if (m.sql.includes(DECLARE)) continue;
+      // Before PER_GUARD_LAW one declaration anywhere in a file excused every
+      // guard it touched; 20261216170723 declared one guard and silently
+      // altered another. From PER_GUARD_LAW on, each guard is judged alone.
+      const perGuard = m.name >= PER_GUARD_LAW;
+      if (!perGuard && m.sql.includes(DECLARE)) continue;
       // A verified recording of an applied migration cannot declare anything
       // now: its redefinition already ran, and fn_ca_guard_defs_watch has
       // already raised or cleared it live. Judging the file would only keep
@@ -356,6 +371,7 @@ describe('a declared guard change is recorded, not raised', () => {
         // history for THIS guard: it was not on the list when the migration ran
         if (m.name < (from.get(g) ?? LAW)) continue;
         if (redefines(m.sql, g, m.name) && !hasExactInstalledDeclaration(m, g, migrationCorpus())) {
+          if (perGuard && declarationTargets(m.sql).includes(g)) continue;
           offenders.push(`${m.name} redefines ${g}`);
         }
       }
@@ -370,6 +386,34 @@ describe('a declared guard change is recorded, not raised', () => {
         offenders.join('\n'),
       ].join('\n')
     ).toEqual([]);
+  });
+
+  it('a declaration settles at commit, so its position in the transaction does not matter', () => {
+    const corpus = migrationCorpus();
+    const law = corpus.find((m) => m.name === PER_GUARD_LAW);
+    expect(law, 'the per-guard law migration must be in the corpus').toBeDefined();
+    expect(law!.sql).toMatch(
+      new RegExp(
+        `CREATE CONSTRAINT TRIGGER ${SETTLE_TRIGGER}\\s+AFTER INSERT OR UPDATE OF declared_at, declared_ref ON public\\.ca_guard_defs\\s+DEFERRABLE INITIALLY DEFERRED`
+      )
+    );
+    // Nothing after it may drop the trigger or make it immediate.
+    const later = corpus.filter((m) => m.name > PER_GUARD_LAW);
+    for (const m of later) {
+      expect(m.sql, `${m.name} must not drop ${SETTLE_TRIGGER}`).not.toMatch(
+        new RegExp(`DROP TRIGGER[^;]*${SETTLE_TRIGGER}`, 'i')
+      );
+    }
+  });
+
+  it('one declared guard no longer excuses another guard in the same file', () => {
+    const sql =
+      "PERFORM public.fn_ca_declare_guard_redefinition('fn_real_guard', 'migration x');\n" +
+      'CREATE OR REPLACE FUNCTION public.fn_real_guard() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n' +
+      "ALTER FUNCTION public.fn_other_guard(uuid) SET statement_timeout = '10s';";
+    expect(redefines(sql, 'fn_other_guard')).toBe(true);
+    expect(declarationTargets(sql)).toContain('fn_real_guard');
+    expect(declarationTargets(sql)).not.toContain('fn_other_guard');
   });
 
   it.each(installedOmissions)(

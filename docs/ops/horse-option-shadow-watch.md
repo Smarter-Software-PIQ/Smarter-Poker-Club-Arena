@@ -1,13 +1,19 @@
 # Horse Option Shadow Watch
 
 `scripts/ops/horse-option-shadow-watch.mjs` reads one live Horse option shadow trial (PLO or hold'em) and prints one
-line `VERDICT=CLEAN|DIRTY`. Read-only: SELECTs through `supabase db query --linked`; it writes nothing.
+line `VERDICT=CLEAN|DIRTY|UNKNOWN`. Read-only: SELECTs through `supabase db query --linked`; it writes nothing.
 
 ```bash
 node scripts/ops/horse-option-shadow-watch.mjs <option> --since 2026-11-26T05:00:00Z [--release <sha prefix>] [--json]
 ```
 
-Exit 0 CLEAN, 1 DIRTY, 2 when it cannot run (a bad argument, an unregistered option, a failed read).
+Exit 0 CLEAN, 1 DIRTY (the option misbehaved), 2 bad input (a bad argument, an unregistered option), 3 UNKNOWN: a
+read failed or timed out, so there is no answer; the last line is `VERDICT=UNKNOWN reasons=read_timeout|read_failed
+detail=...` and it is never DIRTY (2026-12-17: three full-window reads timed out at the old fixed 60 s and printed
+`VERDICT=DIRTY reasons=watch_failed`). The two jsonb flush-receipt reads are paged by day and each read-only
+statement waits up to 180 s (bounded at 300 s; `HORSE_READ_TIMEOUT_MS` may set it inside the bound):
+`scripts/ops/read-only-query-lib.mjs`. The shadow-read report (`scripts/ops/shadow-read-report.mjs`) uses the
+same bound and prints the same UNKNOWN line, exit 3, when a read fails.
 
 ## What Makes A Trial Dirty
 

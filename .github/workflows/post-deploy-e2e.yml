@@ -51,6 +51,7 @@ on:
         run-private-record-client-proof,
         run-plo-lightning-lifecycle-proof,
         run-hero-celebration-proof,
+        run-desktop-table-layout-proof,
       ]
 
 jobs:
@@ -125,7 +126,8 @@ jobs:
         (github.event.action == 'run-stats-pagination-proof' ||
          github.event.action == 'run-private-record-client-proof' ||
          github.event.action == 'run-plo-lightning-lifecycle-proof' ||
-         github.event.action == 'run-hero-celebration-proof'))))
+         github.event.action == 'run-hero-celebration-proof' ||
+         github.event.action == 'run-desktop-table-layout-proof'))))
       && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e'))) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
@@ -228,6 +230,132 @@ jobs:
           path: |
             e2e-report/hero-celebration.json
             test-results/hero-celebration/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Live desktop table layout on the published client, after every publish
+  # (2026-12-17). Phones had a live layout check after each publish; desktop
+  # had only the pre-merge Cobalt fixture matrix. An isolated spectator opens
+  # one dealing table of every seat count production deals (2 to 9) in Desktop
+  # Chrome and measures it at 1280x800, 1440x900, 1536x864 and 1920x1080:
+  # every chair on its station, nothing over the board. Spectator only: every
+  # participation request is aborted, and the account is hard-deleted after.
+  desktop-table-layout-proof:
+    needs: certification-cleanup-safety
+    if: always() && !cancelled() && needs.certification-cleanup-safety.result == 'success' && github.event_name == 'repository_dispatch' && github.event.action == 'run-desktop-table-layout-proof' && github.ref == 'refs/heads/main' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Live desktop table layout on the published client
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: desktop-table-layout-proof-production
+      cancel-in-progress: false
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver post-deploy-e2e
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Require exact protected client ancestry
+        env:
+          REQUESTED_CLIENT_SHA: ${{ github.event.client_payload.client_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git merge-base --is-ancestor "$REQUESTED_CLIENT_SHA" origin/main
+          echo "LIVE_SHA=$REQUESTED_CLIENT_SHA" >> "$GITHUB_ENV"
+      - name: Install locked verifier dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Confirm production still serves the requested client
+        id: live
+        run: |
+          set -euo pipefail
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info)
+          if [ "$SERVED" != "$LIVE_SHA" ]; then
+            echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
+            echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Chromium only
+        if: steps.live.outputs.ready == 'true'
+        timeout-minutes: 10
+        run: |
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
+      - name: Provision an isolated production E2E spectator
+        if: steps.live.outputs.ready == 'true'
+        id: account
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs create-spectator
+      - name: Let the isolated spectator read the union boards it measures
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success'
+        id: spectator
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_SPECTATOR_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+        run: node scripts/ci/production-e2e-account.mjs prepare-spectator
+      - name: Measure every dealing seat count at the common desktop sizes
+        id: measure
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success'
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_REQUIRE_AUTH: '1'
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          DESKTOP_TABLE_LAYOUT_CERTIFICATION: '1'
+          ENGINE_HEALTH_URL: https://engine.smarter.poker/health
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/desktop-table-layout.json
+        run: >-
+          npx playwright test tests/e2e/production-desktop-table-layout.spec.ts
+          --config=playwright.desktop-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json
+          --output=test-results/desktop-table-layout
+      - name: Require at least one measured seat count
+        if: steps.live.outputs.ready == 'true' && steps.measure.outcome != 'skipped'
+        run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/desktop-table-layout.json
+      - name: Hard-delete the isolated production E2E spectator
+        if: always() && steps.live.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs cleanup
+      - name: Retain desktop layout evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: desktop-table-layout-proof-${{ github.run_id }}
+          path: |
+            e2e-report/desktop-table-layout.json
+            test-results/desktop-table-layout/
           if-no-files-found: warn
           retention-days: 14
 
@@ -549,7 +677,7 @@ jobs:
     # A workflow_run listener matches its sender by NAME, which any workflow on
     # any branch can carry: admit only the exact publisher file, started by its
     # own events on this repository's main.
-    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1773,6 +1901,8 @@ jobs:
           MOBILE_FIT_STRICT: '1'
           E2E_REQUIRE_AUTH: '1'
           LIVE_SHA: ${{ steps.live.outputs.sha }}
+          # Reads this run's sweep shard jobs and artifacts (collect-sweep-shards.sh).
+          GH_TOKEN: ${{ github.token }}
         # Every spec the css-beats gate cannot take, named explicitly for the
         # same reason that gate names its own: a spec not named in a job runs
         # in no job. If you add a spec that needs a login or a live URL, add it
@@ -1965,35 +2095,13 @@ jobs:
           run_suite daily-missions-settlement.json tests/e2e/daily-missions-database-settlement.spec.ts --project=chromium --reporter=line,json --workers=1 --retries=0
           daily_missions_settlement_rc=$?; [ $daily_missions_settlement_rc -ne 0 ] && rc=$daily_missions_settlement_rc
 
-          # tests/e2e/routes/ (nine files) is named as a DIRECTORY on purpose.
-          # The first sweep that wired the orphans missed it entirely by globbing
-          # only tests/e2e/*.spec.ts, so nine route suites stayed invisible one
-          # level down - the same class of miss as the specs this job exists for.
-          # A directory cannot go stale when a tenth file is added beside them.
-          # Every authenticated journey below shares the same reserved account.
-          # Parallel documents can overwrite each other's durable preferences.
-          run_suite sweep.json \
-            tests/e2e/smoke.spec.ts \
-            tests/e2e/production-mobile-lobby-chrome.spec.ts \
-            tests/e2e/production-row-channel-owners.spec.ts \
-            tests/e2e/mobile-fit-audit.spec.ts \
-            tests/e2e/mobile-tap-targets.spec.ts \
-            tests/e2e/mobile-input-zoom.spec.ts \
-            tests/e2e/mobile-chrome-occlusion.spec.ts \
-            tests/e2e/showdown-beats.spec.ts \
-            tests/e2e/card-squeeze-visual-regression.spec.ts \
-            tests/e2e/card-squeeze-mobile.spec.ts \
-            tests/e2e/river-squeeze-interactive.spec.ts \
-            tests/e2e/tournament-buy-in-dialog.spec.ts \
-            tests/e2e/tournament-watch.spec.ts \
-            tests/e2e/footer-route.spec.ts \
-            tests/e2e/mobile-lobby-chrome.spec.ts \
-            tests/e2e/header-portrait-frame.spec.ts \
-            tests/e2e/diamond-arena-route.spec.ts \
-            tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts \
-            tests/e2e/production-csp-violations.spec.ts \
-            tests/e2e/routes \
-            --reporter=line,json --workers=1 --retries=0
+          # THE SWEEP RUNS IN PARALLEL SHARD JOBS (2026-12-17). The twenty spec
+          # paths that ran here as one sequential hour now run in the
+          # production-e2e-sweep-shard jobs of this run, each on its own isolated
+          # account. Wait for them, merge their reports into e2e-report/sweep.json
+          # (a missing shard or another live SHA fails or is a non-verdict), and
+          # let every verdict step below read it unchanged.
+          bash scripts/ci/collect-sweep-shards.sh "$LIVE_SHA" 1,2,3,4
           sweep_rc=$?; [ $sweep_rc -ne 0 ] && rc=$sweep_rc
 
           echo "stats exit=$stats_rc  financial admin exit=$financial_admin_rc  lobby exit=$lobby_rc  club members exit=$club_members_rc  customization realtime exit=$customization_realtime_rc  gameplay customization exit=$gameplay_customization_runtime_rc  customization commerce exit=$customization_commerce_rc  daily missions exit=$daily_missions_rc  daily missions accessibility exit=$daily_missions_accessibility_rc  daily missions settlement exit=$daily_missions_settlement_rc  sweep exit=$sweep_rc"
@@ -2429,6 +2537,451 @@ jobs:
             test-results/
             e2e-report/
           retention-days: 3 # 2026-09-01 cost audit: reports are read same-day or never
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # THE SWEEP RUNS AS PARALLEL SHARDS (2026-12-17).
+  #
+  # The client job's broad sweep (the twenty spec paths below, tests/e2e/routes
+  # as a directory) ran as ONE sequential Playwright invocation: 62 minutes of
+  # the 88-minute "Run the specs that need a deployed page" step in run
+  # 50031564626, which took 3 h 7 min end to end. A verdict that slow is why
+  # newer publishes replaced queued certificates (50031213162, 50044557336).
+  # It ran on one worker because "every authenticated journey shares the same
+  # reserved account"; each shard below provisions, prepares and hard-deletes
+  # its OWN isolated account through the same production-e2e-account.mjs
+  # steps, copied verbatim from the client job, so no two shards share one.
+  #
+  # The shards are fixed lists, balanced by the measured per-file time of
+  # that run (12.7, 11.8, 16.1 and 14.0 minutes), never Playwright's --shard,
+  # so a suite can only be added or removed here, in review:
+  # tests/the-sweep-shards-cover-every-suite.law.test.ts pins that their union
+  # is exactly the sequential list and that the client job waits for every one.
+  #
+  # Each shard uploads its report and a receipt naming the live SHA it read.
+  # The client job (scripts/ci/collect-sweep-shards.sh, inside the step that
+  # used to run the sweep) waits for them, merges them into the same
+  # e2e-report/sweep.json, and every verdict step after it (actually-ran,
+  # annotations, mobile skips, release_window, phase1_verdict) runs unchanged.
+  # A shard that read another SHA is a superseded non-verdict; a missing shard
+  # fails the sweep. The release window still opens with the client job's own
+  # live read and closes after the merge.
+  # ───────────────────────────────────────────────────────────────────────────
+  production-e2e-sweep-shard:
+    needs: [publication-gate, certification-cleanup-safety]
+    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Client browser sweep shard ${{ matrix.shard }} of 4
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    # Under the client job's wait budget (scripts/ci/collect-sweep-shards.sh).
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            specs: tests/e2e/mobile-lobby-chrome.spec.ts
+          - shard: 2
+            specs: tests/e2e/production-mobile-lobby-chrome.spec.ts
+          # tests/e2e/routes/ is named as a DIRECTORY on purpose. The first
+          # sweep that wired the orphans globbed only tests/e2e/*.spec.ts and
+          # nine route suites stayed invisible one level down. A directory
+          # cannot go stale when a new file is added beside them.
+          - shard: 3
+            specs: tests/e2e/routes
+          - shard: 4
+            specs: >-
+              tests/e2e/smoke.spec.ts tests/e2e/production-row-channel-owners.spec.ts tests/e2e/mobile-fit-audit.spec.ts tests/e2e/mobile-tap-targets.spec.ts tests/e2e/mobile-input-zoom.spec.ts tests/e2e/mobile-chrome-occlusion.spec.ts tests/e2e/showdown-beats.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/tournament-buy-in-dialog.spec.ts tests/e2e/tournament-watch.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/diamond-arena-route.spec.ts tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts tests/e2e/production-csp-violations.spec.ts
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver post-deploy-e2e
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.publication-gate.outputs.verification_sha || github.sha }}
+          # The step below may need to resolve the sha production is actually
+          # serving, which is usually an ancestor of this run's commit and is
+          # absent from the default shallow clone.
+          fetch-depth: 0
+          # blob:none keeps every one of the 7,223 commits and drops the blobs of old
+          # revisions. Measured 2026-09-13, three runs each: 33-35s / 531MB against
+          # 36-43s / 766MB, for identical ancestry. Nothing in this repo's workflows
+          # reads a historical file version - they ask merge-base, rev-list, log and
+          # cat-file -e, which are all commit-graph work - so those blobs were paid
+          # for on every run and never read.
+          filter: blob:none
+
+      - name: Download source-bound retained runtime evidence
+        if: needs.publication-gate.outputs.verification_sha != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: club-arena-retained-runtime
+          path: retained-runtime-evidence
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Chromium and WebKit
+        # Comparable success121591382452 took49s. Install121619175020 took
+        # 49m32s, then created an account with too little of the80m job left.
+        # Refuse a stalled setup before any production fixture exists; leave
+        # the suite and its always-cleanup their existing execution budget.
+        timeout-minutes: 10
+        run: |
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
+
+      - name: Confirm production is serving, and record what we are testing
+        id: live
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 10); do
+            BODY=''
+            if BODY=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+              "https://smarter.poker/hub/club-arena/build-info.json?cb=$RANDOM"); then
+              if LIVE=$(printf '%s' "$BODY" \
+                | node scripts/ci/production-e2e-provenance.mjs build-info); then
+                [[ "$LIVE" =~ ^[0-9a-f]{40}$ ]]
+                echo "sha=$LIVE" >> "$GITHUB_OUTPUT"
+                echo "ready=true" >> "$GITHUB_OUTPUT"
+                echo "### Post-deploy E2E" >> "$GITHUB_STEP_SUMMARY"
+                echo "Testing production as it is serving right now: \`$LIVE\`" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            echo "  attempt $i: build-info.json did not contain one exact Club Arena SHA"
+            sleep 10
+          done
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "::error::production did not serve one valid full build-info.json SHA."
+          exit 1
+
+      - name: Take the specs from the commit production is actually serving
+        if: steps.live.outputs.ready == 'true'
+        id: align
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          LIVE='${{ steps.live.outputs.sha }}'
+          HERE=$(git rev-parse HEAD)
+          [[ "$LIVE" =~ ^[0-9a-f]{40}$ ]] && [[ "$HERE" =~ ^[0-9a-f]{40}$ ]]
+          if ! git cat-file -e "$LIVE^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$LIVE" --depth=1
+          fi
+          if [ -n '${{ needs.publication-gate.outputs.verification_sha }}' ]; then
+            RETAINED='${{ needs.publication-gate.outputs.client_target_sha }}'
+            test "$HERE" = '${{ needs.publication-gate.outputs.verification_sha }}'
+            [[ "$RETAINED" =~ ^[0-9a-f]{40}$ ]]
+            if [ "$LIVE" = "$RETAINED" ]; then
+              node scripts/ci/client-runtime-retention.mjs harness "$LIVE" "$HERE" \
+                retained-runtime-evidence/retained-runtime.json \
+                '${{ github.event.workflow_run.id }}' '${{ github.event.workflow_run.head_sha }}' '${{ github.repository_id }}'
+              echo "specs=$HERE" >> "$GITHUB_OUTPUT"
+              echo "Actual runtime \`$LIVE\`; complete current qualified verification source \`$HERE\`." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            # A LATER PUBLISH IS NOT A DEFECT IN THE RETAINED ONE (2026-10-11).
+            #
+            # This used to be a bare `test "$LIVE" = <retained runtime>`. A
+            # retaining publisher's certificate can wait behind the production
+            # lock for longer than the gap between merges, and run 38170604116
+            # started its browsers 48 minutes after publisher 38169740342
+            # retained 5c1e013, by which time production served a76ebb9, three
+            # commits later on protected main. The test exited 1 with no message
+            # and the whole lane went red ("the suite did not run") although
+            # nothing on the live site had been examined at all. That is
+            # "could not tell" reported as a defect (CLAUDE.md 10.86 rule 1).
+            #
+            # A forward protected-main release is handled exactly as a run
+            # without a retained runtime handles it: the lineage logic below
+            # aligns the specs with what production actually serves, and the
+            # release-window step classifies anything that moves after that.
+            # The retained-runtime harness proof is skipped only because it
+            # describes a runtime production no longer serves. A rollback, or a
+            # live SHA that is not a descendant of the retained runtime, is still
+            # a hard red.
+            git cat-file -e "$RETAINED^{commit}"
+            if ! git merge-base --is-ancestor "$RETAINED" "$LIVE"; then
+              echo "::error::production serves \`$LIVE\`, which is not a forward release from retained runtime \`$RETAINED\`."
+              exit 1
+            fi
+            echo "Retained runtime \`$RETAINED\` was superseded by \`$LIVE\` before the browsers started; certifying the release production actually serves." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          FOCUSED_RETENTION='${{ needs.publication-gate.outputs.club_data }}'
+          if [ '${{ needs.publication-gate.outputs.cash_observation }}' = true ] && git merge-base --is-ancestor "$LIVE" "$HERE"; then
+            FOCUSED_RETENTION=true
+          fi
+          if [ "$FOCUSED_RETENTION" = true ] && [ "$LIVE" != "$HERE" ]; then
+            # Reuse the existing exact publisher receipt. It proves the complete
+            # protected verification source has identical qualified runtime inputs
+            # and still matches both actual origins. No caller-selected source.
+            git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+            node scripts/ci/client-runtime-retention.mjs focused-harness "$LIVE" "$HERE"
+            echo "specs=$HERE" >> "$GITHUB_OUTPUT"
+            echo "Scoped client proof uses qualified verification source \`$HERE\` for retained live runtime \`$LIVE\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          RELATION=$(node scripts/ci/production-e2e-provenance.mjs lineage "$LIVE" "$HERE")
+          if [ "$RELATION" = same ]; then
+            echo "specs=$HERE" >> $GITHUB_OUTPUT
+            echo "The specs and the deployed bundle are the same commit (\`$HERE\`)." >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+          if [ "$RELATION" = ancestor ]; then
+            # ASSERTIONS from the deployed commit; HARNESS from this one.
+            #
+            # Swapping tests/e2e wholesale would also drag global-setup.ts and
+            # its support/ helpers back to $LIVE - and $LIVE predates the
+            # E2E_REQUIRE_AUTH throw added in this very commit. The run would
+            # then silently regain the signed-out fallback it just lost, on
+            # exactly the runs where production is behind. A fix that disables
+            # itself under the condition it was written for is worse than none.
+            # Local CSS/component/art fixtures execute with these assertions.
+            # Retarget their inputs too; a later spec can import new source.
+            git checkout "$LIVE" -- tests/e2e src public
+            # Authentication and support are harness authority, not page-version
+            # assertions. Never let deploy lag
+            # roll either guard back to an older, weaker implementation.
+            git checkout "$HERE" -- \
+              tests/e2e/global-setup.ts \
+              tests/e2e/support
+            echo "specs=$LIVE" >> $GITHUB_OUTPUT
+            echo "Production is serving \`$LIVE\`, an ancestor of this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
+            echo "Page assertions taken from \`$LIVE\`; auth and support harnesses kept at \`$HERE\`." >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+          if [ "$RELATION" = descendant ]; then
+            # PRODUCTION IS AHEAD OF THIS CHECKOUT, AND THAT IS NORMAL.
+            #
+            # Until 2026-09-30 this was a hard red reading `Production SHA X is
+            # not an ancestor of checkout Y` (run 36673263757). It never meant a
+            # divergence: the publisher fires on every merge and merges land
+            # every few minutes, so by the time forty minutes of browsers have
+            # run, a LATER commit on the same protected main is usually what is
+            # being served. Refusing it told nobody anything about the live site.
+            #
+            # Re-target instead. Take the WHOLE suite from the live commit -
+            # assertions and harness together - because here $LIVE is the newer
+            # one, and restoring $HERE's harness over it would be exactly the
+            # roll-back-to-a-weaker-guard that the ancestor branch above exists
+            # to prevent, pointed the other way.
+            # Local CSS/component/art fixtures execute with these assertions.
+            # Retarget their inputs too; a later spec can import new source.
+            git checkout "$LIVE" -- tests/e2e src public
+            echo "specs=$LIVE" >> $GITHUB_OUTPUT
+            echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
+            echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+          echo "::error::Unexpected provenance relation '$RELATION'."
+          exit 1
+
+      - name: Provision an isolated production E2E account
+        if: steps.live.outputs.ready == 'true'
+        id: account
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs create
+
+      - name: Prepare isolated Player Command staff access
+        id: staff_access
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/production-e2e-account.mjs prepare-staff
+
+      - name: Prepare isolated standalone template access
+        id: template_access
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.staff_access.outcome == 'success' && needs.publication-gate.outputs.club_data != 'true' && !cancelled()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/production-e2e-account.mjs prepare-template-staff
+
+      - name: Prepare isolated Lightning operator access
+        if: always() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+        run: node scripts/ci/production-e2e-account.mjs prepare-lightning-staff
+
+      - name: Prepare the isolated row-delivery target
+        id: row_target
+        if: always() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_TEST_ACCOUNT_FILE: ${{ runner.temp }}/club-arena-row-delivery-target.json
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+        run: |
+          GITHUB_ENV=/dev/null node scripts/ci/production-e2e-account.mjs create
+          GITHUB_ENV=/dev/null node scripts/ci/production-e2e-account.mjs prepare-staff
+
+      - name: Run this shard of the sweep
+        id: sweep_shard
+        if: always() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success'
+        timeout-minutes: 45
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          # Customization certification never mutates either standing player.
+          # Realtime creates two isolated identities to prove cross-device sync
+          # and cross-player isolation; commerce creates a third for checkout.
+          # Routed gameplay below owns a fourth cosmetic-only account. Every
+          # fixture is hard-deleted and residue-checked before the run ends.
+          ROW_DELIVERY_TARGET_FILE: ${{ runner.temp }}/club-arena-row-delivery-target.json
+          CUSTOMIZATION_COMMERCE_CERTIFICATION: '1'
+          # The routed customization lane owns a disposable account and makes
+          # only cosmetic writes. Its hand and seat are deterministic browser
+          # projections, so the certificate never buys in or touches live play.
+          GAMEPLAY_CUSTOMIZATION_CERTIFICATION: '1'
+          # Daily Missions uses the same reserved hard-delete harness for one
+          # production player, then proves the complete economy/realtime/error
+          # journey and verifies that no account or ledger residue remains.
+          DAILY_MISSIONS_CERTIFICATION: '1'
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          # The mode mobile-fit-audit.spec.ts was built for and has never been
+          # run in. Without it the spec logs a report and passes regardless.
+          MOBILE_FIT_STRICT: '1'
+          E2E_REQUIRE_AUTH: '1'
+          LIVE_SHA: ${{ steps.live.outputs.sha }}
+          SWEEP_SHARD: ${{ matrix.shard }}
+          SWEEP_SPECS: ${{ matrix.specs }}
+        run: |
+          set +e
+          run_suite () {
+            json="$1"; shift
+            specs=""
+            flags=""
+            for a in "$@"; do
+              case "$a" in
+                -*) flags="$flags $a" ;;
+                *)
+                  if [ -e "$a" ]; then
+                    specs="$specs $a"
+                  else
+                    echo "::warning::$a is not present at the deployed commit - not run"
+                  fi
+                  ;;
+              esac
+            done
+            mkdir -p e2e-report
+            if [ -z "$specs" ]; then
+              printf '{"notRunReason":"no spec in this group exists at the deployed commit %s"}\n' \
+                "$LIVE_SHA" > "e2e-report/$json"
+              return 0
+            fi
+            echo "running:$specs"
+            output_dir="${json%.json}"
+            PLAYWRIGHT_JSON_OUTPUT_NAME="e2e-report/$json" npx playwright test $specs $flags \
+              --output="test-results/$output_dir"
+            suite_rc=$?
+            # A suite whose ONLY failures are proved PRODUCTION_LACKS_FIXTURE
+            # absences could not test; it neither passed nor failed. Record it,
+            # and the release window below then certifies nothing.
+            if [ "$suite_rc" -ne 0 ]; then
+              node scripts/ci/classify-fixture-absence.mjs "e2e-report/$json"
+              if [ $? -eq 3 ]; then
+                echo "$json" >> e2e-report/fixture-non-verdicts.txt
+                return 0
+              fi
+              # If production already advanced to a forward protected-main
+              # commit mid-run, failures from $LIVE_SHA specs against the newer
+              # site are version-skew non-verdicts, not defects on $LIVE_SHA.
+              if [ -n "${LIVE_SHA:-}" ]; then
+                # Exit 3 only if the failed tests pass when re-run at the
+                # release now live; 4 (reproduced there) keeps the red.
+                node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $flags
+                if [ $? -eq 3 ]; then
+                  echo "$json" >> e2e-report/superseded-non-verdicts.txt
+                  return 0
+                fi
+              fi
+            fi
+            return "$suite_rc"
+          }
+
+          # Word splitting of the fixed spec list is intended.
+          # shellcheck disable=SC2086
+          run_suite sweep.json $SWEEP_SPECS --reporter=line,json --workers=1 --retries=0
+          sweep_rc=$?
+          mkdir -p e2e-report
+          printf '{"shard":"%s","of":4,"live_sha":"%s","rc":%d}\n' "$SWEEP_SHARD" "$LIVE_SHA" "$sweep_rc" > e2e-report/shard.json
+          echo "sweep shard $SWEEP_SHARD exit=$sweep_rc"
+          exit $sweep_rc
+
+      - name: Retire the isolated row-delivery target
+        if: always() && steps.row_target.outcome != 'skipped' && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_TEST_ACCOUNT_FILE: ${{ runner.temp }}/club-arena-row-delivery-target.json
+        run: node scripts/ci/production-e2e-account.mjs cleanup
+
+      - name: Retire interrupted assignment qualification fixtures
+        if: always() && steps.live.outputs.ready == 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/cleanup-agent-assignment-fixtures.mjs
+
+      - name: Hard-delete the isolated production E2E account
+        id: account_cleanup
+        if: always() && steps.live.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs cleanup
+
+      - name: Upload this shard's report for the client job
+        if: always() && steps.live.outputs.ready == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: post-deploy-sweep-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: |
+            e2e-report/shard.json
+            e2e-report/sweep.json
+            e2e-report/fixture-non-verdicts.txt
+            e2e-report/superseded-non-verdicts.txt
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Upload this shard's evidence when something is wrong
+        if: always() && (failure() || cancelled())
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: post-deploy-sweep-shard-${{ matrix.shard }}-evidence-${{ github.run_attempt }}
+          path: |
+            test-results/
+            e2e-report/
+          retention-days: 3
 
   # A client publication must not wait for an unrelated unshipped engine.
   # This independent verdict retains real-hand/reconnect coverage after every
@@ -3718,10 +4271,12 @@ jobs:
       - private-record-client-proof
       - stats-pagination-proof
       - hero-celebration-proof
+      - desktop-table-layout-proof
       - plo-lightning-lifecycle-proof
       - publication-gate
       - post-deploy-verdict
       - club-channel-lifecycle-e2e
+      - production-e2e-sweep-shard
     # `!cancelled()`, never `always()` (2026-10-26). GitHub does not stop an
     # `always()` job when its run is cancelled, so on main runs 40268560267 and
     # 40269218566 this step's own cancel was accepted, the run was marked
