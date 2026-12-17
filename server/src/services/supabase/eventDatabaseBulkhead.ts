@@ -200,6 +200,29 @@ export const EVENT_DB_MAX_PARKED = 512;
  * (2.6x to 7x). 1 restores the plain in-flight bounds.
  */
 export const EVENT_DB_TRANSIT_HEADROOM = 3;
+/**
+ * ONE EVENT'S HELD CALLS DO NOT CLOSE THE OTHERS (2026-12-17).
+ *
+ * When an event's lane blocks, the calls it had on the wire arrive at the
+ * database after the bound has closed behind them, so the event ends up with
+ * more calls held than its bound: its 16, plus whatever it sent in the last
+ * transit time. Measured on the merged transit rule with a 90 ms floor: a lane
+ * that blocks at once holds up to 48, and at Prime Time's rate (70 to 100
+ * requests a second) about 24. Either way the calls held reach the all-events
+ * bound (24), and every other tournament was then refused every call, between
+ * hands and mid-hand, until the blocked lane moved (6 to 15 s on 2026-12-13).
+ * Before the transit rule the blocked event stopped at 16 and the others kept 8.
+ *
+ * So when the calls held have reached the all-events bound, an event that
+ * holds fewer than EVENT_DB_MIN_IN_FLIGHT of them itself is still admitted,
+ * until every event's calls together, on the wire or held, reach this
+ * multiple of the all-events bound (36 at db_pool = 40: nine tenths of the
+ * pool). One event's ceiling on the wire stays an event's floor below that
+ * (30), so the worst a blocked event can hold still leaves another its floor. The same holds inside the non-high
+ * share. It applies only while a transit floor is measured: without one the
+ * bounds are the plain in-flight numbers, as before.
+ */
+export const EVENT_DB_HELD_OVERFLOW = 1.5;
 /** Answered calls kept to measure the transit floor. */
 export const EVENT_DB_TRANSIT_SAMPLE_RING = 256;
 /** Fewer answered calls than this is no measurement: every call counts. */
@@ -732,7 +755,7 @@ export class EventDatabaseBulkhead {
       rebuyRoom &&
       nonHighRoom &&
       this.eventHasRoom(state) &&
-      this.allEventsHaveRoom()
+      this.allEventsHaveRoomFor(state)
     ) {
       this.stampAdmission(permit);
       state.inFlight++;
@@ -1051,11 +1074,21 @@ export class EventDatabaseBulkhead {
 
   private canAdmitNonHigh(state: EventState): boolean {
     const perEvent = this.perEventNonHighLimit(state.limit);
+    const ownHeld = state.nonHighInFlight - state.nonHighInTransit;
+    if (
+      ownHeld >= perEvent ||
+      state.nonHighInFlight >= this.onTheWireCeiling(perEvent) ||
+      this.totalNonHighInFlight >= this.onTheWireCeiling(this.maxAllEventsNonHigh)
+    ) {
+      return false;
+    }
+    if (this.totalNonHighInFlight - this.totalNonHighInTransit < this.maxAllEventsNonHigh) {
+      return true;
+    }
+    // The non-high calls held are another event's (EVENT_DB_HELD_OVERFLOW).
     return (
-      state.nonHighInFlight - state.nonHighInTransit < perEvent &&
-      state.nonHighInFlight < this.onTheWireCeiling(perEvent) &&
-      this.totalNonHighInFlight - this.totalNonHighInTransit < this.maxAllEventsNonHigh &&
-      this.totalNonHighInFlight < this.onTheWireCeiling(this.maxAllEventsNonHigh)
+      this.totalNonHighInFlight < this.heldOverflowCeiling(this.maxAllEventsNonHigh) &&
+      ownHeld < this.perEventNonHighLimit(this.minPerEvent)
     );
   }
 
@@ -1072,15 +1105,49 @@ export class EventDatabaseBulkhead {
   private eventHasRoom(state: EventState): boolean {
     return (
       state.inFlight - state.inTransit + state.cooling < state.limit &&
-      state.inFlight + state.cooling < this.onTheWireCeiling(state.limit)
+      state.inFlight + state.cooling < this.eventOnTheWireCeiling(state.limit)
     );
   }
 
-  /** Room under the bound on every event together, counted the same way. */
-  private allEventsHaveRoom(): boolean {
+  /**
+   * One event's ceiling on the wire. Everything on the wire can end up held,
+   * so it also stays an event's floor below the held overflow ceiling: the
+   * worst a blocked event can hold still leaves another event its floor.
+   */
+  private eventOnTheWireCeiling(limit: number): number {
+    const ceiling = this.onTheWireCeiling(limit);
+    if (this.transitFloorNow === null) return ceiling;
+    const leavesAFloor = this.heldOverflowCeiling(this.maxAllEvents) - this.minPerEvent;
+    return Math.max(limit, Math.min(ceiling, leavesAFloor));
+  }
+
+  /** Calls held past the all-events bound that an event not being held may still add to. */
+  private heldOverflowCeiling(bound: number): number {
+    return this.transitFloorNow === null ? bound : Math.floor(bound * EVENT_DB_HELD_OVERFLOW);
+  }
+
+  /** Whether any event at all could be admitted: the pump's loop guard. */
+  private anyEventMayOpen(): boolean {
+    if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
     return (
-      this.totalInFlight - this.totalInTransit < this.maxAllEvents &&
-      this.totalInFlight < this.onTheWireCeiling(this.maxAllEvents)
+      this.totalInFlight - this.totalInTransit < this.maxAllEvents ||
+      this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents)
+    );
+  }
+
+  /**
+   * Room under the bound on every event together, counted the same way, asked
+   * for one event. Once the calls held have reached the bound they are some
+   * other event's unless this event holds its floor's worth of them itself
+   * (EVENT_DB_HELD_OVERFLOW).
+   */
+  private allEventsHaveRoomFor(state: EventState): boolean {
+    if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
+    if (this.totalInFlight - this.totalInTransit < this.maxAllEvents) return true;
+    // Past the bound every call counts, on the wire or not, so the calls held never pass the ceiling.
+    return (
+      this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents) &&
+      state.inFlight - state.inTransit < this.minPerEvent
     );
   }
 
@@ -1208,11 +1275,11 @@ export class EventDatabaseBulkhead {
   private pump(): void {
     while (this.waiting.size > 0) {
       this.refreshTransit();
-      if (!this.allEventsHaveRoom()) return;
+      if (!this.anyEventMayOpen()) return;
       let anyNormalReady = false;
       for (const key of this.waiting) {
         const state = this.events.get(key);
-        if (!state || !this.eventHasRoom(state)) continue;
+        if (!state || !this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
         if (
           this.canAdmitNonHigh(state) &&
           (state.normalQueue.length > 0 || this.canAdmitRebuy(state))
@@ -1239,7 +1306,7 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        if (!this.eventHasRoom(state)) continue;
+        if (!this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
         if (!this.hasAdmissibleWaiter(state)) continue;
         let rank: 0 | 1 | 2 | 3 = this.nextPriorityRank(state);
         if (forceNormalTurn && rank === 1) {
