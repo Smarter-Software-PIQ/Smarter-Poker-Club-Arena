@@ -34,9 +34,15 @@ import { supabase } from '../../lib/supabase';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 import {
+  STANDINGS_TTL_CACHE_MS,
   hasWarmTournamentStandingsCache,
   pickBreakEntryStandingsJitterMs,
 } from '../../services/tournamentStandingsCache';
+import {
+  hasWarmTournamentHudSummaryCache,
+  invalidateTournamentHudSummaryCache,
+  readTournamentHudSummary,
+} from '../../services/readTournamentHudSummary';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
@@ -758,7 +764,7 @@ function TournamentBreakScreenImpl({
       inFlight = true;
       pending = false;
       try {
-        const [tRes, pRes] = await Promise.all([
+        const [tRes, summaryRes] = await Promise.all([
           runWithRequestDeadline(
             (signal) =>
               supabase
@@ -771,13 +777,99 @@ function TournamentBreakScreenImpl({
                 .maybeSingle(),
             { signal: controller.signal }
           ),
-          readTournamentStandings(
-            tournamentId,
-            'id, user_id, username, chips, status, add_on',
-            false,
-            controller.signal
-          ),
+          readTournamentHudSummary(tournamentId, {
+            topN: 5,
+            signal: controller.signal,
+            maxAgeMs: STANDINGS_TTL_CACHE_MS,
+          }),
         ]);
+        if (!mounted || summaryRes.aborted || controller.signal.aborted) return;
+
+        // Fast-path (#13b): O(1)-payload aggregate RPC avoids O(N) roster transfer.
+        if (!tRes.error && tRes.data && summaryRes.data) {
+          const t = (tRes.data ?? {}) as {
+            current_level?: number | null;
+            blind_level_state?: unknown;
+            blind_structure?: unknown;
+            prize_pool?: number | string | null;
+            guaranteed_prize?: number | string | null;
+            bounty_pool?: number | string | null;
+            total_rake?: number | string | null;
+            prize_pool_finalized?: boolean | null;
+            current_players?: number | null;
+            max_players?: number | null;
+          };
+          const index =
+            typeof t.current_level === 'number' &&
+            Number.isInteger(t.current_level) &&
+            t.current_level >= 0
+              ? t.current_level
+              : null;
+          const structure = Array.isArray(t.blind_structure)
+            ? t.blind_structure
+            : parseJsonCached(t.blind_structure);
+          const scheduled = index !== null && Array.isArray(structure) ? structure[index] : null;
+          const blinds =
+            index === null
+              ? null
+              : readCommittedTournamentBlinds(
+                  index,
+                  t.blind_level_state ??
+                    (scheduled && !scheduled.isBreak
+                      ? {
+                          index,
+                          small_blind: scheduled.smallBlind ?? scheduled.small_blind,
+                          big_blind: scheduled.bigBlind ?? scheduled.big_blind,
+                          ante: scheduled.ante ?? 0,
+                        }
+                      : null)
+                );
+          const summary = summaryRes.data;
+          setFactsFailed(false);
+          setFacts({
+            scope: factsScope,
+            currentLevel: index,
+            blinds,
+            prizePool: displayTotalPool(
+              Number(t.prize_pool) || 0,
+              Number(t.guaranteed_prize) || 0,
+              Number(t.bounty_pool) || 0,
+              Number(t.total_rake) || 0,
+              t.prize_pool_finalized === true
+            ),
+            playersRemaining: summary.active_count,
+            totalPlayers: summary.total_count,
+            addOnsTaken: summary.add_ons_taken,
+            averageStack: summary.active_count > 0 ? Math.trunc(summary.avg_stack) : 0,
+            topPlayers: summary.top_players.slice(0, 5).map((p) => ({
+              playerId: p.user_id,
+              playerName: p.username ?? 'Player',
+              stack: p.chips,
+              rank: p.rank,
+              isCurrentUser: !!heroUserId && p.user_id === heroUserId,
+            })),
+            myPlayer:
+              heroUserId && summary.hero && summary.hero.user_id === heroUserId
+                ? {
+                    playerId: summary.hero.user_id,
+                    playerName: summary.hero.username ?? 'Player',
+                    stack: summary.hero.chips,
+                    rank: summary.hero.rank,
+                    isCurrentUser: true,
+                  }
+                : undefined,
+            heroIsEntrant: !!heroUserId && summary.hero_is_entrant === true,
+            heroAddedOn: !!heroUserId && summary.hero_added_on === true,
+          });
+          return;
+        }
+
+        const pRes = await readTournamentStandings(
+          tournamentId,
+          'id, user_id, username, chips, status, add_on',
+          false,
+          controller.signal
+        );
         // Publish progress even while purchases queue the next read. Reads are
         // serialized; only an obsolete effect owner must discard its answer.
         if (!mounted) return;
@@ -918,6 +1010,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
     manualRetryFactsRef.current = () => {
@@ -925,6 +1018,7 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentHudSummaryCache(tournamentId);
       setRetryingFacts(true);
       void load();
     };
@@ -935,6 +1029,7 @@ function TournamentBreakScreenImpl({
           clearTimeout(jitterTimer);
           jitterTimer = null;
         }
+        invalidateTournamentHudSummaryCache(tournamentId);
         void load();
       },
       {
@@ -947,16 +1042,19 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      invalidateTournamentHudSummaryCache(tournamentId);
       void load();
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('online', onOnline);
     }
-    const alreadyWarm = hasWarmTournamentStandingsCache(
-      tournamentId,
-      'id, user_id, username, chips, status, add_on',
-      false
-    );
+    const alreadyWarm =
+      hasWarmTournamentHudSummaryCache(tournamentId, 5) ||
+      hasWarmTournamentStandingsCache(
+        tournamentId,
+        'id, user_id, username, chips, status, add_on',
+        false
+      );
     const jitterMs = alreadyWarm ? 0 : pickBreakEntryStandingsJitterMs();
     if (jitterMs > 0) {
       jitterTimer = setTimeout(() => {

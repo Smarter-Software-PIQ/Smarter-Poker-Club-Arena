@@ -109,6 +109,7 @@ import type { Tournament } from '../../types/database.types';
 import { masterBus } from '../../core/MasterBus';
 import { supabase } from '../../lib/supabase';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
+import { readTournamentHudSummary } from '../../services/readTournamentHudSummary';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { reportError } from '../../utils/errorReporter';
 import { serverNow } from '../../utils/serverClock';
@@ -1426,6 +1427,66 @@ class HudFeed {
     const controller = new AbortController();
     this.fieldRead = controller;
     try {
+      // Fast-path (#13b): O(1)-payload aggregate RPC replaces full-roster scans.
+      // Automatically falls back to coalesced `readTournamentStandings` when the
+      // RPC is absent/unavailable or mocked out in unit fixtures.
+      const summary = await readTournamentHudSummary(this.tournamentId, {
+        topN: 0,
+        signal: controller.signal,
+        maxAgeMs: this.fieldReadCount <= 1 ? STANDINGS_TTL_CACHE_MS : 0,
+      });
+      if (summary.aborted || controller.signal.aborted || !this.active) {
+        return;
+      }
+      if (summary.data) {
+        const hero =
+          this.userId && summary.data.hero && summary.data.hero.user_id === this.userId
+            ? summary.data.hero
+            : null;
+        let heroRebuys: number | null = null;
+        let heroBounty: number | null = null;
+        let heroBountiesWon: number | null = null;
+        let heroBountyEarnings: number | null = null;
+        if (hero) {
+          if (hero.rebuys != null && Number.isFinite(hero.rebuys) && hero.rebuys >= 0) {
+            heroRebuys = Math.trunc(hero.rebuys);
+          }
+          if (
+            hero.current_bounty != null &&
+            Number.isFinite(hero.current_bounty) &&
+            hero.current_bounty > 0
+          ) {
+            heroBounty = hero.current_bounty;
+          }
+          if (
+            hero.bounties_collected != null &&
+            Number.isFinite(hero.bounties_collected) &&
+            hero.bounties_collected >= 0
+          ) {
+            heroBountiesWon = Math.trunc(hero.bounties_collected);
+          }
+          if (
+            hero.bounty_winnings != null &&
+            Number.isFinite(hero.bounty_winnings) &&
+            hero.bounty_winnings > 0
+          ) {
+            heroBountyEarnings = hero.bounty_winnings;
+          }
+        }
+        const bubble = this.leftPatch && this.leftPatch.seq > seqAtStart ? this.leftPatch : null;
+        if (!bubble) this.leftPatch = null;
+        this.paint.field(this.key, {
+          remaining: bubble ? bubble.value : summary.data.active_count,
+          avgStack: summary.data.active_count > 0 ? Math.trunc(summary.data.avg_stack) : 0,
+          rank: hero ? hero.rank : null,
+          heroRebuys,
+          heroBounty,
+          heroBountiesWon,
+          heroBountyEarnings,
+        });
+        return;
+      }
+
       const { data, error } = await readTournamentStandings(
         this.tournamentId,
         'id, user_id, chips, status, rebuys, current_bounty, bounties_collected, bounty_winnings',
