@@ -20,7 +20,7 @@ Branch: `claude/desktop-table-every-ring`. Lane: `club-arena-client`.
 
 - Six-max desktop side wagers rest outboard of the rail (1280x800, 1920x1080). The felt gap between dealer button and board is 36px against a 34px wager plus margins, so no felt spot exists. Options: smaller desktop wager pill, smaller board on six-max desktop, or moving the dealer button reservation.
 - Ten seats: top three wagers overlap each other. Production has never dealt a ten-seat table and creation offers at most nine seats.
-- There is no live production desktop layout check after each publish (phones have one).
+- There is no live production desktop layout check after each publish. Phones have one: `certifyMobileLiveTableLayout` in `tests/e2e/production-live-table-realtime.spec.ts`, run by the `webkit-live-table-realtime` project (iPhone 13 profile) inside `post-deploy-e2e.yml`. A desktop version needs a desktop project (not the iPhone profile, which never draws the desktop UI), a signed-in run (SP_EMAIL and SP_PASS) and a step in `post-deploy-e2e.yml`. The session that wrote this handoff could not reach smarter.poker or ca-static.smarter.poker from its network and had no sign-in, so it could not run such a check even once, and that workflow belongs to the production-suite lane. The Cobalt assertions in `tests/e2e/table-proportions.spec.ts` (chairs on their stations, wagers off stacks, captions off the board) are the measures to reuse at 1280x800 and 1920x1080 on one live six-seat and one live nine-seat table.
 - Not yet measured on desktop: multi-table tiles, watching-only view, Firefox at browser zoom, desktop Safari (WebKit, non-gating).
 
 ## Local Test Commands
