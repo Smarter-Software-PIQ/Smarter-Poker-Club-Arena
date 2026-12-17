@@ -5147,6 +5147,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             if (!this.holdsSeatForPresentation(userId)) return false;
             this.noteHeldDeparture(userId, occupancyId);
             this.confirmedHeldLeavePending?.add(occupancyId);
+            // The money moves during the push, once this settlement has landed.
+            this.startHeldDepartureCashout(userId, occupancyId);
             return true;
           },
           (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)

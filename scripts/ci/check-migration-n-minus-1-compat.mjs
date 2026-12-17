@@ -858,8 +858,29 @@ export function checkMigrationNMinus1Compat(file, sql, index) {
   };
 }
 
+/** Production's installed versions, one 14-digit version per line; empty when unreadable. */
+export function installedVersions(path) {
+  if (!path || !existsSync(path)) return new Set();
+  try {
+    return new Set(
+      readFileSync(path, 'utf8')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => /^\d{14}$/.test(l))
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** True when the file's own version is one production already holds. */
+export function isAlreadyInstalled(name, installed) {
+  const m = /^(\d{14})_/.exec(String(name).split('/').pop() || '');
+  return Boolean(m && installed.has(m[1]));
+}
+
 // CLI:
-//   node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir <dir> --changed <changed.txt> [--repo <root>]
+//   node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir <dir> --changed <changed.txt> [--repo <root>] [--installed <versions.txt>]
 //   node scripts/ci/check-migration-n-minus-1-compat.mjs --file <migration.sql> [--repo <root>]
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2);
@@ -891,9 +912,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(2);
   }
 
+  // A FILE WHOSE VERSION PRODUCTION ALREADY HOLDS CHANGES NOTHING (2026-12-17).
+  // A byte-exact recording of a direct apply is never sent again (the applier
+  // answers ALREADY-APPLIED), so whatever DDL it carries already ran and no
+  // serving engine can meet it through this pull request. Eighteen Commander
+  // and World Hub recordings were refused here for CHECK constraints production
+  // had held for days. The list is production's own (--installed, read by the
+  // capture job), never the pull request's, exactly as plpgsql-check-changed.sh
+  // has read it since #12438. Without it, or unreadable, every file is judged.
+  const installed = installedVersions(argVal('--installed'));
   const index = buildServingReferenceIndex(repoRoot);
   const failures = [];
   for (const { name, path } of targets) {
+    if (isAlreadyInstalled(name, installed)) {
+      console.log(`[n-minus-1-compat] INSTALLED ${name}: production already holds this version; never applied again, not judged`);
+      continue;
+    }
     const sql = readFileSync(path, 'utf8');
     const res = checkMigrationNMinus1Compat(name, sql, index);
     if (!res.ok) failures.push(res);
