@@ -98,8 +98,9 @@ Read-only: SELECTs only, through \`supabase db query --linked\`. Prints the opti
 agree/disagree (all and with a person dealt in), disagreement by direction, the stage breaker and guards, acted
 leaks (must be 0), Horse errors from three sources (horse_error_log, the failing features of the flush receipts, the
 live /metrics counters: scripts/ops/horse-errors-lib.mjs) with their own HORSE_ERRORS=CLEAN|ERRORS|UNKNOWN line,
-re-decision latency over 100 ms, and one line VERDICT=CLEAN|DIRTY. Exit 0 CLEAN, 1 DIRTY,
-2 when it cannot run.
+re-decision latency over 100 ms, and one line VERDICT=CLEAN|DIRTY|UNKNOWN. The flush-receipt reads are paged by
+day, each with a bounded read timeout (scripts/ops/read-only-query-lib.mjs). Exit 0 CLEAN, 1 DIRTY (the option
+misbehaved), 2 bad input, 3 UNKNOWN (a read failed or timed out: no answer, never DIRTY).
 `;
 
 export function parseWatchArgs(argv) {
@@ -170,15 +171,16 @@ const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const likeLit = (prefix) => lit(`${String(prefix).replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
 
 /** The read-only SELECTs of one watch. Every input is validated by parseWatchArgs first. */
-export function buildWatchQueries({ option, since, release = null, actedPrefixes = [] }) {
+export function buildWatchQueries({ option, since, until = null, release = null, actedPrefixes = [] }) {
   if (!OPTION_NAME_RE.test(option)) throw new Error('unsafe option name');
   if (!SINCE_RE.test(since)) throw new Error('unsafe since');
+  if (until !== null && !SINCE_RE.test(until)) throw new Error('unsafe until');
   if (release !== null && !RELEASE_PREFIX_RE.test(release)) throw new Error('unsafe release');
   const acted = actedReceiptsFor(option, actedPrefixes);
   const switchNames = [option, ...acted.unlessOn];
   const window = `r.collected_at >= ${lit(since)}::timestamptz${
-    release ? ` AND r.source_release LIKE ${likeLit(release)}` : ''
-  }`;
+    until !== null ? ` AND r.collected_at < ${lit(until)}::timestamptz` : ''
+  }${release ? ` AND r.source_release LIKE ${likeLit(release)}` : ''}`;
   const featureFilters = [
     `e->>'feature' LIKE ${likeLit('option_shadow_')}`,
     ...acted.prefixes.map((p) => `e->>'feature' LIKE ${likeLit(p)}`),
@@ -199,6 +201,35 @@ export function buildWatchQueries({ option, since, release = null, actedPrefixes
     )} FROM horse_brain_flush_receipts r, LATERAL jsonb_array_elements(r.latency) e WHERE ${window} AND (e->>'scope' LIKE ${likeLit(
       'option_shadow_'
     )}) GROUP BY 1 ORDER BY 1;`,
+  };
+}
+
+/**
+ * The flush-receipt reads paged by day (read-only-query-lib dayPages), merged back into the rows one whole-window
+ * read returns: fires summed per feature; latency summed per scope (samples, total, every bucket), max of the max.
+ * The same report, without one statement scanning the whole window (2026-12-17: the full-window read timed out).
+ */
+export function mergeWatchPages(pages) {
+  const fires = new Map();
+  const latency = new Map();
+  for (const page of pages) {
+    for (const r of page.fires ?? [])
+      fires.set(String(r.feature), (fires.get(String(r.feature)) ?? 0) + num(r.fires));
+    for (const r of page.latency ?? []) {
+      const k = String(r.scope);
+      const acc = latency.get(k) ?? { scope: k, samples: 0, total_ms: 0, max_ms: 0 };
+      acc.samples += num(r.samples);
+      acc.total_ms += num(r.total_ms);
+      acc.max_ms = Math.max(acc.max_ms, num(r.max_ms));
+      for (let i = 0; i < 10; i++) acc[`b${i}`] = (acc[`b${i}`] ?? 0) + num(r[`b${i}`]);
+      latency.set(k, acc);
+    }
+  }
+  return {
+    fires: [...fires.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([feature, n]) => ({ feature, fires: n })),
+    latency: [...latency.values()].sort((a, b) => (a.scope < b.scope ? -1 : a.scope > b.scope ? 1 : 0)),
   };
 }
 

@@ -47,9 +47,11 @@ describe('browser qualification parallel delivery', () => {
             [
               'private-record-client-proof',
               'hero-celebration-proof',
+              'desktop-table-layout-proof',
               'stats-pagination-proof',
               'plo-lightning-lifecycle-proof',
               'production-e2e',
+              'production-e2e-sweep-shard',
               'live-table-e2e',
               'club-channel-lifecycle-e2e',
             ].includes(name));

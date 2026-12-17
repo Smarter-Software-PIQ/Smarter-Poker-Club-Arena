@@ -20,6 +20,39 @@ export const FAIL = 'FAIL';
 export const WARN = 'WARN';
 export const NOT_RUN = 'NOT RUN';
 
+/**
+ * THE FLAG-OFF CHECK HAS THREE ANSWERS (2026-12-17, harden21). scripts/ops/horse-flag-off-check.sh exits 0 CLEAN,
+ * 1 DIFFERENCES, 3 UNKNOWN (it could not run or compare; older trees used 2), and says VERDICT=... on its last line
+ * and in its --json "verdict". UNKNOWN is never a FAIL ("a difference with the option off") and never a PASS: it is
+ * NOT RUN with the reason, so nobody records a missing scratch folder as a behaviour change.
+ * @param {{status?: number|null, out?: string, report?: string|null}} r a run's exit code and output, or a report's text
+ * @returns {{status: string, verdict: 'CLEAN'|'DIFFERENCES'|'UNKNOWN', reason: string}}
+ */
+export function flagOffVerdict(r) {
+  const text = `${r.out ?? ''}\n${r.report ?? ''}`;
+  const named = /VERDICT=(CLEAN|DIFFERENCES|UNKNOWN)\b(?:[^\n]*?reason=([^\n]*))?/.exec(text);
+  let json = null;
+  try {
+    json = r.report ? JSON.parse(r.report) : null;
+  } catch {
+    json = null;
+  }
+  const jsonVerdict = json && typeof json.verdict === 'string' ? json.verdict : null;
+  const verdict =
+    jsonVerdict === 'UNKNOWN' || named?.[1] === 'UNKNOWN' || r.status === 3 || r.status === 2
+      ? 'UNKNOWN'
+      : jsonVerdict ?? named?.[1] ?? (r.status === 1 ? 'DIFFERENCES' : r.status === 0 ? 'CLEAN' : 'UNKNOWN');
+  const reason =
+    (json && typeof json.reason === 'string' && json.reason) ||
+    named?.[2]?.trim() ||
+    (/REFUSING: [^\n]*/.exec(text)?.[0] ?? '');
+  if (verdict === 'UNKNOWN')
+    return { status: NOT_RUN, verdict, reason: reason || `no answer (exit ${r.status ?? 'none'})` };
+  const zero =
+    /(^|[^\d])0 differences\b|"differences"\s*:\s*0\b/.test(text) && verdict === 'CLEAN';
+  return { status: zero ? PASS : FAIL, verdict, reason: '' };
+}
+
 export const PATHS = Object.freeze({
   switch: 'server/src/engine/HorseOptionSwitch.ts',
   ledger: 'server/src/engine/HorseDataLedger.ts',
