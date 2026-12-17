@@ -124,6 +124,32 @@ export const cashDealGap = new CashDealGapRecorder();
  */
 export const CASH_NEXT_HAND_BREACH_TAG = '[CashNextHandStart.breach]';
 
+/**
+ * TOURNAMENT TABLES TOO (2026-12-17). After the 2026-12-13 4XL -> 2XL move the
+ * slow hands players reported were on tournament tables as much as cash ones,
+ * and only cash had a breach line: every tournament delay had to be rebuilt by
+ * hand from scattered logs. A tournament table rests the same
+ * HAND_COMPLETION.NEXT_HAND_REST_MS between hands as a cash table, so it is
+ * held to the same limit and gets the same span: stages, prepare spans and the
+ * completed hand's settlement spans, under its own tag and its own line budget
+ * (a tournament burst can never starve the cash evidence, or the reverse).
+ *
+ * A tournament gap that held for a reason the structure owns - a balancing
+ * park while seats move (`balance_park`), a synchronized break
+ * (`tournament_break`), hand-for-hand, a final-table deal, the maintenance
+ * break, the five second rebuy pause - says so in `excluded`, and
+ * `legitimatePause` is true. Everything else over the limit is a real delay.
+ */
+export const TOURNAMENT_NEXT_HAND_LIMIT_MS = CASH_NEXT_HAND_LIMIT_MS;
+export const TOURNAMENT_NEXT_HAND_BREACH_TAG = '[TournamentNextHandStart.breach]';
+
+export type NextHandMode = 'cash' | 'tournament';
+
+/** The log tag a breach line of this mode is written under. */
+export function nextHandBreachTag(mode: NextHandMode | undefined): string {
+  return mode === 'tournament' ? TOURNAMENT_NEXT_HAND_BREACH_TAG : CASH_NEXT_HAND_BREACH_TAG;
+}
+
 const monoNow = (): number => performance.now();
 
 /**
@@ -146,7 +172,9 @@ export class CashNextHandSpan {
     readonly tableId: string,
     readonly handNumber: number | null,
     phase: string,
-    startMono: number = monoNow()
+    startMono: number = monoNow(),
+    /** Which table kind the wait belongs to; decides the tag and line budget. */
+    readonly mode: NextHandMode = 'cash'
   ) {
     this.startMono = startMono;
     this.bounds = [{ name: phase, at: startMono }];
@@ -205,6 +233,10 @@ export class CashNextHandSpan {
 
 export interface CashNextHandBreach {
   readonly tableId: string;
+  /** `tournament` writes under TOURNAMENT_NEXT_HAND_BREACH_TAG; default cash. */
+  readonly mode?: NextHandMode;
+  /** Tournament tables only: the tournament, for correlation with its lobby. */
+  readonly tournamentId?: string | null;
   /** The completed hand the gap starts from. */
   readonly handNumber: number | null;
   /** The hand the controller is about to start; null when no deal happened. */
@@ -247,6 +279,8 @@ const ms = (n: unknown): number | null =>
 const int = (n: unknown): number | null =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
 const reason = (r: unknown): string | null => (typeof r === 'string' && REASON.test(r) ? r : null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = (u: unknown): string | null => (typeof u === 'string' && UUID.test(u) ? u : null);
 
 function durations(src: Readonly<Record<string, number>> | undefined): Record<string, number> {
   const out: Record<string, number> = {};
@@ -266,9 +300,17 @@ export function cashNextHandBreachLine(b: CashNextHandBreach): string | null {
   const outcome = b.outcome === 'aborted' ? 'aborted' : 'dealt';
   const why = reason(b.reason);
   const excluded = reason(b.excluded);
+  const tournament = b.mode === 'tournament';
   const record = {
     v: 2,
     tableId: String(b.tableId),
+    ...(tournament
+      ? {
+          mode: 'tournament',
+          tournamentId: uuid(b.tournamentId),
+          legitimatePause: excluded !== null,
+        }
+      : {}),
     outcome,
     counted: b.counted === true,
     ...(why ? { reason: why } : {}),
@@ -291,7 +333,7 @@ export function cashNextHandBreachLine(b: CashNextHandBreach): string | null {
         }
       : {}),
   };
-  return `${CASH_NEXT_HAND_BREACH_TAG} ${JSON.stringify(record)}`;
+  return `${nextHandBreachTag(b.mode)} ${JSON.stringify(record)}`;
 }
 
 /**
@@ -305,7 +347,8 @@ export class CashBreachLineBudget {
   private dropped = 0;
   constructor(
     readonly max = 600,
-    readonly windowMs = 60_000
+    readonly windowMs = 60_000,
+    readonly tag: string = CASH_NEXT_HAND_BREACH_TAG
   ) {}
 
   /** Returns the lines to write for one breach (zero, one, or summary + line). */
@@ -318,7 +361,7 @@ export class CashBreachLineBudget {
     const out: string[] = [];
     if (this.dropped > 0) {
       out.push(
-        `${CASH_NEXT_HAND_BREACH_TAG} ${JSON.stringify({
+        `${this.tag} ${JSON.stringify({
           v: 2,
           summary: true,
           dropped: this.dropped,
@@ -335,12 +378,20 @@ export class CashBreachLineBudget {
 }
 
 const processBudget = new CashBreachLineBudget();
+const tournamentProcessBudget = new CashBreachLineBudget(
+  600,
+  60_000,
+  TOURNAMENT_NEXT_HAND_BREACH_TAG
+);
 
-/** Writes the breach line when the gap is over the limit; one line per breach, capped. */
+/**
+ * Writes the breach line when the gap is over the limit; one line per breach,
+ * capped. Cash and tournament lines each have their own process budget.
+ */
 export function reportCashNextHandBreach(
   b: CashNextHandBreach,
   log: (line: string) => void = console.warn,
-  budget: CashBreachLineBudget = processBudget
+  budget: CashBreachLineBudget = b.mode === 'tournament' ? tournamentProcessBudget : processBudget
 ): void {
   try {
     const line = cashNextHandBreachLine(b);

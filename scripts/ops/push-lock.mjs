@@ -232,6 +232,28 @@ function dropDir(deps, dir, pid) {
 export const PUSH_QUEUE_NAME = 'ca-push-queue';
 
 /** A ticket name: arrival ms (zero padded so names sort in arrival order), then the waiter pid. */
+/**
+ * A STUCK HOLD SAYS SO (2026-12-17, harden21). On 2026-12-17 the clone push lock was held from 11:53 AM Chicago by a
+ * push that sat in the heavy-job queue behind the very pushes waiting for the lock, and every waiter's line read only
+ * "waiting in line behind N earlier pushes". Past `staleSeconds` (agent-push: AGENT_PUSH_LOCK_STALE_SECONDS, default
+ * 2700, about ten median heavy runs) a waiter names the holder, its pid and how long it has held the lock, and says
+ * who must act. Nothing is taken or stolen: a live holder is never judged dead here (lockIsReclaimable decides that).
+ * @returns {string|null} the message, or null while the hold is within the bound or its time cannot be read.
+ */
+export function staleHoldReason(holderText, nowMs, staleSeconds) {
+  const line = String(holderText ?? '').split('\n')[0];
+  const at = /\s(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s/.exec(` ${line} `);
+  if (!at || !(staleSeconds > 0)) return null;
+  const heldSeconds = Math.floor((nowMs - Date.parse(at[1])) / 1000);
+  if (!(heldSeconds > staleSeconds)) return null;
+  const pid = /\spid=(\d+)\s/.exec(` ${line} `)?.[1] ?? '?';
+  return (
+    `STALE HOLD: ${line.trim()} has held the clone push lock for ${Math.floor(heldSeconds / 60)} min, past the ` +
+    `${Math.floor(staleSeconds / 60)} min bound. A push holding it this long is stuck, not pushing: its owner must ` +
+    `stop that agent-push (pid ${pid}). Nothing is taken or stolen here.`
+  );
+}
+
 export function ticketName(nowMs, pid) {
   return `${String(Math.floor(nowMs)).padStart(15, '0')}-${pid}`;
 }
@@ -352,6 +374,7 @@ export function runPushLock(argv, deps) {
   if (command === 'wait-acquire') {
     if (!Number.isInteger(pid) || pid <= 1) throw new Error('wait-acquire needs --pid <pid>');
     const waitSeconds = Number(flags['wait-seconds'] ?? 3600);
+    const staleSeconds = Number(flags['stale-seconds'] ?? 2700);
     const pollSeconds = Number(flags['poll-seconds'] ?? 10);
     if (!(waitSeconds >= 0) || !(pollSeconds > 0))
       throw new Error('bad --wait-seconds/--poll-seconds');
@@ -413,6 +436,9 @@ export function runPushLock(argv, deps) {
             return 0;
           }
           reason = r.message;
+          const holder = readOwner(deps, lock);
+          const stale = holder ? staleHoldReason(holder, deps.now().getTime(), staleSeconds) : null;
+          if (stale) reason = stale;
         }
         const waited = Math.floor((deps.now().getTime() - started) / 1000);
         if (waited >= waitSeconds) {

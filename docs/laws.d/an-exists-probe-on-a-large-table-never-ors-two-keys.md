@@ -1,0 +1,3 @@
+# tests/an-exists-probe-on-a-large-table-never-ors-two-keys.law.test.ts
+
+An `EXISTS` probe on a large table never ORs two different key columns (`a = ANY(..) OR b = ANY(..)`) with nothing ANDed beside it: PostgreSQL plans that shape as a full sequential scan hoping for an early match. The certification cleanup read all of `hand_history` (57 GB) that way, 306 calls and 1,515 GB in four days after the 2026-12-13 move to 2XL, and hand commits waited behind the disk ("Unintended Delay Between Hands", 2026-12-17). Migration `20261217161515` split the six probes; the law reads the newest definition of every function and refuses the shape on any large table.
