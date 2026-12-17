@@ -84,15 +84,20 @@ BEGIN
 END
 $pre$;
 
--- 1. THE VOCABULARY. Cold tables, one ALTER each.
+-- 1. THE VOCABULARY. Cold tables. Each wider CHECK is added NOT VALID (no
+-- scan under the ACCESS EXCLUSIVE of the swap) and then validated, which
+-- takes only SHARE UPDATE EXCLUSIVE. Every existing row already satisfies a
+-- superset, and production holds none.
 ALTER TABLE public.tournament_stages
   DROP CONSTRAINT tournament_stages_state_check,
   ADD CONSTRAINT tournament_stages_state_check
-    CHECK (state IN ('planned','running','day_ending','blocked','bagged','scheduled','resuming','closed'));
+    CHECK (state IN ('planned','running','day_ending','blocked','bagged','scheduled','resuming','closed')) NOT VALID;
 ALTER TABLE public.tournament_stage_transitions
   DROP CONSTRAINT tournament_stage_transitions_kind_check,
   ADD CONSTRAINT tournament_stage_transitions_kind_check
-    CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete','blocked','unblocked'));
+    CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete','blocked','unblocked')) NOT VALID;
+ALTER TABLE public.tournament_stages VALIDATE CONSTRAINT tournament_stages_state_check;
+ALTER TABLE public.tournament_stage_transitions VALIDATE CONSTRAINT tournament_stage_transitions_kind_check;
 
 -- 2. THE BLOCK. Written by the engine when a bag refusal needs a fix.
 CREATE FUNCTION public.fn_record_stage_block(
@@ -316,12 +321,13 @@ BEGIN
 END
 $post$;
 
--- Each new definer answers a NULL request without writing anything.
+-- Each new definer is executed once before COMMIT on a key that names no
+-- event, and refuses without writing anything.
 -- @probe-for: public.fn_record_stage_block
 DO $probe$
 BEGIN
-  IF (public.fn_record_stage_block(NULL, NULL, NULL, NULL, NULL) ->> 'reason') IS DISTINCT FROM 'invalid_request' THEN
-    RAISE EXCEPTION 'fn_record_stage_block accepted NULL';
+  IF (public.fn_record_stage_block(gen_random_uuid(), gen_random_uuid(), 1, 'probe', '{}'::jsonb) ->> 'ok') IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'fn_record_stage_block wrote for an event that does not exist';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -331,8 +337,8 @@ $probe$;
 -- @probe-for: public.fn_reopen_blocked_stage
 DO $probe$
 BEGIN
-  IF (public.fn_reopen_blocked_stage(NULL, NULL, NULL) ->> 'reason') IS DISTINCT FROM 'invalid_request' THEN
-    RAISE EXCEPTION 'fn_reopen_blocked_stage accepted NULL';
+  IF (public.fn_reopen_blocked_stage(gen_random_uuid(), gen_random_uuid(), 1) ->> 'ok') IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'fn_reopen_blocked_stage reopened an event that does not exist';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -342,7 +348,7 @@ $probe$;
 -- @probe-for: public.fn_operator_stage_attention
 DO $probe$
 BEGIN
-  IF (public.fn_operator_stage_attention(NULL) ->> 'ok') IS DISTINCT FROM 'false' THEN
+  IF (public.fn_operator_stage_attention(gen_random_uuid()) ->> 'ok') IS DISTINCT FROM 'false' THEN
     RAISE EXCEPTION 'fn_operator_stage_attention answered without a caller';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
@@ -353,7 +359,7 @@ $probe$;
 -- @probe-for: public.fn_tournament_stage_view
 DO $probe$
 BEGIN
-  PERFORM public.fn_tournament_stage_view(NULL);
+  PERFORM public.fn_tournament_stage_view(gen_random_uuid());
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
