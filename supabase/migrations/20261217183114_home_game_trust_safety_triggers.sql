@@ -19,8 +19,10 @@
 -- separately: each table, index, policy and trigger message names only Home
 -- Games relations, and the counter table lives in public, not smarter_private.
 -- ═══════════════════════════════════════════════════════════════════════
-
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'a_hg_close_group' AND tgrelid = 'public.commander_home_groups'::regclass AND NOT tgisinternal)
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'a_hg_screen_group_text' AND tgrelid = 'public.commander_home_groups'::regclass AND NOT tgisinternal)
 BEGIN;
+SET LOCAL lock_timeout='3s';
 
 DO $$
 BEGIN

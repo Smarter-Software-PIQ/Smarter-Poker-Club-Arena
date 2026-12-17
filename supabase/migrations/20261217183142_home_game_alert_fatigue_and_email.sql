@@ -60,6 +60,25 @@
 -- Proved by __tests__/home-game-alerts-postgres.test.mjs (fatigue cap, urgent
 -- bypass, per-local-day reset, one summary, email selection, dedupe, consent
 -- recheck, address and gate code never present).
+--
+-- ROLLBACK (copy-paste): restore hg_filter_alert from its production definition
+-- recorded in 20261217031000_home_game_match_actions.sql (md5 7ebc6868...), then
+-- DROP FUNCTION public.hg_finish_alert_email(uuid,uuid,text,text), public.hg_claim_alert_emails(),
+--   public.hg_fatigue_summaries(), smarter_private.hg_has_working_push(uuid);
+-- DROP TABLE public.hg_alert_emails, public.hg_alert_fatigue; DROP INDEX public.hg_alert_log_created;
+-- DROP FUNCTION smarter_private.hg_alert_urgent(text,text);
+-- Restore hg_deliver_alert from its production definition (md5 28d588a8...) to drop the hg_trust_take call.
+-- @live-proof: to_regprocedure('public.hg_claim_alert_emails()') IS NOT NULL
+-- @live-proof: to_regclass('public.hg_alert_emails') IS NOT NULL
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'hg_alert_log_created' AND c.relnamespace = 'public'::regnamespace AND i.indisvalid AND i.indisready)
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_filter_alert(public.notifications)'::regprocedure)) = 'b7a4ba69aad287f8fb9ea22748e8b52a'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_deliver_alert(uuid,uuid,text,text,text,text,text,uuid,uuid,uuid,boolean,timestamp with time zone)'::regprocedure)) = '4ca4487336efc433322293cd391ece97'
+
+-- Built outside the transaction so the alert log is never locked against
+-- writers while it builds (Club Arena migration hygiene law).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS hg_alert_log_created
+  ON public.hg_alert_log (created_at);
+
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -82,7 +101,14 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION smarter_private.hg_alert_urgent(text,text) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE INDEX hg_alert_log_created ON public.hg_alert_log(created_at);
+DO $idx$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+                 WHERE c.relname='hg_alert_log_created' AND c.relnamespace='public'::regnamespace
+                   AND i.indisvalid AND i.indisready) THEN
+  RAISE EXCEPTION 'index hg_alert_log_created is missing or invalid';
+ END IF;
+END $idx$;
 
 CREATE OR REPLACE FUNCTION smarter_private.hg_filter_alert(n notifications)
  RETURNS notifications
@@ -291,6 +317,9 @@ CREATE TABLE public.hg_alert_emails (
 );
 CREATE INDEX hg_alert_emails_due ON public.hg_alert_emails(next_attempt) WHERE status IN ('pending','sending');
 CREATE INDEX hg_alert_emails_group ON public.hg_alert_emails(group_id,created_at DESC);
+-- Every foreign key on the new table has a leading index (user_id: an account
+-- deletion reads its emails by user).
+CREATE INDEX hg_alert_emails_user ON public.hg_alert_emails(user_id);
 ALTER TABLE public.hg_alert_fatigue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hg_alert_emails ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.hg_alert_fatigue,public.hg_alert_emails FROM PUBLIC,anon,authenticated,service_role;
@@ -516,11 +545,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- ROLLBACK (copy-paste): restore hg_filter_alert from its production definition
--- recorded in 20261217031000_home_game_match_actions.sql (md5 7ebc6868...), then
--- DROP FUNCTION public.hg_finish_alert_email(uuid,uuid,text,text), public.hg_claim_alert_emails(),
---   public.hg_fatigue_summaries(), smarter_private.hg_has_working_push(uuid);
--- DROP TABLE public.hg_alert_emails, public.hg_alert_fatigue; DROP INDEX public.hg_alert_log_created;
--- DROP FUNCTION smarter_private.hg_alert_urgent(text,text);
--- Restore hg_deliver_alert from its production definition (md5 28d588a8...) to drop the hg_trust_take call.

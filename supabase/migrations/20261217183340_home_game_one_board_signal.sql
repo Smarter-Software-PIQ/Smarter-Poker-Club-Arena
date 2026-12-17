@@ -21,6 +21,18 @@
 --
 -- Each replaced definition below is its production text with only the
 -- hg-board realtime.send line changed to the helper call.
+--
+-- Rollback: restore the seven preimages from 20261216182800, 20261216211200,
+-- 20261217000600, 20261217031110, 20261217031301 and 20261217031302 in one
+-- transaction, then DROP FUNCTION smarter_private.hg_board_signal(uuid).
+-- @live-proof: to_regprocedure('smarter_private.hg_board_signal(uuid)') IS NOT NULL
+-- @live-proof: md5(pg_get_functiondef('public.hg_seats_changed()'::regprocedure)) = '00c666e735610d5675d58ebbe2ecbc20'
+-- @live-proof: md5(pg_get_functiondef('public.hg_queue_transition()'::regprocedure)) = '540dc7140724c47cb6df11650fa6f4ac'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_command(uuid,text,jsonb)'::regprocedure)) = '8db0f4759f71522365df1c0c17c554dc'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_album_access_changed()'::regprocedure)) = 'a879b0b6d1b85750e798cc99f6d0b7c5'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_album_group_changed()'::regprocedure)) = '0b45028dc09a2ed91a16aacd512543e4'
+-- @live-proof: md5(pg_get_functiondef('public.hg_access_change()'::regprocedure)) = '3dabf260dfddd86a020bcf0f9e6cb141'
+-- @live-proof: md5(pg_get_functiondef('public.hg_invalidate_plan()'::regprocedure)) = '8d76a9004ec1d70c0cc98633e9dfeebc'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -323,6 +335,16 @@ BEGIN
  THEN RAISE EXCEPTION 'a hg-board sender bypasses hg_board_signal'; END IF;
  IF has_function_privilege('authenticated','smarter_private.hg_board_signal(uuid)','EXECUTE') THEN RAISE EXCEPTION 'board signal boundary'; END IF;
 END $post$;
+-- Trigger functions are never called by a browser role. Production already holds
+-- them closed; the statements are here so a replace can never reopen one.
+REVOKE EXECUTE ON FUNCTION public.hg_seats_changed() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.hg_queue_transition() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.hg_access_change() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.hg_invalidate_plan() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_command(uuid,text,jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_album_access_changed() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_album_group_changed() FROM PUBLIC, anon, authenticated;
+
 -- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
 -- each runs the new body once as the first account found (or none), accepts the
 -- function's own refusals for the made-up ids it is given, and is always undone.
@@ -345,6 +367,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
--- Rollback: restore the seven preimages from 20261216182800, 20261216211200,
--- 20261217000600, 20261217031110, 20261217031301 and 20261217031302 in one
--- transaction, then DROP FUNCTION smarter_private.hg_board_signal(uuid).

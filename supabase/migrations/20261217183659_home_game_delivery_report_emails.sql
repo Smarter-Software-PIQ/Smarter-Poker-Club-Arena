@@ -12,7 +12,13 @@
 -- definition must match the fingerprint read on 2026-12-17, each insertion
 -- point must occur exactly once, and the result must contain both counts.
 -- Anything else stops the migration with nothing changed.
+--
+-- Rollback: restore the 2026-12-17 definition (md5 4ff6f2e4ff3d43fe837d876dc09c202f)
+-- by removing the em join and the two counts with the same replace() in reverse.
+-- @live-proof: position('AS email_failed' IN pg_get_functiondef('public.hg_alert_control(uuid,text,jsonb)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.hg_alert_control(uuid,text,jsonb)'::regprocedure)) = '5b024ad030ecdeb9b1e2dbb26396441f'
 BEGIN;
+SET LOCAL lock_timeout='3s';
 
 DO $migration$
 DECLARE
@@ -69,6 +75,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- Rollback: restore the 2026-12-17 definition (md5 4ff6f2e4ff3d43fe837d876dc09c202f)
--- by removing the em join and the two counts with the same replace() in reverse.

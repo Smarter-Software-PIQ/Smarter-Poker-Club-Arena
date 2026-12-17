@@ -31,6 +31,14 @@
 -- the table (20261217183602) and the functions (this file) ship separately.
 -- NEEDS: 20261217183602_home_game_setup_drafts_schema.
 -- ═══════════════════════════════════════════════════════════════════════
+--
+-- ROLLBACK:
+-- BEGIN;
+-- DROP FUNCTION public.hg_setup_draft_save(jsonb), public.hg_setup_draft_load(), public.hg_setup_draft_clear();
+-- DROP FUNCTION smarter_private.hg_setup_draft_clean(jsonb,uuid);
+-- DROP TABLE public.hg_setup_drafts;
+-- COMMIT;
+-- @live-proof: to_regprocedure('public.hg_setup_draft_save(jsonb)') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$ BEGIN IF to_regclass('public.hg_setup_drafts') IS NULL THEN
@@ -158,10 +166,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- ROLLBACK:
--- BEGIN;
--- DROP FUNCTION public.hg_setup_draft_save(jsonb), public.hg_setup_draft_load(), public.hg_setup_draft_clear();
--- DROP FUNCTION smarter_private.hg_setup_draft_clean(jsonb,uuid);
--- DROP TABLE public.hg_setup_drafts;
--- COMMIT;

@@ -70,8 +70,31 @@
 --      pending seat offers; expired links are deleted whenever a link for the
 --      same group is created or redeemed.
 -- ═══════════════════════════════════════════════════════════════════════
-
+--
+-- ═══════════════════════════════════════════════════════════════════════
+-- ROLLBACK
+-- ═══════════════════════════════════════════════════════════════════════
+-- BEGIN;
+-- DROP TRIGGER a_hg_host_terms ON public.commander_home_groups;
+-- DROP TRIGGER a_hg_screen_group_text ON public.commander_home_groups;
+-- DROP TRIGGER a_hg_close_group ON public.commander_home_groups;
+-- DROP TRIGGER a_hg_join_guard ON public.commander_home_members;
+-- DROP TRIGGER a_hg_invitation_created ON public.hg_invitations;
+-- DROP TRIGGER hg_invitation_redeemed ON public.hg_invitations;
+-- DROP TRIGGER a_hg_announcement_quota ON public.commander_home_announcement_receipts;
+-- DROP TRIGGER a_hg_expire_night_details ON public.commander_home_games;
+-- DROP TRIGGER a_hg_profile_leaves_home_games ON public.profiles;
+-- DROP TRIGGER hg_closed_account_closes_home_games ON public.profiles;
+-- DROP FUNCTION public.hg_accept_terms(text,integer), public.hg_report_group(uuid,text,text,text),
+--   public.hg_report_ops(), public.hg_close_report(uuid,uuid);
+-- DROP TABLE public.hg_reports, public.hg_terms_acceptance, public.hg_trust_events;
+-- (Foreign keys: restore the previous NO ACTION / RESTRICT definitions only after
+--  confirming no group has a NULL owner_id and no game a NULL host_id.)
+-- COMMIT;
+-- @live-proof: to_regprocedure('public.hg_accept_terms(text,integer)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_report_group(uuid,text,text,text)') IS NOT NULL
 BEGIN;
+SET LOCAL lock_timeout='3s';
 
 DO $$
 BEGIN
@@ -376,6 +399,26 @@ REVOKE ALL ON FUNCTION public.hg_accept_terms(text,integer), public.hg_report_gr
 GRANT EXECUTE ON FUNCTION public.hg_accept_terms(text,integer), public.hg_report_group(uuid,text,text,text) TO authenticated;
 REVOKE ALL ON FUNCTION public.hg_report_ops(), public.hg_close_report(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hg_report_ops(), public.hg_close_report(uuid,uuid) TO service_role;
+-- One statement per function (Club Arena's definer laws read a REVOKE that names
+-- one function). Each repeats the grouped statements above and changes nothing.
+REVOKE ALL ON FUNCTION smarter_private.hg_terms_version(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_has_terms(uuid,text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_require_host_terms() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_trust_limit(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_trust_take(text,uuid,uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_join_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_listing_text_rules() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_listing_text_allowances() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_listing_text_problem(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_screen_group_text() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_invitation_created() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_invitation_redeemed() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_announcement_quota() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_expire_night_details() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.hg_close_group() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.hg_report_ops() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.hg_close_report(uuid,uuid) FROM PUBLIC, anon, authenticated;
+
 
 
 -- ─────────────────────────── Post-apply ───────────────────────────
@@ -460,24 +503,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- ═══════════════════════════════════════════════════════════════════════
--- ROLLBACK
--- ═══════════════════════════════════════════════════════════════════════
--- BEGIN;
--- DROP TRIGGER a_hg_host_terms ON public.commander_home_groups;
--- DROP TRIGGER a_hg_screen_group_text ON public.commander_home_groups;
--- DROP TRIGGER a_hg_close_group ON public.commander_home_groups;
--- DROP TRIGGER a_hg_join_guard ON public.commander_home_members;
--- DROP TRIGGER a_hg_invitation_created ON public.hg_invitations;
--- DROP TRIGGER hg_invitation_redeemed ON public.hg_invitations;
--- DROP TRIGGER a_hg_announcement_quota ON public.commander_home_announcement_receipts;
--- DROP TRIGGER a_hg_expire_night_details ON public.commander_home_games;
--- DROP TRIGGER a_hg_profile_leaves_home_games ON public.profiles;
--- DROP TRIGGER hg_closed_account_closes_home_games ON public.profiles;
--- DROP FUNCTION public.hg_accept_terms(text,integer), public.hg_report_group(uuid,text,text,text),
---   public.hg_report_ops(), public.hg_close_report(uuid,uuid);
--- DROP TABLE public.hg_reports, public.hg_terms_acceptance, public.hg_trust_events;
--- (Foreign keys: restore the previous NO ACTION / RESTRICT definitions only after
---  confirming no group has a NULL owner_id and no game a NULL host_id.)
--- COMMIT;

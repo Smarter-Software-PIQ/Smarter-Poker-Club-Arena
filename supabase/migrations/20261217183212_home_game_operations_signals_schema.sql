@@ -11,6 +11,8 @@
 -- and return a key named "tables", so the relations (183212), the functions
 -- (183242) and the trigger (183311) ship separately and no table or trigger
 -- message names a live table. Nothing here locks one.
+-- @live-proof: to_regclass('public.hg_ops_watch_state') IS NOT NULL
+-- @live-proof: to_regclass('public.hg_listing_views') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$

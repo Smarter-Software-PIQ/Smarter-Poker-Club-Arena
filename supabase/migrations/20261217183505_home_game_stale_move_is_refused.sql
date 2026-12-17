@@ -18,6 +18,12 @@
 -- cached client) keeps its previous behaviour so no host is locked out mid
 -- game. The body is the production definition (md5 below) with only the
 -- marked block added.
+--
+-- Rollback: reinstall the preimage (md5 e73a5ad95a9411a71659fe3688fb9549), which is this
+-- definition without the from check.
+-- @live-proof: position('{from,seat}' IN pg_get_functiondef('public.hg_lineup_action(uuid,text,jsonb)'::regprocedure)) > 0
+-- @live-proof: NOT has_function_privilege('anon', 'public.hg_lineup_action(uuid,text,jsonb)', 'EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('public.hg_lineup_action(uuid,text,jsonb)'::regprocedure)) = '357632d2b83057c71d564a5d005734ee'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -264,6 +270,11 @@ BEGIN
     OR NOT has_function_privilege('authenticated','public.hg_lineup_action(uuid,text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'lineup action boundary'; END IF;
 END $post$;
+-- The grants production already holds, named here so the function cannot be
+-- left open to a signed-out caller by a replace (Club Arena definer law).
+REVOKE ALL ON FUNCTION public.hg_lineup_action(uuid,text,jsonb) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.hg_lineup_action(uuid,text,jsonb) TO authenticated;
+
 -- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
 -- each runs the new body once as the first account found (or none), accepts the
 -- function's own refusals for the made-up ids it is given, and is always undone.
@@ -286,5 +297,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
--- Rollback: reinstall the preimage (md5 e73a5ad95a9411a71659fe3688fb9549), which is this
--- definition without the from check.

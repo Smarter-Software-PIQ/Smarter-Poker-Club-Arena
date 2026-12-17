@@ -21,6 +21,11 @@
 --   no other user's invitation can be returned. The rest of the function is
 --   the production definition verbatim (preimage checked below).
 -- ═══════════════════════════════════════════════════════════════════════
+--
+-- ROLLBACK: re-apply the hg_my_nights definition from 20261217031100_home_game_floor.sql
+-- (production preimage md5 4bfaca94e8854bf13098601bde8c8323).
+-- @live-proof: position('''invitations''' IN pg_get_functiondef('public.hg_my_nights(boolean)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.hg_my_nights(boolean)'::regprocedure)) = 'b6c04868eed7d06c2fcbe3a523229403'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -151,6 +156,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- ROLLBACK: re-apply the hg_my_nights definition from 20261217031100_home_game_floor.sql
--- (production preimage md5 4bfaca94e8854bf13098601bde8c8323).

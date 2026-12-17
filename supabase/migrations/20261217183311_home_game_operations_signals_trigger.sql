@@ -10,6 +10,7 @@
 -- and return a key named "tables", so the relations (183212), the functions
 -- (183242) and the trigger (183311) ship separately and no table or trigger
 -- message names a live table. Nothing here locks one.
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'hg_claim_failure_hour' AND tgrelid = 'public.hg_claim_failures'::regclass AND NOT tgisinternal)
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$

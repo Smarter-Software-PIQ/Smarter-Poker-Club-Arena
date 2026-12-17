@@ -18,3 +18,26 @@ Every file is proven on PostgreSQL 17 by the World Hub Home Games PostgreSQL
 tests. Nothing here touches a live table, money or seats. The account deletion
 change, which adds triggers and foreign keys on profiles, is not included; it
 follows separately through the daily window route.
+
+## What The First Checks Refused, And Why (same day)
+
+The first push failed three required checks. Each was a rule this repository
+already enforces that the files, written in World Hub, had never been run
+against:
+
+- A file ends at `COMMIT;`. Eight files carried their rollback notes after it;
+  the notes now sit in the header.
+- Every file declares a `-- @live-proof:` line, takes `SET LOCAL lock_timeout`
+  and builds an index on an existing table `CONCURRENTLY` before the
+  transaction (`hg_alert_log_created`).
+- A replaced function names its grants in the same file, one statement per
+  function. The statements restate what production already holds, so no access
+  changes; without them a replace reads as open to a signed-out caller.
+- A function pinned by its installed md5 declares the md5 it leaves behind.
+  The seventeen post-images were computed on PostgreSQL 17 from production's
+  own definitions (the scratch copy reproduced all seventeen pre-image md5s
+  first).
+- A new table's foreign keys each get a leading index
+  (`hg_alert_emails_user`).
+
+World Hub PR #4250 carries the same bytes.

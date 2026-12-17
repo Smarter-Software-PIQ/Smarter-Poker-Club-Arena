@@ -18,6 +18,11 @@
 -- SEAT_TAKEN: the one-seat-per-game index (home_seat_one_person_per_event)
 -- was not mapped. The body is the production definition (md5 below) with only
 -- the retry block and that one condition added. Pinned by __tests__/home-game-reliability-postgres.test.mjs.
+--
+-- Rollback: reinstall the preimage (md5 4834e5ff7e929f0054c39908f2529c68), which is this
+-- definition without the retry block.
+-- @live-proof: position('ALREADY_AT_TABLE' IN pg_get_functiondef('public.rpc_hg_claim_seat(uuid,integer,boolean)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.rpc_hg_claim_seat(uuid,integer,boolean)'::regprocedure)) = 'f448289a2a0874696e038c8b8ab22395'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -157,6 +162,11 @@ BEGIN
     OR NOT has_function_privilege('authenticated','public.rpc_hg_claim_seat(uuid,integer,boolean)','EXECUTE')
  THEN RAISE EXCEPTION 'claim seat boundary'; END IF;
 END $post$;
+-- The grants production already holds, named here so no replaced function can be
+-- left open to a signed-out caller (Club Arena definer law).
+REVOKE ALL ON FUNCTION public.rpc_hg_claim_seat(uuid,integer,boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_hg_claim_seat(uuid,integer,boolean) TO authenticated, service_role;
+
 -- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
 -- each runs the new body once as the first account found (or none), accepts the
 -- function's own refusals for the made-up ids it is given, and is always undone.
@@ -179,5 +189,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
--- Rollback: reinstall the preimage (md5 4834e5ff7e929f0054c39908f2529c68), which is this
--- definition without the retry block.

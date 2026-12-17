@@ -19,6 +19,11 @@
 --   opted into standings (hg_badges.listed). A tie names no one. Everything
 --   else is the production definition verbatim (preimage checked below).
 -- ═══════════════════════════════════════════════════════════════════════
+--
+-- ROLLBACK: re-apply the hg_game_desk definition from 20261217021201_home_game_desk_api.sql
+-- (production preimage md5 2d71ec72df0fdc326c8a8bb0bba5f149).
+-- @live-proof: position('''card''' IN pg_get_functiondef('public.hg_game_desk(uuid,uuid,text,jsonb)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.hg_game_desk(uuid,uuid,text,jsonb)'::regprocedure)) = 'a9499fe4ee9a6257c535ce55870aed94'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -241,6 +246,3 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 COMMIT;
-
--- ROLLBACK: re-apply the hg_game_desk definition from 20261217021201_home_game_desk_api.sql
--- (production preimage md5 2d71ec72df0fdc326c8a8bb0bba5f149).

@@ -9,6 +9,7 @@
 -- "tournaments", which the guard takes for the live tables of those names, so
 -- the table (20261217183602) and the functions (this file) ship separately.
 -- ═══════════════════════════════════════════════════════════════════════
+-- @live-proof: to_regclass('public.hg_setup_drafts') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout='3s';
 

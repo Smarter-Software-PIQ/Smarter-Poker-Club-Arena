@@ -44,6 +44,21 @@
 -- (183242) and the trigger (183311) ship separately and no table or trigger
 -- message names a live table. Nothing here locks one.
 -- NEEDS: 20261217183212_home_game_operations_signals_schema. NEXT: 20261217183311_home_game_operations_signals_trigger.
+--
+-- ROLLBACK (copy-paste): restore hg_desk_ops, hg_plan_ops and hg_read_quality from
+-- 20261217021201, 20261217002000 and 20261217031303; then
+-- DROP FUNCTION public.hg_ops_watch(boolean), smarter_private.hg_ops_signal(text,boolean,jsonb),
+--  public.hg_daily_summary(date), public.hg_journey_ops(int), public.hg_help_diagnostics(uuid,text,jsonb),
+--  smarter_private.hg_clean_diagnostics(jsonb), smarter_private.hg_redact_text(text),
+--  public.hg_count_listing_view(uuid);
+-- DROP TRIGGER hg_claim_failure_hour ON public.hg_claim_failures; DROP FUNCTION smarter_private.hg_claim_failure_hour();
+-- DROP TABLE public.hg_ops_watch_state, public.hg_listing_views, public.hg_claim_failures_hourly;
+-- ALTER TABLE public.hg_help DROP CONSTRAINT hg_help_diagnostics_bounded, DROP COLUMN diagnostics, DROP COLUMN diagnosed_at;
+-- @live-proof: to_regprocedure('public.hg_ops_watch(boolean)') IS NOT NULL
+-- @live-proof: to_regprocedure('public.hg_daily_summary(date)') IS NOT NULL
+-- @live-proof: md5(pg_get_functiondef('public.hg_desk_ops()'::regprocedure)) = '199a4556ec9f0b3e8c54ccfacf50d3dd'
+-- @live-proof: md5(pg_get_functiondef('public.hg_plan_ops()'::regprocedure)) = '0bc48677583e906449b7308910d77cca'
+-- @live-proof: md5(pg_get_functiondef('public.hg_read_quality()'::regprocedure)) = '66d5252557ddaf56a22f120cd11c1580'
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DO $pre$
@@ -320,6 +335,15 @@ BEGIN
    END LOOP;
  END IF;
 END $post$;
+-- The grants production already holds, named here so no replaced function can be
+-- left open to a signed-out caller (Club Arena definer law).
+REVOKE ALL ON FUNCTION public.hg_plan_ops() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hg_plan_ops() TO service_role;
+REVOKE ALL ON FUNCTION public.hg_read_quality() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hg_read_quality() TO service_role;
+REVOKE ALL ON FUNCTION public.hg_desk_ops() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hg_desk_ops() TO service_role;
+
 -- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
 -- each runs the new body once as the first account found (or none), accepts the
 -- function's own refusals for the made-up ids it is given, and is always undone.
@@ -387,13 +411,3 @@ BEGIN
 END $exempt$;
 
 COMMIT;
-
--- ROLLBACK (copy-paste): restore hg_desk_ops, hg_plan_ops and hg_read_quality from
--- 20261217021201, 20261217002000 and 20261217031303; then
--- DROP FUNCTION public.hg_ops_watch(boolean), smarter_private.hg_ops_signal(text,boolean,jsonb),
---  public.hg_daily_summary(date), public.hg_journey_ops(int), public.hg_help_diagnostics(uuid,text,jsonb),
---  smarter_private.hg_clean_diagnostics(jsonb), smarter_private.hg_redact_text(text),
---  public.hg_count_listing_view(uuid);
--- DROP TRIGGER hg_claim_failure_hour ON public.hg_claim_failures; DROP FUNCTION smarter_private.hg_claim_failure_hour();
--- DROP TABLE public.hg_ops_watch_state, public.hg_listing_views, public.hg_claim_failures_hourly;
--- ALTER TABLE public.hg_help DROP CONSTRAINT hg_help_diagnostics_bounded, DROP COLUMN diagnostics, DROP COLUMN diagnosed_at;
