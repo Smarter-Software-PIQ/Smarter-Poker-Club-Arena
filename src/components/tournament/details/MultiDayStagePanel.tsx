@@ -33,6 +33,8 @@ const STATE_LABEL: Record<StageState, string> = {
   planned: 'Not Started',
   running: 'Running',
   day_ending: 'Final Hands',
+  // Held for the operators (20261217154119); players see the day ending.
+  blocked: 'Final Hands',
   bagged: 'Complete',
   scheduled: 'Scheduled',
   resuming: 'Seating',
@@ -190,7 +192,9 @@ export default function MultiDayStagePanel({
       )}
 
       {view.status.toUpperCase() === 'RUNNING' &&
-        (view.currentStage?.state === 'running' || view.currentStage?.state === 'day_ending') &&
+        (view.currentStage?.state === 'running' ||
+          view.currentStage?.state === 'day_ending' ||
+          view.currentStage?.state === 'blocked') &&
         view.mySeat &&
         view.mySeat.stageNo === view.currentStage.stageNo && (
           <div className="md-stage__seat">
