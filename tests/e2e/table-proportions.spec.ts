@@ -2793,6 +2793,9 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1100, 1300, 0],
     [1280, 800, 0, false, { seats: 7 }],
     [1280, 800, 0, false, { seats: 8 }],
+    // Browser zoom at 125% and 150% on a 1920x1080 monitor.
+    [1536, 864, 0],
+    [1280, 720, 0],
     [1170, 1050, 0, false, { bet: 215_220, stack: 2_152_200 }],
     [1440, 900, 0, false, { bet: 215_220, stack: 2_152_200, allIn: true }],
   ] as ReadonlyArray<readonly [number, number, number, boolean?, DesktopVariant?]>)
