@@ -67,15 +67,30 @@ BEGIN
      OR to_regprocedure('public.fn_tournament_stage_view(uuid)') IS NULL THEN
     RAISE EXCEPTION 'MULTI_DAY_STAGE_FOUNDATION_MISSING' USING ERRCODE = '55000';
   END IF;
+  -- Two exact preimages (2026-12-17 22:50 UTC): the single-flight
+  -- vocabulary, or the multi-flight one that 20261217164610 installed on
+  -- production at about 17:00 UTC (registering, cancelled; flight_start_begin,
+  -- flight_start_complete, flight_cancel, entries_closed). Anything else is
+  -- drift and nothing changes.
   IF (SELECT pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint
        WHERE conrelid = 'public.tournament_stages'::regclass AND conname = 'tournament_stages_state_check')
-     IS DISTINCT FROM 'CHECK ((state = ANY (ARRAY[''planned''::text, ''running''::text, ''day_ending''::text, ''bagged''::text, ''scheduled''::text, ''resuming''::text, ''closed''::text])))' THEN
+     NOT IN ('CHECK ((state = ANY (ARRAY[''planned''::text, ''running''::text, ''day_ending''::text, ''bagged''::text, ''scheduled''::text, ''resuming''::text, ''closed''::text])))',
+             'CHECK ((state = ANY (ARRAY[''planned''::text, ''registering''::text, ''running''::text, ''day_ending''::text, ''bagged''::text, ''scheduled''::text, ''resuming''::text, ''closed''::text, ''cancelled''::text])))') THEN
     RAISE EXCEPTION 'MULTI_DAY_STAGE_STATE_CHECK_CHANGED' USING ERRCODE = '55000';
   END IF;
   IF (SELECT pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint
        WHERE conrelid = 'public.tournament_stage_transitions'::regclass AND conname = 'tournament_stage_transitions_kind_check')
-     IS DISTINCT FROM 'CHECK ((kind = ANY (ARRAY[''seal''::text, ''day_end''::text, ''bag''::text, ''reschedule''::text, ''resume_begin''::text, ''resume_complete''::text])))' THEN
+     NOT IN ('CHECK ((kind = ANY (ARRAY[''seal''::text, ''day_end''::text, ''bag''::text, ''reschedule''::text, ''resume_begin''::text, ''resume_complete''::text])))',
+             'CHECK ((kind = ANY (ARRAY[''seal''::text, ''day_end''::text, ''bag''::text, ''reschedule''::text, ''resume_begin''::text, ''resume_complete''::text, ''flight_start_begin''::text, ''flight_start_complete''::text, ''flight_cancel''::text, ''entries_closed''::text])))') THEN
     RAISE EXCEPTION 'MULTI_DAY_STAGE_KIND_CHECK_CHANGED' USING ERRCODE = '55000';
+  END IF;
+  -- The two must be the same generation: flight states with flight kinds.
+  IF (SELECT pg_get_constraintdef(oid) LIKE '%''registering''%' FROM pg_catalog.pg_constraint
+       WHERE conrelid = 'public.tournament_stages'::regclass AND conname = 'tournament_stages_state_check')
+     IS DISTINCT FROM
+     (SELECT pg_get_constraintdef(oid) LIKE '%''flight_start_begin''%' FROM pg_catalog.pg_constraint
+       WHERE conrelid = 'public.tournament_stage_transitions'::regclass AND conname = 'tournament_stage_transitions_kind_check') THEN
+    RAISE EXCEPTION 'MULTI_DAY_STAGE_VOCABULARY_MIXED' USING ERRCODE = '55000';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = 'public.fn_tournament_stage_view(uuid)'::regprocedure)
      IS DISTINCT FROM '2650a20099c8a0ea5fad095d1d976dbe' THEN
@@ -88,14 +103,38 @@ $pre$;
 -- scan under the ACCESS EXCLUSIVE of the swap) and then validated, which
 -- takes only SHARE UPDATE EXCLUSIVE. Every existing row already satisfies a
 -- superset, and production holds none.
-ALTER TABLE public.tournament_stages
-  DROP CONSTRAINT tournament_stages_state_check,
-  ADD CONSTRAINT tournament_stages_state_check
-    CHECK (state IN ('planned','running','day_ending','blocked','bagged','scheduled','resuming','closed')) NOT VALID;
-ALTER TABLE public.tournament_stage_transitions
-  DROP CONSTRAINT tournament_stage_transitions_kind_check,
-  ADD CONSTRAINT tournament_stage_transitions_kind_check
-    CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete','blocked','unblocked')) NOT VALID;
+-- Whichever vocabulary is live keeps every value it has and gains the new
+-- ones; a multi-flight state or kind is never dropped.
+DO $vocabulary$
+DECLARE
+  v_flights boolean := (SELECT pg_get_constraintdef(oid) LIKE '%''registering''%'
+                          FROM pg_catalog.pg_constraint
+                         WHERE conrelid = 'public.tournament_stages'::regclass
+                           AND conname = 'tournament_stages_state_check');
+BEGIN
+  IF v_flights THEN
+    ALTER TABLE public.tournament_stages
+      DROP CONSTRAINT tournament_stages_state_check,
+      ADD CONSTRAINT tournament_stages_state_check
+        CHECK (state IN ('planned','registering','running','day_ending','blocked','bagged','scheduled','resuming','closed','cancelled')) NOT VALID;
+    ALTER TABLE public.tournament_stage_transitions
+      DROP CONSTRAINT tournament_stage_transitions_kind_check,
+      ADD CONSTRAINT tournament_stage_transitions_kind_check
+        CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete',
+                        'flight_start_begin','flight_start_complete','flight_cancel','entries_closed',
+                        'blocked','unblocked')) NOT VALID;
+  ELSE
+    ALTER TABLE public.tournament_stages
+      DROP CONSTRAINT tournament_stages_state_check,
+      ADD CONSTRAINT tournament_stages_state_check
+        CHECK (state IN ('planned','running','day_ending','blocked','bagged','scheduled','resuming','closed')) NOT VALID;
+    ALTER TABLE public.tournament_stage_transitions
+      DROP CONSTRAINT tournament_stage_transitions_kind_check,
+      ADD CONSTRAINT tournament_stage_transitions_kind_check
+        CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete','blocked','unblocked')) NOT VALID;
+  END IF;
+END
+$vocabulary$;
 ALTER TABLE public.tournament_stages VALIDATE CONSTRAINT tournament_stages_state_check;
 ALTER TABLE public.tournament_stage_transitions VALIDATE CONSTRAINT tournament_stage_transitions_kind_check;
 

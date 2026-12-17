@@ -172,7 +172,9 @@ def main():
     return 0
 
 
-def run_all(c, capability):
+def run_all(c, capability, blocked=True):
+    """blocked=False leaves 20261217215729 to a caller that installs it in
+    production's order (after the multi-flight vocabulary, 20261217164610)."""
     ok = F.ok
     c.psql(F.FIXTURE)
     c.psql((MIG / '20260429i_x17_widen_tournaments_status_completing.sql').read_text())
@@ -374,7 +376,8 @@ def run_all(c, capability):
                                     'accepted': None, 'hand_number': None}], denied
     assert count(c, 'tournament_stage_bags') == '0'
     ok('missing_hand_evidence_refuses_bag_even_for_a_matching_stack')
-    a_refused_bag_is_a_durable_blocked_stage(c, bag_call)
+    if blocked:
+        a_refused_bag_is_a_durable_blocked_stage(c, bag_call)
     assert qualifiers(c, OPERATOR)['reason'] == 'qualification_unavailable'
     bag = c.rpc(bag_call)
     assert bag['total_chips'] == sum(STACKS)

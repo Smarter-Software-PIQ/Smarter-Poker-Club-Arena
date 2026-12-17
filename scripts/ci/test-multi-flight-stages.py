@@ -256,6 +256,39 @@ ROLLBACK;""" % (body(source), stage_check, kind_check))
     ok('a_membership_yields_at_most_one_bag')
 
 
+def run_blocked_over_flights(c):
+    """20261217215729 installs over the multi-flight vocabulary production
+    holds: every flight state and kind is kept and blocked / unblocked join
+    them. A mixed vocabulary refuses and changes nothing."""
+    ok = F.ok
+    source = (MIG / V.BLOCKED).read_text()
+    stage_check = ("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.tournament_stages'::regclass"
+                   " AND conname='tournament_stages_state_check'")
+    kind_check = ("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.tournament_stage_transitions'::regclass"
+                  " AND conname='tournament_stage_transitions_kind_check'")
+    before = (c.val(stage_check), c.val(kind_check))
+    assert "'registering'" in before[0] and "'blocked'" not in before[0], before
+    c.psql("""BEGIN;
+ALTER TABLE public.tournament_stage_transitions DROP CONSTRAINT tournament_stage_transitions_kind_check,
+  ADD CONSTRAINT tournament_stage_transitions_kind_check
+  CHECK (kind IN ('seal','day_end','bag','reschedule','resume_begin','resume_complete'));
+%s
+COMMIT;""" % body(source), error='MULTI_DAY_STAGE_VOCABULARY_MIXED')
+    assert (c.val(stage_check), c.val(kind_check)) == before
+    c.psql(source)
+    states, kinds = c.val(stage_check), c.val(kind_check)
+    for v in ('planned', 'registering', 'running', 'day_ending', 'blocked', 'bagged', 'scheduled', 'resuming', 'closed', 'cancelled'):
+        assert "'%s'" % v in states, (v, states)
+    for v in ('seal', 'day_end', 'bag', 'reschedule', 'resume_begin', 'resume_complete', 'flight_start_begin',
+              'flight_start_complete', 'flight_cancel', 'entries_closed', 'blocked', 'unblocked'):
+        assert "'%s'" % v in kinds, (v, kinds)
+    for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M):
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', (MIG / VOCABULARY).read_text(), re.M):
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    ok('blocked_stage_installs_over_the_flight_vocabulary', 'every flight state and kind kept')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--capability-migration', default=None)
@@ -272,8 +305,11 @@ def main():
         c = F.Cluster(directory)
         try:
             c.start()
-            V.run_all(c, capability)
+            # Production's order: the multi-flight vocabulary (20261217164610)
+            # installed before the durable blocked stage (20261217215729).
+            V.run_all(c, capability, blocked=False)
             run_vocabulary(c)
+            run_blocked_over_flights(c)
         finally:
             c.stop()
     print('PASS multi-flight stages: %d cases on PostgreSQL %s' % (len(F.PASSED), F.PG))
