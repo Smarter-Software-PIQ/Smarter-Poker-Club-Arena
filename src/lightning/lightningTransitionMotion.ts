@@ -174,7 +174,7 @@ export const NO_DEAL_SEATS: number[] = [];
 /**
  * True while a Lightning deal must not read the roster yet: the snapshot on
  * screen is not the applied snapshot of the hand whose deal is being presented
- * (a fast fold shows the previous table until the new hand's snapshot lands).
+ * (a quick fold shows the previous table until the new hand's snapshot lands).
  *
  * `presentedHand` comes from a ref that TablePage writes when the deal's
  * timer fires. A ref change re-runs no memo, so the caller evaluates this on
