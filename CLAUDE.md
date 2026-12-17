@@ -2,7 +2,7 @@
 
 **Owner standing order November 20, 2026 15:16 Chicago (supersedes the 04:00-only rule below until he withdraws it):** Dan, verbatim: "WE ARE SCHEDULING CUT OVERS EVER 3 HOURS MOVING FORWARD UNTIL ANY AND ALL CORRECTIONS ARE FINISHED. NOT OCNES AT 4AM. MAKE SURE YOU ARE COORDINATING AND SCHEDULING ENGINE UPDATES AND CUT OVERS EVERY 3 HOURS UNTIL FURTHER NOTICE." Since November 21 02:22 Chicago the scheduled three-hourly route above carries this order; extra cutovers still run as single-use owner windows, each booked with `scripts/release/book-owner-engine-window.py --no-advance-notice` (standing no-announcement order of November 17) and run per [`docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md`](docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md); the 04:00 daily route still runs. Exactly ONE release custodian books, dispatches and pauses/resumes installers per window, named in `COORDINATION-INBOX.md`; every other lane merges its engine fixes with green checks and installed migrations before the booking merges, and makes no release-control edits or database windows from booking merge until SEALED. A second Stage dispatch for a window that is already claimed is refused on the host but still fails a receiver and raises a false release alert, so never send one. Every certification, admission, drain, freeze, rollback, seal and thaw safeguard still applies; only the 04:00-only timing is lifted.
 
-**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
+**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`; its 04:00-04:05-only timing is SUPERSEDED by the November 20 and 21 orders at the top of this file, which run the same certified cutover every three hours; the rest still applies):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
@@ -16,6 +16,8 @@ Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-
 
 The hourly `:55` engine break and platform freeze are RETIRED (October 20,
 2026): the engine resets once a day at 04:00 America/Chicago (section 13).
+That daily timing is itself SUPERSEDED: since November 21, 2026 the engine cuts
+over every three hours (the order at the top of this file and section 13).
 If you are picking up the historical engine-restart work, the state, every measured baseline, the open
 defects and the exact next actions are in
 [`docs/HANDOFF_CURRENT_STATE.md`](./docs/HANDOFF_CURRENT_STATE.md) - a 9-phase
@@ -295,8 +297,8 @@ TABLE ... REFERENCES public.tournaments(id)` followed by ~10 s of function
    the run summary, and `--wait` exits 0 installed, 1 refused, 3 could not tell.
 8. **THE DATABASE REFUSES MIGRATIONS INSIDE THE HOURLY BREAK WINDOW
    (2026-09-10).** This is now a DDL-only guard; it never freezes players and is
-   not an engine reset (the engine resets once daily at 04:00 Chicago,
-   section 13). The window is minute-of-hour :50-:03 UTC. A migration at
+   not an engine reset (the engine cuts over at each scheduled cycle, every
+   three hours since November 21, 2026, section 13). The window is minute-of-hour :50-:03 UTC. A migration at
    23:52:36 UTC on 2026-09-09 landed on the :53 announcement and cancelled
    the 00:00 break (section 13). Event triggers `ca_break_window_refuses_ddl`
    and `ca_break_window_refuses_drops` now abort any non-temporary DDL from a
@@ -1825,8 +1827,9 @@ World Hub has its own tracked hooks. Verify the actual configured hooks in the o
 
 **Owner order November 21, 2026 02:22 Chicago (session `session_01Gw7aDsC1z7GdpSYmDAM2kv`): "I WANT A ENGINE CUT OVER EVERY 3 HOURS."** Read every "04:00" and "03:30" below as "each scheduled cycle" and "its preparation (cycle minus 30 minutes)": the routine certified cutover runs at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago, each with the same two-minute last-hand drain, five-minute break, certificate, drain/freeze/proof/rollback/seal/thaw, and no other announcement. Stage reserves a cycle at most 100 minutes early and prepares it once (`daily_preparation_date` is the Chicago date for the 04:00 anchor and `YYYY-MM-DDTHH` for the others); a non-anchor cycle is prepared only while the serving engine's `/health` schedule is three-hourly. Window migrations, the nightly release schema freeze, the Backup freeze baseline, the 03:00 readiness check and the 04:30 missed-cutover page stay at the 04:00 anchor. `tests/the-engine-cuts-over-every-three-hours.law.test.ts` pins the eight hours on every surface and both DST days. Contract for the lanes: [`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`](./docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md). **Before touching the release route or merging anything under `CONTROL_INPUTS`, read its "Custodian Checklist" section (2026-11-26): no release-control merge outside the merge window (enforced by the required status `Migration merge window` since 2026-11-26), readiness checked at S-90, no certification queued that cannot be selected, and a repeated rehearsal refusal is checked against a fresh copy (`backup-engine.yml` `refresh=true`) before anyone's code is blamed.**
 
-**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
+**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`; its 04:00-04:05-only timing is SUPERSEDED by the November 20 and 21 orders at the top of this file, which run the same certified cutover every three hours; the rest still applies):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
 
+**SUPERSEDED TIMING (October 20 daily rule; read 04:00 as each three-hourly cycle per the November 21 order at the top of this section; the drain, countdown, transaction and tournament-break rules in this paragraph still apply):**
 Routine server updates activate at **04:00 America/Chicago only**, with a
 03:58 last-hand announcement, a five-minute 04:00-04:05 maintenance countdown,
 and the existing certified drain/freeze/thaw/rollback transaction. Use IANA
@@ -1834,6 +1837,7 @@ Chicago rules across DST. There is no hourly cash-game or platform freeze.
 Tournament synchronized breaks remain hourly at :55 through :00; their pause
 and blind-clock authority stays independent of global engine maintenance.
 
+**HISTORY (October 20, 2026; the preparation now runs once per three-hourly cycle at cycle minus 30 minutes, per the November 21 order above and `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`):**
 The owner explicitly requested scheduled daily server updates on October 20.
 This is a narrow exception to the former no-release-timer rule: the existing
 stage-engine-release.yml prepares protected main in the 03:30-03:50 Chicago
@@ -1845,6 +1849,7 @@ pushes queue for that daily preparation; urgent releases and degraded-engine
 recovery retain explicit, bounded emergency admission. A request deadline or
 a missed daily window is never an emergency reason.
 
+**HISTORY (the one-time October 2026 hourly-to-daily transition, completed; the DDL-only exclusion and scorecard sentences at the end remain current):**
 The release transaction refuses routine hourly certificates even while an old
 engine is still serving during transition. Owner approved one final existing :55 window for this initial installation.
 The exact `Engine-Release: daily-maintenance-transition` commit trailer admits
