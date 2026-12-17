@@ -27,3 +27,5 @@ Schedules only; nothing a job does changes. union-integrity-sweep moves to :06, 
 ## Hardening
 
 `tests/heavy-sweeps-leave-the-hourly-break.law.test.ts` refuses any schedule that puts one of the 19 sweeps measured at 10 s or more inside :50 to :05, alongside the existing spacing laws (wave5c cron spread, hourly I/O headroom).
+
+Two older laws froze the exact minutes this change moves and went red on it: `tests/wave8-heavy-hourly-crons-stay-staggered.law.test.ts` (ratchet watch at :56, stats refresh at :51) and `tests/wave6c-db-audit-hardening.law.test.ts` (leaderboard fold at :24,:54). Both pinned a snapshot of the roster instead of the promise behind it. Wave 8 now states its separation rule (the ratchet watch at least 5 minutes from `spin_unpaid_check`, never :35; the stats refresh and horse exposure watch off :17 and :27-:29 and not on one minute). Wave 6C now accepts its own schedule or one that a newer migration sets for the same job (`tests/helpers/cronRosterSupersession.ts`), and still fails a roster edit that no migration made.
