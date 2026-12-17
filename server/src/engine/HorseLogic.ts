@@ -19878,6 +19878,8 @@ function omahaFacingBetEvRule(
         noteFire('omaha_river_freq_recency_changed');
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteFire('omaha_deep_turn_realization_changed');
+      if (ev.observedManiac && evCall !== ev.observedManiac.offCall)
+        noteFire('omaha_observed_maniac_bet_changed');
       if (ev.spot.callEndsTheBetting === true) noteFire('omaha_turn_all_in_call_final_priced');
       if (ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
         noteFire('omaha_turn_all_in_call_final_changed');
@@ -19924,6 +19926,13 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt(
           'omaha_deep_turn_realization_changed',
           ev.deepTurnRealization.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
+      // PER-HAND OPTION RECEIPT: omahaObservedManiacBetIsPricedOnHisOwnRecord kept the action the served price changes
+      if (tele && ev.observedManiac && evCall !== ev.observedManiac.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_observed_maniac_bet_changed',
+          ev.observedManiac.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
       if (tele && ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
@@ -20003,6 +20012,8 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', decision, changedTo);
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteDecisionRuleReceipt('omaha_deep_turn_realization_changed', decision, changedTo);
+      if (ev.observedManiac && evCall !== ev.observedManiac.offCall)
+        noteDecisionRuleReceipt('omaha_observed_maniac_bet_changed', decision, changedTo);
       if (ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
         noteDecisionRuleReceipt('omaha_turn_all_in_call_final_changed', decision, changedTo);
       if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
@@ -20080,6 +20091,8 @@ type OmahaFacingBetEvAnswer = {
   riverFreqRecency?: { changed: boolean; offCall: boolean };
   /** omahaDeepTurnRealizationIsDynamic: SPR + nut-redraw + river-aggression turn realization changed the verdict */
   deepTurnRealization?: { changed: boolean; offCall: boolean };
+  /** omahaObservedManiacBetIsPricedOnHisOwnRecord: his own record changed the served verdict (offCall: the served one) */
+  observedManiac?: { changed: true; offCall: boolean };
   /** omahaTurnCallAgainstAnAllInIsFinal: pricing the turn call as final (every other live player all in) changed the
    *  verdict (offCall: the verdict on the same spot not final) */
   allInFinal?: { changed: boolean; offCall: boolean };
@@ -20816,6 +20829,8 @@ function omahaFacingBetEvCount(
   const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
   const blendedBox = { hit: false };
   const riverMuckedBox = { hit: false };
+  // omahaObservedManiacBetIsPricedOnHisOwnRecord: the served run priced the bettor on his own record
+  const observedManiacBox = { hit: false };
   // omahaFacingBetOwnRecordPricesBothWays: the served run's heads-up people-prior input against the bettor's bet
   const ownRecordBox: {
     input: Parameters<typeof omahaPeoplePriorShare>[0] | null;
@@ -21186,6 +21201,8 @@ function omahaFacingBetEvCount(
                 maniacScale !== null
                   ? { ...priorInput0, ratioScale: (ownRatio ?? 1) * maniacScale }
                   : priorInput0;
+              if (maniacScale !== null && Math.abs(maniacScale - 1) > 1e-9)
+                observedManiacBox.hit = true;
               const anchored = omahaPeoplePriorShare(priorInput);
               if (trackOwn && anchored && bettor && spot.isRaise !== true) {
                 ownRecordBox.input = priorInput;
@@ -21992,6 +22009,39 @@ function omahaFacingBetEvCount(
         ...answer,
         riverMuckedRecord: { changed: true, offCall: offAnswer.verdict.call },
       };
+    }
+  }
+  // omahaObservedManiacBetIsPricedOnHisOwnRecord (default off): PER-HAND OPTION RECEIPT. Telemetry armed and the
+  // served run moved the share on the bettor's own record: the same price once more with the option off (telemetry and
+  // the record census suspended, the RNG position restored); it decides nothing, and a different verdict is carried
+  // to the rule, which names the change (omaha_observed_maniac_bet_changed).
+  if (
+    telemetryOn(opts) &&
+    opts.omahaObservedManiacBetIsPricedOnHisOwnRecord === true &&
+    observedManiacBox.hit &&
+    answer
+  ) {
+    const rng = saveFastRandom();
+    const offAnswer = (() => {
+      try {
+        return withRecordCensusSuspended(() =>
+          withBrainTelemetrySuspended(() =>
+            computeInner(
+              { ...opts, telemetry: false, omahaObservedManiacBetIsPricedOnHisOwnRecord: false },
+              recencyOwnRecord,
+              false,
+              false
+            )
+          )
+        );
+      } catch {
+        return null;
+      } finally {
+        restoreFastRandom(rng);
+      }
+    })();
+    if (offAnswer !== null && offAnswer.verdict.call !== answer.verdict.call) {
+      answer = { ...answer, observedManiac: { changed: true, offCall: offAnswer.verdict.call } };
     }
   }
   // omahaFacingBetOwnRecordPricesBothWays (default off; HorseOmahaOwnRecordBothWays): heads-up, the bettor's first

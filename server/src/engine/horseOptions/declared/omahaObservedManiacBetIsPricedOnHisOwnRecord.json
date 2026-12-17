@@ -35,8 +35,17 @@
         "consumer": "HorseLogic omahaObservedManiacBetScaleOf (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
         "note": "the bettor own record lowered the non-value share below the served people cell (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
         "since": "2026-12-17"
+      },
+      {
+        "key": "omaha_observed_maniac_bet_changed",
+        "consumer": "HorseLogic omahaFacingBetEvRule (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "note": "the bettor own record changed the call or fold the served people-cell price gives; per hand, before and after (omahaObservedManiacBetIsPricedOnHisOwnRecord)",
+        "since": "2026-12-17"
       }
     ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_observed_maniac_bet_changed"]
   },
   "omahaGameScope": true,
   "omahaBasis": "FACING_BET_EV",
@@ -45,7 +54,8 @@
     "omaha_observed_maniac_bet_thin_record": "FACING_BET_EV",
     "omaha_observed_maniac_bet_priced": "FACING_BET_EV",
     "omaha_observed_maniac_bet_share_raised": "FACING_BET_EV",
-    "omaha_observed_maniac_bet_share_lowered": "FACING_BET_EV"
+    "omaha_observed_maniac_bet_share_lowered": "FACING_BET_EV",
+    "omaha_observed_maniac_bet_changed": "FACING_BET_EV"
   },
   "omahaClass": {
     "cls": "priced",
@@ -58,7 +68,7 @@
     "companions": ["omahaFacingBetEv", "omahaFacingBetPriorIsPeopleMeasured"]
   },
   "actedReceipts": {
-    "prefixes": ["omaha_observed_maniac_bet_priced"]
+    "prefixes": ["omaha_observed_maniac_bet_changed"]
   },
   "league": [
     {
@@ -89,6 +99,34 @@
       "telemetryOn(opts)": [
         1,
         "omahaObservedManiacBetIsPricedOnHisOwnRecord's helper omahaObservedManiacBetScaleOf: the caller's telemetry flag handed to the helper, which uses it only to fire the option's own receipts; it decides nothing"
+      ]
+    },
+    "calls": {
+      "computeInner": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt counterfactual: the same facing-bet price once more with the option off, telemetry and the record census suspended and the RNG position restored; it decides nothing"
+      ],
+      "restoreFastRandom": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt counterfactual: the same facing-bet price once more with the option off, telemetry and the record census suspended and the RNG position restored; it decides nothing"
+      ],
+      "saveFastRandom": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt counterfactual: the same facing-bet price once more with the option off, telemetry and the record census suspended and the RNG position restored; it decides nothing"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt counterfactual: the same facing-bet price once more with the option off, telemetry and the record census suspended and the RNG position restored; it decides nothing"
+      ],
+      "withRecordCensusSuspended": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt counterfactual: the same facing-bet price once more with the option off, telemetry and the record census suspended and the RNG position restored; it decides nothing"
+      ]
+    },
+    "assigns": {
+      "answer": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's per-hand receipt: the served answer gains the option-off verdict for the rule's receipt (observedManiac); the verdict that decides is untouched"
       ]
     }
   }

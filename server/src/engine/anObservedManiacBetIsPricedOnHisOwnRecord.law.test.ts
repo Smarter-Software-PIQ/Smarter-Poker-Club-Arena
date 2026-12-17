@@ -75,6 +75,13 @@ describe('LAW: an observed maniac bet is priced on his own record', () => {
           expect(bluffer.actions.every((a) => a === 'call')).toBe(true);
         if (off.actions.every((a) => a === 'fold'))
           expect(value.actions.every((a) => a === 'fold')).toBe(true);
+        // the per-hand receipt names the change exactly where the option changed the decision
+        for (const d of [bluffer, value]) {
+          const changed = d.actions.some((a, i) => a !== off.actions[i]);
+          expect(d.fires.includes('omaha_observed_maniac_bet_changed'), `${hole} ${bet}`).toBe(
+            changed
+          );
+        }
         if (off.actions.every((a) => a === 'fold') && bluffer.actions.every((a) => a === 'call'))
           foldToCall++;
         if (off.actions.every((a) => a === 'call') && value.actions.every((a) => a === 'fold'))
