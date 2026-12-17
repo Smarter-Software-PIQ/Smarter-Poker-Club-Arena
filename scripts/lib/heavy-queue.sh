@@ -43,10 +43,17 @@
 #   CA_HEAVY_QUEUE_MAX_AGE=<s>    longest a ticket may hold a slot before it is
 #                                 reaped (default max(7200, 10 x median run);
 #                                 see "A SLOT IS NEVER HELD FOREVER" below)
+#   HQ_LOCK_HOLDER=1              set ONLY by a caller that holds the clone push lock
+#                                 (scripts/agent-push.sh): admitted at once, see
+#                                 "THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT"
+#   CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS=off  queue the lock holder like any job (tests)
 #   HQ_HELD_TICKET                set while a slot is held; a nested acquire in a
 #                                 child (the pre-push hook under agent-push) is a
 #                                 no-op, so one push never takes two slots.
 # Bash 3.2 compatible (macOS /bin/bash).
+
+# The lock-holder admission is asked for per call (HQ_LOCK_HOLDER=1 hq_acquire ...), never inherited.
+unset HQ_LOCK_HOLDER 2>/dev/null || true
 
 hq_say() { printf '[heavy-queue] %s\n' "$*" >&2; }
 
@@ -440,6 +447,37 @@ hq_failopen() {
   HQ_TICKET=
 }
 
+# THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT (2026-12-17, harden21).
+#
+# WHAT BROKE. #13548 made scripts/agent-push.sh take the clone push lock
+# (scripts/ops/push-lock.mjs) BEFORE its heavy slot, so a lock holder could
+# wait here; pushes from worktrees that had not merged it still took a slot
+# FIRST and then waited for the lock. On 2026-12-17 the holder of the lock
+# (agent/plo-lead21/determinism-inputs, from 11:53 AM Chicago) waited here for
+# a slot while every running slot was a push waiting for that lock: a cycle,
+# broken only when the waiters ran out their 3600 s lock budget, one by one.
+#
+# THE RULE. The lock is single, so the push holding it is the one push that
+# can make progress; every other push is waiting for it. It is admitted at
+# once, above the slot count, and the cycle cannot form whatever order an
+# older checkout takes the two in. At most ONE such admission exists at a time
+# (the ticket carries lockholder=1; a second live one queues normally), so the
+# Mac runs at most slots + 1 heavy jobs. Every check still runs.
+# Pinned by tests/a-push-holding-the-clone-lock-never-waits-for-a-slot.law.test.ts.
+hq_live_lockholder() { # $1 queue dir, $2 own ticket: is another live ticket admitted as the lock holder?
+  local other maxage
+  maxage=$(hq_max_age "$1")
+  for other in "$1"/tickets/*; do
+    case "$other" in *.run | *'*') continue ;; esac
+    [ "$other" = "$2" ] && continue
+    [ -f "$other" ] && [ -f "$other.run" ] || continue
+    [ "$(hq_field "$other" lockholder)" = 1 ] || continue
+    hq_ticket_stale "$other" "$maxage" >/dev/null && continue
+    return 0
+  done
+  return 1
+}
+
 hq_acquire() {
   local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why
   HQ_STATE=
@@ -476,6 +514,15 @@ hq_acquire() {
   fi
   hq_unlock "$q"
   HQ_TICKET=$t
+  if [ "${HQ_LOCK_HOLDER:-}" = 1 ] && [ "${CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS:-on}" != off ] && ! hq_live_lockholder "$q" "$t"; then
+    printf 'lockholder=1\n' >> "$t" 2>/dev/null
+    date +%s > "$t.run" 2>/dev/null
+    HQ_STATE=admitted
+    HQ_HELD_TICKET=$t
+    export HQ_HELD_TICKET
+    hq_say "admitted $label at once: it holds the clone push lock, and the pushes waiting for that lock may hold every slot (one extra slot at most; no check is skipped)."
+    return 0
+  fi
   slots=$(hq_slots)
   max=${CA_HEAVY_QUEUE_MAX_WAIT:-2700}
   poll=${CA_HEAVY_QUEUE_POLL:-2}
