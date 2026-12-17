@@ -8186,24 +8186,39 @@ export abstract class ServerTableEngineBase {
    * has ended so their cashout starts immediately in parallel with the DB read.
    */
   protected confirmedHeldLeavePending: Set<string> = new Set();
+  /**
+   * Cash-outs of confirmed held departures started DURING the completion hold
+   * (ServerTableEngineSeating.startHeldDepartureCashout), by occupancy. True
+   * when that occupancy's cash-out committed. Read by the next-hand sweep, so
+   * the money a departure moves is not waited for after the push.
+   */
+  protected heldDepartureCashouts: Map<string, Promise<boolean>> = new Map();
 
   protected confirmedKnownLeavingSeats(): Array<{
     user_id: string;
     occupancy_id: string;
     seat_number: number;
+    presettled?: Promise<boolean>;
   }> {
     if (this.isInCompletionPresentationHold() || this.heldDepartures.size === 0) return [];
-    const known: Array<{ user_id: string; occupancy_id: string; seat_number: number }> = [];
+    const known: Array<{
+      user_id: string;
+      occupancy_id: string;
+      seat_number: number;
+      presettled?: Promise<boolean>;
+    }> = [];
     for (const [occupancyId, held] of this.heldDepartures) {
       if (!this.confirmedHeldLeavePending.has(occupancyId)) continue;
       const seated = this.seatedPlayers.find(
         (p) => p.occupancy_id === occupancyId && p.user_id === held.userId
       );
       if (!seated) continue;
+      const presettled = this.heldDepartureCashouts?.get(occupancyId);
       known.push({
         user_id: held.userId,
         occupancy_id: occupancyId,
         seat_number: held.seatNumber,
+        ...(presettled ? { presettled } : {}),
       });
     }
     return known;
@@ -8213,6 +8228,7 @@ export abstract class ServerTableEngineBase {
     let announced = false;
     for (const { userId: leftUserId, occupancyId } of departed) {
       this.confirmedHeldLeavePending?.delete(occupancyId);
+      this.heldDepartureCashouts?.delete(occupancyId);
       const held = this.heldDepartures?.get(occupancyId);
       if (held && held.userId === leftUserId) {
         this.heldDepartures.delete(occupancyId);
