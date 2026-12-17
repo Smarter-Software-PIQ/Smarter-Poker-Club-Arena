@@ -1411,4 +1411,15 @@ BEGIN
  RETURN result;
 END $function$;
 
+-- Grants restated exactly as production holds them (CREATE OR REPLACE keeps
+-- them; stated here so the file says who may call each function).
+REVOKE ALL ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_board_games(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_prepare_post_reset_welcome_certification_fixture(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_schedule_spawns(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_schedule_spawns(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_fixture(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_prepare_unused_welcome_certification_fixture(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_complete_first_archived_spin(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_complete_first_archived_spin(uuid, text) TO service_role;
+
 COMMIT;
