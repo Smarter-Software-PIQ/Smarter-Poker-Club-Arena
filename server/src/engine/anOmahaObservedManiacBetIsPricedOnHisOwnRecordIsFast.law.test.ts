@@ -14,7 +14,21 @@ import {
   BLUFFER,
   ON,
   decideSpot,
+  useHud,
 } from './anObservedManiacBetIsPricedOnHisOwnRecord.test-support.js';
+import {
+  clearDecisionHud,
+  HUD_PACKET_VERSION,
+  installDecisionHud,
+} from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
+
+useHud({
+  install: installDecisionHud,
+  clear: clearDecisionHud,
+  packetVersion: HUD_PACKET_VERSION,
+  profileVersion: HUD_PROFILE_VERSION,
+});
 
 const RATIO = 3;
 const NODES = [30, 40, 50, 60].flatMap((bet) =>

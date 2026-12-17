@@ -76,5 +76,20 @@
         "omahaFacingBetPriorIsPeopleMeasured": true
       }
     }
-  ]
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaObservedManiacBet.ts": "the default-off observed-maniac bet price's arithmetic and people's measured rates (lead-21 maniac21, 2026-12-17, omahaObservedManiacBetIsPricedOnHisOwnRecord): what the bettor's own non-value share is derived from"
+  },
+  "secondLookIsNotLive": {
+    "outside": {
+      "tele: boolean": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's helper omahaObservedManiacBetScaleOf: the caller's telemetry flag handed to the helper, which uses it only to fire the option's own receipts; it decides nothing"
+      ],
+      "telemetryOn(opts)": [
+        1,
+        "omahaObservedManiacBetIsPricedOnHisOwnRecord's helper omahaObservedManiacBetScaleOf: the caller's telemetry flag handed to the helper, which uses it only to fire the option's own receipts; it decides nothing"
+      ]
+    }
+  }
 }

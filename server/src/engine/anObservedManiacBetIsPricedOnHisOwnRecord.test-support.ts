@@ -9,12 +9,22 @@ import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { EXPLOIT_COUNTER_FIELDS } from './HorseOpponentExploit.js';
 import { bettorSpot } from './HorseBettorRecord.test-support.js';
-import {
-  clearDecisionHud,
-  HUD_PACKET_VERSION,
-  installDecisionHud,
-} from './opponentHud/OpponentHud.js';
-import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
+/** The HUD install the tests hand in (only a test file may import the opponent HUD modules:
+ *  TheLifetimeHudConsumerIsTheOnlyDecisionReader). */
+export interface HudApi {
+  install: (packet: unknown) => void;
+  clear: () => void;
+  packetVersion: unknown;
+  profileVersion: unknown;
+}
+let hudApi: HudApi | null = null;
+export function useHud(api: HudApi): void {
+  hudApi = api;
+}
+const hud = (): HudApi => {
+  if (!hudApi) throw new Error('useHud(...) first');
+  return hudApi;
+};
 
 export const MANIAC = '10000000-0000-4000-8000-0000000000a1';
 export const BASE = {
@@ -88,9 +98,9 @@ export const VALUE_BETTOR: HudRecord = {
 
 export function hudPacketOf(villain: string, r: HudRecord | null): unknown {
   return {
-    v: HUD_PACKET_VERSION,
+    v: hud().packetVersion,
     family: 'plo5',
-    pv: HUD_PROFILE_VERSION,
+    pv: hud().profileVersion,
     pri: {},
     opp: r
       ? {
@@ -137,12 +147,12 @@ export function decideSpot(
     seedFastRandom(seed * 7919 + 21);
     installMemory(villain, setup.maniac);
     drainFires();
-    installDecisionHud(hudPacketOf(villain, setup.hud));
+    hud().install(hudPacketOf(villain, setup.hud));
     let d;
     try {
       d = HorseLogic.decide(s.hero, s.gs as never, 'balanced', {}, opts as never);
     } finally {
-      clearDecisionHud();
+      hud().clear();
     }
     const fires = drainFires()
       .filter((f) => /omaha_(observed_maniac|people_prior|facing_bet_ev)/.test(f.feature))

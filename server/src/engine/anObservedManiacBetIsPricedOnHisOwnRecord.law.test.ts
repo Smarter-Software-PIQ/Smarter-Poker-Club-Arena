@@ -32,7 +32,21 @@ import {
   ON,
   VALUE_BETTOR,
   decideSpot,
+  useHud,
 } from './anObservedManiacBetIsPricedOnHisOwnRecord.test-support.js';
+import {
+  clearDecisionHud,
+  HUD_PACKET_VERSION,
+  installDecisionHud,
+} from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
+
+useHud({
+  install: installDecisionHud,
+  clear: clearDecisionHud,
+  packetVersion: HUD_PACKET_VERSION,
+  profileVersion: HUD_PROFILE_VERSION,
+});
 
 const HOLES = ['QhJd4c5s2d', 'Kc9d4c5s2d', '8h8c4c5s2d', 'KsQd4c5s2d', 'AhKd4c5s2d', 'JhJc4c5s2d'];
 const BETS = [30, 40, 60];
