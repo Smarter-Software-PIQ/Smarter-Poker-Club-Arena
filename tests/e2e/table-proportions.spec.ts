@@ -2769,7 +2769,8 @@ const loadCobaltFonts = (page: import('@playwright/test').Page) =>
 // changing a fixture's data attribute would not prove the user's button works.
 test.describe('Cobalt tournament dock reclaims the seated table', () => {
   test.describe.configure({ mode: 'default' });
-  for (const [width, height, bottomInset, physicalPhone = false] of [
+  type DesktopVariant = { seats?: number; bet?: number; stack?: number; allIn?: boolean };
+  for (const [width, height, bottomInset, physicalPhone = false, variant = {}] of [
     [375, 667, 0],
     [393, 852, 34],
     [393, 852, 34, true],
@@ -2783,8 +2784,22 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1440, 900, 0],
     // A tall native monitor draws the table without the canonical stage.
     [1920, 1080, 0],
-  ] as const)
-    test(`Cobalt collapse returns table space at ${width}x${height}${physicalPhone ? ' physical phone' : ''}`, async ({
+    // 2026-12-17: every full-ring seat count production deals (7, 8 and 9;
+    // no ten-seat table has ever been created), the largest monitors, a tall
+    // narrow window, and worst-case content on desktop. Production's largest
+    // live stack that day was 215,220, so every seat betting that much behind
+    // a seven-digit stack, with all-in tags, is a deliberate ceiling.
+    [2560, 1440, 0],
+    [1100, 1300, 0],
+    [1280, 800, 0, false, { seats: 7 }],
+    [1280, 800, 0, false, { seats: 8 }],
+    // Browser zoom at 125% and 150% on a 1920x1080 monitor.
+    [1536, 864, 0],
+    [1280, 720, 0],
+    [1170, 1050, 0, false, { bet: 215_220, stack: 2_152_200 }],
+    [1440, 900, 0, false, { bet: 215_220, stack: 2_152_200, allIn: true }],
+  ] as ReadonlyArray<readonly [number, number, number, boolean?, DesktopVariant?]>)
+    test(`Cobalt collapse returns table space at ${width}x${height}${physicalPhone ? ' physical phone' : ''}${variant.seats ? ` ${variant.seats} seats` : ''}${variant.bet ? ` bet ${variant.bet}` : ''}${variant.allIn ? ' all in' : ''}`, async ({
       page: nativePage,
       browser,
       browserName,
@@ -2918,7 +2933,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         if (url.hostname === 'cobalt.fixture' && url.pathname === '/')
           return route.fulfill({
             contentType: 'text/html',
-            body: `<html data-tournament="true" data-seats="9" data-bet-amount="${width >= 1024 ? 34567 : 120}" data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
+            body: `<html data-tournament="true" data-seats="${variant.seats ?? 9}" data-bet-amount="${variant.bet ?? (width >= 1024 ? 34567 : 120)}"${variant.stack ? ` data-stack="${variant.stack}"` : ''}${variant.allIn ? ' data-all-in="true"' : ''} data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls,TheLongestNameAllowed" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
           });
         if (url.pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament });
         if (url.pathname === '/rest/v1/tournament_players_public')
@@ -3554,13 +3569,37 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           const heroPlate = bounds.plateReadouts.find((plate) => plate.hero)!;
           // Every desktop shape, staged or native: a stack hidden behind a
           // wager is the same defect whichever layout drew it.
-          if (width >= 1024) {
+          if (width >= 1024 && !variant.bet) {
             expect(bounds.wagerCount).toBeGreaterThan(0);
             expect({ coveredStacks: bounds.wagerOverlaps, detachedChairs: bounds.offRail }).toEqual(
               { coveredStacks: [], detachedChairs: [] }
             );
           }
-          expect(bounds.plateReadouts).toHaveLength(9);
+          // Phones and tablets: their chairs stand in the outboard lanes on
+          // purpose (owner correction October 21), so the desktop rail measure
+          // does not apply, but a wager over a stack plate is the same defect here.
+          if (width < 1024)
+            expect({
+              coveredStacks: bounds.wagerOverlaps.filter((o) => o.kind === 'seat__info'),
+            }).toEqual({ coveredStacks: [] });
+          // The ceiling case (every seat in for the largest live stack) is
+          // denser than any hand dealt so far: wager boxes may abut one
+          // another, but no wager may cover a player's stack plate, and every
+          // chair stays on the rail.
+          if (width >= 1024 && variant.bet) {
+            expect(bounds.wagerCount).toBeGreaterThan(0);
+            const coveredPlates = bounds.wagerOverlaps.filter(
+              (o) =>
+                o.kind === 'seat__info' &&
+                Math.min(o.bet.right, o.plate.right) - Math.max(o.bet.left, o.plate.left) > 2 &&
+                Math.min(o.bet.bottom, o.plate.bottom) - Math.max(o.bet.top, o.plate.top) > 2
+            );
+            expect({ coveredPlates, detachedChairs: bounds.offRail }).toEqual({
+              coveredPlates: [],
+              detachedChairs: [],
+            });
+          }
+          expect(bounds.plateReadouts).toHaveLength(variant.seats ?? 9);
           expect(
             bounds.plateReadouts.flatMap((plate, index) => (plate.folded ? [index] : [])),
             'the requested folded-state witnesses actually render'
