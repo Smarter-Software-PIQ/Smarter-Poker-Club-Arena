@@ -1,6 +1,6 @@
 # holdemTournamentOpenerFacingReraiseIsPriced: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Its bars were written and hashed before any hand of its grade window existed (lane record `plo-lead16-01BNteGa/reraise20/BARS.md`, sha256 `89ce4211c36d21bbf609b84ea98b39c983cff1a98a1cf019f654edc121233ba1`, 2026-12-13 9:50 PM Chicago; amended by `BARS-AMEND-1.md`, sha256 `368428486b558d9fb053d3104914c570acd1b64a188c850e5d2fc2360f9f79ee`, written before any grade-window hand was read: the option's description only, the margin removed and the price on the final answer, no threshold changed); the grade window is every hand dealt from 2026-12-14 00:00 Chicago, and the one grade runs later from `reraise20/job/grade.sh`. This file does not switch anything on.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: graded once (2026-12-16 11:27 PM Chicago, window 2026-12-14 00:00 to 2026-12-15 00:00 Chicago, graded tree 2512d71c0668) and it fails bar B8, determinism, alone: at 1 node the option-on answer differs over the seeds where the option-off answer does not. Every other graded bar passed (B3 chips from the decision onward +0.987 +/- 0.222 bb, n 2,280; B6 HVH-TRN2 restricted 44 fixed, 39 newly wrong). PLO lead-21 ruling (2026-12-17): the record stands as NOT MET; a successor removes the seed-dependent path as a new option graded on fresh hands. The numbers are in "Evidence" below. Its bars were written and hashed before any hand of its grade window existed (lane record `plo-lead16-01BNteGa/reraise20/BARS.md`, sha256 `89ce4211c36d21bbf609b84ea98b39c983cff1a98a1cf019f654edc121233ba1`, 2026-12-13 9:50 PM Chicago; amended by `BARS-AMEND-1.md`, sha256 `368428486b558d9fb053d3104914c570acd1b64a188c850e5d2fc2360f9f79ee`, written before any grade-window hand was read: the option's description only, the margin removed and the price on the final answer, no threshold changed); the grade window is every hand dealt from 2026-12-14 00:00 Chicago, and the one grade runs later from `reraise20/job/grade.sh`. This file does not switch anything on.
 
 Built 2026-12-13 by lead-20 worker reraise20 (branch `agent/plo-lead20/reraise20`).
 
@@ -39,11 +39,40 @@ Development check, in sample (the fit window; not a grade, class-level equity of
 
 ## Evidence
 
-Not graded. Bars B0-B8 (flag-off, arithmetic against an independent calculation, scope, real-hand chips from the decision onward with and without the most frequent person, measured realisation against held-out calls, prize zone, HVH-TRN2 restricted, cost, determinism) are in the lane record.
+One build, one grade (lane `reraise20/job/grade.sh "2026-12-15 00:00"`, run 2026-12-16 11:27 PM Chicago; verdict file `reraise20/job/runs/end-2026-12-15_00-00/verdict.txt`, copied whole):
+
+```
+lines 39548 (refused by the driver {'bounty_figures_missing': 127}), arm errors 0; option nodes in the job 5595; changed 2280, graded 2280; moves {'call->fold': 283, 'fold->all_in': 667, 'call->all_in': 572, 'fold->call': 726, 'all_in->call': 31, 'all_in->fold': 1}
+B0 replay part: option false vs absent differences 0: PASS (the repo flag-off check is recorded in LOG.md)
+B2 scope: {'REPORTED_kept_answer_stood_or_off_seed_mix': 17}, errors 0: PASS
+B3 chips from the decision onward: n 2280, mean +0.987 +/- 0.222; without the most frequent person (in 8 of the changed hands) n 2272, +0.992 +/- 0.222: PASS
+B3 people present: n 40, +3.415 +/- 1.492; without the most frequent person n 32, +4.390 +/- 1.276: cannot be judged (n < 50)
+  reported call->fold: n 283, -1.405 +/- 0.809
+  reported fold->all_in: n 667, +2.174 +/- 0.284
+  reported call->all_in: n 572, +1.357 +/- 0.669
+  reported fold->call: n 726, +0.560 +/- 0.143
+  reported all_in->call: n 31, +0.545 +/- 2.925
+  reported all_in->fold: n 1, -2.272 +/- nan
+  reported non-all-in re-raise: n 2066, +1.063 +/- 0.243
+  reported all-in re-raise: n 214, +0.250 +/- 0.278
+  reported re-raiser a person: n 2, +6.720 +/- 3.266
+  reported Horse-only hands: n 2240, +0.943 +/- 0.224
+B4 realisation, held-out calls: n 1023, mean realised - predicted +0.508 +/- 0.828 bb: PASS
+B5 prize zone: n 241, +0.303 +/- 0.617 (losses x the option's pairwise factor): PASS
+B7 cost on 300 priced nodes: median on/off 0.743, p99 1.775, on median 0.93 ms (the law test's ratio is recorded in LOG.md): PASS
+B8 determinism: nodes where off is one action over the seeds and on more than one: 1: FAIL
+B6 HVH-TRN2 restricted (the repo scorer): changed 97, fixed 44, newly wrong 39: PASS
+
+B0 also needs the repo flag-off check (LOG.md, PR) and B1 the law test (PR CI); B7 also the law ratio (law test).
+VERDICT: Evidence NOT MET (B8 determinism)
+```
+
+Why B8 failed (read from the grade's replay output, `G.replay.jsonl`): hand `828881f8-f894-4477-997b-9cbc13a9195e`, seat 6, preflop. The option prices fold, call and all in, and by its own rule never replaces a non-all-in 4-bet the decision arrived with (`HorseHoldemTournamentOpenerReraise.ts`, the `kept_raise` return). The answer that arrives is the option-off brain's, and at this node it differs over the seeds: on two seeds it is a non-all-in 4-bet, which the option keeps; on the third it is an all in, which the option prices and replaces with the call (call 2.367 bb, all in 2.347 bb, fold 0; pairwise bubble factor 1.466). So the on arm reads raise, raise, call. The off arm counts as one action (raise on all three seeds) because its all in and its 4-bet are the same kind. The seed does not enter the option's own price; it enters through the kept 4-bet.
 
 ## Replay
 
-- Replay: NOT RUN (the one grade runs later on hands dealt from 2026-12-14 00:00 Chicago, with the HVH-TRN2 restricted row as bar B6, from the lane's `reraise20/job/grade.sh`)
+- Replay: fixed 44; newlyWrong 14; changed 97; unchanged 5978; unjudged 12; set HVH-TRN2 full; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657
+- Replay: fixed 44; newlyWrong 39; changed 97; unchanged 5978; unjudged 12; set HVH-TRN2 restricted; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657
 
 ## Tests
 

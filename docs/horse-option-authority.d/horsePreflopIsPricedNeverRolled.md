@@ -1,6 +1,6 @@
 # horsePreflopIsPricedNeverRolled: Authority For The Live Switch
 
-**State: OFF (default OFF in source, never switched).** Registered by its declaration (`server/src/engine/horseOptions/declared/horsePreflopIsPricedNeverRolled.json`) and register migration; default OFF in source, read `=== true`; PLO4/PLO5 cash, NLH cash and NLH tournaments, preflop only. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH** (not graded yet: the one grade is owed on hands from Dec 14). Built 2026-12-13 (lane lead-20, worker nocoin3, branch `agent/plo-lead20/nocoin3`) on the owner's standing ruling: a Horse decision is never decided by a random draw (stage 3 = preflop). Bars written and sha256-hashed (c44ab6fe102fff1a2c11536a720c8c189e141fa9e580c690d651217e397e7f8a) on Dec 13 before any hand of the grade window existed; one grade, on hands dealt from Dec 14 00:00 Chicago, is owed (lane folder `plo-lead16-01BNteGa/nocoin3/`: BARS.md, job/grade.sh). Nothing is switched on by the change that adds it; this file does not authorize switching it on.
+**State: OFF (default OFF in source, never switched).** Registered by its declaration (`server/src/engine/horseOptions/declared/horsePreflopIsPricedNeverRolled.json`) and register migration; default OFF in source, read `=== true`; PLO4/PLO5 cash, NLH cash and NLH tournaments, preflop only. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH** (graded once, 2026-12-16 11:27 PM Chicago, window 2026-12-14 00:00 to 2026-12-16 00:00 Chicago, graded engine b338295ce78a: G4, G5, G6 and G7 NOT MET; G0 to G3 MET; the numbers are in "Grade" below). Built 2026-12-13 (lane lead-20, worker nocoin3, branch `agent/plo-lead20/nocoin3`) on the owner's standing ruling: a Horse decision is never decided by a random draw (stage 3 = preflop). Bars written and sha256-hashed (c44ab6fe102fff1a2c11536a720c8c189e141fa9e580c690d651217e397e7f8a) on Dec 13 before any hand of the grade window existed; the one grade, on hands dealt from Dec 14 00:00 Chicago, has been run (lane folder `plo-lead16-01BNteGa/nocoin3/`: BARS.md, job/grade.sh). Nothing is switched on by the change that adds it; this file does not authorize switching it on.
 
 ## The Defect It Answers
 
@@ -30,10 +30,38 @@ When `opts.horsePreflopIsPricedNeverRolled === true` (default OFF; off, nothing 
 - Laws: `server/src/engine/aHorsePreflopIsPricedNeverRolled.law.test.ts` (one answer on every seed and no refused draw on the recorded people-present preflop nodes; the open size does not change with the hole cards; the picker's tie rule; the tables are shares, non-decreasing in size) and `server/src/engine/aHorsePreflopIsPricedNeverRolledIsFast.law.test.ts` (ratio <= 4, telemetry off and on).
 - Development (the census day Dec 10, 3,056 preflop nodes, 20 seeds; seen data, not the grade): people-present kind-varying 205 -> 0, size-varying 206 -> 0; a trace of live-stream draws inside the frame found only the think-time stream advance.
 
-## Grade (owed)
+## Grade
 
-Bars G0-G7 (lane `nocoin3/BARS.md`, sha256 c44ab6fe102fff1a2c11536a720c8c189e141fa9e580c690d651217e397e7f8a): G0 flag-off 0; G1 preflop people-present action flips down at least 80% and size flips 100%; G2 no proven chip loss per changed decision in any split (2 SE); G3 VPIP / PFR / 3-bet by position and game within max(5 points, 25%) of today; G4 size carries no more hand information than today; G5 cost law 5 of 5; G6 audited sets against a redraw control re-run before grading (mean + 2 SD); G7 preflop only, owner rulings kept. Window: hands from Dec 14 00:00 Chicago; earliest window end Dec 16 00:00 Chicago. Run once: `nocoin3/job/grade.sh "<window end>"` writes `grade/verdict.txt`.
+The bars, as written before the window: Bars G0-G7 (lane `nocoin3/BARS.md`, sha256 c44ab6fe102fff1a2c11536a720c8c189e141fa9e580c690d651217e397e7f8a): G0 flag-off 0; G1 preflop people-present action flips down at least 80% and size flips 100%; G2 no proven chip loss per changed decision in any split (2 SE); G3 VPIP / PFR / 3-bet by position and game within max(5 points, 25%) of today; G4 size carries no more hand information than today; G5 cost law 5 of 5; G6 audited sets against a redraw control re-run before grading (mean + 2 SD); G7 preflop only, owner rulings kept. Window: hands from Dec 14 00:00 Chicago; earliest window end Dec 16 00:00 Chicago.
+
+One build, one grade (lane `nocoin3/job/grade.sh "2026-12-16 06:00:00+00"`, started 2026-12-16 11:05 PM Chicago, verdict written 11:27 PM; verdict file `nocoin3/grade/verdict.txt`, copied whole):
+
+```
+horsePreflopIsPricedNeverRolled grade verdict: Evidence NOT MET
+G0 MET
+G1 MET
+G2 MET
+G3 MET
+G4 NOT MET
+G5 NOT MET
+G6 NOT MET
+G7 NOT MET
+G1 {"off": {"kind_varying_people": 150, "size_varying_people": 231, "kind_varying_all": 260, "by_family_kind_people": {"nlh_tourn": 22, "plo5_cash": 30, "plo4_cash": 15, "nlh_cash": 83}}, "nc": {"kind_varying_people": 0, "size_varying_people": 0, "kind_varying_all": 0, "by_family_kind_people": {}}, "a": "MET", "b": "MET", "ratio_kind": 0.0}
+G2 {"splits": {"all": [2.2976, 3.6435, 445], "people_present": [5.8102, 4.5606, 298], "horse_only": [-4.8233, 5.9932, 147], "with_dominant_person": [4.702, 4.4899, 99], "without_dominant_person": [1.6096, 4.5086, 346], "action_changes": [3.0209, 8.7732, 39], "size_only_changes": [2.2281, 3.9061, 406], "fam_plo5_cash": [27.8275, 23.597, 51], "fam_plo4_cash": [-14.4089, 13.519, 53], "fam_nlh_cash": [2.6371, 3.6173, 220], "fam_nlh_tourn": [-1.7626, 1.1379, 121]}, "failing": [], "changed": 610}
+G3 {"judgeable": 30, "outside": []}
+G4 {"nlh": {"off": {"n": 6627, "rho": 0.0059, "mean_abs_rho": 0.1457}, "nc": {"n": 228, "rho": -0.0665, "mean_abs_rho": 0.1359}, "verdict": "NOT MET"}, "plo": {"off": {"n": 2327, "rho": 0.0009, "mean_abs_rho": 0.2825}, "nc": {"n": 21, "rho": -0.1292, "mean_abs_rho": 0.1292}, "verdict": "NOT JUDGEABLE"}}
+G5 cost law runs passed 3 of 5
+G6 {"A": {"control_mean": -7.42, "control_sd": 1.56, "threshold": -4.29, "option_fixed": 0, "option_newly_wrong": 6, "option_changed": 61, "option_diff": -6, "control_changed_mean": 31.6, "verdict": "NOT MET"}, "B": {"control_mean": -10.5, "control_sd": 2.32, "threshold": -5.87, "option_fixed": 0, "option_newly_wrong": 14, "option_changed": 53, "option_diff": -14, "control_changed_mean": 37, "verdict": "NOT MET"}, "D": {"control_mean": -15.25, "control_sd": 3.79, "threshold": -7.66, "option_fixed": 2, "option_newly_wrong": 8, "option_changed": 68, "option_diff": -6, "control_changed_mean": 74.1, "verdict": "MET"}}
+G7 {"postflop_differences": 0, "preflop_changed_uncovered": 0, "rulings_violations": {"short_allin_fold": 3}, "rulings_opportunities": {"deep_early_open_shove": 564, "vpip_floor_raise_or_call": 948, "aces_stack": 7, "short_allin_fold": 6}}
+scored 4952 of 4956 refused {"bounty_figures_missing": 4}
+```
+
+Reading of the failed bars, from the file: G4, NLH: the correlation of size with hand strength is -0.0665 on 228 option decisions against 0.0059 on 6,627 option-off decisions (PLO not judgeable, 21 decisions). G5: the cost law passed 3 of 5 runs. G6: audited sets A and B below the redraw control's threshold (A 0 fixed, 6 newly wrong; B 0 fixed, 14 newly wrong); D met (2 fixed, 8 newly wrong, against a control mean of -15.25). G7: 0 postflop differences and 0 uncovered preflop changes, and 3 violations of the short all-in ruling as the grade scores it (a fold facing an all in of under 3 big blinds while holding 20 or more) in 6 opportunities.
+
+The three G7 violations (from the grade's replay output, `grade/out/main.jsonl`) are one PLO4 cash hand, `25541e86-ad73-438d-aa46-871324ebc11a`: seats 5, 6 and 1 each face an all in of 2.32 big blinds holding 267, 301 and 425 big blinds, and the option folds on 20 of 20 seeds at each. The option-off arm folds the same three decisions (20, 19 and 20 of 20 seeds). The fold is the brain's protected preflop priced refusal (`phase13_reason_protected_preflop_priced_refusal`), which the option's priced answer kept; the option did not introduce it and did not correct it.
 
 ## Replay
 
-- Replay: NOT RUN (the audited replay is part of the one grade, run after a redraw control on the graded engine; owed with the grade, window from Dec 14 00:00 Chicago)
+- Replay: fixed 0; newlyWrong 6; changed 61; unchanged 1150; unjudged 54; set HVH48-A; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1211 of 1211
+- Replay: fixed 0; newlyWrong 14; changed 53; unchanged 2119; unjudged 39; set HVH48-B; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 2172 of 2293
+- Replay: fixed 2; newlyWrong 8; changed 68; unchanged 1307; unjudged 56; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1375 of 2532
