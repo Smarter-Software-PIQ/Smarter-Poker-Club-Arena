@@ -578,7 +578,7 @@ import {
   isHeroSeat,
   POT_ANCHOR_PCT,
   seatPodPx,
-  fitSeatToViewport,
+  fitTableSeats,
   tournamentPortraitSideLanes,
   scalerLayoutLeftPx,
   portraitTableTransform,
@@ -26081,27 +26081,20 @@ function LiveTablePage({
     const canvasLeft = canvasLeftPx;
     const heroPosRef =
       tableState.heroSeat > 0 ? seatRotationMap[tableState.heroSeat - 1]?.pos : undefined;
-    return seatRotationMap.map(({ pos }) =>
-      fitSeatToViewport(
-        pos,
-        seatCanvasSize,
-        seatStageWidth,
-        seatPodPx(
-          seatStageWidth,
-          heroPosRef ? pos === heroPosRef : isHeroSeat(pos),
-          seatCanvasSize.w,
-          {
-            seats: seatRotationMap.length,
-            canvasHeightPx: seatCanvasSize.h,
-            tournament: tableState.isTournament,
-            portraitViewport: isPortraitViewport,
-            landscape: isDesktopLandscapeActive,
-          }
-        ),
-        canvasLeft,
-        seatRotationMap.length
-      )
-    );
+    return fitTableSeats({
+      ring: seatRotationMap.map(({ pos }) => pos),
+      isHero: (pos) => (heroPosRef ? pos === heroPosRef : isHeroSeat(pos)),
+      canvas: seatCanvasSize,
+      stageWidthPx: seatStageWidth,
+      canvasLeftPx: canvasLeft,
+      portraitViewport: isPortraitViewport,
+      desktopRail: desktopFit.fit.eligible,
+      landscape: isDesktopLandscapeActive,
+      tournament: Boolean(tableState.isTournament),
+      outboardSideLanes: outboardTournamentSideLanes,
+      portraitTaper: tablePerspectiveTaper,
+      heroAtBottomCenter: preferredVisualSlot === 0,
+    });
   }, [
     seatRotationMap,
     seatCanvasSize,
@@ -26110,6 +26103,10 @@ function LiveTablePage({
     tableState.isTournament,
     isPortraitViewport,
     isDesktopLandscapeActive,
+    desktopFit.fit.eligible,
+    outboardTournamentSideLanes,
+    tablePerspectiveTaper,
+    preferredVisualSlot,
     canvasLeftPx,
   ]);
   // Published for the deferred chip flights; the ref is declared far above

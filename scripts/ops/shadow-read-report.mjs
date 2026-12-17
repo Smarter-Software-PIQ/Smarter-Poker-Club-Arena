@@ -27,6 +27,12 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  EXIT_UNKNOWN,
+  boundedReadTimeoutMs,
+  readFailure,
+  unknownVerdictLine,
+} from './read-only-query-lib.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -90,7 +96,8 @@ export function querySupabaseReadOnly(sql, { cwd = REPO_ROOT, supabaseWorkdir = 
     cwd: linkedWorkdir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 45_000,
+    // read-only: a bounded, longer timeout (read-only-query-lib; was a fixed 45 s that evening load ran past)
+    timeout: boundedReadTimeoutMs(),
     maxBuffer: 16 * 1024 * 1024,
   });
 
@@ -247,7 +254,10 @@ if (isDirectRun) {
       process.exitCode = exitCode;
     })
     .catch((err) => {
-      process.stderr.write(`Fatal error: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exitCode = 2;
+      // A read that failed or timed out has no answer: VERDICT=UNKNOWN, exit 3 (2026-12-17). Never a verdict.
+      const failure = readFailure(err);
+      process.stderr.write(`Fatal error: ${failure.detail}\n`);
+      process.stdout.write(`${unknownVerdictLine(failure)}\n`);
+      process.exitCode = EXIT_UNKNOWN;
     });
 }

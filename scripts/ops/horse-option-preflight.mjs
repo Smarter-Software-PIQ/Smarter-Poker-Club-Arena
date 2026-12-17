@@ -318,13 +318,21 @@ async function main() {
         ? run('bash', [join(root, 'scripts/ops/horse-flag-off-check.sh'), base.out, 'HEAD', '--scratch', scratch, '--set', 'full', '--json', json], root, 'flag-off')
         : null;
       if (!r) results.push({ id: 'flag-off', title: T, status: P.NOT_RUN, detail: '--run-flag-off needs --scratch <dir on the external SSD>', remedy: '', files: [] });
-      else results.push({ id: 'flag-off', title: T, status: r.status === 0 && /\b0 differences\b/.test(r.out) ? P.PASS : P.FAIL, detail: `exit ${r.status} in ${r.secs}s: ${tail(r.out, 2)}`, remedy: r.status === 0 ? '' : 'A difference with the option off is a behaviour change: find it (the report groups by receipt) and gate it on the option.', files: [] });
+      else {
+        // Three answers: CLEAN, DIFFERENCES, UNKNOWN. A refusal (UNKNOWN) is NOT RUN with its reason, never a FAIL.
+        const v = P.flagOffVerdict({ status: r.status, out: r.out });
+        results.push({ id: 'flag-off', title: T, status: v.status, detail: `${v.verdict} (exit ${r.status} in ${r.secs}s): ${v.verdict === 'UNKNOWN' ? v.reason : tail(r.out, 2)}`, remedy: v.verdict === 'UNKNOWN' ? `The flag-off check gave no answer: ${v.reason}. Fix that and run it again; this is not a difference.` : v.status === P.PASS ? '' : 'A difference with the option off is a behaviour change: find it (the report groups by receipt) and gate it on the option.', files: [] });
+      }
     } else if (a.flagOffReport) {
       const f = resolve(a.flagOffReport);
       const text = existsSync(f) ? readFileSync(f, 'utf8') : null;
       const headTime = Number(git(root, ['log', '-1', '--format=%ct', 'HEAD']).out) * 1000;
       const fresh = text !== null && statSync(f).mtimeMs >= headTime;
       const zero = text !== null && /(^|[^\d])0 differences\b|"differences"\s*:\s*0\b/.test(text);
+      const v = text === null ? null : P.flagOffVerdict({ report: text });
+      if (v && v.verdict === 'UNKNOWN') {
+        results.push({ id: 'flag-off', title: T, status: P.NOT_RUN, detail: `the report says the check gave no answer (UNKNOWN): ${v.reason}`, remedy: 'Fix the cause and run the flag-off check again; an UNKNOWN report is not a difference.', files: [] });
+      } else
       results.push({
         id: 'flag-off',
         title: T,
