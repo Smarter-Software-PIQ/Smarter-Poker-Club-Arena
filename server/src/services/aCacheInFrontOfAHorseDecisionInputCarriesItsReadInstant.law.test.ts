@@ -34,6 +34,7 @@ import { setOwnPublicHistoryAsOfReadForTest } from '../engine/horseDecision/ownP
 import type { HorseOwnHistoryServed } from '../engine/horseDecision/ownPublicHistoryProvenance.js';
 import { HorseOwnPublicHistoryCache } from '../engine/horseDecision/ownPublicHistory.js';
 import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import type { HorseObserverReadContext } from '../engine/HorseObserverReadContext.js';
 
 const serverSrc = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -204,4 +205,18 @@ it('a TTL cache in a Horse decision service that is not enumerated fails (a new 
       !(f in NOT_DECISION_INPUTS)
   );
   expect(unlisted).toEqual([]);
+});
+
+it('decision cost: serving with ownPublicHistoryIsAsOfItsRead on costs no more than off (the commit bookkeeping is O(1))', async () => {
+  await read();
+  // a cache hit runs synchronously to its return, so each call's whole serve path is timed here
+  const serve = (on: boolean) => () => {
+    setOwnPublicHistoryAsOfReadForTest(on);
+    for (let i = 0; i < 300; i++) {
+      noteHorseOwnHandCommitted({ ...context, dealtCount: 6 });
+      void readHorseOwnPublicHistory(context);
+    }
+  };
+  const cost = measureRelativeCost(serve(true), serve(false), { warmupRounds: 3, rounds: 9 });
+  expect(cost.ratio).toBeLessThanOrEqual(1.5);
 });

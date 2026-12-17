@@ -3,8 +3,8 @@ group: Process Defects
 options: [ownPublicHistoryIsAsOfItsRead]
 guards:
   [
-    aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts,
-    ownPublicHistoryAcrossARestart.law.test.ts,
+    server/src/services/aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts,
+    server/src/engine/horseDecision/ownPublicHistoryAcrossARestart.law.test.ts,
   ]
 ---
 

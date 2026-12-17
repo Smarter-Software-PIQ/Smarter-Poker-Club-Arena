@@ -7,12 +7,6 @@
     "since": "2026-12-17",
     "receipts": [
       {
-        "key": "horse_tournament_utility_work_budget_decided",
-        "consumer": "HorseLogic.decide (horseTournamentUtilityBudgetIsWork)",
-        "note": "a tournament utility evaluation ran on the work budget in this decision; it names the action decided (before: none, the option-off answer depended on machine load) (horseTournamentUtilityBudgetIsWork)",
-        "since": "2026-12-17"
-      },
-      {
         "key": "phase13_utility_work_budget_evaluated",
         "consumer": "HorseLogic joint_policy (horseTournamentUtilityBudgetIsWork)",
         "note": "a Phase 13 utility evaluation ran on the work budget (horseTournamentUtilityBudgetIsWork)",
@@ -147,5 +141,19 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseTournamentUtilityWorkBudget.ts": "the default-off work budget of the tournament utility arbiter (determ21, 2026-12-17, horseTournamentUtilityBudgetIsWork): unit budgets per site and the last-resort safety stop"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "noteTournamentUtilityWorkStop": [
+        2,
+        "horseTournamentUtilityBudgetIsWork counters (evaluated, work stop, safety stop): noteFire only, returns nothing and decides nothing"
+      ]
+    },
+    "outside": {
+      "opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()": [
+        2,
+        "horseTournamentUtilityBudgetIsWork: the work meter's last-resort safety clock is off in evidence and replay modes (teleLive false), so a replay is the live decision; the work count itself never reads the flag"
+      ]
+    }
   }
 }

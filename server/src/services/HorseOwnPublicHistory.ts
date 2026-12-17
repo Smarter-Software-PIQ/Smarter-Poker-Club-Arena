@@ -173,14 +173,11 @@ function lookupRawReadEntry(
 }
 
 /** The age bucket of a shared-cache hydration (telemetry; the TTL bounds it at 15 minutes). */
-export function horseOwnHistoryCacheAgeFeature(ageMs: number): string {
-  return ageMs < 60_000
-    ? 'horse_own_history_cache_age_under_1m'
-    : ageMs < 5 * 60_000
-      ? 'horse_own_history_cache_age_1_to_5m'
-      : ageMs < 10 * 60_000
-        ? 'horse_own_history_cache_age_5_to_10m'
-        : 'horse_own_history_cache_age_10_to_15m';
+export function noteHorseOwnHistoryCacheAge(ageMs: number): void {
+  if (ageMs < 60_000) noteFire('horse_own_history_cache_age_under_1m');
+  else if (ageMs < 5 * 60_000) noteFire('horse_own_history_cache_age_1_to_5m');
+  else if (ageMs < 10 * 60_000) noteFire('horse_own_history_cache_age_5_to_10m');
+  else noteFire('horse_own_history_cache_age_10_to_15m');
 }
 
 /**
@@ -420,9 +417,11 @@ function reportServed(
   info: HorseOwnHistoryServed,
   nowMs: number
 ): void {
-  noteFire(`horse_own_history_served_${info.source}`);
+  if (info.source === 'fresh') noteFire('horse_own_history_served_fresh');
+  else if (info.source === 'joined_flight') noteFire('horse_own_history_served_joined_flight');
+  else noteFire('horse_own_history_served_shared_cache');
   if (info.source === 'shared_cache') {
-    noteFire(horseOwnHistoryCacheAgeFeature(Math.max(0, nowMs - info.readAtMs)));
+    noteHorseOwnHistoryCacheAge(Math.max(0, nowMs - info.readAtMs));
     if (info.ownHandsSinceRead > 0) noteFire('horse_own_history_shared_cache_after_own_hand');
   }
   try {

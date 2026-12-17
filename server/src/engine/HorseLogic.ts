@@ -3127,10 +3127,16 @@ function noteTournamentUtilityWorkStop(
   site: 'phase7' | 'phase13',
   meter: TournamentUtilityWorkMeter
 ): void {
-  noteFire(`${site}_utility_work_budget_evaluated`);
   const stop = meter.stop();
-  if (stop === 'work') noteFire(`${site}_utility_work_budget_stopped`);
-  else if (stop === 'safety') noteFire(`${site}_utility_safety_stopped`);
+  if (site === 'phase13') {
+    noteFire('phase13_utility_work_budget_evaluated');
+    if (stop === 'work') noteFire('phase13_utility_work_budget_stopped');
+    else if (stop === 'safety') noteFire('phase13_utility_safety_stopped');
+  } else {
+    noteFire('phase7_utility_work_budget_evaluated');
+    if (stop === 'work') noteFire('phase7_utility_work_budget_stopped');
+    else if (stop === 'safety') noteFire('phase7_utility_safety_stopped');
+  }
 }
 
 function trustedTournamentContext(
@@ -18302,7 +18308,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   }
   // ownPublicHistoryIsAsOfItsRead PER-HAND RECEIPT (determ21, telemetry only): this decision hydrated its own public
   // history with the option on (a window as of its read, never past an own committed hand).
-  if (omahaDecideDepth === 1 && takeOwnHistoryAsOfReadHydrated() && telemetryOn(opts))
+  if (
+    omahaDecideDepth === 1 &&
+    takeOwnHistoryAsOfReadHydrated() &&
+    opts.ownPublicHistoryIsAsOfItsRead === true &&
+    telemetryOn(opts)
+  )
     noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {
     noteFire('omaha_record_own_cell_read');
@@ -29740,11 +29751,11 @@ export class HorseLogic {
                       opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()
                     )
                   : null;
-              input.withinBudget = phase13WorkMeter
-                ? phase13WorkMeter.withinBudget
-                : opts.phase13EvidenceMode && !teleLive
+              input.withinBudget =
+                opts.phase13EvidenceMode && !teleLive
                   ? () => true
                   : () => performance.now() - utilityStarted < 4;
+              if (phase13WorkMeter) input.withinBudget = phase13WorkMeter.withinBudget;
               const evaluated = evaluateTournamentUtilityDetailed(input);
               if (phase13WorkMeter) {
                 tournamentUtilityWorkBudgetPending = true;
