@@ -230,6 +230,7 @@ describe('a slow tournament hand leaves its evidence', () => {
     // Both report sites carry the table's mode and tournament.
     const reports = src.split('reportCashNextHandBreach({').slice(1);
     expect(reports.length).toBeGreaterThanOrEqual(2);
-    for (const r of reports) expect(r.slice(0, 200)).toContain('...this.nextHandBreachIdentity(');
+    for (const r of reports)
+      expect(r.slice(0, r.indexOf('});'))).toContain('...this.nextHandBreachIdentity(');
   });
 });
