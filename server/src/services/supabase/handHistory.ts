@@ -644,7 +644,7 @@ export async function logHandHistory(params: {
    * Written to ca_horse_hand_receipts after the commit, only for a hand a person was dealt into, detached:
    * it is not part of the hand row or its hash and can neither fail nor delay the save. Absent on most hands.
    */
-  horseOptionReceipts?: Readonly<Record<string, number>>;
+  horseOptionReceipts?: Readonly<Record<string, number>> | ReadonlyMap<string, number>;
   /**
    * THE TRIAL (2026-12-03, engine/HorseTrialHandReceipts.ts): this hand's trial receipts. Written to
    * ca_horse_trial_receipts after the commit, only for a hand a person was dealt into, detached, like
@@ -1375,12 +1375,21 @@ export async function logHandHistory(params: {
 
   // PER-HAND OPTION RECEIPTS (2026-11-25): one row per receipt, only for a committed hand a person was dealt
   // into, never for an all-Horse hand. Same fire-and-forget contract as the fact and review writes above.
+  // The table engine hands over the hand's own count (a Map, read here, after the commit, so a hand-ending fold's
+  // receipt noted after settlement is in it); other callers pass the plain count. Plain language only (no helper:
+  // logHandHistory is also evaluated outside this module); the writer re-checks every receipt text before a row.
+  const optionReceiptCounts: Readonly<Record<string, number>> | undefined =
+    params.horseOptionReceipts instanceof Map
+      ? params.horseOptionReceipts.size > 0
+        ? (Object.fromEntries(params.horseOptionReceipts) as Record<string, number>)
+        : undefined
+      : (params.horseOptionReceipts as Readonly<Record<string, number>> | undefined);
   if (
     handId &&
     inserted.settlementCommitted &&
-    handWritesOptionReceipts(rosterHasHuman, params.horseOptionReceipts)
+    handWritesOptionReceipts(rosterHasHuman, optionReceiptCounts)
   )
-    void writeHorseHandReceipts(handId, params.horseOptionReceipts);
+    void writeHorseHandReceipts(handId, optionReceiptCounts);
 
   // WHICH DECISION (2026-12-11): the receipts' pointers, same contract (own table, own writer, never awaited).
   if (

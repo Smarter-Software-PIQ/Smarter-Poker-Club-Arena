@@ -1,0 +1,3 @@
+# tests/heavy-sweeps-leave-the-hourly-break.law.test.ts
+
+Every sweep measured at 10 s or more per run on Supabase 2XL keeps its cron minutes (as `docs/attestation/cron-roster.tsv` records them) out of the hourly tournament break, :50 through :05 UTC, when every table pauses, resumes and posts its add-ons at once. `20261217185840` moved `union-integrity-sweep` (:03, 45 s avg / 137 s max), `club-tournament-leaderboard-fold` (:54), `ca-ratchet-watch-hourly` (:56) and `refresh-player-stats-hourly` (:51) out of it, and `db-saturation-selftest` off the minute it shared with `ca-pay-backed-payout-shortfalls-hourly` (2026-12-17).

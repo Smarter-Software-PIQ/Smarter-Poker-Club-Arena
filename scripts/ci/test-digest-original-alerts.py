@@ -416,3 +416,8 @@ subprocess.run(['node', str(root/'scripts/ci/test-digest-synthetic-drills.mjs')]
 # in this same required accounting job, after the original-alert cluster stops.
 subprocess.run([sys.executable, '-B', str(root/'scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py')],
                check=True, timeout=120)
+
+# The disk-wait watch (2026-12-17) reads the same infra samples; same required
+# accounting job, its own disposable cluster with pg_stat_statements preloaded.
+subprocess.run([sys.executable, '-B', str(root/'scripts/ci/test-disk-wait-watch-postgres.py')],
+               check=True, timeout=120)

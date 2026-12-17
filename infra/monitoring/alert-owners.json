@@ -175,6 +175,35 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "database_health"
     },
+    "EventDbBetweenHandsCallsWaiting": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/supabase/eventDatabaseBulkhead.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "table_liveness"
+    },
+    "SeatOperationSlowP95": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/seat-operation-latency.md"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts",
+      "incidentClass": "table_liveness"
+    },
+    "SeatOperationNearTimeout": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/seat-operation-latency.md"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts",
+      "incidentClass": "table_liveness"
+    },
     "EventDbBulkheadOpen": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -981,6 +1010,16 @@
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
+    },
+    "HorseBrainDecisionRecordsLost": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/HorseDecisionRecords.ts",
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "horse_brain"
     },
     "HorseBrainPolicyLedgerSilent": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",

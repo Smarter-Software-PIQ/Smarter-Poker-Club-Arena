@@ -11,6 +11,10 @@ run-name: Scoped Proofs After Publish ${{ github.event.workflow_run.head_sha }}
 # hours behind its production lock and three of its runs were cancelled. The
 # fast proofs only ever ran by hand.
 #
+# 2026-12-17: the live desktop table layout proof (run-desktop-table-layout-proof
+# in post-deploy-e2e.yml) joined them, so desktop gets the same after-publish
+# live layout check phones already had.
+#
 # This listener sends each scoped proof ONE dispatch per completed client
 # publish, for the exact SHA production serves at both public endpoints:
 #   - only after the publisher's one publish-to-origin job ran and succeeded;
@@ -101,7 +105,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Mint the estate App token for these two dispatches
+      - name: Mint the estate App token for these dispatches
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -110,7 +114,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: Smarter-Poker-Club-Arena
           permission-contents: write
-      - name: Send the hero celebration and cashier proofs once each
+      - name: Send the hero celebration, desktop table layout and cashier proofs once each
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PUBLISHED_SHA: ${{ needs.decide.outputs.sha }}

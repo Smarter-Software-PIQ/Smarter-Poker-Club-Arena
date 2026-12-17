@@ -55,6 +55,7 @@ import {
   atomicCashout,
   processLeavePending,
   readSeatWalletBalances,
+  type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import {
@@ -2097,16 +2098,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         monotonicMs,
       };
       // The breach span starts at this same completion stamp, on the
-      // monotonic clock (cash only, like the metric).
+      // monotonic clock. Cash and tournament tables both (2026-12-17): the
+      // cashDealGap metric stays cash only, the breach evidence does not.
       // dealHand can return without starting a hand and the loop re-arms
       // here; that wait ends now, like the metric's anchor.
       this.settleCashBreachSpan(
         'aborted',
         this.cashBreachSpan?.restEnded ? 'deal_not_started' : 'superseded'
       );
-      this.cashBreachSpan = this.isTournamentTable()
-        ? null
-        : new CashNextHandSpan(this.tableId, this.handCount, this.loopPhase, monotonicMs);
+      this.cashBreachSpan = new CashNextHandSpan(
+        this.tableId,
+        this.handCount,
+        this.loopPhase,
+        monotonicMs,
+        this.isTournamentTable() ? 'tournament' : 'cash'
+      );
     } catch {
       this.postHandCompletionStamp = null;
       this.cashBreachSpan = null;
@@ -2500,7 +2506,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     super.setLoopPhase(phase);
     this.accrueGapPhase(Date.now());
     // `?.` on purpose: the base constructor runs this before field initialisers.
-    this.cashBreachSpan?.enter(phase, ServerTableEngineDealing.cashBreachExclusion(phase));
+    const span = this.cashBreachSpan;
+    if (span) span.enter(phase, this.nextHandBreachExclusion(span.mode, phase));
   }
 
   // One bounded current/last hand, released with this engine; no fleet history.
@@ -2520,6 +2527,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const { gapMs, stages } = span.close();
       reportCashNextHandBreach({
         tableId: span.tableId,
+        ...this.nextHandBreachIdentity(span),
         handNumber: span.handNumber,
         nextHandNumber: null,
         outcome,
@@ -2608,6 +2616,38 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return ServerTableEngineDealing.IDLE_LOOP_PHASES.has(phase) ? phase : null;
   }
 
+  /**
+   * The legitimate waits of a tournament gap (2026-12-17), named for the cause
+   * the structure owns. A balancing park, a break, hand-for-hand, a final-table
+   * deal, the maintenance break, the rebuy pause and closeout are waits the
+   * tournament asked for; anything else over the limit is a real delay. Read
+   * from the pause owners at the instant the gate's phase is stamped.
+   */
+  private nextHandBreachExclusion(mode: 'cash' | 'tournament', phase: string): string | null {
+    if (mode !== 'tournament') return ServerTableEngineDealing.cashBreachExclusion(phase);
+    if (phase === 'tournament_move_pause' || phase === 'idle_seat_moves') return 'balance_park';
+    if (phase === 'terminal_closeout_pause') return 'terminal_closeout';
+    if (phase === 'parked_for_pause') {
+      if (this.maintenancePaused) return 'maintenance_break';
+      if (this.finalTableDealPaused) return 'final_table_deal';
+      if (this.tournamentMovePauseOwners.size > 0) return 'balance_park';
+      if (this.weeklyPayoutPauseOwners.size > 0) return 'weekly_payout_pause';
+      if (this.handForHandPaused)
+        return this.pauseRequiresExplicitResume || this.holdBeforeNextHand
+          ? 'tournament_break'
+          : 'hand_for_hand';
+      return 'parked_for_pause';
+    }
+    return ServerTableEngineDealing.cashBreachExclusion(phase);
+  }
+
+  /** Mode and tournament for a breach line from this table. */
+  private nextHandBreachIdentity(span: CashNextHandSpan) {
+    return span.mode === 'tournament'
+      ? { mode: 'tournament' as const, tournamentId: this.tableInfo?.tournament_id ?? null }
+      : { mode: 'cash' as const };
+  }
+
   /** The completed hand's settlement spans for a breach line; in memory only. */
   private cashBreachSettlement(handNumber: number | null) {
     try {
@@ -2636,7 +2676,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private gapPhaseSinceMs = 0;
   private gapHadRebuyPause = false;
   private cashDealGapAnchorMs: number | null = null;
-  /** The open hand-end to next-deal wait on the monotonic clock (cash only). */
+  /** The open hand-end to next-deal wait on the monotonic clock (cash and tournament; span.mode says which). */
   private cashBreachSpan: CashNextHandSpan | null = null;
   private gapSawIdle = false;
 
@@ -2773,6 +2813,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
         const knownLeaving = this.confirmedKnownLeavingSeats();
+        const dealWait = haltedSweep ? undefined : this.departureDealWait();
         const launchedSweep = runWithEventDbPriority('high', () => {
           rawSweep = processLeavePending(
             this.tableId,
@@ -2793,7 +2834,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               if (haltedSweep) this.queuedLeaveProbeDone = false;
               this.markCashoutOutcomeUnconfirmed(occupancyId);
             },
-            ...(knownLeaving.length > 0 ? [knownLeaving] : [])
+            // 2026-12-17: the deal waits for these cash-outs at most
+            // DEPARTURE_DEAL_WAIT_MS; a slower one finishes alongside it.
+            ...((dealWait
+              ? [knownLeaving.length > 0 ? knownLeaving : undefined, dealWait]
+              : knownLeaving.length > 0
+                ? [knownLeaving]
+                : []) as LeavePendingTrailingArgs)
           );
           return rawSweep;
         });
@@ -2946,6 +2993,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.postHandLeaveSweepCleanForNextHand = false;
       return [];
     }
+    const dealWait = this.departureDealWait();
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -2961,7 +3009,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.noteLightningDeferredLeave(userId, occupancyId);
       },
       undefined,
-      (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
+      (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
+      // 2026-12-17: the idle loop's safety net deals next too; same bound.
+      ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
     );
   }
 
@@ -5111,6 +5161,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (breachSpan && breachEnd && breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS) {
         reportCashNextHandBreach({
           tableId: this.tableId,
+          ...this.nextHandBreachIdentity(breachSpan),
           handNumber: breachSpan.handNumber,
           nextHandNumber: handNumber,
           outcome: 'dealt',
@@ -6034,6 +6085,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             attempt.started = true;
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
+            this.endParkedBetweenHands();
             // Causal Hand-for-Hand one-hand release (Wave 4B): re-arm pauseAfterHand()
             // at the exact instant the released hand starts, never via a 500ms timer race.
             if (this.armPauseOnNextHandStart) {

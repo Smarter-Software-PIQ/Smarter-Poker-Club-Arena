@@ -107,7 +107,11 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     );
     expect(leaveFn).toContain('dispatchedOccupancies');
     expect(leaveFn).toContain('dispatchedUsers');
-    expect(leaveFn).toContain('await Promise.all(tasks);');
+    // 2026-12-17 (ALeavingSeatsCashOutDoesNotHoldTheDeal.law.test.ts): still one
+    // parallel join of every seat's cash-out; the deal may stop waiting for it
+    // after the bound, and without a bound it is awaited whole, as before.
+    expect(leaveFn).toContain('const all = Promise.all(tasks);');
+    expect(leaveFn).toContain('await all;');
     expect(leaveFn).toContain('if (tasks.length > 0) await Promise.allSettled(tasks);');
 
     const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
@@ -130,7 +134,7 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     const client = read('server/src/services/supabase/client.ts');
     expect(client).toContain('export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;');
     expect(client).toContain('export async function warmSupabaseKeepAlivePool(');
-    expect(client).toContain('/rest/v1/');
+    expect(client).toContain("export const SUPABASE_KEEP_ALIVE_WARM_PATH = '/auth/v1/health';");
 
     const gameServer = read('server/src/GameServer.ts');
     expect(gameServer).toContain('warmSupabaseKeepAlivePool');
