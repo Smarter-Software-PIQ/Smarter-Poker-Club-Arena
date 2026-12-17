@@ -24,6 +24,19 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
 
+-- Insert-if-absent then update, like 20261214081401: the row is identical on a
+-- database that has it (production) and on one that does not (a schema-only
+-- rehearsal copy), and on a re-run.
+INSERT INTO smarter_private.reliability_alert_classes
+  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+   default_severity, escalate_immediately, is_incident, note)
+SELECT 100, '%', 'AddOnBreakLeftHorsesUnserved', '%', 'tournament_lifecycle',
+       'critical', false, true, ''
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes
+    WHERE source_pattern = '%' AND alertname_pattern = 'AddOnBreakLeftHorsesUnserved'
+      AND severity_pattern = '%');
+
 UPDATE smarter_private.reliability_alert_classes
    SET default_severity = 'critical',
        note = 'infra/monitoring/tournament-rules.yml: the 60-second add-on break closed with Horses still waiting for the add-on; a tournament defect that needs action (20261214081401, 20261217134637)'
