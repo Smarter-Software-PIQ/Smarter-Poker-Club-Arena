@@ -383,7 +383,7 @@ BEGIN
     v_settle := gen_random_uuid();
     INSERT INTO public.hand_atomic_commits (table_id, hand_number, hand_id, payload_hash, stack_result)
     SELECT day2, 2000000000 + k, v_hand, repeat('e', 64),
-           jsonb_build_object('success', true, 'hand_id', v_settle, 'written', jsonb_object_agg(s.user_id::text, s.stack))
+           jsonb_build_object('success', true, 'hand_id', v_settle, 'table_id', day2::text, 'hand_number', (2000000000 + k)::text, 'written', jsonb_object_agg(s.user_id::text, s.stack))
       FROM public.table_seats s WHERE s.table_id = day2 AND s.left_at IS NULL;
     INSERT INTO public.settlement_idempotency_keys (table_id, hand_id, status, result, attempt_count, first_attempt_at, last_attempt_at, completed_at)
     SELECT day2, v_settle, 'succeeded',
