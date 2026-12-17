@@ -334,10 +334,72 @@ trap 'request_stop "push step exceeded ${AGENT_PUSH_PUSH_TIMEOUT_SECONDS}s timeo
 # holder is this shell's pid: a lock the calling wrapper holds stays held.
 PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"
 PUSH_LOCK_TAKEN=
+# The shared clone's git common directory, read once while the worktree is
+# certainly here: a release must still work after the worktree is deleted.
+PUSH_LOCK_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+PUSH_LOCK_TREE=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+
+# A RELEASE IS BOUNDED AND NEVER NEEDS THE WORKTREE (2026-12-17). Two pushes
+# (fix/wq-ci-dr-push, fix/wq-rc-mig-ops) sat 4.9 days in their exit path: the
+# release was a foreground `node <worktree>/scripts/ops/push-lock.mjs release`
+# with no time limit, so when that node blocked (one worktree, on the external
+# SSD, had been deleted under it) bash could not even run its TERM trap, the
+# watcher looped once a second beside it, and the live pid held a heavy-queue
+# slot the whole time. Now the release runs from the clone's common directory,
+# is given AGENT_PUSH_LOCK_RELEASE_SECONDS (default 20) and is then terminated,
+# and when the worktree or the helper is gone it drops the clone lock directly
+# (only a lock whose owner line records this pid and the helper's marker).
+# Never fatal: a lock left behind is reclaimed by the next acquire once this
+# pid is gone.
+push_lock_drop_direct() {
+  local d owner
+  [ -n "$PUSH_LOCK_COMMON" ] || return 1
+  d="$PUSH_LOCK_COMMON/ca-push-lock"
+  owner=$(head -n 1 "$d/owner" 2>/dev/null) || return 1
+  case "$owner" in
+    *" pid=$1 "*"via scripts/ops/push-lock.mjs"*)
+      rm -f "$d/owner" 2>/dev/null
+      rmdir "$d" 2>/dev/null
+      return 0
+      ;;
+  esac
+  return 1
+}
+push_lock_release_bounded() {
+  local pid=$1 limit=${AGENT_PUSH_LOCK_RELEASE_SECONDS:-20} job ticks=0 rc
+  case "$limit" in '' | *[!0-9]*) limit=20 ;; esac
+  if [ ! -d "$PUSH_LOCK_TREE" ] || [ ! -f "$PUSH_LOCK_JS" ]; then
+    # The worktree (and the helper in it) is gone: no node, no wait.
+    push_lock_drop_direct "$pid" && return 0
+    return 1
+  fi
+  if [ -n "$PUSH_LOCK_COMMON" ] && [ -d "$PUSH_LOCK_COMMON" ]; then
+    (cd "$PUSH_LOCK_COMMON" 2>/dev/null || cd /; CA_PUSH_LOCK_GIT_COMMON_DIR=$PUSH_LOCK_COMMON exec node "$PUSH_LOCK_JS" release --pid "$pid") </dev/null >&2 &
+  else
+    node "$PUSH_LOCK_JS" release --pid "$pid" </dev/null >&2 &
+  fi
+  job=$!
+  while kill -0 "$job" 2>/dev/null; do
+    if [ "$ticks" -ge $((limit * 4)) ]; then
+      kill -TERM "$job" 2>/dev/null
+      sleep 1
+      kill -KILL "$job" 2>/dev/null
+      wait "$job" 2>/dev/null
+      say "WARNING: the push-lock release for pid $pid did not finish within ${limit}s (AGENT_PUSH_LOCK_RELEASE_SECONDS); terminated it."
+      push_lock_drop_direct "$pid"
+      return 1
+    fi
+    sleep 0.25
+    ticks=$((ticks + 1))
+  done
+  wait "$job"
+  rc=$?
+  return "$rc"
+}
 release_push_lock() {
   [ -n "$PUSH_LOCK_TAKEN" ] || return 0
   PUSH_LOCK_TAKEN=
-  node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >&2 || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
+  push_lock_release_bounded "$MAIN_PID" || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
 }
 trap 'stop_watcher; release_push_lock; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
 
@@ -464,9 +526,7 @@ MAIN_START=$(pid_start "$MAIN_PID")
           say "STOPPED: the helper itself was killed; its watcher terminated the step it was running. Read the remote ref before reporting."
         fi
       fi
-      if [ -f "$PUSH_LOCK_JS" ]; then
-        node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >/dev/null 2>&1 || true
-      fi
+      push_lock_release_bounded "$MAIN_PID" >/dev/null 2>&1 || true
       [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"
       exit 0
     fi

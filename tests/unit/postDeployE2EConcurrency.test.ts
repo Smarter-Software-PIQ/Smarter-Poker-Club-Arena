@@ -92,13 +92,15 @@ describe('post-deploy E2E concurrency', () => {
         new RegExp(`${spec.replaceAll('.', '\\.')}[\\s\\S]{0,120}--workers=1 --retries=0`)
       );
     }
-    const sweep = workflow.slice(
-      workflow.indexOf('run_suite sweep.json'),
-      workflow.indexOf('sweep_rc=$?')
-    );
+    // Since 2026-12-17 the sweep runs in parallel shard jobs, each on its own
+    // isolated account, and each shard stays one worker with no retries.
+    const shardJob = workflow.slice(workflow.indexOf('  production-e2e-sweep-shard:'));
+    const sweep = shardJob.slice(0, shardJob.indexOf('sweep_rc=$?'));
     expect(sweep).toContain('production-mobile-lobby-chrome.spec.ts');
     expect(sweep).toContain('production-row-channel-owners.spec.ts');
-    expect(sweep).toContain('--reporter=line,json --workers=1 --retries=0');
+    expect(sweep).toContain(
+      'run_suite sweep.json $SWEEP_SPECS --reporter=line,json --workers=1 --retries=0'
+    );
     expect(sweep).not.toContain('--workers=2');
   });
 

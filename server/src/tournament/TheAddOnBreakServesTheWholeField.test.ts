@@ -14,6 +14,7 @@ import { tournamentAddOnBreakUnservedTotal } from '../observability/engineInstru
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import type { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
+import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 const eventId = '00000000-0000-4000-8000-000000000188';
@@ -175,8 +176,8 @@ it('offers a 186-horse field in one pass inside the 60-second add-on break', asy
   expect(f.receipts.size).toBe(186);
   expect(f.load.calls).toBe(186);
   expect(f.load.max).toBe(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
-  // In-flight arithmetic follows ADD_ON_BREAK_CONCURRENCY (3 since lead-20's
-  // December 14 ruling; this mock does not serialize, unlike production).
+  // In-flight arithmetic follows ADD_ON_BREAK_CONCURRENCY (this mock does not
+  // serialize, unlike production).
   const passes = Math.ceil(186 / TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
   expect(Date.now() - began).toBeLessThanOrEqual(passes * 300 + 1_000);
   expect(Date.now() - began).toBeLessThan(60_000);
@@ -462,27 +463,65 @@ it('a field that fits the break raises no alarm', async () => {
   expect(tournamentAddOnBreakUnservedTotal.get() - before).toBe(0);
 });
 
-/* THREE IN FLIGHT KEEP THE LOCK BUSY (lane lead-20 ruling, December 14, 2026).
-   The measured shape of one production add-on (addoncap20, Nightly 35K of
-   December 12): about 130 ms outside the event's lock (request plus reply) and
-   about 130 ms holding it. A person buying through process_tournament_rebuy
-   joins the same lock queue in arrival order. This model runs the same 652-Horse
-   field at 8 and at 3 in flight: the Horses served in the break must not drop,
-   and the person must queue behind far fewer Horse purchases. */
-async function lockModelRun(concurrency: number) {
+/* THE MEASURED SHAPE OF ONE ADD-ON PURCHASE (lane lead-21, December 17, 2026).
+
+   The December 14 model in this place ("about 130 ms outside the event's lock,
+   about 130 ms inside: three in flight serve as many as eight", 454 against
+   459) was never measured, and the live breaks disproved it. These are the
+   production timings, read from tournament_participant_funding_receipts (the
+   transaction's start and the receipt's own clock) and the gateway's request
+   log:
+
+   QUIET DATABASE. Morning Free Buy, December 14 09:33 Chicago, eight in
+   flight: 280 purchases in 31.9 s, one every 114 ms, the lock never idle (278
+   of 280 commits had a purchase already waiting). Morning Free Buy, December
+   16 09:33, three in flight: the same 112 ms per purchase whenever one was
+   waiting, but 78 of 274 commits found none, one purchase every 128 ms: 13%
+   of the lock's time lost. The time a purchase spends outside the lock that
+   reproduces both in this model: about 240 ms.
+
+   BUSY DATABASE. Nightly 35K, December 16 20:53, three in flight: 222 ms per
+   purchase with one waiting (deciles below; 108 ms on December 12 before the
+   database was halved), one every 237 ms overall, 245 of 679 Horses served.
+   Outside the lock, by the same fit: about 440 ms.
+
+   So eight keeps the lock busy where three did not, and on the busy database
+   neither serves the field: the lock's own pace, about 60 s / 222 ms, is the
+   ceiling whatever the engine sends. */
+const QUIET_DATABASE = {
+  // Commit-to-commit gaps with a purchase waiting, 5th to 95th percentile.
+  holdMs: [88, 93, 97, 100, 102, 105, 108, 113, 127, 148],
+  outsideMs: 240,
+};
+const BUSY_DATABASE = {
+  holdMs: [151, 169, 179, 191, 203, 212, 223, 234, 259, 344],
+  outsideMs: 440,
+};
+
+async function measuredBreakRun(
+  concurrency: number,
+  timings: { holdMs: number[]; outsideMs: number },
+  horses: number
+) {
   vi.restoreAllMocks();
   const saved = TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY;
   (TournamentManagerBase as any).ADD_ON_BREAK_CONCURRENCY = concurrency;
   try {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-13T02:53:14.371Z'));
-    const f = field(652, 0);
-    const outsideMs = 65; // each way
-    const holdMs = 130;
+    vi.setSystemTime(new Date('2026-12-17T02:53:00.000Z'));
+    const windowMs = 60_000;
+    // The period's own deadline, on the same fake clock as every hold.
+    let closed = false;
+    setTimeout(() => (closed = true), windowMs);
+    const f = field(horses, 0);
     let tail: Promise<void> = Promise.resolve();
     let queued = 0;
     let holding = false;
-    const enterLock = async (): Promise<number> => {
+    let turn = 0;
+    let heldMsSoFar = 0;
+    // The event's lock: one holder, arrival order, the period checked under it.
+    const enterLock = async (): Promise<{ ahead: number; waitedMs: number; open: boolean }> => {
+      const heldMsAtArrival = heldMsSoFar;
       const ahead = queued + (holding ? 1 : 0);
       queued++;
       const previous = tail;
@@ -490,52 +529,129 @@ async function lockModelRun(concurrency: number) {
       tail = new Promise<void>((done) => (release = done));
       await previous;
       queued--;
+      // Every hold that ended while this one queued, the holder's in full.
+      const waitedMs = heldMsSoFar - heldMsAtArrival;
+      if (closed) {
+        release();
+        return { ahead, waitedMs, open: false };
+      }
       holding = true;
+      // Every decile once in ten purchases, in a fixed scattered order.
+      const holdMs = timings.holdMs[(turn++ * 7) % timings.holdMs.length];
       await new Promise<void>((done) => setTimeout(done, holdMs));
+      heldMsSoFar += holdMs;
       holding = false;
       release();
-      return ahead;
+      return { ahead, waitedMs, open: true };
     };
-    const personAhead: number[] = [];
+    const people: Array<{ ahead: number; waitedMs: number }> = [];
     let horseCalls = 0;
     vi.mocked(supabase.rpc).mockImplementation((async (_name: string, args: any) => {
-      horseCalls++;
+      const callNumber = ++horseCalls;
       f.load.inFlight++;
       f.load.max = Math.max(f.load.max, f.load.inFlight);
-      await new Promise<void>((done) => setTimeout(done, outsideMs));
-      // A person's add-on arrives mid-break, through the same lock.
-      if (horseCalls % 50 === 0) void enterLock().then((ahead) => personAhead.push(ahead));
-      await enterLock();
-      f.receipts.add(args.p_user_id);
-      await new Promise<void>((done) => setTimeout(done, outsideMs));
+      await new Promise<void>((done) => setTimeout(done, timings.outsideMs / 2));
+      // A person's add-on arrives mid-break from the browser, at the same lock.
+      if (callNumber % 50 === 0) void enterLock().then((seen) => people.push(seen));
+      const turnTaken = await enterLock();
+      if (turnTaken.open) f.receipts.add(args.p_user_id);
+      await new Promise<void>((done) => setTimeout(done, timings.outsideMs / 2));
       f.load.inFlight--;
+      if (!turnTaken.open)
+        return {
+          data: null,
+          error: { message: 'Add-On Period Is Closed Or The Prize Pool Is Already Finalized' },
+        } as any;
       return { data: { success: true }, error: null } as any;
     }) as any);
-    const m = new Harness(60_000, 'addon_break');
+    const m = new Harness(windowMs, 'addon_break');
+    const before = tournamentAddOnBreakUnservedTotal.get();
     const pass = m.offer();
     await vi.runAllTimersAsync();
     await pass;
-    return { served: f.receipts.size, max: f.load.max, worstPersonWait: Math.max(...personAhead) };
+    const meanHoldMs = timings.holdMs.reduce((sum, ms) => sum + ms, 0) / timings.holdMs.length;
+    return {
+      served: f.receipts.size,
+      max: f.load.max,
+      lockPace: windowMs / meanHoldMs,
+      alarmed: tournamentAddOnBreakUnservedTotal.get() - before,
+      people: people.length,
+      worstPersonAhead: Math.max(...people.map((p) => p.ahead)),
+      worstPersonWaitMs: Math.max(...people.map((p) => p.waitedMs)),
+    };
   } finally {
     (TournamentManagerBase as any).ADD_ON_BREAK_CONCURRENCY = saved;
   }
 }
 
-it('three in flight serve as many Horses as eight, and a person waits behind about two', async () => {
-  expect(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY).toBe(3);
-  const eight = await lockModelRun(8);
-  const three = await lockModelRun(3);
-  expect(eight.max).toBe(8);
+it('at the measured purchase times the shipped pool keeps the lock busy, and three does not', async () => {
+  const shipped = await measuredBreakRun(
+    TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY,
+    QUIET_DATABASE,
+    700
+  );
+  const three = await measuredBreakRun(3, QUIET_DATABASE, 700);
+  // The pool in force serves at the lock's own pace (measured at eight on
+  // December 14: one purchase per 114 ms against 111 ms with one waiting).
+  expect(shipped.served).toBeGreaterThanOrEqual(Math.floor(shipped.lockPace * 0.97));
+  // Three in flight reproduce what was measured live on December 16: about a
+  // tenth of the lock's time idle (7.84 a second against 8.74).
   expect(three.max).toBe(3);
-  // The lock is the bottleneck either way: about 60 s / 130 ms.
-  expect(eight.served).toBeGreaterThan(440);
-  expect(eight.served).toBeLessThan(652);
-  // Same Horses served, within the few eight left in flight at the deadline.
-  expect(three.served).toBeGreaterThanOrEqual(eight.served - 8);
-  // A person queues behind the Horse purchases already at the lock (model run
-  // December 14: 6 at eight in flight, 1 at three).
-  expect(eight.worstPersonWait).toBeGreaterThanOrEqual(5);
-  expect(three.worstPersonWait).toBeLessThanOrEqual(2);
+  expect(three.served / three.lockPace).toBeGreaterThan(0.84);
+  expect(three.served / three.lockPace).toBeLessThan(0.92);
+  expect(shipped.served).toBeGreaterThan(three.served * 1.08);
+});
+
+it('on the busy database the lock, not the pool, is the ceiling: the Nightly field is not served and the miss is an alarm', async () => {
+  const shipped = await measuredBreakRun(
+    TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY,
+    BUSY_DATABASE,
+    679
+  );
+  const three = await measuredBreakRun(3, BUSY_DATABASE, 679);
+  // Three in flight: the live result of December 16 (245 in 57.8 s is 254 a
+  // minute), within a few purchases.
+  expect(three.served).toBeGreaterThan(240);
+  expect(three.served).toBeLessThan(268);
+  // The pool in force regains the idle share and nothing more: about
+  // 60 s / 217 ms. Four hundred Horses are still unserved, and counted.
+  expect(shipped.served).toBeGreaterThanOrEqual(three.served);
+  expect(shipped.served).toBeGreaterThanOrEqual(Math.floor(shipped.lockPace * 0.97));
+  expect(shipped.served).toBeLessThanOrEqual(Math.ceil(shipped.lockPace) + 1);
+  expect(shipped.served).toBeLessThan(300);
+  expect(shipped.alarmed).toBe(679 - shipped.served);
+});
+
+it('a person waits behind the purchases in flight at most, never behind the field', async () => {
+  const run = await measuredBreakRun(
+    TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY,
+    BUSY_DATABASE,
+    679
+  );
+  expect(run.max).toBe(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
+  expect(run.people).toBeGreaterThanOrEqual(5);
+  expect(run.worstPersonAhead).toBeLessThanOrEqual(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
+  // Even at the slowest measured purchase (344 ms) for every one ahead.
+  expect(run.worstPersonWaitMs).toBeLessThanOrEqual(
+    TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY * 344
+  );
+});
+
+it('declares the held field to the database bulkhead for the purchase pass, and releases it', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-17T02:53:00.000Z'));
+  const release = vi.fn();
+  const hold = vi.spyOn(eventDatabaseBulkhead, 'holdFieldForAddOnBreak').mockReturnValue(release);
+  const f = field(40, 100);
+  const m = new Harness(60_000, 'addon_break');
+  const pass = m.offer();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(hold).toHaveBeenCalledWith(eventId);
+  expect(release).not.toHaveBeenCalled();
+  await vi.runAllTimersAsync();
+  await pass;
+  expect(f.receipts.size).toBe(40);
+  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('counts only the horses the break ran out of time for, not refusals the rule makes', () => {

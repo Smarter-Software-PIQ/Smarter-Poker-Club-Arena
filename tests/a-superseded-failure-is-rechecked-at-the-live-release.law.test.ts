@@ -130,7 +130,9 @@ describe('a superseded failure is re-checked at the live release', () => {
     expect(WORKFLOW).not.toContain('scripts/ci/classify-superseded-failure.mjs');
     const calls =
       WORKFLOW.match(/scripts\/ci\/recheck-superseded-failures\.mjs --report \S+/g) || [];
-    expect(calls).toHaveLength(5);
+    // Six since 2026-12-17: the sweep shard job carries the client job's
+    // run_suite verbatim (tests/the-sweep-shards-cover-every-suite.law.test.ts).
+    expect(calls).toHaveLength(6);
     for (const report of [
       'e2e-report/lightning-operator.json',
       'e2e-report/cashier.json',

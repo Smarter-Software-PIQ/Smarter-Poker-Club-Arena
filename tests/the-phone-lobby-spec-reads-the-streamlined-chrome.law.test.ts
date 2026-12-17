@@ -9,7 +9,11 @@ import {
   liveCashGameIds,
   missingFixtureError,
   proveCashGameCountAbsence,
+  SPECTATOR_GAME_CAP,
+  SPECTATOR_GAME_FLOOR,
+  spectatorGameTarget,
 } from './e2e/support/productionFixture';
+import { readdirSync } from 'node:fs';
 
 /**
  * THE PHONE LOBBY SPEC READS THE STREAMLINED CHROME (Post-Deploy E2E
@@ -30,6 +34,13 @@ import {
  *   - fewer than four live cash games is a proved PRODUCTION_LACKS_FIXTURE
  *     non-verdict, and a lobby that shows fewer than the catalogue holds stays
  *     red as a selector miss.
+ *
+ * 2026-12-17: production runs low volume on purpose, so "fewer than four" was
+ * the normal state and the proof certified nothing for days (Post-Deploy E2E
+ * 50009929325, 50031564626). It now opens every live cash game the catalogue
+ * reports, up to the four-page cap and never fewer than two, and only fewer
+ * than two is a non-verdict. No production spec may demand a fixed count of
+ * live cash games above that floor again.
  */
 
 const ROOT = join(__dirname, '..');
@@ -68,11 +79,78 @@ describe('production-mobile-lobby-chrome.spec.ts follows it', () => {
     expect(SPEC).toContain("getByRole('button', { name: 'Most Players', exact: true })");
   });
 
-  it('classifies fewer than four live cash games honestly', () => {
-    expect(SPEC).toContain('proveCashGameCountAbsence(4, shown, await cashCatalogue)');
+  it('opens what the catalogue holds and classifies fewer than two honestly', () => {
+    expect(SPEC).toContain('const target = spectatorGameTarget(catalogueRows);');
+    expect(SPEC).toContain('proveCashGameCountAbsence(target, shown, catalogueRows)');
+    expect(SPEC).toContain('.toHaveCount(target + 1);');
+    expect(SPEC).not.toMatch(/proveCashGameCountAbsence\(4,/);
     expect(SPEC).not.toMatch(
       /expect\.poll\(\(\) => cards\.count\(\)\)\.toBeGreaterThanOrEqual\(4\);/
     );
+  });
+});
+
+describe('spectatorGameTarget', () => {
+  const row = (id: string, players: number) => ({
+    id,
+    cluster_id: null,
+    current_players: players,
+    status: 'active',
+    club_id: 'club',
+  });
+  const live = (n: number) => Array.from({ length: n }, (_, i) => row(`t${i}`, 2));
+
+  it('opens every live game up to the page cap, never fewer than the floor', () => {
+    expect(SPECTATOR_GAME_CAP).toBe(4);
+    expect(SPECTATOR_GAME_FLOOR).toBe(2);
+    expect(spectatorGameTarget(live(0))).toBe(2);
+    expect(spectatorGameTarget(live(1))).toBe(2);
+    expect(spectatorGameTarget(live(2))).toBe(2);
+    expect(spectatorGameTarget(live(3))).toBe(3);
+    expect(spectatorGameTarget(live(4))).toBe(4);
+    expect(spectatorGameTarget(live(9))).toBe(4);
+  });
+
+  it('keeps the cap when the catalogue was not read, so an unread catalogue stays red', () => {
+    expect(spectatorGameTarget(null)).toBe(4);
+    const unread = missingFixtureError(
+      proveCashGameCountAbsence(spectatorGameTarget(null), [], null)
+    );
+    expect(unread.message.startsWith(FIXTURE_ABSENCE_UNPROVEN)).toBe(true);
+  });
+
+  it('the cap is the client page cap', () => {
+    expect(read('src/pages/MultiTablePage.tsx')).toContain(
+      `const MAX_TABLES = ${SPECTATOR_GAME_CAP};`
+    );
+  });
+
+  it('a two-game floor is a non-verdict only below two, and a miss at two stays red', () => {
+    const one = [row('a', 2)];
+    expect(
+      missingFixtureError(proveCashGameCountAbsence(spectatorGameTarget(one), [], one)).message
+    ).toMatch(/^PRODUCTION_LACKS_FIXTURE cash\/2\+live-games\/running:/);
+    const two = [row('a', 2), row('b', 3)];
+    expect(
+      missingFixtureError(proveCashGameCountAbsence(spectatorGameTarget(two), ['a'], two)).message
+    ).toMatch(new RegExp(`^${SELECTOR_MISSED_FIXTURE}`));
+  });
+});
+
+describe('no production spec demands a fixed live cash game count above the floor', () => {
+  it('every proveCashGameCountAbsence call in a production spec takes a derived target', () => {
+    const e2e = join(ROOT, 'tests', 'e2e');
+    const specs = readdirSync(e2e).filter((name) => /^production-.*\.spec\.ts$/.test(name));
+    expect(specs.length).toBeGreaterThan(0);
+    for (const name of specs) {
+      const source = read(`tests/e2e/${name}`);
+      for (const match of source.matchAll(/proveCashGameCountAbsence\(\s*(\d+)\s*,/g)) {
+        expect(
+          Number(match[1]),
+          `${name} demands ${match[1]} live cash games; derive the count with spectatorGameTarget`
+        ).toBeLessThanOrEqual(SPECTATOR_GAME_FLOOR);
+      }
+    }
   });
 });
 

@@ -98,7 +98,10 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
   it('3. parallelizes leave_pending & evictExpiredSitOuts and avoids table_unlock recount lock race with heldDepartures', () => {
     const seats = read('server/src/services/supabase/seats.ts');
     const leaveFn = sliceMethod(seats, 'export async function processLeavePending(');
-    expect(leaveFn).toContain('knownLeavingSeats?: readonly PendingLeaveSeat[]');
+    // KnownLeavingSeat is PendingLeaveSeat plus the cash-out started during the
+    // push (2026-12-17, AHeldDepartureCashesOutDuringThePush.law.test.ts).
+    expect(leaveFn).toContain('knownLeavingSeats?: readonly KnownLeavingSeat[]');
+    expect(seats).toContain('export type KnownLeavingSeat = PendingLeaveSeat & {');
     expect(leaveFn).toContain(
       'const pendingSeatsPromise = readLeavePendingSeats(tableId, diagnostic);'
     );

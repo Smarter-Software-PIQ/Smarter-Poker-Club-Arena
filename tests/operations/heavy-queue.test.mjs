@@ -171,8 +171,11 @@ test('a job still running in an old queue folder holds a slot until it ends', as
   const legacy = fresh();
   mkdirSync(join(legacy, 'tickets'), { recursive: true });
   const holder = spawn('sleep', ['30'], { stdio: 'ignore' });
-  writeFileSync(join(legacy, 'tickets', '000000000121'), `pid=${holder.pid}\nstart=\nlabel=core gate\ncwd=/x\nenqueued=1\n`);
-  writeFileSync(join(legacy, 'tickets', '000000000121.run'), '1\n');
+  // A real worktree and a current admission time: since 2026-12-17 a ticket whose cwd is gone or that
+  // is past the maximum ticket age is stale wherever it lives (tests/heavyQueueReapsHungTickets.law.test.ts).
+  const now = Math.floor(Date.now() / 1000);
+  writeFileSync(join(legacy, 'tickets', '000000000121'), `pid=${holder.pid}\nstart=\nlabel=core gate\ncwd=${legacy}\nenqueued=${now}\n`);
+  writeFileSync(join(legacy, 'tickets', '000000000121.run'), `${now}\n`);
   const log = join(q, 'log');
   const b = job(q, 'B', 0.1, log, { CA_HEAVY_QUEUE_LEGACY_DIRS: legacy });
   await sleep(1200);
