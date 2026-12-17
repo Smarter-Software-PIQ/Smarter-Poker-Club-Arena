@@ -76,6 +76,12 @@ BEGIN
 END
 $function$;
 
+-- Live grants are owner-only ({postgres=X/postgres}); CREATE OR REPLACE keeps
+-- them, and this states them so no pre-login role can ever reach the helper.
+-- It backs no RLS policy (checked 2026-12-17), only the SECURITY DEFINER
+-- callers fn_messenger_invoice_visible_to and fn_deliver_accounting_invoice.
+REVOKE ALL ON FUNCTION public.fn_accounting_correction_is_unverified(uuid) FROM PUBLIC, anon, authenticated, service_role;
+
 -- @probe-for: public.fn_accounting_correction_is_unverified
 DO $probe$
 DECLARE
