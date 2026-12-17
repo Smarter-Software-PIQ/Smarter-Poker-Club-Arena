@@ -55,6 +55,7 @@ import {
   atomicCashout,
   processLeavePending,
   readSeatWalletBalances,
+  type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import {
@@ -2812,6 +2813,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
         const knownLeaving = this.confirmedKnownLeavingSeats();
+        const dealWait = haltedSweep ? undefined : this.departureDealWait();
         const launchedSweep = runWithEventDbPriority('high', () => {
           rawSweep = processLeavePending(
             this.tableId,
@@ -2832,7 +2834,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               if (haltedSweep) this.queuedLeaveProbeDone = false;
               this.markCashoutOutcomeUnconfirmed(occupancyId);
             },
-            ...(knownLeaving.length > 0 ? [knownLeaving] : [])
+            // 2026-12-17: the deal waits for these cash-outs at most
+            // DEPARTURE_DEAL_WAIT_MS; a slower one finishes alongside it.
+            ...((dealWait
+              ? [knownLeaving.length > 0 ? knownLeaving : undefined, dealWait]
+              : knownLeaving.length > 0
+                ? [knownLeaving]
+                : []) as LeavePendingTrailingArgs)
           );
           return rawSweep;
         });
@@ -2985,6 +2993,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.postHandLeaveSweepCleanForNextHand = false;
       return [];
     }
+    const dealWait = this.departureDealWait();
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -3000,7 +3009,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.noteLightningDeferredLeave(userId, occupancyId);
       },
       undefined,
-      (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
+      (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
+      // 2026-12-17: the idle loop's safety net deals next too; same bound.
+      ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
     );
   }
 
