@@ -48,7 +48,7 @@ hq_npm_cache() {
 }
 
 cmd_status() {
-  local prune=0 q slots now t state label pid age cwd since running=0 waiting=0 stale=0 line maxage why
+  local prune=0 q slots now t state label pid age cwd since running=0 waiting=0 stale=0 idlecount=0 idle= line maxage why
   [ "${1:-}" = --prune ] && prune=1
   q=$(hq_dir) || { echo "heavy-job queue: UNAVAILABLE (no writable queue directory); heavy jobs run unqueued."; return 0; }
   slots=$(hq_slots)
@@ -65,6 +65,7 @@ cmd_status() {
   echo "  max ticket age: ${maxage}s (a running ticket older than this, or whose worktree is gone, is stale and its slot is free; CA_HEAVY_QUEUE_MAX_AGE)"
   echo "  still running in pre-2026-11-20 queue folders (they hold slots here): $(hq_legacy_running)"
   printf '  %-8s %-7s %-8s %-7s %-40s %s\n' TICKET STATE PID AGE LABEL WORKTREE
+  idle=$(hq_push_lock_waiters)
   for t in "$q"/tickets/*; do
     case "$t" in *.run | *'*') continue ;; esac
     [ -f "$t" ] || continue
@@ -77,6 +78,12 @@ cmd_status() {
       state=STALE
       stale=$((stale + 1))
       if [ "$prune" = 1 ]; then hq_reap "$t" "$why"; state=REMOVED; fi
+    elif hq_ticket_idle "$t" "$idle"; then
+      # Waiting for the clone push lock: holds no slot, blocks no one.
+      state=IDLE
+      idlecount=$((idlecount + 1))
+      [ -f "$t.run" ] && since=$(cat "$t.run" 2>/dev/null)
+      why='waits for the clone push lock (push-lock.mjs wait-acquire): it does no heavy work and holds no slot'
     elif [ -f "$t.run" ]; then
       state=RUNNING
       running=$((running + 1))
@@ -91,7 +98,7 @@ cmd_status() {
     echo "$line"
     [ -n "$why" ] && echo "           $state: ticket $why"
   done
-  echo "  running $running, waiting $waiting, stale $stale"
+  echo "  running $running, waiting $waiting, stale $stale, idle on the push lock $idlecount"
 }
 
 cmd_run() {

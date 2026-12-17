@@ -1,0 +1,50 @@
+# ════════════════════════════════════════════════════════════════════
+#  HorseBrainDecisionRecordsLost: SYNTHETIC TIME-SERIES FIXTURES (2026-12-17)
+# ════════════════════════════════════════════════════════════════════
+#
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+#
+#   per_minute  the December 16 shape: the ceiling sheds about 37 hands a minute
+#               for an hour: FIRES after its `for: 5m`.
+#   resting     one failed write at a quiet hour sheds the next minute (6 hands):
+#               SILENT (under 10 in 15 minutes).
+#   in_flight   0 lost all along: SILENT.
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'poker_horse_decision_records_lost_total{cause="per_minute"}'
+        values: '0x10 0+37x60'
+      - series: 'poker_horse_decision_records_lost_total{cause="resting"}'
+        values: '0x10 6x60'
+      - series: 'poker_horse_decision_records_lost_total{cause="in_flight"}'
+        values: '0x70'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HorseBrainDecisionRecordsLost
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: HorseBrainDecisionRecordsLost
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: club-arena-engine
+              cause: per_minute
+            exp_annotations:
+              summary: '555 Horse decision records lost in 15 minutes (cause per_minute)'
+              description: |
+                Hands are being saved without their Horse decision record, so the
+                option grades and audits that read ca_horse_decision_records lose
+                those hands. Read the cause label: per_minute means the writer's
+                ceiling (HORSE_DECISION_RECORDS_PER_MINUTE_MAX) is below the hands
+                being played, so re-measure the busiest minute and raise it from
+                the measurement; in_flight means writes are not finishing (database
+                latency); resting and write_failed mean writes are failing (read
+                /health horseDecisionRecords.lastError). No decision, action or
+                chip is affected. This alert reports; it starts no repair.
+              runbook: docs/changelog/2026-12-17-the-record-writer-sheds-are-an-alarm.md

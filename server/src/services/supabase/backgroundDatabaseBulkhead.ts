@@ -35,6 +35,19 @@
  * bulkhead's own answered calls); with no measurement every call counts as
  * before, and the wire never carries more than EVENT_DB_TRANSIT_HEADROOM times
  * the bound.
+ *
+ * ONE SLOW SOURCE DOES NOT TAKE EVERY SLOT (2026-12-17). The queue was one
+ * FIFO, so a source that sends several long calls at once (the rakeback
+ * recompute ran 169 s on Dec 17 07:05 Chicago; the boot burst after every
+ * cutover starts every sweep together) could hold all four slots while
+ * another source's short call waited out its whole deadline parked: four
+ * such time-outs between 07:05 and 07:16 Chicago, nothing saying which
+ * source held the slots. Now, while another source is waiting, a source
+ * already holding BACKGROUND_DB_SOURCE_SHARE slots is passed over and the
+ * oldest waiter of another source goes first; when every waiting source is
+ * over its share the queue is plain FIFO again, so nothing can starve. A
+ * parked call that runs out its deadline is logged with the sources holding
+ * the slots and how long each has held one, so the next one names its cause.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -42,6 +55,8 @@ import { EVENT_DB_TRANSIT_HEADROOM, TransitFloorEstimator } from './eventDatabas
 
 export const BACKGROUND_DB_MAX_IN_FLIGHT = 4;
 export const BACKGROUND_DB_MAX_PARKED = 256;
+/** Slots one source may hold while another source is waiting: half the bound. */
+export const BACKGROUND_DB_SOURCE_SHARE = Math.max(1, Math.floor(BACKGROUND_DB_MAX_IN_FLIGHT / 2));
 
 export interface BackgroundDbPermit {
   readonly source: string | null;
@@ -56,6 +71,7 @@ interface BackgroundWaiter {
   readonly resolve: (permit: BackgroundDbPermit) => void;
   readonly reject: (reason: unknown) => void;
   readonly signal: AbortSignal | undefined;
+  readonly enqueuedAt: number;
   onAbort: (() => void) | undefined;
 }
 
@@ -81,6 +97,9 @@ export interface BackgroundDbBulkheadSnapshot {
 
 export interface BackgroundDbBulkheadOptions {
   maxInFlight?: number;
+  /** Slots one source may hold while another source waits; default half the bound. */
+  sourceShare?: number;
+  log?: (line: string) => void;
   maxParked?: number;
   /** Hard ceiling multiple; 1 restores the plain in-flight bound. */
   transitHeadroom?: number;
@@ -122,6 +141,9 @@ export class BackgroundDatabaseBulkhead {
   private readonly maxInFlight: number;
   private readonly maxParked: number;
   private readonly maxOnTheWire: number;
+  private readonly sourceShare: number;
+  private readonly log: (line: string) => void;
+  private lastTimeoutLogAt = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
   private readonly transit = new TransitFloorEstimator();
   /** Admitted permits, oldest first, that may still be inside the transit floor. */
@@ -142,6 +164,35 @@ export class BackgroundDatabaseBulkhead {
       this.maxInFlight * Math.max(1, options.transitHeadroom ?? EVENT_DB_TRANSIT_HEADROOM)
     );
     this.now = options.now ?? (() => performance.now());
+    this.sourceShare = Math.max(
+      1,
+      Math.min(this.maxInFlight, options.sourceShare ?? Math.floor(this.maxInFlight / 2))
+    );
+    this.log = options.log ?? ((line) => console.warn(line));
+  }
+
+  /**
+   * Name who held the slots when a parked call ran out its deadline. At most
+   * one line every ten seconds; reporting must never disturb a request.
+   */
+  private noteParkTimeout(source: string, waitedMs: number): void {
+    try {
+      const at = this.now();
+      if (at - this.lastTimeoutLogAt < 10_000) return;
+      this.lastTimeoutLogAt = at;
+      const held = [...this.inFlightBySource].map(([k, v]) => `${k}=${v}`).join(',');
+      this.log(
+        `[BackgroundDbBulkhead] ${source} ran out its deadline parked after ${Math.round(waitedMs)}ms: inFlight=${this.inFlight}/${this.maxInFlight} held=${held || 'none'} parked=${this.queue.length}`
+      );
+    } catch {
+      /* reporting is best-effort */
+    }
+  }
+
+  /** Whether `source` may take a slot now without passing over another source's waiter. */
+  private withinShare(source: string): boolean {
+    if ((this.inFlightBySource.get(source) ?? 0) < this.sourceShare) return true;
+    return !this.queue.some((w) => w.source !== source);
   }
 
   /** The measured transit floor, or null when every call must count. */
@@ -217,6 +268,7 @@ export class BackgroundDatabaseBulkhead {
         resolve,
         reject,
         signal,
+        enqueuedAt: this.now(),
         onAbort: undefined,
       };
       if (signal) {
@@ -226,6 +278,7 @@ export class BackgroundDatabaseBulkhead {
           this.queue.splice(at, 1);
           permit.released = true;
           this.parkTimeoutsTotal++;
+          this.noteParkTimeout(label, this.now() - waiter.enqueuedAt);
           reject(signal.reason);
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
@@ -326,11 +379,16 @@ export class BackgroundDatabaseBulkhead {
 
   private pump(): void {
     while (!this.open && this.queue.length > 0 && this.hasRoom()) {
-      const waiter = this.queue.shift()!;
+      // The oldest waiter whose source is within its share goes first; if every
+      // waiting source is over its share, plain FIFO (nothing can starve).
+      let at = this.queue.findIndex((w) => this.withinShare(w.source));
+      if (at < 0) at = 0;
+      const [waiter] = this.queue.splice(at, 1);
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       if (waiter.signal?.aborted) {
         waiter.permit.released = true;
         this.parkTimeoutsTotal++;
+        this.noteParkTimeout(waiter.source, this.now() - waiter.enqueuedAt);
         waiter.reject(waiter.signal.reason);
         continue;
       }
