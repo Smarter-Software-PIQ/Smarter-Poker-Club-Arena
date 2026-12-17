@@ -44,13 +44,31 @@ Tests:
 ## What Is Still Required Before The Capability May Be Advanced
 
 1. This migration installed from main, and its four live proofs true.
-2. The rehearsal on a copy of production's schema passing through bag and resume. See the pull request for the run and its result.
+2. Done on 2026-12-17 (rehearsal run 49994565315, see below). Repeat it against a fresh copy if the stage RPCs or the tournaments triggers change before readiness moves.
 3. A terminal settlement of a resumed event with real funded entries. The harness and the rehearsal fixture hold no escrow or funding receipts, so the two-day accounting identity is proven for chips, bounty heads, the pool, the rake and the payout table, and not for escrow, obligations or rake settlement.
 4. An engine release that carries the multi-day manager, certified through the normal cutover.
 5. A recurring event can still be given `restart_every_minutes` after its plan is sealed and before anyone registers. The clone is then refused at INSERT (no falsely badged event), and the series stops. The edit path should refuse it.
 6. Multi-flight (R7) does not exist and is not part of this change.
 
 Readiness is changed only by the owner of the capability registry, after items 1 to 4.
+
+## Production-Schema Rehearsal
+
+`bash scripts/dev/rehearse-migration.sh` strips the session token before calling `gh`, so in a cloud session it stops with "the repository could not be read from GitHub". The same dispatch was sent through the REST API (`window-migrations-install-before-merge.yml`, `ref` and `verify_sql_path` inputs). Runs 49991467873, 49993663971 and 49994565315 installed the migration into a schema-only copy of production and passed the verify query; run 49992773803 failed on a fixture of the query itself (the copy's `postgres` role cannot write `auth.sessions`).
+
+Through production's real triggers, with every chip conserved (6 players, 55,000 chips):
+
+- the guard refused the badge without a plan, with and without a spoofed marker, and refused `day_number`;
+- the real seal wrote the plan and the badge through every `tournaments` trigger, answered a replay, and the badge could not be taken off;
+- day end intent, the bag (status `BAGGED`, both tables closed, felt empty), reschedule, resume begin, six seat entitlements each answered once more from its receipt, and resume complete (`RUNNING`, stages `1=closed,2=running`);
+- `atomic_cancel_tournament` refused the bagged event ("Tournament has started or committed awards; resume or settle it instead of cancelling") and a direct `CANCELLED` write was refused by `TOURNAMENT_BAGGED_LEAVES_ONLY_BY_STAGE_RESUME`;
+- across bag and resume the pool, the rake, the payout table, the guarantee and the club treasury were unchanged, no `chip_ledger` row was written, nobody was ranked and there was still one launch receipt. The event carried a guarantee above its pool, so a second launch would have funded an overlay.
+
+Not proven by the rehearsal, and reported by it as such:
+
+- The atomic staged create request was refused by `fn_ca_new_tournament_starts_blocked` with `TOURNAMENT_START_CONTROL_UNKNOWN`: the empty copy has no start-hold reference row. That is a missing fixture, not a refusal of the badge. The create-plus-seal path is covered by the harness and by the seal step above, not by production's own creator.
+- The terminal settlement was refused by `fn_complete_tournament_terminal_pre_seat_guard`: "escrow does not exactly fund its remaining obligations". The fixture entries are rows, not purchases, so that refusal is correct and the settlement of a resumed event stays unproven.
+- The launch, the players, the Day 1 hands, the Day 2 tables and the lease were fixture rows written with triggers off.
 
 ## Rollback
 
