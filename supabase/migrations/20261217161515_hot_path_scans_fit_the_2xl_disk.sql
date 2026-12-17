@@ -145,6 +145,7 @@ BEGIN
      AND i.retired_at IS NULL;
   -- 2026-10-22: the rows to lock come from three index-served sets; the
   -- OR over the whole table read all 819k tournaments under the platform gate.
+  -- @lifecycle-exclusive-lock: certification fixture retirement; locks only this fixture club's own board tournaments, which it deletes in the same transaction
   PERFORM 1 FROM public.tournaments t
    WHERE t.id IN (SELECT x.id FROM public.tournaments x WHERE x.club_id=p_club_id
                   UNION SELECT x.id FROM public.tournaments x
@@ -417,6 +418,7 @@ BEGIN
       SELECT s.tournament_id FROM public.tournament_schedule_spawns s
        WHERE s.schedule_id=ANY(v_schedules) AND s.tournament_id IS NOT NULL
     ) q;
+  -- @lifecycle-exclusive-lock: certification fixture retirement; locks only this fixture club's own board tournaments, which it deletes in the same transaction
   PERFORM 1 FROM public.tournaments WHERE id=ANY(v_tournaments) ORDER BY id FOR UPDATE;
   IF EXISTS(SELECT 1 FROM public.tournaments t
              WHERE t.club_id=p_club_id AND NOT(t.id=ANY(v_tournaments)))
@@ -1015,6 +1017,7 @@ BEGIN
   v_tournaments:=v_schedule_tournaments||v_board_tournaments;
   SELECT COALESCE(array_agg(x ORDER BY x),'{}') INTO v_tournaments
     FROM unnest(v_tournaments) x;
+  -- @lifecycle-exclusive-lock: certification fixture retirement; locks only this fixture club's own board tournaments, which it deletes in the same transaction
   PERFORM 1 FROM public.tournaments WHERE id=ANY(v_tournaments) ORDER BY id FOR UPDATE;
   IF cardinality(v_board_tournaments) NOT IN(0,12)
      OR v_expected_count IS DISTINCT FROM cardinality(v_board_tournaments)
@@ -1351,6 +1354,7 @@ BEGIN
  -- The real lease claim precedes the parent row lock, including when the lease
  -- row is absent. Locking an absent row alone cannot fence a concurrent insert.
  -- Public launch ownership takes this same lease -> tournament order.
+ -- @lifecycle-exclusive-lock: archived first-Spin terminal completion; locks only the one archived Spin this operation completes
  PERFORM 1 FROM public.tournaments WHERE id=t FOR UPDATE;
  -- Recheck after blocking lease/lane/parent acquisition. The dedicated finite
  -- operation lock serializes ordinary same-operation calls; this also refuses
