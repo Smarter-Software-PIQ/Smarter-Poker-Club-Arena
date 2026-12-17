@@ -145,7 +145,13 @@ describe('every Horse decision keeps its record, and the record changes nothing'
       policyGraph: {
         version: 'horse-policy-order-v3',
         transitions: [
-          { node: 'reference', before: null, after: { action: 'call', amount: null }, changed: true, elapsedMs: 1 },
+          {
+            node: 'reference',
+            before: null,
+            after: { action: 'call', amount: null },
+            changed: true,
+            elapsedMs: 1,
+          },
           {
             node: 'corrective_policy',
             before: { action: 'call', amount: null },
@@ -180,16 +186,22 @@ describe('every Horse decision keeps its record, and the record changes nothing'
     const turns = code('engine/ServerTableEngineTurns.ts');
     const at = turns.indexOf('noteHorseDecisionRecord(\n');
     expect(at).toBeGreaterThan(0);
-    expect(turns.indexOf('noteHorseDecisionRecord(')).toBe(turns.lastIndexOf('noteHorseDecisionRecord('));
+    expect(turns.indexOf('noteHorseDecisionRecord(')).toBe(
+      turns.lastIndexOf('noteHorseDecisionRecord(')
+    );
     // after the accepted action is resolved, guarded by `applied`, never assigned or awaited
-    expect(turns.lastIndexOf('if (applied && acceptedActions.length === 1) {', at)).toBeGreaterThan(0);
+    expect(turns.lastIndexOf('if (applied && acceptedActions.length === 1) {', at)).toBeGreaterThan(
+      0
+    );
     expect(turns.slice(at - 40, at)).toMatch(/if \(applied\)\s*$/);
     expect(turns.slice(at - 40, at)).not.toMatch(/=\s*$|await\s*$|return\s*$/);
     // the ordinal is a length read taken before the action is attempted
     expect(turns).toContain('const recordOrdinal = this.currentHandActions.length;');
     // the decision path never knows the record exists
     for (const f of ['engine/HorseLogic.ts', 'engine/HorseMind.ts', 'engine/HorsePreflop.ts'])
-      expect(code(f)).not.toMatch(/HorseDecisionRecord\b|HorseDecisionRecord\.js|\bdecisionRecord\b|noteDecisionEvSite|decisionEvSitesSoFar/);
+      expect(code(f)).not.toMatch(
+        /HorseDecisionRecord\b|HorseDecisionRecord\.js|\bdecisionRecord\b|noteDecisionEvSite|decisionEvSitesSoFar/
+      );
     // the worker builds it from the final decision; nothing in the worker reads it back
     const worker = code('engine/horseDecision/workerRuntime.ts');
     expect(worker.match(/buildHorseDecisionRecordCore\(/g)).toHaveLength(2);
@@ -219,19 +231,32 @@ describe('every Horse decision keeps its record, and the record changes nothing'
         opponentCards: { [PERSON]: ['As', 'Kd'] },
         omahaMathCore: {
           applied: false,
-          core: { evs: [{ action: 'AsKd', amount: null, ev: 1 }, { action: 'fold', ev: 0 }] },
+          core: {
+            evs: [
+              { action: 'AsKd', amount: null, ev: 1 },
+              { action: 'fold', ev: 0 },
+            ],
+          },
         },
       } as unknown as HorseDecision;
       return buildHorseDecisionRecordCore(d, {
         ruleReceipts: [
-          { receipt: 'As', before: { action: 'call', amount: null }, after: { action: 'fold', amount: null } },
+          {
+            receipt: 'As',
+            before: { action: 'call', amount: null },
+            after: { action: 'fold', amount: null },
+          },
           {
             receipt: 'omahaFacingBetEv',
             before: { action: 'call', amount: null },
             after: { action: 'fold', amount: null },
           },
         ],
-        tournamentNote: { sources: ['KdQh', 'v57_barrel_intent_roll'], bubbleFactor: null, bubbleRiskChips: null },
+        tournamentNote: {
+          sources: ['KdQh', 'v57_barrel_intent_roll'],
+          bubbleFactor: null,
+          bubbleRiskChips: null,
+        },
         evSites: [{ site: 'Qh', candidates: [{ action: 'fold', amount: null, ev: 0 }] }],
       });
     }).value;
@@ -279,36 +304,79 @@ describe('every Horse decision keeps its record, and the record changes nothing'
 
   it('B. a person is never recorded; an unknown roster keeps nothing', () => {
     const list: PendingHorseDecisionRecord[] = [];
-    noteHorseDecisionRecord(list, PERSON, { r: 'reference' }, { seat: 1, actionOrdinal: 4, executed: 'call' });
-    noteHorseDecisionRecord(list, HORSE, { r: 'reference' }, { seat: 2, actionOrdinal: 5, executed: 'fold' });
+    noteHorseDecisionRecord(
+      list,
+      PERSON,
+      { r: 'reference' },
+      { seat: 1, actionOrdinal: 4, executed: 'call' }
+    );
+    noteHorseDecisionRecord(
+      list,
+      HORSE,
+      { r: 'reference' },
+      { seat: 2, actionOrdinal: 5, executed: 'fold' }
+    );
     const row = horseDecisionRecordRow(HAND, META, list, ROSTER);
     expect(row!.decisions).toEqual([{ o: 5, s: 2, a: 'fold', r: 'reference' }]);
     expect(horseDecisionRecordRow(HAND, META, list, undefined)).toBeNull();
-    expect(horseDecisionRecordRow(HAND, META, list, [{ userId: HORSE, isHorse: false }])).toBeNull();
+    expect(
+      horseDecisionRecordRow(HAND, META, list, [{ userId: HORSE, isHorse: false }])
+    ).toBeNull();
     // only a person's decision: no row at all
     expect(horseDecisionRecordRow(HAND, META, [list[0]], ROSTER)).toBeNull();
   });
 
   it('B. labels come from a closed alphabet and never read as cards', () => {
     expect(horseDecisionRecordLabel('rule:omahaFacingBetEv')).toBe('rule:omahaFacingBetEv');
-    expect(horseDecisionRecordLabel('t6:chart_open_jam:chart_return')).toBe('t6:chart_open_jam:chart_return');
-    for (const bad of ['As', 'AsKd', 'x:Kd', 'pf_branch:9s', 'a b', 'Rule', '', 'x'.repeat(200), 'x"y'])
+    expect(horseDecisionRecordLabel('t6:chart_open_jam:chart_return')).toBe(
+      't6:chart_open_jam:chart_return'
+    );
+    for (const bad of [
+      'As',
+      'AsKd',
+      'x:Kd',
+      'pf_branch:9s',
+      'a b',
+      'Rule',
+      '',
+      'x'.repeat(200),
+      'x"y',
+    ])
       expect(horseDecisionRecordLabel(bad)).toBeNull();
   });
 
   it('C. garbage never throws, the hand list is bounded, a replayed ordinal is kept once', () => {
     const list: PendingHorseDecisionRecord[] = [];
-    for (const junk of [null, undefined, 1, 'x', [], { r: 5 }, { r: 'ok', ev: 'no', rt: [1, null] }])
+    for (const junk of [
+      null,
+      undefined,
+      1,
+      'x',
+      [],
+      { r: 5 },
+      { r: 'ok', ev: 'no', rt: [1, null] },
+    ])
       expect(() =>
         noteHorseDecisionRecord(list, HORSE, junk, { seat: 1, actionOrdinal: 1, executed: 'call' })
       ).not.toThrow();
     expect(() => noteHorseDecisionRecord(null as never, HORSE, {}, {} as never)).not.toThrow();
-    expect(horseDecisionRecordEntry({ r: 'reference' }, { seat: 99, actionOrdinal: 1, executed: 'call' })).toBeNull();
-    expect(horseDecisionRecordEntry({ r: 'reference' }, { seat: 1, actionOrdinal: -1, executed: 'call' })).toBeNull();
-    expect(horseDecisionRecordEntry({ r: 'reference' }, { seat: 1, actionOrdinal: 1, executed: 'muck' })).toBeNull();
+    expect(
+      horseDecisionRecordEntry({ r: 'reference' }, { seat: 99, actionOrdinal: 1, executed: 'call' })
+    ).toBeNull();
+    expect(
+      horseDecisionRecordEntry({ r: 'reference' }, { seat: 1, actionOrdinal: -1, executed: 'call' })
+    ).toBeNull();
+    expect(
+      horseDecisionRecordEntry({ r: 'reference' }, { seat: 1, actionOrdinal: 1, executed: 'muck' })
+    ).toBeNull();
     const big: PendingHorseDecisionRecord[] = [];
     for (let i = 0; i < HORSE_DECISION_RECORDS_PER_HAND_MAX + 50; i++)
-      noteHorseDecisionRecord(big, HORSE, { r: 'reference' }, { seat: 1, actionOrdinal: i, executed: 'fold' });
+      noteHorseDecisionRecord(
+        big,
+        HORSE,
+        { r: 'reference' },
+        { seat: 1, actionOrdinal: i, executed: 'fold' }
+      );
     expect(big.length).toBe(HORSE_DECISION_RECORDS_PER_HAND_MAX);
     const twice = horseDecisionRecordRow(HAND, META, [...list, ...list], ROSTER);
     expect(new Set(twice!.decisions.map((d) => d.o)).size).toBe(twice!.decisions.length);
@@ -342,8 +410,43 @@ describe('every Horse decision keeps its record, and the record changes nothing'
     ).toEqual({ k: 'ev_spot_flop', u: 'chips', c: 6, b: 4, ba: 'bet' });
     // a site that did not price the chosen action says so (c null) and still names the best priced one
     expect(
-      horseDecisionEvEntry('ev_spot_flop', 'chips', [{ action: 'check', ev: 1 }], { action: 'fold' })
+      horseDecisionEvEntry('ev_spot_flop', 'chips', [{ action: 'check', ev: 1 }], {
+        action: 'fold',
+      })
     ).toEqual({ k: 'ev_spot_flop', u: 'chips', c: null, b: 1, ba: 'check' });
+  });
+
+  it('E. the fold that ends the hand keeps its record (the hand list is handed over, never copied at settlement)', () => {
+    // The table settles a hand-ending fold inside the accepting call, before the turn loop notes that decision.
+    // 2026-12-16: 145 of 152 hand-ending postflop Horse folds in cash hands with a person had no record, because
+    // settlement copied the list before the note. The list itself must travel to the writer.
+    const settle = code('engine/ServerTableEngineSettlement.ts');
+    expect(settle).toMatch(
+      /horseDecisionRecords: Array\.isArray\(this\.currentHandHorseDecisionRecords\)\s*\?\s*this\.currentHandHorseDecisionRecords\s*:\s*undefined,/
+    );
+    expect(settle).not.toMatch(/\[\.\.\.this\.currentHandHorseDecisionRecords\]/);
+    expect(settle).not.toMatch(/currentHandHorseDecisionRecords\.(slice|map|concat|filter)\(/);
+    expect(settle).toContain('horseDecisionRecords: snap.horseDecisionRecords,');
+    // the next deal starts a NEW list (never clears the old one in place), so a settled hand's list is its own
+    const deal = code('engine/ServerTableEngineDealing.ts');
+    expect(deal).toContain('this.currentHandHorseDecisionRecords = [];');
+    expect(deal).not.toMatch(/currentHandHorseDecisionRecords\.(length\s*=|splice\()/);
+    // the writer is reached, and the list's length read, only after the hand's commit
+    const save = code('services/supabase/handHistory.ts');
+    expect(save).toContain('inserted.settlementCommitted && params.horseDecisionRecords?.length');
+    // behaviour: a record noted after settlement took the list is in what the writer is given
+    const list: PendingHorseDecisionRecord[] = [];
+    const snap = { horseDecisionRecords: Array.isArray(list) ? list : undefined };
+    noteHorseDecisionRecord(list, 'horse-1', undefined, {
+      seat: 2,
+      actionOrdinal: 13,
+      executed: 'fold',
+      decided: 'fold',
+      fallback: false,
+    });
+    expect(snap.horseDecisionRecords).toHaveLength(1);
+    const nextHand: PendingHorseDecisionRecord[] = [];
+    expect(nextHand).not.toBe(snap.horseDecisionRecords);
   });
 
   it('D. written after the commit, never awaited, by its own writer', () => {

@@ -2062,12 +2062,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         this.currentHandOptionReceiptPointers.length > 0
           ? this.currentHandOptionReceiptPointers.map((p) => ({ ...p }))
           : undefined,
-      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this hand's records, copied (the next deal starts anew).
-      horseDecisionRecords:
-        Array.isArray(this.currentHandHorseDecisionRecords) &&
-        this.currentHandHorseDecisionRecords.length > 0
-          ? [...this.currentHandHorseDecisionRecords]
-          : undefined,
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this hand's own list, handed over as it is, NOT copied
+      // and not dropped when still empty. A fold that ends the hand settles it inside the accepting call, BEFORE the
+      // turn loop notes that fold's record, so a copy taken here never held the decision that gave the pot away
+      // (2026-12-16: 145 of 152 hand-ending postflop Horse folds in cash hands with a person had no record). The
+      // writer reads the list only after the hand's commit, and the next deal starts a NEW list
+      // (ServerTableEngineDealing), so the late record is in it and no later hand can reach this one.
+      horseDecisionRecords: Array.isArray(this.currentHandHorseDecisionRecords)
+        ? this.currentHandHorseDecisionRecords
+        : undefined,
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
       cadence: this.currentHandCadence,
