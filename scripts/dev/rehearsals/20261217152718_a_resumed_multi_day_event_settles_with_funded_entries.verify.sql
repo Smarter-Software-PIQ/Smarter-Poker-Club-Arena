@@ -140,8 +140,10 @@ BEGIN
   -- The row the club_members accounting_agreement_history trigger writes on a
   -- member's INSERT (fn_accounting_agreement_capture). The members above were
   -- written in replica mode, which skips that trigger; production members carry it.
-  INSERT INTO public.accounting_agreement_history (entity_type, entity_key, club_id, subject_user_id, event_type, actor_id, before_terms, after_terms)
-  SELECT 'club_members', m.club_id::text || ':' || m.user_id::text, m.club_id, m.user_id, 'INSERT', NULL, NULL,
+  -- Observed when the member joined (days before this query), as a real
+  -- member's row is; this query's own clock is later than its charges' stamp.
+  INSERT INTO public.accounting_agreement_history (entity_type, entity_key, club_id, subject_user_id, event_type, observed_at, actor_id, before_terms, after_terms)
+  SELECT 'club_members', m.club_id::text || ':' || m.user_id::text, m.club_id, m.user_id, 'INSERT', m.joined_at, NULL, NULL,
          public.fn_accounting_agreement_terms('club_members', to_jsonb(m))
     FROM public.club_members m WHERE m.club_id = c;
   SET LOCAL session_replication_role = origin;
