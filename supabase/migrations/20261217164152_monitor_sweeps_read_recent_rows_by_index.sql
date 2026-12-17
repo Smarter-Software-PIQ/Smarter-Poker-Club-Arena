@@ -1,4 +1,5 @@
 -- 20261217164152_monitor_sweeps_read_recent_rows_by_index
+-- @live-proof: (SELECT count(*) = 3 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_tournaments_created_at', 'idx_tournament_payouts_created_at', 'idx_tournament_knockout_candidates_resolved_at') AND i.indisvalid AND i.indisready AND i.indislive)
 --
 -- MONITOR SWEEPS READ RECENT ROWS BY INDEX
 --
