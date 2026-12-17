@@ -253,3 +253,79 @@ for (const vp of [
     ]);
   });
 }
+
+// A v4 shared tournament hand without saved seat coordinates. Two blinds,
+// a five-digit raise, then calls around the full ring. No account or game.
+test('desktop shared replay leaves every stack readable through a full ring of wagers', async ({
+  page,
+}) => {
+  const base = process.env.ARENA_BASE_URL ?? '/hub/club-arena';
+  const money = (chips: number) => (chips * 100).toString(36);
+  const encode = (name: string) => Buffer.from(name).toString('base64');
+  const players = Array.from({ length: 9 }, (_, i) =>
+    [i + 1, encode('Player ' + (i + 1)), money(50000), '', i ? '' : 'h', '', ''].join(':')
+  ).join(';');
+  const actions = [
+    '2S' + money(150),
+    '3G' + money(300),
+    '4R' + money(34567),
+    ...[5, 6, 7, 8, 9, 1].map((n) => n + 'C' + money(34567)),
+    '2C' + money(34417),
+    '3C' + money(34267),
+  ].join(',');
+  const hand = Buffer.from(
+    [
+      'v4',
+      'NLH',
+      '150-300',
+      '1',
+      'm12345',
+      players,
+      actions,
+      'ABC|2X,3X,4X',
+      '',
+      '',
+      money(9 * 34567),
+      '',
+      encode('Layout verification'),
+      '',
+      '',
+      '',
+      '',
+      't',
+      '',
+      encode('fixture'),
+    ].join('~')
+  ).toString('base64url');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(base + '/replay?h=' + hand, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.seat__info')).toHaveCount(9);
+  for (let count = 1; count <= 9; count++) {
+    await page.getByRole('button', { name: 'Next Step', exact: true }).click();
+    const bets = page.locator('.seat__bet-chips');
+    await expect(bets).toHaveCount(count);
+    await expect
+      .poll(() =>
+        bets.evaluateAll((elements) => {
+          const stacks = Array.from(document.querySelectorAll('.seat__info'), (e) =>
+            e.getBoundingClientRect()
+          );
+          return elements
+            .filter((e) => {
+              const r = e.getBoundingClientRect();
+              return (
+                !r.width ||
+                !r.height ||
+                stacks.some(
+                  (a) =>
+                    a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top
+                )
+              );
+            })
+            .map((e) => e.closest('.seat')?.getAttribute('data-seat-num'));
+        })
+      )
+      .toEqual([]);
+  }
+  await expect(page.locator('.cp-amount').filter({ hasText: '34,567' }).first()).toBeVisible();
+});

@@ -137,6 +137,7 @@ export function Review({
         ...size,
         portraitViewport,
         outboardSideLanes: outboardTournamentSideLanes,
+        desktopRail: desktopFit?.fit.eligible,
         portraitTaper: spectator ? 0 : undefined,
       },
       width,

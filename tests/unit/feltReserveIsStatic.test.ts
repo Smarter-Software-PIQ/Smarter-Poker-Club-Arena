@@ -317,6 +317,14 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     // table is doing right now, and the table must look the same doing any of it.
     const STATE =
       /\[data-|:has\(|\.ca-raising|--hero-turn|--allin|--winner|--active|--open|:hover|:focus|:active|\bbody\./;
+    // Full-ring capacity is fixed when the table opens. Pin the only
+    // allowed desktop crown reserve and reject any hand-dependent variant.
+    const desktopRingSelector =
+      ".table-page--desktop-ui:not(.table-page--desktop-landscape):is( [data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'] ) .table-container";
+    const crownReserve = 'calc(96px + var(--sp-page-inset-top))';
+    expect(
+      declarationsOf('--sp-table-top').filter((d) => d.selector === desktopRingSelector)
+    ).toEqual([{ selector: desktopRingSelector, value: crownReserve }]);
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
     const sixSeatReserves = [
       '64px',
@@ -336,7 +344,16 @@ describe('the felt reserves stay fixed through hand and action states', () => {
           d.selector ===
             ".table-page--tournament[data-seats='9'][data-hero='false'] .table-container" &&
           d.value === 'var(--sp-seated-row-reserve)';
-        if (!fixedShortRing && !observerUsesSeatedRow && STATE.test(d.selector))
+        const fixedDesktopRing =
+          prop === '--sp-table-top' &&
+          d.selector === desktopRingSelector &&
+          d.value === crownReserve;
+        if (
+          !fixedDesktopRing &&
+          !fixedShortRing &&
+          !observerUsesSeatedRow &&
+          STATE.test(d.selector)
+        )
           offenders.push(`${prop} declared on "${d.selector}"`);
       }
     }

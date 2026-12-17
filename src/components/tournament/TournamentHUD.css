@@ -60,7 +60,8 @@
   --cobalt-cap: 10px;
   --dock-inset-y: 3px;
   --dock-heading-h: clamp(12px, calc(var(--sp-action-btn-h, 70px) * 0.22), 16px);
-  --dock-footer-h: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.15), 12px);
+  --dock-natural-footer-h: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.15), 12px);
+  --dock-footer-h: var(--dock-natural-footer-h);
   --dock-label-size: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.18), 13px);
   --dock-number-size: min(
     clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.33), 23px),
@@ -408,6 +409,11 @@
    body. Its preference never enlarges the action buttons or the dock reserve. */
 .table-page--tournament.table-page--desktop-ui .tournament-dock,
 .table-page--tournament.table-page--desktop-stage .tournament-dock {
+  /* Give the footer rule and font descent a full 12px. Split the cost
+     across the two insets so even a short native button keeps the same
+     space for its figures as it had before the footer grew. */
+  --dock-footer-h: 12px;
+  --dock-inset-y: calc(3px - (var(--dock-footer-h) - var(--dock-natural-footer-h)) / 2);
   --dock-number-size: min(
     calc(23px * var(--sp-desktop-user-text-mult, 1)),
     calc(

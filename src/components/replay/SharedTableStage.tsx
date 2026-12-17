@@ -1,3 +1,4 @@
+import { clearSeatWagers } from '../table/wagerClearance';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -188,6 +189,10 @@ export default function SharedTableStage({
       window.removeEventListener('resize', measure);
     };
   }, []);
+  // A recorded chair position does not include the rendered wager width.
+  useLayoutEffect(() => {
+    if (scaler.current) clearSeatWagers(scaler.current);
+  });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;
   const readAnimationSpeed = useCallback(
@@ -216,6 +221,7 @@ export default function SharedTableStage({
     })
   );
   const markerSize = {
+    desktopRail: size.viewport > PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
     ...size,
     railBets: size.viewport <= 480 && portraitViewport,
     portraitTags:
@@ -276,6 +282,7 @@ export default function SharedTableStage({
           data-button-theme={appearance?.buttonSkin ?? 'classic-white'}
           data-cards-theme={normalizeCardBack(appearance?.cardBack)}
           data-seats={ring.length}
+          data-replay-rail={!hasGeometry && markerSize.desktopRail ? 'desktop' : undefined}
           data-boards={visibleBoards > 1 ? visibleBoards : undefined}
           data-hero={!!heroSeat}
           style={
