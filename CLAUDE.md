@@ -261,7 +261,8 @@ Rules for every agent working this project:
    error; re-running the whole batch every minute multiplies reloads.
 3. No DDL probes against production (CREATE TEMP TABLE is fine — pg_temp is
    filtered — but CREATE/DROP INDEX cycles, scratch tables, or CREATE OR
-   REPLACE FUNCTION as a "test" are not).
+   REPLACE FUNCTION as a "test" are not). Since 2026-12-17 the database
+   refuses them (rule 12).
 4. Batch related migrations. During US daytime peak, prefer one consolidated
    apply over many small ones.
 5. GRANT/REVOKE do NOT trigger reloads (not in pgrst_ddl_watch's list) — runtime
@@ -395,6 +396,28 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     same agent commits the byte-exact recording to main as its next step.
     Full rule: `PUBLISHING.md`. Pinned by
     `tests/unit/migrationsInstallFromMain.test.ts`.
+12. **MANUAL DDL IS REFUSED, NOT ONLY OBSERVED (2026-12-17).** Event triggers
+    `ca_manual_ddl_refused` (ddl_command_end), `ca_manual_ddl_refused_drops`
+    (sql_drop) and `ca_manual_ddl_refused_concurrent` (ddl_command_start)
+    refuse every non-temporary DDL command from a session that logs in as
+    `postgres` or a member of it (the pooler, psql, the CLI, the dashboard, the
+    management API's `execute_sql`), at any hour, unless it is: the protected
+    applier's claimed transaction (Apply Merged Migration and the daily window
+    installer; `fn_ca_migration_applier_claimed()`, never `application_name`
+    alone); the applier's single `CREATE INDEX CONCURRENTLY` preamble; the
+    management API migration endpoint (MCP `apply_migration`, still the install
+    route of the World Hub, Trivia, Home Games and Commander repositories that
+    share this database; Club Arena itself never uses it, rule 11); or the
+    rule 8 override, `SET LOCAL ca.break_window_migration_override = '<why>'`,
+    honoured for one transaction and recorded in
+    `ca_break_window_migration_overrides` as `manual DDL: <why>`. Temporary
+    objects, GRANT/REVOKE, REFRESH MATERIALIZED VIEW, pg_cron, Supabase's own
+    roles, PostgREST, the engine roles and every SELECT are never refused. A
+    refusal rolls the whole transaction back and names the protected route.
+    There is no hand DDL on production: merge a migration file. Pinned by
+    `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
+    native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
+    `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
 
 ---
 
