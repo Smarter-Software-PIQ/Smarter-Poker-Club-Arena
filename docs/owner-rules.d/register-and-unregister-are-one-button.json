@@ -1,0 +1,9 @@
+{
+  "id": "register-and-unregister-are-one-button",
+  "rule": "Register and unregister are one button",
+  "words": "THE REGISTER / UNREGISTER BUTTON NEED TO BE THE SAME SIZE AND STYLE, AND SHOULD NEVER BE CUT OFF.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-22",
+  "dateSource": "earliest commit of the law (7a54cc2c1); the law does not state the date of the order",
+  "law": "tests/register-and-unregister-are-one-button.law.test.ts"
+}

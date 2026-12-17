@@ -1,0 +1,9 @@
+{
+  "id": "payout-exactness",
+  "rule": "Payout exactness",
+  "words": "THIS NEEDS TO BE EXACT AND 100% ACCURATE AT ALL TIMES, THERE CAN NEVER BE 'ROUNDING' IT MUST ALWAYS BE DOWN TO THE CENT. THERE CAN NEVER EVER EVER BE MISTAKES WHEN PAYING OUT, AND THIS SHOULD NOT BE DIFFICULT, ITS PRETTY CUT AND DRY ON THE PAYOUTS.",
+  "wordsKind": "verbatim",
+  "date": "2026-08-29",
+  "dateSource": "earliest commit of the law (23fbe3f30); the law does not state the date of the order",
+  "law": "server/src/tournament/payoutExactness.law.test.ts"
+}

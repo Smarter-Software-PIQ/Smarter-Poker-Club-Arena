@@ -87,6 +87,41 @@
     "account-security": {
       "description": "Player account protection: new-device sign-in notices, the sign-in device record, Sign Out Everywhere and its audit.",
       "sources": ["docs/checkpoints/2026-12-11-player-protection.md"]
+    },
+    "database-and-hosts": {
+      "description": "Database and host health: database waits, replication, connection and RPC errors, deadlocks, IOPS and disk, host capacity and heartbeats. Owns the alerts of the Reliability Controller classes database and host_capacity.",
+      "sources": ["docs/reliability-controller/CLASS-CATALOG.md"]
+    }
+  },
+  "alertOwners": {
+    "$comment": [
+      "ONE OWNER PER ALERT (2026-12-17). On 2026-12-16 two agent chats built the same fix for the hand-gap alert (#13500 merged, #13507 thrown away, declaring a lane this map does not have), because no alert named an owning lane.",
+      "Every alert has exactly one Reliability Controller incident class: smarter_private.reliability_classify(source, alertname, severity, resolved) picks the first matching row of smarter_private.reliability_alert_classes by priority, and the incident row carries it as reliability_incidents.incident_class. Each class names exactly one lane here, so every alert has exactly one owning lane.",
+      "Look it up: read the incident's incident_class (or run reliability_classify read-only), then byIncidentClass below. Only that lane's agents fix the alert; any other lane reports what it found to that lane. A pull request that fixes an alert says so with 'Alert: <alertname>' and 'Incident class: <class>' lines in its description; the Ownership map check warns when the declared lane is not the alert's owner or another open pull request names the same alert.",
+      "tests/every-alert-has-one-owning-lane.law.test.ts fails when a class that any migration writes, or any alert the repo emits resolves to, has no lane here, names a lane this map does not define, or is listed twice. This is agent routing only: who gets paged is unchanged."
+    ],
+    "byIncidentClass": {
+      "client_health": "club-arena-client",
+      "cluster": "lightning",
+      "database": "database-and-hosts",
+      "development_notification": "reliability-controller",
+      "engine_crash": "table-engine",
+      "horse_decision_delivery": "horse-brain",
+      "horse_exposure_analysis": "horse-brain",
+      "horse_fleet_throughput": "horse-brain",
+      "horse_policy_domain": "horse-brain",
+      "host_capacity": "database-and-hosts",
+      "money_integrity": "money-and-accounting",
+      "monitoring_self": "alarms-and-watches",
+      "product_health": "daily-digest",
+      "release": "release-custody",
+      "reliability_drill": "alarms-and-watches",
+      "security_access": "account-security",
+      "spin_lifecycle": "tournaments",
+      "stats": "table-engine",
+      "table_liveness": "table-engine",
+      "tournament_lifecycle": "tournaments",
+      "unclassified": "reliability-controller"
     }
   },
   "areas": [
@@ -464,6 +499,11 @@
         "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
       ],
       "functions": ["fn_patch_account_settings"]
+    },
+    {
+      "lane": "database-and-hosts",
+      "paths": ["docs/runbooks/database-replies-lost.md", "docs/runbooks/event-db-bulkhead.md"],
+      "functions": []
     }
   ]
 }

@@ -74,6 +74,12 @@
       "kind": "mirror",
       "via": "financial_alerts resolution (fn_ca_incident_resolution_reaches_the_alerts)"
     },
+    "home-games-ops": {
+      "kind": "in-function",
+      "resolvers": ["hg_ops_signal"],
+      "since": "20261217183242_home_game_operations_signals (Home Games round two)",
+      "condition": "hg_ops_watch observes the check clear; hg_ops_signal records the resolved twin and resolves the firing row"
+    },
     "host-heartbeat": {
       "kind": "in-function",
       "resolvers": ["record_host_heartbeat", "host_heartbeat_check"],

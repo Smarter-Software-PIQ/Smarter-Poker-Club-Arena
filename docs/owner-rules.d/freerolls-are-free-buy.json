@@ -1,0 +1,9 @@
+{
+  "id": "freerolls-are-free-buy",
+  "rule": "Freerolls are free buy",
+  "words": "FREE ROLLS MUST ALWAYS BE SET AS 'FREE BUY'. ITS FREE TO ENTER, $0 BUY IN, BUT REBUYS AND ADD ON'S COST $1. MAKE SURE THAT IS BAKED IN HOW EVER ITS NEEDED.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-03",
+  "dateSource": "earliest commit of the law (567043a40); the law does not state the date of the order",
+  "law": "tests/law/FreerollsAreFreeBuy.law.test.ts"
+}

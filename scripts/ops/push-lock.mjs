@@ -34,7 +34,12 @@
 // or re-entrant), exit 1 = still busy after --wait-seconds (nothing taken, nothing stolen), exit 2 = could
 // not be evaluated. With --gate-script it first asks scripts/ops/core-gate-running.py whether the PLO core
 // gate is running; exit 0 (running) and anything but exit 1 (clear), an unreadable inbox included, are
-// busy: an unreadable inbox is never read as clear.
+// busy: an unreadable inbox is never read as clear. A waiter whose worktree has been deleted stops at its
+// next poll with exit 2 (2026-12-17).
+//
+// release never loops and never waits. scripts/agent-push.sh runs it with a hard time limit, from the
+// clone's common directory (CA_PUSH_LOCK_GIT_COMMON_DIR), and drops its own lock directly when the
+// worktree is gone, so a wedged release can no longer keep a wrapper (and its heavy-queue slot) alive.
 //
 // FIRST COME, FIRST SERVED (2026-12-03). wait-acquire used to be a free-for-all: every waiter polled, and
 // whichever polled first after a release won, so on 2026-12-02 one push waited its whole 60-minute budget
@@ -49,6 +54,7 @@
 // queue and is unchanged.
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -226,6 +232,28 @@ function dropDir(deps, dir, pid) {
 export const PUSH_QUEUE_NAME = 'ca-push-queue';
 
 /** A ticket name: arrival ms (zero padded so names sort in arrival order), then the waiter pid. */
+/**
+ * A STUCK HOLD SAYS SO (2026-12-17, harden21). On 2026-12-17 the clone push lock was held from 11:53 AM Chicago by a
+ * push that sat in the heavy-job queue behind the very pushes waiting for the lock, and every waiter's line read only
+ * "waiting in line behind N earlier pushes". Past `staleSeconds` (agent-push: AGENT_PUSH_LOCK_STALE_SECONDS, default
+ * 2700, about ten median heavy runs) a waiter names the holder, its pid and how long it has held the lock, and says
+ * who must act. Nothing is taken or stolen: a live holder is never judged dead here (lockIsReclaimable decides that).
+ * @returns {string|null} the message, or null while the hold is within the bound or its time cannot be read.
+ */
+export function staleHoldReason(holderText, nowMs, staleSeconds) {
+  const line = String(holderText ?? '').split('\n')[0];
+  const at = /\s(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s/.exec(` ${line} `);
+  if (!at || !(staleSeconds > 0)) return null;
+  const heldSeconds = Math.floor((nowMs - Date.parse(at[1])) / 1000);
+  if (!(heldSeconds > staleSeconds)) return null;
+  const pid = /\spid=(\d+)\s/.exec(` ${line} `)?.[1] ?? '?';
+  return (
+    `STALE HOLD: ${line.trim()} has held the clone push lock for ${Math.floor(heldSeconds / 60)} min, past the ` +
+    `${Math.floor(staleSeconds / 60)} min bound. A push holding it this long is stuck, not pushing: its owner must ` +
+    `stop that agent-push (pid ${pid}). Nothing is taken or stolen here.`
+  );
+}
+
 export function ticketName(nowMs, pid) {
   return `${String(Math.floor(nowMs)).padStart(15, '0')}-${pid}`;
 }
@@ -346,6 +374,7 @@ export function runPushLock(argv, deps) {
   if (command === 'wait-acquire') {
     if (!Number.isInteger(pid) || pid <= 1) throw new Error('wait-acquire needs --pid <pid>');
     const waitSeconds = Number(flags['wait-seconds'] ?? 3600);
+    const staleSeconds = Number(flags['stale-seconds'] ?? 2700);
     const pollSeconds = Number(flags['poll-seconds'] ?? 10);
     if (!(waitSeconds >= 0) || !(pollSeconds > 0))
       throw new Error('bad --wait-seconds/--poll-seconds');
@@ -380,6 +409,14 @@ export function runPushLock(argv, deps) {
     const waitInLine = () => {
       let lastLog = null;
       for (;;) {
+        // A WAITER WHOSE WORKTREE IS GONE STOPS (2026-12-17): nothing can be pushed from a deleted
+        // worktree, so waiting out the rest of the budget only holds the heavy-queue slot its wrapper took.
+        if (typeof deps.worktreeGone === 'function' && deps.worktreeGone()) {
+          deps.stdout(
+            'push lock: this worktree no longer exists; stopped waiting. Nothing was taken or stolen.'
+          );
+          return 2;
+        }
         let reason;
         const gate = flags['gate-script'] ? deps.gateState(flags['gate-script']) : null;
         const ahead =
@@ -399,6 +436,9 @@ export function runPushLock(argv, deps) {
             return 0;
           }
           reason = r.message;
+          const holder = readOwner(deps, lock);
+          const stale = holder ? staleHoldReason(holder, deps.now().getTime(), staleSeconds) : null;
+          if (stale) reason = stale;
         }
         const waited = Math.floor((deps.now().getTime() - started) / 1000);
         if (waited >= waitSeconds) {
@@ -434,9 +474,20 @@ export function runPushLock(argv, deps) {
 
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
+  // The directory this helper was started in (the worktree), read before anything can delete it.
+  let startCwd = null;
+  try {
+    startCwd = process.cwd();
+  } catch {
+    startCwd = null;
+  }
   try {
     process.exitCode = runPushLock(process.argv.slice(2), {
       gitCommonDir: () => {
+        // agent-push.sh records the clone's common dir while its worktree exists and passes it here, so a
+        // release still finds the lock after the worktree is deleted (2026-12-17).
+        const fixed = process.env.CA_PUSH_LOCK_GIT_COMMON_DIR;
+        if (fixed && existsSync(fixed)) return resolve(fixed);
         const r = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
           encoding: 'utf8',
         });
@@ -472,6 +523,7 @@ if (isMain) {
         }
       },
       pidAlive: isLiveNonZombiePid,
+      worktreeGone: () => startCwd === null || !existsSync(startCwd),
       now: () => new Date(),
       stdout: (s) => console.log(s),
       // One `ps -o ppid= -p` per step up the tree; never a whole-table listing.

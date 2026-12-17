@@ -1,0 +1,9 @@
+{
+  "id": "the-jackpot-is-printed-to-the-cent",
+  "rule": "The jackpot is printed to the cent",
+  "words": "for the bbj display the full amount down to the decimal and the exact amounts for the payouts... no rounded numbers. use exact numbers 100% of the time.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-09",
+  "dateSource": "stated in the law",
+  "law": "tests/the-jackpot-is-printed-to-the-cent.law.test.ts"
+}

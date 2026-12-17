@@ -12,16 +12,33 @@
  * by title, from the specs as written at the live release: exit 3 (non-verdict)
  * only if they pass there or no longer exist; exit 4 (defect, red) if they fail
  * again. Every superseded classification in post-deploy-e2e.yml goes through it.
+ *
+ * The re-run is told the release it is judged against (2026-12-17). It used to
+ * inherit the superseded SHA, so a spec that reads build-info.json could never
+ * pass it and run 50136677814 called a publish overlap a reproduced defect.
  */
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CLIENT_RELEASE_ENV,
   NON_VERDICT_EXIT,
   REPRODUCED_EXIT,
   decide,
   failedTests,
   grepFor,
+  recheckEnv,
   repoSpecPath,
 } from '../scripts/ci/recheck-superseded-failures.mjs';
 
@@ -126,11 +143,120 @@ describe('a superseded failure is re-checked at the live release', () => {
       );
   });
 
+  it('the re-run is told the live release, and only the client release', () => {
+    const old = 'a'.repeat(40);
+    const live = 'b'.repeat(40);
+    const env = { LIVE_SHA: old, DOWNLINE_JOURNEY_SHA: old, EXPECTED_ENGINE_SHA: old, KEEP: 'x' };
+    expect(recheckEnv(env, live)).toEqual({
+      LIVE_SHA: live,
+      DOWNLINE_JOURNEY_SHA: live,
+      EXPECTED_ENGINE_SHA: old,
+      KEEP: 'x',
+    });
+    expect(env.LIVE_SHA).toBe(old);
+  });
+
+  it('every client release variable a spec reads is one the re-run moves', () => {
+    const read = new Set<string>();
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.ts$/.test(entry.name))
+          for (const [, name] of readFileSync(path, 'utf8').matchAll(
+            /process\.env(?:\.|\[['"])([A-Z_]*_SHA)\b/g
+          ))
+            read.add(name);
+      }
+    };
+    walk(join(ROOT, 'tests/e2e'));
+    read.delete('EXPECTED_ENGINE_SHA');
+    expect(read.size).toBeGreaterThan(0);
+    expect([...read].filter((name) => !CLIENT_RELEASE_ENV.includes(name))).toEqual([]);
+  });
+
+  it('end to end: a spec that demands the live release passes its re-run, a real failure stays red', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'recheck-live-release-'));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+          cwd: dir,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim();
+      git('init', '-q');
+      mkdirSync(join(dir, 'tests/e2e'), { recursive: true });
+      mkdirSync(join(dir, 'scripts/ci'), { recursive: true });
+      mkdirSync(join(dir, 'bin'));
+      copyFileSync(
+        join(ROOT, 'scripts/ci/recheck-superseded-failures.mjs'),
+        join(dir, 'scripts/ci/recheck-superseded-failures.mjs')
+      );
+      writeFileSync(join(dir, 'playwright.config.ts'), '');
+      writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'one');
+      git('add', '.');
+      git('commit', '-qm', 'superseded');
+      const expected = git('rev-parse', 'HEAD');
+      writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'two');
+      git('commit', '-qam', 'live');
+      const live = git('rev-parse', 'HEAD');
+      // The classifier asks production; here it answers "superseded by live".
+      writeFileSync(
+        join(dir, 'scripts/ci/classify-superseded-failure.mjs'),
+        `console.log(JSON.stringify({ actual: '${live}' })); process.exit(3);`
+      );
+      // Stands in for Playwright: passes only when told the live release.
+      const npx = join(dir, 'bin/npx');
+      writeFileSync(npx, `#!/bin/sh\n[ -z "$REAL_DEFECT" ] && [ "$LIVE_SHA" = "${live}" ]\n`);
+      chmodSync(npx, 0o755);
+      writeFileSync(
+        join(dir, 'report.json'),
+        JSON.stringify({
+          suites: [
+            {
+              file: 'a.spec.ts',
+              specs: [{ title: 'reads build-info', tests: [{ status: 'unexpected' }] }],
+            },
+          ],
+        })
+      );
+      const run = (extra: Record<string, string>) =>
+        spawnSync(
+          process.execPath,
+          [
+            'scripts/ci/recheck-superseded-failures.mjs',
+            '--report',
+            'report.json',
+            '--expected',
+            expected,
+            '--',
+          ],
+          {
+            cwd: dir,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              GITHUB_STEP_SUMMARY: '',
+              PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+              LIVE_SHA: expected,
+              ...extra,
+            },
+          }
+        ).status;
+      expect(run({})).toBe(NON_VERDICT_EXIT);
+      expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('every superseded classification in post-deploy-e2e.yml goes through the re-check', () => {
     expect(WORKFLOW).not.toContain('scripts/ci/classify-superseded-failure.mjs');
     const calls =
       WORKFLOW.match(/scripts\/ci\/recheck-superseded-failures\.mjs --report \S+/g) || [];
-    expect(calls).toHaveLength(5);
+    // Six since 2026-12-17: the sweep shard job carries the client job's
+    // run_suite verbatim (tests/the-sweep-shards-cover-every-suite.law.test.ts).
+    expect(calls).toHaveLength(6);
     for (const report of [
       'e2e-report/lightning-operator.json',
       'e2e-report/cashier.json',

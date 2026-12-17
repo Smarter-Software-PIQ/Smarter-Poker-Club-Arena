@@ -1,0 +1,9 @@
+{
+  "id": "a-sit-and-go-is-unregistered-until-it-actually-starts",
+  "rule": "A sit and go is unregistered until it actually starts",
+  "words": "PLAYERS NEED TO BE ABLE TO 'UNREGISTER' FROM A SIT N GO, HEADS UP OR SPIN IF IT HASN'T STARTED YET.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-22",
+  "dateSource": "earliest commit of the law (7a54cc2c1); the law does not state the date of the order",
+  "law": "tests/a-sit-and-go-is-unregistered-until-it-actually-starts.law.test.ts"
+}

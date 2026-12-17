@@ -1,0 +1,9 @@
+{
+  "id": "the-next-hand-deals-two-seconds-after-completion",
+  "rule": "The next hand deals two seconds after completion",
+  "words": "LOTS OF HANDS ARE NOT STARTING THE NEXT HAND 2 SECONDS AFTER THE HAND IS COMPLETED, MOST ARE TAKING MORE THAN 2 SECONDS, SOME UP TO 10 SECONDS+ TO GET THE NEXT HAND STARTED.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-07",
+  "dateSource": "stated in the law",
+  "law": "tests/the-next-hand-deals-two-seconds-after-completion.law.test.ts"
+}

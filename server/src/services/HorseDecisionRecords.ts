@@ -12,9 +12,15 @@
  * is shed and counted. After a failed write the writer rests (one minute, doubling to ten) so a missing table or a
  * struggling database is not asked again for every hand. The tally (kept, shed by cause, failed, timed out) is
  * horseDecisionRecordsTally(), published on the engine's /health as `horseDecisionRecords`.
+ *
+ * EVERY LOST RECORD IS COUNTED WHERE AN ALARM READS IT (2026-12-17, harden21). Each shed or failed hand also
+ * increments poker_horse_decision_records_lost_total{cause} on /metrics (noteLost below, the one place a loss is
+ * counted), which the alert HorseBrainDecisionRecordsLost reads. A tally on /health alone is a guard with no reader
+ * (CLAUDE.md 10.86 rule 3): that is how the December 16 evening shed went unseen.
  */
 import { supabase } from './supabase/client.js';
 import { reportThrottled } from './errorReporter.js';
+import { horseDecisionRecordsLostTotal } from '../observability/engineInstruments.js';
 import { horseHandReceiptFailureText } from './HorseHandReceipts.js';
 import {
   HORSE_DECISION_RECORDS_TABLE,
@@ -57,6 +63,19 @@ const tally = {
   shedResting: 0,
   lastError: null as string | null,
 };
+/** The one place a lost record is counted: the /health tally and the alarm's counter move together. */
+function noteLost(cause: 'per_minute' | 'in_flight' | 'resting' | 'write_failed'): void {
+  if (cause === 'per_minute') tally.shedPerMinute += 1;
+  else if (cause === 'in_flight') tally.shedInFlight += 1;
+  else if (cause === 'resting') tally.shedResting += 1;
+  else tally.writesFailed += 1;
+  try {
+    horseDecisionRecordsLostTotal.inc(1, { cause });
+  } catch {
+    /* counting a lost record never throws */
+  }
+}
+
 let inFlight = 0;
 let minuteStartedAt = 0;
 let minuteRows = 0;
@@ -100,7 +119,7 @@ export async function writeHorseDecisionRecords(
     if (row === null) return 0;
     const now = Date.now();
     if (now < restUntil) {
-      tally.shedResting += 1;
+      noteLost('resting');
       return 0;
     }
     if (now - minuteStartedAt >= 60_000) {
@@ -108,11 +127,11 @@ export async function writeHorseDecisionRecords(
       minuteRows = 0;
     }
     if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) {
-      tally.shedPerMinute += 1;
+      noteLost('per_minute');
       return 0;
     }
     if (inFlight >= HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) {
-      tally.shedInFlight += 1;
+      noteLost('in_flight');
       return 0;
     }
     minuteRows += 1;
@@ -129,7 +148,7 @@ export async function writeHorseDecisionRecords(
     return row.decisions.length;
   } catch (error) {
     try {
-      tally.writesFailed += 1;
+      noteLost('write_failed');
       restMs =
         restMs === 0
           ? HORSE_DECISION_RECORDS_REST_MIN_MS

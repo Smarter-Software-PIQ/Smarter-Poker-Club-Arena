@@ -1,0 +1,9 @@
+{
+  "id": "a-lifetime-vip-rabbit-hunt-is-never-limited",
+  "rule": "A lifetime vip rabbit hunt is never limited",
+  "words": "Rabbit hunts aren't unlimited even to VIP PLAYERS",
+  "wordsKind": "verbatim",
+  "date": "2026-10-11",
+  "dateSource": "stated in the law",
+  "law": "tests/a-lifetime-vip-rabbit-hunt-is-never-limited.law.test.tsx"
+}

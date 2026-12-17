@@ -73,9 +73,7 @@ const BUST_ONLY = { icmBustPaysPlace: true } as const;
 const factorAt = (spec: SpotSpec) => {
   const { gs, hero } = buildSpot(spec);
   // with icmBustPaysPlace on, as HorseLogic.decide scopes it for the ON arm
-  return withIcmBustPaysPlace(true, () =>
-    payJumpBubbleFactor(gs, hero.stack / gs.bigBlind, hero.user_id)
-  );
+  return withIcmBustPaysPlace(true, () => payJumpBubbleFactor(gs, hero.stack, hero.user_id));
 };
 
 describe('nashPushFoldIcm is default OFF: unset is the chip-EV decision', () => {
@@ -142,7 +140,7 @@ describe('hand 59441335: with the option on, the jam reads the payouts', () => {
   it('the jam is the payout-aware table at that factor, and the receipt says so', () => {
     for (const hand of ['85o', '72o', '32o', 'K5o']) {
       const { gs, hero } = buildSpot({ hand });
-      const bf = payJumpBubbleFactor(gs, hero.stack / gs.bigBlind, hero.user_id)!;
+      const bf = payJumpBubbleFactor(gs, hero.stack, hero.user_id)!;
       const expected = nashV2JamProbability({
         hand,
         behind: 3,

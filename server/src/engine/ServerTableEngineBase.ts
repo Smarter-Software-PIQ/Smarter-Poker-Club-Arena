@@ -171,6 +171,8 @@ import {
   supabase,
   atomicCashout,
   processLeavePending,
+  isDepartureCashoutInFlight,
+  type LeavePendingDealWait,
   invalidateHorseTopUpClusterCache,
 } from '../services/supabase.js';
 import {
@@ -2892,6 +2894,21 @@ export abstract class ServerTableEngineBase {
   /** Last time the paused-too-long alarm fired, so it reports once per window. */
   protected lastPauseAlarmAtMs: number = 0;
   protected handForHandResolve: (() => void) | null = null;
+  /**
+   * When this table parked between hands for the current owed wait; 0 when not
+   * parked (2026-12-17, intendedWaitWatch). Kept across the pause safety
+   * timeout's walk back to the gate (a hand-for-hand park re-enters the gate
+   * every 120 s without dealing), cleared when an authority lifts the gate or a
+   * hand actually starts, so it measures how long the players have really sat.
+   */
+  private parkedBetweenHandsSinceMs = 0;
+  /**
+   * The tournament-wide owed hold that parks this table, named for the felt
+   * (2026-12-17). Set by the tournament manager while the Mystery Bounty
+   * activation hold owns the table so clients show "Chests Opening" instead of
+   * a silent felt; published in pause_owners. Display only: it holds nothing.
+   */
+  private tournamentHoldPresentation: 'mystery_bounty_hold' | null = null;
   /** Escape deadline for the current pause wait; cleared on every real release. */
   private pauseGateTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -3051,7 +3068,12 @@ export abstract class ServerTableEngineBase {
     occupancyId: string | null | undefined,
     nowMs = Date.now()
   ): boolean {
-    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return false;
+    if (!occupancyId) return false;
+    // A departure cash-out this process is still waiting on is unconfirmed
+    // for as long as it runs, whatever the clock says (2026-12-17): the deal
+    // may have stopped waiting for it, the chair may not be dealt.
+    if (isDepartureCashoutInFlight(occupancyId)) return true;
+    if (!this.unconfirmedCashoutOccupancies) return false;
     const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
     if (expiresAt === undefined) return false;
     if (nowMs >= expiresAt) {
@@ -3059,6 +3081,71 @@ export abstract class ServerTableEngineBase {
       return false;
     }
     return true;
+  }
+
+  /**
+   * HOW LONG THE NEXT CASH DEAL WAITS FOR A LEAVING SEAT'S CASH-OUT
+   * (2026-12-17).
+   *
+   * The deal needs the leaving chair kept out, never the cash-out's answer:
+   * the chair is already out of the candidate filter by its durable
+   * `leave_pending = true`, and once this wait ends it is quarantined until
+   * its outcome lands (isCashoutOutcomeUnconfirmed answers true while the
+   * request is in flight). The cash-out itself is the same one request it
+   * always was and keeps running; only the table stops waiting for it.
+   *
+   * Set from production edge logs for fn_cashout_seat_occupancy:
+   * - Dec 16 (before the disk restore): 307 calls, 18 ended at the 10 s
+   *   statement_timeout; the 289 that committed ran p50 225 ms, p90 4.0 s,
+   *   p95 5.6 s, p99 8.5 s, max 9.6 s.
+   * - Dec 17 16:55-19:22 UTC (after it): 22 calls, p50 193 ms, 17 under
+   *   350 ms, then 1.2 s, 1.8 s and three at 5.2-5.8 s (row-lock waits in
+   *   postgres_logs at the same seconds).
+   * The fast mode finishes well inside 1.5 s, so the common departure keeps
+   * exactly today's order (the deal sees it leave); the lock-wait tail, which
+   * used to hold the table 5-10 s (and ~15 s with the retry), costs the
+   * table at most 1.5 s. Inside the 2 s next-hand rule.
+   */
+  protected static readonly DEPARTURE_DEAL_WAIT_MS = 1_500;
+
+  /**
+   * The bounded wait for a cash table's leave sweep, or undefined where the
+   * sweep keeps waiting for every cash-out: tournaments (no leave sweep),
+   * a halted table (nothing is dealt), and a game that is, or may be,
+   * Lightning (a deferred Lightning leave has its own retry; unknown counts
+   * as Lightning, the same exclusion the held-departure cash-out uses).
+   */
+  protected departureDealWait(
+    onDetached?: () => void,
+    onLateDeparted: (userId: string, occupancyId: string) => void = (userId, occupancyId) =>
+      this.recordLateDeparture(userId, occupancyId)
+  ): LeavePendingDealWait | undefined {
+    if (this.isTournamentTable() || this.dealingHaltLock) return undefined;
+    if (this.tableInfo?.cluster_id && this.clusterLightningEnabled !== false) return undefined;
+    return {
+      dealWaitMs: ServerTableEngineBase.DEPARTURE_DEAL_WAIT_MS,
+      onDetached: (_userId, occupancyId) => {
+        this.markCashoutOutcomeUnconfirmed(occupancyId);
+        onDetached?.();
+      },
+      // Money still moving: stop, the drain and teardown join it.
+      onDetachedWork: (work) => this.trackSettlementInFlight(work),
+      onLateDeparted,
+    };
+  }
+
+  /**
+   * A leaving seat whose cash-out committed after the deal stopped waiting,
+   * at the dealing loop's sweep. The same release that sweep gives a
+   * departure it returned (releaseDepartedSeats: quarantine lifted, engine
+   * registrations forgotten, a held departure announced), only later.
+   * Settlement's sweep passes its own (its step tears down, as it always did).
+   */
+  protected recordLateDeparture(userId: string, occupancyId: string): void {
+    this.clearCashoutOutcomeUnconfirmed(occupancyId);
+    if (!this.lifecycleCanMutate()) return;
+    this.releaseDepartedSeats([{ userId, occupancyId }]);
+    this.wakeClusterGame('seat_left');
   }
 
   protected reconcileUnconfirmedCashoutsWithLoadedSeats(
@@ -8186,24 +8273,39 @@ export abstract class ServerTableEngineBase {
    * has ended so their cashout starts immediately in parallel with the DB read.
    */
   protected confirmedHeldLeavePending: Set<string> = new Set();
+  /**
+   * Cash-outs of confirmed held departures started DURING the completion hold
+   * (ServerTableEngineSeating.startHeldDepartureCashout), by occupancy. True
+   * when that occupancy's cash-out committed. Read by the next-hand sweep, so
+   * the money a departure moves is not waited for after the push.
+   */
+  protected heldDepartureCashouts: Map<string, Promise<boolean>> = new Map();
 
   protected confirmedKnownLeavingSeats(): Array<{
     user_id: string;
     occupancy_id: string;
     seat_number: number;
+    presettled?: Promise<boolean>;
   }> {
     if (this.isInCompletionPresentationHold() || this.heldDepartures.size === 0) return [];
-    const known: Array<{ user_id: string; occupancy_id: string; seat_number: number }> = [];
+    const known: Array<{
+      user_id: string;
+      occupancy_id: string;
+      seat_number: number;
+      presettled?: Promise<boolean>;
+    }> = [];
     for (const [occupancyId, held] of this.heldDepartures) {
       if (!this.confirmedHeldLeavePending.has(occupancyId)) continue;
       const seated = this.seatedPlayers.find(
         (p) => p.occupancy_id === occupancyId && p.user_id === held.userId
       );
       if (!seated) continue;
+      const presettled = this.heldDepartureCashouts?.get(occupancyId);
       known.push({
         user_id: held.userId,
         occupancy_id: occupancyId,
         seat_number: held.seatNumber,
+        ...(presettled ? { presettled } : {}),
       });
     }
     return known;
@@ -8213,6 +8315,7 @@ export abstract class ServerTableEngineBase {
     let announced = false;
     for (const { userId: leftUserId, occupancyId } of departed) {
       this.confirmedHeldLeavePending?.delete(occupancyId);
+      this.heldDepartureCashouts?.delete(occupancyId);
       const held = this.heldDepartures?.get(occupancyId);
       if (held && held.userId === leftUserId) {
         this.heldDepartures.delete(occupancyId);
@@ -11638,6 +11741,7 @@ export abstract class ServerTableEngineBase {
      */
     if (this.handForHandResolve !== null) this.markProgress();
     this.pausedSinceMs = 0;
+    this.parkedBetweenHandsSinceMs = 0;
     this.lastPauseAlarmAtMs = 0;
     this.pauseMaxWaitMs = null;
     this.pauseRequiresExplicitResume = false;
@@ -11918,6 +12022,7 @@ export abstract class ServerTableEngineBase {
     );
     await new Promise<void>((resolve) => {
       this.handForHandResolve = resolve;
+      if (this.parkedBetweenHandsSinceMs === 0) this.parkedBetweenHandsSinceMs = Date.now();
       if (this.weeklyPayoutPauseOwners.size > 0) {
         for (const listener of this.weeklyPayoutBoundaryListeners) {
           try {
@@ -12257,7 +12362,35 @@ export abstract class ServerTableEngineBase {
     if (this.handForHandPaused) owners.push('hand_for_hand');
     if (this.terminalCloseoutPaused) owners.push('terminal_closeout');
     if (this.tournamentMovePauseOwners.size > 0) owners.push('tournament_move');
+    if (this.tournamentHoldPresentation !== null && this.handForHandPaused)
+      owners.push(this.tournamentHoldPresentation);
     return owners;
+  }
+
+  /**
+   * Ms this table has sat parked between hands in the current owed wait, or
+   * null while it is not parked at the gate (playing a hand, or between the
+   * safety timeout and its re-park). Read by the tournament manager's
+   * intended-wait watch; decides nothing here.
+   */
+  msParkedBetweenHands(): number | null {
+    if (this.handForHandResolve === null || this.parkedBetweenHandsSinceMs === 0) return null;
+    return Math.max(0, Date.now() - this.parkedBetweenHandsSinceMs);
+  }
+
+  /** A hand is starting: the park it came from is over. */
+  protected endParkedBetweenHands(): void {
+    this.parkedBetweenHandsSinceMs = 0;
+  }
+
+  /**
+   * Name (or stop naming) the tournament-wide owed hold for the felt. Display
+   * only; republishes the idle snapshot so a parked table shows it at once.
+   */
+  setTournamentHoldPresentation(hold: 'mystery_bounty_hold' | null): void {
+    if (this.tournamentHoldPresentation === hold) return;
+    this.tournamentHoldPresentation = hold;
+    this.notifyPauseOwnersSnapshot();
   }
 
   /** Ms spent in the current by-design pause; 0 when not paused. */
@@ -13328,15 +13461,15 @@ export abstract class ServerTableEngineBase {
   /**
    * PER-HAND OPTION RECEIPTS (2026-11-25, HorseHandOptionReceipts): how many executed Horse decisions of THIS hand
    * each listed option changed, by receipt text (`<option>:<before>><after>`, action kinds only, never a card).
-   * Counted in memory when a Horse's action is accepted (ServerTableEngineTurns), cleared at the deal, copied
-   * into the settlement snapshot and written after the hand's own commit (services/HorseHandReceipts.ts).
+   * Counted in memory when a Horse's action is accepted (ServerTableEngineTurns), cleared at the deal, handed
+   * to the settlement snapshot as itself and written after the hand's own commit (services/HorseHandReceipts.ts).
    * Nothing reads it to decide or to act.
    */
   protected currentHandOptionReceipts: Map<string, number> = new Map();
   /**
    * WHICH DECISION (2026-12-11, lead-18 guard-v2; HorseHandOptionReceipts.noteHandOptionReceiptPointers): each
    * accepted Horse decision that carried a receipt, with its street, seat, action ordinal and OFF action kind.
-   * Noted after acceptance, cleared at the deal, copied into the settlement snapshot and written after the hand's
+   * Noted after acceptance, cleared at the deal, handed to the settlement snapshot as itself and written after the hand's
    * own commit (services/HorseHandReceiptDecisions.ts). Nothing reads it to decide or to act.
    */
   protected currentHandOptionReceiptPointers: import('./HorseHandOptionReceipts.js').HandOptionReceiptPointer[] =
@@ -13344,14 +13477,14 @@ export abstract class ServerTableEngineBase {
   /**
    * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, lead-20 evidence20; HorseDecisionRecord.ts): each accepted
    * Horse decision of this hand with its ordinal, seat, route and priced EVs. Noted after acceptance, cleared at the
-   * deal, copied into the settlement snapshot and written after the hand's own commit
+   * deal, handed to the settlement snapshot as itself and written after the hand's own commit
    * (services/HorseDecisionRecords.ts). Nothing reads it to decide or to act.
    */
   protected currentHandHorseDecisionRecords: import('./HorseDecisionRecord.js').PendingHorseDecisionRecord[] =
     [];
   /**
    * THE TRIAL (2026-12-03, HorseTrialHandReceipts): this hand's trial receipts, each with its accepted action's
-   * ordinal and the chips the Horses had put in before it. Cleared at the deal, copied into the settlement snapshot,
+   * ordinal and the chips the Horses had put in before it. Cleared at the deal, handed to the settlement snapshot as itself,
    * written after the hand's own commit (services/HorseTrialReceipts.ts). Nothing reads it to decide or to act.
    */
   protected currentHandTrialReceipts: import('./HorseTrialHandReceipts.js').HandTrialReceipt[] = [];

@@ -1,0 +1,8 @@
+{
+  "_owner": "20261217184427_the_database_disk_wait_names_its_cause.sql. The disk-wait watch run once per Ops Mac infra sample: per-tick history and the previous pg_stat_statements read counters.",
+  "tables": ["smarter_private.db_disk_wait_ticks", "smarter_private.db_io_statement_snapshot"],
+  "functions": [
+    "smarter_private.fn_db_disk_wait_watch",
+    "smarter_private.record_infra_metrics_sample"
+  ]
+}

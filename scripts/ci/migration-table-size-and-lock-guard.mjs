@@ -633,7 +633,8 @@ export function tableSizeAndLockFindings(file, sql, tableStatsMap = null) {
         reason:
           `non-concurrent DROP INDEX in an ordinary migration ("${summarizeStatement(stmt)}") always acquires ACCESS EXCLUSIVE on its parent table ` +
           `(risks 55P03 lock_timeout failures or blocking live traffic). ` +
-          `Move this DROP INDEX into a migration declaring "-- @install-window: daily-maintenance" with "-- @locks: <schema>.<table>" (or use DROP INDEX CONCURRENTLY outside a transaction).`,
+          `Move this DROP INDEX into a migration declaring "-- @install-window: daily-maintenance" with "-- @locks: <schema>.<table>". ` +
+          `DROP INDEX CONCURRENTLY is not a way round it: the applier admits only CREATE INDEX CONCURRENTLY IF NOT EXISTS before BEGIN (scripts/ci/migration-concurrent-preamble.mjs).`,
       });
       continue;
     }

@@ -66,7 +66,7 @@ export function horseTournamentDecisionRecord(
     const t = gs.tournament;
     let payout: HorseTournamentDecisionRecord['payout'] = 'unknown';
     if (gs.bigBlind > 0 && Number.isFinite(player.stack)) {
-      const p = postflopWagerPayoutPrice(gs, player.stack / gs.bigBlind, player.user_id);
+      const p = postflopWagerPayoutPrice(gs, player.stack, player.user_id);
       payout = p === 'chips' ? 'chips' : p === 'unknown' ? 'unknown' : 'pay_jump';
     }
     const decidedBy = [...(note?.sources ?? []), ...(ruleReceipts ?? []).map((r) => r.receipt)];

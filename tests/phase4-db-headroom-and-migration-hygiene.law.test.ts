@@ -175,7 +175,16 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
       // recording from the name rule: its name is production's ledger name.
       if (!isVerifiedRecording(file))
         expect(namingProblems(file), `${file}: namingProblems`).toEqual([]);
-      expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(true);
+      // A verified recording is never sent: the applier answers ALREADY-APPLIED
+      // from schema_migrations before it reads the file, and the bytes are what
+      // production already ran (tests/unit/aMergedMigrationIsInstallable.test.ts
+      // exempts it the same way). So the three APPLY-TIME rules below - one
+      // transaction, SET LOCAL lock_timeout, no non-concurrent index build -
+      // describe an install that will never happen and are not asked of it
+      // (2026-12-17, the first recordings past the cutoff without BEGIN;).
+      const recorded = isVerifiedRecording(file);
+      if (!recorded)
+        expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(true);
       expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
       const lacks = WRITTEN_BEFORE_THE_LAW[file] ?? [];
       // A verified byte-exact recording (scripts/ci/recording-only.mjs) cannot
@@ -192,13 +201,13 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
       // A daily-window file is sent with WINDOW_LOCK_TIMEOUT_MS set by its installer
       // (scripts/ci/maintenance-window-migrations.mjs).
       const installerSetsIt = /^-- @install-window: daily-maintenance\s*$/m.test(content);
-      if (hasDdl && !installerSetsIt && !lacks.includes('lock_timeout')) {
+      if (hasDdl && !installerSetsIt && !recorded && !lacks.includes('lock_timeout')) {
         expect(cleanedBody, `${file}: SET LOCAL lock_timeout`).toMatch(
           /\bSET\s+LOCAL\s+lock_timeout\b/i
         );
       }
 
-      const badIndexes = findNonConcurrentExistingTableIndexes(txnBody);
+      const badIndexes = recorded ? [] : findNonConcurrentExistingTableIndexes(txnBody);
       expect(badIndexes, `${file}: non-concurrent CREATE INDEX on existing table`).toEqual([]);
     }
   });
