@@ -26,6 +26,10 @@ Every desktop browser case in `tests/e2e/table-proportions.spec.ts` drew 7, 8 or
 
 On a four or five seat desktop ring the side chairs stand level with the board. The rule that makes a side chair's action caption grow outboard was scoped to 7 to 10 seats, so on these rings a CALL caption centred on the chair spread about 15px over the first and last board cards at 1280x800 (already true before the chair fix). Rings of 2 to 5 seats now grow the caption outboard from the chair's centre, into the dark beside the rail. Full rings and phones are unchanged.
 
+## A Nine-Seat Scene That Never Settled (WebKit CI)
+
+The first version of the rail reported every reset of `--sp-opponent-y` as a layout change. On a nine-seat desktop table the wager allocator may shift a chair's owner a few pixels to find felt for an all-in wager (`tryShiftOwnerForWager`); the rail resets that shift on its next pass, as it always has. Reporting the reset as a change asked for another allocation pass, which shifted the chair again, so the all-in post-it scenes in WebKit never stopped moving within their 8 second budget (CSS Beat shard 9 of 10 on PR #13588). Chromium found a felt spot without the owner shift, so it never looped. The rail now reports a change only when its own crown drop changes, which happens once per ring; for six to ten seats the drop is always zero, so those rings behave exactly as they did on main.
+
 ## Hardening
 
 - `tests/every-desktop-ring-holds-its-stations.law.test.ts` (registered in `docs/laws.d/`) pins the source: the desktop rail has no seat gate, the desktop branch sets x to `0px` and only calls `desktopCrownDrop`, the crown drop reads `--sp-art-rise` and is limited to 2 to 5 seats, and the browser matrix carries the short rings.

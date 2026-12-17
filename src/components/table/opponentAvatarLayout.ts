@@ -1258,6 +1258,8 @@ export function createOpponentAvatarLayout(
      box, never painted pixels, never an action pill that comes and goes), so
      every pass during a hand computes the same answer and the chair is placed
      once. Side and bottom chairs never step. */
+  // The last crown drop the rail chose for each chair (see space()).
+  const railDrops = new WeakMap<HTMLElement, number>();
   const desktopCrownDrop = (seat: HTMLElement, stageTop: number, ratio: number): number => {
     if (!seat.closest('.seat-wrapper--cap,.seat-wrapper--top') || !(ratio > 0)) return 0;
     // One owner per chair. Full rings (7 to 10) have their caps reserved by
@@ -2192,15 +2194,16 @@ export function createOpponentAvatarLayout(
       const stageTop = desktopStageTop();
       for (const seat of movableSeats()) {
         const drop = fixedPhoneRail() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
-        const x = '0px';
-        const y = `${drop}px`;
-        if (seat.style.getPropertyValue('--sp-opponent-x') !== x)
-          seat.style.setProperty('--sp-opponent-x', x);
-        if (seat.style.getPropertyValue('--sp-opponent-y') !== y) {
-          seat.style.setProperty('--sp-opponent-y', y);
-          changed = true;
-        }
-        delete seat.dataset.opponentLane;
+        // Only the rail's own decision counts as a change. A wager owner
+        // shift (tryShiftOwnerForWager) is overwritten here exactly as it
+        // always was, without asking for another pass: reporting that reset
+        // as a change re-ran the wager allocator, which shifted the chair
+        // again, so a nine-seat all-in scene never settled (WebKit CI,
+        // 2026-12-17). The crown drop is stable, so it reports once.
+        if ((railDrops.get(seat) ?? 0) !== drop) changed = true;
+        railDrops.set(seat, drop);
+        seat.style.setProperty('--sp-opponent-x', '0px');
+        seat.style.setProperty('--sp-opponent-y', `${drop}px`);
         state.shifts.set(seat, [0, drop]);
       }
       return changed;

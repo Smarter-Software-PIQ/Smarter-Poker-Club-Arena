@@ -62,9 +62,15 @@ describe('every desktop ring holds its stations', () => {
 
   it('the spacing search never runs on a desktop rail and never moves a chair sideways there', () => {
     const branch = between(layout, 'if (fixedPhoneRail() || fixedDesktopRail()) {', 'return changed;');
-    expect(branch).toMatch(/const x = '0px';/);
+    expect(branch).toMatch(/setProperty\('--sp-opponent-x', '0px'\)/);
     expect(branch).toMatch(/desktopCrownDrop\(/);
     expect(branch).not.toMatch(/--sp-opponent-x',\s*`/);
+    // Only the rail's own crown drop may ask for another pass. Reporting the
+    // reset of a wager owner shift as a change made a nine-seat all-in scene
+    // loop forever between this reset and the wager allocator (WebKit CI,
+    // 2026-12-17).
+    expect(branch).toMatch(/\(railDrops\.get\(seat\) \?\? 0\) !== drop\) changed = true/);
+    expect(branch.match(/changed = true/g)).toHaveLength(1);
   });
 
   it('the crown drop reads declared layout only and has one owner per ring', () => {
