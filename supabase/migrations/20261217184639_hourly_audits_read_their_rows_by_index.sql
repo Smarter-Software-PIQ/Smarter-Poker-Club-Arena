@@ -36,7 +36,13 @@
 --     satellite_id with jsonb_build_object from a uuid, so the stored text is
 --     the canonical uuid text; 0 of 15,382 rows differ, and over 60 days of
 --     satellites (1,282) the old and new reads return the same 10,419 rows
---     (EXCEPT both ways = 0).
+--     (EXCEPT both ways = 0). Its per-satellite correlated sum over
+--     chip_ledger (an idempotency_key LIKE) becomes one grouped pass over the
+--     same legs; the LIKE's '_' matched any one character, so the regex says
+--     '.' there. Old and new bodies, run side by side over 60 days in one
+--     rolled-back transaction, return the same 1,282 satellite balances in
+--     every column (pool sum 1,047,226.90, 11,316 funded seats; EXCEPT ALL
+--     both ways = 0).
 --   * idx_tables_union_game_live, idx_tables_private_union_visible and
 --     idx_tournaments_private_union_visible: partial indexes whose predicates
 --     are the governance check's own WHERE clauses, so the check counts
@@ -100,7 +106,29 @@ CREATE OR REPLACE FUNCTION public.fn_satellite_conservation_audit(p_hours intege
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-WITH sats AS (
+WITH sat_base AS (
+  SELECT s.id, s.name, s.prize_pool, s.satellite_seats, s.satellite_target_id
+    FROM tournaments s
+   WHERE s.satellite_target_id IS NOT NULL
+     AND s.status = 'COMPLETED'
+     AND s.ended_at > now() - make_interval(hours => GREATEST(COALESCE(p_hours,24),1))
+),
+-- THE SEAT LEGS ARE SUMMED ONCE, BY SATELLITE (2026-12-17). This was a
+-- correlated sum over chip_ledger per satellite with an idempotency_key LIKE;
+-- the same legs (prize_liability -> seat, tournament_buyin, key
+-- 'tourney:<satellite>:seat:<anything>:pool<any one char>transfer', which is
+-- exactly what that LIKE matched: its '_' matches any one character) are now
+-- summed in one pass over idx_chip_ledger_satellite_pool_from.
+seat_pool AS (
+  SELECT l.from_entity_id AS sid, sum(l.amount) AS amt
+    FROM chip_ledger l
+   WHERE l.from_type = 'prize_liability'
+     AND l.category = 'tournament_buyin'
+     AND l.from_entity_id = ANY (ARRAY(SELECT b.id FROM sat_base b))
+     AND l.idempotency_key ~ ('^tourney:' || l.from_entity_id::text || ':seat:.*:pool.transfer$')
+   GROUP BY l.from_entity_id
+),
+sats AS (
   SELECT s.id, s.name,
          -- The collected pool. With an escrow row that is exact: what left it
          -- as prize plus what is still in it. Before escrow (Lane G,
@@ -109,20 +137,13 @@ WITH sats AS (
          COALESCE(
            (SELECT round(COALESCE(e.prize_out, 0) + COALESCE(e.prize_balance, 0), 2)
               FROM tournament_escrow e WHERE e.tournament_id = s.id),
-           round(s.prize_pool::numeric
-               + COALESCE((SELECT sum(l.amount) FROM chip_ledger l
-                            WHERE l.from_type = 'prize_liability'
-                              AND l.from_entity_id = s.id
-                              AND l.category = 'tournament_buyin'
-                              AND l.idempotency_key LIKE 'tourney:' || s.id::text || ':seat:%:pool_transfer'), 0), 2)
+           round(s.prize_pool::numeric + COALESCE(sp.amt, 0), 2)
          ) pool,
          COALESCE(s.satellite_seats, 0) g,
          round(COALESCE(t.buy_in_amount,0) + COALESCE(t.buy_in_fee,0), 2) ticket
-    FROM tournaments s
+    FROM sat_base s
+    LEFT JOIN seat_pool sp ON sp.sid = s.id
     LEFT JOIN tournaments t ON t.id = s.satellite_target_id
-   WHERE s.satellite_target_id IS NOT NULL
-     AND s.status = 'COMPLETED'
-     AND s.ended_at > now() - make_interval(hours => GREATEST(COALESCE(p_hours,24),1))
 ),
 fin AS (
   SELECT tp.tournament_id, count(*) n
