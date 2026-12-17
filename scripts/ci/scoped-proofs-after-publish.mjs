@@ -26,12 +26,16 @@ import { readBuildInfoSha } from './production-e2e-provenance.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 
-/** The two scoped proofs and the exact body each one admits. */
+/** The scoped proofs and the exact body each one admits. */
 export function proofDispatches(sha) {
-  if (!SHA.test(sha ?? '')) throw new Error('A scoped proof dispatch needs one full lowercase SHA.');
+  if (!SHA.test(sha ?? ''))
+    throw new Error('A scoped proof dispatch needs one full lowercase SHA.');
   return [
     // post-deploy-e2e.yml hero-celebration-proof: requires client_sha on protected main.
     { event_type: 'run-hero-celebration-proof', client_payload: { client_sha: sha } },
+    // post-deploy-e2e.yml desktop-table-layout-proof: the live desktop table at
+    // every dealing seat count and common desktop size; same exact client_sha.
+    { event_type: 'run-desktop-table-layout-proof', client_payload: { client_sha: sha } },
     // cashier-ui-proof.yml: admitDispatch accepts only an empty payload; it pins
     // the published client itself before and after its cases.
     { event_type: 'verify-cashier-ui', client_payload: {} },
@@ -40,17 +44,28 @@ export function proofDispatches(sha) {
 
 export function decide(jobsPayload, headSha, servedShas) {
   if (!SHA.test(headSha ?? '')) throw new Error('The publisher run has no full head SHA.');
-  if (!Array.isArray(jobsPayload?.jobs)) throw new Error('The publisher jobs response is malformed.');
-  if (!Array.isArray(servedShas) || servedShas.length !== 2 || !servedShas.every((s) => SHA.test(s ?? '')))
+  if (!Array.isArray(jobsPayload?.jobs))
+    throw new Error('The publisher jobs response is malformed.');
+  if (
+    !Array.isArray(servedShas) ||
+    servedShas.length !== 2 ||
+    !servedShas.every((s) => SHA.test(s ?? ''))
+  )
     throw new Error('Both build-info endpoints must each name one full SHA.');
   const origin = jobsPayload.jobs.filter(
     (job) => publisherJobKey(job?.name) === 'publish-to-origin' || job?.name === 'publish-to-origin'
   );
-  if (origin.length === 0) return { dispatch: false, sha: headSha, reason: 'this publisher run reached no origin job' };
-  if (origin.length !== 1) throw new Error(`Expected one publish-to-origin job, found ${origin.length}.`);
+  if (origin.length === 0)
+    return { dispatch: false, sha: headSha, reason: 'this publisher run reached no origin job' };
+  if (origin.length !== 1)
+    throw new Error(`Expected one publish-to-origin job, found ${origin.length}.`);
   const [job] = origin;
   if (job.status !== 'completed' || job.conclusion !== 'success' || (job.steps ?? []).length === 0)
-    return { dispatch: false, sha: headSha, reason: `publish-to-origin ended ${job.conclusion ?? job.status}` };
+    return {
+      dispatch: false,
+      sha: headSha,
+      reason: `publish-to-origin ended ${job.conclusion ?? job.status}`,
+    };
   if (servedShas.some((s) => s !== headSha))
     return {
       dispatch: false,

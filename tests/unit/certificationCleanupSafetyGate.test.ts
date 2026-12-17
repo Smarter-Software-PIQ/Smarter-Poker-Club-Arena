@@ -7,6 +7,7 @@ const fixtureJobs = [
   'private-record-client-proof',
   'stats-pagination-proof',
   'plo-lightning-lifecycle-proof',
+  'desktop-table-layout-proof',
   'production-e2e',
   'live-table-e2e',
   'club-channel-lifecycle-e2e',

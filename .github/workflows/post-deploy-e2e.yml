@@ -51,6 +51,7 @@ on:
         run-private-record-client-proof,
         run-plo-lightning-lifecycle-proof,
         run-hero-celebration-proof,
+        run-desktop-table-layout-proof,
       ]
 
 jobs:
@@ -125,7 +126,8 @@ jobs:
         (github.event.action == 'run-stats-pagination-proof' ||
          github.event.action == 'run-private-record-client-proof' ||
          github.event.action == 'run-plo-lightning-lifecycle-proof' ||
-         github.event.action == 'run-hero-celebration-proof'))))
+         github.event.action == 'run-hero-celebration-proof' ||
+         github.event.action == 'run-desktop-table-layout-proof'))))
       && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e'))) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
@@ -228,6 +230,132 @@ jobs:
           path: |
             e2e-report/hero-celebration.json
             test-results/hero-celebration/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Live desktop table layout on the published client, after every publish
+  # (2026-12-17). Phones had a live layout check after each publish; desktop
+  # had only the pre-merge Cobalt fixture matrix. An isolated spectator opens
+  # one dealing table of every seat count production deals (2 to 9) in Desktop
+  # Chrome and measures it at 1280x800, 1440x900, 1536x864 and 1920x1080:
+  # every chair on its station, nothing over the board. Spectator only: every
+  # participation request is aborted, and the account is hard-deleted after.
+  desktop-table-layout-proof:
+    needs: certification-cleanup-safety
+    if: always() && !cancelled() && needs.certification-cleanup-safety.result == 'success' && github.event_name == 'repository_dispatch' && github.event.action == 'run-desktop-table-layout-proof' && github.ref == 'refs/heads/main' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Live desktop table layout on the published client
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: desktop-table-layout-proof-production
+      cancel-in-progress: false
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver post-deploy-e2e
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Require exact protected client ancestry
+        env:
+          REQUESTED_CLIENT_SHA: ${{ github.event.client_payload.client_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git merge-base --is-ancestor "$REQUESTED_CLIENT_SHA" origin/main
+          echo "LIVE_SHA=$REQUESTED_CLIENT_SHA" >> "$GITHUB_ENV"
+      - name: Install locked verifier dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Confirm production still serves the requested client
+        id: live
+        run: |
+          set -euo pipefail
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info)
+          if [ "$SERVED" != "$LIVE_SHA" ]; then
+            echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
+            echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Chromium only
+        if: steps.live.outputs.ready == 'true'
+        timeout-minutes: 10
+        run: |
+          bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
+      - name: Provision an isolated production E2E spectator
+        if: steps.live.outputs.ready == 'true'
+        id: account
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs create-spectator
+      - name: Let the isolated spectator read the union boards it measures
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success'
+        id: spectator
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_SPECTATOR_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+        run: node scripts/ci/production-e2e-account.mjs prepare-spectator
+      - name: Measure every dealing seat count at the common desktop sizes
+        id: measure
+        if: steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success'
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_REQUIRE_AUTH: '1'
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          DESKTOP_TABLE_LAYOUT_CERTIFICATION: '1'
+          ENGINE_HEALTH_URL: https://engine.smarter.poker/health
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/desktop-table-layout.json
+        run: >-
+          npx playwright test tests/e2e/production-desktop-table-layout.spec.ts
+          --config=playwright.desktop-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json
+          --output=test-results/desktop-table-layout
+      - name: Require at least one measured seat count
+        if: steps.live.outputs.ready == 'true' && steps.measure.outcome != 'skipped'
+        run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/desktop-table-layout.json
+      - name: Hard-delete the isolated production E2E spectator
+        if: always() && steps.live.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/production-e2e-account.mjs cleanup
+      - name: Retain desktop layout evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: desktop-table-layout-proof-${{ github.run_id }}
+          path: |
+            e2e-report/desktop-table-layout.json
+            test-results/desktop-table-layout/
           if-no-files-found: warn
           retention-days: 14
 
@@ -549,7 +677,7 @@ jobs:
     # A workflow_run listener matches its sender by NAME, which any workflow on
     # any branch can carry: admit only the exact publisher file, started by its
     # own events on this repository's main.
-    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -4143,6 +4271,7 @@ jobs:
       - private-record-client-proof
       - stats-pagination-proof
       - hero-celebration-proof
+      - desktop-table-layout-proof
       - plo-lightning-lifecycle-proof
       - publication-gate
       - post-deploy-verdict
