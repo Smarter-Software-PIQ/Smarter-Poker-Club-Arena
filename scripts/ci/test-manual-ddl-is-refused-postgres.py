@@ -227,6 +227,16 @@ def main():
               and su(f"SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='{v1}' AND name='{s1}' AND statements=ARRAY[$h${src1}$h$]") == '1'
               and su(f"SELECT count(*) FROM smarter_private.ca_migration_applier_claims WHERE version='{v1}'") == '1',
               'table, function, drop, history and claim')
+        probe = re.search(r'DO \$refusal_probe\$[\s\S]*?\$refusal_probe\$;', MIGRATION.read_text()).group(0)
+        v2, s2 = '20991231000201', 'a_fixture_carries_the_live_refusal_probe'
+        src2 = 'BEGIN;\n' + probe + '\nCREATE TABLE public.after_probe (id integer);\nCOMMIT;\n'
+        out, err = allowed('the migration\'s live refusal probe, sent inside the applier\'s claimed transaction, is refused and the install still commits',
+                           applier_tx(v2, s2, src2), app='Supavisor')
+        check('the live probe was refused by this guard, left no table and restored the claim for the rest of the install',
+              'a live unclaimed CREATE TABLE was refused and left nothing' in err
+              and not exists('public.ca_manual_ddl_refusal_probe') and exists('public.after_probe')
+              and su(f"SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='{v2}'") == '1',
+              {'notice': err[-400:]})
         allowed('the applier\'s concurrent index preamble is admitted before it builds',
                 '-- preamble\nCREATE INDEX CONCURRENTLY IF NOT EXISTS scratch_applier_cic ON public.scratch (note);',
                 app='apply-recorded-migration')

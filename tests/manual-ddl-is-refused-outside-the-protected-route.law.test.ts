@@ -139,6 +139,26 @@ describe('manual DDL is refused outside the protected route', () => {
       expect(PROOF).toContain(c);
   });
 
+  it('proves the refusal live through its own install, leaving nothing', () => {
+    const probe = MIG.slice(MIG.indexOf('DO $refusal_probe$'), MIG.lastIndexOf('$refusal_probe$;'));
+    expect(probe).toContain(
+      "PERFORM pg_catalog.set_config('ca.migration_applier_claim', '', true);"
+    );
+    expect(probe).toContain(
+      "EXECUTE 'CREATE TABLE public.ca_manual_ddl_refusal_probe (id integer)';"
+    );
+    expect(probe).toContain("EXCEPTION WHEN SQLSTATE '55000' THEN");
+    expect(probe).toContain(
+      "IF to_regclass('public.ca_manual_ddl_refusal_probe') IS NOT NULL THEN"
+    );
+    expect(MIG.indexOf('DO $refusal_probe$')).toBeGreaterThan(
+      MIG.indexOf('CREATE EVENT TRIGGER ca_manual_ddl_refused_concurrent')
+    );
+    expect(PROOF).toContain(
+      "the migration\\'s live refusal probe, sent inside the applier\\'s claimed transaction"
+    );
+  });
+
   it('CLAUDE.md section 2 says what is enforced', () => {
     expect(CLAUDE).toContain('12. **MANUAL DDL IS REFUSED, NOT ONLY OBSERVED (2026-12-17).**');
     expect(CLAUDE).toContain('ca_manual_ddl_refused');
