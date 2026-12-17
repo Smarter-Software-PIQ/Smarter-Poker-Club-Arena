@@ -39,7 +39,9 @@ REVOKE ALL ON TABLE public.hg_listing_views FROM PUBLIC,anon,authenticated,servi
 -- 3. Support diagnostics. Bounded by CHECK; cleaned on the server as well as the client.
 ALTER TABLE public.hg_help ADD COLUMN diagnostics jsonb, ADD COLUMN diagnosed_at timestamptz,
  ADD CONSTRAINT hg_help_diagnostics_bounded CHECK(diagnostics IS NULL OR
-   (jsonb_typeof(diagnostics)='object' AND octet_length(diagnostics::text)<=4096));
+   (jsonb_typeof(diagnostics)='object' AND octet_length(diagnostics::text)<=4096)) NOT VALID;
+-- Two phases (Club Arena n-minus-1 rule): the column is new, so no row can violate it.
+ALTER TABLE public.hg_help VALIDATE CONSTRAINT hg_help_diagnostics_bounded;
 -- 6. Operational alerts for the internal fleet. Never an owner page.
 CREATE TABLE public.hg_ops_watch_state(id boolean PRIMARY KEY DEFAULT true CHECK(id), last_run timestamptz NOT NULL);
 INSERT INTO public.hg_ops_watch_state VALUES(true,'-infinity');

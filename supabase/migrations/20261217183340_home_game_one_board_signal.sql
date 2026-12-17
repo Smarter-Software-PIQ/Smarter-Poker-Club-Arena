@@ -323,6 +323,27 @@ BEGIN
  THEN RAISE EXCEPTION 'a hg-board sender bypasses hg_board_signal'; END IF;
  IF has_function_privilege('authenticated','smarter_private.hg_board_signal(uuid)','EXECUTE') THEN RAISE EXCEPTION 'board signal boundary'; END IF;
 END $post$;
+-- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
+-- each runs the new body once as the first account found (or none), accepts the
+-- function's own refusals for the made-up ids it is given, and is always undone.
+-- @probe-for: smarter_private.hg_board_signal
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM smarter_private.hg_board_signal(gen_random_uuid());
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
 -- Rollback: restore the seven preimages from 20261216182800, 20261216211200,
 -- 20261217000600, 20261217031110, 20261217031301 and 20261217031302 in one

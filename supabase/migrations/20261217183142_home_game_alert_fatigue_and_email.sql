@@ -426,6 +426,95 @@ BEGIN
   OR smarter_private.hg_alert_urgent('announcement',NULL)
  THEN RAISE EXCEPTION 'post-check failed: Home Game alert boundary'; END IF;
 END $post$;
+-- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
+-- each runs the new body once as the first account found (or none), accepts the
+-- function's own refusals for the made-up ids it is given, and is always undone.
+-- @probe-for: smarter_private.hg_filter_alert
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM smarter_private.hg_filter_alert(NULL::public.notifications);
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: smarter_private.hg_deliver_alert
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM smarter_private.hg_deliver_alert(gen_random_uuid(), gen_random_uuid(), 'changed', 'members', 'Probe', 'Probe', 'probe');
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_fatigue_summaries
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_fatigue_summaries();
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_claim_alert_emails
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM * FROM public.hg_claim_alert_emails();
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_finish_alert_email
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_finish_alert_email(gen_random_uuid(), gen_random_uuid(), NULL, 'probe');
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
 
 -- ROLLBACK (copy-paste): restore hg_filter_alert from its production definition

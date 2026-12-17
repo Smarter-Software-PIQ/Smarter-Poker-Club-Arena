@@ -129,6 +129,27 @@ REVOKE ALL ON FUNCTION public.hg_my_nights(boolean) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.hg_my_nights(boolean) TO authenticated;
 COMMENT ON FUNCTION public.hg_my_nights(boolean) IS
  'The signed-in player''s Home Game schedule, rooms and open invitations addressed to them (seat offers, swap requests, addressed one-time invitations).';
+-- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
+-- each runs the new body once as the first account found (or none), accepts the
+-- function's own refusals for the made-up ids it is given, and is always undone.
+-- @probe-for: public.hg_my_nights
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_my_nights(false);
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
 
 -- ROLLBACK: re-apply the hg_my_nights definition from 20261217031100_home_game_floor.sql

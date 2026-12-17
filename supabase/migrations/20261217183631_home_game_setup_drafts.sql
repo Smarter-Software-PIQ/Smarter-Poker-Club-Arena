@@ -102,6 +102,61 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.hg_setup_draft_save(jsonb),public.hg_setup_draft_load(),public.hg_setup_draft_clear() FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.hg_setup_draft_save(jsonb),public.hg_setup_draft_load(),public.hg_setup_draft_clear() TO authenticated;
+-- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
+-- each runs the new body once as the first account found (or none), accepts the
+-- function's own refusals for the made-up ids it is given, and is always undone.
+-- @probe-for: public.hg_setup_draft_save
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_setup_draft_save('{"step":1,"fields":{}}'::jsonb);
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_setup_draft_load
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_setup_draft_load();
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_setup_draft_clear
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_setup_draft_clear();
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
 
 -- ROLLBACK:

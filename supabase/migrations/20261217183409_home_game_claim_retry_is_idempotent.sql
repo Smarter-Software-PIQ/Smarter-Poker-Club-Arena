@@ -157,6 +157,27 @@ BEGIN
     OR NOT has_function_privilege('authenticated','public.rpc_hg_claim_seat(uuid,integer,boolean)','EXECUTE')
  THEN RAISE EXCEPTION 'claim seat boundary'; END IF;
 END $post$;
+-- Function probes (Club Arena law a-migration-proves-its-functions-before-commit):
+-- each runs the new body once as the first account found (or none), accepts the
+-- function's own refusals for the made-up ids it is given, and is always undone.
+-- @probe-for: public.rpc_hg_claim_seat
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.rpc_hg_claim_seat(gen_random_uuid(), 1, false);
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up ids: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
 -- Rollback: reinstall the preimage (md5 4834e5ff7e929f0054c39908f2529c68), which is this
 -- definition without the retry block.
