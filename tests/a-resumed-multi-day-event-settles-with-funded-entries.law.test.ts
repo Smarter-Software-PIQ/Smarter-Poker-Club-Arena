@@ -68,7 +68,8 @@ describe('a resumed multi-day event settles real funded entries', () => {
   });
 
   it('keeps the engine commit boundaries between doors', () => {
-    const boundaries = SQL.split('SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;').length - 1;
+    const boundaries =
+      SQL.split('SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;').length - 1;
     expect(boundaries).toBeGreaterThanOrEqual(10);
   });
 
