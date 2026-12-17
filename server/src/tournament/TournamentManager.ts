@@ -177,6 +177,19 @@ interface PendingTournamentSeatMoveOutcome {
 class TournamentBreakAwaitsSeatsError extends Error {}
 
 /**
+ * The board a balance plan was made from, handed to the move door with the
+ * board epoch it was read at and when its reads began (2026-12-17). The door
+ * names each chair from it instead of reading the destination a second time,
+ * while nothing this process can see has seated anyone there since; see
+ * `doorBoardFromPlan`.
+ */
+export interface PlannedFromBoard {
+  tables: BalancerTable[];
+  epoch: number;
+  readAtMs: number;
+}
+
+/**
  * A definite refusal because someone else sat in the chosen chair first.
  * `fn_move_tournament_player` raises these after rolling back the whole move,
  * so a fresh chair and a new request id are safe.
@@ -3468,12 +3481,12 @@ export class TournamentManager extends TournamentManagerEliminations {
     return roster !== undefined ? { tables, seats, roster } : { tables, seats };
   }
 
-  private async loadBalancerTables(
-    tableIds: string[],
-    label: string,
-    recoveringBreakId?: string
-  ): Promise<BalancerTable[] | null> {
-    if (!this.eliminationMutationAllowed()) return null;
+  /**
+   * Every table a durable break owns right now: each break's source, and the
+   * destination of each member not yet moved (its chair is promised to that
+   * member). In-memory: the board read and the move door ask the same question.
+   */
+  private tablesHeldByDurableBreaks(recoveringBreakId?: string): Set<string> {
     const excluded = new Set<string>();
     for (const pending of this.durableTournamentBreaks.values()) {
       excluded.add(pending.source_table_id);
@@ -3483,6 +3496,16 @@ export class TournamentManager extends TournamentManagerEliminations {
         }
       }
     }
+    return excluded;
+  }
+
+  private async loadBalancerTables(
+    tableIds: string[],
+    label: string,
+    recoveringBreakId?: string
+  ): Promise<BalancerTable[] | null> {
+    if (!this.eliminationMutationAllowed()) return null;
+    const excluded = this.tablesHeldByDurableBreaks(recoveringBreakId);
     tableIds = tableIds.filter((id) => !excluded.has(id));
     // ════════════════════════════════════════════════════════════════════════
     //  THE PLANNER MUST SEE THE CHAIRS THE ROSTER STILL HOLDS (2026-09-12)
@@ -4778,7 +4801,11 @@ export class TournamentManager extends TournamentManagerEliminations {
             seedBalancedBoardForParkedSources(freshTables);
           }
           if (safeMoves.length > 0) {
-            const movedCount = await this.executePlayerMoves(safeMoves);
+            const movedCount = await this.executePlayerMoves(safeMoves, {
+              tables: freshTables,
+              epoch: freshBoardEpoch,
+              readAtMs: freshBoardReadAtMs,
+            });
             for (const m of safeMoves) {
               const sourceEngine = this.tableEngines.get(m.fromTableId);
               // Keep the source tracked whenever a missed probe left our pause
@@ -5324,9 +5351,12 @@ export class TournamentManager extends TournamentManagerEliminations {
    * The board prepared under the hold, when it is still the board. Consumed
    * once. Null means read it fresh at the boundary (the former path).
    */
-  private async takePreparedBoundaryBoard(
-    parked: Map<string, ServerTableEngine>
-  ): Promise<{ liveTableIds: string[]; tables: BalancerTable[] | null } | null> {
+  private async takePreparedBoundaryBoard(parked: Map<string, ServerTableEngine>): Promise<{
+    liveTableIds: string[];
+    tables: BalancerTable[] | null;
+    epoch: number;
+    readAtMs: number;
+  } | null> {
     const inFlight = this.preparingBoundaryPlan;
     // Already reading this board since the source settled: wait briefly for it,
     // but never let a normal-priority hold-time read block a parked high-priority
@@ -5368,6 +5398,8 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     recordBoundaryPlanOutcome('hit');
     return {
+      epoch: plan.epoch,
+      readAtMs: plan.preparedAtMs,
       liveTableIds: [...plan.liveTableIds],
       tables:
         plan.tables?.map((t) => ({
@@ -5511,9 +5543,16 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     let liveTableIds: string[] | null;
     let tables: BalancerTable[] | null;
+    // Where the board this park plans from came from, for the move door.
+    let boardEpoch: number;
+    let boardReadAtMs: number;
     if (prepared) {
       ({ liveTableIds, tables } = prepared);
+      boardEpoch = prepared.epoch;
+      boardReadAtMs = prepared.readAtMs;
     } else {
+      boardEpoch = this.balanceBoardEpoch;
+      boardReadAtMs = Date.now();
       liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
       if (!balanceAllowed()) {
         defer();
@@ -5612,7 +5651,11 @@ export class TournamentManager extends TournamentManagerEliminations {
     // and gives the boundary back when its source is done.
     let movedCount: number;
     try {
-      movedCount = await this.executePlayerMoves(ready);
+      movedCount = await this.executePlayerMoves(ready, {
+        tables,
+        epoch: boardEpoch,
+        readAtMs: boardReadAtMs,
+      });
     } finally {
       // A successful park probe already claimed its hold. The atomic door
       // normally releases it, but an early return or throw can precede that
@@ -5753,13 +5796,21 @@ export class TournamentManager extends TournamentManagerEliminations {
     return this.executePlayerMoves(moves);
   }
 
-  protected executePlayerMoves(moves: MoveInstruction[]): Promise<number> {
+  protected executePlayerMoves(
+    moves: MoveInstruction[],
+    plannedFrom?: PlannedFromBoard
+  ): Promise<number> {
+    // Judged before the epoch moves below: the board is the plan's only while
+    // nothing has advanced the epoch since it was read.
+    const doorBoard = this.doorBoardFromPlan(plannedFrom);
     // Seats change: no board read before this batch settles is a plan.
     this.balanceBoardEpoch++;
     this.seatMoveBatchesInFlight++;
     return this.runWithTournamentSeatMoveAuthority(() =>
-      this.executePlayerMovesOwned(moves)
+      this.executePlayerMovesOwned(moves, doorBoard)
     ).finally(() => {
+      // Landings after this batch are never its own planned chairs.
+      this.currentSeatMoveBatch = 0;
       this.seatMoveBatchesInFlight--;
       this.balanceBoardEpoch++;
       if (this.boundaryPlanAwaitingPark.size > 0) {
@@ -5818,7 +5869,95 @@ export class TournamentManager extends TournamentManagerEliminations {
     });
   }
 
-  private async executePlayerMovesOwned(moves: MoveInstruction[]): Promise<number> {
+  /**
+   * ═══════════════════════════════════════════════════════════════════════
+   *  THE DESTINATION IS READ ONCE PER MOVE (2026-12-17)
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * Every balance move read its destination twice: once in the board the
+   * plan was made from, then again at the door (`moveChairAtTheDoor`: the
+   * destination's tables, table_seats and tournament_players rows) after the
+   * source had parked and while it could not deal. Production 2026-12-17
+   * edge logs, event 7558682b, 18:24:15-18:24:21 UTC: six moves into table
+   * 6fd6fc8c, each preceded by its own three-request door read of that one
+   * table (110 to 150 ms) after the board was already read; 2,707 door-shaped
+   * reads against 3,744 moves in the 24 hours to 18:30 UTC. The door read was
+   * added on 2026-11-25 for one race, a late registrant taking the planned
+   * chair between the snapshot and the request, and it never told the
+   * difference between a board read moments ago and one that could be stale.
+   *
+   * So the plan's own board names the chair when it is still the board:
+   *  - its reads began at the current board epoch (no sweep, seat-move batch
+   *    or newly observed bust since: the epoch moves for each of those);
+   *  - no committed seat move has landed on that destination since its reads
+   *    began (`seatLandedAt`, every receipt this process certifies, break
+   *    members included), other than this batch's own planned chairs;
+   *  - and nobody outside this process can have seated anyone there since:
+   *    once the entry window is closed no entrant is ever seated, so the
+   *    board is trusted for as long as the prepared plan itself is
+   *    (PREPARED_BOUNDARY_PLAN_MAX_AGE_MS); while entries are open only a
+   *    board read moments ago (LIVE_BOARD_PREFETCH_MAX_AGE_MS) is, and an
+   *    older one reads the door exactly as before.
+   * A durable break that took the destination meanwhile is seen in memory
+   * (`tablesHeldByDurableBreaks`), as the read would have seen it. The
+   * database door stays the authority: a taken chair is refused cleanly and
+   * the existing lost-chair path reads the destination fresh, once.
+   */
+  private doorBoardFromPlan(plannedFrom: PlannedFromBoard | undefined): PlannedFromBoard | null {
+    if (!plannedFrom || plannedFrom.tables.length === 0) return null;
+    if (plannedFrom.epoch !== this.balanceBoardEpoch) return null;
+    const ageMs = Date.now() - plannedFrom.readAtMs;
+    const maxAgeMs =
+      this.tournamentEntryWindowClosed === true
+        ? TournamentManager.PREPARED_BOUNDARY_PLAN_MAX_AGE_MS
+        : TournamentManager.LIVE_BOARD_PREFETCH_MAX_AGE_MS;
+    if (!(ageMs >= 0 && ageMs <= maxAgeMs)) return null;
+    return plannedFrom;
+  }
+
+  /**
+   * The chair the plan's board names for this move, or:
+   *  - `undefined` when that board cannot name it (read the door as before);
+   *  - `null` when a durable break now holds the destination (wait for the
+   *    next pass, exactly as a door read without the destination answers).
+   */
+  private doorChairFromPlanBoard(
+    move: MoveInstruction,
+    doorBoard: PlannedFromBoard | null,
+    readFreshAtTheDoor: ReadonlySet<string>,
+    batchSerial: number
+  ): number | null | undefined {
+    if (!doorBoard || readFreshAtTheDoor.has(move.toTableId)) return undefined;
+    const landed = this.seatLandedAt.get(move.toTableId);
+    if (landed && landed.batch !== batchSerial && landed.atMs >= doorBoard.readAtMs) {
+      return undefined;
+    }
+    if (this.tablesHeldByDurableBreaks().has(move.toTableId)) return null;
+    const table = doorBoard.tables.find((t) => t.tableId === move.toTableId);
+    if (!table) return undefined;
+    const taken = new Set<number>([
+      ...table.players.map((p) => p.seat),
+      ...(table.reservedSeats ?? []),
+    ]);
+    // Only the planned chair: a substitute picked from this board could be a
+    // chair the same plan gave to another move into this destination.
+    if (move.toSeat >= 1 && move.toSeat <= table.maxSeats && !taken.has(move.toSeat)) {
+      return move.toSeat;
+    }
+    return undefined;
+  }
+
+  /** Where and when each certified seat move landed, and in which batch. */
+  private readonly seatLandedAt = new Map<string, { atMs: number; batch: number }>();
+  /** The executePlayerMovesOwned batch now running (0: none). */
+  private currentSeatMoveBatch = 0;
+  private seatMoveBatchSerial = 0;
+
+  private async executePlayerMovesOwned(
+    moves: MoveInstruction[],
+    doorBoard: PlannedFromBoard | null = null
+  ): Promise<number> {
+    const batchSerial = ++this.seatMoveBatchSerial;
     let moved = 0;
     const batch = moves.slice(0, TournamentManagerBase.SWEEP_MUTATION_BATCH_SIZE);
     if (moves.length > batch.length) {
@@ -5826,6 +5965,12 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     if (batch.length === 0) return moved;
     if (!(await this.redrivePendingTournamentSeatMoveOutcomesOwned())) return moved;
+    // Landings from here on are this batch's own planned chairs. A replayed
+    // outcome above landed as someone else's (batch 0).
+    this.currentSeatMoveBatch = batchSerial;
+    // A destination whose chair this batch had to re-pick from a fresh read
+    // is read fresh for every later move into it.
+    const readFreshAtTheDoor = new Set<string>();
 
     const sourcePlans = new Map<
       string,
@@ -5864,7 +6009,19 @@ export class TournamentManager extends TournamentManagerEliminations {
         // moveChairAtTheDoor batch instead of paying N serial door reads while
         // the source stays frozen between hands. Same-destination repeats and
         // lost-chair retries still read fresh via chairFreeAtTheDoor.
-        const uniqueDestIds = [...new Set(sourceMoves.map((move) => move.toTableId))];
+        // A destination the plan's own board can name a chair for is not read
+        // again (see doorBoardFromPlan); only the others join the batch.
+        const uniqueDestIds = [
+          ...new Set(
+            sourceMoves
+              .filter(
+                (move) =>
+                  this.doorChairFromPlanBoard(move, doorBoard, readFreshAtTheDoor, batchSerial) ===
+                  undefined
+              )
+              .map((move) => move.toTableId)
+          ),
+        ];
         let prefetchedDoorTables: BalancerTable[] | null | undefined = undefined;
         if (sourceMoves.length > 1 && uniqueDestIds.length > 1) {
           prefetchedDoorTables = await runWithEventDbPriority('high', async () => {
@@ -5921,6 +6078,7 @@ export class TournamentManager extends TournamentManagerEliminations {
                 moveErr instanceof TournamentSeatMoveRefusedError &&
                 isLostChairRefusal(moveErr)
               ) {
+                readFreshAtTheDoor.add(move.toTableId);
                 const fresh = await this.chairFreeAtTheDoor(move);
                 if (fresh !== null && this.eliminationMutationAllowed()) {
                   chair = fresh;
@@ -5984,6 +6142,13 @@ export class TournamentManager extends TournamentManagerEliminations {
           // refusal (a clean rollback) gets one fresh read and a new request.
           const resolvedChairs = await Promise.all(
             wave.map(async (move) => {
+              const fromPlan = this.doorChairFromPlanBoard(
+                move,
+                doorBoard,
+                readFreshAtTheDoor,
+                batchSerial
+              );
+              if (fromPlan !== undefined) return { move, chair: fromPlan };
               if (
                 prefetchedDoorTables !== undefined &&
                 !consumedPrefetchedDest.has(move.toTableId)
@@ -6543,6 +6708,9 @@ export class TournamentManager extends TournamentManagerEliminations {
     userId: string,
     receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
   ): void {
+    // Every certified landing, whoever made it: a board read before it no
+    // longer shows that chair free (doorChairFromPlanBoard).
+    this.seatLandedAt.set(toTableId, { atMs: Date.now(), batch: this.currentSeatMoveBatch });
     try {
       tableStateHub.emitEvent(fromTableId, {
         type: 'seat_moved',

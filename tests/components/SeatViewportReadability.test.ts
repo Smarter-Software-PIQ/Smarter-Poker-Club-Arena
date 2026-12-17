@@ -33,7 +33,11 @@ describe('larger player plates remain visible on the narrow phone', () => {
   });
   it('the shared fitted ring drives every table visual consumer', () => {
     const source = readFileSync('src/pages/TablePage.tsx', 'utf8');
-    expect(source).toMatch(/seatRotationMap\.map\(\(\{ pos \}\) =>\s*fitSeatToViewport/);
+    // Moved 2026-12-17 with the mechanism: every caller places chairs through
+    // fitTableSeats (tests/desktop-table-chairs-and-wagers.law.test.ts).
+    expect(source).toMatch(
+      /return fitTableSeats\(\{\s*ring: seatRotationMap\.map\(\(\{ pos \}\) => pos\)/
+    );
     expect(source).toContain('seatPositionsRef.current = seatPositions');
     expect(source).toContain('seatPositions.map((pos, idx)');
     expect(source).toContain('seatPositions={seatPositions}');

@@ -90,7 +90,10 @@ export default defineConfig({
          transport. Running the same file in Chromium would double the live
          outage and make a green Chromium retry capable of obscuring a WebKit
          regression. */
-      testIgnore: /production-(?:live-table-realtime|first-run-iphone)\.spec\.ts$/,
+      // production-desktop-table-layout runs only in its own scoped proof job
+      // (playwright.desktop-table-layout.config.ts), never in the sweep.
+      testIgnore:
+        /production-(?:live-table-realtime|first-run-iphone|desktop-table-layout)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
     },
     {

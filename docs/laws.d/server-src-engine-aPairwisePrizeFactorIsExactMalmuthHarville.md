@@ -1,0 +1,3 @@
+# server/src/engine/aPairwisePrizeFactorIsExactMalmuthHarville.law.test.ts
+
+The pairwise prize (bubble) factor the engine prices a tournament all-in with is exact Malmuth-Harville against THAT opponent: IcmModel.pairwiseBubbleFactor (paid bust on and off) on the 200 fixed real final-table spots and 400 generated fields, and HorseLogic.opponentPayJumpFactor end to end on the 200 spots (opponent found by identity, null below the minimum factor), each equal within 1e-9 to an independent recursion over finishing orders written in the test. It found and now guards the dust-stack defect (hero placed at chips / bigBlind * bigBlind, a bust priced as a survival), fixed by realIcmInputs taking chips (PLO lead-21 icm21, 2026-12-17).
