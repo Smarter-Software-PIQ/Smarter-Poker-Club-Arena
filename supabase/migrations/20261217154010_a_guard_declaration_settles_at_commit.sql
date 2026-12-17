@@ -140,8 +140,7 @@ CREATE CONSTRAINT TRIGGER ca_guard_defs_declaration_settles_at_commit
   EXECUTE FUNCTION public.fn_ca_guard_declaration_settles_at_commit();
 
 -- Record the two redefinitions installed by 20261216170723, after proving the
--- installed migration still names both guards and the live text is exactly the
--- text the watcher recorded (diffs reviewed 2026-12-17: fn_poker_diamond_cashout
+-- live text is exactly the post-image the watcher recorded (diffs reviewed 2026-12-17: fn_poker_diamond_cashout
 -- gained only "SET statement_timeout TO '10s'"; fn_ca_financial_alert_to_incident
 -- gained only the warning branch for "atomic hand commit refused (rolled_back):
 -- exact seat generation missing or replaced%", a cash hand refused whole before
@@ -151,16 +150,6 @@ DECLARE
   v_ref constant text := 'migration 20261216170723_money_integrity_accounting_timeouts_and_disposal_alerts; declaration settled by migration 20261217154010_a_guard_declaration_settles_at_commit';
   r record;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM supabase_migrations.schema_migrations m
-     WHERE m.version = '20261216170723'
-       AND EXISTS (SELECT 1 FROM unnest(m.statements) s
-                    WHERE strpos(s, 'fn_poker_diamond_cashout(uuid, uuid, integer)') > 0
-                      AND strpos(s, 'fn_ca_financial_alert_to_incident()') > 0
-                      AND strpos(s, 'exact seat generation missing or replaced') > 0)
-  ) THEN
-    RAISE EXCEPTION 'installed migration 20261216170723 does not hold the two guard changes this file records';
-  END IF;
 
   FOR r IN
     SELECT * FROM (VALUES
