@@ -1298,6 +1298,21 @@ $fn$;
 -- ---------------------------------------------------------------------------
 -- WHO MAY CALL: the engine (service_role) only.
 -- ---------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.fn_begin_flight_end(uuid,uuid,integer,integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_bag_flight(uuid,uuid,integer,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_begin_flight_start(uuid,integer,uuid,bigint,uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_seat_flight_entry(uuid,uuid,uuid,uuid,uuid,integer) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_complete_flight_start(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_begin_merge_resume(uuid,integer,uuid,bigint,uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_complete_merge_resume(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_begin_flight_end(uuid,uuid,integer,integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_bag_flight(uuid,uuid,integer,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_begin_flight_start(uuid,integer,uuid,bigint,uuid,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_seat_flight_entry(uuid,uuid,uuid,uuid,uuid,integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_complete_flight_start(uuid,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_begin_merge_resume(uuid,integer,uuid,bigint,uuid,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_complete_merge_resume(uuid,uuid,uuid) TO service_role;
+
 DO $grants$
 DECLARE
   v_sig text;
@@ -1310,8 +1325,6 @@ BEGIN
     'public.fn_complete_flight_start(uuid,uuid,uuid)',
     'public.fn_begin_merge_resume(uuid,integer,uuid,bigint,uuid,jsonb)',
     'public.fn_complete_merge_resume(uuid,uuid,uuid)'] LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', v_sig);
     IF NOT has_function_privilege('service_role', v_sig, 'EXECUTE')
        OR has_function_privilege('authenticated', v_sig, 'EXECUTE')
        OR has_function_privilege('anon', v_sig, 'EXECUTE') THEN
