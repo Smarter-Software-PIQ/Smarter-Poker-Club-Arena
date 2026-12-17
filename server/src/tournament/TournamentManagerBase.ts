@@ -4576,9 +4576,9 @@ export abstract class TournamentManagerBase {
    * ruled on a model that put as much time outside that lock as inside it.
    * Measured from production receipts and gateway logs, December 10 - 17: a
    * purchase spends about 240 ms outside the lock and about 110 ms inside it
-   * on a quiet database, so three in flight left the lock idle (12 to 46% of
-   * commits in the cut-off breaks found the database empty; 3 to 17 s of a
-   * 60 s break lost), while eight never did (0 to 0.7%). Eight is the value
+   * on a quiet database, so three in flight left the lock idle (3 to 46% of
+   * commits in the cut-off breaks found the database empty; 0.6 to 17 s of a
+   * 60 s break lost), while eight did not (0 to 2%). Eight is the value
    * measured live at the lock's own pace, not a guess between the two.
    *
    * What eight does NOT do: the lock hold itself grew from about 105 ms to 208

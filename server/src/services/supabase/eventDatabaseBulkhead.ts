@@ -183,12 +183,13 @@ export const ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT = Math.max(
  *     PostgREST, the function's own reads before the lock). Inside it about
  *     110 ms quiet and 208 to 374 ms busy. So the lock is kept busy only
  *     with four or more purchases in flight.
- *   - At eight in flight (to December 14 10:00 Chicago) the database always
- *     had a purchase waiting: 0 to 0.7% of commits found the lock idle and the
- *     break ran at the lock's own pace (6.7 to 10.2 a second).
- *   - At three in flight (from December 14 10:00) 12 to 46% of commits in the
- *     cut-off breaks found the database empty, and the lock sat idle for 3 to
- *     17 seconds of a 60-second break.
+ *   - At eight in flight (to December 14 10:00 Chicago) the database nearly
+ *     always had a purchase waiting: 0 to 2% of commits found it empty and the
+ *     break ran at the lock's own pace (5.7 to 10.2 a second).
+ *   - At three in flight (from December 14 10:00) 3 to 46% of commits in the
+ *     cut-off breaks found the database empty (3 to 13% in the Nightly 35K, 18
+ *     to 46% in Midway Free Buys), and the lock sat idle for 0.6 to 17 seconds
+ *     of a 60-second break.
  *
  * The three-wide lane exists so a rebuy storm DURING PLAY cannot take the
  * slots the event's own hands need. While the add-on break holds the field
