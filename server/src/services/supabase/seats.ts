@@ -589,6 +589,18 @@ export type PendingLeaveSeat = {
 };
 
 /**
+ * A held departure the engine already knows about. `presettled` is the
+ * cash-out the engine started while the hand was still being presented
+ * (ServerTableEngineSeating.startHeldDepartureCashout): true means that exact
+ * occupancy's cash-out committed and its receipt was verified, so the
+ * departure is reported without a second round trip. Anything else (false,
+ * or a rejection) means nothing is known and the seat takes the ordinary door.
+ */
+export type KnownLeavingSeat = PendingLeaveSeat & {
+  presettled?: Promise<boolean>;
+};
+
+/**
  * Read-only enumeration of seats marked `leave_pending = true` at a table.
  * Deliberately does NOT select `stack`: cash-out amounts come exclusively from
  * the locked read inside `atomic_seat_cashout_locked`.
@@ -689,7 +701,7 @@ export async function processLeavePending(
    * seat is ever cashed out twice, shaving a full sequential DB RTT off the
    * post-pot-push departure path.
    */
-  knownLeavingSeats?: readonly PendingLeaveSeat[]
+  knownLeavingSeats?: readonly KnownLeavingSeat[]
 ): Promise<Array<{ userId: string; occupancyId: string }>> {
   /* Deliberately does NOT select `stack`. This query only ENUMERATES which
      seats asked to leave; the amount comes from the locked read inside
@@ -762,6 +774,11 @@ export async function processLeavePending(
             failed: false,
             lightning: false,
           };
+          // Settled during the push: report it, no second round trip.
+          if (knownSeat.presettled && (await knownSeat.presettled.catch(() => false))) {
+            handleSeatOutcome(knownSeat, out);
+            return;
+          }
           await atomicCashout(knownSeat.user_id, tableId, knownSeat.seat_number, {
             occupancyId: knownSeat.occupancy_id,
             leaveMode: 'voluntary',

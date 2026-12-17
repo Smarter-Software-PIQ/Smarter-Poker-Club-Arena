@@ -22,13 +22,13 @@ scripts/ops/horse-flag-off-check.sh origin/main HEAD --scratch /Volumes/SmarterW
   measured 2026-11-23). `--set full` runs about 17,000 states (14,000 generated and 3,127 recorded real
   tournament decisions; about 4 minutes, measured 2026-12-08).
 
-Exit code and output:
+Exit code and output (the last stdout line always names the verdict: `HORSE-FLAG-OFF VERDICT=CLEAN|DIFFERENCES|UNKNOWN`, and `--json` carries the same `verdict`):
 
-| Exit | Meaning                                                                                                                                                                               |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `0 differences`: every decision is the same on both builds (action, amount, full decision JSON, receipts).                                                                            |
-| 1    | Differences. They are printed grouped by receipt: which rule fired on one build only, how many decisions, in which games, what the action changed from and to, and one example state. |
-| 2    | It could not run, or the two replays cannot be compared. Never a pass.                                                                                                                |
+| Exit | Meaning                                                                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `0 differences`: every decision is the same on both builds (action, amount, full decision JSON, receipts).                                                                                                                                              |
+| 1    | Differences. They are printed grouped by receipt: which rule fired on one build only, how many decisions, in which games, what the action changed from and to, and one example state.                                                                   |
+| 3    | UNKNOWN: it could not run, or the two replays cannot be compared. Never a pass and never a difference. The last stdout line is `HORSE-FLAG-OFF VERDICT=UNKNOWN exit=3 reason=...` and `--json` gets `"verdict": "UNKNOWN"`. (Exit 2 before 2026-12-17.) |
 
 A difference is not automatically a defect. It means: this change is **not** dark. Either that is intended and the
 change needs its own grade, or it is a bug. Say which in the PR.

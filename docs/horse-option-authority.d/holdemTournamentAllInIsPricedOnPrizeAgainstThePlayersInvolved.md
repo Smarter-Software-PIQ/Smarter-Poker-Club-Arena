@@ -1,6 +1,6 @@
 # holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214035800_horse_option_register_holdem_all_in_prize_players` (registers only, no switch row). **Evidence NOT MET** (not graded yet): its one grade runs on held-out hands dealt from 2026-12-14 00:00 Chicago under bars written and hashed on 2026-12-13 before any grade data (lane folder `plo-lead16-01BNteGa/prize2/BARS.md`, sha256 fd8f693821d65e8307d245cc5bd33a456397bd81aea8b52ce7b4079632a84a95). This file does not switch anything on.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214035800_horse_option_register_holdem_all_in_prize_players` (registers only, no switch row). **Evidence NOT MET**: graded once (2026-12-17 7:45 AM Chicago, window 1 = events started 2026-12-14 00:00 to 2026-12-15 00:00 Chicago, 13 events all completed, 909 candidate changes, graded tree 56ce4a48d470 on base aa14e1ae8b36) and it fails bars B1a and B16. B1a failed because the grade job's own flag-off scratch folder did not exist (the tool refused, exit 2; no comparison ran); a separate run of the same flag-off check on the graded head against its base found 0 differences of 34,254 decisions. B16 failed on the bar's own checker, which is wrong: the option's pairwise factor equals a third independent exact Malmuth-Harville on all 200 spots, and the checker valued the hero's bust one place too high (see Evidence). Every value bar passed (B4a +0.0660 +/- 0.0198 % of the pools, n 622). Bars are not re-read after a grade: the record stands as NOT MET, and a successor is a new build graded on fresh hands. Bars written and hashed on 2026-12-13 before any grade data (lane folder `plo-lead16-01BNteGa/prize2/BARS.md`, sha256 fd8f693821d65e8307d245cc5bd33a456397bd81aea8b52ce7b4079632a84a95; amendment `BARS-AMEND-1.md`, sha256 ec9fe5ce6f7c5e816e836a55e74e973d24111ec840290681d805a48b0f30a7f5, before any grade data, no threshold change). This file does not switch anything on.
 
 Built 2026-12-13 by lane lead-20 worker prize2 (branch `agent/plo-lead20/prize2`). Successor in intent of `holdemTournamentPrizePressureIsPricedPerDecision` (graded NOT MET on bounty events only) and `holdemTournamentAllInIsPricedOnOpponentPrizeEquity`; their code is untouched, and with either of them on, that option owns its spots and this one stands down; with `holdemTournamentAllInPriceCountsTheBounty` on (default OFF, merged with Evidence NOT MET), that option owns the bounty term in bounty events and this one stands down there.
 
@@ -38,11 +38,41 @@ Receipts: `holdem_tournament_all_in_prize_priced_seen` (occurrence), and per cha
 
 ## Evidence
 
-Not graded. Bars: lane folder `plo-lead16-01BNteGa/prize2/BARS.md` (sha256 fd8f693821d65e8307d245cc5bd33a456397bd81aea8b52ce7b4079632a84a95), written and hashed 2026-12-13 before any grade data. Grade runner: `prize2/job/grade.sh` (one run, the sample-sufficiency rule: whole 24-hour windows of events started from Dec 14 00:00 Chicago until the minimum is reached, at most 7). Development before the bars (data dealt before Dec 14 only, disclosed in BARS.md): one third of the trn-prize slice (NLH MTTs started Dec 11 00:00Z - Dec 13 12:00Z; 4,802 hands, 16,401 preflop Horse nodes): 0 changes outside the zone (6,010 nodes); the changes the grade can value per hand (stops, and calls of a lone all-in against the jammer's real cards) +0.058 +/- 0.024 % of the pools (n 411; regular +0.094 +/- 0.037, n 196; bounty +0.025 +/- 0.029, n 215; with a person -0.030 +/- 0.029, n 11); decide-time ratio on priced nodes median 1.14, p99 added 0.88 ms. One model fix followed (the opener's continue share against a re-jam: the measured opener fold to a jam scaled by his prize factor), re-replayed on actions only: 686 changes (all in to fold 359, fold to all in 178, call to fold 123, fold to call 26). These are development figures, not a grade.
+One build, one grade (lane `prize2/job/grade.sh '2026-12-15 06:00:00+00'`, finished 2026-12-17 7:45 AM Chicago; verdict file `prize2/job/runs/2026-12-15/verdict.txt`, copied whole):
+
+```
+B1a FAIL | flag-off check EXIT 2
+B1b PASS | 41244 nodes, 0 differ, 0 missing
+B2 PASS | {"n": 8257, "ratio_median": 1.0804597701149425, "added_ms_median": 0.07000000000000006, "added_ms_p99": 0.26, "on_ms_max": 3.34, "off_ms_max": 3.33}
+B3 PASS | 0 changed of 14780 nodes outside the zone
+B4a PASS | n 622 mean +0.0660 SE 0.0198 (% of pools)
+B4b PASS | n 331 mean +0.0901 SE 0.0243 (% of pools)
+B5 PASS | n 230 mean -0.0037 SE 0.0163 (% of pools) (off arm: n 230 mean -0.0924 SE 0.0422)
+B6 PASS | {"off": 327, "on": 281}
+B7 PASS | {"n": 546, "stopped": 0}
+B8 PASS | {"n": 2393, "off": 796, "on": 796}
+B9 PASS | n 291 mean +0.0386 SE 0.0321 (% of pools)
+B10 NOT JUDGEABLE | people: ('NOT JUDGEABLE', 'n 5 < 10'); without people: ('PASS', 'n 617 mean +0.0664 SE 0.0200 (% of pools)')
+B11 PASS | without the most frequent Horse (0.01607717041800643): ('PASS', 'n 612 mean +0.0674 SE 0.0201 (% of pools)'); without the most frequent opponent (0.03376205787781351): ('PASS', 'n 601 mean +0.0734 SE 0.0203 (% of pools)')
+B12 PASS | 39522/41088 = 0.962
+B13 PASS | n 622 mean +0.0283 SE 0.0194 (% of pools)
+B15 PASS | {"n": 627, "off": 216, "on": 216}
+B16 FAIL | {"spots": 200, "null_both": 0, "beyond_0_01": 99, "max_abs_diff": 3.5877387304508996}
+Unvalued changes (counted, not graded): [["fold>all_in|jam_add|", 274], ["all_in>fold|other|", 58], ["fold>call|jam_add|", 20], ["call>fold|other|", 10]]
+VERDICT: Evidence NOT MET (B1a FAIL, B16 FAIL)
+```
+
+**B1a, the cause.** The grade job ran the repo flag-off check (`scripts/ops/horse-flag-off-check.sh`) with `--scratch prize2/tmp/fo`, a folder the job never created; the tool refused ("scratch dir ... does not exist or is not writable", exit 2) and compared nothing. B1b (option false against absent on the graded replay, 41,244 nodes, 0 differ) ran and passed. A separate run of the same check by PLO lead-21 worker icm21 on 2026-12-17, from its own worktree and its own scratch folder, on the PR's head 56ce4a48d470 against its base aa14e1ae8b36 (set full, today's switch-state file), 2026-12-17 10:33-10:45 AM Chicago: 0 differences of 34,254 decisions (17,127 states x 2 seeds; same action, amount, full decision JSON and receipts), 0 errors. This is a record of the tool fault, not a re-grade: the verdict stands.
+
+**The three runs before it.** The first three runs of the job (windows ending Dec 15, Dec 16 and Dec 17; lane folders `prize2/job/runs/2026-12-1{5,6,7}.crashed-no-hist`): the history pull (`pull_hist.py`) lists `work/hist` before writing and the job had not created it, so the pull and every replay shard crashed (3 runs, 0 rows read, no value computed; no grade data was read in them). lead-21 added `mkdir -p work/hist` to the job (a mechanics fix, no bar touched) and the grade above is the one run that read grade data.
+
+**B16, the checker is wrong, not the engine.** B16 compares the option's `pairwisePrizeFactor` on 200 fixed pre-Dec-14 final-table spots (`prize2/job/b16/spots.json`, sha256 f63ddc9c84b37f41f30f6cde3f383d50dc99fbc081dfb21a42c752b4fdf2290a) with the bar's checker `prize2/job/b16/b16_check.py`. A third independent exact Malmuth-Harville written by icm21 (a forward pass over the set of players already placed; a bust at the place it finishes, n-th of the n alive before the pot) agrees with the engine on 200 of 200 spots (largest difference 5.2e-14) and with the checker on 101. The 99 disagreements are exactly the spots where the hero is the smaller stack and busts when he loses: the checker values that bust at `pay[len(alive) - 1]` with `alive` counted on the stack vector AFTER the bust (hero at 0), so the busted hero collects the payout of the place one above the one he finishes in, which shrinks the loss and the factor (largest effect 3.59). The bar named this checker, so B16 fails as written; bars are not re-read after a grade. The engine's factor is pinned to an independent implementation by the law aPairwisePrizeFactorIsExactMalmuthHarville (branch `agent/plo-lead21/icm-pairwise`; the live `IcmModel.pairwiseBubbleFactor` and `HorseLogic.opponentPayJumpFactor` on the same 200 spots).
+
+Before the grade: bars in lane folder `plo-lead16-01BNteGa/prize2/BARS.md` (sha256 fd8f693821d65e8307d245cc5bd33a456397bd81aea8b52ce7b4079632a84a95), written and hashed 2026-12-13 before any grade data. Grade runner: `prize2/job/grade.sh` (one run, the sample-sufficiency rule: whole 24-hour windows of events started from Dec 14 00:00 Chicago until the minimum is reached, at most 7). Development before the bars (data dealt before Dec 14 only, disclosed in BARS.md): one third of the trn-prize slice (NLH MTTs started Dec 11 00:00Z - Dec 13 12:00Z; 4,802 hands, 16,401 preflop Horse nodes): 0 changes outside the zone (6,010 nodes); the changes the grade can value per hand (stops, and calls of a lone all-in against the jammer's real cards) +0.058 +/- 0.024 % of the pools (n 411; regular +0.094 +/- 0.037, n 196; bounty +0.025 +/- 0.029, n 215; with a person -0.030 +/- 0.029, n 11); decide-time ratio on priced nodes median 1.14, p99 added 0.88 ms. One model fix followed (the opener's continue share against a re-jam: the measured opener fold to a jam scaled by his prize factor), re-replayed on actions only: 686 changes (all in to fold 359, fold to all in 178, call to fold 123, fold to call 26). These are development figures, not a grade.
 
 ## Replay
 
-- Replay: NOT RUN (not graded yet; the grade window opens 2026-12-14 00:00 Chicago)
+- Replay: NOT RUN (graded once on its own bars, 2026-12-17: Evidence NOT MET on B1a and B16; no audited-decision scorer row was part of its bars)
 
 ## Tests
 

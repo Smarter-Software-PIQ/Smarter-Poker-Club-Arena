@@ -62,12 +62,13 @@ import {
   POLL_MS,
   PROOF_SQL,
   readProof,
+  REDEFINITIONS,
   VERSION,
   WAIT_MS,
 } from '../../scripts/ci/await-certification-cleanup-safety.mjs';
 const installed = () => ({
   history: [{ version: VERSION, name: NAME }],
-  settlement_history: [],
+  step_history: [],
   definitions: { ...EXPECTED },
   helper_owner_only: true,
   helper_hash: HELPER_HASH,
@@ -92,21 +93,70 @@ describe('catalog proof admits no unsafe fixture', () => {
     const prior = installed();
     const signature = 'public.fn_guard_retired_club_mutation()';
     const updated = { ...prior.definitions, [signature]: '8c7ad1d34e6893f5c43b9c1204afc390' };
-    expect(classifyProof({ ...prior, settlement_history: settlement, definitions: updated })).toBe(
+    expect(classifyProof({ ...prior, step_history: settlement, definitions: updated })).toBe(
       'ready'
     );
     expect(() => classifyProof({ ...prior, definitions: updated })).toThrow(/function identity/);
-    expect(() => classifyProof({ ...prior, settlement_history: settlement })).toThrow(
+    expect(() => classifyProof({ ...prior, step_history: settlement })).toThrow(
       /function identity/
     );
-    for (const history of [
-      null,
-      [{ ...settlement[0], name: 'wrong' }],
-      [...settlement, ...settlement],
-    ]) {
+    for (const history of [[{ ...settlement[0], name: 'wrong' }], [...settlement, ...settlement]]) {
       expect(() =>
-        classifyProof({ ...prior, settlement_history: history, definitions: updated })
-      ).toThrow(/history identity/);
+        classifyProof({ ...prior, step_history: history, definitions: updated })
+      ).toThrow(/Settlement migration history identity/);
+    }
+    expect(() => classifyProof({ ...prior, step_history: null, definitions: updated })).toThrow(
+      /Redefinition migration history is unreadable/
+    );
+  });
+  it('admits the hot-path split only with its recorded migration (2026-12-17)', () => {
+    // Production read 2026-12-17: both steps recorded, these exact post-images.
+    const live = {
+      ...installed(),
+      step_history: [
+        { version: '20261116131652', name: 'retired_clubs_settle_their_final_earned_week' },
+        { version: '20261217161515', name: 'hot_path_scans_fit_the_2xl_disk' },
+      ],
+      definitions: {
+        ...EXPECTED,
+        'public.fn_guard_retired_club_mutation()': '8c7ad1d34e6893f5c43b9c1204afc390',
+        'public.fn_ca_prepare_post_reset_welcome_certification_fixture(uuid)':
+          'c94eeac7a2ae2e12dd65391c5a3ffb1c',
+        'public.fn_ca_prepare_unused_welcome_certification_board_games(uuid)':
+          '632ea9844becc88e1e9b4e5e383ec333',
+      },
+    };
+    expect(classifyProof(live)).toBe('ready');
+    // The same definitions without the migration recorded are drift.
+    expect(() => classifyProof({ ...live, step_history: [live.step_history[0]] })).toThrow(
+      /function identity differs/
+    );
+    // The migration recorded but the old definition still there is drift too.
+    expect(() =>
+      classifyProof({
+        ...live,
+        definitions: {
+          ...live.definitions,
+          'public.fn_ca_prepare_unused_welcome_certification_board_games(uuid)':
+            EXPECTED['public.fn_ca_prepare_unused_welcome_certification_board_games(uuid)'],
+        },
+      })
+    ).toThrow(/board_games/);
+    expect(() =>
+      classifyProof({
+        ...live,
+        step_history: [live.step_history[0], { version: '20261217161515', name: 'something_else' }],
+      })
+    ).toThrow(/Hot path scan migration history identity differs/);
+  });
+  it('every redefinition step pins only guarded signatures', () => {
+    for (const step of REDEFINITIONS) {
+      expect(step.version).toMatch(/^\d{14}$/);
+      expect(step.version > VERSION).toBe(true);
+      for (const [signature, hash] of Object.entries(step.definitions)) {
+        expect(Object.keys(EXPECTED)).toContain(signature);
+        expect(hash).toMatch(/^[0-9a-f]{32}$/);
+      }
     }
   });
   it.each([null, {}, { history: null }, { history: 'missing' }])(
@@ -246,8 +296,8 @@ describe('catalog proof admits no unsafe fixture', () => {
         VERSION,
         NAME,
         Object.keys(EXPECTED),
-        '20261116131652',
-        'retired_clubs_settle_their_final_earned_week',
+        REDEFINITIONS.map((step) => step.version),
+        REDEFINITIONS.map((step) => step.name),
       ]);
     }
     expect(PROOF_SQL).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|CALL|CREATE|ALTER|DROP)\b/i);
