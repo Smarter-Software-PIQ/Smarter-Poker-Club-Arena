@@ -695,6 +695,99 @@ groups:
             engine log lines before suspecting the database.
           runbook: 'docs/runbooks/event-db-bulkhead.md'
 
+      # Seat operations: buy-in, horse funding, cash-out (2026-12-17).
+      # From 2026-12-13 a buy-in averaged 2.2 s and some took almost 30 s, and
+      # nothing alerted; it surfaced only because a slow cash-out held a deal.
+      # poker_seat_operation_duration_ms (server/src/observability/
+      # engineInstruments.ts) times every engine attempt of atomic_table_buyin
+      # (buy_in), fn_horse_fund_from_treasury (horse_funding) and
+      # fn_cashout_*_seat_occupancy / atomic_table_cashout (cash_out). The
+      # bound, 3000 ms on a 5-minute p95, sits above every healthy window on
+      # Dec 10-12 (99th percentile of 5-minute p95: 2,165 ms buy-in, 2,524 ms
+      # cash-out; max 2,955 ms) and must hold 5 minutes. The rule is written
+      # twice so the alert carries its cause: when the between-hands calls
+      # (f06_lifecycle, hand_commit; healthy p95 under 340 ms, 697 ms on the
+      # worst Dec 16 window) are slow too, the database or the path to it is
+      # slow for every call; when they are not, the time is spent inside the
+      # seat functions (their own locks and writes). Constants and the law:
+      # server/src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts.
+      - alert: SeatOperationSlowP95
+        expr: |
+          (
+            histogram_quantile(0.95, sum by (operation, le) (rate(poker_seat_operation_duration_ms_bucket[5m]))) > 3000
+            and on (operation)
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[5m])) >= 3
+          )
+          unless on ()
+          (
+            histogram_quantile(0.95, sum by (le) (rate(poker_db_rpc_duration_ms_bucket{rpc_group=~"f06_lifecycle|hand_commit"}[5m]))) > 1000
+          )
+        for: 5m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: seat_function
+        annotations:
+          summary: 'Seat operation {{ $labels.operation }} p95 is {{ $value | humanize }} ms (bound 3000 ms); the time is inside the seat function'
+          description: |
+            The 5-minute p95 of {{ $labels.operation }} attempts is over 3000 ms
+            for 5 minutes while the between-hands database calls answer at
+            their usual speed, so the database is not slow for everyone: the
+            seat function itself is (its own row locks, wallet and seat writes,
+            or a statement inside it reading from disk). Players wait that long
+            to sit down or cash out, and a slow cash-out holds the next deal.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
+      - alert: SeatOperationSlowP95
+        expr: |
+          (
+            histogram_quantile(0.95, sum by (operation, le) (rate(poker_seat_operation_duration_ms_bucket[5m]))) > 3000
+            and on (operation)
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[5m])) >= 3
+          )
+          and on ()
+          (
+            histogram_quantile(0.95, sum by (le) (rate(poker_db_rpc_duration_ms_bucket{rpc_group=~"f06_lifecycle|hand_commit"}[5m]))) > 1000
+          )
+        for: 5m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: database_wide
+        annotations:
+          summary: 'Seat operation {{ $labels.operation }} p95 is {{ $value | humanize }} ms (bound 3000 ms); every database call is slow'
+          description: |
+            The 5-minute p95 of {{ $labels.operation }} attempts is over 3000 ms
+            for 5 minutes and the between-hands database calls are over 1000 ms
+            at p95 as well, so the database or the path to it is slow for every
+            call, not only for seats. Read the database disk-wait and lost-reply
+            alerts first.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
+      # One attempt past 10 s is never healthy (no call on Dec 10-12 took 5 s)
+      # and is what a 30 s buy-in looks like before any p95 moves.
+      - alert: SeatOperationNearTimeout
+        expr: |
+          (
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[10m]))
+            - sum by (operation) (increase(poker_seat_operation_duration_ms_bucket{le="10000"}[10m]))
+          ) > 0.5
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: seat_function_tail
+        annotations:
+          summary: 'A {{ $labels.operation }} attempt took over 10 s in the last 10 minutes'
+          description: |
+            At least one {{ $labels.operation }} attempt took longer than
+            10000 ms in the last 10 minutes. A healthy seat operation never
+            took 5 s on Dec 10-12; a call this long is a lock wait or a
+            statement timeout, and the player or the table waited for it.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
   # ── vercel-health: DELETED 2026-09-04, deliberately ───────────────────
   # This group existed with no rules in it. Filling it honestly is not
   # possible from this stack: every rule it would want reads
