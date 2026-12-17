@@ -395,6 +395,15 @@ export function registerCompactLobbyRowsCases() {
           .map((file) => readFileSync(file, 'utf8'))
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+        await page.route('**/rpc/fn_mtt_lobby_entry_counts', (route) => {
+          const ids: string[] = route.request().postDataJSON().p_tournament_ids;
+          return route.fulfill({
+            json: ids.map((id) => ({
+              tournament_id: id,
+              entries: id === 'daily-main' ? 1598 : 0,
+            })),
+          });
+        });
         await page.setViewportSize({ width, height: 1600 });
         // The live 390px phone leaves a 378px card after its two 6px insets.
         const inset = width === 390 ? 6 : 0;
@@ -486,7 +495,10 @@ export function registerCompactLobbyRowsCases() {
                 image: image.complete && image.naturalWidth > 0,
                 font: parseFloat(getComputedStyle(title).fontSize),
                 notesClear: [...row.querySelectorAll('.lt-noted,.lt-tagged')].every(
-                  (mark) => mark.getBoundingClientRect().top >= box.bottom - 1
+                  (mark) =>
+                    mark.getBoundingClientRect().top >= bottom - 1 &&
+                    mark.getBoundingClientRect().bottom <=
+                      row.nextElementSibling!.getBoundingClientRect().top
                 ),
               };
             })
@@ -505,6 +517,71 @@ export function registerCompactLobbyRowsCases() {
         await expect(
           table.locator('tr[data-tournament-heading]:not([data-mtt-artwork])')
         ).toHaveCount(4);
+        const footers = table.locator('tr[data-mtt-artwork] + tr[data-id]');
+        await expect(footers).toHaveCount(4);
+        for (const footer of await footers.all()) {
+          await expect(footer.locator('[data-label="Buy-In"]')).toBeHidden();
+          const bounds = await footer.evaluate((row) => {
+            const scene = row
+              .previousElementSibling!.querySelector('.mtt-scene')!
+              .getBoundingClientRect();
+            const controls = [
+              '.premium-lobby-start-toggle',
+              '.lt-seats__num',
+              '.lt-status',
+              '.lt-fav',
+            ].map((selector) => row.querySelector(selector)!.getBoundingClientRect());
+            return {
+              clean: ['::before', '::after'].every(
+                (side) => getComputedStyle(row, side).display === 'none'
+              ),
+              inside: controls.every(
+                (box, i) =>
+                  box.width > 0 &&
+                  box.height > 0 &&
+                  box.top >= row.getBoundingClientRect().top &&
+                  box.bottom <= scene.bottom &&
+                  box.left >= (i ? controls[i - 1].right : scene.left) &&
+                  box.right <= scene.right
+              ),
+              touch: [controls[0], controls[3]].every((box) => box.width >= 44 && box.height >= 44),
+            };
+          });
+          expect(bounds).toEqual({ clean: true, inside: true, touch: true });
+        }
+        const late = table.locator('tr[data-id="long-pko"] [data-clock-tone="late"]');
+        await expect(late).toContainText('Late Reg Ends');
+        await expect(late.locator('.premium-lobby-clock__value')).toHaveCSS(
+          'color',
+          'rgb(255, 91, 110)'
+        );
+        const main = table.locator('tr[data-id="daily-main"]');
+        await expect(main.locator('.lt-seats__num')).toHaveText('1,598');
+        const toggle = main.locator('.premium-lobby-start-toggle');
+        // Exercise real finger taps on the iPhone profile. Verify the hit
+        // target at the measured point before sending the touch sequence.
+        const activate = async (target: typeof toggle) => {
+          if (!testInfo.project.use.hasTouch) return target.click();
+          await expect(target).toBeVisible();
+          await expect(target).toBeEnabled();
+          const point = await target.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+          });
+          expect(point.hit).toBe(true);
+          await page.touchscreen.tap(point.x, point.y);
+        };
+        await activate(toggle);
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await activate(toggle);
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await activate(main.locator('.lt-fav'));
+        await expect(page.locator('body')).toHaveAttribute('data-favorite', 'daily-main');
+        await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
+        await activate(main.locator(width <= 900 ? '.compact-lobby__open' : '.lt-status'));
+        await expect(page.locator('body')).toHaveAttribute('data-selected', 'true');
         const geometry = () =>
           table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
             // Range rectangles include unused font ascender and descender space.
@@ -656,7 +733,7 @@ export function registerCompactLobbyRowsCases() {
                       ) &&
                       marks.every(
                         (mark) =>
-                          mark.top >= sceneBox.bottom &&
+                          mark.top >= meta!.bottom - 1 &&
                           mark.bottom <= card.bottom + 1 &&
                           mark.left >= card.left &&
                           mark.right <= card.right
@@ -733,7 +810,9 @@ export function registerCompactLobbyRowsCases() {
           contentType: 'application/json',
         });
         await testInfo.attach(`tournament-title-cards-${width}px-${dense}`, {
-          body: await table.screenshot(),
+          // The board is the entire fixture. Capture it at device scale without
+          // scrolling the live, ticking table through a second stability check.
+          body: await page.screenshot({ fullPage: true }),
           contentType: 'image/png',
         });
       });
