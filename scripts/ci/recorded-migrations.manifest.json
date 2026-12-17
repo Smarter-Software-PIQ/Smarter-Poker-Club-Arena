@@ -2772,7 +2772,7 @@
       "appliedToProductionAt": "2026-12-12T16:36:55Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261212163655) md5 9b063649386e12c9f126d4e14342ac09, equal to the committed file bytes",
-      "issue": "Commander test-week automation (Dec 12): applied through the Supabase MCP under daniel@bekavactrading.com and never committed to any repository (no byte match on any Commander or Club Arena branch). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander test-week automation (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account and never committed to any repository (no byte match on any Commander or Club Arena branch). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "check-no-new-band-aids: schedules periodic work (cron job commander-test-week-auto-runner) without a periodic-work line"
       ],
@@ -2786,7 +2786,7 @@
       "appliedToProductionAt": "2026-12-12T17:24:02Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261212172402) md5 8d71c01f45904bba2103732704ea4f9d, equal to the committed file bytes",
-      "issue": "Commander test-week automation, varied runner (Dec 12): applied through the Supabase MCP under daniel@bekavactrading.com; replaces the tick function of 20261212163655; never committed to any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander test-week automation, varied runner (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account; replaces the tick function of 20261212163655; never committed to any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2800,7 +2800,7 @@
       "appliedToProductionAt": "2026-12-13T04:27:41Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213042741) md5 083fb70f167144063aa351b8663fa96a, equal to the committed file bytes; also byte-identical to the author's file 20261213043000_commander_seat_open_calls.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
-      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the management API identity daniel@bekavactrading.com; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213043000_commander_seat_open_calls.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213043000_commander_seat_open_calls.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "check-explicit-table-access: public.commander_seat_open_calls does not REVOKE ALL from service_role before granting"
       ],
@@ -2814,7 +2814,7 @@
       "appliedToProductionAt": "2026-12-13T05:12:43Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213051243) md5 8798f5bdcae6ab76a834496fec2308e7, equal to the committed file bytes; also byte-identical to the author's file 20261213044000_commander_automatic_seat_call_sms_opt_in.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
-      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the management API identity daniel@bekavactrading.com; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213044000_commander_automatic_seat_call_sms_opt_in.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213044000_commander_automatic_seat_call_sms_opt_in.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2828,7 +2828,7 @@
       "appliedToProductionAt": "2026-12-13T06:24:17Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213062417) md5 b2596ee2b29b3ac998a81cda4eee94eb, equal to the committed file bytes; also byte-identical to the author's file 20261213053000_commander_seat_open_call_privileges.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
-      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the management API identity daniel@bekavactrading.com; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213053000_commander_seat_open_call_privileges.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213053000_commander_seat_open_call_privileges.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2842,7 +2842,7 @@
       "appliedToProductionAt": "2026-12-13T10:33:45Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213103345) md5 34ccad0d42bc0324b879d6b1e1eb29e1, equal to the committed file bytes; also byte-identical to the author's file 20261213060000_commander_seat_open_sms_readiness.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
-      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the management API identity daniel@bekavactrading.com; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213060000_commander_seat_open_sms_readiness.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213060000_commander_seat_open_sms_readiness.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2856,7 +2856,7 @@
       "appliedToProductionAt": "2026-12-13T10:33:47Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213103347) md5 969ca4d8fc60dda8bd65dec34dabb863, equal to the committed file bytes; also byte-identical to the author's file 20261213061000_commander_prelude_inbound_receipts.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
-      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the management API identity daniel@bekavactrading.com; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213061000_commander_prelude_inbound_receipts.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213061000_commander_prelude_inbound_receipts.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2870,7 +2870,7 @@
       "appliedToProductionAt": "2026-12-13T11:03:17Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213110317) md5 8803d4c1ea678c293232c2054115e0ea, equal to the committed file bytes",
-      "issue": "Commander tournament template library (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander tournament template library (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2884,7 +2884,7 @@
       "appliedToProductionAt": "2026-12-13T17:31:05Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213173105) md5 872fb8d55cd0ff8d3e898e943b8a1738, equal to the committed file bytes",
-      "issue": "Commander R7 deadlock RPCs (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com as a split of Commander main's 20261213170000_commander_r7_deadlock_constraints_and_invites_delete.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander R7 deadlock RPCs (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a split of Commander main's 20261213170000_commander_r7_deadlock_constraints_and_invites_delete.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2898,7 +2898,7 @@
       "appliedToProductionAt": "2026-12-13T17:31:21Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213173121) md5 2242d750c19f9176f3e2e80704d0e543, equal to the committed file bytes",
-      "issue": "Commander R7 constraints (Dec 13): the second half of the same split of Commander main's 20261213170000; applied through the Supabase MCP under daniel@bekavactrading.com. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander R7 constraints (Dec 13): the second half of the same split of Commander main's 20261213170000; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2912,7 +2912,7 @@
       "appliedToProductionAt": "2026-12-13T20:39:34Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213203934) md5 23531481187d36c3265e215112eb345d, equal to the committed file bytes",
-      "issue": "Commander rewards engine v2 schema (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com as a condensed form of Commander main's 20261213110000_commander_rewards_engine_v2_and_plans_hardening.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander rewards engine v2 schema (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a condensed form of Commander main's 20261213110000_commander_rewards_engine_v2_and_plans_hardening.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2926,7 +2926,7 @@
       "appliedToProductionAt": "2026-12-13T20:40:33Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213204033) md5 fb24b18e94d407f6e2b1d25115ed816f, equal to the committed file bytes",
-      "issue": "Commander rewards engine v2 RPCs (Dec 13): the RPC half of the same condensed apply; applied through the Supabase MCP under daniel@bekavactrading.com. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander rewards engine v2 RPCs (Dec 13): the RPC half of the same condensed apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2940,7 +2940,7 @@
       "appliedToProductionAt": "2026-12-13T23:05:28Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213230528) md5 3d61791ffe2321eb71bd3447553ec627, equal to the committed file bytes",
-      "issue": "Commander member ops 17-item suite (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander member ops 17-item suite (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "check-explicit-table-access: public.commander_sister_exclusion_hashes does not REVOKE ALL from service_role before granting"
       ],
@@ -2954,7 +2954,7 @@
       "appliedToProductionAt": "2026-12-13T23:07:22Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213230722) md5 8437a3881ac3431104b0eed2f30da733, equal to the committed file bytes",
-      "issue": "Commander phase 5 forensic hardening (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander phase 5 forensic hardening (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2968,7 +2968,7 @@
       "appliedToProductionAt": "2026-12-13T23:09:47Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261213230947) md5 314a0c4eab3896f275375a79d450366d, equal to the committed file bytes",
-      "issue": "Commander merge RPC audit category fix (Dec 13): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander merge RPC audit category fix (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],
@@ -2982,7 +2982,7 @@
       "appliedToProductionAt": "2026-12-14T04:03:54Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261214040354) md5 71b23bab8438a26976be920fcc9eda79, equal to the committed file bytes",
-      "issue": "Commander enroll-member bundle checkout (Dec 14): applied through the Supabase MCP under daniel@bekavactrading.com; no repository holds these bytes (Commander branch feat/quick-renew-bundle-20261213 carries the API that calls it). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "Commander enroll-member bundle checkout (Dec 14): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes (Commander branch feat/quick-renew-bundle-20261213 carries the API that calls it). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "check-ui-dollar: the venue cash-ledger note format('Tournament: %s (Buy-In: $%s, Fee: $%s) (ID: %s)') carries a dollar sign"
       ],
@@ -2996,7 +2996,7 @@
       "appliedToProductionAt": "2026-12-15T02:26:36Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261215022636) md5 83f406545b12688bdb24e86dcae86129, equal to the committed file bytes",
-      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): applied through the Supabase MCP under daniel@bekavactrading.com as the table half of World Hub main's 20261215022753_club_invite_chip_offers_explicit_grants.sql, which World Hub recorded under its own later version only. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): applied through the Supabase MCP under the owner's Supabase management API account as the table half of World Hub main's 20261215022753_club_invite_chip_offers_explicit_grants.sql, which World Hub recorded under its own later version only. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "check-explicit-table-access: public.club_invite_chip_offers does not REVOKE ALL from public, anon, authenticated and service_role before granting"
       ],
@@ -3010,7 +3010,7 @@
       "appliedToProductionAt": "2026-12-15T02:26:59Z",
       "recoveredOn": "2026-12-17",
       "recoveredFrom": "public.fn_ca_migration_text(20261215022659) md5 6370354fc8f8286838ff906da44f2e10, equal to the committed file bytes",
-      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): the claim RPC and the 19-player seed half of the same apply; applied through the Supabase MCP under daniel@bekavactrading.com. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): the claim RPC and the 19-player seed half of the same apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
       "refusedBy": [
         "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
       ],

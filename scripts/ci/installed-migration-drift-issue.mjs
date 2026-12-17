@@ -8,7 +8,7 @@
  *
  * Eighteen migrations (20261212163655 .. 20261215022659) were applied to
  * production through the Supabase management API (the MCP `apply_migration`,
- * history rows `created_by = daniel@bekavactrading.com`) by the Club Commander
+ * history rows `created_by` = the owner's Supabase account) by the Club Commander
  * and World Hub lanes, under versions no repository held. Nothing told anybody
  * for a day: `Installed and merged migrations agree` gives an installed gap 24
  * hours of grace on a pull request, so the first signal anyone saw was every

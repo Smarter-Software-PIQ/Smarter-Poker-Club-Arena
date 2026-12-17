@@ -27,7 +27,7 @@ const gaps = {
   ],
 };
 const ids = new Map([
-  ['20261215022659', 'daniel@bekavactrading.com'],
+  ['20261215022659', 'operator@example.test'],
   ['20261213042741', ''],
 ]);
 
@@ -42,7 +42,7 @@ describe('the installed-migration drift issue', () => {
 
   it('names the applying identity, the likely owner and the time left before PRs fail', () => {
     const { body } = render(gaps, ids, NOW);
-    expect(body).toContain('Supabase management API (MCP apply_migration or dashboard) as daniel@bekavactrading.com');
+    expect(body).toContain('Supabase management API (MCP apply_migration or dashboard) as operator@example.test');
     expect(body).toContain('direct database session');
     expect(body).toContain('Club Commander (Smarter-Poker/smarter-poker-commander)');
     expect(body).toContain('World Hub (Smarter-Poker/Smarter-Poker-World-Hub)');

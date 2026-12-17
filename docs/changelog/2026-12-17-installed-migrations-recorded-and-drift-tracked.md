@@ -36,7 +36,7 @@ production holds for every guard finding. Nothing is replayed: the applier answe
 
 ## The Exact Cause
 
-Every one of the 18 history rows has `created_by = daniel@bekavactrading.com`: they were applied through the Supabase
+Every one of the 18 history rows has `created_by` = the owner's Supabase account: they were applied through the Supabase
 management API (the MCP `apply_migration`) by agent sessions, not by the merged-main installer, which inserts its own
 history row with no `created_by` under `application_name = apply-recorded-migration`. Two lanes did it:
 
