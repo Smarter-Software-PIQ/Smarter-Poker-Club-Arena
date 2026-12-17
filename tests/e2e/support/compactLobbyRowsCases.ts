@@ -558,13 +558,29 @@ export function registerCompactLobbyRowsCases() {
         const main = table.locator('tr[data-id="daily-main"]');
         await expect(main.locator('.lt-seats__num')).toHaveText('1,598');
         const toggle = main.locator('.premium-lobby-start-toggle');
-        await toggle.click();
+        // Exercise real finger taps on the iPhone profile. Verify the hit
+        // target at the measured point before sending the touch sequence.
+        const activate = async (target: typeof toggle) => {
+          if (!testInfo.project.use.hasTouch) return target.click();
+          await expect(target).toBeVisible();
+          await expect(target).toBeEnabled();
+          const point = await target.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+          });
+          expect(point.hit).toBe(true);
+          await page.touchscreen.tap(point.x, point.y);
+        };
+        await activate(toggle);
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-        await toggle.click();
-        await main.locator('.lt-fav').click();
+        await activate(toggle);
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await activate(main.locator('.lt-fav'));
         await expect(page.locator('body')).toHaveAttribute('data-favorite', 'daily-main');
         await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
-        await main.locator(width <= 900 ? '.compact-lobby__open' : '.lt-status').click();
+        await activate(main.locator(width <= 900 ? '.compact-lobby__open' : '.lt-status'));
         await expect(page.locator('body')).toHaveAttribute('data-selected', 'true');
         const geometry = () =>
           table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
