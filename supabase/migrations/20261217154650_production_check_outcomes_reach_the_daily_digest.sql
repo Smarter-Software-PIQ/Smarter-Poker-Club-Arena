@@ -183,6 +183,12 @@ BEGIN
     RAISE EXCEPTION 'DIGEST_ATTENTION_ANCHOR_NOT_UNIQUE';
   END IF;
   EXECUTE replace(v_def, anchor, added);
+  -- The horse fleet law (tests/the-horse-fleet-measures-its-stuck-horses.law.test.ts):
+  -- the degraded-run measurement and its max_degraded_run rule survive this patch.
+  IF position('max_degraded_run' in (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = 'public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'DIGEST_ATTENTION_LOST_MAX_DEGRADED_RUN';
+  END IF;
 END
 $install$;
 
