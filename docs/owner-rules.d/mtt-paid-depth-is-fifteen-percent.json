@@ -7,9 +7,7 @@
   "dateAsWritten": "October 29",
   "dateSource": "stated in the law (\"Owner October 29\")",
   "law": "tests/every-mtt-pays-the-top-fifteen-percent.law.test.ts",
-  "relatedLaws": [
-    "tests/the-mtt-paid-depth-has-one-written-source.law.test.ts"
-  ],
+  "relatedLaws": ["tests/the-mtt-paid-depth-has-one-written-source.law.test.ts"],
   "value": {
     "paidDepthPercent": 15
   },

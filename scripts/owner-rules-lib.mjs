@@ -86,7 +86,10 @@ export function draftEntry(root, lawPath) {
     date = firstCommitDate(root, lawPath);
     dateSource = 'law first committed (the law does not state the date of the order)';
   }
-  const base = lawPath.split('/').pop().replace(/\.law\.test\.\w+$/, '');
+  const base = lawPath
+    .split('/')
+    .pop()
+    .replace(/\.law\.test\.\w+$/, '');
   const id = base
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
@@ -110,4 +113,3 @@ export function firstCommitDate(root, path) {
     return null;
   }
 }
-

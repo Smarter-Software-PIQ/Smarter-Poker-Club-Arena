@@ -95,7 +95,9 @@ describe('every owner rule has one written source', () => {
     expect(depth!.supersedes).toEqual([
       expect.objectContaining({ value: { paidDepthPercent: 12.5 }, date: '2026-10-21' }),
     ]);
-    expect(depth!.relatedLaws).toContain('tests/the-mtt-paid-depth-has-one-written-source.law.test.ts');
+    expect(depth!.relatedLaws).toContain(
+      'tests/the-mtt-paid-depth-has-one-written-source.law.test.ts'
+    );
     const stale = rules.filter((r) => r !== depth && /12\.5%/.test(r.words));
     expect(stale).toEqual([]);
   });

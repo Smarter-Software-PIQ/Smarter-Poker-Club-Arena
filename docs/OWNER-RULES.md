@@ -8,19 +8,19 @@ Why it exists: the MTT paid depth drifted. The owner's order of 2026-10-29 (15%,
 
 ## Entry Fields
 
-| Field | Meaning |
-| --- | --- |
-| `id` | The file name without `.json`. |
-| `rule` | The rule in a few plain words. |
-| `words` | The owner's words, exactly as the law test carries them (comment wrapping ignored). |
-| `wordsKind` | `verbatim` when the law quotes the owner; otherwise says what the words are (for example the intent the law records). |
-| `date` | The day the owner gave the rule, `YYYY-MM-DD`. |
-| `dateSource` | `stated in the law` when the law states it (the test checks it is still there), otherwise where the date comes from (the earliest commit of the law). |
-| `dateAsWritten` | Optional: the date as the law writes it, when not `YYYY-MM-DD`. |
-| `law` | The law test that enforces the rule and cites the words. |
-| `alsoCitedBy` | Optional: other law tests that quote the same words. |
-| `relatedLaws` | Optional: other law tests that guard the rule without quoting it. |
-| `value`, `supersedes` | Optional: the rule's number and the earlier owner orders it replaces. |
+| Field                 | Meaning                                                                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                  | The file name without `.json`.                                                                                                                        |
+| `rule`                | The rule in a few plain words.                                                                                                                        |
+| `words`               | The owner's words, exactly as the law test carries them (comment wrapping ignored).                                                                   |
+| `wordsKind`           | `verbatim` when the law quotes the owner; otherwise says what the words are (for example the intent the law records).                                 |
+| `date`                | The day the owner gave the rule, `YYYY-MM-DD`.                                                                                                        |
+| `dateSource`          | `stated in the law` when the law states it (the test checks it is still there), otherwise where the date comes from (the earliest commit of the law). |
+| `dateAsWritten`       | Optional: the date as the law writes it, when not `YYYY-MM-DD`.                                                                                       |
+| `law`                 | The law test that enforces the rule and cites the words.                                                                                              |
+| `alsoCitedBy`         | Optional: other law tests that quote the same words.                                                                                                  |
+| `relatedLaws`         | Optional: other law tests that guard the rule without quoting it.                                                                                     |
+| `value`, `supersedes` | Optional: the rule's number and the earlier owner orders it replaces.                                                                                 |
 
 ## What The Law Checks
 
