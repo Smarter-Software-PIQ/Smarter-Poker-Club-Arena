@@ -273,6 +273,7 @@ export default function ClubSettingsPage() {
   const [pendingLogo, setPendingLogo] = useState<{ file: File; preview: string } | null>(null);
 
   // Live change detection - compute which fields have been modified
+  // ref-read-in-memo: every originalSettings write bumps baselineVersion, a dependency
   const changedFields = useMemo(() => {
     if (!originalSettings.current) return [];
     const changes: string[] = [];

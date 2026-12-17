@@ -171,6 +171,8 @@ import {
   supabase,
   atomicCashout,
   processLeavePending,
+  isDepartureCashoutInFlight,
+  type LeavePendingDealWait,
   invalidateHorseTopUpClusterCache,
 } from '../services/supabase.js';
 import {
@@ -3051,7 +3053,12 @@ export abstract class ServerTableEngineBase {
     occupancyId: string | null | undefined,
     nowMs = Date.now()
   ): boolean {
-    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return false;
+    if (!occupancyId) return false;
+    // A departure cash-out this process is still waiting on is unconfirmed
+    // for as long as it runs, whatever the clock says (2026-12-17): the deal
+    // may have stopped waiting for it, the chair may not be dealt.
+    if (isDepartureCashoutInFlight(occupancyId)) return true;
+    if (!this.unconfirmedCashoutOccupancies) return false;
     const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
     if (expiresAt === undefined) return false;
     if (nowMs >= expiresAt) {
@@ -3059,6 +3066,71 @@ export abstract class ServerTableEngineBase {
       return false;
     }
     return true;
+  }
+
+  /**
+   * HOW LONG THE NEXT CASH DEAL WAITS FOR A LEAVING SEAT'S CASH-OUT
+   * (2026-12-17).
+   *
+   * The deal needs the leaving chair kept out, never the cash-out's answer:
+   * the chair is already out of the candidate filter by its durable
+   * `leave_pending = true`, and once this wait ends it is quarantined until
+   * its outcome lands (isCashoutOutcomeUnconfirmed answers true while the
+   * request is in flight). The cash-out itself is the same one request it
+   * always was and keeps running; only the table stops waiting for it.
+   *
+   * Set from production edge logs for fn_cashout_seat_occupancy:
+   * - Dec 16 (before the disk restore): 307 calls, 18 ended at the 10 s
+   *   statement_timeout; the 289 that committed ran p50 225 ms, p90 4.0 s,
+   *   p95 5.6 s, p99 8.5 s, max 9.6 s.
+   * - Dec 17 16:55-19:22 UTC (after it): 22 calls, p50 193 ms, 17 under
+   *   350 ms, then 1.2 s, 1.8 s and three at 5.2-5.8 s (row-lock waits in
+   *   postgres_logs at the same seconds).
+   * The fast mode finishes well inside 1.5 s, so the common departure keeps
+   * exactly today's order (the deal sees it leave); the lock-wait tail, which
+   * used to hold the table 5-10 s (and ~15 s with the retry), costs the
+   * table at most 1.5 s. Inside the 2 s next-hand rule.
+   */
+  protected static readonly DEPARTURE_DEAL_WAIT_MS = 1_500;
+
+  /**
+   * The bounded wait for a cash table's leave sweep, or undefined where the
+   * sweep keeps waiting for every cash-out: tournaments (no leave sweep),
+   * a halted table (nothing is dealt), and a game that is, or may be,
+   * Lightning (a deferred Lightning leave has its own retry; unknown counts
+   * as Lightning, the same exclusion the held-departure cash-out uses).
+   */
+  protected departureDealWait(
+    onDetached?: () => void,
+    onLateDeparted: (userId: string, occupancyId: string) => void = (userId, occupancyId) =>
+      this.recordLateDeparture(userId, occupancyId)
+  ): LeavePendingDealWait | undefined {
+    if (this.isTournamentTable() || this.dealingHaltLock) return undefined;
+    if (this.tableInfo?.cluster_id && this.clusterLightningEnabled !== false) return undefined;
+    return {
+      dealWaitMs: ServerTableEngineBase.DEPARTURE_DEAL_WAIT_MS,
+      onDetached: (_userId, occupancyId) => {
+        this.markCashoutOutcomeUnconfirmed(occupancyId);
+        onDetached?.();
+      },
+      // Money still moving: stop, the drain and teardown join it.
+      onDetachedWork: (work) => this.trackSettlementInFlight(work),
+      onLateDeparted,
+    };
+  }
+
+  /**
+   * A leaving seat whose cash-out committed after the deal stopped waiting,
+   * at the dealing loop's sweep. The same release that sweep gives a
+   * departure it returned (releaseDepartedSeats: quarantine lifted, engine
+   * registrations forgotten, a held departure announced), only later.
+   * Settlement's sweep passes its own (its step tears down, as it always did).
+   */
+  protected recordLateDeparture(userId: string, occupancyId: string): void {
+    this.clearCashoutOutcomeUnconfirmed(occupancyId);
+    if (!this.lifecycleCanMutate()) return;
+    this.releaseDepartedSeats([{ userId, occupancyId }]);
+    this.wakeClusterGame('seat_left');
   }
 
   protected reconcileUnconfirmedCashoutsWithLoadedSeats(

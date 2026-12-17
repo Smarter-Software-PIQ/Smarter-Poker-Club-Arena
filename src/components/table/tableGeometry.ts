@@ -1083,6 +1083,66 @@ export const HERO_CHIP_LIFT_WIDTH_PCT = 6;
  * puts the hero at exactly {50, 100}; the `>=` is for a future ring that seats
  * the hero further out still, which would need the lift more, not less.
  */
+/**
+ * THE ONE WAY A TABLE'S CHAIRS ARE PLACED (2026-12-17).
+ *
+ * The live table, the shared hand replay and every browser fixture place their
+ * chairs through this function, never by calling fitSeatToViewport and
+ * seatPodPx themselves. On 2026-12-16 the desktop full ring drew its side
+ * chairs half on the felt because the live table did not pass `desktopRail`,
+ * while the browser fixture, which assembled the same call by hand, did. The
+ * fixture stayed green and the defect shipped. Every flag below is required,
+ * so a caller cannot leave one out and drift from the others without the
+ * compiler saying so. Pinned by tests/desktop-table-chairs-and-wagers.law.test.ts.
+ */
+export interface TableSeatFit {
+  /** Ring slots in visual order (seatLayoutFor, rotated for the hero). */
+  ring: readonly Pos[];
+  /** Which slot is drawn with the hero's larger pod. */
+  isHero: (pos: Pos) => boolean;
+  canvas: { w: number; h: number };
+  /** Width the seats are fitted against (the desktop stage when it is active). */
+  stageWidthPx: number;
+  canvasLeftPx: number | undefined;
+  portraitViewport: boolean;
+  /** The upright desktop oval keeps its side chairs on the painted rail. */
+  desktopRail: boolean;
+  landscape: boolean;
+  tournament: boolean;
+  outboardSideLanes: boolean;
+  portraitTaper: number | undefined;
+  heroAtBottomCenter?: boolean;
+}
+
+export function fitTableSeats(fit: TableSeatFit): Pos[] {
+  const canvas: Size = {
+    w: fit.canvas.w,
+    h: fit.canvas.h,
+    portraitViewport: fit.portraitViewport,
+    outboardSideLanes: fit.outboardSideLanes,
+    desktopRail: fit.desktopRail,
+    portraitTaper: fit.portraitTaper,
+    landscape: fit.landscape,
+    heroAtBottomCenter: fit.heroAtBottomCenter,
+  };
+  return fit.ring.map((pos) =>
+    fitSeatToViewport(
+      pos,
+      canvas,
+      fit.stageWidthPx,
+      seatPodPx(fit.stageWidthPx, fit.isHero(pos), fit.canvas.w, {
+        seats: fit.ring.length,
+        canvasHeightPx: fit.canvas.h,
+        tournament: fit.tournament,
+        portraitViewport: fit.portraitViewport,
+        landscape: fit.landscape,
+      }),
+      fit.canvasLeftPx,
+      fit.ring.length
+    )
+  );
+}
+
 export function isHeroSeat(seat: Pos): boolean {
   return seat.x === 50 && seat.y >= 90;
 }
