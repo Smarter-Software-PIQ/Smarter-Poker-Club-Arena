@@ -65,8 +65,8 @@ own body on a rerun.
   matches production; the migration installs and reruns as a no-op; for windows of
   NULL, 0, 1, 24, 72 and 100,000 hours the new function returns exactly the old
   body's JSON; eight calls in a row (past the five after which a cached plan goes
-  generic) make zero sequential scans of the three tables, while the old body
-  read `tournaments` in full.
+  generic) make zero sequential scans of the three tables, while the old body,
+  as installed on production before the index, read whole tables.
 - `tests/the-double-paid-audit-reads-recent-tournaments-by-index.law.test.ts`: the
   index is built concurrently and never dropped later, the newest definition stays
   plpgsql on custom plans with its window on `ended_at`, the guard keeps both

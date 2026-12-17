@@ -13,7 +13,7 @@
  *      sources, excess chips and last paid times.
  *   4. A call reads tournaments, tournament_payouts and
  *      wallet_credit_idempotency by index only: zero sequential scans,
- *      where the old body read them in full.
+ *      where the old body, as installed on production, read whole tables.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -199,7 +199,14 @@ describe.skipIf(!bin)('the double-paid audit reads recent tournaments by index (
     expect(ok(`SELECT md5(prosrc) FROM pg_proc
                 WHERE oid = 'public.fn_tournament_double_paid_obligations(integer)'::regprocedure`))
       .toBe('b4ac29d18cf384d6a6094c8c3bdda09a');
+    // As production runs it today (no ended_at index): whole tables are read.
+    const a = seqScans();
     for (const h of HOURS) baseline[h] = answer('fn_tournament_double_paid_obligations', h);
+    for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
+    const b = seqScans();
+    const full = ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency']
+      .reduce((n, t) => n + (b[t] - a[t]), 0);
+    expect(full, 'the old body read whole tables').toBeGreaterThan(0);
     // The seed really contains double payments inside and outside 24 hours.
     expect(JSON.parse(baseline['24']).length).toBeGreaterThan(5);
     expect(JSON.parse(baseline['100000']).length).toBeGreaterThan(JSON.parse(baseline['72']).length);
@@ -226,7 +233,7 @@ describe.skipIf(!bin)('the double-paid audit reads recent tournaments by index (
     }
   });
 
-  it('reads the three tables by index only, where the old body read them in full', () => {
+  it('reads the three tables by index only', () => {
     // More than five calls, so a cached plan would have gone generic.
     const a = seqScans();
     for (let i = 0; i < 8; i++) answer('fn_tournament_double_paid_obligations', '24');
@@ -234,8 +241,5 @@ describe.skipIf(!bin)('the double-paid audit reads recent tournaments by index (
     for (const t of ['tournaments', 'tournament_payouts', 'wallet_credit_idempotency']) {
       expect(b[t] - a[t], `${t} sequential scans by the new body`).toBe(0);
     }
-    for (let i = 0; i < 8; i++) answer('old_double_paid_obligations', '24');
-    const c = seqScans();
-    expect(c.tournaments - b.tournaments, 'the old body read tournaments in full').toBeGreaterThan(0);
   });
 });
