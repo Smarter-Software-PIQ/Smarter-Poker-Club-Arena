@@ -440,3 +440,17 @@ is pending. Still open: per-flight re-entry and rebuy counts, ticket entry while
 BAGGED, add-on events with flights (the flight seal must refuse them before the
 capability is offered), thin-flight cancel and refund, the engine flight mode,
 the client, the legacy `tournament_flights` lockdown and staged-create support.
+
+### 12.8 Gaps Closed (migration `20261217180325`) And The Refund Stop
+
+Built: decided-flight early bag; merge level from the common end level; per-flight
+re-entry and rebuy counts; add-on events refused by the flight seal; ticket entry
+refused for flight events (v1). Not built: thin-flight cancel and refund. The
+established per-entry refund is the inline loop of `atomic_cancel_tournament`
+(md5 `c7172f9d760fc00219cb2186f19f93ed`), which refuses a started event
+(`started_at`, `hand_history`), and `fn_settle_tournament_refund_exact`
+(`a6516464b1a69941c8316bd326a06908`) admits only its listed platform sources. A
+flight refund needs that loop extracted into one shared per-entry function used by
+both the event cancel and the flight cancel, so there is never a second refund
+implementation; until then `fn_begin_flight_start` refuses a thin flight and its
+entries remain registered and unrefunded.
