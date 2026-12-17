@@ -1,0 +1,8 @@
+{
+  "branch": "fix/a-migration-name-is-never-another-files-record",
+  "feature": "ledger name match ownership (MergedMigrationNotInstalled 20261217162721)",
+  "holder": "claude-chat-merged-migration-not-installed",
+  "claimedAt": "2026-12-17T23:35:52.995Z",
+  "renewedAt": "2026-12-17T23:35:52.995Z",
+  "expiresAt": "2026-12-18T03:35:52.995Z"
+}
