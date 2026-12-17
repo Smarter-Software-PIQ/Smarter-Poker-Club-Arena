@@ -1,0 +1,9 @@
+{
+  "id": "no-unintended-delay-between-hands",
+  "rule": "No unintended delay between hands",
+  "words": "i just don't want any 'un intended delays'",
+  "wordsKind": "verbatim",
+  "date": "2026-11-18",
+  "dateSource": "earliest commit of the law (dd853e457); the law does not state the date of the order",
+  "law": "server/src/engine/noUnintendedDelayBetweenHands.law.test.ts"
+}

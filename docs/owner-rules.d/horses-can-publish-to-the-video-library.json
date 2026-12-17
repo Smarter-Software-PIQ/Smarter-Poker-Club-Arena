@@ -1,0 +1,9 @@
+{
+  "id": "horses-can-publish-to-the-video-library",
+  "rule": "Horses can publish to the video library",
+  "words": "HORSES CAN PUBLISH VIDEOS.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-19",
+  "dateSource": "stated in the law",
+  "law": "tests/horses-can-publish-to-the-video-library.law.test.ts"
+}
