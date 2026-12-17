@@ -1,0 +1,9 @@
+{
+  "id": "no-cards-for-hands-nobody-paid-into",
+  "rule": "No cards for hands nobody paid into",
+  "words": "MUCKED HANDS SHOULDN'T BE RECORDED AND TRACKED, ONLY HANDS WHERE THE HERO PUTS CHIPS IN POT.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-01",
+  "dateSource": "stated in the law",
+  "law": "tests/unit/noCardsForHandsNobodyPaidInto.law.test.ts"
+}

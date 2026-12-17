@@ -1,0 +1,9 @@
+{
+  "id": "a-tournament-tab-says-its-buy-in",
+  "rule": "A tournament tab says its buy in",
+  "words": "FOR MTT'S IT SHOULD SAY THE TOURNAMENT NAME AS WELL AS THE BUY IN INSIDE THE ACTION TAB. NOT JUST 35",
+  "wordsKind": "verbatim",
+  "date": "2026-10-21",
+  "dateSource": "stated in the law",
+  "law": "tests/a-tournament-tab-says-its-buy-in.law.test.tsx"
+}

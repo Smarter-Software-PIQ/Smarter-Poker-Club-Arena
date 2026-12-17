@@ -1,0 +1,9 @@
+{
+  "id": "a-tournament-offers-more-tournaments",
+  "rule": "A tournament offers more tournaments",
+  "words": "IF YOU ARE CURRENTLY ON A MTT TABLE, AND CLICK THE + BUTTON TO ADD ANOTHER, IT SHOULD BRING YOU TO MORE MTT'S, IT CURRENTLY ONLY IDENTIFIES THE 'GAME TYPE' (NO LIMIT HOLDEM) AND SHOWS YOU CASH GAMES, INSTEAD OF THE CURRENT TOURNAMENTS FOR 'QUICK JOIN' FUNCTIONALITY.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-04",
+  "dateSource": "stated in the law",
+  "law": "tests/a-tournament-offers-more-tournaments.law.test.ts"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "each-tournament-starts-its-own-break",
+  "rule": "Each tournament starts its own break",
+  "words": "THE 5 MINUTE BREAK FOR ALL TOURNAMENTS DOES NOT START FOR THE TOURNAMENT UNTIL ALL HANDS FOR THAT SPECIFIC TOURNAMENT ARE COMPLETED, 'LAST HAND BEFORE BREAK' THEN BREAK, NOT STARTING THE CLOCK BEFORE THE LAST HAND INSIDE THAT TOURNAMENT IS COMPLETED. EVERY TOURNAMENT WILL START AND STOP THERE 5 MINUTE BREAK AT DIFFERENT TIMES WITH THIS SETTING. BUT THIS IS 100% HOW ITS SUPPOSED TO BE.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-26",
+  "dateSource": "earliest commit of the law (4219733a9); the law does not state the date of the order",
+  "law": "tests/each-tournament-starts-its-own-break.law.test.ts"
+}

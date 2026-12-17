@@ -1,0 +1,9 @@
+{
+  "id": "kingfish-signup-bonus",
+  "rule": "Kingfish signup bonus",
+  "words": "anytime a player signs up under kingfish every new player gets 25 chips when they sign up under kingfish automatically, and its paid for out of the union promo wallet. make this a new hard law, and fully implement it for players who sign up under me only.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-03",
+  "dateSource": "earliest commit of the law (904a4183f); the law does not state the date of the order",
+  "law": "tests/kingfish-signup-bonus.law.test.ts"
+}

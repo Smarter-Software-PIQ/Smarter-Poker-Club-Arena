@@ -1,0 +1,9 @@
+{
+  "id": "hero-avatar-opens-hero-hub",
+  "rule": "Hero avatar opens hero hub",
+  "words": "THE ACTION BAR THAT POPS UP WHEN YOU CLICK ON YOUR OWN AVATAR NEEDS TO BE ... THE TABBED HERO HUB ... ON EVERY SINGLE PAGE INSIDE THE CLUB ARENA REGUARDLESS OF WHAT KIND OF GAME YOU ARE PLAYING.",
+  "wordsKind": "verbatim",
+  "date": "2026-08-29",
+  "dateSource": "stated in the law",
+  "law": "tests/hero-avatar-opens-hero-hub.law.test.ts"
+}

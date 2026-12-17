@@ -1,0 +1,9 @@
+{
+  "id": "a-break-never-starts-in-the-middle-of-a-hand",
+  "rule": "A break never starts in the middle of a hand",
+  "words": "ANY AND ALL SCHEDULED BREAKS OR MAINTENANCE BREAKS MUST FINISH THE CURRENT HAND THEY ARE ON, BEFORE THE BREAK STARTS. BREAKING IN THE MIDDLE OF THE HAND MAKES THE PLATFORM 'FEEL BROKEN'. NOBODY DOES IT LIKE THAT. YOU MUST ALWAYS 'CALL LAST HAND' AND THEN ONLY START EITHER BREAK AFTER ALL THE HANDS HAVE FINISHED.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-06",
+  "dateSource": "stated in the law",
+  "law": "tests/a-break-never-starts-in-the-middle-of-a-hand.law.test.ts"
+}
