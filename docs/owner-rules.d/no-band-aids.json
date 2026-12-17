@@ -1,0 +1,9 @@
+{
+  "id": "no-band-aids",
+  "rule": "No band aids",
+  "words": "I DO NOT WANT CRONS AND 'BACK PAY JOBS'! ... MAKE IT A HARD RULE THAT IT IS NO LONGER ALLOWED TO CREATE ANYTHING THAT MONITORS AND BACK FILLS OR ADJUSTS A PAYOUT OR ANY OTHER ISSUE ... I WANT HARD CODED FIXES AT THE ROOT SOURCE WHEN AN ISSUE IS DISCOVERED! NOT A FUCKING BAND AID!",
+  "wordsKind": "verbatim",
+  "date": "2026-09-07",
+  "dateSource": "earliest commit of the law (decc5ed43); the law does not state the date of the order",
+  "law": "tests/no-band-aids.law.test.ts"
+}

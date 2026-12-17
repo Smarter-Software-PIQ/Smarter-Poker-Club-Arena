@@ -136,6 +136,8 @@ Verify `mem_used_peak_pct`, `read_iops_peak`, `connections_peak`, `swap_used_pea
 
 ### Stage 2: Disk IOPS and Throughput Reduction (`-$88.63/mo` combined)
 
+**Stage 2 Is Refused For 2XL (2026-12-17).** The disk was lowered to `4,000 IOPS` / `150 MiB/s` on the same morning as the compute change (2026-12-13), skipping Stage 1. Post-2XL `read_iops_peak` was `4,080` to `4,433` and read throughput sat at the `150 MiB/s` ceiling in 13 of 24 hours on 2026-12-16; average `cpu_iowait` went `3.6% -> 18.6%`. Full-table scans that page cache used to absorb filled the disk and hand commits and seat writes waited behind them: the owner page "Unintended Delay Between Hands" on 2026-12-16 and 2026-12-17. The disk was restored to `6,000 IOPS` / `300 MiB/s` on 2026-12-17 (10:58 Chicago). On `2XL` compute (`32 GB`) the floor is `6,000 IOPS` and `300 MiB/s`. Lowering either again requires `scripts/ops/db-2xl-headroom-delta.mjs` to pass its live gate (`read_iops_peak <= 0.8 x iops_provisioned` of the target) over seven consecutive days first. See `docs/changelog/2026-12-17-the-certification-cleanup-stops-reading-hand-history.md`.
+
 Only after Stage 1 proves post-2XL `rw_iops_peak` and `read_iops_peak` remain comfortably below `3,000`:
 
 1. Lower Supabase provisioned disk IOPS from `6,000` -> `3,000` (`-$72.00/mo`).

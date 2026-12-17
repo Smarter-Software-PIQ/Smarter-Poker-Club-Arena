@@ -334,10 +334,74 @@ trap 'request_stop "push step exceeded ${AGENT_PUSH_PUSH_TIMEOUT_SECONDS}s timeo
 # holder is this shell's pid: a lock the calling wrapper holds stays held.
 PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"
 PUSH_LOCK_TAKEN=
+# Set only after wait-acquire returned 0 for THIS push (never inherited from the environment).
+PUSH_LOCK_HELD=
+# The shared clone's git common directory, read once while the worktree is
+# certainly here: a release must still work after the worktree is deleted.
+PUSH_LOCK_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+PUSH_LOCK_TREE=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+
+# A RELEASE IS BOUNDED AND NEVER NEEDS THE WORKTREE (2026-12-17). Two pushes
+# (fix/wq-ci-dr-push, fix/wq-rc-mig-ops) sat 4.9 days in their exit path: the
+# release was a foreground `node <worktree>/scripts/ops/push-lock.mjs release`
+# with no time limit, so when that node blocked (one worktree, on the external
+# SSD, had been deleted under it) bash could not even run its TERM trap, the
+# watcher looped once a second beside it, and the live pid held a heavy-queue
+# slot the whole time. Now the release runs from the clone's common directory,
+# is given AGENT_PUSH_LOCK_RELEASE_SECONDS (default 20) and is then terminated,
+# and when the worktree or the helper is gone it drops the clone lock directly
+# (only a lock whose owner line records this pid and the helper's marker).
+# Never fatal: a lock left behind is reclaimed by the next acquire once this
+# pid is gone.
+push_lock_drop_direct() {
+  local d owner
+  [ -n "$PUSH_LOCK_COMMON" ] || return 1
+  d="$PUSH_LOCK_COMMON/ca-push-lock"
+  owner=$(head -n 1 "$d/owner" 2>/dev/null) || return 1
+  case "$owner" in
+    *" pid=$1 "*"via scripts/ops/push-lock.mjs"*)
+      rm -f "$d/owner" 2>/dev/null
+      rmdir "$d" 2>/dev/null
+      return 0
+      ;;
+  esac
+  return 1
+}
+push_lock_release_bounded() {
+  local pid=$1 limit=${AGENT_PUSH_LOCK_RELEASE_SECONDS:-20} job ticks=0 rc
+  case "$limit" in '' | *[!0-9]*) limit=20 ;; esac
+  if [ ! -d "$PUSH_LOCK_TREE" ] || [ ! -f "$PUSH_LOCK_JS" ]; then
+    # The worktree (and the helper in it) is gone: no node, no wait.
+    push_lock_drop_direct "$pid" && return 0
+    return 1
+  fi
+  if [ -n "$PUSH_LOCK_COMMON" ] && [ -d "$PUSH_LOCK_COMMON" ]; then
+    (cd "$PUSH_LOCK_COMMON" 2>/dev/null || cd /; CA_PUSH_LOCK_GIT_COMMON_DIR=$PUSH_LOCK_COMMON exec node "$PUSH_LOCK_JS" release --pid "$pid") </dev/null >&2 &
+  else
+    node "$PUSH_LOCK_JS" release --pid "$pid" </dev/null >&2 &
+  fi
+  job=$!
+  while kill -0 "$job" 2>/dev/null; do
+    if [ "$ticks" -ge $((limit * 4)) ]; then
+      kill -TERM "$job" 2>/dev/null
+      sleep 1
+      kill -KILL "$job" 2>/dev/null
+      wait "$job" 2>/dev/null
+      say "WARNING: the push-lock release for pid $pid did not finish within ${limit}s (AGENT_PUSH_LOCK_RELEASE_SECONDS); terminated it."
+      push_lock_drop_direct "$pid"
+      return 1
+    fi
+    sleep 0.25
+    ticks=$((ticks + 1))
+  done
+  wait "$job"
+  rc=$?
+  return "$rc"
+}
 release_push_lock() {
   [ -n "$PUSH_LOCK_TAKEN" ] || return 0
   PUSH_LOCK_TAKEN=
-  node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >&2 || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
+  push_lock_release_bounded "$MAIN_PID" || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
 }
 trap 'stop_watcher; release_push_lock; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
 
@@ -464,9 +528,7 @@ MAIN_START=$(pid_start "$MAIN_PID")
           say "STOPPED: the helper itself was killed; its watcher terminated the step it was running. Read the remote ref before reporting."
         fi
       fi
-      if [ -f "$PUSH_LOCK_JS" ]; then
-        node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >/dev/null 2>&1 || true
-      fi
+      push_lock_release_bounded "$MAIN_PID" >/dev/null 2>&1 || true
       [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"
       exit 0
     fi
@@ -657,47 +719,13 @@ heavy_local_stage() {
   fi
   printf '%s\n' "$changed" | grep -qE "$CA_HEAVY_PATHS"
 }
-if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then
-  say "not waiting on the Mac's load: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
-elif [ "$(uname -s)" = Darwin ]; then
-  # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
-  # could not stop dozens of agents from starting their gates in the same
-  # minute: each saw the load fall, and all of them started. A heavy push now
-  # first takes a FIFO slot in the machine's queue (scripts/lib/heavy-queue.sh,
-  # slots = cores / 7) and holds it through git push, so the pre-push hook
-  # under it runs inside this slot and never takes a second one
-  # (HQ_HELD_TICKET). The load wait below still runs after admission, for
-  # load the queue does not see. A broken queue warns and changes nothing.
-  # Check the line: bash scripts/heavy-queue.sh status
-  if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
-  else
-    say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
-  fi
-  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
-  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
-  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
-  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
-  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
-    hq_slots=$(( cores / 7 ))
-    [ "$hq_slots" -ge 1 ] || hq_slots=1
-    per_slot=$(( cores / hq_slots ))
-    [ "$per_slot" -ge 2 ] || per_slot=2
-    [ "$per_slot" -le 6 ] || per_slot=6
-    export VITEST_MAX_THREADS="$per_slot"
-    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
-  fi
-  budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
-  waited=0
-  while [ "$cores" -gt 0 ] && [ "$waited" -lt "$budget" ]; do
-    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
-    [ -n "$load" ] && [ "$load" -lt $(( cores * 3 / 2 )) ] && break
-    [ "$waited" -eq 0 ] && say "waiting for the Mac's load ($load on $cores cores) to fall below $(( cores * 3 / 2 )) before running the gate (up to ${budget}s)"
-    owned sleep 15
-    waited=$(( waited + 15 ))
-  done
-fi
-
+# THE PUSH LOCK COMES BEFORE THE HEAVY SLOT (2026-12-17). Every GitHub push
+# is serialised by the one clone push lock, so a push waiting for that lock is
+# doing no heavy work. It used to take its heavy-queue slot FIRST and then wait
+# up to an hour for the lock while holding the slot: on 2026-12-17 three of the
+# four slots were held by pushes idling in push-lock wait-acquire, and plain
+# pre-push gates queued behind them for 30+ minutes. Waiting for the lock first
+# keeps every slot doing real work.
 # EVERY PUSH HOLDS THE CLONE PUSH LOCK (2026-11-26). The one push lock
 # (scripts/ops/push-lock.mjs, in the shared clone's git common directory, see
 # docs/ops/single-drive-loss.md) only worked for the lanes whose private
@@ -740,6 +768,7 @@ case "$push_remote_url" in
       --owner "agent-push.sh push of $BRANCH $HEAD_SHA" --pid "$MAIN_PID" \
       --branch "$BRANCH" --head "$HEAD_SHA" \
       --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
+      --stale-seconds "${AGENT_PUSH_LOCK_STALE_SECONDS:-2700}" \
       ${gate_args[@]+"${gate_args[@]}"}
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -747,8 +776,53 @@ case "$push_remote_url" in
       say "REFUSED: the clone push lock was not held for this push (push-lock.mjs exit $rc); nothing was pushed."
       exit 4
     fi
+    PUSH_LOCK_HELD=1
     ;;
 esac
+
+if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then
+  say "not waiting on the Mac's load: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
+elif [ "$(uname -s)" = Darwin ]; then
+  # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
+  # could not stop dozens of agents from starting their gates in the same
+  # minute: each saw the load fall, and all of them started. A heavy push now
+  # first takes a FIFO slot in the machine's queue (scripts/lib/heavy-queue.sh,
+  # slots = cores / 7) and holds it through git push, so the pre-push hook
+  # under it runs inside this slot and never takes a second one
+  # (HQ_HELD_TICKET). The load wait below still runs after admission, for
+  # load the queue does not see. A broken queue warns and changes nothing.
+  # Check the line: bash scripts/heavy-queue.sh status
+  if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
+    # A push that holds the clone push lock never waits for a slot (see "THE
+    # CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT" in scripts/lib/heavy-queue.sh):
+    # every running slot may belong to a push waiting for this lock.
+    HQ_OWNER_PID=$MAIN_PID HQ_LOCK_HOLDER=${PUSH_LOCK_HELD:-0} hq_acquire "agent-push $BRANCH" || true
+  else
+    say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
+  fi
+  cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
+  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
+  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
+  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
+  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
+    hq_slots=$(( cores / 7 ))
+    [ "$hq_slots" -ge 1 ] || hq_slots=1
+    per_slot=$(( cores / hq_slots ))
+    [ "$per_slot" -ge 2 ] || per_slot=2
+    [ "$per_slot" -le 6 ] || per_slot=6
+    export VITEST_MAX_THREADS="$per_slot"
+    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
+  fi
+  budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
+  waited=0
+  while [ "$cores" -gt 0 ] && [ "$waited" -lt "$budget" ]; do
+    load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print int($2) }')
+    [ -n "$load" ] && [ "$load" -lt $(( cores * 3 / 2 )) ] && break
+    [ "$waited" -eq 0 ] && say "waiting for the Mac's load ($load on $cores cores) to fall below $(( cores * 3 / 2 )) before running the gate (up to ${budget}s)"
+    owned sleep 15
+    waited=$(( waited + 15 ))
+  done
+fi
 
 say "pushing $BRANCH ($HEAD_SHA) to $REMOTE; the pre-push hook can take minutes"
 PHASE=push

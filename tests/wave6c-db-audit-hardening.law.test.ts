@@ -53,6 +53,7 @@ import {
   extractAlteredCronSchedules,
   findConcurrentIndexHygieneViolations,
 } from './wave5c-cron-spread-and-concurrent-index-hygiene.law.test';
+import { rosterKeepsOrSupersedes } from './helpers/cronRosterSupersession';
 
 const ROOT = join(__dirname, '..');
 const MIGRATION_FILE = '20261216114500_wave6c_diamond_spins_stats_roster_indexes_and_cron_sync.sql';
@@ -253,9 +254,34 @@ describe('LAW: Wave 6C DB audit hardening, Option A horse auth, stats retention,
 
     const roster = readFileSync(ROSTER_PATH, 'utf8');
     expect(roster).toContain('# active: 198');
-    expect(roster).toContain('rake-bbj-invariant-audit-hourly\t9 * * * *');
-    expect(roster).toContain('club-tournament-leaderboard-fold\t24,54 * * * *');
-    expect(roster).toContain('retention-sweep\t33 * * * *');
+    // The roster records what the migrations set: this migration's schedule,
+    // or one a newer migration gives the same job on purpose (for example
+    // 20261217185840 moved the leaderboard fold out of the hourly break).
+    const version = MIGRATION_FILE.slice(0, 14);
+    for (const [job, schedule] of [
+      ['rake-bbj-invariant-audit-hourly', '9 * * * *'],
+      ['club-tournament-leaderboard-fold', '24,54 * * * *'],
+      ['retention-sweep', '33 * * * *'],
+    ] as const) {
+      expect(rosterKeepsOrSupersedes(job, schedule, version)).toMatchObject({ ok: true });
+    }
+  });
+
+  it('refuses a roster schedule that no migration set', () => {
+    const version = MIGRATION_FILE.slice(0, 14);
+    const handEdited = new Map([['club-tournament-leaderboard-fold', '7,37 * * * *']]);
+    expect(
+      rosterKeepsOrSupersedes(
+        'club-tournament-leaderboard-fold',
+        '24,54 * * * *',
+        version,
+        handEdited
+      )
+    ).toMatchObject({ ok: false });
+    const pinned = new Map([['club-tournament-leaderboard-fold', '24,54 * * * *']]);
+    expect(
+      rosterKeepsOrSupersedes('club-tournament-leaderboard-fold', '24,54 * * * *', version, pinned)
+    ).toMatchObject({ ok: true, via: 'pinning migration' });
   });
 
   it('keeps holdem-tournament-raise-defence-export.sql materialized and indexed on horse_exploit_dealt_count', () => {

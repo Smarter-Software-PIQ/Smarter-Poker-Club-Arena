@@ -1,0 +1,9 @@
+{
+  "id": "a-main-seat-takes-the-next-hand",
+  "rule": "A main seat takes the next hand",
+  "words": "MAIN GAME MUST BE FED RIGHT AWAY WHEN A SEAT OPENS UP. THERE SHOUDN'T BE A DELAY, NEXT HAND, PLAYER GOES TO THE MAIN GAME. FIX WHAT EVER IT IS THATS BLOCKING THIS",
+  "wordsKind": "verbatim",
+  "date": "2026-10-23",
+  "dateSource": "stated in the law",
+  "law": "server/src/engine/aMainSeatTakesTheNextHand.law.test.ts"
+}

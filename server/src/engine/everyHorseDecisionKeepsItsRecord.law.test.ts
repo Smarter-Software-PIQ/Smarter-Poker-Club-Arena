@@ -421,9 +421,8 @@ describe('every Horse decision keeps its record, and the record changes nothing'
     // 2026-12-16: 145 of 152 hand-ending postflop Horse folds in cash hands with a person had no record, because
     // settlement copied the list before the note. The list itself must travel to the writer.
     const settle = code('engine/ServerTableEngineSettlement.ts');
-    expect(settle).toMatch(
-      /horseDecisionRecords: Array\.isArray\(this\.currentHandHorseDecisionRecords\)\s*\?\s*this\.currentHandHorseDecisionRecords\s*:\s*undefined,/
-    );
+    expect(settle).toContain('horseDecisionRecords: this.currentHandHorseDecisionRecords,');
+    expect(settle.match(/this\.currentHandHorseDecisionRecords\b/g)).toHaveLength(1);
     expect(settle).not.toMatch(/\[\.\.\.this\.currentHandHorseDecisionRecords\]/);
     expect(settle).not.toMatch(/currentHandHorseDecisionRecords\.(slice|map|concat|filter)\(/);
     expect(settle).toContain('horseDecisionRecords: snap.horseDecisionRecords,');

@@ -139,6 +139,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'invalid_request');
   END IF;
 
+  -- @lifecycle-exclusive-lock: sealing the flight plan runs once, before any entry, and must exclude a concurrent registration so the players_registered refusal below cannot be raced
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'tournament_not_found');

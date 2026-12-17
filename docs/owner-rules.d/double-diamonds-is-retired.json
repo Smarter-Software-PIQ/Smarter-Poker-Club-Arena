@@ -1,0 +1,9 @@
+{
+  "id": "double-diamonds-is-retired",
+  "rule": "Double diamonds is retired",
+  "words": "REMOVE THE DOUBLE DIAMONDS FUNCTIONALITY FOR THE BONUS GAMES ON THE DIAMOND SPINS. ITS CONFUSING TO SOME PLAYERS.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-16",
+  "dateSource": "stated in the law",
+  "law": "tests/double-diamonds-is-retired.law.test.tsx"
+}

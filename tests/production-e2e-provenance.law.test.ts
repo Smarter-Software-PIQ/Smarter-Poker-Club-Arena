@@ -641,7 +641,15 @@ describe('a retained runtime superseded before the browsers start', () => {
 
   it('is present in both browser lanes, with no bare equality against the retained runtime', () => {
     const steps = alignSteps();
-    expect(steps).toHaveLength(2);
+    // Three since 2026-12-17: the client job, the sweep shard job (a verbatim
+    // copy, pinned identical below) and the live-table job.
+    expect(steps).toHaveLength(3);
+    const code = (step: string) =>
+      step
+        .split('\n')
+        .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'))
+        .join('\n');
+    expect(code(steps[1])).toBe(code(steps[0]));
     for (const step of steps) {
       expect(step).not.toContain(
         'test "$LIVE" = \'${{ needs.publication-gate.outputs.client_target_sha }}\''

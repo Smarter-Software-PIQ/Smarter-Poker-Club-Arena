@@ -37,6 +37,24 @@ This source candidate is unqualified and uninstalled. Consumers must use that
 reader for reference events and must not treat the compact envelope as the full
 original. Normal-sized source payloads retain the existing inline format.
 
+## Which lane owns an alert
+
+Every alert has exactly one owning lane (2026-12-17). The owner is read from
+the alert's Reliability Controller incident class, which every alert has
+exactly one of: `reliability_incidents.incident_class` on the incident row, or
+read-only `smarter_private.reliability_classify(source, alertname, severity,
+false)`. Look that class up in `alertOwners.byIncidentClass` in
+`ops/ownership.json`. Only that lane's agents fix the alert. Any other lane
+that sees it reports what it found to the owning lane and builds nothing.
+
+A pull request that fixes an alert names it in its description with
+`Alert: <alertname>` and `Incident class: <class>` lines next to its
+`Lane: <lane>` line. The Ownership map check warns when the declared lane is
+not the class's owner and when another open pull request names the same
+alert. `tests/every-alert-has-one-owning-lane.law.test.ts` fails when a class
+has no lane, two lanes or an unknown lane. This is agent routing only: who is
+paged and where alerts are delivered are unchanged.
+
 ## Investigation contract
 
 The September 6–13 history is part of the backlog, including previously resolved

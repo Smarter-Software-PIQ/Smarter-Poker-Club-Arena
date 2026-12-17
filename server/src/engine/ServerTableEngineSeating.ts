@@ -18,6 +18,7 @@ import { runOutsideBackgroundDbLane } from '../services/supabase/backgroundDatab
  */
 
 import { supabase, atomicCashout, atomicCashoutVoluntary } from '../services/supabase.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import type { SeatedPlayer } from '../types.js';
 import { reportError } from '../services/errorReporter.js';
 import { pushFinancialUpdate } from '../services/financialPush.js';
@@ -2015,6 +2016,9 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
         this.confirmedHeldLeavePending?.delete(occupancyId);
       }
     }
+    for (const occupancyId of [...(this.heldDepartureCashouts?.keys() ?? [])]) {
+      if (!this.heldDepartures.has(occupancyId)) this.heldDepartureCashouts.delete(occupancyId);
+    }
     this.completionPresentation = {
       players: new Set(dealt.map((p) => p.user_id)),
       completed: false,
@@ -2025,6 +2029,61 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   /** HAND_COMPLETE: the hand is settled and its presentation begins. */
   protected markHandCompletedForPresentation(): void {
     if (this.completionPresentation) this.completionPresentation.completed = true;
+  }
+
+  /**
+   * THE MONEY GOES HOME DURING THE PUSH, THE CHAIR AFTER IT (2026-12-17).
+   *
+   * A confirmed held departure used to start its cash-out only when the hold
+   * ended, inside the next-hand gap, so every one cost the table its full
+   * database round trip (fn_cashout_seat_occupancy, mean 1.7 s) before the
+   * next deal: 305 of 311 cash leave_pending breaches in seven days. The
+   * horses' hourly shift change, and the wave after every maintenance break
+   * and engine cutover, turned that into the slow first hands after a restart.
+   *
+   * The cash-out now starts as soon as the departure is durable and this
+   * hand's settlement has persisted the final stack (the same barrier the
+   * between-hands leave waits on), while the pot is still being pushed. Only
+   * the money moves early: the chair, seat_left and the teardown still wait
+   * for the hold to end, where the sweep reports a committed cash-out without
+   * a second round trip. A refusal, a failure or a Lightning deferral changes
+   * nothing: the sweep takes that seat through its ordinary door, so an early
+   * attempt can never hold a deal back. Pinned in
+   * AHeldDepartureCashesOutDuringThePush.law.test.ts.
+   */
+  protected startHeldDepartureCashout(userId: string, occupancyId: string): void {
+    if (this.isTournamentTable()) return;
+    if (this.tableInfo?.cluster_id && this.clusterLightningEnabled !== false) return;
+    if (!(this.heldDepartureCashouts instanceof Map)) this.heldDepartureCashouts = new Map();
+    if (this.heldDepartureCashouts.has(occupancyId)) return;
+    const stillHeld = () =>
+      this.lifecycleCanMutate() &&
+      this.heldDepartures.get(occupancyId)?.userId === userId &&
+      this.confirmedHeldLeavePending.has(occupancyId);
+    const settled = (async (): Promise<boolean> => {
+      while (this.postHandTasksPromise) {
+        const pending = this.postHandTasksPromise;
+        await pending.catch(() => undefined);
+        if (this.postHandTasksPromise === pending) break;
+      }
+      const held = this.heldDepartures.get(occupancyId);
+      if (!held || !stillHeld()) return false;
+      let departed = true;
+      const refused = () => {
+        departed = false;
+      };
+      await runWithEventDbPriority('high', () =>
+        atomicCashout(userId, this.tableId, held.seatNumber, {
+          occupancyId,
+          leaveMode: 'voluntary',
+          onLocked: refused,
+          onFailed: refused,
+          onLightningHandInProgress: refused,
+        })
+      );
+      return departed;
+    })().catch(() => false);
+    this.heldDepartureCashouts.set(occupancyId, settled);
   }
 
   /** True while the post-hand completion display is playing before the pause gate. */
@@ -2874,6 +2933,8 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             this.confirmedHeldLeavePending?.add(player.occupancy_id);
             const entry = presentation?.deferred.get(userId);
             if (entry) entry.written = true;
+            if (presentation && this.completionPresentation === presentation)
+              this.startHeldDepartureCashout(userId, player.occupancy_id);
             if (this.completionPresentation !== presentation || !presentation) {
               // The hold ended while the request was being written.
               this.disconnectEngine.sitOut(this.tableId, userId, 'voluntary');

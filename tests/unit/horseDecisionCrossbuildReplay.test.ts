@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -470,14 +471,58 @@ describe('horse-flag-off-check.sh refuses before it creates anything', () => {
       env: { ...process.env, HORSE_FLAG_OFF_SCRATCH: '', ...env },
     });
 
-  it('exits 2 without two refs or without a scratch directory (it never picks one itself)', () => {
-    expect(run([]).status).toBe(2);
+  it('exits 3 UNKNOWN without two refs or without a scratch directory (it never picks one itself)', () => {
+    expect(run([]).status).toBe(3);
     const noScratch = run(['HEAD', 'HEAD']);
-    expect(noScratch.status).toBe(2);
+    expect(noScratch.status).toBe(3);
     expect(noScratch.stderr).toContain('give --scratch');
     expect(
       run(['HEAD', 'HEAD', '--scratch', path.join(ROOT, 'no-such-dir-for-this-test')]).status
-    ).toBe(2);
+    ).toBe(3);
+  });
+
+  // THREE ANSWERS, NEVER TWO (2026-12-17). prize2's bar B1a recorded "flag-off check EXIT 2" as a FAIL when the
+  // grade's scratch folder did not exist: the refusal looked like any other non-zero exit, said so only on stderr,
+  // and left no report. A refusal is now exit 3, a VERDICT=UNKNOWN line on stdout with the reason, and the same
+  // verdict in --json; and no way out of the script is a bare exit 2 any more.
+  it('a refusal is unmistakable: exit 3, VERDICT=UNKNOWN with the reason on stdout, and in --json', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'flag-off-unknown-'));
+    const json = path.join(dir, 'report.json');
+    const missing = path.join(dir, 'tmp', 'fo'); // the shape of prize2's missing scratch folder
+    const r = run(['HEAD', 'HEAD', '--scratch', missing, '--json', json]);
+    expect(r.status).toBe(3);
+    expect(r.stdout.trim().split('\n').at(-1)).toBe(
+      `HORSE-FLAG-OFF VERDICT=UNKNOWN exit=3 reason=REFUSING: scratch dir ${missing} does not exist or is not writable`
+    );
+    expect(r.stderr).toContain('NOT a pass and NOT a difference');
+    const report = JSON.parse(readFileSync(json, 'utf8'));
+    expect(report).toEqual({
+      verdict: 'UNKNOWN',
+      ran: false,
+      exit: 3,
+      reason: `REFUSING: scratch dir ${missing} does not exist or is not writable`,
+      differences: null,
+    });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('every way out names its verdict: no bare exit 2, refusals go through unknown(), the diff is mapped', () => {
+    const text = readFileSync(script, 'utf8');
+    const code = text
+      .split('\n')
+      .filter((l) => !/^\s*#/.test(l))
+      .join('\n');
+    expect(code).not.toMatch(/\bexit 2\b/);
+    expect(code).not.toMatch(/say "REFUSING[^"]*"\s*;\s*exit/);
+    // the only literal exit codes: help and CLEAN (0), DIFFERENCES (1), the INT/TERM traps; UNKNOWN is the named 3
+    expect(new Set([...code.matchAll(/\bexit (\d+)\b/g)].map((m) => m[1]))).toEqual(
+      new Set(['0', '1', '130', '143'])
+    );
+    expect(code.match(/\bexit "\$EXIT_UNKNOWN"/g)).toHaveLength(1);
+    expect(code).toMatch(/0\) echo "HORSE-FLAG-OFF VERDICT=CLEAN exit=0/);
+    expect(code).toMatch(/1\) echo "HORSE-FLAG-OFF VERDICT=DIFFERENCES exit=1"/);
+    expect(code).toMatch(/\*\) unknown "the two replays cannot be compared/);
+    expect(text).toMatch(/^EXIT_UNKNOWN=3$/m);
   });
 
   it('names the boot-drive refusal, the worktree removal and that it is not a required check', () => {

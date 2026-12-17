@@ -6701,6 +6701,31 @@
   filter: none;
 }
 
+/* Short desktop rings (2 to 5 seats): a side chair stands level with the
+   board, and on a 1280x800 stage its own plate already reaches the felt
+   edge, so a caption centred on the chair (or even ending at the chair's
+   inner edge) spread over the first and last board cards (2026-12-17).
+   The caption grows outboard from the chair's centre instead, into the
+   empty dark beside the rail. Full rings keep their rule below; their side
+   chairs sit above and below the board. Pinned by
+   tests/every-desktop-ring-holds-its-stations.law.test.ts and the 4 and 5
+   seat Cobalt desktop cases. */
+.table-page--desktop-ui:not(.table-page--desktop-landscape):is(
+    [data-seats='2'],
+    [data-seats='3'],
+    [data-seats='4'],
+    [data-seats='5']
+  ) {
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero) .seat--cards-left > .seat__action {
+    left: calc(50% - var(--sp-tag-w, 0px) / 2);
+  }
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero)
+    .seat--cards-right
+    > .seat__action {
+    left: calc(50% + var(--sp-tag-w, 0px) / 2);
+  }
+}
+
 /* On the upright desktop ring, long action amounts grow outboard from
    the rail. Leave the same space for the board as the player plate. */
 .table-page--desktop-ui:not(.table-page--desktop-landscape):is(

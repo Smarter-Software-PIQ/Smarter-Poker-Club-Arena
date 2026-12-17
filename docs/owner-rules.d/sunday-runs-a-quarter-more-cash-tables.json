@@ -1,0 +1,9 @@
+{
+  "id": "sunday-runs-a-quarter-more-cash-tables",
+  "rule": "Sunday runs a quarter more cash tables",
+  "words": "sunday should always have 25% more cash tables at all hours then any other day.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-14",
+  "dateSource": "earliest commit of the law (a6a5b6ad9); the law does not state the date of the order",
+  "law": "tests/sunday-runs-a-quarter-more-cash-tables.law.test.ts"
+}

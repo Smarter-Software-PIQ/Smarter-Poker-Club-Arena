@@ -1,4 +1,5 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
+import { createLayoutPassBudget } from './layoutPassBudget';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -3112,7 +3113,8 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => schedule());
+        // Self-bounded (240 frames), so it does not ask the pass budget.
+        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => runFrame());
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
         resetMobileAvatarPaint(scaler);
@@ -3155,19 +3157,45 @@ export function useProtectedCardLayout(
     };
     let carryOverPasses = 0;
     let frame: number | null = null;
-    const schedule = () => {
+    // A pass driven only by the table's own reactions runs at most
+    // LAYOUT_PASS_STREAK_LIMIT times in a row before it is held
+    // (layoutPassBudget.ts); outside events clear the hold at once.
+    const budget = createLayoutPassBudget();
+    let heldTimer: ReturnType<typeof setTimeout> | null = null;
+    const runFrame = () => {
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        budget.ran(performance.now());
         place();
       });
     };
+    const request = (external: boolean) => {
+      const wait = budget.request(external, performance.now());
+      if (wait > 0) {
+        if (heldTimer === null && frame === null)
+          heldTimer = setTimeout(() => {
+            heldTimer = null;
+            if (active) runFrame();
+          }, wait);
+        return;
+      }
+      if (heldTimer !== null) {
+        clearTimeout(heldTimer);
+        heldTimer = null;
+      }
+      runFrame();
+    };
+    /** The table's own reactions: observers, motion ends, metadata. */
+    const schedule = () => request(false);
+    /** Anything from outside the table: a revision, a resize, fonts, a load. */
+    const scheduleExternal = () => request(true);
     // prepare() can synchronously request another pass when retained portrait
     // metadata changes the ring. Initialize the scheduler before the first pass.
     place();
     // Revision commits share the observer frame instead of synchronously
     // repeating the expensive initial allocation during the same commit.
-    placeRef.current = schedule;
+    placeRef.current = scheduleExternal;
     const isDecorativeAnimation = (event: Event) =>
       event.target instanceof Element &&
       Boolean(
@@ -3209,11 +3237,11 @@ export function useProtectedCardLayout(
       attributes: true,
       attributeFilter: ['class'],
     });
-    document.fonts?.addEventListener('loadingdone', schedule);
-    document.addEventListener('fullscreenchange', schedule);
-    document.addEventListener('webkitfullscreenchange', schedule);
-    window.addEventListener('resize', schedule);
-    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+    document.fonts?.addEventListener('loadingdone', scheduleExternal);
+    document.addEventListener('fullscreenchange', scheduleExternal);
+    document.addEventListener('webkitfullscreenchange', scheduleExternal);
+    window.addEventListener('resize', scheduleExternal);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, scheduleExternal);
     // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
     // between displays with different devicePixelRatio (even if CSS dimensions match).
     let unsubDpr: (() => void) | null = null;
@@ -3223,15 +3251,15 @@ export function useProtectedCardLayout(
       unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
         unsubDpr?.();
         unsubDpr = null;
-        schedule();
+        scheduleExternal();
         armDpr();
       });
     };
     armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
-    scaler.addEventListener('load', schedule, true);
-    scaler.addEventListener('error', schedule, true);
+    scaler.addEventListener('load', scheduleExternal, true);
+    scaler.addEventListener('error', scheduleExternal, true);
     return () => {
       active = false;
       clearTournamentSideCaptions();
@@ -3241,20 +3269,21 @@ export function useProtectedCardLayout(
       page
         .querySelector<HTMLElement>('.hud-bl-row')
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
-      document.fonts?.removeEventListener('loadingdone', schedule);
-      document.removeEventListener('fullscreenchange', schedule);
-      document.removeEventListener('webkitfullscreenchange', schedule);
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+      document.fonts?.removeEventListener('loadingdone', scheduleExternal);
+      document.removeEventListener('fullscreenchange', scheduleExternal);
+      document.removeEventListener('webkitfullscreenchange', scheduleExternal);
+      window.removeEventListener('resize', scheduleExternal);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, scheduleExternal);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();
       scaler.removeEventListener('animationend', onMotionEnd);
       scaler.removeEventListener('transitionend', onMotionEnd);
       scaler.querySelector<HTMLElement>('.dealer-button')?.style.removeProperty('translate');
-      scaler.removeEventListener('load', schedule, true);
-      scaler.removeEventListener('error', schedule, true);
+      scaler.removeEventListener('load', scheduleExternal, true);
+      scaler.removeEventListener('error', scheduleExternal, true);
       if (frame !== null) cancelAnimationFrame(frame);
+      if (heldTimer !== null) clearTimeout(heldTimer);
       scaler
         .querySelectorAll<HTMLElement>('.seat-wrapper--cap .seat, .seat-wrapper--top .seat')
         .forEach((seat) => {

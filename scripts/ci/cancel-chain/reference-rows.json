@@ -1,0 +1,395 @@
+{
+ "public.accounting_cash_accrual_cutover": [
+  {
+   "singleton": true,
+   "starts_at": "2026-09-17T18:24:04.643251+00:00"
+  }
+ ],
+ "public.accounting_owner_direct_fee_incident": [
+  {
+   "ends_at": "2026-10-19T21:42:21.056079+00:00",
+   "singleton": true,
+   "starts_at": "2026-10-19T15:43:10+00:00"
+  }
+ ],
+ "public.accounting_tournament_fee_cutover": [
+  {
+   "singleton": true,
+   "starts_at": "2026-09-17T18:24:02.831517+00:00"
+  }
+ ],
+ "public.agent_credit_tracking_policy": [
+  {
+   "activated_at": "2026-10-30T08:08:31.632508+00:00",
+   "singleton": true
+  }
+ ],
+ "public.ca_chip_store_coverage": [
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "member_wallets + member_promo",
+   "notes": "club_members chip_balance and promo_balance",
+   "store": "player_wallet",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "treasuries",
+   "notes": "clubs chip_treasury",
+   "store": "club_treasury",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "union_wallets",
+   "notes": "union_wallets chip_balance",
+   "store": "union_bank",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "agent_wallets",
+   "notes": "agents agent_wallet_balance and promo_wallet_balance",
+   "store": "agent_wallet",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "felt",
+   "notes": "table_seats stack on cash tables. Tournament felt is deliberately excluded and carried by tournament_liability instead",
+   "store": "table_stack",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "club_promo + agent_promo + union promo_wallet",
+   "notes": "the promo floats, brought inside the total on 2026-09-03",
+   "store": "promo_wallet",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "club_wallets",
+   "notes": "club_wallets chip_balance",
+   "store": "club_wallet",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "union_wallets",
+   "notes": "the union rake, bbj, promo, insurance and spin reserve wallets",
+   "store": "union_wallet",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "bbj_pools",
+   "notes": "main, backup and promo",
+   "store": "bbj_pool",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "spin_pools + union spin_reserve_wallet",
+   "notes": "spin_bonus_pools balance",
+   "store": "spin_reserve",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "club_insurance + union insurance_wallet",
+   "notes": "clubs insurance_balance",
+   "store": "insurance_bank",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "ticket_escrow",
+   "notes": "Outstanding tournament tickets. ADDED 2026-09-11: it was in no list at all, which is the whole of the five supply incidents of that morning",
+   "store": "escrow",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "tournament_liability",
+   "notes": "tournament_escrow prize_balance, or the counters where an event has no escrow row yet",
+   "store": "prize_liability",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "tournament_liability",
+   "notes": "tournament_escrow bounty_balance",
+   "store": "bounty_liability",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "leaderboard_liability",
+   "notes": "club_opening_setups leaderboard_seed_remaining",
+   "store": "opening_setup",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": "leaderboard_liability",
+   "notes": "the same seed, while a round is being settled",
+   "store": "leaderboard_round",
+   "treatment": "counted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "issuance. A move out of it is a mint",
+   "store": "system_mint",
+   "treatment": "noncirculating"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "retirement. A move into it is a burn",
+   "store": "system_burn",
+   "treatment": "noncirculating"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "issuance held before it enters circulation",
+   "store": "issuance_reserve",
+   "treatment": "noncirculating"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "retirement holding",
+   "store": "chip_retirement",
+   "treatment": "noncirculating"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "NOT in the basis and NOT verified as a routing label. It holds a large historical net and has not moved in the sixty hours to 2026-09-11 15:00, so it is not implicated in the incidents this migration fixes. Declared uncounted deliberately rather than guessed into the total, where a wrong guess would double count. Any movement now raises a finding, which is the point",
+   "store": "settlement_suspense",
+   "treatment": "uncounted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "never used in the journal to date. Movement raises a finding so its treatment is decided before it carries money",
+   "store": "rakeback_payable",
+   "treatment": "uncounted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "never used in the journal to date. Movement raises a finding so its treatment is decided before it carries money",
+   "store": "refund_payable",
+   "treatment": "uncounted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "never used in the journal to date. Movement raises a finding so its treatment is decided before it carries money",
+   "store": "credit_facility",
+   "treatment": "uncounted"
+  },
+  {
+   "added_at": "2026-09-11T16:10:27.128168+00:00",
+   "counted_by": null,
+   "notes": "never used in the journal to date. Movement raises a finding so its treatment is decided before it carries money",
+   "store": "credit_receivable",
+   "treatment": "uncounted"
+  }
+ ],
+ "public.ca_club_acct_state": [
+  {
+   "bbj_attachment_xid": "3187319749",
+   "bbj_live_from": "2026-11-17T06:28:42.08019+00:00",
+   "live_from": "2026-11-15T05:10:45.463367+00:00",
+   "singleton": true
+  }
+ ],
+ "public.ca_free_buy_start_pause": [
+  {
+   "operation_id": "7491c037-5a18-432c-a050-22d68c43db68",
+   "paused": false,
+   "reason": "Owner Dan 2026-11-18 23:24 CT: turn the Free Buys back on once the fixes are in. Lane, promo, satellite and bounty rebuy fixes installed (bounty rebuy 20261119013430 applied 2026-11-19 10:15 UTC).",
+   "set_at": "2026-11-19T10:21:53.073779+00:00",
+   "set_by": "Dan (owner instruction 2026-11-18 23:24 CT), applied by Claude",
+   "singleton": true
+  }
+ ],
+ "public.ca_ledger_invariant_mode": [
+  {
+   "changed_at": "2026-10-02T02:31:54.143466+00:00",
+   "mode": "refuse",
+   "reason": "20261002015339: stage 2. Zero findings from 00:05 UTC (after 20261001231409 fixed the one live class) under full traffic; bbj_payout proved in a rolled-back probe; a transaction whose covered balance and chip_ledger legs disagree no longer commits",
+   "singleton": true
+  }
+ ],
+ "public.ca_settle_sources": [
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "engine tournamentRecovery",
+   "source": "recovery"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "fn_tournament_payout_reconcile",
+   "source": "reconcile"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "structure"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_unregister_from_tournament"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "atomic_tournament_unregister"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_backpay_hu_winner_shortfalls"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_backpay_spin_unpaid_winners"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_collect_bounty"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_final_table_deal"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_leave_seat_and_refund"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "DB caller",
+   "source": "fn_tournament_payout_reconcile"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "hu_shortfall"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "spin_backpay"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "overlay_backpay"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "late_reg_adjustment"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "bubble_protection"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "satellite_remainder"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "legacy payout source string",
+   "source": "clawback"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "the one agent settlement before Phase 6.1; carries adjustment 1f499433-32f6-4b28-900f-22ff8d532cb3. Future agent settlements name an adjustment instead of registering a source.",
+   "source": "chip standard 10.9 (migration 20260905195011)"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "20260909014444: atomic cancellation receipt authority",
+   "source": "atomic_cancel_tournament"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "Derived live chop share, paid only inside the atomic final-table-deal authority.",
+   "source": "final_table_deal"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "Platform bounty residual authority, invoked inside fn_complete_tournament_terminal.",
+   "source": "fn_finalize_bounty_pool"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "Platform mystery residual authority, invoked inside fn_complete_tournament_terminal.",
+   "source": "fn_mystery_bounty_settle"
+  },
+  {
+   "added_at": "2026-09-05T20:33:01.099866+00:00",
+   "note": "Platform revealed mystery chest authority, invoked by fn_mystery_bounty_settle.",
+   "source": "fn_mystery_bounty_pay"
+  },
+  {
+   "added_at": "2026-11-02T18:30:32.529841+00:00",
+   "note": "November 2 owner-directed original-charge refund funded by Midway Main Bank; other entitlements preserved",
+   "source": "owner_retirement_bank_refund"
+  },
+  {
+   "added_at": "2026-11-06T03:09:09.19975+00:00",
+   "note": "Bounty only PKO closed at two players: the second player is paid his own head (owner rule 2026-11-05).",
+   "source": "fn_ca_bounty_only_pko_final_two"
+  },
+  {
+   "added_at": "2026-10-30T22:18:35.941955+00:00",
+   "note": "Explicit drained started-event abort; immutable original charges only",
+   "source": "operator_abort_tournament"
+  }
+ ],
+ "public.ca_tournament_start_hold": [
+  {
+   "blocked": false,
+   "operation_id": "01a1a64f-cda4-7450-aacd-cf69722309dc",
+   "reason": "Owner sequence in Restore chat 01a1a01a-7f70-7d62-8da1-8d086594c658, direct message 01a1a650-b03f-7ca2-9166-fd460e1278f0: deploy and verify the new engine live, then finish old-event cleanup and reopen all four formats. Hold new MTT, Spin, Sit & Go and satellite admission through engine verification and old-event cleanup. Preserve active play.",
+   "requested_at": "2026-11-04T11:27:45.4914+00:00",
+   "singleton": true
+  }
+ ],
+ "smarter_private.daily_window_policy": [
+  {
+   "first_tournament_start": "06:00:00",
+   "last_hand": "03:58:00",
+   "last_tournament_start": "23:00:00",
+   "monday_reopen_limit": "07:00:00",
+   "singleton": true,
+   "spin_sng_stop": "03:00:00",
+   "time_zone": "America/Chicago",
+   "window_end": "06:00:00",
+   "window_start": "04:00:00"
+  }
+ ],
+ "smarter_private.original_treasury_funding_cutover": [
+  {
+   "installed_at": "2026-10-27T18:28:03.555558+00:00",
+   "singleton": true
+  }
+ ]
+}

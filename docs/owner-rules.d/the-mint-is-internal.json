@@ -1,0 +1,9 @@
+{
+  "id": "the-mint-is-internal",
+  "rule": "The mint is internal",
+  "words": "THEY SHOULD NEVER SEE OF HAVE ACCESS TO THE MINT, THATS INTERNAL SYSTEMS.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-13",
+  "dateSource": "earliest commit of the law (c1b2cd343); the law does not state the date of the order",
+  "law": "tests/the-mint-is-internal.law.test.ts"
+}
