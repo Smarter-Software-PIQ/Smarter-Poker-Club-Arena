@@ -170,6 +170,38 @@ export const ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT = Math.max(
   EVENT_DB_REBUY_MAX_IN_FLIGHT,
   Math.floor(ALL_EVENTS_DB_MAX_IN_FLIGHT * 0.375)
 );
+/**
+ * WHILE AN EVENT'S ADD-ON BREAK HOLDS ITS FIELD, ITS REBUY LANE IS EIGHT WIDE
+ * (lane lead-21, 2026-12-17).
+ *
+ * The three-wide rebuy lane above was sized on a lock model ("about 130 ms
+ * outside the event's lock, about 130 ms inside") that live traffic disproved.
+ * Measured from production receipts and gateway logs, December 10 - 17:
+ *
+ *   - Outside the event's lock one purchase spends about 240 ms on a quiet
+ *     database and about 440 ms on a busy one (engine to gateway and back,
+ *     PostgREST, the function's own reads before the lock). Inside it about
+ *     110 ms quiet and 208 to 374 ms busy. So the lock is kept busy only
+ *     with four or more purchases in flight.
+ *   - At eight in flight (to December 14 10:00 Chicago) the database nearly
+ *     always had a purchase waiting: 0 to 2% of commits found it empty and the
+ *     break ran at the lock's own pace (5.7 to 10.2 a second).
+ *   - At three in flight (from December 14 10:00) 3 to 46% of commits in the
+ *     cut-off breaks found the database empty (3 to 13% in the Nightly 35K, 18
+ *     to 46% in Midway Free Buys), and the lock sat idle for 0.6 to 17 seconds
+ *     of a 60-second break.
+ *
+ * The three-wide lane exists so a rebuy storm DURING PLAY cannot take the
+ * slots the event's own hands need. While the add-on break holds the field
+ * that event deals no hand, so the reason does not apply to it: the manager
+ * declares the hold (`holdFieldForAddOnBreak`) for exactly the length of its
+ * purchase pass, and for that event only the lane widens to this value. The
+ * fleet-wide rebuy ceiling rises by the same five slots for the hold, so every
+ * other event keeps the rebuy slots it had. Every other bound (the event's
+ * non-high share, the reserved between-hands slots, the all-events bound) is
+ * unchanged and still applies to these calls.
+ */
+export const EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT = 8;
 /** An answer slower than this is evidence the event's lane is congested.
  * Healthy p95 across the hand-path RPCs is 150 to 1,100 ms. */
 export const EVENT_DB_SLOW_CALL_MS = 2_000;
@@ -511,6 +543,8 @@ interface EventState {
   inFlight: number;
   nonHighInFlight: number;
   rebuyInFlight: number;
+  /** True while this event's add-on break holds its field (see holdFieldForAddOnBreak). */
+  fieldHeld: boolean;
   /** In-flight calls still inside the transit floor (see refreshTransit). */
   inTransit: number;
   /** The non-high share of `inTransit`. */
@@ -565,6 +599,8 @@ export interface EventDbBulkheadOptions {
   nonHighPerEventFraction?: number;
   maxRebuyPerEvent?: number;
   maxAllEventsRebuy?: number;
+  /** Rebuy lane of an event whose add-on break holds its field. */
+  heldFieldRebuyPerEvent?: number;
   maxParked?: number;
   /** Hard ceiling multiple; 1 restores the plain in-flight bounds. */
   transitHeadroom?: number;
@@ -622,6 +658,7 @@ export class EventDatabaseBulkhead {
   private readonly nonHighPerEventFraction: number;
   private readonly maxRebuyPerEvent: number;
   private readonly maxAllEventsRebuy: number;
+  private readonly heldFieldRebuyPerEvent: number;
   private readonly maxParked: number;
   private readonly transitHeadroom: number;
   private readonly transit = new TransitFloorEstimator();
@@ -641,6 +678,8 @@ export class EventDatabaseBulkhead {
   private totalInFlight = 0;
   private totalNonHighInFlight = 0;
   private totalRebuyInFlight = 0;
+  /** Events whose add-on break holds the field, with the number of open holds. */
+  private readonly heldFields = new Map<string, number>();
   /** Fleet-wide anti-starvation counter so continuous midhand traffic across other
    *  tournaments cannot starve a tournament's normal sweep/rebuy-window reads. */
   private globalConsecutiveMidhandServed = 0;
@@ -677,11 +716,43 @@ export class EventDatabaseBulkhead {
         Math.max(this.maxRebuyPerEvent, Math.floor(this.maxAllEvents * 0.375)),
       this.maxAllEvents
     );
+    this.heldFieldRebuyPerEvent = Math.min(
+      options.heldFieldRebuyPerEvent ?? EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT,
+      this.maxPerEvent
+    );
     this.maxParked = options.maxParked ?? EVENT_DB_MAX_PARKED;
     this.transitHeadroom = Math.max(1, options.transitHeadroom ?? EVENT_DB_TRANSIT_HEADROOM);
     this.now = options.now ?? (() => performance.now());
     this.random = options.random ?? Math.random;
     this.log = options.log ?? ((line) => console.warn(line));
+  }
+
+  /**
+   * Declare that `key`'s add-on break holds its field: until the returned
+   * function is called, that event's `process_tournament_rebuy` lane is
+   * EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT wide instead of
+   * EVENT_DB_REBUY_MAX_IN_FLIGHT (the measurements are at the constant). Holds
+   * nest; the release is idempotent. Purchases already in flight when the
+   * hold ends finish normally, and no new one is admitted past the ordinary
+   * lane.
+   */
+  holdFieldForAddOnBreak(key: string): () => void {
+    this.heldFields.set(key, (this.heldFields.get(key) ?? 0) + 1);
+    const state = this.events.get(key);
+    if (state) state.fieldHeld = true;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (this.heldFields.get(key) ?? 1) - 1;
+      if (left > 0) {
+        this.heldFields.set(key, left);
+        return;
+      }
+      this.heldFields.delete(key);
+      const current = this.events.get(key);
+      if (current) current.fieldHeld = false;
+    };
   }
 
   /**
@@ -707,6 +778,7 @@ export class EventDatabaseBulkhead {
         inFlight: 0,
         nonHighInFlight: 0,
         rebuyInFlight: 0,
+        fieldHeld: this.heldFields.has(key),
         inTransit: 0,
         nonHighInTransit: 0,
         cooling: 0,
@@ -738,8 +810,8 @@ export class EventDatabaseBulkhead {
     const permit: EventDbPermit = { key, lane, priority: effectivePriority, released: false };
     const rebuyRoom =
       !isRebuy ||
-      (state.rebuyInFlight < this.maxRebuyPerEvent &&
-        this.totalRebuyInFlight < this.maxAllEventsRebuy);
+      (state.rebuyInFlight < this.rebuyLimitFor(state) &&
+        this.totalRebuyInFlight < this.allEventsRebuyLimit());
     const nonHighRoom = isHigh || this.canAdmitNonHigh(state);
     // Parked serialized rebuys waiting on their own per-event/global rebuy cap
     // must NEVER force fast general calls to park, and parked non-high calls
@@ -1218,9 +1290,22 @@ export class EventDatabaseBulkhead {
     return (
       state.rebuyQueue.length > 0 &&
       this.canAdmitNonHigh(state) &&
-      state.rebuyInFlight < this.maxRebuyPerEvent &&
-      this.totalRebuyInFlight < this.maxAllEventsRebuy
+      state.rebuyInFlight < this.rebuyLimitFor(state) &&
+      this.totalRebuyInFlight < this.allEventsRebuyLimit()
     );
+  }
+
+  /** One event's rebuy lane: wider only while its add-on break holds its field. */
+  private rebuyLimitFor(state: EventState): number {
+    return state.fieldHeld
+      ? Math.max(this.maxRebuyPerEvent, this.heldFieldRebuyPerEvent)
+      : this.maxRebuyPerEvent;
+  }
+
+  /** The fleet-wide rebuy ceiling, raised by what each open hold added to its own event. */
+  private allEventsRebuyLimit(): number {
+    const extra = Math.max(0, this.heldFieldRebuyPerEvent - this.maxRebuyPerEvent);
+    return Math.min(this.maxAllEvents, this.maxAllEventsRebuy + extra * this.heldFields.size);
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {

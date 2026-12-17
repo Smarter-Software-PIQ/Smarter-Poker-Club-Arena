@@ -6,6 +6,7 @@ import {
   DB_POOL_SIZE,
   EVENT_DB_BACKOFF_MAX_MS,
   EVENT_DB_HEALTHY_RECOVERY_MS,
+  EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT,
   EVENT_DB_HIGH_PRIORITY_BURST_LIMIT,
   EVENT_DB_IDLE_RESET_MS,
   EVENT_DB_MAX_IN_FLIGHT,
@@ -873,6 +874,58 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     expect(rebuys.every((r) => r.permit !== null)).toBe(true);
     expect(otherRebuys.every((r) => r.permit !== null)).toBe(true);
     bulkhead.release(fifthHigh.permit!, 'ok');
+  });
+
+  it("widens one event's rebuy lane to eight only while its add-on break holds its field, and leaves every other event its slots (2026-12-17)", async () => {
+    expect(EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT).toBe(8);
+    const bulkhead = quiet();
+    const rebuy = (key: string) => ask(bulkhead, key, undefined, 'normal', 'serialized_rebuy');
+    const admitted = (calls: ReturnType<typeof rebuy>[]) =>
+      calls.filter((c) => c.permit !== null && !c.permit.released).length;
+
+    // Declared before the event's first call: the hold survives the state being created.
+    const release = bulkhead.holdFieldForAddOnBreak('nightly');
+    const held = Array.from({ length: 20 }, () => rebuy('nightly'));
+    expect(admitted(held)).toBe(EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT);
+
+    // Two other events in play keep the three each they had before the hold.
+    const others = ['free-buy', 'satellite'].flatMap((key) =>
+      Array.from({ length: 6 }, () => rebuy(key))
+    );
+    expect(admitted(others)).toBe(2 * EVENT_DB_REBUY_MAX_IN_FLIGHT);
+    expect(admitted(held) + admitted(others)).toBeLessThanOrEqual(
+      ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT +
+        (EVENT_DB_HELD_FIELD_REBUY_MAX_IN_FLIGHT - EVENT_DB_REBUY_MAX_IN_FLIGHT)
+    );
+
+    // The held event's own between-hands slots stay reserved and open.
+    const high = ask(bulkhead, 'nightly', undefined, 'high', 'general');
+    expect(high.sync).toBe(true);
+    bulkhead.release(high.permit!, 'ok');
+
+    // A freed slot goes to the next parked purchase, in arrival order.
+    bulkhead.release(held[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(held[8].permit).not.toBeNull();
+    expect(held[9].permit).toBeNull();
+
+    // The hold ends: purchases in flight finish, and no new one is admitted
+    // until the lane is back under three. Releasing twice changes nothing.
+    release();
+    release();
+    for (const index of [1, 2, 3, 4, 5]) bulkhead.release(held[index].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(admitted(held)).toBe(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+    bulkhead.release(held[6].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(admitted(held)).toBe(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+
+    // An event that never declared a hold is three wide throughout.
+    const plain = Array.from({ length: 10 }, () => rebuy('never-held'));
+    expect(admitted(plain)).toBeLessThanOrEqual(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
   });
 
   it('cap-blocked rebuy waiters on an idle/active event never block another event from winning pump() (2026-12-14)', async () => {
