@@ -2,7 +2,7 @@
  * THE SEAT POST-IT SCENE: a phone or desktop table built from the real
  * components, for tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts.
  *
- * Real SeatSlot on the real ring (tableSeatGeometry, fitSeatToViewport), the
+ * Real SeatSlot on the real ring (tableSeatGeometry, fitTableSeats), the
  * real ActionPanel in the real action bar, and the note surfaces wired the
  * way TablePage wires them: `useSeatNotePreview` for the card,
  * `facedAggressorSeat` for the strip, `useNotedPlayerSatDown` for the toast,
@@ -24,9 +24,10 @@ import { seatLayoutFor } from '../../../../src/lib/tableSeatGeometry';
 import {
   betChipOffsetPx,
   chipCollectOffsetPx,
-  fitSeatToViewport,
+  fitTableSeats,
   seatPodPx,
 } from '../../../../src/components/table/tableGeometry';
+import { isDesktopViewportEligible } from '../../../../src/lib/desktopTableFit';
 import { useProtectedCardLayout } from '../../../../src/hooks/useProtectedCardLayout';
 import { DecisionNoteStrip } from '../../../../src/components/table/notes/DecisionNoteStrip';
 import { SeatNotePreview } from '../../../../src/components/table/notes/SeatNotePreview';
@@ -125,16 +126,27 @@ function Scene() {
   );
 
   const width = innerWidth;
-  const positions = seatLayoutFor(n).map((p) =>
-    fitSeatToViewport(
-      p,
-      size,
-      width,
-      seatPodPx(width, p.y === 100, size.w, { seats: n, canvasHeightPx: size.h }),
-      scalerRef.current?.getBoundingClientRect().left,
-      n
-    )
-  );
+  // Same flags the live table derives for this window (fitTableSeats): a
+  // desktop window keeps its side chairs on the painted rail here too.
+  const positions = fitTableSeats({
+    ring: seatLayoutFor(n),
+    isHero: (p) => p.y === 100,
+    canvas: size,
+    stageWidthPx: width,
+    canvasLeftPx: scalerRef.current?.getBoundingClientRect().left,
+    portraitViewport: size.h > size.w,
+    desktopRail: isDesktopViewportEligible({
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+      finePointer: matchMedia('(pointer: fine)').matches,
+      hoverCapable: matchMedia('(hover: hover)').matches,
+      screenWidth: screen.width,
+    }),
+    landscape: false,
+    tournament: false,
+    outboardSideLanes: false,
+    portraitTaper: undefined,
+  });
   const facing = scene.action === 'facing';
   const facingNow = facing;
   const aggressor = scene.aggressor ?? 2;

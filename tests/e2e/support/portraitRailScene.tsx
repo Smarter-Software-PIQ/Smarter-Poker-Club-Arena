@@ -6,7 +6,7 @@ import { seatLayoutFor } from '../../../src/lib/tableSeatGeometry';
 import {
   boardCardWidthPx,
   tabledCardWidthPx,
-  fitSeatToViewport,
+  fitTableSeats,
   tournamentPortraitSideLanes,
   portraitTableTransform,
   portraitBoardWidthOfFeltPct,
@@ -130,29 +130,21 @@ export function Review({
     portraitViewport,
     portraitTaper: spectator ? 0 : undefined,
   };
-  const seats = seatLayoutFor(n).map((p) =>
-    fitSeatToViewport(
-      p,
-      {
-        ...size,
-        portraitViewport,
-        outboardSideLanes: outboardTournamentSideLanes,
-        desktopRail: desktopFit?.fit.eligible,
-        portraitTaper: spectator ? 0 : undefined,
-      },
-      width,
-      seatPodPx(width, p.y === 100, size.w, {
-        seats: n,
-        canvasHeightPx: size.h,
-        tournament,
-        portraitViewport,
-      }),
-      desktopFit?.fit.active
-        ? scalerLayoutLeftPx(ref.current)
-        : ref.current?.getBoundingClientRect().left,
-      n
-    )
-  );
+  const seats = fitTableSeats({
+    ring: seatLayoutFor(n),
+    isHero: (p) => p.y === 100,
+    canvas: size,
+    stageWidthPx: width,
+    canvasLeftPx: desktopFit?.fit.active
+      ? scalerLayoutLeftPx(ref.current)
+      : ref.current?.getBoundingClientRect().left,
+    portraitViewport,
+    desktopRail: Boolean(desktopFit?.fit.eligible),
+    landscape: false,
+    tournament: Boolean(tournament),
+    outboardSideLanes: outboardTournamentSideLanes,
+    portraitTaper: spectator ? 0 : undefined,
+  });
   const cards = [
     { rank: 'K', suit: 'spades' },
     { rank: '4', suit: 'spades' },
