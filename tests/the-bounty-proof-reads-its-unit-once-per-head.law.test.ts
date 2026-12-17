@@ -27,6 +27,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceYamlEntry } from './helpers/sourceWindow';
 
 const ROOT = join(__dirname, '..');
 const VERSION = '20261217193927';
@@ -82,10 +83,10 @@ describe('the bounty proof reads its unit once per head', () => {
 
   it('runs its native equal-results proof in CI on PostgreSQL 17', () => {
     const ci = readFileSync(join(ROOT, '.github/workflows/promo-play-through.yml'), 'utf8');
-    const step = ci.slice(ci.indexOf('- name: The bounty proof reads its unit once per head'));
-    expect(step.slice(0, 400)).toContain(`run: python3 -B ${PROOF}`);
-    expect(step.slice(0, 400)).toContain("if: steps.relevant.outputs.run == 'true'");
-    expect(step.slice(0, 400)).toContain('PG_BIN: /usr/lib/postgresql/17/bin');
+    const step = sliceYamlEntry(ci, 'name: The bounty proof reads its unit once per head');
+    expect(step).toContain(`run: python3 -B ${PROOF}`);
+    expect(step).toContain("if: steps.relevant.outputs.run == 'true'");
+    expect(step).toContain('PG_BIN: /usr/lib/postgresql/17/bin');
     const proof = readFileSync(join(ROOT, PROOF), 'utf8');
     expect(proof).toContain("check(after == before,");
     expect(proof).toContain("check(value(snapshot) == rows_before, 'no row of any table changed')");
