@@ -108,6 +108,12 @@ describe('MultiTournamentStormSoak (Wave 5B production-sized EventDatabaseBulkhe
       maxPerEvent: EVENT_DB_MAX_IN_FLIGHT,
       maxRebuyPerEvent: EVENT_DB_REBUY_MAX_IN_FLIGHT,
       maxAllEventsRebuy: ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT,
+      // This soak's simulated calls have no round trip: every millisecond a
+      // call is out, it holds a connection. That is an engine next to its
+      // database, where the pool-fraction bounds are the plain in-flight
+      // counts (transit headroom 1). The transit-aware counting has its own
+      // law: aCallInTransitHoldsNoPoolConnection.law.test.ts.
+      transitHeadroom: 1,
       now: () => Date.now(),
       random: () => 0.5,
       log: () => {},

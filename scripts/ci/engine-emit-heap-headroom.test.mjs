@@ -31,9 +31,9 @@ test('the Dockerfile heap is the one compiler RUN heap in server/Dockerfile, not
   assert.equal(HEADROOM_MARGIN_MIB, 100);
 });
 
-test('the ceiling is fixed at 924 MiB, below the Dockerfile heap by at least the margin, whatever that heap is', () => {
+test('the ceiling is fixed at 1024 MiB, below the Dockerfile heap by at least the margin, whatever that heap is', () => {
   // A raised compiler heap (#11934) must not raise what the emit may need.
-  assert.equal(EMIT_HEAP_CEILING_MIB, 924);
+  assert.equal(EMIT_HEAP_CEILING_MIB, 1024);
   const bound = boundFromDockerfile(readFileSync(join(root, 'server/Dockerfile'), 'utf8'));
   assert.ok(EMIT_HEAP_CEILING_MIB <= bound - HEADROOM_MARGIN_MIB);
 });

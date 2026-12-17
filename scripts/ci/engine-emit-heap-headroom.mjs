@@ -13,14 +13,27 @@
 // about 790 MiB.
 //
 // This check runs the exact emit with a FIXED heap ceiling, EMIT_HEAP_CEILING_MIB
-// (924 MiB: the original 1024 MiB compiler bound minus a 100 MiB margin). The
+// (1024 MiB since 2026-12-16; 924 MiB, the original 1024 MiB compiler bound
+// minus a 100 MiB margin, before that). The
 // ceiling does not follow the Dockerfile: when release custody raises the
 // compiler heap (#11934: 2048 MiB) the emit still fails here as soon as it
-// grows past ~924 MiB, instead of being allowed to grow toward the new bound.
+// grows past the ceiling, instead of being allowed to grow toward the new bound.
 // Raising EMIT_HEAP_CEILING_MIB is a deliberate, reviewed edit of this file:
 // first cut what the emit needs (the failure names the largest program files),
 // and raise the ceiling only with a measured reason in the same pull request.
 // It never exceeds the Dockerfile compiler heap minus the margin.
+//
+// 2026-12-16: the ceiling is 1024 MiB (it was 924) and the Dockerfile compiler
+// heap is 1152 (it was 1024). Measured on main 33e864526fe with Node 22.23.3:
+// the emit finishes at a 924 MiB limit and aborts at 922, so every engine
+// pull request of the day had passed with under 2 MiB to spare, and the next
+// one (a 600-line engine fix, #13500) needed 926 and could not merge. The cut
+// was looked for first and is not there: of the program's 1,336 files only 57
+// (382 KB of 30.5 MB of source, about 11 MiB of heap) are unreachable from
+// index.ts, and most of those are the journal and corrective review tools
+// that ops runs from dist. The program is the engine. The new ceiling keeps
+// the 100 MiB margin under the new heap (1152 - 1024 = 128) and leaves about
+// 100 MiB of growth before this check speaks again.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,7 +42,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const HEADROOM_MARGIN_MIB = 100;
-export const EMIT_HEAP_CEILING_MIB = 924;
+export const EMIT_HEAP_CEILING_MIB = 1024;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const server = join(root, 'server');
