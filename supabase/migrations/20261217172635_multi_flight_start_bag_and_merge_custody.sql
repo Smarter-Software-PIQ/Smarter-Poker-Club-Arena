@@ -1341,4 +1341,91 @@ BEGIN
 END
 $grants$;
 
+-- A synthetic event id with an incomplete request reaches no event: each
+-- flight transition refuses before it reads a row.
+
+-- @probe-for: public.fn_begin_flight_end
+DO $probe$
+BEGIN
+  IF (public.fn_begin_flight_end('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_begin_flight_end did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_bag_flight
+DO $probe$
+BEGIN
+  IF (public.fn_bag_flight('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_bag_flight did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_begin_flight_start
+DO $probe$
+BEGIN
+  IF (public.fn_begin_flight_start('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL, NULL, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_begin_flight_start did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_seat_flight_entry
+DO $probe$
+BEGIN
+  IF (public.fn_seat_flight_entry('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL, NULL, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_seat_flight_entry did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_complete_flight_start
+DO $probe$
+BEGIN
+  IF (public.fn_complete_flight_start('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_complete_flight_start did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_begin_merge_resume
+DO $probe$
+BEGIN
+  IF (public.fn_begin_merge_resume('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL, NULL, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_begin_merge_resume did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: public.fn_complete_merge_resume
+DO $probe$
+BEGIN
+  IF (public.fn_complete_merge_resume('00000000-0000-0000-0000-000000000000'::uuid, NULL, NULL) -> 'ok') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'fn_complete_merge_resume did not refuse a synthetic event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
 COMMIT;
