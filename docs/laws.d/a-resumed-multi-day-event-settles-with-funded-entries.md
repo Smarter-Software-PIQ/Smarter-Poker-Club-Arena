@@ -1,0 +1,3 @@
+# tests/a-resumed-multi-day-event-settles-with-funded-entries.law.test.ts
+
+Owner item 6, 2026-12-17: before multi-day single-flight tournaments leave 'planned', a two-day event must settle real funded entries after its day break. The rehearsal verify query scripts/dev/rehearsals/20261217213000_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql drives registration, the entry close with a guarantee overlay, the Day 1 bag, the resume, the engine's Day 2 table, five busts and the terminal settlement through production's own triggers on a schema-only copy, and checks escrow, rake, treasury, wallets and the payout end to end; the law keeps that contract (every real door, named fixtures, commit boundaries, a refused Day 2 table fails, full rollback).
