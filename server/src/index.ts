@@ -45,7 +45,7 @@ import {
   INTERNAL_LIVENESS_HOST,
   resolveInternalLivenessPort,
 } from './http/createInternalLivenessServer.js';
-import { describeError, reportError } from './services/errorReporter.js';
+import { describeError, describeErrorCauses, reportError } from './services/errorReporter.js';
 import { installProcessFaultHandlers } from './engine/TableFaultBoundary.js';
 import { startGcPauseMonitor } from './observability/gcPauseMonitor.js';
 import {
@@ -618,12 +618,15 @@ function beginShutdownStep(
 function scheduleFailedShutdownExit(error: unknown, kind: string): void {
   shutdownMustFail = true;
   reportError(error, kind);
+  // 2026-12-17: the owners that did not certify their stop are named in the
+  // row itself; stderr alone was lost with the replaced container.
+  const causes = describeErrorCauses(error);
   void recordEngineLifecycleLog({
     level: 'fatal',
     event: 'shutdown_failed',
-    message: describeError(error),
+    message: causes.length > 0 ? `${describeError(error)} | causes: ${causes.join(' | ')}` : describeError(error),
     error,
-    detail: { kind },
+    detail: { kind, causes },
   });
   console.error(`[GameServer] ${kind} - ownership release was not certified`, error);
   if (shutdownFailureExitScheduled) return;
