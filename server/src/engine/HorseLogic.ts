@@ -1743,6 +1743,13 @@ import {
 } from './HorseTournamentUtility.js';
 import { evaluateTournamentCatastropheGuard } from './HorseTournamentCatastropheGuard.js';
 import { evaluateTournamentPostflop, type Phase8Mode } from './HorseTournamentPostflop.js';
+import {
+  TOURNAMENT_UTILITY_SAFETY_MS,
+  TOURNAMENT_UTILITY_WORK_UNITS,
+  tournamentUtilityWorkMeter,
+  type TournamentUtilityWorkMeter,
+} from './HorseTournamentUtilityWorkBudget.js';
+import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -3112,6 +3119,18 @@ export function noteIcmEstimatorCacheUse(
   for (let i = before.builds; i < after.builds; i++) noteFire('icm_mc_estimator_build_seen');
   for (let i = before.hits; i < after.hits; i++) noteFire('icm_mc_estimator_hit_seen');
   for (let i = before.evictions; i < after.evictions; i++) noteFire('icm_mc_estimator_evict_seen');
+}
+
+/** horseTournamentUtilityBudgetIsWork counters (telemetry only): every evaluation on the work budget, and why it
+ *  stopped when it did (work: the measured unit budget; safety: the last-resort wall-clock stop). */
+function noteTournamentUtilityWorkStop(
+  site: 'phase7' | 'phase13',
+  meter: TournamentUtilityWorkMeter
+): void {
+  noteFire(`${site}_utility_work_budget_evaluated`);
+  const stop = meter.stop();
+  if (stop === 'work') noteFire(`${site}_utility_work_budget_stopped`);
+  else if (stop === 'safety') noteFire(`${site}_utility_safety_stopped`);
 }
 
 function trustedTournamentContext(
@@ -13460,6 +13479,9 @@ let omahaPricedInPlacePending = 0;
 // horseSlowplayIsPriced (default off): the priced action decided in place of the V2-slowplay draw; flushed as a
 // per-hand option receipt right after decidePostflop returns (telemetry only). Reset per decide.
 let horseSlowplayPricedPending: 'check' | 'bet' | null = null;
+/** horseTournamentUtilityBudgetIsWork (default off): a tournament utility evaluation ran on the work budget in this
+ *  decision; the outermost decision names the action it left (horse_tournament_utility_work_budget_decided). */
+let tournamentUtilityWorkBudgetPending = false;
 let holdemTourneyAggroPricedCheckPending = false;
 /**
  * holdemFlopFirstBetIsPriced (default off): records when the flop first-bet price answered with a FINAL check inside
@@ -18270,6 +18292,18 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
       }
     }
   }
+  // horseTournamentUtilityBudgetIsWork PER-HAND RECEIPT (determ21, telemetry only): a tournament utility evaluation
+  // ran on the work budget; the receipt names the action the OUTERMOST decision left (before none: the option-off
+  // answer depended on the machine's load).
+  if (omahaDecideDepth === 1 && tournamentUtilityWorkBudgetPending) {
+    tournamentUtilityWorkBudgetPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt('horse_tournament_utility_work_budget_decided', null, final);
+  }
+  // ownPublicHistoryIsAsOfItsRead PER-HAND RECEIPT (determ21, telemetry only): this decision hydrated its own public
+  // history with the option on (a window as of its read, never past an own committed hand).
+  if (omahaDecideDepth === 1 && takeOwnHistoryAsOfReadHydrated() && telemetryOn(opts))
+    noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
@@ -29119,6 +29153,7 @@ export class HorseLogic {
         let evidence7 = currentPhase7Equity();
         let jointUnavailable: string | null = null;
         let jointWithinBudget: (() => boolean) | undefined;
+        let phase7WorkMeter: TournamentUtilityWorkMeter | null = null;
         if (tournament && multiBoard) {
           // Protect an existing commitment/continuation refusal before any
           // joint utility may replace it. Phase 13 applies the same ownership.
@@ -29135,7 +29170,18 @@ export class HorseLogic {
             ) {
               const acquisition = phase7JointAcquisition;
               const joint = acquisition.evidence;
-              jointWithinBudget = () => jointNow() - jointStarted < JOINT_SAMPLE_WORK_BUDGET_MS;
+              // horseTournamentUtilityBudgetIsWork (default off): a work count, never the clock, stops the pricing.
+              phase7WorkMeter =
+                opts.horseTournamentUtilityBudgetIsWork === true
+                  ? tournamentUtilityWorkMeter(
+                      TOURNAMENT_UTILITY_WORK_UNITS.phase7Joint,
+                      TOURNAMENT_UTILITY_SAFETY_MS,
+                      opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()
+                    )
+                  : null;
+              jointWithinBudget = phase7WorkMeter
+                ? phase7WorkMeter.withinBudget
+                : () => jointNow() - jointStarted < JOINT_SAMPLE_WORK_BUDGET_MS;
               const behind = new Set(jointPlayersBehind(player, gs));
               const opponents = gs.players.filter((p) => joint.opponentIds.includes(p.user_id));
               const useMind = opts.mind !== false;
@@ -29186,7 +29232,13 @@ export class HorseLogic {
             );
             if (jointWithinBudget) phase8UtilityInput.withinBudget = jointWithinBudget;
             const evaluation = evaluateTournamentUtilityDetailed(phase8UtilityInput);
-            const jointExpired = jointWithinBudget?.() === false;
+            const jointExpired = phase7WorkMeter
+              ? phase7WorkMeter.stop() !== 'none'
+              : jointWithinBudget?.() === false;
+            if (phase7WorkMeter) {
+              tournamentUtilityWorkBudgetPending = true;
+              if (tele) noteTournamentUtilityWorkStop('phase7', phase7WorkMeter);
+            }
             if (variantPolicy) {
               if (variantPolicy.receipt.mode === 'shadow' && variantPolicy.receipt.fired) {
                 const shadowStart = performance.now();
@@ -29678,11 +29730,26 @@ export class HorseLogic {
                 dealerSeat: gs.dealerSeat!,
                 splitLow: horseVariantRulesFor(gs.gameVariant).splitLow8OrBetter,
               };
-              input.withinBudget =
-                opts.phase13EvidenceMode && !teleLive
+              // horseTournamentUtilityBudgetIsWork (default off): the arbiter stops on a work count measured to
+              // stop the share the 4 ms clock stopped at quiet load, so the answer is the node's, not the machine's.
+              const phase13WorkMeter =
+                opts.horseTournamentUtilityBudgetIsWork === true
+                  ? tournamentUtilityWorkMeter(
+                      TOURNAMENT_UTILITY_WORK_UNITS.phase13,
+                      TOURNAMENT_UTILITY_SAFETY_MS,
+                      opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()
+                    )
+                  : null;
+              input.withinBudget = phase13WorkMeter
+                ? phase13WorkMeter.withinBudget
+                : opts.phase13EvidenceMode && !teleLive
                   ? () => true
                   : () => performance.now() - utilityStarted < 4;
               const evaluated = evaluateTournamentUtilityDetailed(input);
+              if (phase13WorkMeter) {
+                tournamentUtilityWorkBudgetPending = true;
+                if (tele) noteTournamentUtilityWorkStop('phase13', phase13WorkMeter);
+              }
               if (evaluated.result) {
                 const selected = this.legalize(evaluated.result.decision, player, gs, vi);
                 if (

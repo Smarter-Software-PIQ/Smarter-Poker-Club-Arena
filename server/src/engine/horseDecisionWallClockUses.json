@@ -1,0 +1,601 @@
+{
+  "schema": "horse-decision-wall-clock-uses/v1",
+  "note": "Every wall-clock read in a Horse decision module (HORSE_REFERENCE_DECISION_SOURCE_FILES + HorseLogic.ts), by exact trimmed line and count. use: measure (telemetry, latency, receipts and shadows only), clock_of_record (time stamps, ages, availability and configuration windows: time dependent, never load dependent), deciding (the action can depend on the clock: named with why it is allowed or what retires it). aHorseDecisionNeverReadsTheWallClockToDecide.law.test.ts fails on any read not listed here or listed with a different count. Never add a deciding entry to let a change through: fix the read.",
+  "uses": [
+    {
+      "file": "src/engine/GtoPublicHist215BuildReceipt.ts",
+      "line": "cost.clock !== 'process.hrtime.bigint' ||",
+      "count": 1,
+      "use": "measure",
+      "reason": "a build receipt's clock NAME compared as text."
+    },
+    {
+      "file": "src/engine/HorseFeatureAuthority.ts",
+      "line": "now = Date.now(),",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority admission window (evidence expiry), read at configuration, not per decision load."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "() => performance.now()",
+      "count": 1,
+      "use": "measure",
+      "reason": "the Phase 8 catastrophe guard's latencyMs only (HorseTournamentCatastropheGuard: measures, decides nothing)."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "() => performance.now(),",
+      "count": 1,
+      "use": "measure",
+      "reason": "Phase 8 postflop latencyMs/simulationMs only (HorseTournamentPostflop: 'measures latencyMs ... it decides nothing'; no withinBudget)."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": ": () => performance.now() - shadowStart < 4,",
+      "count": 1,
+      "use": "measure",
+      "reason": "the Phase 10/11/12 SHADOW utility's 4 ms budget: its result is written to the receipt only (mode shadow); the action never reads it. Load-dependent receipt, not action."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": ": () => performance.now() - utilityStarted < 4;",
+      "count": 1,
+      "use": "deciding",
+      "reason": "Phase 13 joint arbiter's 4 ms wall-clock budget (option OFF path): the arbiter's answer depends on machine load (5% of evaluations stopped on quiet days, 23-31% at the 4-worker evening peak). Fixed by horseTournamentUtilityBudgetIsWork (work count); stays until that option is ON and its OFF path is retired."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "const jointNow = opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now();",
+      "count": 1,
+      "use": "deciding",
+      "reason": "Phase 7 joint-sample pricing's 4 ms budget on multi-board tournament hands (JOINT_SAMPLE_WORK_BUDGET_MS, OFF path) and the acquisition's samplingMs measure. Fixed by horseTournamentUtilityBudgetIsWork."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "const nowRefMs = explicitDecisionClock ?? Date.now();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "think-time clamp against the turn deadline (WHEN the action is sent, never WHAT it is); decisionTimeMs wins when given."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "const shadowStart = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "start of the shadow utility receipt budget above."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "const utilityStarted = performance.now();",
+      "count": 1,
+      "use": "deciding",
+      "reason": "start of the Phase 13 4 ms budget above (and its latency receipt); same fix, same retirement."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "jointPolicy.receipt.utilityLatencyMs = performance.now() - utilityStarted;",
+      "count": 1,
+      "use": "measure",
+      "reason": "latency receipt."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()",
+      "count": 2,
+      "use": "deciding",
+      "reason": "the work meter's LAST-RESORT safety stop (horseTournamentUtilityBudgetIsWork ON): read every 16 units, fires only past 4 s (half the 8 s job deadline), records phase*_utility_safety_stopped and gives the reference answer; never a partial search. Kept on purpose."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "return typeof pinned === 'number' && Number.isFinite(pinned) ? pinned : Date.now();",
+      "count": 1,
+      "use": "deciding",
+      "reason": "the Horse's hourly mood (moodClockMs): by owner design live Horses keep a time-of-day mood; a decision that passes decisionTimeMs uses it instead and tests pin it. Time-of-day dependent, not load dependent. Named for the lead: a decision replayed at another hour without decisionTimeMs can differ."
+    },
+    {
+      "file": "src/engine/HorseLogic.ts",
+      "line": "variantPolicy.receipt.utilityLatencyMs = performance.now() - shadowStart;",
+      "count": 1,
+      "use": "measure",
+      "reason": "latency receipt."
+    },
+    {
+      "file": "src/engine/HorseMind.ts",
+      "line": "addStyleReadMs(performance.now() - t0);",
+      "count": 1,
+      "use": "measure",
+      "reason": "style read latency (addStyleReadMs)."
+    },
+    {
+      "file": "src/engine/HorseMind.ts",
+      "line": "const t0 = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "style read latency (addStyleReadMs)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "Date.now()",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "delivered switch configuration stamp."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "Math.max(1, callerBudget - (Date.now() - startedAt)),",
+      "count": 1,
+      "use": "deciding",
+      "reason": "the 8 s decision job deadline handed to the worker: past it the decision is a fallback. The whole decision's last-resort safety; 0 fallbacks recorded Dec 10-16."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "const enqueuedAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "const now = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "const previous = deliveredSwitchConfigsPrevious(this.deliveredSwitchConfigs, Date.now());",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "which delivered switch configuration still counts (config freshness)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "const startedAt = Date.now();",
+      "count": 1,
+      "use": "deciding",
+      "reason": "start of the 8 s decision job deadline (client.ts): past it the decision is a fallback; the whole decision's last-resort safety, 0 fallbacks Dec 10-16."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "message.isolateMemory.sampledAtMs <= Date.now()",
+      "count": 1,
+      "use": "measure",
+      "reason": "memory-isolation sample validity (diagnostic)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "oldestQueuedAgeMs(now = Date.now()): number | null {",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "private readonly startedAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "this.activeStartedAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "this.lastCompletedAt = Date.now();",
+      "count": 3,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "this.lastExpiredAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "this.readyAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/client.ts",
+      "line": "this.statusSampledAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue ages, readiness, status and completion stamps (health and telemetry)."
+    },
+    {
+      "file": "src/engine/horseDecision/lane.ts",
+      "line": "? (parseOptionTrialConfig(message.config, Date.now()).trial?.option ?? null)",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "option trial configuration age."
+    },
+    {
+      "file": "src/engine/horseDecision/lane.ts",
+      "line": "oldestQueuedAgeMs(now = Date.now()): number | null {",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue age and shard-replacement pacing (operations)."
+    },
+    {
+      "file": "src/engine/horseDecision/lane.ts",
+      "line": "this.now = options.shardReplacementNow ?? Date.now;",
+      "count": 1,
+      "use": "measure",
+      "reason": "queue age and shard-replacement pacing (operations)."
+    },
+    {
+      "file": "src/engine/horseDecision/observerReads.ts",
+      "line": "private readonly now: () => number = Date.now,",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "idle eviction of a worker memory after 20 minutes without a decision (time dependent, not load)."
+    },
+    {
+      "file": "src/engine/horseDecision/ownPublicHistory.ts",
+      "line": "private readonly now: () => number = Date.now,",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "retry cooldown and delivery stamp of the per-worker history cache (availability)."
+    },
+    {
+      "file": "src/engine/horseDecision/pooledPublicProfiles.ts",
+      "line": "private readonly now: () => number = Date.now,",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "pooled profile availability."
+    },
+    {
+      "file": "src/engine/horseDecision/savedProfilePresence.ts",
+      "line": "private readonly now = () => Date.now()",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "saved-profile presence freshness."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": ": this.phase8GuardAuthority.verdict(receipt, Date.now()) === 'usable'",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window (date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "? baselineHolder.verdict(baselineHolder.receipt(), Date.now())",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window (date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "`[HorseDecisionWorker] shard ${shardIndex} services ready ${Date.now() - startedAt}ms after they began`",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const atMs = capture ? Date.now() : 0;",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const clock = (): number => (this.deps.wallClockMs ?? Date.now)();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "ages of the long own-record layer (evidence recency by wall time): time dependent, the same at any load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const decideGcEndMs = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const deepOptionStatesRead = this.optionSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const deepStyleStates = this.styleSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const ms = performance.now() - s0;",
+      "count": 2,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const ms = performance.now() - t0;",
+      "count": 3,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const now = (this.deps.wallClockMs ?? Date.now)();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "ages of the long own-record layer (evidence recency by wall time)."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const now = Date.now();",
+      "count": 2,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const optionStatesRead = this.optionSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const readViewStates = this.optionSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const s0 = performance.now();",
+      "count": 2,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const startedAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const states = this.optionSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const stepStartedAt = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const styleStates = this.styleSwitch.refresh(performance.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "const t0 = performance.now();",
+      "count": 4,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "if (ensureWorkerGcObserver()) decideGcStartMs = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "mode: this.phase8Authority.verdict(receipt, Date.now()) === 'usable' ? 'candidate' : 'shadow',",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window (date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "now: () => performance.now(),",
+      "count": 1,
+      "use": "measure",
+      "reason": "deps.now: computeMs, and the receipt/shadow budgets (style action receipt, option shadow admission): receipts and shadows only, never the action."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "redecideMs = performance.now() - t0;",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "return optionTrialDecisionOf(holder.current(performance.now()), states, request);",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "option trial configuration age."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "this.featureAuthority.verdict(receipt, Date.now()) === 'usable',",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window (date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "this.ownRecordLastFlushMs = Date.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "boot logs, journal flush cadence, GC and latency measures."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "verdict: holder && receipt ? holder.verdict(receipt, Date.now()) : 'missing_receipt',",
+      "count": 3,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window of a phase pack (receipt expiry by date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "verdict: holder.verdict(receipt, Date.now()),",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window of a phase pack (receipt expiry by date), not load."
+    },
+    {
+      "file": "src/engine/horseDecision/workerRuntime.ts",
+      "line": "verdict: this.phase10Authority.verdict(receipt, Date.now()),",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "release-authority verdict window of a phase pack (receipt expiry by date), not load."
+    },
+    {
+      "file": "src/engine/omaha/OmahaRangeEquity.ts",
+      "line": "const started = performance.now();",
+      "count": 2,
+      "use": "measure",
+      "reason": "equity analysis ms in the evidence (no budget reads it live)."
+    },
+    {
+      "file": "src/engine/omaha/OmahaRangeEquity.ts",
+      "line": "ms: performance.now() - started,",
+      "count": 2,
+      "use": "measure",
+      "reason": "equity analysis ms in the evidence (no budget reads it live)."
+    },
+    {
+      "file": "src/engine/omaha/OmahaVariantEquity.ts",
+      "line": "analysisMs: performance.now() - started,",
+      "count": 1,
+      "use": "measure",
+      "reason": "analysisMs measure."
+    },
+    {
+      "file": "src/engine/omaha/OmahaVariantEquity.ts",
+      "line": "const started = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "analysisMs measure."
+    },
+    {
+      "file": "src/engine/omaha/OmahaVariantSampler.ts",
+      "line": "const started = performance.now();",
+      "count": 1,
+      "use": "measure",
+      "reason": "analysisMs measure; the sampler's withinBudget is () => true on every live path."
+    },
+    {
+      "file": "src/engine/omaha/OmahaVariantSampler.ts",
+      "line": "evidence.analysisMs = performance.now() - started;",
+      "count": 1,
+      "use": "measure",
+      "reason": "analysisMs measure; the sampler's withinBudget is () => true on every live path."
+    },
+    {
+      "file": "src/engine/omahaMathCore/OmahaMathCoreAcceptance.ts",
+      "line": "now: () => number = () => performance.now()",
+      "count": 1,
+      "use": "measure",
+      "reason": "unused clock parameter (void now): the work is a fixed evaluation count."
+    },
+    {
+      "file": "src/engine/omahaMathCore/OmahaMathCoreRangeTrack.ts",
+      "line": "const now = inp.now ?? (() => Date.now());",
+      "count": 1,
+      "use": "measure",
+      "reason": "range-track ms receipt."
+    },
+    {
+      "file": "src/engine/omahaMathCore/OmahaMathCoreRule.ts",
+      "line": "now: () => number = () => performance.now(),",
+      "count": 1,
+      "use": "measure",
+      "reason": "range-track ms receipt (trT0)."
+    },
+    {
+      "file": "src/gto/SolverPolicyArtifactLoader.ts",
+      "line": "loadedAt: new Date().toISOString(),",
+      "count": 2,
+      "use": "clock_of_record",
+      "reason": "artifact loadedAt stamp."
+    },
+    {
+      "file": "src/services/HorseOwnPublicHistory.ts",
+      "line": "Date.now()",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "cache freshness/TTL, sidecar capture and serve-time stamps of the own public history read (availability only; served windows carry readAtMs)."
+    },
+    {
+      "file": "src/services/HorseOwnPublicHistory.ts",
+      "line": "const cutoffMs = Date.now();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "cache freshness/TTL, sidecar capture and serve-time stamps of the own public history read (availability only; served windows carry readAtMs)."
+    },
+    {
+      "file": "src/services/HorseOwnPublicHistory.ts",
+      "line": "const enriched = nodeError ? null : attachRiverNodeSidecar(window, sidecar, Date.now());",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "cache freshness/TTL, sidecar capture and serve-time stamps of the own public history read (availability only; served windows carry readAtMs)."
+    },
+    {
+      "file": "src/services/HorseOwnPublicHistory.ts",
+      "line": "const fetchedAtMs = Date.now();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "cache freshness/TTL, sidecar capture and serve-time stamps of the own public history read (availability only; served windows carry readAtMs)."
+    },
+    {
+      "file": "src/services/HorseOwnPublicHistory.ts",
+      "line": "const readAtMs = Date.now();",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "the read's own instant (p_before), carried to the consumer (determ21)."
+    },
+    {
+      "file": "src/services/HorsePooledPublicBootstrap.ts",
+      "line": "? { availableAtMs: Date.now(), profiles, complete: false, failure }",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "availableAtMs of the pooled bootstrap: decisions before it do not read it (availability, not load)."
+    },
+    {
+      "file": "src/services/HorsePooledPublicBootstrap.ts",
+      "line": "return { availableAtMs: Date.now(), profiles };",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "availableAtMs of the pooled bootstrap: decisions before it do not read it (availability, not load)."
+    },
+    {
+      "file": "src/services/HorsePooledPublicBootstrap.ts",
+      "line": "return { availableAtMs: Date.now(), profiles, complete: true };",
+      "count": 1,
+      "use": "clock_of_record",
+      "reason": "availableAtMs of the pooled bootstrap: decisions before it do not read it (availability, not load)."
+    }
+  ]
+}

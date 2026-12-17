@@ -1,7 +1,10 @@
 import type {
   HorseHistoryLoadFailure,
   HorseHistoryLoadReporter,
+  HorseOwnHistoryServed,
+  HorseOwnHistoryServedReporter,
 } from '../engine/horseDecision/ownPublicHistoryProvenance.js';
+import { ownPublicHistoryIsAsOfItsReadOn } from '../engine/horseDecision/ownPublicHistoryAsOfReadSwitch.js';
 import {
   attachRiverNodeSidecar,
   riverNodeBindings,
@@ -66,8 +69,12 @@ interface CachedRawReadEntry {
   readonly payload: Buffer;
   readonly bytes: number;
   readonly fetchedAtMs: number;
+  /** The instant the database was asked (the read's p_before cutoff): what the window is "as of". */
+  readonly readAtMs: number;
   readonly empty: boolean;
   readonly expiresAtMs: number;
+  /** Own hands (this observer, same read key) committed since readAtMs (noteHorseOwnHandCommitted). */
+  ownHandsSinceRead: number;
 }
 
 type RawReadOutcome =
@@ -75,12 +82,15 @@ type RawReadOutcome =
       readonly status: 'ok';
       readonly window: HorseOwnPublicHistoryWindow;
       readonly fetchedAtMs: number;
+      readonly readAtMs: number;
     }
   | { readonly status: 'failed'; readonly reason: HorseHistoryLoadFailure };
 
 interface InFlightRawRead {
   readonly startedAtMs: number;
   readonly promise: Promise<RawReadOutcome>;
+  /** Own hands committed since this read was started: a later joiner would miss them. */
+  ownHandsSinceStart: number;
 }
 
 const rawReadCache = new Map<string, CachedRawReadEntry>();
@@ -101,7 +111,8 @@ function evictRawReadEntry(key: string): void {
 function storeRawReadEntry(
   key: string,
   window: HorseOwnPublicHistoryWindow,
-  fetchedAtMs: number
+  fetchedAtMs: number,
+  readAtMs: number
 ): void {
   const payload = Buffer.from(JSON.stringify(window), 'utf8');
   const bytes = payload.byteLength;
@@ -123,17 +134,29 @@ function storeRawReadEntry(
     payload,
     bytes,
     fetchedAtMs,
+    readAtMs,
     empty,
     expiresAtMs: fetchedAtMs + ttlMs,
+    ownHandsSinceRead: 0,
   });
   rawReadCacheBytes += bytes;
 }
 
-function lookupRawReadEntry(key: string, cutoffMs: number): HorseOwnPublicHistoryWindow | null {
+function lookupRawReadEntry(
+  key: string,
+  cutoffMs: number
+): { window: HorseOwnPublicHistoryWindow; entry: CachedRawReadEntry } | null {
   const entry = rawReadCache.get(key);
   if (!entry) return null;
   if (cutoffMs >= entry.expiresAtMs) {
     evictRawReadEntry(key);
+    return null;
+  }
+  // ownPublicHistoryIsAsOfItsRead (default off): a window this observer has since played past is not what the
+  // database would answer now, so it is never served; the hydration reads the database.
+  if (entry.ownHandsSinceRead > 0 && ownPublicHistoryIsAsOfItsReadOn()) {
+    evictRawReadEntry(key);
+    noteFire('horse_own_history_cache_dropped_after_own_hand');
     return null;
   }
   // Monotonicity / provenance safety: every hand in the cached read was
@@ -143,7 +166,42 @@ function lookupRawReadEntry(key: string, cutoffMs: number): HorseOwnPublicHistor
   // Refresh LRU recency.
   rawReadCache.delete(key);
   rawReadCache.set(key, entry);
-  return JSON.parse(entry.payload.toString('utf8')) as HorseOwnPublicHistoryWindow;
+  return {
+    window: JSON.parse(entry.payload.toString('utf8')) as HorseOwnPublicHistoryWindow,
+    entry,
+  };
+}
+
+/** The age bucket of a shared-cache hydration (telemetry; the TTL bounds it at 15 minutes). */
+export function horseOwnHistoryCacheAgeFeature(ageMs: number): string {
+  return ageMs < 60_000
+    ? 'horse_own_history_cache_age_under_1m'
+    : ageMs < 5 * 60_000
+      ? 'horse_own_history_cache_age_1_to_5m'
+      : ageMs < 10 * 60_000
+        ? 'horse_own_history_cache_age_5_to_10m'
+        : 'horse_own_history_cache_age_10_to_15m';
+}
+
+/**
+ * A hand this observer was dealt in is committed (lane.observeCompletedHand, main thread). Every cached window and
+ * in-flight read under the same read key is now behind the database by one hand: counted always; with
+ * ownPublicHistoryIsAsOfItsRead on, the cached window is dropped and a later joiner starts its own read.
+ */
+export function noteHorseOwnHandCommitted(context: HorseObserverReadContext): void {
+  try {
+    if (!horseObserverReadContextIsValid(context)) return;
+    const key = rawReadBaseKey(context);
+    const entry = rawReadCache.get(key);
+    if (entry) {
+      entry.ownHandsSinceRead++;
+      if (ownPublicHistoryIsAsOfItsReadOn()) evictRawReadEntry(key);
+    }
+    const flight = inFlightRawReads.get(key);
+    if (flight) flight.ownHandsSinceStart++;
+  } catch {
+    /* telemetry and cache bookkeeping only; never affects the hand */
+  }
 }
 
 function projectWindowForContext(
@@ -209,7 +267,10 @@ async function fetchRawHorseOwnPublicHistory(
     let deadline: AbortSignal | undefined;
     try {
       deadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);
-      const before = new Date().toISOString();
+      // The read's own instant: the window is every accepted hand before it. Carried with the window to the
+      // consumer (HorseOwnHistoryServed.readAtMs), never replaced by a later delivery time.
+      const readAtMs = Date.now();
+      const before = new Date(readAtMs).toISOString();
       const { data, error } = await supabase
         .rpc('fn_horse_own_public_history_read_v3', {
           p_observer: baseContext.observerId,
@@ -254,8 +315,8 @@ async function fetchRawHorseOwnPublicHistory(
       }
       if (!packet.hands.length) {
         const emptyWindow = structuredClone(data.window) as HorseOwnPublicHistoryWindow;
-        storeRawReadEntry(baseKey, emptyWindow, fetchedAtMs);
-        return { status: 'ok', window: emptyWindow, fetchedAtMs };
+        storeRawReadEntry(baseKey, emptyWindow, fetchedAtMs, readAtMs);
+        return { status: 'ok', window: emptyWindow, fetchedAtMs, readAtMs };
       }
       let window = structuredClone(data.window) as HorseOwnPublicHistoryWindow;
       let categoryEnrichmentOk = true;
@@ -330,9 +391,9 @@ async function fetchRawHorseOwnPublicHistory(
         }
       }
       if (categoryEnrichmentOk) {
-        storeRawReadEntry(baseKey, window, fetchedAtMs);
+        storeRawReadEntry(baseKey, window, fetchedAtMs, readAtMs);
       }
-      return { status: 'ok', window, fetchedAtMs };
+      return { status: 'ok', window, fetchedAtMs, readAtMs };
     } catch {
       noteFire('horse_observer_history_unavailable');
       noteFire('horse_observer_history_thrown');
@@ -348,9 +409,27 @@ async function fetchRawHorseOwnPublicHistory(
  * after resolution; this SQL cutoff alone never proves earlier visibility. */
 export async function readHorseOwnPublicHistory(
   context: HorseObserverReadContext,
-  report?: HorseHistoryLoadReporter
+  report?: HorseHistoryLoadReporter,
+  served?: HorseOwnHistoryServedReporter
 ): Promise<unknown> {
-  return readHorseOwnPublicHistoryAtRoot(context, report);
+  return readHorseOwnPublicHistoryAtRoot(context, report, served);
+}
+
+function reportServed(
+  served: HorseOwnHistoryServedReporter | undefined,
+  info: HorseOwnHistoryServed,
+  nowMs: number
+): void {
+  noteFire(`horse_own_history_served_${info.source}`);
+  if (info.source === 'shared_cache') {
+    noteFire(horseOwnHistoryCacheAgeFeature(Math.max(0, nowMs - info.readAtMs)));
+    if (info.ownHandsSinceRead > 0) noteFire('horse_own_history_shared_cache_after_own_hand');
+  }
+  try {
+    served?.(Object.freeze({ ...info }));
+  } catch {
+    /* diagnostic only */
+  }
 }
 
 // 2026-11-24 (incident 1e532243): run this read-only public history load at
@@ -359,7 +438,8 @@ export async function readHorseOwnPublicHistory(
 const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
   async (
     context: HorseObserverReadContext,
-    report?: HorseHistoryLoadReporter
+    report?: HorseHistoryLoadReporter,
+    served?: HorseOwnHistoryServedReporter
   ): Promise<unknown> => {
     if (!horseObserverReadContextIsValid(context)) return null;
     // A diagnostic callback cannot change the read result or introduce an error.
@@ -374,13 +454,28 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
     const baseKey = rawReadBaseKey(context);
     const cached = lookupRawReadEntry(baseKey, cutoffMs);
     if (cached) {
-      return projectWindowForContext(cached, context);
+      reportServed(
+        served,
+        {
+          source: 'shared_cache',
+          readAtMs: cached.entry.readAtMs,
+          ownHandsSinceRead: cached.entry.ownHandsSinceRead,
+        },
+        cutoffMs
+      );
+      return projectWindowForContext(cached.window, context);
     }
 
     const existing = inFlightRawReads.get(baseKey);
     let flight: InFlightRawRead;
-    if (existing && existing.startedAtMs <= cutoffMs) {
+    let joined = false;
+    if (
+      existing &&
+      existing.startedAtMs <= cutoffMs &&
+      !(existing.ownHandsSinceStart > 0 && ownPublicHistoryIsAsOfItsReadOn())
+    ) {
       flight = existing;
+      joined = true;
     } else {
       const baseContext: RawBaseReadContext = {
         version: 1,
@@ -390,7 +485,7 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
         dealtCount: context.dealtCount,
       };
       const promise = fetchRawHorseOwnPublicHistory(baseKey, baseContext);
-      flight = { startedAtMs: cutoffMs, promise };
+      flight = { startedAtMs: cutoffMs, promise, ownHandsSinceStart: 0 };
       inFlightRawReads.set(baseKey, flight);
       void promise.finally(() => {
         if (inFlightRawReads.get(baseKey) === flight) {
@@ -404,6 +499,15 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
       failed(outcome.reason);
       return null;
     }
+    reportServed(
+      served,
+      {
+        source: joined ? 'joined_flight' : 'fresh',
+        readAtMs: outcome.readAtMs,
+        ownHandsSinceRead: flight.ownHandsSinceStart,
+      },
+      Date.now()
+    );
     return projectWindowForContext(structuredClone(outcome.window), context);
   }
 );

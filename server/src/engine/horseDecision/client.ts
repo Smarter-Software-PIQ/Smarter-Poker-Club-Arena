@@ -1,5 +1,6 @@
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
+import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
 import {
   HorseRequestRetentionBudget,
   combineHorseRequestAllowanceMetrics,
@@ -1921,6 +1922,8 @@ export class LiveHorseDecisionWorkerClient {
       );
       // COREGUARD: the worker-failure doors read whether the core owned a failed decision.
       noteOmahaMathCoreSwitchDelivered(inForce);
+      // determ21: the shared own-history read cache reads ownPublicHistoryIsAsOfItsRead from the same delivery.
+      noteOwnPublicHistoryAsOfReadSwitchDelivered(inForce);
       return true;
     } catch {
       return false;
