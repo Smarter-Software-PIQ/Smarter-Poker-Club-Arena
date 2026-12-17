@@ -3056,11 +3056,13 @@ function LiveTablePage({
       foldRevealRef.current = null;
       return null;
     }
-    foldRevealRef.current = nextFoldReveal(
+    const next = nextFoldReveal(
+      // ref-read-in-memo: the tracker folds one snapshot at a time; only this memo writes it
       foldRevealRef.current,
       engineSnapshot as unknown as Record<string, unknown> | null
     );
-    return foldRevealRef.current;
+    foldRevealRef.current = next;
+    return next;
   }, [engineSnapshot, lightningRoom]);
   const lightningObserver = isLightningObserverSnapshot(engineSnapshot);
   lightningObserverRef.current = lightningObserver;
@@ -25927,6 +25929,7 @@ function LiveTablePage({
   // Canonical UUID of the player's last COMPLETED participated hand at this table
   // (never mid-hand, never synthetic, never spectator/observer/sat-out, never another
   // table's or account's hand).
+  // ref-read-in-memo: every viewer/scope ref write lands with a setHandHistory, and handHistory is a dep
   const lastCompletedHandId = useMemo(() => {
     if (!heroAtTable || lightningObserver || !userId || userId === 'guest') return null;
     const currentScope = `${userId}:${tableId}:${lightningRoom?.poolSessionId ?? ''}:${tableHistoryGameMode}`;
@@ -26507,6 +26510,7 @@ function LiveTablePage({
      board in a multi-board pot - live in src/lib/heroHandLabel.ts, pinned by
      tests/unit/heroHandLabel.test.ts (Dan 2026-10-25: "IT MUST 100% OF THE
      TIME DISPLAY THE BEST CURRENT HAND THAT THE USER HAS"). */
+  // ref-read-in-memo: heroCardsRef is rewritten on every render just above; the keys track its content
   const heroHandStrengthLive = useMemo<string | null>(() => {
     return heroHandLabel(heroCardsRef.current.hole, heroCardsRef.current.boards, heroHandVariant);
     // The cards are read through heroCardsRef; these keys change exactly when they do.

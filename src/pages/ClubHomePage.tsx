@@ -5254,6 +5254,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const entryCacheRef = useRef<Map<string, { sig: string; entry: LobbyEntry }>>(new Map());
 
   const narrowToNotedPlayers = notedFilter.narrow;
+  // ref-read-in-memo: entry cache this memo writes itself; a miss rebuilds the entry from its signature
   const lobbyEntries = useMemo<LobbyEntry[]>(() => {
     /* One token for "the club naming inputs changed", so the signature stays a
        string compare rather than a deep one. Both parts are stable for the
