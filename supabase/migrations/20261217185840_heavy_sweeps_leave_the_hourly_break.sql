@@ -1,5 +1,6 @@
 -- 20261217185840_heavy_sweeps_leave_the_hourly_break
 -- @live-proof: (SELECT count(*) = 5 FROM cron.job j WHERE j.active AND (j.jobname, j.schedule) IN (('union-integrity-sweep', '6 * * * *'), ('ca-ratchet-watch-hourly', '16 * * * *'), ('refresh-player-stats-hourly', '13 * * * *'), ('club-tournament-leaderboard-fold', '12,42 * * * *'), ('db-saturation-selftest', '48 * * * *')))
+-- @rehearsal-schema-only-exempt: reschedules five existing pg_cron jobs with cron.alter_job; the schema-only rehearsal restores no cron.job rows, and production refuses a missing job by name
 --
 -- HEAVY SWEEPS LEAVE THE HOURLY BREAK (2026-12-17, Lane E of the 2XL swarm)
 --
