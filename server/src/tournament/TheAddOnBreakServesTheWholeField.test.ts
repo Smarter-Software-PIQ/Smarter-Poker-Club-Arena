@@ -510,15 +510,18 @@ async function measuredBreakRun(
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-17T02:53:00.000Z'));
     const windowMs = 60_000;
-    const closesAt = Date.now() + windowMs;
+    // The period's own deadline, on the same fake clock as every hold.
+    let closed = false;
+    setTimeout(() => (closed = true), windowMs);
     const f = field(horses, 0);
     let tail: Promise<void> = Promise.resolve();
     let queued = 0;
     let holding = false;
     let turn = 0;
+    let heldMsSoFar = 0;
     // The event's lock: one holder, arrival order, the period checked under it.
     const enterLock = async (): Promise<{ ahead: number; waitedMs: number; open: boolean }> => {
-      const arrivedAt = Date.now();
+      const heldMsAtArrival = heldMsSoFar;
       const ahead = queued + (holding ? 1 : 0);
       queued++;
       const previous = tail;
@@ -526,8 +529,9 @@ async function measuredBreakRun(
       tail = new Promise<void>((done) => (release = done));
       await previous;
       queued--;
-      const waitedMs = Date.now() - arrivedAt;
-      if (Date.now() >= closesAt) {
+      // Every hold that ended while this one queued, the holder's in full.
+      const waitedMs = heldMsSoFar - heldMsAtArrival;
+      if (closed) {
         release();
         return { ahead, waitedMs, open: false };
       }
@@ -535,6 +539,7 @@ async function measuredBreakRun(
       // Every decile once in ten purchases, in a fixed scattered order.
       const holdMs = timings.holdMs[(turn++ * 7) % timings.holdMs.length];
       await new Promise<void>((done) => setTimeout(done, holdMs));
+      heldMsSoFar += holdMs;
       holding = false;
       release();
       return { ahead, waitedMs, open: true };
