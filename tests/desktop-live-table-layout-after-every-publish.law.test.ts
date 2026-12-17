@@ -91,7 +91,7 @@ describe('LAW: the desktop table is measured live after every publish', () => {
     expect(config).toContain("devices['Desktop Chrome']");
     expect(config).not.toMatch(/iPhone|isMobile/);
     expect(read('playwright.config.ts')).toMatch(
-      /testIgnore: \/production-\(\?:[^)]*desktop-table-layout[^)]*\)\\\.spec\\\.ts\$\//
+      /testIgnore:\s*\/production-\(\?:[^)]*desktop-table-layout[^)]*\)\\\.spec\\\.ts\$\//
     );
   });
 
