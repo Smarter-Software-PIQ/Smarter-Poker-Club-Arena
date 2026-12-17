@@ -51,11 +51,16 @@ The message names the protected route, the window installer and the override.
   test, the claim (never `application_name` alone for anything but a concurrent index statement), the envelope, the
   one-shot recorded override, the never-refused classes and CLAUDE.md rule 12.
 - **Native proof:** `scripts/ci/test-manual-ddl-is-refused-postgres.py`, run by `manual-ddl-guard-proof.yml` on
-  PostgreSQL 16 and 17, executes 40 cases: a manual `CREATE TABLE` from a postgres session is refused with the route
+  PostgreSQL 16 and 17, executes 42 cases: a manual `CREATE TABLE` from a postgres session is refused with the route
   named and leaves nothing; function, alter, drop column, drop table, comment, dynamic DDL, `execute_sql`, the CLI, a
   forged applier identity and manual concurrent index builds are refused; the applier's real bound transaction and its
   concurrent preamble install; the envelope installs; the override works once and is recorded once; a switch value is
   refused; temporary objects (including a temporary view, whose `_RETURN` rule PostgreSQL does not flag as temporary),
   SELECTs, grants, refreshes, pg_cron, non-member roles and superusers pass.
+- **Live proof in the install itself:** the migration ends with a probe that runs only when the installing session is
+  governed (production). Inside a subtransaction it drops its own applier claim, sends a manual `CREATE TABLE`, requires
+  the refusal that names the protected route, and lets the rollback restore the claim and leave nothing. If production
+  ever admitted that statement the install would fail and nothing would commit. The native proof sends the same block
+  inside the applier's real claimed transaction.
 - **Policy text:** CLAUDE.md section 2 rule 12 states what is enforced.
 - **Superseded:** PR #12613 (observe only) is closed in favour of this change.

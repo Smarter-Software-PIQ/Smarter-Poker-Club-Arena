@@ -344,4 +344,44 @@ CREATE EVENT TRIGGER ca_manual_ddl_refused_drops ON sql_drop
 CREATE EVENT TRIGGER ca_manual_ddl_refused_concurrent ON ddl_command_start
   EXECUTE FUNCTION smarter_private.fn_ca_manual_concurrent_ddl_guard();
 
+-- THE LIVE REFUSAL PROBE, through this very install. When the installing
+-- session is governed (production: the protected applier, logged in as
+-- postgres), a subtransaction drops this session's applier claim and any
+-- override, sends a manual CREATE TABLE, and requires the refusal that names
+-- the protected route. The subtransaction's rollback restores the claim and
+-- leaves no table, no history and no reload. A superuser install (a schema
+-- copy, a native fixture) is not governed and skips it; the native proof sends
+-- this block inside the applier's real claimed transaction.
+DO $refusal_probe$
+DECLARE
+  v_msg    text;
+  v_detail text;
+BEGIN
+  IF NOT public.fn_ca_break_window_governs(session_user::text, coalesce(current_setting('application_name', true), '')) THEN
+    RETURN;
+  END IF;
+  BEGIN
+    PERFORM pg_catalog.set_config('ca.migration_applier_claim', '', true);
+    PERFORM pg_catalog.set_config('ca.break_window_migration_override', '', true);
+    PERFORM pg_catalog.set_config('ca.break_window_override_in_force', '', true);
+    EXECUTE 'CREATE TABLE public.ca_manual_ddl_refusal_probe (id integer)';
+    RAISE EXCEPTION 'manual DDL guard admitted an unclaimed CREATE TABLE' USING ERRCODE = 'P0001';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_detail = PG_EXCEPTION_DETAIL;
+    IF v_msg NOT LIKE 'manual DDL refused: CREATE TABLE public.ca_manual_ddl_refusal_probe%'
+       OR v_detail NOT LIKE '%Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs%' THEN
+      RAISE EXCEPTION 'the manual DDL probe was refused by something else: % / %', v_msg, v_detail USING ERRCODE = 'P0001';
+    END IF;
+  END;
+  IF to_regclass('public.ca_manual_ddl_refusal_probe') IS NOT NULL THEN
+    RAISE EXCEPTION 'the refused manual DDL probe left its table behind' USING ERRCODE = 'P0001';
+  END IF;
+  IF current_setting('ca.migration_applier_claim', true) IS NULL
+     OR current_setting('ca.migration_applier_claim', true) = '' THEN
+    RAISE EXCEPTION 'the refused probe did not restore the applier claim' USING ERRCODE = 'P0001';
+  END IF;
+  RAISE NOTICE 'manual DDL guard: a live unclaimed CREATE TABLE was refused and left nothing (%).', v_msg;
+END
+$refusal_probe$;
+
 COMMIT;
