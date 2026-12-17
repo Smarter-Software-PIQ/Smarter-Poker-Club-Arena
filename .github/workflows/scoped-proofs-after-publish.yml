@@ -1,0 +1,128 @@
+name: Scoped Proofs After Publish
+run-name: Scoped Proofs After Publish ${{ github.event.workflow_run.head_sha }}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# THE FAST PROOFS RUN ON EVERY PUBLISH (2026-12-17).
+#
+# On the night of 2026-12-16/17 the scoped proofs (Scoped Cashier UI Proof,
+# verify-cashier-ui, and the published hero celebration proof,
+# run-hero-celebration-proof in post-deploy-e2e.yml) each finished in minutes
+# when a person started them, while the full Post-Deploy E2E suite queued for
+# hours behind its production lock and three of its runs were cancelled. The
+# fast proofs only ever ran by hand.
+#
+# This listener sends each scoped proof ONE dispatch per completed client
+# publish, for the exact SHA production serves at both public endpoints:
+#   - only after the publisher's one publish-to-origin job ran and succeeded;
+#   - only while both build-info endpoints still serve that SHA (a newer
+#     publish's own run sends its proofs, so nothing is sent twice);
+#   - as the estate GitHub App, never the job token: both receivers refuse a
+#     job-token dispatch (tests/unit/aJobTokenCannotStartTrustedWork.law.test.ts),
+#     and an App dispatch without an intent nonce is admitted exactly as a
+#     person's is. No receiver gate, Prove step or admission rule changes.
+#
+# NO RETRY, NO WATCHER, NO PUBLISHER. One POST per proof. A refused POST fails
+# this run; a failing proof fails its own run on main. Both are read by
+# check-main-is-green in production-integrity-audit.yml (CLAUDE.md 10.83).
+# Pinned by tests/scoped-proofs-run-after-every-publish.law.test.ts.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_run:
+    workflows: ['Publish Club Arena']
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scoped-proofs-after-publish-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide whether this publish put a new client on production
+    if: github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      dispatch: ${{ steps.decide.outputs.dispatch }}
+      sha: ${{ steps.decide.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Prove the published revision is on protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: bash scripts/ci/selected-revision-is-on-main.sh "$HEAD_SHA"
+      - name: Read the publisher's origin job and what production serves
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          timeout 60s node scripts/ci/read-publisher-jobs.mjs \
+            "$GITHUB_REPOSITORY" "$SOURCE_RUN_ID" "$SOURCE_RUN_ATTEMPT" > "$RUNNER_TEMP/jobs.json"
+          curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+            "https://ca-static.smarter.poker/build-info.json?cb=$RANDOM" > "$RUNNER_TEMP/static.json"
+          curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+            "https://smarter.poker/hub/club-arena/build-info.json?cb=$RANDOM" > "$RUNNER_TEMP/public.json"
+          VERDICT="$(node scripts/ci/scoped-proofs-after-publish.mjs \
+            "$RUNNER_TEMP/jobs.json" "$HEAD_SHA" "$RUNNER_TEMP/static.json" "$RUNNER_TEMP/public.json")"
+          echo "dispatch=$(jq -r .dispatch <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .sha <<<"$VERDICT")" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Scoped proofs after publish'
+            echo "Publisher run \`$SOURCE_RUN_ID\` at \`$HEAD_SHA\`: $(jq -r .reason <<<"$VERDICT")."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  send:
+    name: Send each scoped proof one dispatch for the published SHA
+    needs: decide
+    if: needs.decide.result == 'success' && needs.decide.outputs.dispatch == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The estate App key lives only in this main-only environment.
+    environment: github-app-main
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Mint the estate App token for these two dispatches
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-contents: write
+      - name: Send the hero celebration and cashier proofs once each
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PUBLISHED_SHA: ${{ needs.decide.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PUBLISHED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          node --input-type=module -e '
+            import { proofDispatches } from "./scripts/ci/scoped-proofs-after-publish.mjs";
+            for (const [i, body] of proofDispatches(process.env.PUBLISHED_SHA).entries())
+              (await import("node:fs")).writeFileSync(`${process.env.RUNNER_TEMP}/proof-${i}.json`, JSON.stringify(body));
+          '
+          for body in "$RUNNER_TEMP"/proof-*.json; do
+            gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" --input "$body"
+            echo "Sent $(jq -r .event_type "$body") for $PUBLISHED_SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+          done
