@@ -840,6 +840,95 @@ describe('restart after the day-end receipt (boundary 1)', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
+describe('a blocked day is asked again by its next owner (20261217154119)', () => {
+  const row = {
+    id: T,
+    status: 'RUNNING',
+    format_contract: 'mtt-v1',
+    tournament_type: 'MTT',
+    variant: 'freezeout',
+    blind_structure: structure,
+    current_level: 2,
+    level_started_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+    prize_pool_finalized: true,
+    on_break: false,
+  };
+  function adopt(reopen: (args: any) => unknown) {
+    const db = fakeDb({
+      tables: {
+        tournaments: () => ({ data: row, error: null }),
+        tables: () => ({
+          data: [{ id: 'table-a', small_blind: 100, big_blind: 200, ante: 25, stakes: '100/200' }],
+          error: null,
+        }),
+        tournament_stage_plans: () => ({ data: planRow(), error: null }),
+        tournament_stages: () => ({ data: stageRows('blocked'), error: null }),
+      },
+      rpc: {
+        fn_capability_available: () => ({ data: true, error: null }),
+        fn_reopen_blocked_stage: reopen,
+      },
+    });
+    const order: string[] = [];
+    const replacement = engine({ parked: false });
+    replacement.pauseAfterHand.mockImplementation(() => order.push('paused'));
+    const state = manager({
+      readTournamentClub: vi.fn(async () => {}),
+      createManagedTableEngine: vi.fn(() => replacement),
+      wireEliminationWake: vi.fn(),
+      admitManagedTableEngine: vi.fn(),
+      startManagedTableEngine: vi.fn(() => order.push('started')),
+      restoreDrawnFirstButtons: vi.fn(async () => {}),
+      drainTableEngineStartJobs: vi.fn(async () => {}),
+      startBlindTimer: vi.fn(),
+      startEliminationChecker: vi.fn(),
+    });
+    return { db, state, order, replacement };
+  }
+
+  it('reopens through the fenced door before any dealer exists, holds every table, arms no clock', async () => {
+    const { db, state, order, replacement } = adopt((args: any) => ({
+      data: { ok: true, replay: false, reopened: true, stage_no: args.p_stage_no, stage_state: 'day_ending' },
+      error: null,
+    }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(db.rpc.filter(([name]) => name === 'fn_reopen_blocked_stage')).toEqual([
+      ['fn_reopen_blocked_stage', { p_tournament_id: T, p_lease_generation: GEN, p_stage_no: 1 }],
+    ]);
+    expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
+    expect(state.multiDayPlan.stages[0].state).toBe('day_ending');
+    expect(state.stageBagHeldReason).toBeNull();
+    expect(order).toEqual(['paused', 'started']);
+    expect(replacement.pauseAfterHand).toHaveBeenCalledWith(MAX_HEALTHY_PAUSE_MS, {
+      beforeNextHand: true,
+      untilResumed: true,
+    });
+    expect(state.startBlindTimer).not.toHaveBeenCalled();
+  });
+
+  it('a refused reopen keeps the day held as blocked: still paused, the bag is never asked', async () => {
+    const { db, state, order } = adopt(() => ({
+      data: { ok: false, reason: 'tournament_not_running' },
+      error: null,
+    }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
+    expect(state.stageBagHeldReason).toBe('blocked');
+    expect(order).toEqual(['paused', 'started']);
+    expect(state.startBlindTimer).not.toHaveBeenCalled();
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(db.rpcNames()).not.toContain('fn_bag_tournament_stage');
+  });
+
+  it('a lost lease on the reopen stands this manager down', async () => {
+    const { state } = adopt(() => ({ data: { ok: false, reason: 'lease_lost' }, error: null }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(state.standDownForDatabaseFence).toHaveBeenCalled();
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
 describe('the stage-end barrier and the bag', () => {
   function barrier(bag: (args: any) => unknown, opts: { parked?: boolean } = {}) {
     const state = manager({
@@ -863,7 +952,13 @@ describe('the stage-end barrier and the bag', () => {
           error: null,
         }),
       },
-      rpc: { fn_bag_tournament_stage: bag },
+      rpc: {
+        fn_bag_tournament_stage: bag,
+        fn_record_stage_block: (args: any) => ({
+          data: { ok: true, replay: false, block_id: 'block-1', stage_no: args.p_stage_no, stage_state: 'blocked' },
+          error: null,
+        }),
+      },
     });
     return { state, db };
   }
@@ -964,7 +1059,16 @@ describe('the stage-end barrier and the bag', () => {
       expect(state.stageBagHeldReason).toBe('failed');
       state.advanceStageEndBarrier();
       await flush();
-      expect(db.rpc).toHaveLength(1);
+      // One bag, then the hold made durable once (20261217154119); no second bag.
+      expect(db.rpcNames()).toEqual(['fn_bag_tournament_stage', 'fn_record_stage_block']);
+      expect(db.rpc[1][1]).toEqual({
+        p_tournament_id: T,
+        p_lease_generation: GEN,
+        p_stage_no: 1,
+        p_reason: 'failed',
+        p_facts: { outcome: 'failed', code, message: 'refused' },
+      });
+      expect(state.multiDayPlan.stages[0].state).toBe('blocked');
     }
   );
 
@@ -978,10 +1082,49 @@ describe('the stage-end barrier and the bag', () => {
       await flush();
     }
     // Five re-drives plus two per table (two tables), then the refusal is
-    // held for a fix and reported.
-    expect(db.rpc).toHaveLength(10);
+    // held for a fix, reported, and recorded durably once (20261217154119).
+    expect(db.rpcNames().filter((name) => name === 'fn_bag_tournament_stage')).toHaveLength(10);
+    expect(db.rpcNames().filter((name) => name === 'fn_record_stage_block')).toHaveLength(1);
     expect(state.requestEliminationSweep).toHaveBeenCalledTimes(9);
     expect(state.stageBagHeldReason).toBe('stack_invalid');
+    const block = db.rpc.find(([name]) => name === 'fn_record_stage_block')![1];
+    expect(block).toEqual({
+      p_tournament_id: T,
+      p_lease_generation: GEN,
+      p_stage_no: 1,
+      p_reason: 'stack_invalid',
+      p_facts: { redrives: 10, budget: 9 },
+    });
+  });
+
+  it('a refusal held for a fix is recorded with the facts the bag answered', async () => {
+    const { state, db } = barrier(() => ({
+      data: { ok: false, reason: 'bounty_heads_mismatch', expected: 3, found: 2 },
+      error: null,
+    }));
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(state.stageBagHeldReason).toBe('bounty_heads_mismatch');
+    expect(db.rpcNames()).toEqual(['fn_bag_tournament_stage', 'fn_record_stage_block']);
+    expect(db.rpc[1][1].p_facts).toEqual({
+      ok: false,
+      reason: 'bounty_heads_mismatch',
+      expected: 3,
+      found: 2,
+    });
+    expect(state.stop).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an uncertain answer', { data: null, error: { code: '57P01', message: 'gone' } }],
+    ['a decided field', { data: { ok: false, reason: 'field_decided' }, error: null }],
+    ['a lost lease', { data: { ok: false, reason: 'lease_lost' }, error: null }],
+    ['a frozen platform', { data: { ok: false, reason: 'platform_frozen' }, error: null }],
+  ])('%s is not a block: nothing is recorded', async (_name, answer) => {
+    const { state, db } = barrier(() => answer);
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(db.rpcNames()).not.toContain('fn_record_stage_block');
   });
 
   it('a lost lease stands the manager down', async () => {

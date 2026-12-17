@@ -57,6 +57,9 @@ const STAGE_STATES = new Set([
   'planned',
   'running',
   'day_ending',
+  // A day whose bag was refused by a proof only a fix can clear
+  // (20261217154119). The tables stay held exactly as for day_ending.
+  'blocked',
   'bagged',
   'scheduled',
   'resuming',
@@ -158,10 +161,11 @@ export async function readMultiDayStagePlan(tournamentId: string): Promise<Multi
  * The stage a RUNNING event is playing. Stage 1 stays `planned` for the whole
  * of Day 1 (nothing writes it `running`; fn_begin_stage_end accepts either),
  * later stages are `running` once their resume completes, and the one the
- * day-end intent was recorded for is `day_ending`.
+ * day-end intent was recorded for is `day_ending`, or `blocked` once its bag
+ * was refused for a fix (still the day that is ending).
  */
 export function runningStage(stages: readonly MultiDayStageRow[]): MultiDayStageRow | null {
-  const ending = stages.find((stage) => stage.state === 'day_ending');
+  const ending = stages.find((stage) => stage.state === 'day_ending' || stage.state === 'blocked');
   if (ending) return ending;
   const running = stages.find((stage) => stage.state === 'running');
   if (running) return running;
@@ -178,7 +182,7 @@ export function stageEndingAtLevel(
   endingLevel: number
 ): MultiDayStageRow | null {
   const stage = runningStage(stages);
-  if (!stage || stage.state === 'day_ending') return null;
+  if (!stage || stage.state === 'day_ending' || stage.state === 'blocked') return null;
   if (stage.endAfterLevel === null || stage.endAfterLevel !== endingLevel) return null;
   return stages.some((next) => next.stageNo === stage.stageNo + 1) ? stage : null;
 }
@@ -245,6 +249,50 @@ export function beginStageEnd(
     p_lease_generation: leaseGeneration,
     p_stage_no: stageNo,
     p_ended_level: endedLevel,
+  });
+}
+
+/**
+ * The durable record of a bag refusal only a fix can clear (20261217154119).
+ * The database's reason vocabulary is lower-case words joined by underscores;
+ * an engine reason outside it is written as its nearest such word, never
+ * dropped.
+ */
+export function stageBlockReason(reason: string): string {
+  const word = String(reason ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 64);
+  return word === '' ? 'unexplained' : word;
+}
+
+export function recordStageBlock(
+  tournamentId: string,
+  leaseGeneration: string,
+  stageNo: number,
+  reason: string,
+  facts: Record<string, unknown>
+): Promise<StageRpcOutcome> {
+  return callStageRpc('fn_record_stage_block', {
+    p_tournament_id: tournamentId,
+    p_lease_generation: leaseGeneration,
+    p_stage_no: stageNo,
+    p_reason: stageBlockReason(reason),
+    p_facts: facts,
+  });
+}
+
+/** The next owner of a blocked day asks again: blocked -> day_ending, receipted. */
+export function reopenBlockedStage(
+  tournamentId: string,
+  leaseGeneration: string,
+  stageNo: number
+): Promise<StageRpcOutcome> {
+  return callStageRpc('fn_reopen_blocked_stage', {
+    p_tournament_id: tournamentId,
+    p_lease_generation: leaseGeneration,
+    p_stage_no: stageNo,
   });
 }
 
