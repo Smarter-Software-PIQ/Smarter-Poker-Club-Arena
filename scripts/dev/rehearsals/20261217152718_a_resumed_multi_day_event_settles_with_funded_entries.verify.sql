@@ -24,7 +24,10 @@
 -- error "VERIFY PASSED ...".
 DO $verify$
 DECLARE
-  c uuid := gen_random_uuid();
+  -- Deep Stack Society's id: a chip house board where horses are seated
+  -- (fn_ca_house_board_allows_automation, ca_horse_club_assignments). The
+  -- copy holds no rows, so this is a fresh club under that id.
+  c uuid := '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
   op uuid := gen_random_uuid();
   e uuid;
   lease uuid;
@@ -106,8 +109,10 @@ BEGIN
   INSERT INTO public.platform_capabilities (capability_id, rule_version, title, scope, readiness, readiness_evidence, revision)
   VALUES ('tournament.multi_day.single_flight', 'multi-day-v1', 'Multi-Day Tournaments', 'tournament', 'deployed',
           '{"rehearsal":"funded settlement verify query, throwaway copy"}', 1);
-  -- A house board (is_platform), where horses play: the pilot runs in one.
-  INSERT INTO public.clubs (id, club_id, name, chip_pool, is_platform) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Funded Two Day Club', 1000000, true);
+  -- A chip house board where horses play: the pilot runs in one.
+  INSERT INTO public.clubs (id, club_id, name, chip_pool) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Funded Two Day Club', 1000000);
+  INSERT INTO public.ca_horse_club_manifests (version, manifest_sha256, deep_stack_count, felt_count, rule)
+  VALUES ('verify-fixture', repeat('0', 64), 3, 0, 'verify fixture: three horses assigned to this club');
   INSERT INTO auth.users (id, email) VALUES (op, 'verify-fd-op-' || left(c::text, 8) || '@players.example');
   INSERT INTO public.profiles (id, username, display_name) VALUES (op, 'verifyfdop' || left(c::text, 8), 'Verify Operator');
   INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
@@ -119,6 +124,9 @@ BEGIN
     VALUES (u[i], 'verifyfd' || i || left(c::text, 8), CASE WHEN horse[i] THEN 'Verify Horse ' ELSE 'Verify Human ' END || i, horse[i]);
     INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
     VALUES (c, u[i], 'player', 'active', wallet, now() - interval '10 days');
+    IF horse[i] THEN
+      INSERT INTO public.ca_horse_club_assignments (horse_id, club_id, manifest_version) VALUES (u[i], c, 'verify-fixture');
+    END IF;
   END LOOP;
   SET LOCAL session_replication_role = origin;
   FOREACH t IN ARRAY fixture_tables LOOP
