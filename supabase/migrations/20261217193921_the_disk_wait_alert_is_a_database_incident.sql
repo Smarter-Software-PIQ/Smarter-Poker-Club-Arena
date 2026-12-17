@@ -69,8 +69,13 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  -- The money fallbacks still hold for everything else on those feeds.
-  IF (smarter_private.reliability_classify('financial-alerts-updates', 'fn_ca_ledger_replay', 'critical', false)).incident_class
+  -- The money fallbacks still hold for everything else on those feeds. A
+  -- schema-only install (CI's production-schema check) has no class rows
+  -- beyond the ones the queue inserts, so the check runs where the fallback
+  -- row exists, which is production.
+  IF EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes
+              WHERE source_pattern = 'financial-alerts-%' AND incident_class = 'money_integrity')
+     AND (smarter_private.reliability_classify('financial-alerts-updates', 'fn_ca_ledger_replay', 'critical', false)).incident_class
        IS DISTINCT FROM 'money_integrity' THEN
     RAISE EXCEPTION 'the money fallback for financial-alerts-updates changed';
   END IF;
