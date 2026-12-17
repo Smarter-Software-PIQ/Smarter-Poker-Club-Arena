@@ -219,13 +219,31 @@
   opacity: 1;
   filter: none;
 }
+.arena-bounty-board .mbc__pick-num {
+  visibility: hidden;
+}
 .arena-bounty-board .mbc__pick-plate {
-  bottom: 0;
+  bottom: calc(2.26cqw - var(--podium-y));
   top: auto;
+  left: calc(5% + var(--offset));
+  width: 90%;
   z-index: 8;
-  transform: none;
-  left: 1%;
-  width: 98%;
+  background: linear-gradient(#173662, #030d26);
+  border: 1px solid var(--trim);
+  border-radius: 1.25cqw;
+  min-height: 9.5cqw;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0.5cqw;
+  animation-delay: calc(var(--open) + 120ms);
+}
+.arena-bounty-board .mbc__pick-plate-label {
+  color: #e7efff;
+  font-size: clamp(9px, 2cqw, 19px);
+}
+.arena-bounty-board .mbc__pick-plate-amount {
+  color: white;
+  font-size: clamp(11px, 2.8cqw, 33px);
 }
 .mbc--commander .mbc__stage {
   position: static;

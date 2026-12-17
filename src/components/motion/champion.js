@@ -22,7 +22,7 @@ export async function create(input, assets) {
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-  r.setSize(W, H);
+  r.setSize(W, H, false);
   r.toneMapping = T.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.09;
   const scene = new T.Scene(),

@@ -21,7 +21,7 @@
 .arena-film-controls {
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
-  top: max(9px, env(safe-area-inset-top));
+  bottom: max(9px, env(safe-area-inset-bottom));
   display: flex;
   gap: 8px;
 }

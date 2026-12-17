@@ -107,7 +107,7 @@ export async function create(input, assets) {
     return p;
   }
   let first, hero, token, rows, players, bump;
-  const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.trunc(v).toLocaleString('en-US') : '—');
+  const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.trunc(v).toLocaleString('en-US') : '-');
   const init = async (data, urls) => {
     for (const [name, url] of Object.entries(urls.fonts)) {
       let f = new FontFace(name, 'url(' + url + ')', { weight: '100 900' });

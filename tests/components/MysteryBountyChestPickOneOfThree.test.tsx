@@ -62,6 +62,20 @@ function view(data: MysteryChestData, viewer: string, extra: Record<string, unkn
 }
 
 describe('pick 1 of 3', () => {
+  it('renders three Commander chests and keeps the legacy tier label off screen', () => {
+    const { container } = render(
+      view({ ...offered, amount: 25, amountPending: false, tierLabel: 'Small Prize' }, 'winner')
+    );
+    act(() => vi.advanceTimersByTime(700));
+    const picks = container.querySelectorAll('.arena-bounty-board button.mbc__pick');
+    expect(picks).toHaveLength(3);
+    fireEvent.click(picks[1]);
+    act(() => vi.advanceTimersByTime(2000));
+    expect(picks[1].getAttribute('data-outcome')).toBe('won');
+    expect(container.querySelector('.mbc__tier')?.textContent).toBe('Mystery Bounty');
+    expect(container.textContent).not.toMatch(/small prize/i);
+  });
+
   it('offers three sealed chests to the player who made the knockout', () => {
     const { container } = render(view(offered, 'winner'));
     act(() => vi.advanceTimersByTime(700));

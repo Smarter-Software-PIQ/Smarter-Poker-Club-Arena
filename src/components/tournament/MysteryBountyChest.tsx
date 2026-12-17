@@ -250,7 +250,7 @@ export function getTier(amount: number, avgBounty: number): { label: string; col
   if (ratio >= 5) return { label: 'Huge Prize', color: TIER_COLORS.huge };
   if (ratio >= 2.5) return { label: 'Large Prize', color: TIER_COLORS.large };
   if (ratio >= 1.5) return { label: 'Medium Prize', color: TIER_COLORS.medium };
-  if (ratio >= 0.5) return { label: 'Mystery Bounty', color: TIER_COLORS.small };
+  if (ratio >= 0.5) return { label: 'Small Prize', color: TIER_COLORS.small };
   return { label: 'Min Prize', color: TIER_COLORS.min };
 }
 
@@ -551,7 +551,8 @@ export default function MysteryBountyChest({
 
       if (playSoundsRef.current) {
         try {
-          soundService.playCommanderCue?.('pick');
+          if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('pick');
+          else soundService.playMysteryChestOpen();
         } catch {
           /* best effort */
         }
@@ -600,7 +601,8 @@ export default function MysteryBountyChest({
         setPhase('revealed');
         if (playSoundsRef.current) {
           try {
-            soundService.playCommanderCue?.('reveal');
+            if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('reveal');
+            else soundService.playMysteryBountyReveal();
           } catch {
             /* best effort */
           }
@@ -726,7 +728,8 @@ export default function MysteryBountyChest({
     setPhase('landing');
     if (playSoundsRef.current) {
       try {
-        soundService.playCommanderCue?.('arrive');
+        if (offerSlotsRef.current === 3) soundService.playCommanderCue?.('arrive');
+        else soundService.playMysteryChestLand();
       } catch {
         /* best effort */
       }
@@ -1205,7 +1208,7 @@ export default function MysteryBountyChest({
               </div>
             )}
             <div className="mbc__tier" style={{ color: tier.color }}>
-              {/^small prize$/i.test(tier.label) ? 'Mystery Bounty' : tier.label}
+              {/^small\s+prize$/i.test(tier.label.trim()) ? 'Mystery Bounty' : tier.label}
             </div>
             <div className="mbc__amount" style={{ ['--mbc-tier' as string]: tier.color }}>
               {/* Never a 0 standing in for a prize this seat has not been
