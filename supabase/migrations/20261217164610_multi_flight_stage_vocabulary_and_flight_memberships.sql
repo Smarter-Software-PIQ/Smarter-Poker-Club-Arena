@@ -168,8 +168,10 @@ END
 $stages$;
 ALTER TABLE public.tournament_stages VALIDATE CONSTRAINT tournament_stages_kind_check;
 ALTER TABLE public.tournament_stages VALIDATE CONSTRAINT tournament_stages_state_check;
-CREATE UNIQUE INDEX tournament_stages_one_flight_label
-  ON public.tournament_stages (tournament_id, flight_label) WHERE flight_label IS NOT NULL;
+-- One label per event. A UNIQUE constraint (NULL labels of days are distinct);
+-- the table is empty in production and cold, so its index builds at once.
+ALTER TABLE public.tournament_stages
+  ADD CONSTRAINT tournament_stages_one_flight_label UNIQUE (tournament_id, flight_label);
 
 -- flight_label is part of the sealed structure. A second BEFORE UPDATE trigger,
 -- so the pinned writer-rule function keeps its body.
