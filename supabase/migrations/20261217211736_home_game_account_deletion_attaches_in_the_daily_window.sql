@@ -53,22 +53,38 @@ BEGIN
   END IF;
 END $pre$;
 
+-- Each constraint is added NOT VALID and validated in its own statement, so
+-- the add itself never scans, and the validation takes only SHARE UPDATE
+-- EXCLUSIVE on the Home Games relation (0 to 21 rows in production).
 ALTER TABLE public.commander_home_groups ALTER COLUMN owner_id DROP NOT NULL;
 ALTER TABLE public.commander_home_groups ADD CONSTRAINT hg_owned_or_closed
- CHECK (owner_id IS NOT NULL OR is_active IS NOT TRUE);
-ALTER TABLE public.commander_home_groups DROP CONSTRAINT fk_commander_home_groups_owner_id_profiles,
- ADD CONSTRAINT fk_commander_home_groups_owner_id_profiles FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+ CHECK (owner_id IS NOT NULL OR is_active IS NOT TRUE) NOT VALID;
+ALTER TABLE public.commander_home_groups VALIDATE CONSTRAINT hg_owned_or_closed;
 ALTER TABLE public.commander_home_games ALTER COLUMN host_id DROP NOT NULL;
-ALTER TABLE public.commander_home_games DROP CONSTRAINT fk_commander_home_games_host_id_profiles,
- ADD CONSTRAINT fk_commander_home_games_host_id_profiles FOREIGN KEY (host_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
-ALTER TABLE public.commander_home_members DROP CONSTRAINT commander_home_members_added_by_user_id_fkey,
- ADD CONSTRAINT commander_home_members_added_by_user_id_fkey FOREIGN KEY (added_by_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
-ALTER TABLE public.commander_home_game_tables DROP CONSTRAINT commander_home_game_tables_created_by_fkey,
- ADD CONSTRAINT commander_home_game_tables_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
-ALTER TABLE public.commander_home_seat_reservations DROP CONSTRAINT commander_home_seat_reservations_user_id_fkey,
- ADD CONSTRAINT commander_home_seat_reservations_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
-ALTER TABLE public.commander_home_seat_reservations DROP CONSTRAINT commander_home_seat_reservations_claimed_by_user_id_fkey,
- ADD CONSTRAINT commander_home_seat_reservations_claimed_by_user_id_fkey FOREIGN KEY (claimed_by_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE public.commander_home_groups DROP CONSTRAINT fk_commander_home_groups_owner_id_profiles;
+ALTER TABLE public.commander_home_groups ADD CONSTRAINT fk_commander_home_groups_owner_id_profiles
+ FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ON DELETE SET NULL NOT VALID;
+ALTER TABLE public.commander_home_groups VALIDATE CONSTRAINT fk_commander_home_groups_owner_id_profiles;
+ALTER TABLE public.commander_home_games DROP CONSTRAINT fk_commander_home_games_host_id_profiles;
+ALTER TABLE public.commander_home_games ADD CONSTRAINT fk_commander_home_games_host_id_profiles
+ FOREIGN KEY (host_id) REFERENCES public.profiles(id) ON DELETE SET NULL NOT VALID;
+ALTER TABLE public.commander_home_games VALIDATE CONSTRAINT fk_commander_home_games_host_id_profiles;
+ALTER TABLE public.commander_home_members DROP CONSTRAINT commander_home_members_added_by_user_id_fkey;
+ALTER TABLE public.commander_home_members ADD CONSTRAINT commander_home_members_added_by_user_id_fkey
+ FOREIGN KEY (added_by_user_id) REFERENCES auth.users(id) ON DELETE SET NULL NOT VALID;
+ALTER TABLE public.commander_home_members VALIDATE CONSTRAINT commander_home_members_added_by_user_id_fkey;
+ALTER TABLE public.commander_home_game_tables DROP CONSTRAINT commander_home_game_tables_created_by_fkey;
+ALTER TABLE public.commander_home_game_tables ADD CONSTRAINT commander_home_game_tables_created_by_fkey
+ FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL NOT VALID;
+ALTER TABLE public.commander_home_game_tables VALIDATE CONSTRAINT commander_home_game_tables_created_by_fkey;
+ALTER TABLE public.commander_home_seat_reservations DROP CONSTRAINT commander_home_seat_reservations_user_id_fkey;
+ALTER TABLE public.commander_home_seat_reservations ADD CONSTRAINT commander_home_seat_reservations_user_id_fkey
+ FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE NOT VALID;
+ALTER TABLE public.commander_home_seat_reservations VALIDATE CONSTRAINT commander_home_seat_reservations_user_id_fkey;
+ALTER TABLE public.commander_home_seat_reservations DROP CONSTRAINT commander_home_seat_reservations_claimed_by_user_id_fkey;
+ALTER TABLE public.commander_home_seat_reservations ADD CONSTRAINT commander_home_seat_reservations_claimed_by_user_id_fkey
+ FOREIGN KEY (claimed_by_user_id) REFERENCES auth.users(id) ON DELETE SET NULL NOT VALID;
+ALTER TABLE public.commander_home_seat_reservations VALIDATE CONSTRAINT commander_home_seat_reservations_claimed_by_user_id_fkey;
 
 CREATE TRIGGER a_hg_profile_leaves_home_games BEFORE DELETE ON public.profiles
  FOR EACH ROW EXECUTE FUNCTION smarter_private.hg_profile_deleted();
@@ -86,6 +102,13 @@ BEGIN
      AND c.confrelid IN ('auth.users'::regclass, 'public.profiles'::regclass)
      AND (c.conrelid::regclass::text LIKE 'commander_home\_%' OR c.conrelid::regclass::text LIKE 'hg\_%')) THEN
    RAISE EXCEPTION 'post-apply assertion failed: a Home Games foreign key still blocks account deletion';
+ END IF;
+ IF EXISTS (SELECT 1 FROM pg_constraint c WHERE NOT c.convalidated
+     AND (c.conrelid::regclass::text LIKE 'commander_home\_%' OR c.conrelid::regclass::text LIKE 'hg\_%')
+     AND c.conname IN ('hg_owned_or_closed','fk_commander_home_groups_owner_id_profiles','fk_commander_home_games_host_id_profiles',
+       'commander_home_members_added_by_user_id_fkey','commander_home_game_tables_created_by_fkey',
+       'commander_home_seat_reservations_user_id_fkey','commander_home_seat_reservations_claimed_by_user_id_fkey')) THEN
+   RAISE EXCEPTION 'post-apply assertion failed: a constraint was left unvalidated';
  END IF;
 END $$;
 
