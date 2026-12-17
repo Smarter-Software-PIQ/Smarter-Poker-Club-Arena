@@ -38,6 +38,12 @@ one congested tournament cannot starve PostgREST or other tables.
 
 1. Inspect Prometheus gauges:
    - `poker_event_db_bulkhead_in_flight`
+   - `poker_event_db_bulkhead_in_flight_peak` against
+     `poker_event_db_bulkhead_on_the_wire_ceiling` (72): the most calls on the
+     wire at one moment since the process started. The ceiling is set from this
+     peak, not from the pool; see
+     `docs/changelog/2026-12-17-the-all-events-wire-ceiling-is-the-measured-peak.md`
+     before moving it.
    - `poker_event_db_bulkhead_parked_current`
    - `poker_event_db_bulkhead_cooling_current`
    - `poker_event_db_bulkhead_throttled_events`
