@@ -335,6 +335,18 @@ UPDATE public.ca_bankroll_challenge_entries e
 -- 6. POST-APPLY.
 DO $postcheck$
 BEGIN
+  IF md5(pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure))
+     IS DISTINCT FROM '6f3eeaa1874a4ceb98c8db0b0d156e58' THEN
+    RAISE EXCEPTION 'post-image mismatch: bankroll_challenge_has_chip_dumping';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)'::regprocedure))
+     IS DISTINCT FROM 'd7be97f7db91926a158c5d641621b2ce' THEN
+    RAISE EXCEPTION 'post-image mismatch: fn_sp_vip_renewal_promo_award';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.vip_signup_promo_note_chips(uuid,jsonb)'::regprocedure))
+     IS DISTINCT FROM '41bd681dd4b54eca8d589d048cbb2dcf' THEN
+    RAISE EXCEPTION 'post-image mismatch: vip_signup_promo_note_chips';
+  END IF;
   IF position('A_HORSE_IS_NO_ACCOMPLICE_20261218' IN pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure)) = 0
      OR position('PAID_RENEWAL_CHIPS_ALERT_20261218' IN pg_get_functiondef('public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)'::regprocedure)) = 0
      OR position('PAID_SIGNUP_CHIPS_ALERT_CLOSES_20261218' IN pg_get_functiondef('smarter_private.vip_signup_promo_note_chips(uuid,jsonb)'::regprocedure)) = 0 THEN
