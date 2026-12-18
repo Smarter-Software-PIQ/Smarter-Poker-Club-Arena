@@ -7,6 +7,8 @@
  * chip_ledger and diamond_transactions triggers) and the signup door
  * (fn_ca_signup_bonus).
  */
+
+import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 export const BANKROLL_CHALLENGE = {
   startAmount: 25,
   targetAmount: 1000,
@@ -17,7 +19,7 @@ export const BANKROLL_CHALLENGE = {
 export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[] = [
   {
     title: 'Sign Up And Join VIP',
-    line: 'Eligible New Players Start With The 25 Chips That Come With The 1 USD First Month Of VIP, Once Per Account. Complete Your Midway Union Club Membership. After January 1, 2027, You Must Also Sign Up Under KingFish.',
+    line: `Eligible New Players Start With The 25 Chips That Come With The ${vipUsd(1)} First Month Of VIP, Once Per Account. Complete Your Midway Union Club Membership. After January 1, 2027, You Must Also Sign Up Under KingFish.`,
   },
   {
     title: '25 Chips, Added Automatically',
@@ -74,19 +76,19 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
  * 25 free chips. The email is not a condition (Dan, 2026-12-08: "they get the
  * chips and diamonds and vip for verifying there phone, not the email").
  *
- * Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The
- * 25 Chips come with the 1 USD first month of VIP, new players once per account,
+ * Dan, 2026-12-17: verifying the phone pays 500 Diamonds and no VIP; VIP is
+ * the $1 first month only. The 25 Chips come with the $1 first month of VIP, new players once per account,
  * so the player copy below says that. The signup door itself lives in the
  * migrations and must follow.
  */
 export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string }[] = [
   {
     title: 'New Players, Through January 1, 2027',
-    line: 'Through January 1, 2027, Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete.',
+    line: `Through January 1, 2027, Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete.`,
   },
   {
     title: 'After That, KingFish Signups',
-    line: 'After That, Eligible New Players Must Sign Up Under KingFish, Join VIP For 1 USD, And Complete Their Midway Union Club Membership To Receive 25 Chips.',
+    line: `After That, Eligible New Players Must Sign Up Under KingFish, Join VIP For ${vipUsd(1)}, And Complete Their Midway Union Club Membership To Receive 25 Chips.`,
   },
   {
     title: 'Paid From The Union',

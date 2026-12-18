@@ -661,8 +661,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [deliveredNotifications]
   );
   const visibleNotifications = useMemo(
-    () =>
-      filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications,
+    () => (filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications),
     [filter, deliveredNotifications]
   );
 
