@@ -14983,6 +14983,11 @@ export function commitUnderPotCall(
  * blind faces one first-in raise (and only callers) at 25bb effective or less and the answer is a fold, a call or an all
  * in, the answer becomes the best priced of the three (a non-all-in re-raise is kept). The per-hand receipt names every
  * changed answer. Off: the decision it was given, untouched.
+ * The successor holdemTournamentShortStackReshoveIsPricedOnEveryAnswer (default OFF, lead-21 reshove21) runs here too:
+ * every priced node gets the best priced action whatever the answer handed in was (a non-all-in re-raise, a handed all
+ * in and an answer whose price is not offered included), because a kept answer carries the seed into the answer
+ * (aFinalStepOptionAnswerIsOneFunctionOfTheState.law: the predecessor mixed on 116 of 116 probe nodes). In a bounty
+ * event it stands down where the Horse covers a live player or a bounty price option is on (holdemBountyPriceOptionOn).
  */
 function holdemShortStackReshoveFinal(
   decision: HorseDecision,
@@ -14990,7 +14995,10 @@ function holdemShortStackReshoveFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
-  if (opts.holdemTournamentShortStackReshoveIsPriced !== true) return decision;
+  // The successor (holdemTournamentShortStackReshoveIsPricedOnEveryAnswer) prices every answer at the node and fires its
+  // own receipts; it takes precedence where both switches are on.
+  const every = opts.holdemTournamentShortStackReshoveIsPricedOnEveryAnswer === true;
+  if (!every && opts.holdemTournamentShortStackReshoveIsPriced !== true) return decision;
   const tele = telemetryOn(opts);
   const t = trustedTournamentContext(gs);
   const out = holdemShortStackReshoveReference(decision, player, gs, opts, {
@@ -15003,6 +15011,7 @@ function holdemShortStackReshoveFinal(
       gs.tournament?.isBounty === true ||
       gs.tournament?.isMysteryBounty === true ||
       (gs.tournament?.bountyFactor ?? 0) > 0,
+    bountyPricedElsewhere: holdemBountyPriceOptionOn(opts),
     pairwiseFactor: (opponent, risk) =>
       withOpponentPrizeEquity(true, () =>
         opponentPayJumpFactor(
@@ -15016,7 +15025,34 @@ function holdemShortStackReshoveFinal(
   });
   const rs = reshoveOfLastDecision();
   const why = reshoveUnpricedOfLastDecision();
-  if (tele) {
+  if (tele && every) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'unpriced') noteFire('holdem_tournament_reshove_every_unpriced_seen');
+    if (why === 'bounty_stand_down')
+      noteFire('holdem_tournament_reshove_every_bounty_stand_down_seen');
+    if (rs) {
+      noteFire('holdem_tournament_reshove_every_priced_seen');
+      if (rs.bubble > 1) noteFire('holdem_tournament_reshove_every_prize_zone_seen');
+      if (!rs.changed) noteFire('holdem_tournament_reshove_every_kept_seen');
+      if (rs.changed && (rs.off === 'raise' || rs.off === 'other'))
+        noteFire('holdem_tournament_reshove_every_replaced_raise_seen');
+    }
+    if (rs?.changed === true && out !== decision) {
+      if (rs.shape === 'fold') noteFire('holdem_tournament_reshove_every_fold');
+      else if (rs.shape === 'call') noteFire('holdem_tournament_reshove_every_call');
+      else noteFire('holdem_tournament_reshove_every_all_in');
+      noteDecisionRuleReceipt(
+        rs.shape === 'fold'
+          ? 'holdem_tournament_reshove_every_fold'
+          : rs.shape === 'call'
+            ? 'holdem_tournament_reshove_every_call'
+            : 'holdem_tournament_reshove_every_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
+  if (tele && !every) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'kept_raise') noteFire('holdem_tournament_reshove_kept_raise_seen');
     if (why === 'kept_bounty') noteFire('holdem_tournament_reshove_kept_bounty_seen');
@@ -24757,6 +24793,16 @@ export interface HoldemAllInCallVerdict {
   };
 }
 let holdemAllInCallVerdictPending: HoldemAllInCallVerdict | null = null;
+/** True when any bounty price option is on (holdemTournamentAllInPriceCountsTheBounty,
+ *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool, holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool): the
+ *  short-stack re-shove successor then stands down in a bounty event so the bounty is never counted twice. */
+function holdemBountyPriceOptionOn(opts: HorseDecideOpts): boolean {
+  return (
+    opts.holdemTournamentAllInPriceCountsTheBounty === true ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === true ||
+    opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true
+  );
+}
 /** holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF) acts only where it is on and neither of its
  *  predecessors is: holdemTournamentAllInPriceCountsTheBounty (#13363) or
  *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool (#13367), each merged OFF. Where either is on, that option owns the
