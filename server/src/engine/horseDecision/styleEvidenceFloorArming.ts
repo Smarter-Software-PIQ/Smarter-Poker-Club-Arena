@@ -109,6 +109,6 @@ export class StyleEvidenceFloorArming {
       done();
       return;
     }
-    void started.then(done, done);
+    void started.then(done).catch(done);
   }
 }
