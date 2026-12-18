@@ -639,10 +639,10 @@ export function contractFactsInSql(sql) {
 function changedMigrations(base) {
   let out;
   try {
-    out = git(['diff', '--name-only', '--diff-filter=AM', `${base}...HEAD`]);
+    out = git(['diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`]);
   } catch {
     try {
-      out = git(['diff', '--name-only', '--diff-filter=AM', base, 'HEAD']);
+      out = git(['diff', '--name-only', '--no-renames', '--diff-filter=AM', base, 'HEAD']);
     } catch {
       die(
         `cannot diff against "${base}" - the checkout is probably shallow.\n` +
