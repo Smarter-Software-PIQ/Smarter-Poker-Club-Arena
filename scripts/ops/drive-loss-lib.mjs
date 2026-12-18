@@ -61,43 +61,136 @@ export function drivePresence(path, probe) {
   return exists ? 'present' : 'gone';
 }
 
-/** `git worktree list --porcelain` -> [{ path, prunable, locked }] in listing order (the first is the main clone). */
+/** `git worktree list --porcelain` -> [{ path, prunable, locked, lockReason }] in listing order (the first is the main clone). */
 export function parseWorktreePorcelain(text) {
   const out = [];
   let cur = null;
   for (const line of String(text).split('\n')) {
     if (line.startsWith('worktree ')) {
-      cur = { path: line.slice('worktree '.length), prunable: false, locked: false };
+      cur = {
+        path: line.slice('worktree '.length),
+        prunable: false,
+        locked: false,
+        lockReason: '',
+      };
       out.push(cur);
     } else if (cur && (line === 'prunable' || line.startsWith('prunable '))) {
       cur.prunable = true;
     } else if (cur && (line === 'locked' || line.startsWith('locked '))) {
       cur.locked = true;
+      cur.lockReason = line.slice('locked'.length).trim();
     }
   }
   return out;
 }
 
 /**
- * What `git worktree prune` may delete now. A registration whose folder is gone on a mounted drive (or off
- * the drives altogether) is prunable. A registration on a drive that is not mounted must survive: `protect`
- * lists those not already locked, and the caller holds a git worktree lock on each for the length of the
- * prune (git never prunes a locked worktree), then unlocks exactly those.
+ * FOREIGN VIEW (2026-12-17). Between 9:43 PM and 12:16 AM a `git worktree prune` deleted about 340 of the
+ * 370 registrations of the shared clone: every one that was not locked, on the boot disk and on both
+ * drives alike, with every working folder left in place. No drive had dropped. The prune ran where the
+ * clone is mounted under another root (an agent sandbox sees it at /sessions/<id>/mnt/Documents/...), so
+ * every recorded path, /Users/... and /Volumes/... alike, was absent and looked deleted. A dry run from
+ * such a sandbox on 2026-12-18 listed 7 of 7 unlocked registrations and 0 of 38 locked ones.
+ *
+ * So absence only counts where this process can see the place the folder would be: the nearest folder
+ * that does exist must be at least two levels below the root (/Users/<name>/..., /Volumes/<drive>/...).
+ * When only "/" or a top-level folder answers, this view cannot tell a deleted tree from an unreachable
+ * one, and the registration is kept.
  */
-export function worktreePruneDecision(worktrees, probe) {
+export function viewCanJudgeAbsence(path, probe) {
+  const anchor = nearestExisting(resolve(path), probe);
+  return anchor.split('/').filter(Boolean).length >= 2;
+}
+
+/** The keep marker: one small file in a worktree's own git folder (<common dir>/worktrees/<id>/agent-keep). */
+export const KEEP_MARKER_NAME = 'agent-keep';
+/** A marker with no readable "until=" keeps its tree this many days from the day it was written. */
+export const KEEP_MARKER_DEFAULT_DAYS = 30;
+/** More absent registrations than this in one pass is not housekeeping; the pass refuses and prunes nothing. */
+export const MAX_GONE_DEFAULT = 25;
+
+/** The text of a keep marker. `until` is a calendar day (YYYY-MM-DD, kept through the end of that day, UTC). */
+export function formatKeepMarker({ until, reason, nowIso }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(until ?? ''))) {
+    throw new Error('keep marker: --until must be a day, YYYY-MM-DD');
+  }
+  const why = String(reason ?? '').trim();
+  if (!why || /[\n\r]/.test(why))
+    throw new Error('keep marker: --reason must be one non-empty line');
+  return `until=${until}\nreason=${why}\nwritten=${nowIso}\n`;
+}
+
+/**
+ * { fresh, until, reason } for a marker `{ text, mtimeMs }` (null when the tree has none). Fresh through the
+ * end of its "until" day; a marker whose day cannot be read is fresh for KEEP_MARKER_DEFAULT_DAYS from its
+ * modification time, so a damaged marker errs towards keeping the tree.
+ */
+export function keepMarkerState(marker, nowMs) {
+  if (!marker) return { fresh: false, until: null, reason: '' };
+  const text = String(marker.text ?? '');
+  const reason = (/^reason=(.*)$/m.exec(text)?.[1] ?? '').trim();
+  const day = /^until=(\d{4}-\d{2}-\d{2})\s*$/m.exec(text)?.[1] ?? null;
+  const end = day ? Date.parse(`${day}T23:59:59Z`) : Number.NaN;
+  if (Number.isFinite(end)) return { fresh: nowMs <= end, until: day, reason };
+  const fallbackEnd = Number(marker.mtimeMs) + KEEP_MARKER_DEFAULT_DAYS * 86_400_000;
+  return { fresh: !(nowMs > fallbackEnd), until: null, reason };
+}
+
+/**
+ * What a prune may delete now. Only a registration whose folder is really gone: absent, on a mounted drive
+ * (or off the drives), seen from a view that can judge absence, not locked, and with no fresh keep marker.
+ *   missingDrive  on a drive that is not mounted
+ *   unknownView   absent, but this view cannot tell deleted from unreachable (viewCanJudgeAbsence)
+ *   kept          absent, with a fresh keep marker (`opts.keepMarker(path)` -> { text, mtimeMs } | null)
+ *   protect       every one of those three that nobody has locked: the caller holds a git worktree lock on
+ *                 each for the length of the prune (git never prunes a locked worktree), then unlocks them
+ *   gone          what git may prune
+ *   massRefused   more than `opts.maxGone` are gone: the caller prunes nothing at all
+ * A lock whose reason is `opts.ownLockReason` was left by an earlier pass of the caller that died before
+ * unlocking: that registration is judged again as if unlocked, and listed in `staleOwnLocks`.
+ */
+export function worktreePruneDecision(worktrees, probe, opts = {}) {
+  const maxGone = Number.isInteger(opts.maxGone) ? opts.maxGone : MAX_GONE_DEFAULT;
+  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
   const missingDrive = [];
+  const unknownView = [];
+  const kept = [];
   const protect = [];
   const gone = [];
+  const staleOwnLocks = [];
   for (const wt of worktrees.slice(1)) {
+    const ownLock = wt.locked && !!opts.ownLockReason && wt.lockReason === opts.ownLockReason;
+    if (ownLock) staleOwnLocks.push(wt.path);
+    const locked = wt.locked && !ownLock;
     const presence = drivePresence(wt.path, probe);
     if (presence === 'missing-drive') {
       missingDrive.push(wt.path);
-      if (!wt.locked) protect.push(wt.path);
-    } else if (presence === 'gone' && !wt.locked) {
-      gone.push(wt.path);
+      if (!locked) protect.push(wt.path);
+    } else if (presence === 'gone' && !locked) {
+      if (!viewCanJudgeAbsence(wt.path, probe)) {
+        unknownView.push(wt.path);
+        protect.push(wt.path);
+        continue;
+      }
+      const marker = keepMarkerState(opts.keepMarker ? opts.keepMarker(wt.path) : null, nowMs);
+      if (marker.fresh) {
+        kept.push(wt.path);
+        protect.push(wt.path);
+      } else {
+        gone.push(wt.path);
+      }
     }
   }
-  return { missingDrive, protect, gone };
+  return {
+    missingDrive,
+    unknownView,
+    kept,
+    protect,
+    gone,
+    staleOwnLocks,
+    massRefused: gone.length > maxGone,
+    maxGone,
+  };
 }
 
 /** Rule 1. The one push lock, for every worktree of one clone, whatever is or is not mounted. */

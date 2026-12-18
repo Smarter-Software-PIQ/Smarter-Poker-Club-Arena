@@ -191,13 +191,32 @@ fi
 # failure now records curl's exit code and its kind (dns, connect, tls,
 # timeout, other) beside collect_ok=0, and WorldHubUnreachableFromMonitoring
 # alerts on it, so the next time the cause is named by the alarm itself.
+#
+# WHOSE ROAD IS DOWN (2026-12-18, incidents e2e05fc7 and e3a900aa). From
+# 04:50:53 to about 10:18 Chicago the hosting provider had suspended the
+# account for an unpaid invoice and blocked every server's public address.
+# smarter.poker served players the whole time, yet the alarm said smarter.poker
+# had not answered: one destination cannot tell "the destination is down" from
+# "this host has no internet". Two control hosts on unrelated networks are
+# asked the same question in the same run. The first is an address, not a name,
+# so a resolver fault is not read as a lost connection. No answer from either
+# is smarter_poker_monitoring_host_egress_ok 0, and the two rules named
+# WorldHubUnreachableFromMonitoring then say which side failed.
 WEB_HEALTH_OUT="${WEB_HEALTH_OUT:-$TEXTFILE_DIR/smarter_poker_web_health.prom}"
 WORLD_HUB_HEALTH_URL="${WORLD_HUB_HEALTH_URL:-https://smarter.poker/api/health}"
 WEB_HEALTH_TIMEOUT_SEC="${WEB_HEALTH_TIMEOUT_SEC:-10}"
 WEB_HDR_TMP=$(mktemp "${TMPDIR:-/tmp}/sp-web-health-hdr.XXXXXX" 2>/dev/null || echo "/tmp/sp-web-health-hdr.$$")
 WEB_CURL_EXIT=0
 WEB_HTTP_CODE=$(curl -sS -D "$WEB_HDR_TMP" -o /dev/null -w '%{http_code}' --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || { WEB_CURL_EXIT=$?; WEB_HTTP_CODE='000'; }
-WEB_HEALTH_RENDERED=$(WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_CURL_EXIT="$WEB_CURL_EXIT" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
+EGRESS_CONTROL_URLS="${EGRESS_CONTROL_URLS:-https://1.1.1.1/cdn-cgi/trace https://dns.google/resolve?name=example.com}"
+EGRESS_OK=0
+for control_url in $EGRESS_CONTROL_URLS; do
+  control_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$control_url" 2>/dev/null) || control_code='000'
+  case "$control_code" in
+    [1-5][0-9][0-9]) EGRESS_OK=1; break ;;
+  esac
+done
+WEB_HEALTH_RENDERED=$(EGRESS_OK="$EGRESS_OK" WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_CURL_EXIT="$WEB_CURL_EXIT" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
 import os, re
 
 ts = int(os.environ["WEB_COLLECTED_AT"])
@@ -262,6 +281,11 @@ lines += [
 ]
 lines += [f'smarter_poker_web_probe_failure{{kind="{k}"}} {1 if kind == k else 0}'
           for k in ("dns", "connect", "tls", "timeout", "other")]
+lines += [
+    "# HELP smarter_poker_monitoring_host_egress_ok 1 when an independent outside host answered this monitoring host in the same run, 0 when none did.",
+    "# TYPE smarter_poker_monitoring_host_egress_ok gauge",
+    f"smarter_poker_monitoring_host_egress_ok {1 if os.environ.get('EGRESS_OK') == '1' else 0}",
+]
 print("\n".join(lines))
 PY
 ) || WEB_HEALTH_RENDERED="smarter_poker_web_health_collected_timestamp_seconds $(date +%s)

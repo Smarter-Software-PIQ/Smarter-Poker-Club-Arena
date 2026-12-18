@@ -1,0 +1,3 @@
+# 2026-12-18: a Horse decision's record keeps what the decision had (record only)
+
+Each Horse decision record now also keeps, per decision: how many hands of each live opponent the deciding worker's memory held (`or`, by seat), which utility evaluations a budget stopped (`cs`), the equity load governor scale when under 1 (`gs`), whether the shadow stage's acted budget was passed (`sk`) and the decision-worker shard (`w`). No decision reads any of it (PLO lead-23 worker reraise22; lane record `plo-lead16-01BNteGa/reraise22/SLOW.md`). Law: `server/src/engine/theDecisionRecordKeepsWhatTheDecisionHad.law.test.ts`.

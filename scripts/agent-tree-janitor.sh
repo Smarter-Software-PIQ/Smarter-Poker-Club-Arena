@@ -127,6 +127,19 @@ while IFS= read -r T; do
     continue   # somebody is working in there right now
   fi
 
+  # KEEP MARKER (2026-12-18). Idle is not abandoned: a tree pinned at the build a grade will read weeks
+  # from now has no file changing in it, and on 2026-12-16 this sweep freed node_modules in two such
+  # trees (cardimpact20, nocoin2c) days before their grade dates. A tree whose registration carries a
+  # fresh keep marker (node scripts/ops/safe-worktree-prune.mjs --mark-keep <tree> --until <day>
+  # --reason <why>) is left whole: nothing in it is freed, archived or removed. Exit 3 is the only
+  # answer that means "no marker"; a helper that is missing or cannot tell keeps the tree (fail closed).
+  node "$SAFE_PRUNE" --is-kept "$T" >/dev/null 2>&1; MARK=$?
+  if [ "$MARK" != 3 ]; then
+    KEPT=$((KEPT+1))
+    if [ "$MARK" = 0 ]; then say "  KEPT (keep marker)  $T"; else say "  KEPT (cannot read its keep marker)  $T"; fi
+    continue
+  fi
+
   # TIER 1 — regenerable weight.
   for JUNK in node_modules dist dist-native dist-diamond coverage playwright-report test-results .vite; do
     [ -e "$T/$JUNK" ] || continue
@@ -212,7 +225,7 @@ if [ "$APPLY" = 1 ]; then
   say "-- prune-stale-worktrees.sh"
   if [ -f "$STALE_PRUNER" ] && [ -f "$SAFE_PRUNE" ]; then
     # cwd is $CLONE: the pruner works on the repository it is run in.
-    IDLE_HOURS=$(( IDLE_DAYS * 24 )) bash "$STALE_PRUNER" 2>&1 | grep -E "^(PRUNE|SQUASHED|Removed|removed|KEEP  \(guarded\)|KEEP  \(no guard\))" | sed 's/^/  /'
+    IDLE_HOURS=$(( IDLE_DAYS * 24 )) bash "$STALE_PRUNER" 2>&1 | grep -E "^(PRUNE|SQUASHED|Removed|removed|KEEP  \(guarded\)|KEEP  \(no guard\)|KEEP  \(marker\)|KEEP  \(refused\))" | sed 's/^/  /'
   else
     say "  SKIPPED: $STALE_PRUNER or $SAFE_PRUNE is missing; no tree removed and nothing pruned (fail closed)"
   fi

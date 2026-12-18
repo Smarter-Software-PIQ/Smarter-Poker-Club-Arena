@@ -2061,8 +2061,15 @@ jobs:
             printf '### Backup Engine\n\n- YIELDED_OBSOLETE `%s` mid-soak: %s; standby container stopped, host lease released, no failure or error certificate written.\n' "$SHA" "$yield_reason" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
             echo "yielded=1" >> "$GITHUB_OUTPUT"
           else
-            if wait "$ssh_pid"; then rc=0; else rc=1; fi
+            ssh_rc=0; wait "$ssh_pid" || ssh_rc=$?
+            if [ "$ssh_rc" = 0 ]; then rc=0; else rc=1; fi
             cat certificate.out || rc=1
+            # A HOST THAT STOPS ANSWERING IS NO VERDICT (2026-12-18): ssh's own
+            # transport loss (exit 255, no certificate) judged nothing about $SHA.
+            if [ "$rc" != 0 ] && [ "$(python3 -B scripts/release/backup-step-helpers.py host-lost certificate.out "$ssh_rc" 2>/dev/null || true)" = hostlost ]; then
+              echo "::error::The Backup host $STANDBY_HOST stopped answering mid-certification (ssh exit $ssh_rc); no verdict on $SHA."
+              echo "host_lost=1" >> "$GITHUB_OUTPUT"
+            fi
             if [ "$rc" = 0 ]; then
               scp -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 "root@$STANDBY_HOST:/var/lib/club-arena-standby/schema-evidence.json" schema-evidence.json || rc=1
             else
@@ -2116,6 +2123,7 @@ jobs:
             SHA: '${{ needs.refresh.outputs.sha || needs.plan.outputs.sha }}',
             RC: '${{ steps.certify.outputs.rc }}',
             YIELDED: '${{ steps.certify.outputs.yielded }}',
+            HOST_LOST: '${{ steps.certify.outputs.host_lost }}',
             JOB_STATUS: '${{ job.status }}',
             INSTALLED: '${{ steps.certify.outputs.installed }}',
             FAILED_INSTALLED: '${{ steps.certify.outputs.failed_installed }}',
@@ -2165,6 +2173,12 @@ jobs:
           # 12 minutes before the 03:30 selection. It reports `error` below,
           # which never replaces a success.
           elif [ "$REFRESH" != success ] && [ "${TURN:-}" != 1 ] && [ "$POLICY" != failure ]; then state=noturn
+          # A HOST THAT STOPS ANSWERING IS NO VERDICT (2026-12-18, run 50274149704):
+          # the Backup host went dark mid-soak with the live engine in the same
+          # second and the build was published as refused. Only ssh's own
+          # transport loss with no certificate counts (backup-step-helpers.py
+          # host-lost); a failed policy or refresh stays a refusal.
+          elif [ "${HOST_LOST:-}" = 1 ] && [ "$POLICY" != failure ] && [ "$REFRESH" = success ]; then state=hostlost
           # A RIG FAULT IS NO VERDICT (2026-11-29, runs 46307999770 and 46309935114).
           # The Backup rig broke its own auth service and two healthy builds were
           # published as "Backup Engine refused"; the 16:00 cycle kept serving and
@@ -2202,7 +2216,7 @@ jobs:
               desc="Backup Engine refused: ${reasons:0:117}"
             fi
           fi
-          if [ "$state" = noturn ] || [ "$state" = rigfault ] || { [ "$state" != success ] && [ "$state" != failure ]; }; then
+          if [ "$state" = noturn ] || [ "$state" = rigfault ] || [ "$state" = hostlost ] || { [ "$state" != success ] && [ "$state" != failure ]; }; then
             # NO VERDICT IS NOT A REFUSAL (2026-11-14, run 43565758486). The job
             # failed before the Backup host judged anything (a provider 5xx, the
             # dispatch proof, a checkout), so there is no certificate to report.
@@ -2212,6 +2226,7 @@ jobs:
             state=error; desc='Backup Engine reached no verdict: this run failed before certifying (provider, dispatch proof or checkout). See run.'
             if [ "$reason" = noturn ]; then desc='Backup Engine reached no verdict: this run never held the Backup host turn, so it tested nothing. See run.'; fi
             if [ "$reason" = rigfault ]; then desc='Backup Engine reached no verdict: the Backup rig could not sign in its test player (rig fault, not this build). See run.'; fi
+            if [ "$reason" = hostlost ]; then desc='Backup Engine reached no verdict: the Backup host stopped answering mid-certification (host down, not this build). See run.'; fi
             if [ "$PENDING" != success ] || [ "${WROTE_PENDING:-}" = 0 ]; then
               current=$(gh_api_retry "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
                 --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable

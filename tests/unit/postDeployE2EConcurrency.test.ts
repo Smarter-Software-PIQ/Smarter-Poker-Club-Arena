@@ -709,6 +709,29 @@ describe('focused published hero celebration proof', () => {
     );
   });
 
+  it('is no verdict only when a forward release replaced the requested one, never on a failed read', () => {
+    const job = workflow.slice(
+      workflow.indexOf('  hero-celebration-proof:'),
+      workflow.indexOf('  private-record-client-proof:')
+    );
+    const live = job.slice(job.indexOf('id: live'), job.indexOf('- name: Install Chromium only'));
+    expect(live).toContain('set -euo pipefail');
+    expect(live.indexOf('git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"')).toBeLessThan(
+      live.indexOf("echo 'ready=false'")
+    );
+    const proof = job.slice(job.indexOf('id: proof'), job.indexOf('- name: Require an executed'));
+    const superseded = proof.indexOf("echo 'verdict=superseded'");
+    for (const red of [
+      'production-e2e-provenance.mjs build-info) || exit "$code"',
+      '[ "$SERVED" != "$LIVE_SHA" ] || exit "$code"',
+      'git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"',
+    ]) {
+      expect(proof).toContain(red);
+      expect(proof.indexOf(red)).toBeLessThan(superseded);
+    }
+    expect(job).toContain("if: steps.proof.outputs.verdict == 'passed'");
+  });
+
   it('keeps served celebration proof independent from cosmetics and closes with write isolation intact', () => {
     const start = gameplayCertification.indexOf(
       "test.describe('published hero showdown celebrations'"

@@ -37,6 +37,14 @@
 # (seeds 1,7,42, nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
 # has its dependencies installed. Mac load rule: refuses when the 1-minute load is above 60.
+#
+# EXIT (2026-12-18): 0 the figures are a result (including a true "nothing changed"); 3 load too high;
+# 75 UNKNOWN: the replay does not reproduce the option's own live receipts on the same hands beyond the
+#    tolerance (horse-option-guard-replay.py, "reconcile"), so its changed counts, a zero included, are
+#    NOT a result and guard.txt says UNKNOWN where a count would stand;
+# 76 DATABASE UNREACHABLE: a read got no answer from the database (connect timeout 15 s, 360 s wall clock a
+#    read, 3 attempts: scripts/ops/horse-guard-db-read.py). Nothing was judged. Before this a dead
+#    connection hung the run until a person killed it. Any other code: a step failed.
 set -euo pipefail
 OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; TOURN=no; ALLG=no; PULLONLY=no; EVERY=""
 while [ $# -gt 0 ]; do
@@ -62,11 +70,19 @@ done
 [ -z "$EVERY" ] || [ -d "$EVERY" ] || { echo "--betread-every-hand <dir>" >&2; exit 64; }
 : "${GUARD_PSQL:?set GUARD_PSQL to a read-only psql command for production}"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# Every read goes through the bounded reader: connect timeout, wall clock, bounded retry, exit 76 when the
+# database does not answer. q() below is unchanged; only what $GUARD_PSQL runs is.
+export GUARD_PSQL_RAW=$GUARD_PSQL
+GUARD_PSQL="python3 $ROOT/scripts/ops/horse-guard-db-read.py"
 if command -v sysctl >/dev/null 2>&1; then
   load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{print int($2)}' || echo 0)
   if [ "${load:-0}" -gt 60 ]; then echo "load $load > 60: wait" >&2; exit 3; fi
 fi
 R=$OUT/replay; mkdir -p $R/hist $R/betread $R/ext $R/out $R/tmp $OUT/full
+# A read inside a pipeline (q ... | gzip) hands its exit code to the pipeline, which may hide it: the reader
+# also leaves this mark, and the run then ends 76 whatever the failing step's own code was.
+export GUARD_DB_UNREACHABLE_MARK=$R/database-unreachable; rm -f "$GUARD_DB_UNREACHABLE_MARK"
+trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACHABLE: $(cat "$GUARD_DB_UNREACHABLE_MARK"). Nothing was judged; run again when the database answers." >&2; exit 76; fi; exit $rc' EXIT
 [ -n "$CACHE" ] && mkdir -p $CACHE/hist $CACHE/betread
 q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | grep -v '^SET$'; }
 days() { python3 - "$1" "$2" <<'PY'
@@ -224,5 +240,10 @@ mv $outl.tmp $outl
 echo "replay $(grep '^done' $log)"
 
 # 7. valuation (the legacy figures; guard v2 values the same decisions with horse-option-guard.mjs --replay-dir)
+# Exit 75 from the valuation = UNKNOWN (the replay does not reproduce the option's live receipts): passed on.
+set +e
 nice -n 10 python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" value --replay $R --full $OUT/full --option "$OPTION" \
-  --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json | tee $OUT/guard.txt
+  --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json > $OUT/guard.txt; vrc=$?
+set -e
+cat $OUT/guard.txt
+exit $vrc
