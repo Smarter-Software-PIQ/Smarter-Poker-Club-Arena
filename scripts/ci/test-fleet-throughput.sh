@@ -25,6 +25,8 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # funding or cash-out fires with its cause (seat_function or database_wide),
 # stays quiet when healthy and under 3 calls, and that one attempt past 10 s
 # fires SeatOperationNearTimeout.
+# monitoring-host-isolation.test.yml (2026-12-18) proves the road-down alarm
+# names which side failed: engine-01 without internet, or smarter.poker.
 # hand-memory-domain-missing.test.yml (2026-11-12, HVH2D-EXE-002) proves the
 # missing-domain alarm fires on the every-cash-showdown-hand shape and on a
 # partial share, and stays quiet on a healthy fleet, below its 50-hand floor
@@ -41,6 +43,7 @@ docker run --rm --network none --read-only \
     event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml \
     designed-cash-closed-window.test.yml pager-delivery-failing.test.yml \
     name-and-certificate-expiry.test.yml \
+    monitoring-host-isolation.test.yml \
     seat-operation-latency.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
