@@ -175,6 +175,33 @@ async function traceLongTasks(page: Page) {
     const timeout = window.setTimeout.bind(window) as (...a: unknown[]) => number;
     (window as unknown as { setTimeout: unknown }).setTimeout = (cb: unknown, ...rest: unknown[]) =>
       timeout(typeof cb === 'function' ? timed('timer', cb as () => unknown) : cb, ...rest);
+    /* Frames themselves: the table lays out, and sizes its portraits, in
+       animation frames. A page that is idle but gets no frames looks exactly
+       like a scene that never settles (CI, 2026-12-17: portraits never sized
+       in 20 s with no long task at all), so a stall of frames is reported
+       too, with the page's visibility, when it starts and when it ends. */
+    let lastFrame = performance.now();
+    let stalled = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (stalled)
+        console.log(
+          `[long-task] frames resumed after ${Math.round(now - lastFrame)}ms (visibility ${document.visibilityState})`
+        );
+      stalled = 0;
+      lastFrame = now;
+      raf(tick);
+    };
+    raf(tick);
+    setInterval(() => {
+      const gap = performance.now() - lastFrame;
+      if (gap > 1000 && !stalled) {
+        stalled = gap;
+        console.log(
+          `[long-task] no frame for ${Math.round(gap)}ms at ${Math.round(lastFrame)} (visibility ${document.visibilityState}, focus ${document.hasFocus()})`
+        );
+      }
+    }, 500);
     for (const key of ['ResizeObserver', 'MutationObserver'] as const) {
       const Base = window[key] as unknown as new (cb: (...a: unknown[]) => unknown) => object;
       if (!Base) continue;
