@@ -1,0 +1,8 @@
+{
+  "branch": "agent/agy-perf-w4/db-saturation-cron-and-hotpaths",
+  "feature": "Database saturation selftest zero breaches, unguarded cron advisory locks, hot indexes, and PKO re-entry/member-list fixes",
+  "holder": "agy-perf-overhaul-fc96ad2e",
+  "claimedAt": "2026-12-18T17:57:11.532Z",
+  "renewedAt": "2026-12-18T17:57:11.532Z",
+  "expiresAt": "2026-12-18T21:57:11.532Z"
+}
