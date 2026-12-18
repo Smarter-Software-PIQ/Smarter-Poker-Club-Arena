@@ -1,9 +1,0 @@
-{
-  "branch": "agent/agy-perf-w2/media-audio-and-dedupe",
-  "feature": "Club Arena additive WebP media optimization, Web Audio node cleanup, adaptive enhanced view, and RPC request deduplication",
-  "holder": "agy-perf-overhaul-fc96ad2e",
-  "claimedAt": "2026-12-18T17:57:03.322Z",
-  "renewedAt": "2026-12-18T22:28:37.582Z",
-  "expiresAt": "2026-12-19T02:28:37.582Z",
-  "pr": "13703"
-}
