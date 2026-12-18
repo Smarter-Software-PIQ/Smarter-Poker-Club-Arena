@@ -228,8 +228,8 @@ BEGIN
     RETURN NEW;
   END IF;
   -- An unknown zone is the writer's own refusal (time_zone_unknown), not this one.
-  IF NEW.time_zone IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = NEW.time_zone) THEN
+  -- O(1) zone check (never pg_timezone_names: tests/no-pg-timezone-names-in-row-validators).
+  IF NOT public.fn_schedule_time_zone_is_known(NEW.time_zone) THEN
     RETURN NEW;
   END IF;
   SELECT tm INTO v_bad
@@ -259,7 +259,7 @@ BEGIN
       FROM public.tournament_schedules s, unnest(s.start_times_utc) tm,
            unnest(ARRAY['2026-01-15'::date, '2026-07-15'::date]) dd, smarter_private.daily_window_policy pol
      WHERE s.active AND pol.singleton AND tm ~ '^\d{2}:\d{2}$'
-       AND (s.time_zone IS NULL OR EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = s.time_zone))
+       AND public.fn_schedule_time_zone_is_known(s.time_zone)
        AND (((dd + tm::time) AT TIME ZONE coalesce(s.time_zone, 'UTC')) AT TIME ZONE pol.time_zone)::time
            NOT BETWEEN pol.first_tournament_start AND pol.last_tournament_start
        AND NOT smarter_private.daily_window_start_carveout(s.union_id, s.club_id, s.name,

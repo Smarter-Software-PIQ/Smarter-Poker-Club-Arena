@@ -198,6 +198,16 @@ function bootstrap(db: string, withRows: boolean) {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
     END $r$;
     CREATE SCHEMA smarter_private;
+    -- Production's O(1) zone check (20261208074455).
+    CREATE FUNCTION public.fn_schedule_time_zone_is_known(p_zone text) RETURNS boolean
+     LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $z$
+    BEGIN
+      IF p_zone IS NULL THEN RETURN true; END IF;
+      IF p_zone NOT IN ('UTC', 'GMT') AND p_zone !~ '^[A-Z][A-Za-z]+/[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)?$' THEN RETURN false; END IF;
+      PERFORM pg_catalog.timezone(p_zone, '2000-01-01 00:00:00+00'::timestamptz);
+      RETURN true;
+    EXCEPTION WHEN invalid_parameter_value THEN RETURN false;
+    END $z$;
     -- Production's daily window policy and its carve-out before 20261218012505.
     CREATE TABLE smarter_private.daily_window_policy (
       singleton boolean PRIMARY KEY, time_zone text NOT NULL, window_start time NOT NULL,
