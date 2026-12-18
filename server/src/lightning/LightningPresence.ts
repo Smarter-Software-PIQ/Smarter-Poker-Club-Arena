@@ -46,6 +46,18 @@
  * were folded by the clock at 41-47 s. Such a player is now UNKNOWN for
  * matching until a socket is on their room - withheld, never dealt.
  *
+ * THAT STATE IS BOUNDED (2026-12-18). "Withheld from the deal" plus "the
+ * reaper's clock kept off" had no upper limit: a client that never opened the
+ * room (a stale bundle, a failed handoff) held a pool slot for 46 minutes and
+ * 0 hands on 2026-12-17, and about two hours on 2026-12-11. The anchor socket
+ * now keeps the reaper's clock off for LIGHTNING_ANCHOR_ONLY_GRACE_MS only
+ * (LightningAnchorOnlyClock: the five-minute away rule less the reaper's own
+ * timeout). The snapshot names who is in that state right now (`anchorOnly`),
+ * from POSITIVE observations only: a player connected on a socket that is not
+ * their seat's device, whose seat's device does not say connected, and who is
+ * not quarantined. A player nobody here observes is unknown, and unknown is
+ * never anchor-only: the clock starts on something seen, never on silence.
+ *
  * HORSES ARE PLAYERS (CLAUDE.md 10.5). A horse's presence comes from the same
  * DisconnectEngine entry as a human's (the engine heartbeats it), and it is
  * reported by exactly the same rule. There is no is_horse anywhere here: the
@@ -145,11 +157,24 @@ export interface LightningPresenceSnapshot {
   /**
    * Every observation, wherever made: connected anywhere wins, then a definite
    * disconnect. The presence DOOR's view (the reaper's clock and the boot
-   * reconciliation), which never stamps away a player some engine here still
-   * sees live.
+   * reconciliation). A player some engine here still sees live is not stamped
+   * away at once; one seen live ONLY away from their seat's device is stamped
+   * after the anchor-only grace (see `anchorOnly`).
    */
   connectedAnywhere: string[];
   disconnectedAnywhere: string[];
+  /**
+   * CONNECTED, BUT NOT WHERE THE HAND IS PLAYED (2026-12-18). Players with a
+   * positive CONNECTED observation that is not of their seat's device
+   * (`inputDevice: false`: a person's anchor-table socket) whose seat's device
+   * does not itself say connected, and who are not quarantined. Always a
+   * subset of both `connectedAnywhere` and `pDisconnected`: here, and withheld
+   * from the deal. Never a player known only by name (no report), never a
+   * player whose own device is connected (a room socket; a horse's anchor
+   * engine), never a quarantined seat. Sorted and unique. Matching does not
+   * read it; LightningAnchorOnlyClock times it.
+   */
+  anchorOnly: string[];
   /** disconnected + unknown, sorted and unique: the p_disconnected feed. */
   pDisconnected: string[];
   /** Anchor tables of this Cluster that an engine here reported on. */
@@ -183,6 +208,8 @@ export class LightningPresence {
     const device = new Map<string, SeatPresence>();
     /** Seats quarantined by an anchor engine after an unconfirmed cashout outcome. */
     const quarantined = new Set<string>();
+    /** Seen CONNECTED on a socket that is not the device playing their Lightning seat. */
+    const connectedOffDevice = new Set<string>();
     const platforms = new Map<string, LightningDevicePlatform>();
     let anchorTables = 0;
     for (const report of this.source()) {
@@ -200,6 +227,7 @@ export class LightningPresence {
         if (isQuarantined === true) quarantined.add(userId);
         anywhere.set(userId, merge(anywhere.get(userId), presence));
         if (inputDevice !== false) device.set(userId, merge(device.get(userId), presence));
+        else if (presence === 'connected') connectedOffDevice.add(userId);
       }
     }
     for (const userId of knownPoolPlayers) {
@@ -246,6 +274,11 @@ export class LightningPresence {
       unknown,
       connectedAnywhere: anywhereIs('connected'),
       disconnectedAnywhere: anywhereIs('disconnected'),
+      // A positive observation only: silence (a player merely named in
+      // knownPoolPlayers) and a quarantined seat never start the grace clock.
+      anchorOnly: [...connectedOffDevice]
+        .filter((userId) => !quarantined.has(userId) && device.get(userId) !== 'connected')
+        .sort(),
       pDisconnected: [...new Set([...disconnected, ...unknown])].sort(),
       anchorTables,
       platforms: Object.fromEntries(
