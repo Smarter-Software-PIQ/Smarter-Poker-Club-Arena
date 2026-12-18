@@ -295,7 +295,11 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
         `    ps -o lstart= -p $PPID > "${join(fixture, 'helper.start')}"`,
         `    ps -o lstart= -p $w > "${join(fixture, 'worker.start')}"`,
         `    echo $w > "${join(fixture, 'worker.pid')}"`,
-        '    sleep 300',
+        // Only a push that ran to its end is `pushed`. A teardown that kills
+        // the sleep a moment before the shim must not read as a finished push
+        // (pre-push 2026-12-18: the (/bin/bash) setsid case wrote the marker
+        // in that gap under load).
+        '    sleep 300 || exit 1',
         `    echo done > "${join(fixture, 'pushed')}"`,
         '    exit 0',
         '  fi',
