@@ -7,15 +7,15 @@
 -- Requires 20261217173915. Function bodies only; no table or trigger DDL.
 --
 --   1. A DECIDED FLIGHT BAGS EARLY. fn_begin_flight_end (this lane's body,
---      md5 bbc6eb4050dc6b3ac53d7d9b14bfa7eb) also accepts a flight that is
+--      md5 ac9da0114bf6d84e73ea81e4b5e494c0) also accepts a flight that is
 --      down to ONE live seat before its end level, at the level it is on, once
 --      its late registration and rebuy window are both closed (nobody can come
 --      back into it). The one survivor then bags and qualifies like any other.
---      fn_begin_merge_resume (b05b3e8a18180b86c827cf57f46b4acf) now opens the
+--      fn_begin_merge_resume (a6da91115501464f22aacc584a8193ee) now opens the
 --      merge at the flights' common end level + 1 instead of the latest bagged
 --      flight's clock, which an early bag no longer carries.
 --   2. THE FLIGHT SEAL REFUSES ADD-ON EVENTS (fn_seal_tournament_flight_plan,
---      0882e4e7469607c4c27a8f1d194a77a1): an add-on's own deadline finalizes the
+--      563c086e083309a6279450c7843ae290): an add-on's own deadline finalizes the
 --      pool, which would settle the guarantee at the first flight.
 --   3. RE-ENTRY AND REBUY LIMITS ARE PER FLIGHT.
 --      fn_ca_process_tournament_chip_purchase_money_v1 (production body
@@ -109,7 +109,7 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     (1, 'public.fn_begin_flight_end(uuid,uuid,integer,integer)',
-     'bbc6eb4050dc6b3ac53d7d9b14bfa7eb',
+     'ac9da0114bf6d84e73ea81e4b5e494c0',
      $o$  IF p_ended_level IS DISTINCT FROM v_stage.end_after_level
      OR v_t.current_level IS DISTINCT FROM v_stage.end_after_level THEN$o$,
      $n$  -- At the flight's end level, or EARLY when the flight is decided: one
@@ -123,13 +123,13 @@ BEGIN
                   AND NOT public.fn_tournament_late_registration_open(p_tournament_id)
                   AND NOT COALESCE((public.fn_ca_tournament_rebuy_window(p_tournament_id) ->> 'open')::boolean, false))) THEN$n$),
     (2, 'public.fn_begin_merge_resume(uuid,integer,uuid,bigint,uuid,jsonb)',
-     'b05b3e8a18180b86c827cf57f46b4acf',
+     'a6da91115501464f22aacc584a8193ee',
      $o$     OR (p_first_level ->> 'index')::numeric IS DISTINCT FROM v_snapshot.next_level_index$o$,
      $n$     OR (p_first_level ->> 'index')::numeric IS DISTINCT FROM
         (SELECT max(f.end_after_level) + 1 FROM public.tournament_stages f
           WHERE f.tournament_id = p_tournament_id AND f.kind = 'flight')$n$),
     (3, 'public.fn_seal_tournament_flight_plan(uuid,jsonb)',
-     '0882e4e7469607c4c27a8f1d194a77a1',
+     '563c086e083309a6279450c7843ae290',
      $o$    RETURN jsonb_build_object('ok', false, 'reason', 'format_not_multi_day');
   END IF;$o$,
      $n$    RETURN jsonb_build_object('ok', false, 'reason', 'format_not_multi_day');

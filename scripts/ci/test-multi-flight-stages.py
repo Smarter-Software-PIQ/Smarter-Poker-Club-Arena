@@ -582,6 +582,24 @@ CREATE TABLE IF NOT EXISTS public.tournament_escrow (tournament_id uuid PRIMARY 
     c.psql("INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES"
            " ('fn_ca_process_tournament_chip_purchase_money_v1', 'system', 'production row'),"
            " ('fn_ca_register_for_tournament_with_ticket_for', 'approved', 'production row') ON CONFLICT DO NOTHING;")
+    # The door replaces two pinned buy-in layers of the heads-up rematch, so it
+    # re-derives the copies and then requires the settlement lane doctrine. The
+    # real re-derive is proved in test-heads-up-rematch-concurrency-postgres.py
+    # and on production's schema by the window rehearsal; here each stand-in
+    # records that it ran, in order, inside the door's own transaction.
+    c.psql("""
+CREATE SCHEMA IF NOT EXISTS smarter_private;
+CREATE TABLE IF NOT EXISTS public.harness_door_calls (n bigserial PRIMARY KEY, call text NOT NULL);
+CREATE TABLE IF NOT EXISTS public.harness_lane_doctrine (ok boolean NOT NULL);
+INSERT INTO public.harness_lane_doctrine VALUES (true);
+CREATE OR REPLACE FUNCTION smarter_private.heads_up_rematch_rederive() RETURNS jsonb LANGUAGE sql AS
+  $$ INSERT INTO public.harness_door_calls(call) VALUES ('rederive') RETURNING jsonb_build_object('ok', true, 'repinned', '[]'::jsonb) $$;
+CREATE OR REPLACE FUNCTION public.fn_ca_settlement_lane_doctrine() RETURNS jsonb LANGUAGE sql AS
+  $$ INSERT INTO public.harness_door_calls(call) SELECT 'doctrine' RETURNING
+       jsonb_build_object('ok', (SELECT ok FROM public.harness_lane_doctrine), 'violations', '["harness"]'::jsonb) $$;
+""")
+    def door_calls():
+        return c.val("SELECT COALESCE(string_agg(call, ',' ORDER BY n), '') FROM public.harness_door_calls")
     for sig, entry in sorted(captured.items()):
         c.psql(entry['definition'])
         got = c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid = '%s'::regprocedure" % sig)
@@ -594,7 +612,17 @@ CREATE TABLE IF NOT EXISTS public.tournament_escrow (tournament_id uuid PRIMARY 
     for sig in captured:
         assert prosrc(sig) == before[sig], sig
     assert c.val("SELECT to_regprocedure('public.fn_flight_registration_open(uuid)') IS NULL") == 't'
+    assert door_calls() == '', 'a drifted body is refused before the rematch is touched'
+    # A doctrine violation after the re-derive refuses the whole door.
+    c.psql("UPDATE public.harness_lane_doctrine SET ok = false")
+    c.psql(source, error='MULTI_FLIGHT_DOOR_LANE_DOCTRINE')
+    for sig in captured:
+        assert prosrc(sig) == before[sig], sig
+    assert c.val("SELECT to_regprocedure('public.fn_flight_registration_open(uuid)') IS NULL") == 't'
+    assert door_calls() == '', 'the refused door rolled back its re-derive'
+    c.psql("UPDATE public.harness_lane_doctrine SET ok = true")
     c.psql(source)
+    assert door_calls() == 'rederive,doctrine', door_calls()
     # Byte-for-byte: each body differs from production by its one replacement.
     olds = re.findall(r'\$o\$(.*?)\$o\$', source, re.S)
     news = re.findall(r'\$n\$(.*?)\$n\$', source, re.S)
@@ -604,6 +632,7 @@ CREATE TABLE IF NOT EXISTS public.tournament_escrow (tournament_id uuid PRIMARY 
         after = prosrc(sig)
         assert before[sig].count(old) == 1 and after == before[sig].replace(old, new), sig
     c.psql(source, error='MULTI_FLIGHT_DOOR_NAME_TAKEN')
+    assert door_calls() == 'rederive,doctrine', 'a refused re-run re-derives nothing'
     trigger = (MIG / RECEIPT_TRIGGER).read_text()
     assert re.search(r'^-- @install-window: daily-maintenance$', trigger, re.M)
     # Until the trigger exists, no later flight is ever open.
@@ -619,6 +648,8 @@ CREATE TABLE IF NOT EXISTS public.tournament_escrow (tournament_id uuid PRIMARY 
                      " || ':' || public.fn_multi_flight_entry_period_pending('%s')" % (event, event, event)) == 'false:-:false', event
     ok('the_door_patches_six_production_bodies_by_one_replacement_each',
        'drift refused with nothing changed; every other event answers exactly as before; trigger only in the daily window')
+    ok('the_door_rederives_the_rematch_then_requires_the_lane_doctrine',
+       'one re-derive then one doctrine read inside the door; a doctrine violation rolls the whole door back')
 
 
 def run_flight_scenario(c):
