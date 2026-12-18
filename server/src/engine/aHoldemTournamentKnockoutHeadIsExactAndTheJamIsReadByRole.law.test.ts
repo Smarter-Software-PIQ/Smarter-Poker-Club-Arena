@@ -614,6 +614,30 @@ const rejamClosed = (jam: number, hero: number, heroCards: string): RaiseDefence
   playersLeft: 40,
   spotsPaid: 6,
 });
+/** Nine dealt, seat 5 jams 6 bb first in, the button (7) jams 9 bb over it, the small blind folds: two all-in players. */
+const twoAllIn = (hero: number, heroCards: string): RaiseDefenceSpotSpec => ({
+  bb: BB,
+  seats: NINE,
+  dealer: 7,
+  hero: 9,
+  heroCards,
+  stacks: {
+    ...Object.fromEntries(NINE.map((s) => [s, 15 * BB])),
+    5: 6 * BB,
+    7: 9 * BB,
+    9: hero * BB,
+  },
+  preflop: [
+    ...[1, 2, 3, 4].map((s) => [s, 'fold', 0] as Act),
+    [5, 'all_in', 6 * BB],
+    [6, 'fold', 0],
+    [7, 'all_in', 9 * BB],
+    [8, 'fold', 0],
+  ],
+  ante: 'bba',
+  playersLeft: 40,
+  spotsPaid: 6,
+});
 /** Nine dealt, folded to the button (7) with `hero` bb; the blinds hold `blinds` bb each. */
 const firstIn = (hero: number, blinds: number, heroCards: string): RaiseDefenceSpotSpec => ({
   bb: BB,
@@ -699,6 +723,32 @@ describe('through HorseLogic.decide', () => {
     expect(changed).toBeGreaterThan(0);
   }, 600_000);
 
+  it('two all-in players, both covered: the option-off scenarios with the exact heads added; no cell is read; only a fold becomes a call', () => {
+    let changed = 0;
+    for (const cls of SAMPLE) {
+      const spec = twoAllIn(15, comboOf(cls));
+      const off = run(spec, 'pko', {});
+      const on = run(spec, 'pko', { [OPT]: true });
+      if (on.head) expect(on.head.cell, cls).toBeNull();
+      expect(headFires(on.fires), cls).not.toContain(
+        'holdem_tournament_exact_head_unmeasured_seen'
+      );
+      if (on.action === off.action) {
+        expect(changeFires(on.fires), cls).toEqual([]);
+        continue;
+      }
+      changed++;
+      expect([off.action, on.action], cls).toEqual(['fold', 'call']);
+      expect(changeFires(on.fires).length, cls).toBe(1);
+      expect(on.head!.headEv, cls).toBeGreaterThan(0);
+      expect(on.head!.chipEv, cls).toBeLessThanOrEqual(0);
+      expect(on.head!.chipEv + on.head!.headEv, cls).toBeGreaterThan(0);
+      // drawn once, seeded by the hand: the same on every seed
+      expect(run(spec, 'pko', { [OPT]: true }, 42).head, cls).toEqual(on.head);
+    }
+    expect(changed).toBeGreaterThan(0);
+  }, 600_000);
+
   it('the option only adds: a call, a raise or a jam the option-off decision makes is never taken away', () => {
     for (const event of ['pko', 'flat', 'mystery_active'] as const)
       for (const cls of SAMPLE)
@@ -706,6 +756,7 @@ describe('through HorseLogic.decide', () => {
           loneJam(9, 15, comboOf(cls)),
           rejam(9, 15, comboOf(cls)),
           rejamClosed(12, 15, comboOf(cls)),
+          twoAllIn(15, comboOf(cls)),
           firstIn(10, 8, comboOf(cls)),
         ]) {
           const off = run(spec, event, {});

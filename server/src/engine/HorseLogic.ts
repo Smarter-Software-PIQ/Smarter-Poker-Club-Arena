@@ -24864,6 +24864,8 @@ export interface HoldemAllInCallVerdict {
     readonly headEv: number;
     readonly cell: string | null;
     readonly changed: boolean;
+    /** More than one player in the pot: the option-off scenarios with the exact heads added (no cell is read). */
+    readonly multiway: boolean;
   };
   /** holdemTournamentAllInPriceCountsTheBounty and its successor holdemTournamentBountyHeadIsPricedOnTheCommittedPool
    *  (both default OFF): present where the price counted a head. The heads in
@@ -25411,6 +25413,7 @@ function priceHoldemTournamentPreflopAllInCall(
           headEv,
           cell: lone.cell,
           changed: dueHeadCarriesChartFold(chipOnly.ev, headEv),
+          multiway: false,
         },
       };
     }
@@ -25445,6 +25448,37 @@ function priceHoldemTournamentPreflopAllInCall(
             headEv: onPrice.ev - chipOnly.ev,
             cell: lone.cell,
             changed: calls,
+            multiway: false,
+          },
+        };
+      }
+    }
+    if (offPrice.verdict === 'fold' && ex.multiway) {
+      // more than one player in the pot: the option-off scenarios as drawn (no second draw, no table read), with the
+      // exact heads of the covered all-in players added, each weighted by the Horse's equity in its scenario
+      const onPrice = priceAllInCall({
+        call,
+        bubbleFactor,
+        scenarios: scenarios.map((sc) => ({
+          probability: sc.probability,
+          equity: sc.equity,
+          winnable: sc.winnable,
+          bountyChipValue: ex.chips,
+        })),
+      });
+      if (onPrice !== null) {
+        const calls = onPrice.verdict === 'call';
+        return {
+          price: calls ? onPrice : offPrice,
+          committed,
+          street: 'preflop',
+          exactHead: {
+            chips: ex.chips,
+            chipOnly: offPrice,
+            headEv: onPrice.ev - offPrice.ev,
+            cell: null,
+            changed: calls,
+            multiway: true,
           },
         };
       }
@@ -25459,6 +25493,7 @@ function priceHoldemTournamentPreflopAllInCall(
         headEv: 0,
         cell: lone?.cell ?? null,
         changed: false,
+        multiway: ex.multiway,
       },
     };
   }
@@ -25598,7 +25633,11 @@ interface HoldemPreflopAllInCallScenarios {
   /** holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF): the exact heads of the covered all-in players, in
    *  chips, and the lone jammer's measured role read (null: more than one player in the pot, or nothing measured).
    *  The scenarios themselves are the option-off scenarios (they carry no head). Absent: option off or no head. */
-  exactHead?: { readonly chips: number; readonly lone: JamByRoleRead | null };
+  exactHead?: {
+    readonly chips: number;
+    readonly lone: JamByRoleRead | null;
+    readonly multiway: boolean;
+  };
   /** ...the chart folded and no option-off draw was run: scenarios hold probabilities and what can be won only. */
   exactChartOnly?: boolean;
   /** ...the over-call scenario's equity (a seeded draw against the measured cell and the over-caller), run on demand. */
@@ -26021,9 +26060,10 @@ function holdemPreflopAllInCallScenarios(
   // holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF): every all-in player the Horse covers adds his EXACT head
   // (HorseHoldemTournamentExactHead: bounty money over chips now, the regular pool per final chip). A lone jammer is read
   // from the measured jam of his role (first-in / re-jam / over a 3-bet, by depth and players behind): the equity of the
-  // Horse's hand class against that cell, no draw. The scenarios below stay the option-off scenarios; the price adds
-  // the head (priceHoldemTournamentPreflopAllInCall). The bundled bounty options own the term where they are on.
-  let exactHead: { chips: number; lone: JamByRoleRead | null } | null = null;
+  // Horse's hand class against that cell, no draw. More than one player in the pot: the option-off scenarios as drawn,
+  // with the exact heads added. The scenarios below stay the option-off scenarios; the price adds the head
+  // (priceHoldemTournamentPreflopAllInCall). The bundled bounty options own the term where they are on.
+  let exactHead: { chips: number; lone: JamByRoleRead | null; multiway: boolean } | null = null;
   if (
     holdemExactHeadOptionOn(opts) &&
     !shortBountyOn &&
@@ -26054,7 +26094,7 @@ function holdemPreflopAllInCallScenarios(
           if (jam !== null && h >= 0)
             lone = jamByRoleRead(jam.role, depthOf(inPot[0]), jam.behind, h);
         }
-        exactHead = { chips, lone };
+        exactHead = { chips, lone, multiway: inPot.length > 1 };
       }
     }
   }
@@ -27255,7 +27295,7 @@ function holdemAllInCallReference(
       };
       if (tele) {
         noteFire('holdem_tournament_exact_head_priced_seen');
-        if (pricedCall.exactHead.cell === null)
+        if (pricedCall.exactHead.cell === null && !pricedCall.exactHead.multiway)
           noteFire('holdem_tournament_exact_head_unmeasured_seen');
         if (pricedCall.exactHead.changed)
           noteExactHeadChange(
