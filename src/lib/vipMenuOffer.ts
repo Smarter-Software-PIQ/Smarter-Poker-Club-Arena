@@ -24,6 +24,7 @@
  */
 
 import { vipUsd } from './arenaDisplay/vipUsd';
+import { hubSignInUrl } from './signIn';
 
 export const VIP_MENU_OFFER_STATES = [
   'member',
@@ -317,13 +318,13 @@ export function vipSignupRowHref(state: VipMenuOfferState, entry: VipSignupEntry
 }
 
 /**
- * A signed-out visitor signs in first and lands on the same page an account
+ * A signed-out visitor signs in first (through the one sign-in seam,
+ * src/lib/signIn.ts) and lands on the same page an account
  * would have opened (the World Hub sign-in, which returns to `redirect`).
  */
 export function vipSignupVisitorHref(state: VipMenuOfferState, entry: VipSignupEntry): string {
   void state;
-  const destination = `/hub/vip-membership/monthly?entry=${entry}`;
-  return `/auth/login?redirect=${encodeURIComponent(destination)}`;
+  return hubSignInUrl(`/hub/vip-membership/monthly?entry=${entry}`);
 }
 
 /** The visitor's wording-test key, kept on this device (contract section 4). */
