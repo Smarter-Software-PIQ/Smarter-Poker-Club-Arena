@@ -45,8 +45,9 @@ describe('a Lightning game switches on for a crowd, not for five', () => {
   it('the data refuses a threshold at or below one table', () => {
     expect(fix).toMatch(/ADD CONSTRAINT cash_games_lightning_switches_on_above_one_table CHECK/);
     expect(fix).toMatch(
-      /\(ruleset_snapshot #>> '\{lightning,on_threshold\}'\)::numeric > coalesce\(handedness, 6\)/
+      /\(ruleset_snapshot #>> '\{lightning,on_threshold\}'\)::numeric > coalesce\(handedness, 6\)\s*\) NOT VALID;/
     );
+    expect(fix).toMatch(/VALIDATE CONSTRAINT cash_games_lightning_switches_on_above_one_table;/);
   });
 
   it('the NLH 0.50/1 game is proved to read the specification after install', () => {

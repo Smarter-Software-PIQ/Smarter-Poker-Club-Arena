@@ -71,7 +71,11 @@ ALTER TABLE public.cash_games
     OR coalesce(ruleset_snapshot #>> '{lightning,always_on}', 'false') = 'true'
     OR jsonb_typeof(ruleset_snapshot #> '{lightning,on_threshold}') IS DISTINCT FROM 'number'
     OR (ruleset_snapshot #>> '{lightning,on_threshold}')::numeric > coalesce(handedness, 6)
-  );
+  ) NOT VALID;
+-- Two-phase: the rows were corrected above; VALIDATE reads them under SHARE
+-- UPDATE EXCLUSIVE instead of an ACCESS EXCLUSIVE full-table check.
+ALTER TABLE public.cash_games
+  VALIDATE CONSTRAINT cash_games_lightning_switches_on_above_one_table;
 
 DO $verify$
 DECLARE v jsonb;
