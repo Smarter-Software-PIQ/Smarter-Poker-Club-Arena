@@ -162,7 +162,7 @@ def main():
                 % (at, f"'{down_since}'" if down_since else 'NULL', failures,
                    f"'{error}'" if error else 'NULL', 'true' if near else 'false'))
 
-        installed = sql("SELECT installed_at FROM smarter_private.ca_hetzner_network_watch_state")
+        installed = sql("SELECT installed_at FROM smarter_private.ca_hetzner_network_state")
         base = f"'{installed}'::timestamptz"
 
         def at(minutes):
@@ -236,7 +236,7 @@ def main():
 
         # 3. The incident. The readings above carried the database's own clock;
         #    from here the times are the incident's own (UTC; 10:50:53Z is 04:50:53 Chicago).
-        sql("UPDATE smarter_private.ca_hetzner_network_watch_state SET last_ok_at = '2026-12-18 10:49:00+00', "
+        sql("UPDATE smarter_private.ca_hetzner_network_state SET last_ok_at = '2026-12-18 10:49:00+00', "
             "installed_at = '2026-12-17 00:00:00+00'")
         sql("UPDATE public.test_quiet SET reason = 'the daily 4 to 6 AM Chicago maintenance window'")
         start = '2026-12-18 10:50:53+00'

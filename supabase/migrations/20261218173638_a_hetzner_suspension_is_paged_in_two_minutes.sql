@@ -27,7 +27,7 @@
 --      account's hcloud token was on the ops Mac all along.
 --
 -- WHAT THIS CHANGES (one transaction):
---   1. smarter_private.ca_hetzner_network_watch_state (one row) and
+--   1. smarter_private.ca_hetzner_network_state (one row) and
 --      smarter_private.ca_hetzner_network_readings (every reading, 14 days).
 --   2. public.fn_ca_hetzner_network_report(reading): the ops Mac's launchd
 --      service com.smarter-poker.hetzner-network-watch
@@ -78,11 +78,11 @@
 -- No hot-table lock (ca_owner_page_state has 10 rows).
 --
 -- @probe-exempt: public.fn_ca_a_real_alert_reaches_the_owner trigger function on operational_alert_events, not callable directly; the probe below drives it with the watch's own synthetic blocked reading and unwinds
--- @live-proof: (SELECT public.fn_ca_owner_page_kind('hetzner-network-watch', 'HetznerPublicIpBlocked', 'critical') = 'hetzner_blocked' AND public.fn_ca_owner_page_kind('hetzner-network-watch', 'EngineUnreachableFromOutside', 'critical') = 'engine_unreachable' AND public.fn_ca_owner_page_kind('hetzner-network-watch', 'HetznerNetworkWatchSilent', 'warning') IS NULL AND public.fn_ca_owner_page_kind('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical') = 'certificate_expiry' AND (SELECT count(*) FROM public.ca_owner_page_state WHERE kind IN ('hetzner_blocked', 'engine_unreachable')) = 2 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'WHEN ''hetzner_blocked'' THEN ''Hetzner Blocked Our Servers''') > 0 AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-hetzner-network-watch-1m' AND schedule = '* * * * *' AND active) AND (SELECT count(*) FROM smarter_private.ca_hetzner_network_watch_state) = 1 AND has_function_privilege('service_role', 'public.fn_ca_hetzner_network_report(jsonb,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_hetzner_network_report(jsonb,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_hetzner_network_watch(timestamptz)', 'EXECUTE'))
+-- @live-proof: (SELECT public.fn_ca_owner_page_kind('hetzner-network-watch', 'HetznerPublicIpBlocked', 'critical') = 'hetzner_blocked' AND public.fn_ca_owner_page_kind('hetzner-network-watch', 'EngineUnreachableFromOutside', 'critical') = 'engine_unreachable' AND public.fn_ca_owner_page_kind('hetzner-network-watch', 'HetznerNetworkWatchSilent', 'warning') IS NULL AND public.fn_ca_owner_page_kind('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical') = 'certificate_expiry' AND (SELECT count(*) FROM public.ca_owner_page_state WHERE kind IN ('hetzner_blocked', 'engine_unreachable')) = 2 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'WHEN ''hetzner_blocked'' THEN ''Hetzner Blocked Our Servers''') > 0 AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-hetzner-network-watch-1m' AND schedule = '* * * * *' AND active) AND (SELECT count(*) FROM smarter_private.ca_hetzner_network_state) = 1 AND has_function_privilege('service_role', 'public.fn_ca_hetzner_network_report(jsonb,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_hetzner_network_report(jsonb,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_hetzner_network_watch(timestamptz)', 'EXECUTE'))
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 -- Pre-image: the route maps none of these alerts, and the crash watch state
 -- this watch reads has the columns it reads.
@@ -102,7 +102,7 @@ BEGIN
 END
 $pre$;
 
-CREATE TABLE smarter_private.ca_hetzner_network_watch_state (
+CREATE TABLE smarter_private.ca_hetzner_network_state (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   installed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   last_report_at timestamptz,
@@ -120,7 +120,7 @@ CREATE TABLE smarter_private.ca_hetzner_network_watch_state (
   last_tick_at timestamptz,
   last_tick jsonb
 );
-INSERT INTO smarter_private.ca_hetzner_network_watch_state (id) VALUES (true);
+INSERT INTO smarter_private.ca_hetzner_network_state (id) VALUES (true);
 
 CREATE TABLE smarter_private.ca_hetzner_network_readings (
   id bigserial PRIMARY KEY,
@@ -133,9 +133,9 @@ CREATE TABLE smarter_private.ca_hetzner_network_readings (
 );
 CREATE INDEX ca_hetzner_network_readings_received_at ON smarter_private.ca_hetzner_network_readings (received_at);
 
-ALTER TABLE smarter_private.ca_hetzner_network_watch_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smarter_private.ca_hetzner_network_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarter_private.ca_hetzner_network_readings ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON smarter_private.ca_hetzner_network_watch_state, smarter_private.ca_hetzner_network_readings
+REVOKE ALL ON smarter_private.ca_hetzner_network_state, smarter_private.ca_hetzner_network_readings
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON SEQUENCE smarter_private.ca_hetzner_network_readings_id_seq FROM PUBLIC, anon, authenticated;
 
@@ -175,7 +175,7 @@ SET lock_timeout TO '2s'
 AS $fn$
 DECLARE
   c_tz constant text := 'America/Chicago';
-  st smarter_private.ca_hetzner_network_watch_state;
+  st smarter_private.ca_hetzner_network_state;
   v_ok boolean;
   v_error text;
   v_servers jsonb;
@@ -184,7 +184,7 @@ DECLARE
   v_summary text;
   v_result jsonb := '{}'::jsonb;
 BEGIN
-  SELECT * INTO STRICT st FROM smarter_private.ca_hetzner_network_watch_state WHERE id FOR UPDATE;
+  SELECT * INTO STRICT st FROM smarter_private.ca_hetzner_network_state WHERE id FOR UPDATE;
 
   -- A readable list is ok=true, a non-empty array, every element named, and
   -- each blocked flag a boolean or null (no public address of that family).
@@ -217,7 +217,7 @@ BEGIN
 
   IF NOT v_ok THEN
     -- Unknown is never "nothing is blocked": the open page stays open.
-    UPDATE smarter_private.ca_hetzner_network_watch_state
+    UPDATE smarter_private.ca_hetzner_network_state
        SET last_report_at = p_now, last_error = v_error, reporter = coalesce(v_reporter, reporter)
      WHERE id;
     RETURN jsonb_build_object('ok', false, 'error', v_error, 'blocked_open', st.blocked_alert_id IS NOT NULL);
@@ -265,7 +265,7 @@ BEGIN
     st.silent_alert_id := NULL;
   END IF;
 
-  UPDATE smarter_private.ca_hetzner_network_watch_state
+  UPDATE smarter_private.ca_hetzner_network_state
      SET last_report_at = p_now, last_ok_at = p_now, last_error = NULL, reporter = coalesce(v_reporter, reporter),
          servers = v_servers, blocked = v_blocked,
          blocked_since = st.blocked_since, blocked_alert_id = st.blocked_alert_id,
@@ -294,7 +294,7 @@ DECLARE
   c_quiet_page_after constant interval := interval '15 minutes';
   c_reading_fresh constant interval := interval '5 minutes';
   c_install_grace constant interval := interval '10 minutes';
-  st smarter_private.ca_hetzner_network_watch_state;
+  st smarter_private.ca_hetzner_network_state;
   cw smarter_private.ca_engine_crash_watch_state;
   v_probe_fresh boolean;
   v_down boolean;
@@ -309,7 +309,7 @@ DECLARE
   v_mins integer;
   v_result jsonb := '{}'::jsonb;
 BEGIN
-  SELECT * INTO st FROM smarter_private.ca_hetzner_network_watch_state WHERE id FOR UPDATE SKIP LOCKED;
+  SELECT * INTO st FROM smarter_private.ca_hetzner_network_state WHERE id FOR UPDATE SKIP LOCKED;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('skipped', 'busy');
   END IF;
@@ -430,7 +430,7 @@ BEGIN
     'probe', CASE WHEN NOT v_probe_fresh THEN 'stale' WHEN v_down THEN 'down' ELSE 'up' END,
     'down_minutes', CASE WHEN v_down THEN floor(extract(epoch FROM v_down_for) / 60)::int END,
     'hetzner', CASE WHEN NOT v_fresh THEN 'unknown' WHEN v_blocked_now THEN 'blocked' ELSE 'clear' END);
-  UPDATE smarter_private.ca_hetzner_network_watch_state
+  UPDATE smarter_private.ca_hetzner_network_state
      SET unreachable_since = st.unreachable_since, unreachable_alert_id = st.unreachable_alert_id,
          silent_since = st.silent_since, silent_alert_id = st.silent_alert_id,
          last_tick_at = p_now, last_tick = v_result
