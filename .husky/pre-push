@@ -30,6 +30,36 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
   GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 bash "$(git rev-parse --show-toplevel)/scripts/guard-bare-flip.sh"
 
+# ── A PUSH TO THE CLAIM STORE CARRIES NO CODE (2026-12-17) ──────────────────
+# scripts/agents/claim-branch.mjs records branch and feature claims as commits
+# on the `agent-claims` branch (docs/BRANCH-CLAIMS.md). Those commits hold only
+# README.md and claims/*.json, never a source file, so none of the code checks
+# below apply to them. This is not a way around them: a push qualifies only
+# when EVERY ref it updates is refs/heads/agent-claims and every pushed commit's
+# tree holds nothing but those files. Anything else falls through to the full
+# hook unchanged, with the ref list handed back on standard input.
+PRE_PUSH_REFS=$(cat)
+if [ -n "$PRE_PUSH_REFS" ] &&
+  ! printf '%s\n' "$PRE_PUSH_REFS" | awk '{print $3}' | grep -qvx 'refs/heads/agent-claims'; then
+  CLAIM_STORE_ONLY=1
+  while read -r _L CLAIM_SHA _R _RS; do
+    [ "$CLAIM_SHA" = "0000000000000000000000000000000000000000" ] && { CLAIM_STORE_ONLY=0; break; }
+    if git ls-tree -r --name-only "$CLAIM_SHA" | grep -qvE '^(README\.md|claims/[^/]+\.json)$'; then
+      CLAIM_STORE_ONLY=0
+      break
+    fi
+  done <<<"$PRE_PUSH_REFS"
+  if [ "$CLAIM_STORE_ONLY" = 1 ]; then
+    echo "[club-arena pre-push] claim store push (claims only): OK"
+    exit 0
+  fi
+fi
+if [ -n "$PRE_PUSH_REFS" ]; then
+  exec < <(printf '%s\n' "$PRE_PUSH_REFS")
+else
+  exec </dev/null
+fi
+
 # ── One working tree per agent (rule 1a) ────────────────────────────────────
 # Runs FIRST, for the same reason it runs first on pre-commit: if this push
 # should not be coming from this tree at all, none of the content checks below
@@ -474,6 +504,10 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
     refs/heads/*)
       bash "$(git rev-parse --show-toplevel)/scripts/guard-merged-branch.sh" \
         "${REMOTE_REF#refs/heads/}" "$REMOTE" "$URL"
+      # Another session's live claim on this branch (docs/BRANCH-CLAIMS.md).
+      # Warns, never blocks; an unreadable store prints a note and moves on.
+      node "$CA_TREE_TOP/scripts/agents/claim-branch.mjs" check --warn-only \
+        --branch "${REMOTE_REF#refs/heads/}" --remote "$REMOTE" || true
       ;;
   esac
 

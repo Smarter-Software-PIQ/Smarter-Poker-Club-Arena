@@ -87,6 +87,9 @@ describe('the DDL-guard rehearsal never guesses', () => {
       'ca_live_tables_refuse_manual_ddl_held',
       'ca_backup_export_refuses_ddl',
       'ca_backup_export_refuses_drops',
+      'ca_manual_ddl_refused',
+      'ca_manual_ddl_refused_drops',
+      'ca_manual_ddl_refused_concurrent',
     ])
       expect(NOT_REHEARSED, name).toHaveProperty(name);
     expect(REFUSING_GUARDS).not.toContain('fn_ca_release_freeze_refuses_mgmt_api_ddl');
