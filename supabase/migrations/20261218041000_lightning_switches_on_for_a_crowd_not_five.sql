@@ -26,6 +26,8 @@
 -- through the original OFF conversion (settlement barrier, feeder reversion):
 -- seats, stacks and sessions keep their owners. No mode or seat is written here.
 
+-- @live-proof: (SELECT count(*) FROM pg_constraint WHERE conname = 'cash_games_lightning_switches_on_above_one_table' AND conrelid = 'public.cash_games'::regclass AND convalidated) = 1 AND position('''on_threshold'',5' in pg_get_functiondef('public.fn_cash_game_create_impl_20260905'::regproc)) = 0
+
 BEGIN;
 
 -- @probe-exempt: public.fn_cash_game_create_impl_20260905 runs only for an authenticated club owner with a live, unrevoked session (auth.uid() plus the session revocation check), which a migration cannot hold; the change is one jsonb expression, the DO block below re-reads the installed body and refuses the migration if it still stamps a threshold, and the CHECK constraint refuses any game row that would carry one
