@@ -40,6 +40,9 @@ function machine({ ssd1 = true, ssd2 = true, extra = [] as string[] } = {}) {
   const paths = new Set<string>([
     '/',
     '/Volumes',
+    '/bootdisk',
+    '/bootdisk/dev',
+    '/bootdisk/dev/club-arena',
     '/bootdisk/dev/club-arena/.git',
     // Compatibility scaffolds on the boot disk: they exist whether or not a drive is mounted over them.
     '/Volumes/SmarterWork',
@@ -131,11 +134,23 @@ describe('a worktree registration survives its drive dropping off the bus', () =
   function run(probe: ReturnType<typeof machine>['probe'], opts: { failLock?: boolean } = {}) {
     const calls: string[][] = [];
     const out: string[] = [];
+    // The fake git remembers the locks it was asked for, as git does: the second listing shows them.
+    const locks = new Set<string>();
+    const listing = () =>
+      LIST.split('\n')
+        .flatMap((line) =>
+          line.startsWith('worktree ') && locks.has(line.slice('worktree '.length))
+            ? [line, `locked ${PROTECT_REASON}`]
+            : [line]
+        )
+        .join('\n');
     const code = runSafePrune(['--repo', '/bootdisk/dev/club-arena'], {
       git: (_repo: string, args: string[]) => {
         calls.push(args);
-        if (args[1] === 'list') return { status: 0, stdout: LIST, stderr: '' };
+        if (args[1] === 'list') return { status: 0, stdout: listing(), stderr: '' };
         if (args[1] === 'lock' && opts.failLock) return { status: 128, stdout: '', stderr: 'nope' };
+        if (args[1] === 'lock') locks.add(args[args.length - 1]);
+        if (args[1] === 'unlock') locks.delete(args[args.length - 1]);
         return { status: 0, stdout: '', stderr: '' };
       },
       probe,
@@ -155,7 +170,8 @@ describe('a worktree registration survives its drive dropping off the bus', () =
     ]);
     const { code, calls } = run(machine().probe);
     expect(code).toBe(0);
-    expect(calls.map((c) => c[1])).toEqual(['list', 'prune']);
+    // The second listing is the look-again before the prune (nothing may have become absent meanwhile).
+    expect(calls.map((c) => c[1])).toEqual(['list', 'list', 'prune']);
   });
 
   it('with SSD1 gone it locks the SSD1 tree for the prune and unlocks it after (the 2026-11-22 case)', () => {
@@ -164,6 +180,7 @@ describe('a worktree registration survives its drive dropping off the bus', () =
     expect(calls).toEqual([
       ['worktree', 'list', '--porcelain'],
       ['worktree', 'lock', '--reason', PROTECT_REASON, river],
+      ['worktree', 'list', '--porcelain'],
       ['worktree', 'prune'],
       ['worktree', 'unlock', river],
     ]);
