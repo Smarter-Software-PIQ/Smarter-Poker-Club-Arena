@@ -680,191 +680,206 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      all in here, one at a time; a wager already clear of plates, actions and post-its must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
-  for (const vp of [
-    { label: 'small desktop', width: 1024, height: 768 },
-    DESKTOP,
-    { label: 'wide desktop', width: 1440, height: 900 },
-  ])
-    for (const seats of [6, 9] as const)
-      test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, on any chair`, async ({
-        page,
-      }) => {
-        test.setTimeout(180_000);
-        const measure = (chair: number) =>
-          page.evaluate((seatNumber) => {
-            const seat = document.querySelector<HTMLElement>(`[data-seat-num="${seatNumber}"]`)!;
-            const marker = seat.querySelector<HTMLElement>('.seat__note-marker');
-            const group = seat.querySelector<HTMLElement>('.seat__wager-group')!;
-            const wager =
-              getComputedStyle(group).display !== 'contents'
-                ? group
-                : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
-            const w = wager.getBoundingClientRect();
-            // A plain wager may now slide only if its actual inherited
-            // rectangle would cover a player readout or board.
-            const delta = (axis: string) => {
-              const key = '--bet-offset-' + axis;
-              return (
-                parseFloat(getComputedStyle(wager).getPropertyValue(key)) -
-                parseFloat(getComputedStyle(wager.parentElement!).getPropertyValue(key))
-              );
-            };
-            const x = w.left - delta('x'),
-              y = w.top - delta('y');
-            const blockers = Array.from(
-              document.querySelectorAll(
-                '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
-              )
-            ).filter((el) => {
-              const r = el.getBoundingClientRect();
-              return (
-                r.width &&
-                r.height &&
-                x < r.right + 1.5 &&
-                x + w.width > r.left - 1.5 &&
-                y < r.bottom + 1.5 &&
-                y + w.height > r.top - 1.5
-              );
-            });
-            const obstructed = blockers.length > 0;
-            // What the unslid wager would touch, and by how much, for the report.
-            const blockedBy = blockers.map((el) => {
-              const r = el.getBoundingClientRect();
-              const overlapX = Math.min(x + w.width, r.right) - Math.max(x, r.left);
-              const overlapY = Math.min(y + w.height, r.bottom) - Math.max(y, r.top);
-              return `${String(el.className).split(' ')[0]} in ${
-                el.closest<HTMLElement>('.seat')?.dataset.seatNum ?? 'board'
-              } [${[r.left, r.top, r.width, r.height].map((n) => n.toFixed(1))}] overlap ${overlapX.toFixed(2)} x ${overlapY.toFixed(2)}`;
-            });
-            let covered = 0;
-            const under = new Set<string>();
-            let markerBox: number[] = [];
-            if (marker) {
-              const g = marker.getBoundingClientRect();
-              markerBox = [g.left, g.top, g.width, g.height].map((n) => Math.round(n * 10) / 10);
-              for (let p = 1; p < 6; p++)
-                for (let q = 1; q < 6; q++) {
-                  const hit = document.elementFromPoint(
-                    g.left + (g.width * p) / 6,
-                    g.top + (g.height * q) / 6
-                  );
-                  if (!hit || !marker.contains(hit)) {
-                    covered++;
-                    under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+  /* ONE OF THESE AT A TIME (2026-12-18). Each case below mounts the live
+     table ten or sixteen times, and every mount runs the table's full
+     placement pass (seconds in WebKit). Sharded by test under fullyParallel,
+     all six landed in one shard and four started in the same second on a
+     four-worker, two-core runner; the WebKit pages then went 5 to 14 s
+     without a single frame while no script task ran longer than 250 ms
+     (CSS Beat general shard 9, runs of 2026-12-18: "no frame for 8343ms",
+     portraits never sized, test timeouts), and unrelated cases in the same
+     shard timed out with them. Run in order inside one worker per browser,
+     the heavy cases no longer starve each other or the shard. Every case
+     still runs, and a failure is retried on its own. */
+  test.describe(() => {
+    test.describe.configure({ mode: 'default' });
+    for (const vp of [
+      { label: 'small desktop', width: 1024, height: 768 },
+      DESKTOP,
+      { label: 'wide desktop', width: 1440, height: 900 },
+    ])
+      for (const seats of [6, 9] as const)
+        test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, on any chair`, async ({
+          page,
+        }) => {
+          test.setTimeout(180_000);
+          const measure = (chair: number) =>
+            page.evaluate((seatNumber) => {
+              const seat = document.querySelector<HTMLElement>(`[data-seat-num="${seatNumber}"]`)!;
+              const marker = seat.querySelector<HTMLElement>('.seat__note-marker');
+              const group = seat.querySelector<HTMLElement>('.seat__wager-group')!;
+              const wager =
+                getComputedStyle(group).display !== 'contents'
+                  ? group
+                  : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
+              const w = wager.getBoundingClientRect();
+              // A plain wager may now slide only if its actual inherited
+              // rectangle would cover a player readout or board.
+              const delta = (axis: string) => {
+                const key = '--bet-offset-' + axis;
+                return (
+                  parseFloat(getComputedStyle(wager).getPropertyValue(key)) -
+                  parseFloat(getComputedStyle(wager.parentElement!).getPropertyValue(key))
+                );
+              };
+              const x = w.left - delta('x'),
+                y = w.top - delta('y');
+              const blockers = Array.from(
+                document.querySelectorAll(
+                  '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
+                )
+              ).filter((el) => {
+                const r = el.getBoundingClientRect();
+                return (
+                  r.width &&
+                  r.height &&
+                  x < r.right + 1.5 &&
+                  x + w.width > r.left - 1.5 &&
+                  y < r.bottom + 1.5 &&
+                  y + w.height > r.top - 1.5
+                );
+              });
+              const obstructed = blockers.length > 0;
+              // What the unslid wager would touch, and by how much, for the report.
+              const blockedBy = blockers.map((el) => {
+                const r = el.getBoundingClientRect();
+                const overlapX = Math.min(x + w.width, r.right) - Math.max(x, r.left);
+                const overlapY = Math.min(y + w.height, r.bottom) - Math.max(y, r.top);
+                return `${String(el.className).split(' ')[0]} in ${
+                  el.closest<HTMLElement>('.seat')?.dataset.seatNum ?? 'board'
+                } [${[r.left, r.top, r.width, r.height].map((n) => n.toFixed(1))}] overlap ${overlapX.toFixed(2)} x ${overlapY.toFixed(2)}`;
+              });
+              let covered = 0;
+              const under = new Set<string>();
+              let markerBox: number[] = [];
+              if (marker) {
+                const g = marker.getBoundingClientRect();
+                markerBox = [g.left, g.top, g.width, g.height].map((n) => Math.round(n * 10) / 10);
+                for (let p = 1; p < 6; p++)
+                  for (let q = 1; q < 6; q++) {
+                    const hit = document.elementFromPoint(
+                      g.left + (g.width * p) / 6,
+                      g.top + (g.height * q) / 6
+                    );
+                    if (!hit || !marker.contains(hit)) {
+                      covered++;
+                      under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+                    }
                   }
-                }
-            }
-            const others = Array.from(
-              document.querySelectorAll(
-                '.seat__info, .seat__position-badge, .seat__action, .seat__cards .seat__card'
-              )
-            ).filter((el) => {
-              const o = el.getBoundingClientRect();
-              return (
-                o.width > 0 &&
-                w.left < o.right &&
-                o.left < w.right &&
-                w.top < o.bottom &&
-                o.top < w.bottom
-              );
-            }).length;
-            return {
-              covered,
-              under: [...under],
-              markerBox,
-              allMarkers: Array.from(document.querySelectorAll('.seat__note-marker'), (m) => {
-                const r = m.getBoundingClientRect();
-                return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10);
-              }),
-              allIn: seat.classList.contains('seat--all_in'),
-              puck: !!seat.querySelector('.seat__allin-puck'),
-              box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
-              // Firefox rounds transformed edges separately. Compare the exact
-              // layout size and transform scale, independent of translation.
-              size: [
-                getComputedStyle(wager).width,
-                getComputedStyle(wager).height,
-                ...Array.from(
-                  new DOMMatrix(
-                    getComputedStyle(wager).transform === 'none'
-                      ? undefined
-                      : getComputedStyle(wager).transform
-                  ).toFloat64Array()
-                ).slice(0, 12),
-              ],
-              obstructed,
-              blockedBy,
-              unslid: [x, y, w.width, w.height].map((n) => Math.round(n * 10) / 10),
-              slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
-              others,
-            };
-          }, chair);
-        let slides = 0;
-        for (let aggressor = 1; aggressor < seats; aggressor++) {
-          const chair = aggressor + 1;
-          const who = `${vp.label} ${seats}-max chair ${chair}`;
-          // The same shove with no note on anybody: where the geometry rests it.
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: {}, aggressorAllIn: true, aggressor },
-            vp
-          );
-          const plain = await measure(chair);
-          expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
-          expect(
-            plain.slid,
-            `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)})`
-          ).toBe(plain.obstructed);
-          expect(
-            plain.others,
-            `${who}: no wager over a plate, action or card even without notes`
-          ).toBe(0);
-
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-            vp
-          );
-          const noted = await measure(chair);
-          expect(
-            noted.covered,
-            `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
-          ).toBe(0);
-          if (noted.slid) {
-            slides++;
-            // It made room without landing on a plate, a tag or a card.
-            expect(noted.others, `${who}: the slid wager rests on another box`).toBeLessThanOrEqual(
-              plain.others
+              }
+              const others = Array.from(
+                document.querySelectorAll(
+                  '.seat__info, .seat__position-badge, .seat__action, .seat__cards .seat__card'
+                )
+              ).filter((el) => {
+                const o = el.getBoundingClientRect();
+                return (
+                  o.width > 0 &&
+                  w.left < o.right &&
+                  o.left < w.right &&
+                  w.top < o.bottom &&
+                  o.top < w.bottom
+                );
+              }).length;
+              return {
+                covered,
+                under: [...under],
+                markerBox,
+                allMarkers: Array.from(document.querySelectorAll('.seat__note-marker'), (m) => {
+                  const r = m.getBoundingClientRect();
+                  return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10);
+                }),
+                allIn: seat.classList.contains('seat--all_in'),
+                puck: !!seat.querySelector('.seat__allin-puck'),
+                box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+                // Firefox rounds transformed edges separately. Compare the exact
+                // layout size and transform scale, independent of translation.
+                size: [
+                  getComputedStyle(wager).width,
+                  getComputedStyle(wager).height,
+                  ...Array.from(
+                    new DOMMatrix(
+                      getComputedStyle(wager).transform === 'none'
+                        ? undefined
+                        : getComputedStyle(wager).transform
+                    ).toFloat64Array()
+                  ).slice(0, 12),
+                ],
+                obstructed,
+                blockedBy,
+                unslid: [x, y, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+                slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
+                others,
+              };
+            }, chair);
+          let slides = 0;
+          for (let aggressor = 1; aggressor < seats; aggressor++) {
+            const chair = aggressor + 1;
+            const who = `${vp.label} ${seats}-max chair ${chair}`;
+            // The same shove with no note on anybody: where the geometry rests it.
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: {}, aggressorAllIn: true, aggressor },
+              vp
             );
-            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-          } else if (noted.box.join() !== plain.box.join()) {
-            /* The table's own allocator counts every post-it as an obstacle,
+            const plain = await measure(chair);
+            expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
+            expect(
+              plain.slid,
+              `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)})`
+            ).toBe(plain.obstructed);
+            expect(
+              plain.others,
+              `${who}: no wager over a plate, action or card even without notes`
+            ).toBe(0);
+
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+              vp
+            );
+            const noted = await measure(chair);
+            expect(
+              noted.covered,
+              `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
+            ).toBe(0);
+            if (noted.slid) {
+              slides++;
+              // It made room without landing on a plate, a tag or a card.
+              expect(
+                noted.others,
+                `${who}: the slid wager rests on another box`
+              ).toBeLessThanOrEqual(plain.others);
+              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
+            } else if (noted.box.join() !== plain.box.join()) {
+              /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
                (WebKit, 1024px six-max top chair, 2026-12-03). That is allowed
                only to make room for a post-it: where it rested without the
                notes it would have touched one. Same size, on nothing new. */
-            const [x, y, w, h] = plain.box;
-            const touched = noted.allMarkers.filter(
-              ([mx, my, mw, mh]) =>
-                x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3
-            );
-            expect(
-              touched.length,
-              `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
-            ).toBeGreaterThan(0);
-            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-            expect(
-              noted.others,
-              `${who}: the moved wager rests on another box`
-            ).toBeLessThanOrEqual(plain.others);
+              const [x, y, w, h] = plain.box;
+              const touched = noted.allMarkers.filter(
+                ([mx, my, mw, mh]) =>
+                  x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3
+              );
+              expect(
+                touched.length,
+                `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
+              ).toBeGreaterThan(0);
+              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
+              expect(
+                noted.others,
+                `${who}: the moved wager rests on another box`
+              ).toBeLessThanOrEqual(plain.others);
+            }
           }
-        }
-        // The full-ring desktop is where the old layout failed (chairs 3 and 8).
-        if (seats === 9 && vp.width >= 1024)
-          expect(slides, 'the mid-side chairs needed the slide').toBeGreaterThanOrEqual(2);
-      });
+          // The full-ring desktop is where the old layout failed (chairs 3 and 8).
+          if (seats === 9 && vp.width >= 1024)
+            expect(slides, 'the mid-side chairs needed the slide').toBeGreaterThanOrEqual(2);
+        });
+  });
 
   for (const vp of [...PHONES, DESKTOP])
     test(`${vp.label}: the note preview opens on the post-it, stays where it is put, and never covers the action bar`, async ({

@@ -122,6 +122,10 @@ describe('the table layout settles in a bounded number of passes', () => {
     expect(settle).toMatch(
       /portraitsNeverSized: unsizedPortraits\(\),\s*withinMs: PORTRAIT_BUDGET_MS,[\s\S]{0,600}portraits: Array\.from\(/
     );
+    // The ten- and sixteen-mount wager cases run one at a time per browser.
+    expect(settle).toMatch(
+      /test\.describe\(\(\) => \{\s*test\.describe\.configure\(\{ mode: 'default' \}\);\s*for \(const vp of \[\s*\{ label: 'small desktop'/
+    );
     // The motion budget itself is unchanged.
     expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
   });
