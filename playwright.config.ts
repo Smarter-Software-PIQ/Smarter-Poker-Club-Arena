@@ -106,8 +106,10 @@ export default defineConfig({
       /* The note post-it runs here too (2026-12-02): it was reported on an
          iPhone, and stacking, clamp() and aspect-ratio are the engine's own
          answer. The spec sets each viewport itself. */
+      /* The chips hold still here too (2026-12-18): the flip was recorded on
+         an iPhone with Reduce Motion on. */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|the-chips-hold-still-on-the-felt)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

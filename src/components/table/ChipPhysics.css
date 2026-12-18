@@ -449,6 +449,12 @@
     var(--cp-ease-gravity) forwards;
 }
 
+/* The amount leaves with its chips. Printed beside the stack, it stayed on the
+   felt as a bare "478" for the whole sweep (Dan 2026-12-18). */
+.cp--collect .cp-amount {
+  visibility: hidden;
+}
+
 @keyframes cpCollect {
   0% {
     transform: translate(0, 0) scale(1);

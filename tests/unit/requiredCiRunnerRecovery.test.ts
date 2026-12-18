@@ -1850,7 +1850,9 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
       // Repinned 2026-12-17: the three CSS Beat jobs also run on main's daily
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-      'css-beats-e2e': '2b2577e34a61e68f22f57e09387d94e1b1bbfb5e7b264bfa4f1f0713e4b414d6',
+      // 2026-12-18: and the bets on the felt, read as each frame is drawn
+      // (tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts).
+      'css-beats-e2e': 'c0568c7e435fcde81b3123ad1d58e3efb7e90197bb9bb5e2df62fec5aa8c33dc',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
       'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
