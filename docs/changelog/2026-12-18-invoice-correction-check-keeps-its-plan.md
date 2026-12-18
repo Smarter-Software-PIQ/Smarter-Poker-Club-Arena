@@ -24,8 +24,8 @@ signature, volatility, definer, search_path, owner and grants. Proved on
 production before the file: `fn_messenger_invoice_visible_to` over the 4,545
 invoices behind that inbox, 5,588 ms with the live helper and 384 ms with a
 PL/pgSQL copy, 0 differing answers. The migration's probe checks the new body
-against the old SQL body on every correction invoice and the newest ordinary
-invoices before it commits.
+against the old SQL body on every correction invoice and 200 ordinary invoices
+before it commits.
 
 ## Why it broke, and the guard
 The helper was written as a one-line SQL function, which is the cheap shape for

@@ -1,6 +1,6 @@
 -- 20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql
 -- @replaces-md5: public.fn_accounting_correction_is_unverified(uuid)=c199422b447ff87c8438e21f065111af
--- @live-proof: EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_accounting_correction_is_unverified(uuid)'::regprocedure AND prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AND prosecdef AND provolatile = 's' AND proconfig = ARRAY['search_path=public'] AND position('KEEPS ITS PLAN 2026-12-18' in prosrc) > 0 AND proacl::text[] = ARRAY['postgres=X/postgres'])
+-- @live-proof: md5(pg_get_functiondef('public.fn_accounting_correction_is_unverified(uuid)'::regprocedure)) = '0548f63ddde92260e4b989ce5f66fd65' AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_accounting_correction_is_unverified(uuid)'::regprocedure AND prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AND prosecdef AND provolatile = 's' AND proconfig = ARRAY['search_path=public'] AND position('KEEPS ITS PLAN 2026-12-18' in prosrc) > 0 AND proacl::text[] = ARRAY['postgres=X/postgres'])
 --
 -- THE LAST SLOW INBOX CASE (third pass on 20261218001243 / 20261218043137).
 -- After the second pass the largest accounting inbox (4,616 conversations)
@@ -61,7 +61,8 @@ END $function$;
 
 -- @probe-for: public.fn_accounting_correction_is_unverified
 -- Runs the new body on correction invoices of every shape and on ordinary
--- invoices, and refuses the file if any answer differs from the old SQL body.
+-- invoices (200 by id), and refuses the file if any answer differs from the old
+-- SQL body.
 DO $probe$
 DECLARE
   v_checked int := 0;
@@ -78,7 +79,7 @@ BEGIN
       WHERE l.category = 'correction' AND i.invoice_type <> 'accounting_correction'
       ORDER BY i.id LIMIT 100)
     UNION
-    (SELECT i.id FROM public.settlement_invoices i ORDER BY i.created_at DESC LIMIT 200)
+    (SELECT i.id FROM public.settlement_invoices i ORDER BY i.id DESC LIMIT 200)
   ), answers AS (
     SELECT s.id,
            public.fn_accounting_correction_is_unverified(s.id) AS got,
