@@ -69,10 +69,12 @@ export class HorseDecisionRecordsSpill<Row extends { played_at?: unknown }> {
     this.directory = options.directory;
     this.maxRows = options.maxRows;
     this.maxBytes = options.maxBytes;
-    // Start time first so file names sort oldest process first, then oldest segment first.
+    // Start time first so file names sort oldest process first, then oldest segment first. The process id and the
+    // monotonic clock tell two processes started in the same millisecond apart (no random draw: a file name is not
+    // a decision, and every draw in the engine is declared).
     this.owner =
       options.owner ??
-      `${String(Date.now()).padStart(15, '0')}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+      `${String(Date.now()).padStart(15, '0')}-${process.pid}-${process.hrtime.bigint().toString(36)}`;
   }
 
   /** Rows on disk, in segments this process will replay. */

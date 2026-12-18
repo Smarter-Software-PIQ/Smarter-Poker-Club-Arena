@@ -351,6 +351,16 @@ function takeOldest(): Held {
   return item;
 }
 
+/**
+ * A disk move whose completion threw (it cannot: the spill never rejects and the completions only count and queue)
+ * still ends: the one-move-at-a-time flag is released, so the hold can never be stuck behind it.
+ */
+function diskMoveEnded(mine: number): void {
+  if (mine !== generation) return;
+  spillBusy = false;
+  readingRows = 0;
+}
+
 /** Moves rows between memory and disk. One disk call at a time; never awaited by a hand. */
 function moveRows(): void {
   if (spillBusy) return;
@@ -364,27 +374,29 @@ function moveRows(): void {
       const onDisk = theSpill().rows;
       const reading = theSpill().readOldest();
       readingRows = onDisk - theSpill().rows;
-      void reading.then((read) => {
-        if (mine !== generation) return;
-        spillBusy = false;
-        readingRows = 0;
-        if (read) {
-          noteLost('spill_failed', read.lost);
-          tally.spillRowsTaken += read.taken;
-          const seqs = read.adopted ? null : (spilledSeqs.shift() ?? null);
-          read.rows.forEach((row, at) => {
-            if (!row || typeof row.hand_id !== 'string' || !Array.isArray(row.decisions)) {
-              noteLost('spill_failed');
-              return;
-            }
-            // Older than anything in memory behind the head: they join the head, in the order they were written,
-            // under the arrival numbers they were paged out with.
-            memoryDecisions += row.decisions.length;
-            head.push({ seq: seqs?.[at] ?? ++adoptedSeq, row, refusals: 0, late: true });
-          });
-        }
-        pump();
-      });
+      void reading
+        .then((read) => {
+          if (mine !== generation) return;
+          spillBusy = false;
+          readingRows = 0;
+          if (read) {
+            noteLost('spill_failed', read.lost);
+            tally.spillRowsTaken += read.taken;
+            const seqs = read.adopted ? null : (spilledSeqs.shift() ?? null);
+            read.rows.forEach((row, at) => {
+              if (!row || typeof row.hand_id !== 'string' || !Array.isArray(row.decisions)) {
+                noteLost('spill_failed');
+                return;
+              }
+              // Older than anything in memory behind the head: they join the head, in the order they were written,
+              // under the arrival numbers they were paged out with.
+              memoryDecisions += row.decisions.length;
+              head.push({ seq: seqs?.[at] ?? ++adoptedSeq, row, refusals: 0, late: true });
+            });
+          }
+          pump();
+        })
+        .catch(() => diskMoveEnded(mine));
       return;
     }
     if (writingRows === 0 && tail.length > 0) {
@@ -417,7 +429,8 @@ function moveRows(): void {
           spillRefusedUntil = Date.now() + HORSE_DECISION_RECORDS_SPILL_RETRY_MS;
         }
         pump();
-      });
+      })
+      .catch(() => diskMoveEnded(mine));
   }
 }
 
@@ -493,7 +506,8 @@ function adoptLeftovers(): Promise<void> {
       tally.spillRowsAdopted += rows;
       draining = true;
       pump();
-    });
+    })
+    .catch(() => undefined);
 }
 
 /** Sends what may be sent now, oldest first. Synchronous up to each write's own first await; never throws. */
