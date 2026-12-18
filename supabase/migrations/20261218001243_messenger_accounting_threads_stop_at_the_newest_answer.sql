@@ -140,4 +140,10 @@ BEGIN
    ) visible ON true;
 END $function$;
 
+-- The grants production holds today (postgres, service_role, authenticated),
+-- stated so the definer hardening rule can read them.
+REVOKE ALL ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) FROM anon;
+GRANT EXECUTE ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) TO authenticated, service_role;
+
 COMMIT;
