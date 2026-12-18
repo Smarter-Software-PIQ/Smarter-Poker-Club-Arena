@@ -98,8 +98,8 @@ function blankLiterals(s) {
         else if (s[j] === ch) break;
         else j++;
       }
-      const close = Math.min(j, s.length - 1);
-      out += ch + ' '.repeat(Math.max(0, close - i - 1)) + (j < s.length ? ch : '');
+      // An unterminated literal runs to the end, blanked to the same length.
+      out += j < s.length ? ch + ' '.repeat(j - i - 1) + ch : ch + ' '.repeat(s.length - i - 1);
       i = j + 1;
       continue;
     }
@@ -192,7 +192,33 @@ function tagFor(texts) {
  * each in its own savepoint so a raising proof is a named answer, not a dead
  * script. Output lines: `ca-proof\t<proof#>\t<part#>\t<t|f|null|error>\t<reads_rows>\t<text>`.
  */
+/**
+ * A proof as the line wrote it, made one boolean expression: cut at its first
+ * semicolon or trailing comment, and a proof written as a whole SELECT statement asked
+ * as a scalar subquery (production's own reader is a SELECT of the expression).
+ */
+export function normalizeProof(proof) {
+  let x = String(proof).trim();
+  // Cut at the first semicolon or line comment outside a literal (a proof
+  // line may end "...; -- why").
+  const blank = blankLiterals(x);
+  if (blank.length === x.length) {
+    const cuts = [blank.indexOf(';'), blank.indexOf('--')].filter((n) => n >= 0);
+    if (cuts.length) x = x.slice(0, Math.min(...cuts)).trimEnd();
+  }
+  while (x.endsWith(';')) x = x.slice(0, -1).trimEnd();
+  return /^select\b/i.test(x) ? `(${x})` : x;
+}
+
+/** Is a conjunct a pin on a definition's text (md5 or position of a body)? */
+export function pinsDefinitionText(conjunct) {
+  return /pg_get_(?:functiondef|viewdef|triggerdef|indexdef|constraintdef)\s*\(/i.test(
+    String(conjunct)
+  );
+}
+
 export function proofSQL(file, proofs) {
+  proofs = proofs.map(normalizeProof);
   const rows = [];
   proofs.forEach((proof, p) => {
     rows.push({ p, k: 0, expr: proof, rowsRead: readsRows(proof) });
@@ -228,7 +254,9 @@ ROLLBACK;
  * @returns {{verdict: 'pass'|'fail'|'none', proofs: object[], notJudged: string[], failures: string[]}}
  */
 export function judgeProofs(proofs, output) {
-  if (proofs.length === 0) return { verdict: 'none', proofs: [], notJudged: [], failures: [] };
+  if (proofs.length === 0)
+    return { verdict: 'none', proofs: [], notJudged: [], failures: [], behaviour: [] };
+  proofs = proofs.map(normalizeProof);
   const answers = new Map();
   for (const line of String(output).split('\n')) {
     const at = line.indexOf('ca-proof\t');
@@ -241,12 +269,14 @@ export function judgeProofs(proofs, output) {
     });
   }
   const failures = [];
+  const behaviour = [];
   const notJudged = [];
   const out = [];
   proofs.forEach((proof, p) => {
     const whole = answers.get(`${p}:0`);
     if (!whole) {
       failures.push(`proof ${p + 1}: no answer (the proof script did not run)`);
+      behaviour.push(`proof ${p + 1}: no answer (the proof script did not run)`);
       out.push({ proof: p + 1, verdict: 'fail' });
       return;
     }
@@ -268,13 +298,24 @@ export function judgeProofs(proofs, output) {
       out.push({ proof: p + 1, verdict: 'not-judged' });
       return;
     }
-    for (const a of structural)
-      failures.push(
-        a ? `proof ${p + 1}: ${a.value} <= ${a.text}` : `proof ${p + 1}: a conjunct had no answer`
-      );
+    for (const a of structural) {
+      const said = a
+        ? `proof ${p + 1}: ${a.value} <= ${a.text}`
+        : `proof ${p + 1}: a conjunct had no answer`;
+      failures.push(said);
+      // A later file may legitimately replace a body an earlier one pinned;
+      // anything else that turns false is behaviour (see the shell's end check).
+      if (!a || a.value !== 'f' || !pinsDefinitionText(a.text)) behaviour.push(said);
+    }
     out.push({ proof: p + 1, verdict: 'fail' });
   });
-  return { verdict: failures.length ? 'fail' : 'pass', proofs: out, notJudged, failures };
+  return {
+    verdict: failures.length ? 'fail' : 'pass',
+    proofs: out,
+    notJudged,
+    failures,
+    behaviour,
+  };
 }
 
 const lines = (path) =>
@@ -312,6 +353,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         ...result.failures.map((f) => `${f} (@rehearsal-schema-only-exempt: ${exempt})`)
       );
       result.failures = [];
+      result.behaviour = [];
       result.proofs = result.proofs.map((x) =>
         x.verdict === 'fail' ? { ...x, verdict: 'not-judged' } : x
       );

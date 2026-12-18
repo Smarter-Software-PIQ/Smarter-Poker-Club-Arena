@@ -103,12 +103,21 @@ for f in "${MINE[@]}"; do
   esac
 done
 
+# At the end of the queue a later file of the same pull request may replace a
+# body an earlier file pinned (md5 or text of a definition): that is named.
+# Any other conjunct that turned false means a later file undid what an
+# earlier one proved, and fails.
 for f in "${!PROVEN[@]}"; do
   v="$(ask_proofs "$f" end-of-queue)"
   if [ "$v" != pass ] && [ "$v" != not-judged ]; then
-    FAIL=1
-    say "- **REFUSED** \`$f\`: its \`-- @live-proof:\` held right after it installed and is FALSE at the end of this pull request's queue (a later file of the pull request undid it):"
-    jq -r '.failures[] | "  - " + .' "$EVIDENCE/$f.proofs.end-of-queue.json" | cut -c1-500 | while IFS= read -r l; do say "$l"; done
+    if [ "$(jq '.behaviour | length' "$EVIDENCE/$f.proofs.end-of-queue.json")" -gt 0 ]; then
+      FAIL=1
+      say "- **REFUSED** \`$f\`: its \`-- @live-proof:\` held right after it installed and is FALSE at the end of this pull request's queue (a later file of the pull request undid it):"
+      jq -r '.behaviour[] | "  - " + .' "$EVIDENCE/$f.proofs.end-of-queue.json" | cut -c1-500 | while IFS= read -r l; do say "$l"; done
+    else
+      say "- \`$f\`: a later file of this pull request replaced a definition its proof pins (expected for a body a later file rewrites):"
+      jq -r '.failures[] | "  - " + .' "$EVIDENCE/$f.proofs.end-of-queue.json" | cut -c1-300 | while IFS= read -r l; do say "$l"; done
+    fi
   fi
 done
 

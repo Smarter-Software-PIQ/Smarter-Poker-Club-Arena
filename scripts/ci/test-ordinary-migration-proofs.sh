@@ -10,7 +10,10 @@
 #      unrelated pull request;
 #   5. two files of one pull request where the second undoes the first's proof
 #      fail at the end of the queue (the #13646 / #13648 shape);
-#   6. a pull request with no ordinary migration passes with nothing to prove.
+#   6. a pull request with no ordinary migration passes with nothing to prove;
+#   7. a later file of the same pull request that rewrites a body an earlier
+#      file pinned is named, not failed, and a proof written as a whole SELECT
+#      statement with a semicolon is asked as one expression.
 # Usage: PG_BIN=/usr/lib/postgresql/17/bin bash scripts/ci/test-ordinary-migration-proofs.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -58,6 +61,8 @@ FALSE=20991231200003_ord_proof_false_proof.sql
 BROKEN=20991231200004_ord_proof_broken_probe.sql
 FIRST=20991231200005_ord_proof_first_of_two.sql
 SECOND=20991231200006_ord_proof_second_undoes_the_first.sql
+PIN=20991231200007_ord_proof_pins_a_body.sql
+REWRITE=20991231200008_ord_proof_rewrites_the_pinned_body.sql
 
 # 1
 dir="$(case_db good "$GOOD" -- "$Q")"
@@ -99,3 +104,10 @@ dir="$(case_db none -- "$Q")"
 expect_exit 0 none "$dir" 6.log
 S none | grep -q 'nothing to prove' || fail 'a pull request with no ordinary migration did not pass with nothing to prove'
 pass 'a pull request with no ordinary migration passes with nothing to prove'
+
+# 7
+dir="$(case_db pinned "$PIN" "$REWRITE")"
+expect_exit 0 pinned "$dir" 7.log
+S pinned | grep -q "\`$PIN\`: a later file of this pull request replaced a definition its proof pins" || fail 'the replaced pin was not named'
+S pinned | grep -q "\`$REWRITE\`: installed, its probes ran (0 @probe-for block(s)), every \`@live-proof\` is TRUE" || fail 'a SELECT-statement proof was not asked as one expression'
+pass 'a later file rewriting a pinned body is named, not failed; a SELECT-statement proof with a semicolon is asked whole'

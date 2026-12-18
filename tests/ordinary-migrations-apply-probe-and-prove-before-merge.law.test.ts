@@ -19,6 +19,8 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import {
   judgeProofs,
+  normalizeProof,
+  pinsDefinitionText,
   planOrdinary,
   proofSQL,
   readsRows,
@@ -120,6 +122,28 @@ describe('a live proof is judged conjunct by conjunct', () => {
     expect(judgeProofs([], '').verdict).toBe('none');
   });
 
+  it('a SELECT-statement proof is one expression, and a replaced pin is not behaviour', () => {
+    expect(normalizeProof('SELECT a = 1 AND b;;')).toBe('(SELECT a = 1 AND b)');
+    // #13683's line: "SELECT md5(...) = '...' AND ...; -- post-images over ..."
+    expect(normalizeProof("SELECT md5(x) = 'a' AND y; -- over production's pin")).toBe(
+      "(SELECT md5(x) = 'a' AND y)"
+    );
+    expect(normalizeProof("SELECT md5(x) = 'a;b--c' AND y; -- post-images")).toBe(
+      "(SELECT md5(x) = 'a;b--c' AND y)"
+    );
+    expect(topLevelConjuncts(normalizeProof('SELECT a = 1 AND b;'))).toHaveLength(1);
+    expect(normalizeProof("to_regclass('t') IS NOT NULL")).toBe("to_regclass('t') IS NOT NULL");
+    expect(pinsDefinitionText("md5(pg_get_functiondef('public.f()'::regprocedure)) = 'x'")).toBe(
+      true
+    );
+    expect(pinsDefinitionText('public.f() = 5')).toBe(false);
+    const pin = "md5(pg_get_functiondef('public.f()'::regprocedure)) = 'x'";
+    const pinFalse = `NOTICE:  ca-proof\t0\t0\tf\tf\t${pin}`;
+    expect(judgeProofs([pin], pinFalse).behaviour).toEqual([]);
+    const behaviourFalse = 'NOTICE:  ca-proof\t0\t0\tf\tf\tpublic.f() = 5';
+    expect(judgeProofs(['public.f() = 5'], behaviourFalse).behaviour).toHaveLength(1);
+  });
+
   it('every conjunct is asked read-only, inside its own exception block', () => {
     const sql = proofSQL('20261218000000_x.sql', [
       "to_regclass('public.t') IS NOT NULL AND public.f() = 1",
@@ -192,6 +216,7 @@ describe('the job is wired, trusted and required', () => {
     const t = read('scripts/ci/test-ordinary-migration-proofs.sh');
     expect(t).toContain('20991231200006_ord_proof_second_undoes_the_first.sql');
     expect(t).toContain('the #13646 / #13648 shape');
+    expect(t).toContain('20991231200008_ord_proof_rewrites_the_pinned_body.sql');
   });
 });
 
