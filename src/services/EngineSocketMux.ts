@@ -472,6 +472,10 @@ class EngineSocketMuxImpl {
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private stateProbeResumeAt = 0;
+  /** Null when multi-table focus tracking is inactive (all tables default to focused=true). */
+  private focusedTables: Set<string> | null = null;
+  /** Last `SET_TABLE_FOCUS` boolean sent on the active physical socket per tableId. */
+  private sentFocusByTable = new Map<string, boolean>();
   private readonly onOffline = () => this.closeOfflineTransport();
   private readonly onWake = (event?: Event) => {
     const nativeResume = event?.type === NATIVE_RESUME_EVENT && isNativeAppActive();
@@ -738,6 +742,7 @@ class EngineSocketMuxImpl {
   private teardownPhysical(code: number, reason: string): void {
     const dead = this.ws;
     this.ws = null;
+    this.sentFocusByTable.clear();
     this.stopWatchdog();
     if (dead) {
       try {
@@ -827,6 +832,7 @@ class EngineSocketMuxImpl {
     // A superseded client's delayed disconnect must not evict its successor.
     if (this.facades.get(tableId) !== facade) return;
     this.facades.delete(tableId);
+    this.sentFocusByTable.delete(tableId);
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify({ type: 'UNSUBSCRIBE', tableId }));
@@ -867,6 +873,50 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /**
+   * Explicitly update one subscribed table's foreground/background focus hint
+   * over `/ws/multi` (`SET_TABLE_FOCUS`). Speculative warm facades stay focused
+   * so entry probes always receive immediate state.
+   */
+  setTableFocus(tableId: string, focused: boolean): void {
+    if (this.focusedTables !== null) {
+      if (focused) this.focusedTables.add(tableId);
+      else this.focusedTables.delete(tableId);
+    }
+    this.dispatchTableFocus(tableId, focused);
+  }
+
+  /**
+   * Synchronize the full set of visible foreground tables from `MultiTablePage`.
+   * Passing `null` restores unmanaged mode (`focused: true` for all open tables).
+   */
+  syncFocusedTables(focusedTableIds: ReadonlySet<string> | null): void {
+    this.focusedTables = focusedTableIds === null ? null : new Set(focusedTableIds);
+    for (const [tableId, facade] of this.facades) {
+      if (facade.readyState === 3 || facade.isWarmSubscription()) continue;
+      const shouldFocus = this.focusedTables === null || this.focusedTables.has(tableId);
+      this.dispatchTableFocus(tableId, shouldFocus);
+    }
+  }
+
+  private isTableFocused(tableId: string): boolean {
+    return this.focusedTables === null || this.focusedTables.has(tableId);
+  }
+
+  private dispatchTableFocus(tableId: string, focused: boolean): void {
+    const facade = this.facades.get(tableId);
+    if (!facade || facade.readyState === 3 || facade.isWarmSubscription()) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const prev = this.sentFocusByTable.get(tableId) ?? true;
+    if (prev === focused) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'SET_TABLE_FOCUS', tableId, focused }));
+      this.sentFocusByTable.set(tableId, focused);
+    } catch {
+      /* physical onclose will fan out */
+    }
+  }
+
   private subscribe(tableId: string): void {
     try {
       // LIGHTNING PHASE 8: a Lightning room's SUBSCRIBE says which device this is.
@@ -876,6 +926,11 @@ class EngineSocketMuxImpl {
           platform ? { type: 'SUBSCRIBE', tableId, platform } : { type: 'SUBSCRIBE', tableId }
         )
       );
+      this.sentFocusByTable.delete(tableId);
+      const facade = this.facades.get(tableId);
+      if (facade && !facade.isWarmSubscription() && !this.isTableFocused(tableId)) {
+        this.dispatchTableFocus(tableId, false);
+      }
     } catch {
       /* physical onclose will fan out */
     }
@@ -1078,6 +1133,7 @@ class EngineSocketMuxImpl {
        */
       if (this.ws !== ws) return;
       this.ws = null;
+      this.sentFocusByTable.clear();
       this.stopWatchdog();
       this.failAll(e.code, e.reason);
     };

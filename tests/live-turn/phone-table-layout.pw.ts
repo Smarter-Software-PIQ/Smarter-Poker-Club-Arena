@@ -1280,7 +1280,7 @@ test.describe('the action pill', () => {
       expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
       expect(call.filter).toBe('hue-rotate(265deg)');
       expect(fold.filter).toBe('hue-rotate(130deg)');
-      expect(fold.art).toContain('chassis.webp');
+      expect(fold.art).toContain('chassis-opt-v1.webp');
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
       await expect(pre).toHaveCount(0);

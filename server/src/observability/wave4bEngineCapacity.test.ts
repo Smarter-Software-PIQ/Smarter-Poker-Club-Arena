@@ -222,7 +222,7 @@ describe('Wave 4B §6 — WebSocket scale, wire efficiency, & truthful observabi
     expect(scaledReauthMaxPerSweep(100, 300_000, 25_000, 20)).toBe(20);
     expect(scaledReauthMaxPerSweep(2_400, 300_000, 25_000, 20)).toBe(200);
     expect(WS_PER_MESSAGE_DEFLATE).toEqual({
-      threshold: 512,
+      threshold: 1024,
       serverNoContextTakeover: true,
       clientNoContextTakeover: true,
     });

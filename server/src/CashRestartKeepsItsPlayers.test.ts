@@ -12,12 +12,14 @@ let GameServer: typeof GameServerType;
 let supabase: typeof import('./services/supabase.js').supabase;
 let errorReporter: typeof import('./services/errorReporter.js');
 
+// Loading the whole GameServer module graph takes about ten seconds on a busy
+// runner, the default hook limit; it is import time, not a wait (2026-12-18).
 beforeAll(async () => {
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-placeholder-key');
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase.js'));
   errorReporter = await import('./services/errorReporter.js');
-}, 60_000); // importing GameServer alone can pass 10s on a loaded CI runner
+}, 60_000);
 
 beforeEach(() => {
   vi.stubEnv('DISABLE_HORSE_FLEET', 'false');

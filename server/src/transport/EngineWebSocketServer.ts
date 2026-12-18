@@ -440,6 +440,8 @@ interface ConnectionState {
    */
   isMux?: boolean;
   subs?: Map<string, HubSubscriber | symbol>;
+  /** Bounded per-table focus preferences (`SET_TABLE_FOCUS`) on this mux connection. */
+  focusPrefs?: Map<string, boolean>;
 }
 
 /** Mux cap — matches the client's 4-table device cap. */
@@ -1171,6 +1173,7 @@ export class EngineWebSocketServer {
     let touched = 0;
     for (const conn of [...this.connections.values()]) {
       if (conn.isMux) {
+        conn.focusPrefs?.delete(tableId);
         if (!conn.subs?.has(tableId)) continue;
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
@@ -1183,6 +1186,10 @@ export class EngineWebSocketServer {
         touched++;
       }
     }
+    // Reclaim hub room snapshot/eventSeqs/aliasBook and collusion seat map for
+    // ended Lightning pool sessions once all sockets on `tableId` are retired.
+    this.collusionGuard?.releaseTable?.(tableId);
+    this.hub.dropTable?.(tableId);
     return touched;
   }
 
@@ -1443,6 +1450,7 @@ export class EngineWebSocketServer {
       deviceFingerprint,
       isMux: true,
       subs: new Map(),
+      focusPrefs: new Map(),
     };
     this.connections.set(ws, conn);
     const privateSend = new AuthorizedPrivateSend({
@@ -1770,6 +1778,7 @@ export class EngineWebSocketServer {
       const subscriber: HubSubscriber = {
         id: `${conn.id}:${tableId}`,
         userId: conn.userId,
+        focused: conn.focusPrefs?.get(tableId) ?? true,
         get readyState() {
           return ws.readyState;
         },
@@ -1864,6 +1873,7 @@ export class EngineWebSocketServer {
       ts?: unknown;
       token?: unknown;
       visibilitySeq?: unknown;
+      focused?: unknown;
     }
   ): void {
     const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
@@ -1898,11 +1908,31 @@ export class EngineWebSocketServer {
         return;
       case 'UNSUBSCRIBE': {
         if (!tableId || !conn.subs) return;
+        conn.focusPrefs?.delete(tableId);
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
         if (sub && typeof sub !== 'symbol') {
           this.hub.unsubscribe(tableId, sub);
           this.notifyDisconnectIfLast(tableId, conn.userId);
+        }
+        return;
+      }
+      case 'SET_TABLE_FOCUS': {
+        if (!tableId || !TABLE_UUID_RE.test(rawTableId) || !conn.subs) return;
+        if (typeof msg.focused !== 'boolean') return;
+        const sub = conn.subs.get(tableId);
+        if (!sub) return;
+        if (
+          conn.focusPrefs &&
+          (conn.focusPrefs.has(tableId) || conn.focusPrefs.size < MUX_MAX_TABLES)
+        ) {
+          if (msg.focused) conn.focusPrefs.delete(tableId);
+          else conn.focusPrefs.set(tableId, false);
+        }
+        if (typeof sub !== 'symbol') {
+          sub.focused = msg.focused;
+          this.hub.setSubscriberFocus?.(tableId, sub, msg.focused);
+          if (msg.focused) this.notifyAlive(tableId, conn.userId);
         }
         return;
       }
@@ -2001,6 +2031,7 @@ export class EngineWebSocketServer {
           platform?: unknown;
           hand_id?: unknown;
           visibilitySeq?: unknown;
+          focused?: unknown;
         }
       );
       return;
@@ -2081,6 +2112,7 @@ export class EngineWebSocketServer {
     });
     if (conn.isMux) {
       this.connections.delete(ws);
+      conn.focusPrefs?.clear();
       if (conn.subs) {
         const settledTableIds: string[] = [];
         for (const [tableId, sub] of conn.subs) {

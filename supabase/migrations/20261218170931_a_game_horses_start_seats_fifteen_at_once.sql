@@ -228,8 +228,11 @@ BEGIN
                 AND public.fn_cash_horse_start_unpaced(s.table_id)) THEN
     RAISE EXCEPTION 'probe_a_table_with_a_person_was_unpaced';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.tables t WHERE t.tournament_id IS NOT NULL
-                AND public.fn_cash_horse_start_unpaced(t.id) LIMIT 1) THEN
+  -- Twenty tournament tables, not every one: production holds 1,125,958, the
+  -- answer is false for each, so the unbounded EXISTS never found a row to stop
+  -- at and timed the install out twice (2026-12-18 13:16 and 13:17 Chicago).
+  IF EXISTS (SELECT 1 FROM (SELECT x.id FROM public.tables x WHERE x.tournament_id IS NOT NULL LIMIT 20) t
+              WHERE public.fn_cash_horse_start_unpaced(t.id)) THEN
     RAISE EXCEPTION 'probe_a_tournament_table_was_unpaced';
   END IF;
   -- The fleet's read still answers for every open cash table, and offers the
