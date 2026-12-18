@@ -535,6 +535,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.vip_signup_promo_note_chips(uuid,jsonb) FROM PUBLIC, anon, authenticated;
+
 -- 5. CAPALOT: the owner paid his 25 chips by hand. Record it on both receipts
 --    so no path (claim, status page, membership trigger) can pay him again.
 UPDATE public.vip_signup_promo_awards
@@ -556,6 +559,18 @@ ON CONFLICT (user_id) DO NOTHING;
 -- 6. POST-APPLY.
 DO $postcheck$
 BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure))
+     IS DISTINCT FROM 'c3f933958ef92cb22263a0571eb3d342' THEN
+    RAISE EXCEPTION 'post-image mismatch: fn_ca_signup_bonus';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure))
+     IS DISTINCT FROM '76d3fa3c8e718637d6599866dd978c74' THEN
+    RAISE EXCEPTION 'post-image mismatch: fn_ca_promo_play_through_on_ledger';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.vip_signup_promo_note_chips(uuid,jsonb)'::regprocedure))
+     IS DISTINCT FROM '179165d2d2c90653b84a6ee2d5180f8e' THEN
+    RAISE EXCEPTION 'post-image mismatch: vip_signup_promo_note_chips';
+  END IF;
   IF position('PAID_SIGNUP_ALWAYS_PAYS_CHIPS_20261217' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) = 0
      OR position('v_existing := public.fn_ca_signup_bonus_existing_player' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0
      OR position('fn_ca_signup_promo_claim_identity' IN (SELECT prosrc FROM pg_proc WHERE oid = 'public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0
