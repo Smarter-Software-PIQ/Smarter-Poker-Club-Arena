@@ -30,6 +30,8 @@ let server: any;
 let requestSweep: ReturnType<typeof vi.fn>;
 let serviceCalls: Array<ReturnType<typeof currentTournamentDataAuthority>>;
 
+// Loading the whole GameServer module graph takes about ten seconds on a busy
+// runner, the default hook limit; it is import time, not a wait (2026-12-18).
 beforeAll(async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-placeholder-key';
   ({ GameServer } = await import('./GameServer.js'));
@@ -90,7 +92,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-});
+}, 60_000);
 
 async function deliverFromOtherManager(work: () => void): Promise<void> {
   await runWithTournamentDataAuthority(sourceOwner, async () => {
