@@ -3823,6 +3823,28 @@ groups:
             flag does not renew it.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
+      # 2026-12-17: the renewal is a payment only the owner can make, so from
+      # 21 days out he hears it himself: a phone alert through the owner page
+      # route (kind domain_renewal) and a daily email on another domain.
+      - alert: DomainRegistrationExpiresWithin21Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 21 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}; renew it at the registrar'
+          description: |
+            The registration of {{ $labels.domain }} expires in under 21 days.
+            A lapse parks the name and takes everything served from it down,
+            the pager included (2026-12-09, incident 567fc8dd). Renewal is a
+            payment at the registrar (NameCheap for smarter.poker and the
+            PepNationLab names, Network Solutions for bekavactrading.com), so
+            the owner is told from here: a phone alert once, and an email
+            once a day until the date moves.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
       - alert: DomainRegistrationExpiresWithin7Days
         expr: |
           smarter_poker_domain_expiry_timestamp_seconds - time() < 7 * 86400
@@ -3861,6 +3883,72 @@ groups:
             engine-01 and the RDAP server named for the TLD in
             https://data.iana.org/rdap/dns.json (a 429 is a rate limit and
             clears on its own).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+  # ── TLS CERTIFICATE EXPIRY (2026-12-17) ─────────────────────────────
+  # A lapsed certificate fails every browser, API call and Alertmanager
+  # delivery the way the lapsed registration did on 2026-12-09. The collector
+  # reads the leaf each production host serves (smarter_poker_tls_cert_expiry
+  # textfile). Certificates renew themselves (Vercel, Let's Encrypt on the
+  # engine and static hosts, Supabase for auth), so 21 days out is the fleet's
+  # (inbox) and 7 days out means renewal has failed: the owner hears it then.
+  - name: tls-certificate-expiry
+    interval: 5m
+    rules:
+      - alert: TlsCertificateExpiresWithin21Days
+        expr: |
+          smarter_poker_tls_cert_expiry_timestamp_seconds - time() < 21 * 86400
+        for: 1h
+        labels:
+          severity: warning
+          component: tls
+        annotations:
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }} and has not renewed'
+          description: |
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 21
+            days. Every certificate here renews itself about 30 days before
+            its end, so this one did not: Vercel (smarter.poker, commander,
+            bus), certbot on engine-01 (engine) and on estate-ci-1
+            (ca-static), Supabase custom domain (auth). Check the renewal for
+            that host; the CAA record allows letsencrypt.org, pki.goog and
+            sectigo.com only.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: TlsCertificateExpiresWithin7Days
+        expr: |
+          smarter_poker_tls_cert_expiry_timestamp_seconds - time() < 7 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: tls
+        annotations:
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }}; renewal has failed'
+          description: |
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 7
+            days and two weeks of automatic renewal have not replaced it.
+            When it ends, browsers, the apps and Alertmanager deliveries to
+            that host fail. This alert also reaches the owner (phone alert
+            and a daily email).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: TlsCertificateExpiryUnreadable
+        expr: |
+          max_over_time(smarter_poker_tls_cert_expiry_check_ok[2d]) == 0
+          or (time() - smarter_poker_tls_cert_expiry_collected_timestamp_seconds) > 2 * 86400
+          or absent(smarter_poker_tls_cert_expiry_collected_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          component: tls
+        annotations:
+          summary: 'A production certificate has not been readable for two days'
+          description: |
+            collect-monitoring-health.sh could not read the certificate of
+            {{ if $labels.cert_host }}{{ $labels.cert_host }}{{ else }}any host{{ end }}
+            for two days, or the certificate textfile stopped updating, so
+            TlsCertificateExpiresWithin21Days cannot fire for it. Check
+            /var/lib/node-exporter-textfile/smarter_poker_tls_cert_expiry.prom
+            on engine-01 and whether the host answers on 443.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
   # ── NEXT-HAND GAP & SETTLEMENT STEP LATENCY (Wave 7B, 2026-12-16) ────

@@ -15,8 +15,8 @@
     ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
     "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
-    "scripts/ci/apply-recorded-migration.mjs": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
-    ".github/workflows/apply-merged-migration.yml": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "scripts/ci/apply-recorded-migration.mjs": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    ".github/workflows/apply-merged-migration.yml": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -323,5 +323,28 @@
       }
     },
     "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (readIndexState, removeOwnInvalidIndex from ./failed-concurrent-index-cleanup.mjs) and, inside the CREATE INDEX CONCURRENTLY preamble loop only, (1) a catalog read of the index name immediately before the build is sent and (2) in the existing failed-build catch, before the session is closed, one call that removes the INVALID index that same failed build left when it was absent before the build, is on the named table and is not unique, identity or constraint-backed (one DROP INDEX CONCURRENTLY IF EXISTS, 5 s lock and 60 s statement budgets, catalog re-read, no retry). The run still exits REFUSED and the migration transaction is still not sent. The cash HASH recovery and serial journal routes are excluded by the same condition on both lines and keep their own exact recovery. Admission, budgets, the recovery pair, the transaction, the ledger insert and live-proof logic are byte-identical. Cause: 20261216163000 left INVALID oid 464391856 on cash_cluster_events after a 600 s cancelled build, blocking three merged migrations for three hours (incident 08f6538b, 2026-12-16). Proven against PostgreSQL 17 by scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "aFinishedInstallIsNotAhead20261217": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "after": "5fda9e74aec733e48f9a358ca048b13563a073209aa2b84a1cd99a9eb571969a",
+    "review": "Reviewed exact diff. One change only, inside the existing bounded queue loop of the 'Apply the migration' step: earlier runs are read oldest first, and an earlier run whose own 'Apply ' job is completed is no longer counted as ahead, because only its Backup wakeup or refusal report job is left and neither sends SQL. Once one earlier run is really ahead, later ones only add to the printed count. An unreadable job list, a missing apply job or any status but completed keeps the run ahead, and the ghost-queued rule is unchanged. Installs still run one at a time in dispatch order. Triggers, inputs, concurrency, permissions, environment, timeout, deadlines, the Backup export hold, the checkout refresh, older-first pre-step, apply-recorded-migration.mjs invocation, drain, recovery arguments and every other job are byte-identical. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: run 50170034194 finished its SQL at 16:18:47 CST and stayed queued on its wakeup job for want of a runner; run 50170165158 was refused behind it after 900s with nothing sent, and 33 files stood behind jobs that install nothing. Law: tests/a-finished-install-is-not-ahead.law.test.ts."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstallWorkflow20261217": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "5fda9e74aec733e48f9a358ca048b13563a073209aa2b84a1cd99a9eb571969a",
+    "after": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
+    "review": "Reviewed exact diff. One change only, inside the queue step's existing ALREADY-APPLIED check that runs before a queue-timeout refusal: the read now returns version and name (no LIMIT), and a row counts only when it carries this file's version or its version is not the version of another committed file in supabase/migrations (an unreadable directory leaves only own-version rows). Triggers, inputs, concurrency, permissions, environment, timeout, deadlines, the Backup export hold, the queue loop, older-first pre-step, applier invocation, drain, recovery arguments and every other job are byte-identical. No financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstall20261217": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "after": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (committedVersions, rowsForFile from ./recorded-as-this-file.mjs) and one changed line: the history read keeps its query (version, name, or the 55-character name) but `already` is now the rows that record THIS file, so a row whose version is the version of another committed migration file no longer answers ALREADY-APPLIED for it. Rows under this file's own version, and name rows under a version no committed file carries (the apply-time stamp the name fallback exists for), count exactly as before. Admission, budgets, recovery, the transaction, the ledger insert and live-proof logic are byte-identical. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
   }
 }

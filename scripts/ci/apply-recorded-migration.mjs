@@ -51,6 +51,7 @@ import { readOwnerMigrationWindow, ownerWindowState } from './owner-window-migra
  * on the owning backend before CREATE INDEX. No global setting is changed.
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { committedVersions, rowsForFile } from './recorded-as-this-file.mjs';
 import {
   validateSerialJournalIndex,
   serialJournalConnection,
@@ -466,7 +467,10 @@ try {
       WHERE version = $1 OR name = $2 OR name = left($2, 55)`,
     [version, slug]
   );
-  already = rows;
+  // A row whose version is ANOTHER committed file's records that file, not
+  // this one (recorded-as-this-file.mjs, 2026-12-17: two files shared a
+  // 60-character name and the newer one was skipped as ALREADY-APPLIED).
+  already = rowsForFile(file, rows, committedVersions(readdirSync(DIR)));
 } catch (e) {
   await client.end().catch(() => {});
   unknown(`could not read schema_migrations: ${e.message}`);

@@ -75,6 +75,18 @@ export function signInUrl(returnTo: string, opts: SignInUrlOptions = {}): string
 }
 
 /**
+ * Sign in, then open a World Hub page that is not part of Club Arena (the VIP
+ * plan page, say). Web: the World Hub login with that page as `redirect`.
+ * Native: the in-app AuthPage, back to the lobby; the native app never opens
+ * a World Hub purchase page from the bundle.
+ */
+export function hubSignInUrl(hubPathAndSearch: string): string {
+  if (IS_NATIVE_BUILD) return signInUrl('/');
+  const target = hubPathAndSearch.startsWith('/') ? hubPathAndSearch : '/' + hubPathAndSearch;
+  return `${WEB_LOGIN_PATH}?redirect=${encodeURIComponent(target)}`;
+}
+
+/**
  * Where the player is sent after signing in on the in-app page, read from
  * its own `redirect=` param. Only ever an in-app path: a full URL or a
  * protocol-relative one is refused (an open redirect from a deep link).

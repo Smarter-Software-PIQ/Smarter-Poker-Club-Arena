@@ -27,7 +27,10 @@ import {
   stopEngineRuntimeSettings,
 } from '../runtimeSettings/index.js';
 import { mainHorseHistoryRetentionBudget } from './ownPublicHistoryBudget.js';
-import { readHorseOwnPublicHistory } from '../../services/HorseOwnPublicHistory.js';
+import {
+  noteHorseOwnHandCommitted,
+  readHorseOwnPublicHistory,
+} from '../../services/HorseOwnPublicHistory.js';
 import { recordHorseError } from '../../services/HorseErrorLog.js';
 import { HorseObserverParticipantRegistry } from './observerParticipants.js';
 import { availableParallelism } from 'node:os';
@@ -467,6 +470,8 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
   private replacementCount = 0;
   /** HA-10878-1 lifecycle: the last switch delivery broadcast, handed to every shard spawned after it. */
   private lastStyleSwitch: StyleSwitchStateMessage | null = null;
+  /** The production own-history reader is wired (determ21): committed hands are reported to its shared cache. */
+  private readonly ownHistoryIsLive: boolean;
   /** The journal shards the disk can hold, read once at construction. */
   readonly journalShardCapacity: number | undefined;
   /** Why the capacity reading was refused, read once with it. */
@@ -488,6 +493,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
       ownPublicHistory:
         options.ownPublicHistory ?? (options.workerFactory ? undefined : readHorseOwnPublicHistory),
     };
+    this.ownHistoryIsLive = clientOptions.ownPublicHistory === readHorseOwnPublicHistory;
     delete (clientOptions as LiveHorseDecisionLaneOptions).workers;
     delete (clientOptions as LiveHorseDecisionLaneOptions).journalCapacity;
     delete (clientOptions as LiveHorseDecisionLaneOptions).shardReplacementNow;
@@ -891,6 +897,12 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
       ...observation,
       observerParticipants: this.observerParticipants.take(observation),
     };
+    // determ21: every Horse that decided in this committed hand has played past any shared own-history window read
+    // before it (services/HorseOwnPublicHistory.ts counts it; with ownPublicHistoryIsAsOfItsRead on it drops it).
+    // Only when the real reader is wired (no test worker factory or injected loader).
+    if (this.ownHistoryIsLive)
+      for (const context of original.observerParticipants.contexts)
+        noteHorseOwnHandCommitted(context);
     const owner = horseDecisionShard(original.fence, this.clients.length);
     const ack = this.clients[owner]!.observeCompletedHand(original, signal);
     if (this.clients.length > 1) {
