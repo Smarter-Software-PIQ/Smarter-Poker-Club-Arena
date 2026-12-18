@@ -14,9 +14,29 @@ export const HORSE_HISTORY_LOAD_FAILURES = [
 ] as const;
 export type HorseHistoryLoadFailure = (typeof HORSE_HISTORY_LOAD_FAILURES)[number];
 export type HorseHistoryLoadReporter = (reason: HorseHistoryLoadFailure) => void;
+
+/**
+ * WHERE A HYDRATED WINDOW CAME FROM, AND WHEN IT WAS READ (determ21, 2026-12-17). The shared raw-read cache of
+ * Wave 7B (#13477, services/HorseOwnPublicHistory.ts) can hand a new worker memory a window read up to 15 minutes
+ * earlier; before this record the consumer stamped such a window with the delivery time, so nothing downstream could
+ * tell a 14-minute-old read from a fresh one. Every load now reports the instant the database was asked (the
+ * read's own p_before cutoff), how the window was served and how many hands this observer was dealt and had
+ * committed under the same read key since that instant. Diagnostic and counters only unless the default-off option
+ * ownPublicHistoryIsAsOfItsRead is on (then the packet is stamped with readAtMs; services/HorseOwnPublicHistory.ts).
+ */
+export type HorseOwnHistoryServedSource = 'fresh' | 'shared_cache' | 'joined_flight';
+export interface HorseOwnHistoryServed {
+  readonly source: HorseOwnHistoryServedSource;
+  /** Epoch ms of the database read (its p_before cutoff), never the delivery time. */
+  readonly readAtMs: number;
+  /** Own hands (same observer, variant, format, dealt count) committed after readAtMs and before delivery. */
+  readonly ownHandsSinceRead: number;
+}
+export type HorseOwnHistoryServedReporter = (served: HorseOwnHistoryServed) => void;
 export type HorseOwnPublicHistoryLoader = (
   context: HorseObserverReadContext,
-  report?: HorseHistoryLoadReporter
+  report?: HorseHistoryLoadReporter,
+  served?: HorseOwnHistoryServedReporter
 ) => Promise<unknown>;
 
 const PENDING_REASONS = ['loading', 'load_capacity'] as const;

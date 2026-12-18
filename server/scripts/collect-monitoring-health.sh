@@ -389,6 +389,93 @@ PY
   fi
 fi
 
+# A CERTIFICATE IS WATCHED BEFORE IT LAPSES TOO (2026-12-17). A lapsed TLS
+# certificate fails every browser, API call and Alertmanager delivery the same
+# way a lapsed registration did on 2026-12-09, and until now the only check
+# was a weekly GitHub issue (scripts/ci/check-tls-dns-drift.mjs) that reaches
+# no inbox. This reads the certificate each production host actually serves
+# (the end date of the leaf in curl's handshake log) at most every six hours into
+# its own textfile; TlsCertificateExpiresWithin21Days, TlsCertificateExpiresWithin7Days
+# and TlsCertificateExpiryUnreadable alert on it. The hosts are the ones the
+# platform and the engine stand on: the site, Commander, the event bus, the
+# engine, the static origin and the Supabase sign-in domain. A failed read
+# keeps the last end date it saw and says check_ok 0; it never invents one.
+TLS_EXPIRY_OUT="${TLS_EXPIRY_OUT:-$TEXTFILE_DIR/smarter_poker_tls_cert_expiry.prom}"
+TLS_EXPIRY_HOSTS="${TLS_EXPIRY_HOSTS:-smarter.poker commander.smarter.poker bus.smarter.poker engine.smarter.poker ca-static.smarter.poker auth.smarter.poker}"
+TLS_EXPIRY_REFRESH_MIN="${TLS_EXPIRY_REFRESH_MIN:-360}"
+if [ -n "${DRY_RUN:-}" ] || [ ! -f "$TLS_EXPIRY_OUT" ] \
+   || [ -z "$(find "$TLS_EXPIRY_OUT" -mmin "-$TLS_EXPIRY_REFRESH_MIN" 2>/dev/null)" ]; then
+  TLS_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/sp-tls-expiry.XXXXXX" 2>/dev/null || echo "/tmp/sp-tls-expiry.$$")
+  mkdir -p "$TLS_TMPDIR"
+  for host in $TLS_EXPIRY_HOSTS; do
+    # -k only so an expired or wrong certificate still shows its end date; a
+    # HEAD request, nothing is sent and the body is discarded.
+    curl -sS -k -v -I --max-time 20 -o /dev/null "https://$host/" \
+      2> "$TLS_TMPDIR/$host.tls" || true
+  done
+  TLS_EXPIRY_RENDERED=$(HOSTS="$TLS_EXPIRY_HOSTS" DIR="$TLS_TMPDIR" PREVIOUS="$TLS_EXPIRY_OUT" python3 - <<'PY'
+import os, re, time
+from datetime import datetime, timezone
+
+previous = {}
+try:
+    for line in open(os.environ["PREVIOUS"]):
+        m = re.match(r'smarter_poker_tls_cert_expiry_timestamp_seconds\{(?:cert_)?host="([^"]+)"\} (\d+)', line)
+        if m:
+            previous[m.group(1)] = int(m.group(2))
+except OSError:
+    pass
+
+def enddate(path):
+    try:
+        text = open(path, errors="replace").read()
+    except OSError:
+        return None
+    m = re.search(r'expire date:\s*([A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}) GMT', text)
+    if not m:
+        return None
+    try:
+        return int(datetime.strptime(m.group(1), "%b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return None
+
+lines = [
+    "# HELP smarter_poker_tls_cert_expiry_timestamp_seconds End date of the TLS certificate a production host serves.",
+    "# TYPE smarter_poker_tls_cert_expiry_timestamp_seconds gauge",
+]
+ok_lines = [
+    "# HELP smarter_poker_tls_cert_expiry_check_ok 1 when the last read of the host's certificate returned an end date, else 0.",
+    "# TYPE smarter_poker_tls_cert_expiry_check_ok gauge",
+]
+for host in os.environ["HOSTS"].split():
+    value = enddate(os.path.join(os.environ["DIR"], host + ".tls"))
+    ok_lines.append(f'smarter_poker_tls_cert_expiry_check_ok{{cert_host="{host}"}} {1 if value else 0}')
+    value = value or previous.get(host)
+    if value:
+        lines.append(f'smarter_poker_tls_cert_expiry_timestamp_seconds{{cert_host="{host}"}} {value}')
+lines += ok_lines
+lines += [
+    "# HELP smarter_poker_tls_cert_expiry_collected_timestamp_seconds When the certificates were last read.",
+    "# TYPE smarter_poker_tls_cert_expiry_collected_timestamp_seconds gauge",
+    f"smarter_poker_tls_cert_expiry_collected_timestamp_seconds {int(time.time())}",
+]
+print("\n".join(lines))
+PY
+  ) || TLS_EXPIRY_RENDERED=""
+  rm -rf "$TLS_TMPDIR"
+  if [ -n "${DRY_RUN:-}" ]; then
+    printf '%s\n' "$TLS_EXPIRY_RENDERED"
+  elif [ -n "$TLS_EXPIRY_RENDERED" ]; then
+    mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+    TLS_TMP="$TLS_EXPIRY_OUT.$$"
+    if printf '%s\n' "$TLS_EXPIRY_RENDERED" > "$TLS_TMP"; then
+      mv -f "$TLS_TMP" "$TLS_EXPIRY_OUT" || rm -f "$TLS_TMP"
+    else
+      rm -f "$TLS_TMP"
+    fi
+  fi
+fi
+
 BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
   -X POST "$SUPABASE_URL/rest/v1/rpc/fn_monitoring_health_snapshot" \
   -H "apikey: $SERVICE_KEY" \

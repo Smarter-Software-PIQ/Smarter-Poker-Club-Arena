@@ -1,0 +1,8 @@
+{
+  "_owner": "claude/multiday-blocked-stage-db (#13611). PROMISED, not yet observed: migration 20261217215729_a_refused_stage_bag_is_held_as_a_durable_blocked_stage_with_ installs through apply-merged-migration after the protected merge. The client pull request #13616 calls fn_operator_stage_attention, so the functions are declared here with the migration that creates them.",
+  "functions": [
+    "fn_record_stage_block",
+    "fn_reopen_blocked_stage",
+    "fn_operator_stage_attention"
+  ]
+}

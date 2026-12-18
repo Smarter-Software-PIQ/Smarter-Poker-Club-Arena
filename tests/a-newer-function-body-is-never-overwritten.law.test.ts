@@ -99,9 +99,13 @@ describe('a newer function body is never overwritten by an older version', () =>
       '20261210163403_the_sunday_200_satellites_run_again.sql',
     ]) {
       expect(classifyMigration(`supabase/migrations/${f}`).state).toBe('recorded');
-      expect(redefinitionOrderProblems(f, read(f), base(f)).join('\n')).toContain(
-        '20261212225327_nightly_20k_guarantees_35k.sql'
-      );
+      // A newer file redefines the catalog after each recording (first
+      // 20261212225327, then every later catalog change), so the bare gate
+      // names one; which one moves each time the catalog changes again.
+      const problems = redefinitionOrderProblems(f, read(f), base(f)).join('\n');
+      const newer = [...problems.matchAll(/newer-versioned (\d{14})_\S+\.sql/g)].map((m) => m[1]);
+      expect(newer.length).toBeGreaterThan(0);
+      for (const v of newer) expect(v >= '20261212225327' && v > f.slice(0, 14)).toBe(true);
     }
     // New work keeps the rule: an unrecorded file with the same body is not exempt.
     expect(

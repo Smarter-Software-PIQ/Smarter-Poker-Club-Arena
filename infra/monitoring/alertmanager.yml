@@ -126,12 +126,16 @@ route:
     # DELIVERY-LOSS EMAIL (2026-12-10, incident 567fc8dd). When smarter.poker
     # itself stops answering, the inbox webhook above cannot deliver and the
     # critical email below goes to admin@smarter.poker, a mailbox on the same
-    # dead name. These three alerts mean exactly that road is down or about
-    # to be, so they also go to the owner's own address on another domain.
-    # Nothing else does: the owner receives no engine, drill, cutover or
-    # routine noise here (owner decision 2026-12-10), once a day at most.
+    # dead name. These alerts mean exactly that road is down or about to be,
+    # so they also go to the owner's own address on another domain. Nothing
+    # else does: the owner receives no engine, drill, cutover or routine noise
+    # here (owner decision 2026-12-10), once a day at most. A registration
+    # renewal is a payment only the owner can make, so the domain notice
+    # reaches the owner from 21 days out (2026-12-17); a certificate renews itself
+    # and the fleet works it from the inbox, so it reaches the owner only 7 days
+    # out, when that has failed.
     - matchers:
-        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin7Days"
+        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"
         - severity="critical"
       receiver: email-delivery-loss
       group_by: [alertname]
@@ -140,11 +144,19 @@ route:
       repeat_interval: 24h
       continue: true
 
-    # The 30-day domain notice is the fleet's, in the inbox already (route
-    # above). It must not fall through to the hourly critical email for a
-    # month: the owner is emailed only from 7 days out (route above).
+    # The 30- and 21-day domain notices are in the inbox already (route
+    # above), and the 21-day one emails the owner daily (route above). They
+    # must not fall through to the hourly critical email for weeks. Each keeps
+    # its own exact-match route: the deploy's routing guard reads exact
+    # matchers only, so folding the live 30-day matcher into a regex reads as
+    # deleting it and refuses the deploy (2026-12-17).
     - matchers:
         - alertname="DomainRegistrationExpiresWithin30Days"
+      receiver: null-receiver
+      continue: false
+
+    - matchers:
+        - alertname="DomainRegistrationExpiresWithin21Days"
       receiver: null-receiver
       continue: false
 
