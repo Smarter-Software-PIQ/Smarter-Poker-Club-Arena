@@ -1,0 +1,61 @@
+# WorldHubUnreachableFromMonitoring names the side that failed (2026-12-18,
+# incidents e2e05fc7 and e3a900aa). Proves:
+#   1. engine-01 cut off from everything fires only the isolated variant.
+#   2. smarter.poker down while engine-01 has internet fires only the hub one.
+#   3. a missing control reading still alarms (unknown is never silence).
+#   4. a healthy pair, and a control blip with smarter.poker healthy, are quiet.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 30s
+tests:
+  - name: the monitoring host has no internet
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x12'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1 0x12'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 5m
+        exp_samples: []
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 7m
+        exp_samples:
+          - labels: '{reason="monitoring_host_isolated"}'
+            value: 1
+  - name: smarter.poker is down and the monitoring host has internet
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x12'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1x13'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 7m
+        exp_samples:
+          - labels: '{reason="world_hub_unreachable"}'
+            value: 1
+  - name: a missing control reading still alarms
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x12'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 7m
+        exp_samples:
+          - labels: '{reason="world_hub_unreachable"}'
+            value: 1
+  - name: smarter.poker answering keeps both rules quiet
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1x13'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1 0x12'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="WorldHubUnreachableFromMonitoring"})
+        eval_time: 12m
+        exp_samples: []
