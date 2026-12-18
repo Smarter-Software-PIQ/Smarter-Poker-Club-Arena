@@ -1,0 +1,38 @@
+name: A Hetzner suspension is paged
+
+# public.fn_ca_hetzner_network_report / fn_ca_hetzner_network_watch (migration
+# 20261218173638) and the ops-Mac watcher operations/ops-mac/hetzner_network_watch.py.
+# Runs scripts/ci/test-a-hetzner-suspension-is-paged.py against a throwaway
+# PostgreSQL 17 cluster with a stand-in hcloud, never production. No timer
+# (CLAUDE.md 10.85): pull_request only, scoped to the paths it proves.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/20261218173638_a_hetzner_suspension_is_paged_in_two_minutes.sql
+      - operations/ops-mac/hetzner_network_watch.py
+      - scripts/ci/test-a-hetzner-suspension-is-paged.py
+      - scripts/ci/fixtures/hetzner-network-watch/**
+      - .github/workflows/a-hetzner-suspension-is-paged.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a-hetzner-suspension-is-paged-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  a-hetzner-suspension-is-paged:
+    name: A Hetzner suspension is paged in two minutes and resolves when it clears
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      # Runs as the runner user (non-root), exactly as the ci.yml step would.
+      - name: A Hetzner suspension is paged in two minutes and resolves when it clears
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-hetzner-suspension-is-paged.py
