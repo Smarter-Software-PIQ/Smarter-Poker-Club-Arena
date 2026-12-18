@@ -16,7 +16,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '8s';
 
 UPDATE public.anti_cheat_flags f
    SET status = 'dismissed',

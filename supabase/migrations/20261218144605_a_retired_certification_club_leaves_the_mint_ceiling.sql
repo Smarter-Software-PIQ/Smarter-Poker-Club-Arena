@@ -29,7 +29,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_certification_grant_is_closed(p_club uuid)
 RETURNS boolean
