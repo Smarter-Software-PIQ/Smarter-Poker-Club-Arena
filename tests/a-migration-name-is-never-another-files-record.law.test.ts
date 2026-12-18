@@ -110,10 +110,7 @@ describe("a migration name is never another file's record", () => {
     expect(offenders).toEqual([]);
   });
 
-  it('both generators refuse or rename a taken name', () => {
-    expect(readFileSync(join(ROOT, 'scripts/new-migration.mjs'), 'utf8')).toMatch(
-      /takenNames\.has\(slug\.slice\(0, 55\)\)/
-    );
+  it('the reserve script refuses a taken name (new-migration.mjs is pinned by a-migration-name-is-unique-in-its-first-55.law.test.ts, #13634)', () => {
     expect(readFileSync(join(ROOT, 'scripts/reserve-migration-version.sh'), 'utf8')).toMatch(
       /another migration already has this name/
     );
