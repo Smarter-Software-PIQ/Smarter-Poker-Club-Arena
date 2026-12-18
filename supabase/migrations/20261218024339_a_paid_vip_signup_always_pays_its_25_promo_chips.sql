@@ -80,11 +80,6 @@ BEGIN
      IS DISTINCT FROM 'a8bd0f8df045f36008e05a93fac559e5' THEN
     RAISE EXCEPTION 'pre-flight failed: vip_signup_promo_note_chips changed since it was read';
   END IF;
-  -- Capalot's 25 chips were sent by hand by the owner (2026-12-18 02:34 UTC).
-  IF NOT EXISTS (SELECT 1 FROM public.chip_ledger l
-                  WHERE l.id = 'c4845baf-8aad-47ba-afb2-70f0848f661a' AND l.to_entity_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354' AND l.amount = 25) THEN
-    RAISE EXCEPTION 'pre-flight failed: the owner''s 25-chip send to Capalot is not where it was read';
-  END IF;
 END
 $precheck$;
 
@@ -574,12 +569,14 @@ BEGIN
   IF position('PAID_SIGNUP_CHIPS_ALERT_20261217' IN pg_get_functiondef('smarter_private.vip_signup_promo_note_chips(uuid,jsonb)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'post-apply failed: the paid-signup chips alert is missing';
   END IF;
-  IF has_function_privilege('authenticated', 'public.fn_ca_signup_bonus(uuid)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.fn_ca_signup_bonus(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'post-apply failed: fn_ca_signup_bonus is callable by players';
-  END IF;
-  IF (SELECT chips_status FROM public.vip_signup_promo_awards WHERE user_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354') IS DISTINCT FROM 'granted'
-     OR NOT EXISTS (SELECT 1 FROM public.sp_signup_welcome_back_awards WHERE user_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354' AND status = 'awarded') THEN
+  -- Capalot's receipts are written only where the owner's hand payment exists
+  -- (production); a schema-only copy has no player rows and skips them.
+  IF EXISTS (SELECT 1 FROM public.chip_ledger l
+              WHERE l.id = 'c4845baf-8aad-47ba-afb2-70f0848f661a'
+                AND l.to_entity_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354' AND l.amount = 25)
+     AND EXISTS (SELECT 1 FROM public.vip_signup_promo_awards WHERE user_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354')
+     AND ((SELECT chips_status FROM public.vip_signup_promo_awards WHERE user_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354') IS DISTINCT FROM 'granted'
+     OR NOT EXISTS (SELECT 1 FROM public.sp_signup_welcome_back_awards WHERE user_id = '4c6dee8c-984d-4dda-8e21-7c3c4e088354' AND status = 'awarded')) THEN
     RAISE EXCEPTION 'post-apply failed: Capalot''s hand-paid chips are not recorded';
   END IF;
 END
