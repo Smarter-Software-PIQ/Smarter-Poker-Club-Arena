@@ -13,7 +13,7 @@
 -- @live-proof: to_regprocedure('public.hg_safety_alert(uuid,text,text)') IS NOT NULL AND to_regprocedure('public.hg_transfer_group(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.hg_my_data_export()') IS NOT NULL
 --
 -- TIER:    3
--- AFFECTS: new trigger a_hg_group_gates on commander_home_groups; new
+-- AFFECTS: new trigger function hg_group_gates (attached by 20261218041200); new
 --          functions (see below); twelve installed bodies edited in place,
 --          each pinned by md5 on both sides.
 -- NEEDS:   20261218041000_home_game_round3_schema, 20261218020023_home_game_feature_switches
@@ -70,7 +70,7 @@
 -- @probe-exempt: smarter_private.hg_join_guard is a trigger function and cannot be called directly; World Hub's PostgreSQL test fires it.
 --
 -- UNDO: reinstall the twelve pre-images (md5s in the pre-flight below),
--- drop trigger a_hg_group_gates and the new functions.
+-- drop the new functions (after 20261218041200's trigger).
 
 BEGIN;
 SET LOCAL lock_timeout='3s';
@@ -160,8 +160,7 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION smarter_private.hg_group_gates() FROM PUBLIC, anon, authenticated;
-CREATE TRIGGER a_hg_group_gates BEFORE INSERT OR UPDATE OF is_private ON public.commander_home_groups
- FOR EACH ROW EXECUTE FUNCTION smarter_private.hg_group_gates();
+-- The trigger itself attaches in 20261218041200 (DDL apart from any live-table name).
 
 -- Ownership moves with the same steps as transfer_home_group_ownership.
 CREATE FUNCTION smarter_private.hg_move_ownership(p_group uuid, p_to uuid, p_actor uuid) RETURNS void
