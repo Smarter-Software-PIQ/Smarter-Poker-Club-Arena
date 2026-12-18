@@ -6,7 +6,7 @@ import { useFitText } from '../lobby/game-cards/useFitText';
  * PokerBros specs: 70-80px buttons, 16px radius, premium polish with glows and gradients
  */
 
-import { memo, useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from 'react';
 import { haptic } from '../../services/SoundService';
 import { TapHaptic } from '../haptics/TapHaptic';
 import '../../styles/table-design-tokens.css';
@@ -849,7 +849,10 @@ function ActionPanelImpl({
    * braces, not a conflict.
    */
   const panelRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
+  // A LAYOUT effect: the class and TablePage's own state land before the
+  // overlay's first paint, which is what lets the stylesheet do without a
+  // page-level `:has(.action-panel--raise)` (2026-12-18).
+  useLayoutEffect(() => {
     const host = panelRootRef.current?.closest('.table-page') ?? document.body;
     host.classList.toggle('ca-raising', isRaiseMode);
     onRaiseModeChange?.(isRaiseMode);

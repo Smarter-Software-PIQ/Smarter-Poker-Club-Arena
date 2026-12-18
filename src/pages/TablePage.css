@@ -5406,9 +5406,13 @@ button.post-bb-overlay-button {
   }
 }
 
-/* Sizing is a DOM state. Hide the tools in the same paint as the overlay,
-   including the frame before the child effect reports its mode to React. */
-.table-page:has(.action-panel--raise) .table-hud__lower {
+/* Hide the tools in the same paint as the sizing overlay. ActionPanel reports
+   its mode in a layout effect, so this class is on the page before that paint.
+   Never a `:has()` on `.table-page`: the browser then restyles the whole page
+   for every change under it, and on a weak phone that froze the table for
+   seconds at a time and folded the player (2026-12-18, hand 62825620;
+   tests/a-weak-phone-can-always-act.law.test.ts). */
+.table-page.ca-raising .table-hud__lower {
   display: none;
 }
 

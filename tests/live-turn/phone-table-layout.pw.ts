@@ -359,6 +359,66 @@ class TableEngine {
     return villainId;
   }
 
+  /** One opponent acts and the next is up: the frames every ordinary turn sends. */
+  opponentActs(step: number): void {
+    const others = this.state.players.filter((p) => p.user_id !== PLAYER);
+    const actor = others[step % others.length];
+    const next = others[(step + 1) % others.length];
+    const event = (payload: Record<string, unknown>) =>
+      this.all({
+        type: 'EVENT',
+        tableId: this.id,
+        seq: ++this.eventSeq,
+        ts: Date.now(),
+        payload: {
+          table_id: this.id,
+          hand_number: this.state.hand_number,
+          timestamp: Date.now(),
+          ...payload,
+        },
+      });
+    if (step % others.length === 0) {
+      this.state = {
+        ...this.state,
+        hand_number: this.state.hand_number + 1,
+        stage: 'preflop',
+        community_cards: [],
+        players: this.state.players.map((p) => ({ ...p, bet: 0, is_folded: false })),
+      };
+      event({ type: 'hand_started', dealer_seat: this.state.dealer_seat });
+    }
+    const call = step % 3 === 0;
+    event({
+      type: 'player_action',
+      seat: actor.seat,
+      user_id: actor.user_id,
+      action: call ? 'call' : 'fold',
+      amount: call ? 5 : 0,
+      stage: this.state.stage,
+    });
+    const now = Date.now();
+    this.state = {
+      ...this.state,
+      current_player: next.user_id,
+      action_context: `h${this.state.hand_number}:${this.state.stage}:${step}:${next.seat}`,
+      turn_start_time_ms: now,
+      turn_duration_ms: 15_000,
+      turn_deadline_ms: now + 15_000,
+      server_time_ms: now,
+      players: this.state.players.map((p) =>
+        p.seat === actor.seat ? { ...p, is_folded: !call, bet: call ? 5 : p.bet } : p
+      ),
+    };
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+    event({
+      type: 'turn_change',
+      seat: next.seat,
+      user_id: next.user_id,
+      action_context: this.state.action_context,
+      turn_duration_ms: 15_000,
+    });
+  }
+
   giveHeroTurn(): void {
     this.state = { ...this.state, current_player: PLAYER };
     this.publicHandOnly();
@@ -1365,6 +1425,46 @@ test.describe('the Lightning start ticker', () => {
       engine.dispose();
     }
   });
+});
+
+/* A WEAK PHONE KEEPS UP WITH AN ORDINARY TABLE (2026-12-18, hand 62825620).
+   A new player on a low-end Android phone was timed out or folded in all eight
+   of his hands while he was tapping: one page-level `:has()` rule restyled the
+   whole page for every change on the felt. On that build at a throttled CPU the
+   page ran one frame a second, with a median 3.6 s before it could run a tap.
+   The assertion is the SHARE of main-thread work spent restyling, not a time:
+   both sides of the ratio stretch together on a slow or busy runner. */
+test('an ordinary table does not spend a weak phone on restyling', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 393, height: 780 });
+  const engine = await openTable(page, {
+    name: 'weak phone',
+    width: 393,
+    height: 780,
+    seats: 9,
+    art: { hero: 'photo', opponents: ['wolf', 'aztec', 'photo'] },
+  });
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const read = async () => {
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const value = (name: string) => metrics.find((m) => m.name === name)!.value;
+      return { style: value('RecalcStyleDuration'), task: value('TaskDuration') };
+    };
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const before = await read();
+    for (let step = 0; step < 8; step++) {
+      engine.opponentActs(step);
+      await new Promise((done) => setTimeout(done, 2_500));
+    }
+    const after = await read();
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const share = (after.style - before.style) / (after.task - before.task);
+    expect(share, 'share of main-thread work spent restyling the page').toBeLessThan(0.38);
+  } finally {
+    engine.dispose();
+  }
 });
 
 test('Lightning leave requested before the dealt snapshot waits for the hand', async ({ page }) => {
