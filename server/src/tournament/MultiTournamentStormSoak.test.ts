@@ -338,9 +338,12 @@ describe('MultiTournamentStormSoak (Wave 5B production-sized EventDatabaseBulkhe
     }
 
     const highJobs: Promise<void>[] = [];
+    // A seat move is no longer a general between-hands call: it takes the event's
+    // change lane in Postgres, so it waits for that lane in the engine
+    // (eventDatabaseBulkhead.test.ts, "an event's change lane"). Ending a hand is.
     const HIGH_RPCS = [
       'fn_f06_begin_hand',
-      'fn_move_tournament_player',
+      'fn_f06_finish_hand',
       'insert_hole_cards',
       'fn_f06_allocate_hand_number',
     ];

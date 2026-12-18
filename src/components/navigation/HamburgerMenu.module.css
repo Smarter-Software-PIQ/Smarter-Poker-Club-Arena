@@ -39,6 +39,16 @@
   isolation: isolate;
 }
 
+/* The drawer is a scrolling flex column: a child left free to shrink is
+   squeezed down to its min-height and its content is cut off. It happened to
+   the utility rail (CLOSE hanging over the first row) and again on
+   2026-12-17 to the Sign Up For VIP plate (its price pill and second line
+   clipped live). Nothing in the drawer shrinks; the drawer scrolls instead.
+   Pinned by tests/no-drawer-row-is-squeezed.law.test.ts. */
+.drawer > * {
+  flex-shrink: 0;
+}
+
 .drawer::before {
   content: '';
   position: fixed;

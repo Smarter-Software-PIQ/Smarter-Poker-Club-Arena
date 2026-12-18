@@ -74,6 +74,12 @@
       "kind": "mirror",
       "via": "financial_alerts resolution (fn_ca_incident_resolution_reaches_the_alerts)"
     },
+    "home-games-safety": {
+      "kind": "in-function",
+      "resolvers": ["hg_resolve_page", "hg_resolve_safety_alert", "hg_review_age_flag"],
+      "since": "20261218041100_home_game_round3 (Home Games round three)",
+      "condition": "staff resolve the safety report (hg_resolve_safety_alert) or review the age flag (hg_review_age_flag); hg_resolve_page records the resolved twin and resolves the firing row"
+    },
     "home-games-ops": {
       "kind": "in-function",
       "resolvers": ["hg_ops_signal"],

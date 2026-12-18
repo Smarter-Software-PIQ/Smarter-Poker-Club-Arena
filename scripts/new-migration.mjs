@@ -41,12 +41,25 @@ const sh = (args, ok = '') => {
   }
 };
 
+/**
+ * The first 55 characters of every migration name already spoken for. The
+ * applier treats a schema_migrations row whose name equals a file's name, or
+ * that name cut to 55 characters, as that file already installed (Supabase
+ * stamped some older rows by name). So two files whose names agree in their
+ * first 55 characters are one file to it: on 2026-12-17 the second
+ * horse_option_register_holdem_tournament_opener_facing_rerais file was
+ * answered ALREADY-APPLIED and never ran.
+ */
+const NAME_PREFIX = 55;
+const takenNames = new Set();
+
 /** Every version already spoken for: this tree, main, and every remote branch. */
 function takenVersions() {
   const taken = new Set();
   const add = (name) => {
-    const m = /(\d{14})_/.exec(name);
+    const m = /(\d{14})_([a-z0-9_]+)\.sql/.exec(name) || /(\d{14})_/.exec(name);
     if (m) taken.add(m[1]);
+    if (m && m[2]) takenNames.add(m[2].slice(0, NAME_PREFIX));
   };
 
   if (existsSync(DIR)) readdirSync(DIR).forEach(add);
@@ -111,9 +124,15 @@ while (taken.has(version)) {           // step forward a second at a time
   if (++bumped > 86400) { console.error('could not find a free version in a day of seconds'); process.exit(1); }
 }
 
+// A name that agrees with a taken one in its first 55 characters ends in this
+// version's time of day instead, so it is unique where the applier compares.
+const name = takenNames.has(slug.slice(0, NAME_PREFIX))
+  ? `${slug.slice(0, NAME_PREFIX - 7)}_${version.slice(8)}`
+  : slug;
+
 if (!existsSync(DIR)) mkdirSync(DIR, { recursive: true });
-const file = join(DIR, `${version}_${slug}.sql`);
-writeFileSync(file, `-- ${version}_${slug}.sql
+const file = join(DIR, `${version}_${name}.sql`);
+writeFileSync(file, `-- ${version}_${name}.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.

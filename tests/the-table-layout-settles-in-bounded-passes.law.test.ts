@@ -97,4 +97,36 @@ describe('the table layout settles in a bounded number of passes', () => {
     // The old report diffed two back-to-back snapshots and was always empty.
     expect(settle).not.toMatch(/const cur = snapshot\(\)\.split\('\|'\)/);
   });
+
+  it('the settle deadline fails only a scene that is moving when it is reached', () => {
+    /* The loop used to end at the deadline whatever the last pass saw, so a
+       page busy with a long placement pass ran fewer than the three passes a
+       verdict needs and reported "not settled" with every reset at zero
+       (CSS Beat general shard 9, 2026-12-17). The deadline now ends the loop
+       only after a pass that saw motion; a quiet pass completes its run. */
+    expect(settle).not.toMatch(/while \(performance\.now\(\) < deadline\)/);
+    expect(settle).toMatch(/if \(moved && performance\.now\(\) >= deadline\) break;/);
+    expect(settle).toMatch(
+      /const moved = \(last !== '' && now !== last\) \|\| animating \|\| unsized > 0;/
+    );
+    // The failure says how busy the page was, so starvation is never silent.
+    expect(settle).toMatch(/passes,\s*longestPassMs: Math\.round\(longestPassMs\)/);
+    // A page that stops answering is named, with the long tasks it reported.
+    expect(settle).toMatch(/the page did not answer within \$\{SETTLE_ANSWER_MS\} ms/);
+    expect(settle).toMatch(/console\.log\(\s*`\[long-task\] /);
+    // A stalled page's lost time moves the deadline, bounded and reported.
+    expect(settle).toMatch(/deadline \+= credit;/);
+    expect(settle).toMatch(/SETTLE_STALL_CREDIT - stallCreditMs/);
+    expect(settle).toMatch(/stallCreditMs: Math\.round\(stallCreditMs\)/);
+    // Portraits that are never sized name every portrait's state.
+    expect(settle).toMatch(
+      /portraitsNeverSized: unsizedPortraits\(\),\s*withinMs: PORTRAIT_BUDGET_MS,[\s\S]{0,600}portraits: Array\.from\(/
+    );
+    // The ten- and sixteen-mount wager cases run one at a time per browser.
+    expect(settle).toMatch(
+      /test\.describe\(\(\) => \{\s*test\.describe\.configure\(\{ mode: 'default' \}\);\s*for \(const vp of \[\s*\{ label: 'small desktop'/
+    );
+    // The motion budget itself is unchanged.
+    expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
+  });
 });

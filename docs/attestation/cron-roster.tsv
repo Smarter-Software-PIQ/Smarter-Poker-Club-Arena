@@ -4,7 +4,7 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 198
+# active: 199
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -274,6 +274,12 @@
 # club-tournament-leaderboard-fold (24,54 -> 12,42), and db-saturation-selftest
 # leaves ca-pay-backed-payout-shortfalls-hourly's minute (26 -> 48). All 9 heavy
 # hourly audits stay > 2 minutes apart and >= 5 from spin_unpaid_check.
+# 2026-12-18: 198 -> 199 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   lightning-prime-time-check-5m  1-56/5 * * * *  scheduled by migration
+#     20261218031113 lightning_prime_time_and_no_lightning_bombs: records each
+#     ruled Lightning game inside its 17:00-23:00 Chicago window (Dan
+#     2026-12-17) and pages when one is below 15 players or 2 tables. It
+#     repairs nothing. The argument is in that header.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -411,6 +417,7 @@ index-usage-snapshot-prune-daily	17 5 * * *
 invoice-unpaid-reminders-daily	0 15,16 * * *
 leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
+lightning-prime-time-check-5m	1-56/5 * * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *

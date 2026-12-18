@@ -1,11 +1,12 @@
 /** Owner 2026-11-10: celebrate only the viewing winner, including every chop.
- *  Owner 2026-12-17: the confetti shower itself needs a hand award of 25 BB or more. */
+ *  Owner 2026-12-17: the confetti shower needs 25 BB or more of profit in the hand. */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CONFETTI_MIN_WIN_BB,
   earnsConfettiShower,
+  heroHandProfit,
 } from '../src/components/table/confettiThreshold';
 
 const source = readFileSync('src/pages/TablePage.tsx', 'utf8');
@@ -87,12 +88,15 @@ describe('only the viewing winner receives payout celebrations', () => {
 
 /* Dan 2026-12-17 replaced the 2026-11-10 "every chop gets confetti" pin:
    "CONFETTI SHOWER AFTER WINNING A HAND SHOULD ONLY PLAY WHEN THE USER WINS
-   25+ BB OR MORE. NOTHING LESS SHOULD TRIGGER THE CONFETTI SHOWER FOR AT THE
-   CASH OR TOURNAMENT TABLES." Sound and seat particles still play on every
-   win (pinned above and below); only the confetti shower is gated. */
+   25+ BB OR MORE." and, the same evening, "ONLY WHEN THE USER WINS 25 OR MORE
+   BB (NOT INCLUDING THERE OWN CHIPS)". The measure is profit: the hand's
+   award minus the hero's own chips in it. Sound and seat particles still play
+   on every win (pinned above and below); only the confetti shower is gated. */
 function runConfetti(opts: {
   heroAmount: number;
   bb: number;
+  invested?: number;
+  snapshotInvested?: number | null;
   handPotWon?: number;
   hand?: number;
   alreadyFiredHand?: number;
@@ -118,53 +122,83 @@ function runConfetti(opts: {
     amounts: { hero: opts.heroAmount },
     potAmount: opts.heroAmount * 2,
     liveHandNumber: hand,
+    winnersArray: [
+      {
+        user_id: 'hero',
+        amount: opts.heroAmount,
+        ...(opts.invested === undefined ? {} : { invested: opts.invested }),
+      },
+    ],
     heroHandOutcomeRef: {
       current: { handNumber: hand, potWon: opts.handPotWon ?? opts.heroAmount },
     },
+    heroSnapshotInvestedRef: {
+      current: { handNumber: hand, amount: opts.snapshotInvested ?? null },
+    },
     heroConfettiHandRef,
     earnsConfettiShower,
+    heroHandProfit,
     setShowConfetti,
     setTimeout: (cb: () => void) => timers.push(cb),
     tableScalerRef: { current: null },
     getAnimationSpeed: () => 1,
   })();
   timers.forEach((cb) => cb());
-  return { setShowConfetti, heroConfettiHandRef };
+  return { setShowConfetti };
 }
 
-describe('the confetti shower plays only for a win of 25 BB or more', () => {
-  it('the threshold is 25 big blinds', () => {
+describe('the confetti shower plays only for 25 BB or more of profit', () => {
+  it('the threshold is 25 big blinds of profit', () => {
     expect(CONFETTI_MIN_WIN_BB).toBe(25);
     expect(earnsConfettiShower(50, 2)).toBe(true);
     expect(earnsConfettiShower(49.98, 2)).toBe(false);
     expect(earnsConfettiShower(100, 0)).toBe(false);
     expect(earnsConfettiShower(Number.NaN, 2)).toBe(false);
+    expect(heroHandProfit(100, 50, null)).toBe(50);
+    expect(heroHandProfit(100, undefined, 30)).toBe(70);
+    expect(heroHandProfit(100, 50, 30)).toBe(50);
+    expect(heroHandProfit(100, undefined, null)).toBeNaN();
   });
   it.each([
-    ['a small chop', 0.5, 2],
-    ['a 24.5 BB cash win', 49, 2],
-    ['a 24 BB tournament win', 4800, 200],
-  ])('%s gets no confetti', (_label, heroAmount, bb) => {
-    const { setShowConfetti } = runConfetti({ heroAmount, bb, isTournament: bb === 200 });
+    // Dan's own example: a 50 BB pot holding 25 BB of the hero's chips wins
+    // 25 BB from the others: that qualifies. 24 BB of profit does not.
+    ['a 50 BB pot with 25 BB of the hero inside (cash)', 100, 2, 50, false, true],
+    ['a 50 BB pot with 26 BB of the hero inside (cash)', 100, 2, 52, false, false],
+    ['a 50 BB pot the hero did not pay into', 100, 2, 0, false, true],
+    ["a chop that only returns the hero's own chips", 50, 2, 50, false, false],
+    ['a 40 BB tournament pot with 15 BB of the hero inside', 8000, 200, 3000, true, true],
+    ['a 40 BB tournament pot with 16 BB of the hero inside', 8000, 200, 3200, true, false],
+  ])('%s', (_label, heroAmount, bb, invested, isTournament, fires) => {
+    const { setShowConfetti } = runConfetti({ heroAmount, bb, invested, isTournament });
+    if (fires) expect(setShowConfetti).toHaveBeenLastCalledWith(true);
+    else expect(setShowConfetti).not.toHaveBeenCalledWith(true);
+  });
+  it('an engine without the wire field falls back to the snapshot investment', () => {
+    expect(
+      runConfetti({ heroAmount: 100, bb: 2, snapshotInvested: 50 }).setShowConfetti
+    ).toHaveBeenLastCalledWith(true);
+    expect(
+      runConfetti({ heroAmount: 100, bb: 2, snapshotInvested: 52 }).setShowConfetti
+    ).not.toHaveBeenCalledWith(true);
+  });
+  it("never celebrates when the hero's own chips are unknown", () => {
+    const { setShowConfetti } = runConfetti({ heroAmount: 500, bb: 2 });
     expect(setShowConfetti).not.toHaveBeenCalledWith(true);
   });
-  it.each([
-    ['exactly 25 BB at cash', 50, 2, false],
-    ['a 40 BB cash win', 80, 2, false],
-    ['a 25 BB tournament win', 5000, 200, true],
-  ])('%s starts confetti', (_label, heroAmount, bb, isTournament) => {
-    const { setShowConfetti } = runConfetti({ heroAmount, bb, isTournament });
-    expect(setShowConfetti).toHaveBeenLastCalledWith(true);
-  });
-  it('counts the whole hand: a 15 BB side pot after a 15 BB main pot qualifies', () => {
-    const { setShowConfetti } = runConfetti({ heroAmount: 30, bb: 2, handPotWon: 60 });
+  it('counts the whole hand: a side pot after the main pot is summed before the profit', () => {
+    const { setShowConfetti } = runConfetti({
+      heroAmount: 30,
+      bb: 2,
+      handPotWon: 110,
+      invested: 60,
+    });
     expect(setShowConfetti).toHaveBeenLastCalledWith(true);
   });
   it('plays once per hand, not once per pot', () => {
     const { setShowConfetti } = runConfetti({
-      heroAmount: 80,
+      heroAmount: 200,
       bb: 2,
-      handPotWon: 160,
+      invested: 0,
       alreadyFiredHand: 7,
     });
     expect(setShowConfetti).not.toHaveBeenCalledWith(true);
