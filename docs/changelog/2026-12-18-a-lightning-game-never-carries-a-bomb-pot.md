@@ -42,6 +42,7 @@ Hardened here (`20261218151736_a_lightning_game_never_carries_a_bomb_pot.sql`):
 
 - `cash_games_lightning_has_no_bomb_pots`: the game row refuses the combination. A later rewrite of the stamp that forgets Lightning now fails loudly on the first write instead of dealing bomb pots.
 - `fn_lightning_prime_time_check` also pages `lightning_bomb_pot` at any hour for any open table of a Lightning game with its bomb pot on, and closes the alert when the table is clean.
+- The felt draws no bomb line, banner or wheel at a table whose game has Lightning on (`bombPotsShown` in `src/pages/TablePage.tsx`), whatever a stale or wrong snapshot says. Law `tests/a-lightning-table-never-shows-a-bomb-pot.law.test.ts`.
 - Law `tests/a-lightning-game-never-carries-a-bomb-pot.law.test.ts`: the constraint is never dropped, every rewrite of the stamp carries the rule, a rewrite of the check keeps the read, and the engine deals bombs only from the table row.
 
 ## Check it live

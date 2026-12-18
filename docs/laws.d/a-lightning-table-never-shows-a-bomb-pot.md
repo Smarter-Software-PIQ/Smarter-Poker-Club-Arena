@@ -1,0 +1,3 @@
+# tests/a-lightning-table-never-shows-a-bomb-pot.law.test.ts
+
+Dan 2026-12-17 20:56 Chicago ("ALSO LIGHTNING GAMES DO NOT HAVE BOMB POTS, SO REMOVE THIS FROM THE TABLE AND FROM THE GAME FUNCTIONALITY", raised on NLH 0.50/1 Lightning showing "Bomb Pot In 24:26"): the table page decides once, from the game being Lightning-capable (lightningCapableClusterId), whether bomb pots are shown (bombPotsShown), and the bomb masthead line, the live bomb banner and the bomb wheel are all drawn only behind that decision; the kill-hand banner, which only reads the badge to avoid overlapping it, is the one render outside it.
