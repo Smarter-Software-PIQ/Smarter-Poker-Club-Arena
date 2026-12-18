@@ -71,9 +71,9 @@ describe('a seeded Lightning pool fills to two rings, not one', () => {
     const src = readFileSync(join(here, 'HorseFleetManager.ts'), 'utf8');
     expect(src).toContain('lightningStarters.get(String(table.id))');
     expect(src).toMatch(
-      /seatTarget = Math\.max\(\s*seatTarget,\s*lightningStarterSeatTarget\(currentCount, table\.max_players, lightningGameTotal\)/
+      /seatTarget = Math\.max\(\s*seatTarget,\s*lightningStarterSeatTarget\(\s*currentCount,\s*table\.max_players,\s*lightningGameTotal,\s*lightningPoolTargetFor\(/
     );
-    const raise = src.indexOf('lightningStarterSeatTarget(currentCount');
+    const raise = src.search(/lightningStarterSeatTarget\(\s*currentCount/);
     const budget = src.indexOf('seatsNeeded = queueOnly ? 0 : Math.min(seatsNeeded, seatBudget);');
     expect(raise).toBeGreaterThan(0);
     expect(budget).toBeGreaterThan(raise);

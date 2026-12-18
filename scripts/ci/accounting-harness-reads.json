@@ -2071,6 +2071,7 @@
     "supabase/migrations/20261217184427_the_database_disk_wait_names_its_cause.sql",
     "supabase/migrations/20261217215729_a_refused_stage_bag_is_held_as_a_durable_blocked_stage_with_.sql",
     "supabase/migrations/20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql",
+    "supabase/migrations/20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

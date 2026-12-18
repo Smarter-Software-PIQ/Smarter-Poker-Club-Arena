@@ -3124,9 +3124,19 @@ groups:
       # certificate, no route), PagerDeliveryFailing can say only that
       # deliveries fail. This says why, from the same host, using the probe
       # collect-monitoring-health.sh already runs every minute.
+      #
+      # TWO RULES, ONE NAME (2026-12-18, incidents e2e05fc7 and e3a900aa). The
+      # probe has two ends. When the hosting provider cut engine-01 off for an
+      # unpaid invoice, this alert told the owner smarter.poker was down while
+      # it was serving players. The first rule covers a host that still reaches
+      # the rest of the internet; the second covers a host that reaches nothing.
+      # They cannot fire together, and a missing control reading keeps the
+      # first rule, so an unknown never silences the alarm. The shared name
+      # keeps one route, one owner and one incident class.
       - alert: WorldHubUnreachableFromMonitoring
         expr: |
           smarter_poker_web_health_collect_ok == 0
+          unless smarter_poker_monitoring_host_egress_ok == 0
         for: 5m
         labels:
           severity: critical
@@ -3146,9 +3156,36 @@ groups:
             the registrar parked smarter.poker. Check
             https://rdap.namecheap.com/domain/smarter.poker for the expiration
             date and that the nameservers are ns1/ns2.vercel-dns.com. `connect`
-            or `timeout` with other hosts also failing means engine-01's own
-            network. Alerts are held by Alertmanager and delivered on recovery;
+            or `timeout` here is the path to Vercel: engine-01 reached another
+            outside host in the same run. Alerts are held by Alertmanager and delivered on recovery;
             nothing needs replaying unless the inbox shows gaps afterwards.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          smarter_poker_web_health_collect_ok == 0
+          and smarter_poker_monitoring_host_egress_ok == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_isolated
+        annotations:
+          summary: 'The game server (engine-01), which also runs the monitoring, lost its internet connection for at least 5 minutes. Games cannot run and no alert can leave it. This does not mean smarter.poker is down. If every Hetzner server is dark, check the Hetzner account for an unpaid invoice.'
+          description: |
+            In the same run engine-01 got no answer from smarter.poker or from
+            two control hosts on unrelated networks
+            (smarter_poker_monitoring_host_egress_ok 0), so the fault is on
+            engine-01's side and not at Vercel, the domain or the inbox. The
+            engine cannot reach its database either. This notice can only be
+            delivered once the connection is back. Read the outside view first:
+            EngineUnreachable is written by the database, not by this host. If
+            the Backup host and ca-static.smarter.poker are dark too, it is the
+            provider account: on 2026-12-18 (04:50:53 to about 10:18 Chicago)
+            Hetzner had suspended it for an overdue invoice and restored it
+            automatically within 30 minutes of payment. Do not reboot, rebuild
+            or change the address of a server for that. If only engine-01 is
+            dark, it is that server's network or firewall.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
   - name: monitoring-canary

@@ -334,13 +334,19 @@ describe('the delivery-loss email does not share the failure domain, and carries
 
   it('is reached only by the delivery-loss and expiry alerts, at most once a day', () => {
     const reaching = routes.filter((r) => r.receiver === 'email-delivery-loss');
-    expect(reaching.length).toBe(1);
-    const [route] = reaching as (Route & { repeat_interval: string })[];
-    expect(route.matchers).toEqual([
-      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"',
+    expect(reaching.length).toBe(2);
+    const [road, expiry] = reaching as (Route & { repeat_interval: string; group_by: string[] })[];
+    expect(road.matchers).toEqual([
+      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring"',
       'severity="critical"',
     ]);
-    expect(route.repeat_interval).toBe('24h');
+    // One outage is one email: the cause arrives beside the symptom (2026-12-18).
+    expect(road.group_by).toEqual(['cluster']);
+    expect(expiry.matchers).toEqual([
+      'alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"',
+      'severity="critical"',
+    ]);
+    for (const route of [road, expiry]) expect(route.repeat_interval).toBe('24h');
   });
 
   it.each(['DomainRegistrationExpiresWithin30Days', 'DomainRegistrationExpiresWithin21Days'])(
