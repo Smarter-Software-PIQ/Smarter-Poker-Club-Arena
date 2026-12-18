@@ -1,0 +1,8 @@
+{
+  "branch": "perf/invoice-correction-check-keeps-its-plan",
+  "feature": "invoice correction check keeps its plan between calls",
+  "holder": "thread-cmsg_01UAy3a5",
+  "claimedAt": "2026-12-18T14:10:57.715Z",
+  "renewedAt": "2026-12-18T14:10:57.715Z",
+  "expiresAt": "2026-12-18T18:10:57.715Z"
+}
