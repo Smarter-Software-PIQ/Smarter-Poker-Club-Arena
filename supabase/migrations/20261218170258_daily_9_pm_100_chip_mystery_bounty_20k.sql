@@ -74,11 +74,11 @@ BEGIN
 
   SELECT e INTO v_entry FROM jsonb_array_elements(v_cat) e
    WHERE e->>'id' = '255eb83a-6c6d-4757-b04e-e659885705d0'
-     AND e#>>'{config,type}' = 'mystery_bounty'
-     AND (e#>>'{config,midwayWeeklyTerms,is_mystery_bounty}')::boolean
-     AND e#>>'{config,midwayWeeklyTerms,game_type}' = 'NLH'
-     AND (e#>>'{config,mysteryBountyPoolPercent}')::numeric = 100
-     AND (e#>>'{config,midwayWeeklyTerms,mystery_bounty_pool_percent}')::numeric = 100;
+     AND e->'config'->>'type' = 'mystery_bounty'
+     AND (e->'config'->'midwayWeeklyTerms'->>'is_mystery_bounty')::boolean
+     AND e->'config'->'midwayWeeklyTerms'->>'game_type' = 'NLH'
+     AND (e->'config'->>'mysteryBountyPoolPercent')::numeric = 100
+     AND (e->'config'->'midwayWeeklyTerms'->>'mystery_bounty_pool_percent')::numeric = 100;
   IF v_entry IS NULL THEN
     RAISE EXCEPTION 'MYSTERY_TEMPLATE_PREIMAGE_CHANGED';
   END IF;
@@ -101,7 +101,7 @@ BEGIN
       'maxPlayers', 1000,
       'isFeatured', true,
       'midwaySourceScheduleId', v_new,
-      'midwayWeeklyTerms', (v_entry#>'{config,midwayWeeklyTerms}') || jsonb_build_object(
+      'midwayWeeklyTerms', (v_entry->'config'->'midwayWeeklyTerms') || jsonb_build_object(
         'name', v_name,
         'is_pinned', true,
         'buy_in_amount', 90,
@@ -124,6 +124,21 @@ BEGIN
 
   IF v_projected IS NULL OR jsonb_array_length(v_projected) <> 146 THEN
     RAISE EXCEPTION 'MIDWAY_CATALOG_PROJECTION_FAILED';
+  END IF;
+
+  -- Every installed entry survives whole, its config included; the Knockout
+  -- differs in its start time only. The new entry carries the sheet marker the
+  -- engine reads (server/src/config/fixedBoard.ts isOwnerSheetRow).
+  IF EXISTS (
+       SELECT 1
+         FROM jsonb_array_elements(v_cat) WITH ORDINALITY AS o(e, ord)
+         JOIN jsonb_array_elements(v_projected) WITH ORDINALITY AS n(e, ord) USING (ord)
+        WHERE n.e IS DISTINCT FROM CASE o.e->>'id'
+                WHEN '296696e7-7789-44f7-85bc-35b2911ef5cd'
+                  THEN o.e || '{"start_times_utc":["21:30"]}'::jsonb
+                ELSE o.e END)
+     OR coalesce(v_projected->145->'config'->>'midwayWeeklyRevision', '') <> 'owner-sheet-2026-11-07-v1' THEN
+    RAISE EXCEPTION 'MIDWAY_CATALOG_PROJECTION_TOUCHED_AN_EXISTING_EVENT';
   END IF;
 
   EXECUTE $create_fn$

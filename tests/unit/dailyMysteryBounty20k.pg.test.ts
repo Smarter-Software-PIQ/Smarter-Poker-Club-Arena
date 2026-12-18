@@ -116,6 +116,7 @@ function catalog() {
       startingStack: 10000,
       mysteryBountyPoolPercent: 100,
       midwaySourceScheduleId: TEMPLATE,
+      midwayWeeklyRevision: 'owner-sheet-2026-11-07-v1',
       midwayWeeklyTerms: {
         name: 'Sunday Night Mystery Bounty',
         game_type: 'NLH',
@@ -264,6 +265,7 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
       guaranteedPrize: 20000,
       startingStack: 10000,
       midwaySourceScheduleId: NEW_ID,
+      midwayWeeklyRevision: 'owner-sheet-2026-11-07-v1',
     });
     const t = row.config.midwayWeeklyTerms;
     expect(t).toMatchObject({
