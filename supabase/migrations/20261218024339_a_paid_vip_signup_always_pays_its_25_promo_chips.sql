@@ -535,6 +535,25 @@ BEGIN
 END;
 $function$;
 
+-- @probe-for: public.fn_ca_signup_bonus
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_signup_bonus(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.vip_signup_promo_note_chips
+DO $probe$
+BEGIN
+  PERFORM smarter_private.vip_signup_promo_note_chips(gen_random_uuid(), '{"success": false, "status": "probe"}'::jsonb);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+REVOKE EXECUTE ON FUNCTION public.fn_ca_promo_play_through_on_ledger() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.vip_signup_promo_note_chips(uuid,jsonb) FROM PUBLIC, anon, authenticated;
 
