@@ -40,7 +40,9 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # together; 20261218051241 adds snooze, phone-only and ops switches.
               # Both name 'new_message' in their type map; neither sends anything.
               "20261218044832_one_notification_switch_per_type.sql",
-              "20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql"]
+              "20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql",
+              # 20261218140843 stamps _push on turned-off and bell-only rows so they never reach push_outbox.
+              "20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -447,6 +449,25 @@ try:
           snoozed["notifications_committed"] is True and counts(snoozereq)["messages"] == 1 and
           q(f"SELECT bool_and(read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{snoozed['message_id']}';") == "t")
     q(f"SELECT public.set_notification_snooze('new_message', NULL, '{B}');")
+    # 20261218140843: a turned-off or bell-only row never reaches push_outbox,
+    # so no reader of the queue can buzz a phone for it. Both go through the
+    # real trg_mirror_notification_to_push_outbox installed above.
+    q(f"SELECT public.set_push_type_pref('bonus', false, '{B}');")
+    q(f"SELECT public.set_notification_phone_pref('achievement', false, '{B}');")
+    off_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','bonus','Bonus Landed','x','{{}}'::jsonb) RETURNING id;")
+    phone_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','achievement','Trophy','x','{{}}'::jsonb) RETURNING id;")
+    on_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','vip','VIP','x','{{}}'::jsonb) RETURNING id;")
+    check("a turned-off type is stored read and never queued for the phone",
+          q(f"SELECT read AND data->>'_push'='turned_off' FROM notifications WHERE id='{off_id}';") == "t" and
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{off_id}';") == "0")
+    check("a bell-only type stays unread in the bell and is never queued for the phone",
+          q(f"SELECT NOT read AND data->>'_push'='phone_off' AND data->>'turned_off' IS NULL FROM notifications WHERE id='{phone_id}';") == "t" and
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{phone_id}';") == "0")
+    check("a type that is on still queues its phone push",
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{on_id}';") == "1" and
+          q(f"SELECT data->>'_push' IS NULL FROM notifications WHERE id='{on_id}';") == "t")
+    q(f"SELECT public.set_push_type_pref('bonus', true, '{B}');")
+    q(f"SELECT public.set_notification_phone_pref('achievement', true, '{B}');")
     onreq = request()
     on = send(onreq)
     check("turning New Messages back on delivers the next message unread",

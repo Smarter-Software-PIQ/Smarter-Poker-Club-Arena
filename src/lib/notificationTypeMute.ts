@@ -43,7 +43,7 @@ const LABELS: Record<string, string> = {
   diamond_received: 'Diamonds Received',
   bonus: 'Bonuses',
   achievement: 'Achievements',
-  daily_challenge: 'Daily Challenges',
+  daily_challenge: 'Daily Missions',
   academy_reminder: 'Poker Academy Reminders',
   vip: 'VIP Status',
   venue_claim: 'Venue Claims',

@@ -30,7 +30,8 @@ RECOVERY_ALL = ROOT / 'scripts/ops/recover-missing-join-notices-20261211.sql'
 TURNED_OFF = MIG / '20261218015640_turned_off_notification_types_stop_arriving.sql'
 NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261218044832_one_notification_switch_per_type.sql',
-                           '20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql']
+                           '20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql',
+                           '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
