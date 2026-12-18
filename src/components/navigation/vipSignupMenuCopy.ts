@@ -52,10 +52,9 @@ export function vipSignupMenuLine(answer: {
 
 /**
  * Is the Sign Up For VIP row on the menu? Every signed-in player who is not a
- * member sees it. A member sees it too until they have taken the $1 signup
- * (Dan, 2026-12-17: "make sure if they have never signed up for the $1 vip it
- * is never hidden"): a free VIP month from phone verification is not a
- * signup. The server names that member: eligible, or not yet eligible only
+ * member sees it. A member sees it too until they have taken the 1 USD signup
+ * (Dan, 2026-12-17: a player who never took the 1 USD signup must never have
+ * it hidden): a free VIP month from phone verification is not a signup. The server names that member: eligible, or not yet eligible only
  * because a contact is unverified. A Card or Lifetime member, and a member
  * whose answer has not landed, keep the row off.
  *

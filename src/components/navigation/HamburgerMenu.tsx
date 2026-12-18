@@ -207,7 +207,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const [isPlatformStaff, setIsPlatformStaff] = useState(false);
   const { diamonds: diamondBalance } = useWalletStore();
   /* A member on a free VIP month has not signed up for anything: the row stays
-     until the $1 signup is taken (vipSignupMenuShown, Dan 2026-12-17). */
+     until the 1 USD signup is taken (vipSignupMenuShown, Dan 2026-12-17). */
   const vipIntro = useVipIntroEligibility(isOpen && !!user?.id && vipKnown);
   const showVipSignup = vipSignupMenuShown({
     signedIn: !!user?.id,
