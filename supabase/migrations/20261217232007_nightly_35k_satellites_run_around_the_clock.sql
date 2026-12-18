@@ -260,7 +260,7 @@ BEGIN
     CREATE TRIGGER nightly_35k_guard_probe_trg BEFORE UPDATE ON nightly_35k_guard_probe
       FOR EACH ROW EXECUTE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on();
     BEGIN
-      UPDATE nightly_35k_guard_probe SET active = false;
+      UPDATE nightly_35k_guard_probe SET active = false WHERE id = 'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid;
     EXCEPTION WHEN check_violation THEN
       v_refused := true;
     END;
@@ -268,7 +268,7 @@ BEGIN
       RAISE EXCEPTION 'NIGHTLY_35K_GUARD_DID_NOT_REFUSE';
     END IF;
     PERFORM set_config('ca.nightly_35k_satellites_owner_order', 'probe: owner order text long enough', true);
-    UPDATE nightly_35k_guard_probe SET active = false;
+    UPDATE nightly_35k_guard_probe SET active = false WHERE id = 'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid;
     PERFORM set_config('ca.nightly_35k_satellites_owner_order', '', true);
     RAISE EXCEPTION 'probe-unwind';
   EXCEPTION WHEN raise_exception THEN
