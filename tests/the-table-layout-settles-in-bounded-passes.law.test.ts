@@ -98,6 +98,14 @@ describe('the table layout settles in a bounded number of passes', () => {
     expect(settle).not.toMatch(/const cur = snapshot\(\)\.split\('\|'\)/);
   });
 
+  it('the scene is served from the origin of its portraits, so their alpha read never needs CORS', () => {
+    /* From http://seat-notes.fixture every portrait read hit a tainted canvas
+       and fell back to a CORS probe WebKit sometimes refused: portraits never
+       sized (CSS Beat general shard 9, 2026-12-17). The table resolves table
+       portraits to https://smarter.poker, so the scene is served from there. */
+    expect(settle).toMatch(/^const ORIGIN = 'https:\/\/smarter\.poker';$/m);
+  });
+
   it('the settle deadline fails only a scene that is moving when it is reached', () => {
     /* The loop used to end at the deadline whatever the last pass saw, so a
        page busy with a long placement pass ran fewer than the three passes a

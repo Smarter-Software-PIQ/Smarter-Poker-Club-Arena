@@ -33,7 +33,19 @@ import type { SeatScene } from './scene';
 const ROOT = resolve(process.cwd());
 const PUBLIC = resolve(ROOT, 'public');
 const ART = resolve(ROOT, 'tests/e2e/fixtures/table-art');
-const ORIGIN = 'http://seat-notes.fixture';
+/* The scene is served from the origin its portraits come from, as the live
+   table is (2026-12-17). The table resolves every table portrait to
+   https://smarter.poker/avatars/table/... (with its ?art= revision), and the
+   scene used to be served from http://seat-notes.fixture, so the table's
+   alpha read of each portrait (opponentAvatarLayout `alpha`) drew it into a
+   tainted canvas, threw, and fell back to a CORS probe of a fulfilled
+   response that carried no CORS header. Chromium let that probe through;
+   WebKit on a loaded runner refused it now and then, the read resolved null,
+   and the portraits were never given their size (CSS Beat general shard 9:
+   portraitsNeverSized 8, the page idle, no error, no long task). On one
+   origin the read succeeds directly, which is the production path. Every
+   request is still answered from this repository or refused below. */
+const ORIGIN = 'https://smarter.poker';
 const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.png': 'image/png',
