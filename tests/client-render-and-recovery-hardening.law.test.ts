@@ -1,11 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { supabase } from '../src/lib/supabase';
+import { supabaseConnectionWatchdog } from '../src/utils/supabaseConnectionWatchdog';
 
 const ROOT = resolve(__dirname, '..');
 const read = (relPath: string) => readFileSync(resolve(ROOT, relPath), 'utf8');
 const stripComments = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+
+afterEach(() => {
+  supabaseConnectionWatchdog.stop();
+  vi.restoreAllMocks();
+});
 
 describe('LAW: client render, hidden lobby, and self-heal recovery hardening', () => {
   it('1. useEngineTableState never imports or calls synchronous ReactDOM.flushSync and supports hidden-slot churn gating', () => {
@@ -47,11 +54,52 @@ describe('LAW: client render, hidden lobby, and self-heal recovery hardening', (
     expect(supabaseCode).toContain('if (/\\/rest\\/v1\\/rpc\\//.test(requestUrl)) return false;');
   });
 
-  it('4. supabaseConnectionWatchdog never overwrites consumer channel.subscribe callbacks with a dummy callback', () => {
+  it('4. supabaseConnectionWatchdog reconnects transport and rejoins closed channels behaviorally without calling channel.subscribe()', async () => {
     const code = stripComments(read('src/utils/supabaseConnectionWatchdog.ts'));
     expect(code).not.toMatch(/\.subscribe\s*\(/);
     expect(code).toMatch(/rt\.connect\(\)/);
     expect(code).toMatch(/ch\.rejoin\(\)/);
+
+    const realFetch = globalThis.fetch;
+    const sbRecord = supabase as unknown as Record<string, unknown>;
+    const prevGetChannels = sbRecord.getChannels;
+    const prevRealtime = sbRecord.realtime;
+    try {
+      const subscribeSpy = vi.fn();
+      const rejoinSpy = vi.fn();
+      const connectSpy = vi.fn();
+      sbRecord.getChannels = vi.fn().mockReturnValue([
+        {
+          state: 'errored',
+          topic: 'realtime:law-check',
+          rejoin: rejoinSpy,
+          subscribe: subscribeSpy,
+        },
+      ]);
+      sbRecord.realtime = {
+        isConnected: vi.fn().mockReturnValue(false),
+        connect: connectSpy,
+      };
+      const wd = supabaseConnectionWatchdog as unknown as {
+        checkHealth: () => Promise<void>;
+        consecutiveFailures: number;
+        isConnected: boolean;
+      };
+      wd.isConnected = false;
+      wd.consecutiveFailures = 5;
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue({ ok: true, status: 200 }) as unknown as typeof fetch;
+
+      await wd.checkHealth();
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+      expect(rejoinSpy).toHaveBeenCalledTimes(1);
+      expect(subscribeSpy).not.toHaveBeenCalled();
+    } finally {
+      sbRecord.getChannels = prevGetChannels;
+      sbRecord.realtime = prevRealtime;
+      globalThis.fetch = realFetch;
+    }
   });
 
   it('5. public/sw-bus.js scopes activate cache deletion strictly to club-arena-* and throttles trimCache key scans', () => {
