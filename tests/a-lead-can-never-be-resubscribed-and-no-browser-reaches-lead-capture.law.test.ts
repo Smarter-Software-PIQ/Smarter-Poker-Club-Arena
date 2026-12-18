@@ -61,6 +61,23 @@ describe('lead capture law', () => {
     expect(code).not.toMatch(/function\s+public\.fn_lead_capture/i);
   });
 
+  it('browsers cannot read the contact or key tables', () => {
+    // anon and authenticated hold USAGE on smarter_private in production (measured
+    // 2026-12-18), so these table revokes are what keep names, emails and phones
+    // and the key fingerprints out of a browser's reach.
+    for (const table of ['lead_contacts', 'lead_capture_keys']) {
+      expect(code, table).toMatch(
+        new RegExp(`revoke all on smarter_private\\.${table} from public, anon, authenticated;`)
+      );
+      expect(code, table).toMatch(
+        new RegExp(`alter table smarter_private\\.${table} enable row level security;`)
+      );
+      expect(code, table).not.toMatch(
+        new RegExp(`grant [^;]* on (table )?smarter_private\\.${table} to`, 'i')
+      );
+    }
+  });
+
   it('the add function never re-subscribes anyone', () => {
     const body = fnBody('fn_lead_capture_upsert');
     expect(body).toMatch(
