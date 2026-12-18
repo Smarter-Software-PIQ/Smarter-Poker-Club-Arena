@@ -72,8 +72,8 @@
 --     every five minutes inside each window, record players, people, live
 --     tables and mode in cash_lightning_prime_time_checks, and raise a
 --     critical lightning alert (fn_lightning_alert_raise) after 15 minutes
---     into the window whenever a ruled game is below 15 players or 2 tables;
---     resolve it when the floor is met again.
+--     into the window whenever a ruled game is below 15 players or 2 tables
+--     (one open alert per game, deduplicated by fn_lightning_alert_raise).
 --   NOT touched: fn_lightning_horse_admit_paced (md5-pinned by the Lightning
 --   readiness recognition; Horses still arrive one at a time, 70-90 s apart,
 --   and a fresh table takes each Horse 2-4 minutes apart (fn_cash_hourly_table_delay),
@@ -417,12 +417,6 @@ BEGIN
                r.label, v_players, v_tables, r.min_players),
         jsonb_build_object('players', v_players, 'people', v_people, 'live_tables', v_tables,
                            'cluster_mode', v_mode, 'min_players', r.min_players));
-    ELSIF v_ok THEN
-      UPDATE public.financial_alerts fa
-         SET resolved = true, resolved_at = clock_timestamp(),
-             resolution = 'Prime-time floor met again (fn_lightning_prime_time_check).'
-       WHERE fa.source = 'lightning_alerts' AND fa.resolved IS NOT TRUE
-         AND fa.context ->> 'dedupe_key' = v_key;
     END IF;
     v_out := v_out || jsonb_build_object('game_id', r.game_id, 'players', v_players, 'people', v_people,
                                          'live_tables', v_tables, 'mode', v_mode, 'ok', v_ok);
