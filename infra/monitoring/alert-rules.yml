@@ -3411,22 +3411,22 @@ groups:
     rules:
       - alert: HorseBrainDecisionRecordsLost
         # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
-        # The record writer (server/src/services/HorseDecisionRecords.ts) sheds
-        # past its per-minute and open-write ceilings, sheds while it rests
-        # after a failed write, and loses a failed write's row. Until today
-        # each was only a field of /health, which nothing scrapes: on December
-        # 16 the 100-a-minute ceiling shed about 4,470 hands between 8 and
-        # 10 PM Chicago (65% and 77% kept) and nobody was told. The ceiling is
-        # now 300 (1.3x the busiest measured 60 s, 229 hands), so the correct
-        # count is 0. MEASURED BASELINE: record coverage on engine a8fc6e79
-        # (booted 2026-12-17 07:00 CST) 690 of 690 hands, 0 lost. THRESHOLD:
-        # 10 hands in 15 minutes, about 3 s of the busiest measured minute;
-        # far above the 0 baseline and far below the December 16 loss rate
-        # (about 560 per 15 minutes). One failed write sheds the next minute
-        # as `resting`, so a single database blip at a quiet hour stays under
-        # it; a sustained loss at any volume crosses it. Named HorseBrain* so
-        # it is classified horse_policy_domain (warning, opens an incident):
-        # a lost record loses grade evidence, not a decision or a chip.
+        # Until that date a lost record was only a field of /health, which
+        # nothing scrapes: on December 16 the 100-a-minute ceiling shed about
+        # 4,470 hands between 8 and 10 PM Chicago and nobody was told.
+        # SINCE 2026-12-18 (writer23) the record writer
+        # (server/src/services/HorseDecisionRecords.ts) HOLDS a hand it cannot
+        # send (a ceiling, or the rest after a failed write) and writes it
+        # late; the causes per_minute, in_flight and resting no longer exist.
+        # A record is lost only by `write_failed` (the database answered and
+        # refused that row), `overflow` (the memory hold and the disk spill are
+        # both full) or `spill_failed` (a paged-out segment could not be read
+        # back). The correct count is 0. MEASURED BASELINE: engine 3dff2fe5
+        # (2026-12-18 04:05 to 04:50 CST) 182 of 182 hands, 0 lost. THRESHOLD:
+        # 10 hands in 15 minutes for any cause, about 3 s of the busiest
+        # measured minute. Named HorseBrain* so it is classified
+        # horse_policy_domain (warning, opens an incident): a lost record loses
+        # grade evidence, not a decision or a chip.
         # Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
         expr: sum by (cause) (increase(poker_horse_decision_records_lost_total[15m])) >= 10
         for: 5m
@@ -3438,14 +3438,43 @@ groups:
           description: |
             Hands are being saved without their Horse decision record, so the
             option grades and audits that read ca_horse_decision_records lose
-            those hands. Read the cause label: per_minute means the writer's
-            ceiling (HORSE_DECISION_RECORDS_PER_MINUTE_MAX) is below the hands
-            being played, so re-measure the busiest minute and raise it from
-            the measurement; in_flight means writes are not finishing (database
-            latency); resting and write_failed mean writes are failing (read
-            /health horseDecisionRecords.lastError). No decision, action or
-            chip is affected. This alert reports; it starts no repair.
-          runbook: docs/changelog/2026-12-17-the-record-writer-sheds-are-an-alarm.md
+            those hands. Read the cause label: write_failed means the database
+            answered and refused the row (read /health
+            horseDecisionRecords.lastError); overflow means the writer's hold
+            (memory and disk spill) is full because the database has not taken
+            rows for a long time; spill_failed means a paged-out segment could
+            not be read back (read horseDecisionRecords.spillError). No
+            decision, action or chip is affected. This alert reports; it starts
+            no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainDecisionRecordsDropped
+        # A HELD RECORD WAS DROPPED (2026-12-18, writer23). The writer holds
+        # 36,864 hands (2,048 in memory, 32,768 on local disk, 2,048 more in
+        # memory) before it lets one go, which is more than two hours of the
+        # busiest measured minute (219 hands, 2026-12-17 8:30 PM), so ONE
+        # dropped hand means the database took no record for hours or the
+        # engine host's disk refused the spill. MEASURED BASELINE: 0 (the
+        # causes did not exist before this date; the December 17 episodes, 4
+        # minutes and 1 minute long, peak at 876 held hands). THRESHOLD: any
+        # increase in 15 minutes, held 1 minute. The writer publishes each
+        # cause at 0 from its first scrape, so the first dropped hand is an
+        # increase. Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
+        expr: sum by (cause) (increase(poker_horse_decision_records_lost_total{cause=~"overflow|spill_failed"}[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | printf "%.0f" }} held Horse decision records dropped in 15 minutes (cause {{ $labels.cause }})'
+          description: |
+            The record writer holds a hand it cannot write and drops one only
+            when its memory hold and its disk spill are both full (overflow:
+            the arriving hand is the one dropped, whoever sat in it) or when a
+            paged-out segment cannot be read back (spill_failed). Read /health
+            horseDecisionRecords: held, heldOnDisk, oldestHeldPlayedAt,
+            lastError and spillError. No decision, action or chip is affected.
+            This alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play

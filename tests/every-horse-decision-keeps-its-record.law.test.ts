@@ -111,6 +111,8 @@ describe('every Horse decision keeps its record: the table', () => {
       // the hand save that calls the writer (comment only)
       'server/src/services/supabase/handHistory.ts',
     ]);
+    // the writer's disk spill (2026-12-18) stores opaque rows and does not name the table
+    expect(files).not.toContain('server/src/services/HorseDecisionRecordsSpill.ts');
     const writer = readFileSync(
       resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'),
       'utf8'
@@ -144,8 +146,65 @@ describe('every Horse decision keeps its record: the table', () => {
       'shedPerMinute',
       'shedResting',
       'lastError',
+      // 2026-12-18: a hand the writer cannot send is held and written late; what waited, what was written late and
+      // what was really lost are each published.
+      'handsWrittenLate',
+      'restSteps',
+      'heldResting',
+      'heldPerMinute',
+      'heldInFlight',
+      'heldPeak',
+      'lostOverflow',
+      'lostRefused',
+      'lostSpill',
     ])
       expect(sliceEnclosingBlock(writer, 'handsWritten: 0,')).toContain(`${field}:`);
+    // what is held right now, and since when: a reader that counts rows against hands waits for `held` 0
+    const published = sliceEnclosingBlock(writer, 'held: heldRows(),');
+    for (const field of [
+      'held:',
+      'heldInMemory:',
+      'heldOnDisk:',
+      'oldestHeldPlayedAt:',
+      'resting:',
+    ])
+      expect(published).toContain(field);
+  });
+
+  // 2026-12-18 (writer23): on December 17, 351 of 38,809 hands lost their record while the writer rested after
+  // three writes timed out together (rest 60 -> 120 -> 240 s, every hand in it dropped untried).
+  it('holds a hand it cannot send and never chooses what to hold or drop by who sat in the hand', () => {
+    const writer = readFileSync(
+      resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'),
+      'utf8'
+    );
+    const spill = readFileSync(
+      resolve(ROOT, 'server/src/services/HorseDecisionRecordsSpill.ts'),
+      'utf8'
+    );
+    // a loss has three causes and no other; a ceiling and a rest are not among them
+    expect(writer).toContain("type LostCause = 'overflow' | 'write_failed' | 'spill_failed';");
+    expect(writer).not.toMatch(/noteLost\('(?:per_minute|in_flight|resting)'/);
+    // one stall, one rest step: only a failure of a write sent after the last step steps the rest
+    expect(writer.match(/\bstall \+= 1;/g)).toHaveLength(1);
+    expect(writer).toContain('if (!dataRefusal && sentUnder === stall) {');
+    expect(sliceEnclosingBlock(writer, 'stall += 1;')).toContain(
+      'restUntil = Date.now() + restMs;'
+    );
+    expect(writer.match(/restUntil = Date\.now\(\) \+ restMs;/g)).toHaveLength(1);
+    // the hold reads nothing about a row but its arrival order; the spill stores opaque rows and never names the table
+    for (const src of [writer, spill]) expect(src).not.toMatch(/hasHuman|has_human|is_horse/);
+    expect(spill).not.toContain(TABLE);
+    // late rows keep the hand's own time: the writer never sets or rewrites played_at
+    expect(writer).not.toMatch(/played_at\s*[:=][^=]/);
+    // the bounds, as documented
+    for (const [name, value] of [
+      ['HORSE_DECISION_RECORDS_HOLD_HEAD_MAX', '2_048'],
+      ['HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX', '4_096'],
+      ['HORSE_DECISION_RECORDS_SPILL_ROWS_MAX', '32_768'],
+      ['HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX', '4'],
+    ])
+      expect(writer).toContain(`export const ${name} = ${value};`);
   });
 
   it('bounds storage by the one retention, never by a ceiling under the busiest measured minute', () => {
