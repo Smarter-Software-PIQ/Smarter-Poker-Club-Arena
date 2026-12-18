@@ -50,8 +50,8 @@
  *      file that uses JSONPath, or the default of a parameter named for a path.
  *   7. Anything inside a type annotation: types never render.
  *   8. Two files, named in SKIP_FILES below with their reasons (the tracker
- *      export, and the VIP membership price on the menu's Sign Up For VIP
- *      row). Nothing else belongs on that list.
+ *      export, and vipUsd, the one writer of a VIP membership price). Nothing
+ *      else belongs on that list.
  *
  * WHAT IT READS (2026-10-11): src/, server/src, public/, .github/scripts (the
  * estate digest posts its lines into the owner's Club Arena notifications),
@@ -97,16 +97,14 @@ const SKIP_DIRS = new Set([
  * the symbol out would make every exported cash hand unreadable to the tool it
  * is exported for.
  *
- * src/components/navigation/vipSignupMenuCopy.ts holds the VIP membership
- * price lines of the hamburger menu's Sign Up For VIP row. Dan, 2026-12-17:
- * "THEY SHOULD BOTH SAY $1" (the World Hub row and this one). It is a real
- * card charge in US dollars, never a chip amount, and it is the only rendered
- * dollar sign in Club Arena.
+ * src/lib/arenaDisplay/vipUsd.ts writes VIP membership prices, "$1" and
+ * "$20". Dan, 2026-12-17: "THEY SHOULD BOTH SAY $1" (the World Hub row and
+ * this one), then the whole follow-up list, which priced VIP that way
+ * everywhere. A VIP membership is a real card charge in US dollars, never a
+ * chip amount. Every other file reaches a dollar price only by calling vipUsd,
+ * and tests/arena-dollar-signs.law.test.tsx pins which files may.
  */
-const SKIP_FILES = new Set([
-  'src/utils/pokerStarsExport.ts',
-  'src/components/navigation/vipSignupMenuCopy.ts',
-]);
+const SKIP_FILES = new Set(['src/utils/pokerStarsExport.ts', 'src/lib/arenaDisplay/vipUsd.ts']);
 const IS_TEST_FILE = (rel) =>
   /(^|\/)(tests?|e2e|__tests__)\//.test(rel) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel);
 

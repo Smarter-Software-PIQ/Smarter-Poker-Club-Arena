@@ -1,0 +1,166 @@
+.plate {
+  /* Sign Up For VIP, the top setting (Dan 2026-12-17). The membership card as
+     a plate: a gunmetal face in a chrome rim, a chrome crown on a gunmetal
+     disc (VipChromeCrown), chrome lettering, a lit blue price pill and a blue
+     LED strip. No gold or yellow anywhere (Dan, 2026-12-17). Light tokens
+     only; no image. The World Hub row is the same plate
+     (src/components/ui/VipSignupMenuRow.jsx there). */
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0 2px 12px;
+  padding: 12px 14px 13px 12px;
+  min-height: 64px;
+  width: calc(100% - 4px);
+  overflow: hidden;
+  border: 1px solid rgba(199, 210, 222, 0.62);
+  border-radius: 7px;
+  color: #f5f9ff;
+  text-align: left;
+  background:
+    radial-gradient(120% 150% at 0% 0%, rgba(46, 155, 255, 0.2), rgba(46, 155, 255, 0) 46%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 46%,
+      rgba(0, 0, 0, 0) 50%,
+      rgba(0, 0, 0, 0.34) 100%
+    ),
+    linear-gradient(180deg, #2c333d 0%, #1a2029 48%, #10151c 52%, #070a0f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(230, 240, 250, 0.5),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.66),
+    inset 0 0 0 1px rgba(2, 6, 12, 0.9),
+    inset 0 0 22px rgba(46, 155, 255, 0.1),
+    0 0 0 1px rgba(3, 8, 14, 0.92),
+    0 0 14px rgba(46, 155, 255, 0.28),
+    var(--realism-lift, 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.45));
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    box-shadow 120ms ease,
+    filter 120ms ease,
+    transform 120ms ease;
+}
+
+/* The blue LED strip along the lower rim (the console and lobby blue). */
+.plate::after {
+  content: '';
+  position: absolute;
+  inset: auto 14px 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #7cc4ff, transparent);
+  box-shadow: 0 0 10px rgba(46, 155, 255, 0.95);
+}
+
+.plate:active {
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.74),
+    inset 0 0 0 1px rgba(2, 6, 12, 0.9),
+    0 0 0 1px rgba(3, 8, 14, 0.92),
+    0 0 8px rgba(46, 155, 255, 0.22);
+  filter: brightness(0.92);
+  transform: translateY(1px);
+}
+
+.plate:focus-visible {
+  border-color: #d9e7f5;
+  outline: 2px solid rgba(124, 196, 255, 0.92);
+  outline-offset: 2px;
+}
+
+.label {
+  display: block;
+  font-family: 'Rajdhani', 'Roboto Condensed', system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  line-height: 1.15;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ffffff 0%, #eef5fc 42%, #a9bfd4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.78));
+}
+
+.line {
+  display: block;
+  margin-top: 3px;
+  color: #bcd6ee;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.copy {
+  min-width: 0;
+}
+
+/* The lit price, on its own line under the words (a right-hand column
+   truncated the label in a 320px drawer). Same illuminated pill as the World
+   Hub row. */
+.pill {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: #04121f;
+  background: linear-gradient(180deg, #bfe6ff 0%, #4fb2ff 48%, #1877f2 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(4, 40, 96, 0.6),
+    0 0 0 1px #06203f,
+    0 0 12px rgba(60, 160, 255, 0.65);
+}
+
+.arrow {
+  color: #cfe6ff;
+  font-size: 22px;
+  line-height: 1;
+  text-shadow: 0 0 8px rgba(46, 155, 255, 0.9);
+}
+
+/* A failed renewal: the same plate with a red LED strip and a red-lit pill. */
+.alert {
+  border-color: rgba(255, 128, 128, 0.82);
+}
+
+.alert::after {
+  background: linear-gradient(90deg, transparent, #ff8a8a, transparent);
+  box-shadow: 0 0 10px rgba(255, 70, 70, 0.95);
+}
+
+.alert .line {
+  color: #ffc9c9;
+}
+
+.alert .pill {
+  color: #2a0303;
+  background: linear-gradient(180deg, #ffd3d3 0%, #ff6b6b 48%, #c81e1e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(96, 4, 4, 0.6),
+    0 0 0 1px #3f0606,
+    0 0 12px rgba(255, 70, 70, 0.6);
+}
+
+.alert .arrow {
+  color: #ffd6d6;
+  text-shadow: 0 0 8px rgba(255, 90, 90, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate {
+    transition: none;
+  }
+}
