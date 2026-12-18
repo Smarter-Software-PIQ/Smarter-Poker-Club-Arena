@@ -115,6 +115,6 @@ describe('the table layout settles in a bounded number of passes', () => {
     expect(settle).toMatch(/the page did not answer within \$\{SETTLE_ANSWER_MS\} ms/);
     expect(settle).toMatch(/console\.log\(\s*`\[long-task\] /);
     // The motion budget itself is unchanged.
-    expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000\)/);
+    expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
   });
 });
