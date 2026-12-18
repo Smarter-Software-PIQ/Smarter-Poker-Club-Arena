@@ -34,6 +34,7 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql',
     '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql',
     '20261215160000_vip_signup_promo_open_to_all_players_no_expiry.sql',
+    '20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql',
 ]
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
@@ -1279,6 +1280,14 @@ try:
     print('-- Dec 14: the 25 signup chips wait for the paid 1 USD VIP signup')
     q("CREATE FUNCTION fn_ca_mint(text,text,uuid,numeric,text,text,text) RETURNS jsonb LANGUAGE sql "
       "AS $$SELECT jsonb_build_object('ok',true,'amount',$4)$$")
+    # 20261218024339 pins the production play-through trigger body; install it first.
+    q("ALTER TABLE chip_ledger ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+      "ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()")
+    q("CREATE TABLE IF NOT EXISTS public.financial_alerts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+      "severity text NOT NULL CHECK (severity IN ('critical','warning','info')), source text NOT NULL, "
+      "message text NOT NULL, context jsonb DEFAULT '{}'::jsonb, resolved boolean NOT NULL DEFAULT false, "
+      "resolved_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), resolved_by uuid, resolution text)")
+    q(body('20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql', 'fn_ca_promo_play_through_on_ledger'))
     for successor in VIP_SIGNUP_SUCCESSORS:
         q((MIG / successor).read_text())
 
@@ -1306,6 +1315,19 @@ try:
           and awarded(p) == '1' and notices(p) == 1 and pushes(p) == 1, (again, claim_again))
     other = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{gated['promo']}','sub_vipgate1','in_vipgate9',100,now())"))
     check('one paid subscription qualifies one account', other.get('status') == 'invoice_already_used', other)
+    # Capalot, 2026-12-18: a paying player was refused his chips because an older
+    # account shared his verified phone or device. A paid signup always pays.
+    newer = player('vip-newer-household', AGENT, verified=True)
+    # The old rule's answer for Capalot: an older account on this household's phone/device.
+    q("CREATE OR REPLACE FUNCTION fn_ca_signup_bonus_existing_player(uuid) RETURNS text LANGUAGE sql "
+      "AS $$SELECT 'older_account_on_this_device'::text$$")
+    household = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{newer}','sub_vipgate7','in_vipgate7',100,now())"))
+    check('a paid signup on a device an older account used still pays its 25 chips',
+          household.get('chips_status') == 'granted' and float(household.get('chips', 0)) == 25
+          and awarded(newer) == '1', household)
+    q("CREATE OR REPLACE FUNCTION fn_ca_signup_bonus_existing_player(uuid) RETURNS text LANGUAGE sql AS $$SELECT NULL::text$$")
+    check('a paid signup that pays raises no chips alert',
+          q("SELECT count(*) FROM financial_alerts WHERE source='vip_signup_promo_chips'") == '0')
     renewal = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
     renewal_again = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
     unpaid = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate3',0,now())"))
