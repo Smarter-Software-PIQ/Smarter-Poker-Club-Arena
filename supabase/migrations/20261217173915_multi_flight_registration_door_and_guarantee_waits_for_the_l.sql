@@ -336,4 +336,27 @@ EXCEPTION WHEN raise_exception THEN
 END
 $probe$;
 
+-- The registration door rewrites two pinned sources of the heads-up rematch
+-- copies (fn_register_for_tournament_before_atomic_capacity_20260907 and
+-- fn_register_for_tournament_before_maintenance_announcement_gate), so the
+-- copies are re-derived inside this transaction
+-- (tests/heads-up-rematch-copies-follow-their-sources.law.test.ts).
+DO $rederive$
+BEGIN
+  PERFORM smarter_private.heads_up_rematch_rederive();
+END
+$rederive$;
+
+-- A re-derived rematch copy can gain or lose a lane call with its source, so
+-- the settlement lane doctrine must still hold before this commits.
+DO $verify$
+DECLARE v_doc jsonb := public.fn_ca_settlement_lane_doctrine();
+BEGIN
+  IF COALESCE((v_doc->>'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'MULTI_FLIGHT_DOOR_LANE_DOCTRINE: the doctrine reports %', v_doc->'violations'
+      USING ERRCODE = '55000';
+  END IF;
+END
+$verify$;
+
 COMMIT;
