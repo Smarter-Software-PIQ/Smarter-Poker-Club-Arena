@@ -3511,6 +3511,12 @@ function LiveTablePage({
   // the feature flag is on. This one effect replaces the entire Supabase-
   // Realtime-as-game-state path (which PR-5 deletes). The mapping is pure
   // and idempotent; same snapshot → same patch, so React dedupes renders.
+  /** The hero's own chips in the current hand from the latest engine snapshot
+   *  (fallback for the confetti profit when pot_win carries no `invested`). */
+  const heroSnapshotInvestedRef = useRef<{ handNumber: number; amount: number | null }>({
+    handNumber: 0,
+    amount: null,
+  });
   useEffect(() => {
     if (!USE_ENGINE_WS) return;
     if (!engineSnapshot) return;
@@ -9983,12 +9989,6 @@ function LiveTablePage({
   const heroPotsCountedRef = useRef<Set<string>>(new Set());
   /** The hand whose 25 BB confetti shower already played (one per hand). */
   const heroConfettiHandRef = useRef<number>(-1);
-  /** The hero's own chips in the current hand from the latest engine snapshot
-   *  (fallback for the confetti profit when pot_win carries no `invested`). */
-  const heroSnapshotInvestedRef = useRef<{ handNumber: number; amount: number | null }>({
-    handNumber: 0,
-    amount: null,
-  });
   const achievementFiredHandRef = useRef<number>(0);
   // P1-3 FIX: true only once hole cards were ACTUALLY applied to the hero
   // player object; gates the recovery-poll teardown so it doesn't stop while
