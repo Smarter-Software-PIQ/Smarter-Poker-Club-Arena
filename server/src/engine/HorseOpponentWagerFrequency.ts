@@ -32,9 +32,9 @@
  * THE VERDICT. CALL iff the EV at the band edge least favourable to a call is > 0; FOLD iff the EV at the most
  * favourable edge is < 0; else the decision stands. Never a bet or a raise.
  *
- * NLH2SIDE (holdemFacingWagerIsPricedBothWays, separate lane): the band is exported (opponentWagerFrequencyPriorMeans)
- * so that price can read the same rate; with both ON each runs on its own path and this option, hooked after it,
- * decides only where its own band is decisive.
+ * NLH2SIDE (holdemFacingWagerIsPricedBothWays, #12661) was never merged: no such option exists to run beside this
+ * one. The band stays exported (opponentWagerFrequencyPriorMeans); its reader is the PLO people prior
+ * (HorseOmahaFacingBetPeoplePrior.ts).
  */
 
 /** People's first-wager / raise rate by family.street.line.players: [rate, opportunities] (fit-pre). */
