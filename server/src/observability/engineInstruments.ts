@@ -246,8 +246,16 @@ export const SEAT_OPERATION_NEAR_TIMEOUT_MS = 10000;
 export const HAND_PATH_SLOW_P95_MS = 1000;
 
 export const SEAT_OPERATION_BUCKETS_MS = [
-  100, 250, 500, 1000, 2000, SEAT_OPERATION_P95_BOUND_MS, 5000, SEAT_OPERATION_NEAR_TIMEOUT_MS,
-  20000, 30000,
+  100,
+  250,
+  500,
+  1000,
+  2000,
+  SEAT_OPERATION_P95_BOUND_MS,
+  5000,
+  SEAT_OPERATION_NEAR_TIMEOUT_MS,
+  20000,
+  30000,
 ];
 
 /** The seat operation a Supabase fetch target performs, or null. */
@@ -996,12 +1004,14 @@ export const horseDecisionFallbacksTotal: Counter = alwaysOnRegistry.counter(
  * writer sheds past its per-minute and open-write ceilings, sheds while it rests after a failed write, and loses the
  * row of a write that failed. Until now each was a field of the /health tally that nothing scraped, so on December
  * 16 the 100-a-minute ceiling silently shed about 4,470 hands between 8 and 10 PM (65% and 77% kept) and it was
- * found two days later by hand. Label cause = per_minute | in_flight | resting | write_failed. Read by the alert
- * HorseBrainDecisionRecordsLost in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
+ * found two days later by hand. Since 2026-12-18 a ceiling or a rest HOLDS the hand (written late), so the label is
+ * cause = write_failed (the database refused the row) | overflow (memory hold and disk spill both full) |
+ * spill_failed (a paged-out segment could not be read back). Read by the alerts HorseBrainDecisionRecordsLost and
+ * HorseBrainDecisionRecordsDropped in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
  */
 export const horseDecisionRecordsLostTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_decision_records_lost_total',
-  'Hands whose Horse decision record was not written (label: cause=per_minute|in_flight|resting|write_failed)'
+  'Hands whose Horse decision record was lost (label: cause=write_failed|overflow|spill_failed)'
 );
 export const horseSeatUnactableTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_seat_unactable_total',
