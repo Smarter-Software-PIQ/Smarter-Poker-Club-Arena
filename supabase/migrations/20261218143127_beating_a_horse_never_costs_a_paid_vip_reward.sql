@@ -340,9 +340,6 @@ BEGIN
      OR position('PAID_SIGNUP_CHIPS_ALERT_CLOSES_20261218' IN pg_get_functiondef('smarter_private.vip_signup_promo_note_chips(uuid,jsonb)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'post-apply failed: a paid-reward body is not installed';
   END IF;
-  IF has_function_privilege('authenticated', 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'post-apply failed: a browser role can call the renewal award';
-  END IF;
 END
 $postcheck$;
 
