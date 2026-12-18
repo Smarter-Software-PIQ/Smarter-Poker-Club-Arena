@@ -532,7 +532,7 @@ BEGIN
    WHERE b.bag_id = v_receipt.id AND s.id = b.source_seat_id AND s.left_at IS NULL;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> v_seats THEN
-    RAISE EXCEPTION 'MULTI_FLIGHT_BAG_SEAT_COUNT_CHANGED: % vacated, % expected', v_rows, v_seats USING ERRCODE = '40001';
+    RAISE EXCEPTION 'MULTI_FLIGHT_BAG_SEAT_COUNT_CHANGED: % vacated, % expected', v_rows, v_seats USING ERRCODE = '55000';
   END IF;
 
   UPDATE public.tables tb
@@ -869,7 +869,7 @@ BEGIN
      WHERE s.id = v_destination.id AND s.left_at IS NOT NULL
     RETURNING id INTO v_seat_id;
     IF v_seat_id IS NULL THEN
-      RAISE EXCEPTION 'vacated tournament seat changed during flight seating' USING ERRCODE = '40001';
+      RAISE EXCEPTION 'vacated tournament seat changed during flight seating' USING ERRCODE = '55000';
     END IF;
   END IF;
 
@@ -994,7 +994,7 @@ BEGIN
    WHERE id = p_tournament_id;
   PERFORM set_config('app.atomic_stage_resume', '', true);
   IF (SELECT status FROM public.tournaments WHERE id = p_tournament_id) IS DISTINCT FROM 'RUNNING' THEN
-    RAISE EXCEPTION 'MULTI_FLIGHT_START_STATUS_NOT_ACKNOWLEDGED' USING ERRCODE = '40001';
+    RAISE EXCEPTION 'MULTI_FLIGHT_START_STATUS_NOT_ACKNOWLEDGED' USING ERRCODE = '55000';
   END IF;
 
   PERFORM set_config('app.multi_day_stage_writer', p_tournament_id::text, true);
@@ -1277,7 +1277,7 @@ BEGIN
    WHERE id = p_tournament_id;
   PERFORM set_config('app.atomic_stage_resume', '', true);
   IF (SELECT status FROM public.tournaments WHERE id = p_tournament_id) IS DISTINCT FROM 'RUNNING' THEN
-    RAISE EXCEPTION 'MULTI_FLIGHT_MERGE_STATUS_NOT_ACKNOWLEDGED' USING ERRCODE = '40001';
+    RAISE EXCEPTION 'MULTI_FLIGHT_MERGE_STATUS_NOT_ACKNOWLEDGED' USING ERRCODE = '55000';
   END IF;
 
   PERFORM set_config('app.multi_day_stage_writer', p_tournament_id::text, true);
