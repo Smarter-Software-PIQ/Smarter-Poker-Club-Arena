@@ -46,14 +46,19 @@ tests:
       - alertname: DomainRegistrationExpiresWithin7Days
         eval_time: 26h
         exp_alerts: []
+  # The series carry the scrape target's own labels (host="engine-01",
+  # role="engine" from prometheus.yml), as they do live. The certificate's
+  # name rides cert_host: a textfile label named host collides with the
+  # target's, is renamed exported_host, and the alert then names engine-01
+  # instead of the certificate (found live 2026-12-17).
   - name: a certificate 8 days out raises the 21-day warning, then the 7-day critical once under 7 days
     interval: 5m
     input_series:
-      - series: smarter_poker_tls_cert_expiry_timestamp_seconds{host="engine.smarter.poker"}
+      - series: smarter_poker_tls_cert_expiry_timestamp_seconds{cert_host="engine.smarter.poker",host="engine-01",role="engine"}
         values: 691200x400
-      - series: smarter_poker_tls_cert_expiry_check_ok{host="engine.smarter.poker"}
+      - series: smarter_poker_tls_cert_expiry_check_ok{cert_host="engine.smarter.poker",host="engine-01",role="engine"}
         values: 1x400
-      - series: smarter_poker_tls_cert_expiry_collected_timestamp_seconds
+      - series: smarter_poker_tls_cert_expiry_collected_timestamp_seconds{host="engine-01",role="engine"}
         values: 0+300x400
     alert_rule_test:
       - alertname: TlsCertificateExpiresWithin7Days
@@ -65,7 +70,9 @@ tests:
           - exp_labels:
               severity: critical
               component: tls
-              host: engine.smarter.poker
+              cert_host: engine.smarter.poker
+              host: engine-01
+              role: engine
             exp_annotations:
               summary: The engine.smarter.poker certificate expires in 6d 22h 0m 0s; renewal has failed
               description: 'The TLS certificate engine.smarter.poker serves ends in under 7
@@ -86,7 +93,9 @@ tests:
           - exp_labels:
               severity: warning
               component: tls
-              host: engine.smarter.poker
+              cert_host: engine.smarter.poker
+              host: engine-01
+              role: engine
             exp_annotations:
               summary: The engine.smarter.poker certificate expires in 6d 22h 0m 0s and has not renewed
               description: 'The TLS certificate engine.smarter.poker serves ends in under 21
@@ -111,7 +120,7 @@ tests:
   - name: a certificate unreadable for two days says the watch is blind
     interval: 1h
     input_series:
-      - series: smarter_poker_tls_cert_expiry_check_ok{host="auth.smarter.poker"}
+      - series: smarter_poker_tls_cert_expiry_check_ok{cert_host="auth.smarter.poker"}
         values: '0x80'
       - series: smarter_poker_tls_cert_expiry_collected_timestamp_seconds
         values: 0+3600x80
@@ -122,7 +131,7 @@ tests:
           - exp_labels:
               severity: warning
               component: tls
-              host: auth.smarter.poker
+              cert_host: auth.smarter.poker
             exp_annotations:
               summary: A production certificate has not been readable for two days
               description: 'collect-monitoring-health.sh could not read the certificate of
