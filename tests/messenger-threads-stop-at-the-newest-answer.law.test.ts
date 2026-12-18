@@ -60,6 +60,16 @@ describe('the messenger accounting threads stop at the newest answer', () => {
     );
   });
 
+  it('the recipient checks select candidates first and call the function only inside a walk', () => {
+    // A visibility qual in the same query as the conversation filter was pushed
+    // down onto the thread's message scan: 584 calls to find no row delivered
+    // to the viewer (956 ms, 2026-12-18). The function may be called only from
+    // a loop body, never from a WHERE clause.
+    expect(code).not.toMatch(/WHERE[^;]*?(AND|OR)\s+public\.fn_messenger_message_visible_to/);
+    expect(code).not.toMatch(/WHEN\s+public\.fn_messenger_message_visible_to/);
+    expect((code.match(/recipient_visible := true; EXIT;/g) ?? []).length).toBe(2);
+  });
+
   it('keeps the caller guards and the 200-conversation bound', () => {
     expect(code).toContain('cardinality(p_conversation_ids)>200');
     expect(code).toContain("'accounting_threads_not_authorised'");

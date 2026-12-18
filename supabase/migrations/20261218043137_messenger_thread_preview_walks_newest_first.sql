@@ -5,9 +5,13 @@
 -- the poll from p50 2,394 ms to 348 ms in production, but one viewer's
 -- 584-message threads still cost 1.9-2.5 s: every message there is visible, and
 -- Postgres computed the visibility column of the preview lateral for every row
--- before the ORDER BY ... LIMIT 1 sort. The preview is now an explicit
--- newest-first walk that returns at its first answer. Same signature, guards,
--- grants and answers.
+-- before the ORDER BY ... LIMIT 1 sort, and the recipient check's visibility
+-- qual was pushed down onto the thread's message scan (956 ms to find no row
+-- delivered to the viewer). Every question now selects its candidate rows with
+-- plain SQL and walks them, calling the visibility functions only on those and
+-- returning at the first answer. Proved on production against the live body:
+-- 435 viewer/conversation pairs, 0 differing rows, 13.8 s -> 1.26 s in total,
+-- worst pair 1,912 ms -> 183 ms. Same signature, guards, grants and answers.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
@@ -53,30 +57,43 @@ BEGIN
       AND (c.sender_id = p_user_id OR c.recipient_id = p_user_id)
  LOOP
    conversation_id := v_conv;
-   recipient_visible :=
-     EXISTS (
-       SELECT 1
-         FROM smarter_private.weekly_agent_statements s
-         JOIN public.social_messages sm ON sm.id = s.message_id
-        WHERE s.agent_user_id = p_user_id
-          AND sm.conversation_id = v_conv
-          AND NOT EXISTS (SELECT 1 FROM public.messenger_hidden_messages h
-                           WHERE h.user_id = p_user_id AND h.message_id = sm.id)
-          AND public.fn_messenger_message_visible_to(sm.id, p_user_id))
-     OR EXISTS (
-       SELECT 1
+   /* The two recipient questions select their candidate rows with plain SQL
+      first and call the visibility functions only on those, stopping at the
+      first answer: a qual that names only the message was pushed down onto the
+      thread's message scan, which called the function on every message of a
+      584-message thread to find that none was delivered to this viewer
+      (956 ms, 2026-12-18). */
+   recipient_visible := false;
+   FOR v_msg IN
+     SELECT sm.id, sm.message_type
+       FROM smarter_private.weekly_agent_statements s
+       JOIN public.social_messages sm ON sm.id = s.message_id
+      WHERE s.agent_user_id = p_user_id
+        AND sm.conversation_id = v_conv
+        AND NOT EXISTS (SELECT 1 FROM public.messenger_hidden_messages h
+                         WHERE h.user_id = p_user_id AND h.message_id = sm.id)
+   LOOP
+     IF public.fn_messenger_message_visible_to(v_msg.id, p_user_id) THEN
+       recipient_visible := true; EXIT;
+     END IF;
+   END LOOP;
+   IF NOT recipient_visible THEN
+     FOR v_msg IN
+       SELECT m.id, m.message_type
          FROM public.accounting_invoice_deliveries d
          JOIN public.social_messages m ON m.id = d.message_id
         WHERE d.recipient_id = p_user_id
           AND d.delivery_mode = 'immediate'
           AND m.conversation_id = v_conv
           AND COALESCE(m.is_deleted, false) = false
-          AND CASE
-                WHEN public.fn_messenger_message_visible_to(m.id, p_user_id) THEN true
-                WHEN m.message_type = 'invoice'
-                  THEN public.fn_accounting_correction_legacy_identity(m.id, p_user_id) IS NOT NULL
-                ELSE false
-              END);
+     LOOP
+       IF public.fn_messenger_message_visible_to(v_msg.id, p_user_id)
+          OR (v_msg.message_type = 'invoice'
+              AND public.fn_accounting_correction_legacy_identity(v_msg.id, p_user_id) IS NOT NULL) THEN
+         recipient_visible := true; EXIT;
+       END IF;
+     END LOOP;
+   END IF;
    last_message_preview := NULL;
    last_message_at := NULL;
    FOR v_msg IN
