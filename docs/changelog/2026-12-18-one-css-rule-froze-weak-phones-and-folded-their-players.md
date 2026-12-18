@@ -21,6 +21,10 @@ freezes of 4.3 s.
    restyle the whole page for every change on the felt. Removing only that rule
    took the median wait from 3.5 s to about 20 ms; keeping only that one
    page-level `:has()` rule reproduced the freeze.
+   The production build carried a second one: the shared page shell shipped
+   `body:has(#prerender-landing) #root` to every route, so the published table
+   still restyled most of the page 110 times in eight turns after the first rule
+   was gone. Only the browser gate, which runs the full production build, saw it.
 2. `MastheadGameLine` re-measured on every render, because its effect was keyed
    on a `children` array that is new each time. Each measurement forced that
    restyle on the spot: 42% of all main-thread work.
@@ -37,6 +41,7 @@ remove the cause.
 
 - The rule is deleted. `ca-raising` hides the same row, set in a layout effect
   (before the overlay's first paint) and held in React's own class string.
+- The shell hides `#root` with a sibling selector, `#prerender-landing ~ #root`.
 - The masthead line measures when its text or its box changes.
 - The dealer button searches when one of its inputs changes.
 - A stored sign-in with more than 90 s left goes straight on the request. A
