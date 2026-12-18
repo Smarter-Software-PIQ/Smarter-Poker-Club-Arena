@@ -39,6 +39,7 @@ import {
 import { matchedByName, supersededBy } from './check-migrations-are-live.mjs';
 import { loadAliases } from './migration-aliases.mjs';
 import { NOT_REHEARSED } from './migration-guards-before-merge.mjs';
+import { committedVersions, isHeld, TRUNCATED_NAME_LENGTH } from './recorded-as-this-file.mjs';
 
 export const MIGRATION_FILE = /^(\d{14})_[a-z0-9_]+\.sql$/;
 
@@ -96,7 +97,9 @@ export function isPending(name, version, installed, evidence = {}) {
   const names = evidence.recordedNames;
   if (names && names.size) {
     const prefixes = new Set([...names].map((n) => n.slice(0, 55)));
-    if (matchedByName(name, names, prefixes)) return false;
+    // A name owned by another committed file is not this file's record
+    // (recorded-as-this-file.mjs, #13635): judge it as unrecorded below.
+    if (!evidence.ownedElsewhere?.(name) && matchedByName(name, names, prefixes)) return false;
   }
   if (evidence.aliasedFiles?.has(name)) return false;
   if (evidence.recentlyAdded?.has(name)) return true;
@@ -244,6 +247,31 @@ export function evidenceFromEnv(env = process.env, repo) {
           .filter(Boolean)
       )
     : null;
+  let ownedElsewhere = null;
+  if (namesText) {
+    const rows = namesText
+      .split('\n')
+      .map((l) => l.split('\t'))
+      .filter((c) => c[0] && c[1])
+      .map((c) => ({ version: c[0].trim(), name: c[1].trim() }));
+    let files = null;
+    try {
+      files = readdirSync(join(repo ?? process.cwd(), 'supabase', 'migrations'));
+    } catch {
+      files = null;
+    }
+    if (files) {
+      const committed = committedVersions(files);
+      // Only a name with at least one matching row, none of which is this file's.
+      ownedElsewhere = (file) => {
+        const slug = String(file).slice(15, -4);
+        const any = rows.some(
+          (r) => r.name === slug || r.name === slug.slice(0, TRUNCATED_NAME_LENGTH)
+        );
+        return any && !isHeld(file, rows, committed);
+      };
+    }
+  }
   const addedText = read(env.RECENTLY_ADDED);
   const recentlyAdded = addedText
     ? new Set(
@@ -261,6 +289,7 @@ export function evidenceFromEnv(env = process.env, repo) {
     recordedNames: recordedNames && recordedNames.size ? recordedNames : null,
     recentlyAdded: recentlyAdded && recentlyAdded.size ? recentlyAdded : null,
     aliasedFiles,
+    ownedElsewhere,
   };
 }
 
