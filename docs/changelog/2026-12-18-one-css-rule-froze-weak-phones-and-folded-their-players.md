@@ -50,7 +50,7 @@ Same harness after: 20 frames a second, median wait 9 ms, longest freeze 0.56 s.
 - `tests/a-weak-phone-can-always-act.law.test.ts` (five cases, all red on the
   parent): no new `:has()` on `.table-page`, no measuring on an idle render, and
   a tap that is sent while the auth module is undelivered.
-- `tests/live-turn/phone-table-layout.pw.ts`, in the required browser gate: the
-  built table at a throttled CPU may spend at most 38% of its work restyling
-  (about 10% now, over 60% on the parent). A share, so a slow runner cannot
-  trip it.
+- `tests/live-turn/phone-table-layout.pw.ts`, in the required browser gate:
+  over eight ordinary turns the built table may restyle most of the page fewer
+  than 30 times (2 now, about 360 on the parent). A count from the browser's
+  own trace, so a slow runner cannot trip it.

@@ -1430,12 +1430,12 @@ test.describe('the Lightning start ticker', () => {
 /* A WEAK PHONE KEEPS UP WITH AN ORDINARY TABLE (2026-12-18, hand 62825620).
    A new player on a low-end Android phone was timed out or folded in all eight
    of his hands while he was tapping: one page-level `:has()` rule restyled the
-   whole page for every change on the felt. On that build at a throttled CPU the
-   page ran one frame a second, with a median 3.6 s before it could run a tap.
-   The assertion is the SHARE of main-thread work spent restyling, not a time:
-   both sides of the ratio stretch together on a slow or busy runner. */
-test('an ordinary table does not spend a weak phone on restyling', async ({ page }) => {
-  test.setTimeout(240_000);
+   whole page for every change on the felt. At a throttled CPU that build ran
+   one frame a second, with a median 3.6 s before the page could run a tap.
+   What is counted is the browser's own restyle passes that took in most of the
+   page, over eight ordinary turns: about 360 on that build, 2 after the fix.
+   A count, not a time, so the runner's speed has no part in it. */
+test('an ordinary turn does not restyle the whole page', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 780 });
   const engine = await openTable(page, {
     name: 'weak phone',
@@ -1446,22 +1446,29 @@ test('an ordinary table does not spend a weak phone on restyling', async ({ page
   });
   try {
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Performance.enable');
-    const read = async () => {
-      const { metrics } = await cdp.send('Performance.getMetrics');
-      const value = (name: string) => metrics.find((m) => m.name === name)!.value;
-      return { style: value('RecalcStyleDuration'), task: value('TaskDuration') };
-    };
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    const before = await read();
+    const restyled: number[] = [];
+    cdp.on('Tracing.dataCollected', ({ value }) => {
+      for (const entry of value as Array<{ name?: string; args?: { elementCount?: number } }>)
+        if (entry.name === 'UpdateLayoutTree' && entry.args?.elementCount)
+          restyled.push(entry.args.elementCount);
+    });
+    const traced = new Promise<void>((done) => cdp.once('Tracing.tracingComplete', () => done()));
+    await cdp.send('Tracing.start', {
+      transferMode: 'ReportEvents',
+      traceConfig: { includedCategories: ['blink', 'devtools.timeline'] },
+    });
     for (let step = 0; step < 8; step++) {
       engine.opponentActs(step);
-      await new Promise((done) => setTimeout(done, 2_500));
+      await page.waitForTimeout(1_500);
     }
-    const after = await read();
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    const share = (after.style - before.style) / (after.task - before.task);
-    expect(share, 'share of main-thread work spent restyling the page').toBeLessThan(0.38);
+    await cdp.send('Tracing.end');
+    await traced;
+    // The trace really saw the table play.
+    expect(restyled.length, 'restyle passes recorded').toBeGreaterThan(20);
+    expect(
+      restyled.filter((elements) => elements > 300).length,
+      'restyle passes that took in most of the page'
+    ).toBeLessThan(30);
   } finally {
     engine.dispose();
   }
