@@ -451,6 +451,7 @@
     "scripts/ci/legacy-digest-replay-probe.sql",
     "scripts/ci/maintenance-thaw-repair.mjs",
     "scripts/ci/migration-concurrent-preamble.mjs",
+    "scripts/ci/migration-ledger-match.mjs",
     "scripts/ci/migration-live-proofs.json",
     "scripts/ci/migration-session-identity.mjs",
     "scripts/ci/migration-stale-pins.mjs",
