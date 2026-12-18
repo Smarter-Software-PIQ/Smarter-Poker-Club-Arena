@@ -253,7 +253,9 @@ describe('LAW: Wave 6C DB audit hardening, Option A horse auth, stats retention,
     ]);
 
     const roster = readFileSync(ROSTER_PATH, 'utf8');
-    expect(roster).toContain('# active: 198');
+    // The active count moves with later migrations (198 at Wave 6C; 199 from
+    // 20261218031113); the-scheduled-work-roster-is-pinned pins the number.
+    expect(Number(/^# active: (\d+)$/m.exec(roster)?.[1])).toBeGreaterThanOrEqual(198);
     // The roster records what the migrations set: this migration's schedule,
     // or one a newer migration gives the same job on purpose (for example
     // 20261217185840 moved the leaderboard fold out of the hourly break).
