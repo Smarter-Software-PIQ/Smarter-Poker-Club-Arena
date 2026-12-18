@@ -13,7 +13,7 @@
 -- alert emails, fatigue counters, hourly claim failure counts, trust counters,
 -- abandoned setup drafts) were kept forever.
 --
--- WHAT THIS CHANGES: one row per switchable feature, on by default. Anyone may
+-- WHAT THIS CHANGES: one row per switchable feature, on by default. A player may
 -- read whether a feature is on (the screens hide a paused one), never who
 -- paused it or why; only the staff function in the next file changes them. last_expiry lets the existing
 -- five-minute Home Games watch run the expiry sweep once a day.
@@ -36,11 +36,12 @@ INSERT INTO public.hg_feature_switches (key) VALUES
  ('fill_my_game'),('open_seats_nearby'),('stream_the_room'),('alert_email_fallback');
 ALTER TABLE public.hg_feature_switches ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.hg_feature_switches FROM PUBLIC, anon, authenticated, service_role;
--- A browser reads only whether each feature is on; who paused it and why stay
--- with staff (service role, through the operations page).
-GRANT SELECT (key, enabled) ON TABLE public.hg_feature_switches TO anon, authenticated;
+-- A signed-in browser reads only whether each feature is on (every switched
+-- surface is behind sign-in); who paused it and why stay with staff (service
+-- role, through the operations page). Nothing is granted to anon.
+GRANT SELECT (key, enabled) ON TABLE public.hg_feature_switches TO authenticated;
 GRANT SELECT ON TABLE public.hg_feature_switches TO service_role;
-CREATE POLICY hg_feature_switches_read ON public.hg_feature_switches FOR SELECT USING (true); -- public-ok: four on/off flags; the browser roles hold column privileges on key and enabled only
+CREATE POLICY hg_feature_switches_read ON public.hg_feature_switches FOR SELECT USING (true); -- public-ok: four on/off flags; authenticated holds column privileges on key and enabled only, anon holds none
 
 ALTER TABLE public.hg_ops_watch_state ADD COLUMN last_expiry date;
 
