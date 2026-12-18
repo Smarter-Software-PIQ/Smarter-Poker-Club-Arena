@@ -57,3 +57,20 @@ A 0.6 to 0.9 s synchronous placement pass on a desktop full ring is a real stall
 on a player's machine too (Safari is where most players read the table). It is a
 product performance defect in the opponent-ring search, separate from this check,
 and is not changed here.
+
+## Second CI run: the page itself stops answering
+
+With the deadline fixed, the same case on the same runner failed differently: the
+first attempt's settle evaluate never returned (180 s test timeout), and the retry
+reported `portraitsNeverSized: 8` after 20 s. Both mean the WebKit page's main
+thread was held, not that the scene moved. The harness now names it: each long
+callback (200 ms or more: frame, timer, ResizeObserver, MutationObserver) is
+reported by the page itself on the console as it ends, with the first characters
+of its source; a settle that fails, or a page that does not answer within the
+portrait wait plus 20 s plus the motion budget, prints the recent ones. Locally
+the trace names `place()` in `useProtectedCardLayout` as the long frame (1.4 to
+1.7 s per pass in Chromium when the ring is re-laid out).
+
+Also fixed in the harness: every mount added its toast-watching init script
+again, so the sixteenth mount on one page ran sixteen document-wide
+MutationObservers. It is now installed once per document.

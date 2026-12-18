@@ -111,6 +111,9 @@ describe('the table layout settles in a bounded number of passes', () => {
     );
     // The failure says how busy the page was, so starvation is never silent.
     expect(settle).toMatch(/passes,\s*longestPassMs: Math\.round\(longestPassMs\)/);
+    // A page that stops answering is named, with the long tasks it reported.
+    expect(settle).toMatch(/the page did not answer within \$\{SETTLE_ANSWER_MS\} ms/);
+    expect(settle).toMatch(/console\.log\(\s*`\[long-task\] /);
     // The motion budget itself is unchanged.
     expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000\)/);
   });

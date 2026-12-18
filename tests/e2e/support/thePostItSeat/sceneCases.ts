@@ -94,8 +94,14 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.addInitScript((s) => {
     (window as unknown as { __SEAT_SCENE: unknown }).__SEAT_SCENE = s;
+    /* One case mounts up to sixteen scenes on one page, and every mount adds
+       this script again; each copy runs on every load. Only the newest scene
+       may be assigned, so the observer below is installed once per document. */
+    const w = window as unknown as { __toasts: string[]; __toastWatch?: boolean };
+    if (w.__toastWatch) return;
+    w.__toastWatch = true;
     // Every toast ever shown: they leave the DOM after four seconds.
-    (window as unknown as { __toasts: string[] }).__toasts = [];
+    w.__toasts = [];
     new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.addedNodes)
@@ -109,6 +115,7 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
               );
     }).observe(document, { childList: true, subtree: true });
   }, scene);
+  await traceLongTasks(page);
   await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ content: bundle.js });
   await page.locator('.seat').first().waitFor();
@@ -122,6 +129,65 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   return errors;
 }
 
+/* LONG TASKS ARE NAMED, NOT GUESSED (2026-12-17). On a loaded WebKit runner
+   the table's own placement pass held this page's main thread long enough
+   that settle() could not run its passes (see the budget note in settle).
+   A page that busy cannot answer an evaluate, so the page reports each long
+   callback itself, as it ends, on the console: which kind of callback, how
+   long, and the first characters of its source (the bundle is not minified,
+   so that names the function). A settle that fails, or a page that stops
+   answering, prints the most recent ones. */
+const LONG_TASK_MS = 200;
+const longTasks = new WeakMap<Page, string[]>();
+async function traceLongTasks(page: Page) {
+  if (longTasks.has(page)) return;
+  const seen: string[] = [];
+  longTasks.set(page, seen);
+  page.on('console', (message) => {
+    const text = message.text();
+    if (text.startsWith('[long-task] ')) seen.push(text.slice(12));
+    if (seen.length > 200) seen.splice(0, seen.length - 200);
+  });
+  await page.addInitScript((limit) => {
+    const w = window as unknown as { __longTaskTrace?: boolean };
+    if (w.__longTaskTrace) return;
+    w.__longTaskTrace = true;
+    const name = (fn: unknown) =>
+      typeof fn === 'function'
+        ? (fn.name || String(fn)).replace(/\s+/g, ' ').slice(0, 90)
+        : String(fn).slice(0, 40);
+    const timed =
+      <A extends unknown[]>(kind: string, fn: (...args: A) => unknown) =>
+      (...args: A) => {
+        const start = performance.now();
+        try {
+          return fn(...args);
+        } finally {
+          const ms = performance.now() - start;
+          if (ms >= limit)
+            console.log(
+              `[long-task] ${kind} ${Math.round(ms)}ms at ${Math.round(start)}: ${name(fn)}`
+            );
+        }
+      };
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf(timed('frame', cb));
+    const timeout = window.setTimeout.bind(window) as (...a: unknown[]) => number;
+    (window as unknown as { setTimeout: unknown }).setTimeout = (cb: unknown, ...rest: unknown[]) =>
+      timeout(typeof cb === 'function' ? timed('timer', cb as () => unknown) : cb, ...rest);
+    for (const key of ['ResizeObserver', 'MutationObserver'] as const) {
+      const Base = window[key] as unknown as new (cb: (...a: unknown[]) => unknown) => object;
+      if (!Base) continue;
+      (window as unknown as Record<string, unknown>)[key] = class extends Base {
+        constructor(cb: (...a: unknown[]) => unknown) {
+          super(timed(key, cb));
+        }
+      };
+    }
+  }, LONG_TASK_MS);
+}
+const recentLongTasks = (page: Page) => (longTasks.get(page) ?? []).slice(-12);
+
 /**
  * Wait until the scene has stopped moving: every finite animation (a deal, a
  * wager's entrance, a fold) has finished, and the table's layout pass has
@@ -132,9 +198,13 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
  */
 /** How long portraits may take to receive their size before motion is judged. */
 const SETTLE_PORTRAIT_BUDGET_MS = 20_000;
+/** Beyond the portrait wait and the motion budget: the passes that finish a
+ * quiet run. A pass is two frames; the slowest measured placement pass was
+ * 6.6 s (Chromium at 8x CPU throttle), so two passes fit in 20 s with room. */
+const SETTLE_ANSWER_MS = SETTLE_PORTRAIT_BUDGET_MS + 20_000;
 
 export async function settle(page: Page, budgetMs = 8000) {
-  const settled: true | string = await page.evaluate(
+  const answer = page.evaluate(
     async ([budget, PORTRAIT_BUDGET_MS]) => {
       // A frame, or 50 ms where a background page throttles its frames.
       const frame = () =>
@@ -298,6 +368,32 @@ export async function settle(page: Page, budgetMs = 8000) {
     },
     [budgetMs, SETTLE_PORTRAIT_BUDGET_MS] as const
   );
+  /* A page whose main thread never comes back cannot answer the evaluate, and
+     the case used to end on the 180 s test timeout naming nothing (CSS Beat
+     general shard 9, 2026-12-17, first attempt). The evaluate itself needs at
+     most the portrait wait, the motion budget and the two passes that finish
+     a quiet run; anything past SETTLE_ANSWER_MS is a page that stopped
+     answering, and is reported as that, with its long tasks. */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<string>((done) => {
+    timer = setTimeout(
+      () =>
+        done(
+          JSON.stringify({
+            verdict: `the page did not answer within ${SETTLE_ANSWER_MS} ms`,
+            longTasks: recentLongTasks(page),
+          })
+        ),
+      SETTLE_ANSWER_MS + budgetMs
+    );
+  });
+  const raw: true | string = await Promise.race([answer, silent]).finally(() =>
+    clearTimeout(timer)
+  );
+  const settled =
+    raw === true || raw.includes('"longTasks"')
+      ? raw
+      : JSON.stringify({ ...JSON.parse(raw), longTasks: recentLongTasks(page) });
   expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
 }
 
