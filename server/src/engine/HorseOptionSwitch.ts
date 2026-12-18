@@ -1506,6 +1506,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
     'head priced on the committed pool plus add-ons due; a re-jam reads its measured range; a chart fold changes only where min(chip EV, 0) + head EV > 0',
   ],
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'exact head (bounty money over chips now + regular pool per final chip); a lone jammer read from the measured jam of his role, no draw; only adds calls and jams',
+  ],
   holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: [
     HOLDEM,
     "Hold'em tournaments, preflop, ceil(paid/2) places before the money to the final table, <= 25bb: lone all-in call, first-in jam, re-jam, committing call",

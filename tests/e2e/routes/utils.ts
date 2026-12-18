@@ -76,6 +76,17 @@ export async function expectRoute(
 }
 
 /**
+ * The display layer's own rule (src/lib/arenaDisplay/text.ts): every dollar
+ * character is forbidden except the one `vipUsd` writes, an ASCII "$" directly
+ * after U+2060 and directly before a digit (owner, 2026-12-17: a VIP price is
+ * a real card charge and says $1). This check kept the older, total ban after
+ * that ruling shipped, so every page that prices VIP failed the sweep.
+ * tests/the-sweep-reads-the-dollar-rule-the-app-renders.law.test.ts holds the
+ * two together.
+ */
+export const FORBIDDEN_DOLLAR = /(?<!\u2060)\$|\$(?!\d)|[＄﹩\u{1F4B2}\u{1F4B0}\u{1F4B5}]/u;
+
+/**
  * The assertion half of `expectRoute`, for tests that have already navigated
  * (usually because they attach console/response listeners first, or need a
  * longer settle before asserting). `path` is only used in failure messages.
@@ -101,9 +112,7 @@ export async function assertRendered(
     .toBeGreaterThan(0);
 
   const body = await page.locator('body').innerText();
-  expect(body, `${path}: dollar signs are forbidden in both arenas`).not.toMatch(
-    /[$＄﹩\u{1F4B2}\u{1F4B0}\u{1F4B5}]/u
-  );
+  expect(body, `${path}: dollar signs are forbidden in both arenas`).not.toMatch(FORBIDDEN_DOLLAR);
   expect(
     body,
     `${path} fell through to the catch-all 404 — the route does not exist`

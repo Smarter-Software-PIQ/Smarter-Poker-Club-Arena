@@ -26,6 +26,10 @@ on:
       - 'scripts/ci/rehearse-window-queue.sh'
       - 'scripts/ci/test-window-queue-rehearsal.sh'
       - 'scripts/ci/fixtures/window-queue-rehearsal/**'
+      - 'scripts/ci/ordinary-migration-proofs.mjs'
+      - 'scripts/ci/rehearse-ordinary-migrations.sh'
+      - 'scripts/ci/test-ordinary-migration-proofs.sh'
+      - 'scripts/ci/fixtures/ordinary-migration-proofs/**'
       - 'supabase/migrations/*_rebuy_and_addon_stack_invariants_survive_registered_updates.sql'
       - 'supabase/migrations/20261112013925_a_rebuy_pays_the_starting_stack.sql'
       - 'supabase/migrations/20261102005209_an_add_on_pays_the_starting_stack.sql'
@@ -69,6 +73,12 @@ jobs:
           REHEARSAL_WORK: ${{ runner.temp }}/pg-window-rehearsal
           REHEARSAL_EVIDENCE: artifacts/maintenance-window-migrations/rehearsal
         run: bash scripts/ci/test-window-queue-rehearsal.sh
+      - name: The pull-request proof refuses an ordinary migration whose probe or live proof fails
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          REHEARSAL_WORK: ${{ runner.temp }}/pg-ordinary-proofs
+          REHEARSAL_EVIDENCE: artifacts/maintenance-window-migrations/ordinary-proofs
+        run: bash scripts/ci/test-ordinary-migration-proofs.sh
       - name: Retain native evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

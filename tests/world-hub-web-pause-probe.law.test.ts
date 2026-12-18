@@ -30,7 +30,7 @@ const dir = mkdtempSync(join(tmpdir(), 'web-pause-probe-'));
 const envFile = join(dir, 'engine.env');
 writeFileSync(envFile, 'SUPABASE_URL=https://db.invalid\nSUPABASE_SERVICE_ROLE_KEY=test-key\n');
 
-function runCollector(mode: 'paused_402' | 'healthy_200' | 'network_err' | 'tls_err' | 'dns_err') {
+function runCollector(mode: 'paused_402' | 'healthy_200' | 'network_err' | 'tls_err' | 'dns_err' | 'isolated') {
   const caseDir = join(dir, mode);
   const bin = join(caseDir, 'bin');
   const textfiles = join(caseDir, 'textfile');
@@ -69,8 +69,13 @@ case "$*" in
       dns_err)
         exit 6
         ;;
+      isolated)
+        exit 28
+        ;;
     esac
     ;;
+  *1.1.1.1/cdn-cgi/trace*) [ "${mode}" = isolated ] && exit 28; [ "${mode}" = dns_err ] && exit 7; printf '200' ;;
+  *dns.google/resolve*) [ "${mode}" = isolated ] && exit 28; printf '200' ;;
   *) exit 7 ;;
 esac
 `
@@ -137,6 +142,31 @@ describe('World Hub Vercel pause probe and PagerDeliveryFailing diagnostics', ()
     const ok = readFileSync(runCollector('healthy_200').webFile, 'utf8');
     expect(ok).toMatch(/^smarter_poker_web_probe_curl_exit_code 0$/m);
     expect(kinds(ok)).toEqual({ dns: '0', connect: '0', tls: '0', timeout: '0', other: '0' });
+  });
+
+  it('tells a host with no internet apart from a smarter.poker that is down (2026-12-18, e2e05fc7 and e3a900aa)', () => {
+    const egress = (mode: Parameters<typeof runCollector>[0]) =>
+      /^smarter_poker_monitoring_host_egress_ok (\d)$/m.exec(
+        readFileSync(runCollector(mode).webFile, 'utf8')
+      )?.[1];
+    expect(egress('isolated')).toBe('0'); // nothing outside answers
+    expect(egress('tls_err')).toBe('1'); // only smarter.poker fails
+    expect(egress('dns_err')).toBe('1'); // the second control host is enough
+    expect(egress('healthy_200')).toBe('1');
+  });
+
+  it('never blames smarter.poker when the monitoring host itself is cut off', () => {
+    const rules = RULES.split(/\n\s+- alert: /).filter((b) =>
+      b.startsWith('WorldHubUnreachableFromMonitoring\n')
+    );
+    expect(rules).toHaveLength(2);
+    const [hub, host] = rules;
+    expect(hub).toContain('unless smarter_poker_monitoring_host_egress_ok == 0');
+    expect(hub).toContain('reason: world_hub_unreachable');
+    expect(host).toContain('and smarter_poker_monitoring_host_egress_ok == 0');
+    expect(host).toContain('reason: monitoring_host_isolated');
+    expect(host).toContain('This does not mean smarter.poker is down');
+    expect(host).toContain('unpaid invoice');
   });
 
   it('WorldHubUnreachableFromMonitoring alerts on a probe with no HTTP status, and PagerDeliveryFailing points at it', () => {

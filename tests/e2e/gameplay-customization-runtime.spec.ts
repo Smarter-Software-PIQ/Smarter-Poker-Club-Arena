@@ -1333,7 +1333,10 @@ async function verifyPublishedLightning(
   const notice = page.getByText(/Bad Beat Jackpot: You Won 125(?:\.00)? From Hand #10\./).first();
   await expect(notice).toBeVisible();
   const celebration = page.getByRole('dialog', { name: /^Bad Beat Jackpot Hit\. Total Payout/ });
-  await expect(celebration).toBeVisible();
+  // TablePage holds this overlay for 3 s so the showdown is seen first, then
+  // loads its chunk. The default 5 s budget left 2 s for that and failed on a
+  // slow runner (four times on 2026-12-17) with nothing wrong on the table.
+  await expect(celebration).toBeVisible({ timeout: 20_000 });
   await expect(celebration.locator('.bbj-hero-share')).toContainText('125.00');
   await expect(celebration).toContainText('Payout Destination: Your Club Wallet');
   await expect(celebration).not.toContainText('Table Balance');

@@ -93,6 +93,7 @@ import {
 } from './HorseEval.js';
 import { NASH_PUSH_FOLD_V2 } from './HorseNashPushFoldV2.data.js';
 import {
+  nashV2CallProbabilities,
   nashV2CallProbability,
   nashV2CallUpTo,
   nashV2JamProbability,
@@ -272,6 +273,27 @@ export function holdemFirstCallerRange(
         anteBB,
       }) ?? 0;
   return holdemRangeWidth(out) > CALLER_WIDTH_CAP ? holdemTopRange(CALLER_WIDTH_CAP) : out;
+}
+
+/**
+ * holdemFirstCallerRange with the table cell's thresholds read once and kept (HorseNashPushFoldV2
+ * nashV2CallProbabilities): the same range, value for value. Read by
+ * holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF) and by nothing else.
+ */
+export function holdemFirstCallerRangeKept(
+  jammerBehind: number,
+  callerKind: NashCallerKind,
+  depthBB: number,
+  anteBB: number
+): HoldemClassRange {
+  const probs = nashV2CallProbabilities({
+    jammerBehind: Math.max(1, jammerBehind),
+    callerKind,
+    depthBB: clampDepth(depthBB),
+    anteBB,
+  });
+  if (probs === null) return holdemFirstCallerRange(jammerBehind, callerKind, depthBB, anteBB);
+  return holdemRangeWidth(probs) > CALLER_WIDTH_CAP ? holdemTopRange(CALLER_WIDTH_CAP) : probs;
 }
 
 /** The strongest `share` of a range's own combos, in STRENGTH_ORDER. */

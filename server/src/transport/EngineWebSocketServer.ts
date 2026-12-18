@@ -51,6 +51,7 @@ import {
   refuseFlood,
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
+import { isTrustedProxyPeer } from './trustedProxyPeer.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -252,16 +253,23 @@ export function framePlatformOf(raw: unknown): ClientDevicePlatform | null {
 }
 
 // Round 70 + 67/190 + Wave Q hardening: extract real client IP.
-// Only trust x-forwarded-for when the direct TCP peer is a trusted local proxy
-// (Caddy on loopback: 127.0.0.1, ::1, ::ffff:127.0.0.1, ::ffff:7f00:1), and
+// Only trust x-forwarded-for when the direct TCP peer is the host's own proxy
+// (loopback, or the container's Docker gateway: see trustedProxyPeer.ts), and
 // read the RIGHTMOST hop added by the trusted proxy rather than the
-// attacker-controllable leftmost hop. On direct non-loopback connections,
-// ignore x-forwarded-for completely and return socket.remoteAddress.
-export function extractClientIp(req: IncomingMessage): string | null {
+// attacker-controllable leftmost hop. On any other connection, ignore
+// x-forwarded-for completely and return socket.remoteAddress.
+//
+// A trusted proxy that named no client returns null, never its own address:
+// the proxy's address is everybody's address, and handing it out is what made
+// every player look like one person from 2026-12-12 to 2026-12-18.
+export function extractClientIp(
+  req: IncomingMessage,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): string | null {
   const sockAddr =
     (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress?.trim() ||
     null;
-  if (sockAddr && isLoopbackAddress(sockAddr)) {
+  if (sockAddr && isTrustedPeer(sockAddr)) {
     const fwd = req.headers['x-forwarded-for'];
     const rawChain = typeof fwd === 'string' ? fwd : Array.isArray(fwd) ? fwd.join(',') : '';
     if (rawChain.length > 0) {
@@ -273,6 +281,7 @@ export function extractClientIp(req: IncomingMessage): string | null {
         return parts[parts.length - 1]!;
       }
     }
+    return null;
   }
   return sockAddr;
 }
@@ -934,8 +943,8 @@ export class EngineWebSocketServer {
         return;
       }
 
-      // Round 67/190: capture client IP from x-forwarded-for chain (Caddy
-      // proxies upstream so socket.remoteAddress is always 127.0.0.1).
+      // Round 67/190: capture client IP from x-forwarded-for chain (the TCP
+      // peer is always the host's proxy, never the player).
       const clientIp = extractClientIp(req);
       const deviceFingerprint = extractDeviceFingerprint(req, url);
 
