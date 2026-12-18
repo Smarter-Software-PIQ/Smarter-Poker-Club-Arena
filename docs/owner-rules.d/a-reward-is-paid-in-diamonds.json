@@ -1,0 +1,10 @@
+{
+  "id": "a-reward-is-paid-in-diamonds",
+  "rule": "A reward is paid in diamonds",
+  "words": "NOTHING EVER 'EARNS CHIPS' ONLY EVER DIAMONDS. MAKE SURE THATS THE CASE GLOBALLY!",
+  "wordsKind": "verbatim",
+  "date": "2026-09-05",
+  "dateSource": "stated in the law",
+  "law": "tests/a-reward-is-paid-in-diamonds.law.test.ts",
+  "alsoCitedBy": ["tests/rewards-are-diamonds-and-the-schema-has-no-yellow.law.test.ts"]
+}

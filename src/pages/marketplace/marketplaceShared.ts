@@ -31,6 +31,11 @@ import {
 import { leaveForHub } from '../../lib/openExternal';
 import { APP_BASE_URL, IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
 import { appNavigate } from '../../lib/routerBridge';
+import {
+  parseVipMenuOffer,
+  UNKNOWN_VIP_MENU_OFFER,
+  type VipMenuOffer,
+} from '../../lib/vipMenuOffer';
 
 /* ═══ Types ═══ */
 
@@ -1300,6 +1305,57 @@ export async function fetchVipIntroOfferStatus(
     return { eligible: offer.eligible, reason };
   } catch {
     return unknown;
+  }
+}
+
+/**
+ * The Sign Up For VIP row's answer for this account: the server's `menuOffer`
+ * (src/lib/vipMenuOffer.ts). Anything unreadable, including a signed-out or
+ * changed account, is the `unknown` state; it never throws.
+ */
+export async function fetchVipMenuOffer(
+  userId: string,
+  signal?: AbortSignal
+): Promise<VipMenuOffer> {
+  if (!isUuid(userId)) return UNKNOWN_VIP_MENU_OFFER;
+  try {
+    const body = await storeFetch<{ menuOffer?: unknown }>('/api/store/vip-membership-status', {
+      signal,
+      expectedUserId: userId,
+    });
+    return parseVipMenuOffer(body?.menuOffer);
+  } catch {
+    return UNKNOWN_VIP_MENU_OFFER;
+  }
+}
+
+/**
+ * The row's answer for a signed-out visitor: the public catalog says whether
+ * the $1 first month is on (its `vipIntroOffer` is the offer, null is the off
+ * switch). Signed out, nobody can say more, so the answer is intro, regular or
+ * unknown. Never throws.
+ */
+export async function fetchVisitorVipMenuOffer(signal?: AbortSignal): Promise<VipMenuOffer> {
+  try {
+    const res = await fetch('/api/club-arena/store-catalog', { signal });
+    if (!res.ok) return UNKNOWN_VIP_MENU_OFFER;
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || body.success !== true || !('vipIntroOffer' in body)) return UNKNOWN_VIP_MENU_OFFER;
+    const on = body.vipIntroOffer && typeof body.vipIntroOffer === 'object';
+    const terms = on ? (body.vipIntroOffer as Record<string, unknown>) : null;
+    if (terms && (terms.firstPeriodCents !== 100 || terms.regularCents !== 2000)) {
+      return UNKNOWN_VIP_MENU_OFFER;
+    }
+    return parseVipMenuOffer({
+      version: 1,
+      state: on ? 'intro' : 'regular',
+      firstPeriodCents: on ? 100 : 2000,
+      regularCents: 2000,
+      termEndsAt: null,
+      afterTermState: null,
+    });
+  } catch {
+    return UNKNOWN_VIP_MENU_OFFER;
   }
 }
 

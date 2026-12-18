@@ -199,6 +199,22 @@ export function isScheduledSatellite(event: HumanDemandSupplyEvent): boolean {
   return isMttFormat(event) && hasSatelliteTarget(event);
 }
 
+/**
+ * SATELLITES INTO THE NIGHTLY 35K QUALIFY HORSES AND PLAYERS (owner order 2026-12-17 17:12 Chicago: "there should be
+ * satellites to this running throughout the night and day to qualify horses and players into this event every
+ * day"). Rule A never holds horses back from them, whatever its switch says: a feeder that waits for a person
+ * qualifies no horse, and an overnight feeder nobody has entered would be cancelled empty. Matched on the spawned
+ * name ("Satellite Into Nightly 35K (NLH)"), the same way the Nightly 35K itself is exempt from rule B.
+ */
+export const SATELLITE_QUALIFIES_HORSES_NAMES: readonly RegExp[] = Object.freeze([
+  /nightly\s*35k/i,
+]);
+
+export function satelliteQualifiesHorses(event: HumanDemandSupplyEvent): boolean {
+  const name = typeof event.name === 'string' ? event.name.trim() : '';
+  return SATELLITE_QUALIFIES_HORSES_NAMES.some((re) => re.test(name));
+}
+
 function isFreeEntry(event: HumanDemandSupplyEvent): boolean {
   if (event.free_buy === true) return true;
   const buyIn = Number(event.buy_in_amount);
@@ -246,7 +262,12 @@ export function humanDemandMatters(
   settings: HumanDemandSupplySettings,
   event: HumanDemandSupplyEvent
 ): boolean {
-  if (settings.satelliteWaitsForHuman && isScheduledSatellite(event)) return true;
+  if (
+    settings.satelliteWaitsForHuman &&
+    isScheduledSatellite(event) &&
+    !satelliteQualifiesHorses(event)
+  )
+    return true;
   return smallerFieldApplies(settings, event);
 }
 
@@ -283,6 +304,7 @@ export function satelliteWaitsForHuman(
   return (
     settings.satelliteWaitsForHuman &&
     isScheduledSatellite(event) &&
+    !satelliteQualifiesHorses(event) &&
     humanEntered === false &&
     rosterEmpty === true
   );

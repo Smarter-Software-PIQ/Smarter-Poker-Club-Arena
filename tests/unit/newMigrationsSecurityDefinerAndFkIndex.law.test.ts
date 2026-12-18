@@ -46,6 +46,26 @@ const GRANDFATHERED_UNINDEXED_FKS = new Set<string>([
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_trust_events.actor',
 ]);
 
+/**
+ * Shrink-only list of byte-exact recordings of direct applies whose
+ * CREATE OR REPLACE re-declares a SECURITY DEFINER routine that already
+ * existed. Postgres keeps an existing routine's ACL across CREATE OR REPLACE,
+ * and the recording cannot gain a REVOKE production never ran, so the kept
+ * ACL is what counts. The last test below requires the bootstrap snapshot to
+ * revoke PUBLIC on each routine and grant it to no client role.
+ */
+const GRANDFATHERED_DEFINER_REPLACES = new Set<string>([
+  // Dec 17 trivia direct apply; production ACL read 2026-12-17: postgres and service_role only.
+  '20261217234421_trivia_friend_challenges_reach_horses.sql::public.trivia_friend_challenge_create_v1',
+  // Dec 17 trivia direct applies (9:15 and 9:18 PM Chicago); production ACL read 2026-12-17:
+  // postgres and service_role only. Each recording's own post-check refused to commit unless
+  // anon and authenticated lacked EXECUTE, so the applied recording is the ACL evidence.
+  '20261218031557_trivia_players_are_never_labelled_in_the_browser.sql::public.trivia_tournament_highlights_v2',
+  '20261218031815_trivia_weekly_pvp_quest_counts_every_opponent.sql::public.trivia_weekly_quests_summary_v1',
+]);
+
+const BOOTSTRAP_SNAPSHOT = 'supabase/bootstrap/pokeriq-20261203.sql';
+
 const ROOT = resolve(__dirname, '../..');
 const MIG_DIR = join(ROOT, 'supabase/migrations');
 
@@ -494,6 +514,12 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
       const sql = readFileSync(join(MIG_DIR, file), 'utf8');
 
       for (const f of checkSecurityDefinerRoutines(sql)) {
+        if (
+          f.issue !== 'missing_search_path' &&
+          GRANDFATHERED_DEFINER_REPLACES.has(`${file}::${f.routine}`)
+        ) {
+          continue;
+        }
         definerViolations.push(`${file}: ${f.routine} (${f.issue})`);
       }
 
@@ -527,6 +553,37 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
         later.some((f) => pattern.test(readFileSync(join(MIG_DIR, f), 'utf8'))),
         `${key}: no later migration builds its index`
       ).toBe(true);
+    }
+  });
+
+  it('every grandfathered definer replace keeps a revoked ACL from before it', () => {
+    const snapshot = readFileSync(join(ROOT, BOOTSTRAP_SNAPSHOT), 'utf8');
+    for (const key of GRANDFATHERED_DEFINER_REPLACES) {
+      const [file, routine] = key.split('::');
+      const sql = readFileSync(join(MIG_DIR, file), 'utf8');
+      const name = routine.replace(/^public\./, '');
+      expect(
+        new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\s*\\(`).test(sql),
+        `${key}: the recording must replace the routine, not create it`
+      ).toBe(true);
+      // Either the bootstrap snapshot shows the kept ACL, or the recording's own
+      // post-check refused to commit while a client role (PUBLIC reaches both) held EXECUTE.
+      const inBootstrap =
+        new RegExp(`CREATE FUNCTION public\\.${name}\\(`).test(snapshot) &&
+        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(snapshot);
+      const postCheckRefusesClientExecute = ['anon', 'authenticated'].every((role) =>
+        new RegExp(
+          `\\$post\\$[\\s\\S]*has_function_privilege\\('${role}',\\s*'public\\.${name}\\([^)]*\\)',\\s*'EXECUTE'\\)[\\s\\S]*RAISE EXCEPTION[\\s\\S]*\\$post\\$`
+        ).test(sql)
+      );
+      expect(
+        inBootstrap || postCheckRefusesClientExecute,
+        `${key}: the kept ACL must revoke PUBLIC in the bootstrap, or the recording's post-check must refuse anon and authenticated EXECUTE`
+      ).toBe(true);
+      expect(
+        new RegExp(`GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`).test(snapshot + sql),
+        `${key}: no client role may hold EXECUTE`
+      ).toBe(false);
     }
   });
 });

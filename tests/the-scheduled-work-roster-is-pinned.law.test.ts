@@ -172,7 +172,9 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // commander-purge-expired-exports, commander-test-week-auto-runner, retention-sweep;
 // 0 retired; retained-inactive unchanged at 2; 45 live schedule reconciliations plus
 // 3 decongested slots in 20261216114500_wave6c_diamond_spins_stats_roster_indexes_and_cron_sync).
-const ACTIVE_JOBS = 198;
+// 2026-12-18: 198 -> 199 active: lightning-prime-time-check-5m, scheduled by migration
+// 20261218031113 (Lightning prime time, Dan 2026-12-17), listed in the roster header and body.
+const ACTIVE_JOBS = 199;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -216,8 +218,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('200 total is 198 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(200);
+  it('201 total is 199 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(201);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

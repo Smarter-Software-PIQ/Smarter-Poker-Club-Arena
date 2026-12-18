@@ -150,10 +150,10 @@ function baseRef() {
 function changedMigrations(base) {
   let out;
   try {
-    out = git(['diff', '--name-only', '--diff-filter=AM', `${base}...HEAD`]);
+    out = git(['diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`]);
   } catch {
     try {
-      out = git(['diff', '--name-only', '--diff-filter=AM', base, 'HEAD']);
+      out = git(['diff', '--name-only', '--no-renames', '--diff-filter=AM', base, 'HEAD']);
     } catch {
       // A gate that silently skips reports success for a check it never ran.
       console.error(

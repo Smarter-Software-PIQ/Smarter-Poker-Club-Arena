@@ -10,7 +10,7 @@
   "sourceFiles": {
     "docs/changelog/2026-10-29-tournament-source-identity-cover.md": "563c6c15b9e27de6cdf443ba9175e8f1831279f3b5110799f67a0deefc6fcf25",
     "docs/laws.d/tournament-source-identities-keep-narrow-physical-coverage.md": "35e2fed8e6d6de6270568bc1fbe040c285f104400d960fa5ac82d6ccd56b60ae",
-    "scripts/ci/apply-recorded-migration.mjs": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "scripts/ci/apply-recorded-migration.mjs": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
     "scripts/ci/fixtures/tournament-source-identity-cover/README.md": "69a44db7363317740ec41fa7bd477d8b5930e4794aa67ecf1a26fa18170825db",
     "scripts/ci/fixtures/tournament-source-identity-cover/actual-table-authority.json": "49ec49708441d27f3d37467659953464890439b0d508d04f5280ae35ab1dc648",
     "scripts/ci/fixtures/tournament-source-identity-cover/meaningful-table-contract.json": "62c3fe9a746c851433e3b5c70089448f634e9433326250a21ef569eb6e511f86",
@@ -230,5 +230,13 @@
     "before": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
     "after": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
     "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (readIndexState, removeOwnInvalidIndex from ./failed-concurrent-index-cleanup.mjs) and, inside the CREATE INDEX CONCURRENTLY preamble loop only, (1) a catalog read of the index name immediately before the build is sent and (2) in the existing failed-build catch, before the session is closed, one call that removes the INVALID index that same failed build left when it was absent before the build, is on the named table and is not unique, identity or constraint-backed (one DROP INDEX CONCURRENTLY IF EXISTS, 5 s lock and 60 s statement budgets, catalog re-read, no retry). The run still exits REFUSED and the migration transaction is still not sent. The cash HASH recovery and serial journal routes are excluded by the same condition on both lines and keep their own exact recovery. Admission, budgets, the recovery pair, the transaction, the ledger insert and live-proof logic are byte-identical. Cause: 20261216163000 left INVALID oid 464391856 on cash_cluster_events after a 600 s cancelled build, blocking three merged migrations for three hours (incident 08f6538b, 2026-12-16). Proven against PostgreSQL 17 by scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstall20261217": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "after": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (committedVersions, rowsForFile from ./recorded-as-this-file.mjs) and one changed line: the history read keeps its query (version, name, or the 55-character name) but `already` is now the rows that record THIS file, so a row whose version is the version of another committed migration file no longer answers ALREADY-APPLIED for it. Rows under this file's own version, and name rows under a version no committed file carries (the apply-time stamp the name fallback exists for), count exactly as before. Admission, budgets, recovery, the transaction, the ledger insert and live-proof logic are byte-identical. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
   }
 }

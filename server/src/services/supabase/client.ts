@@ -26,9 +26,9 @@ import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
+  eventDbAdmissionPriority,
   classifyEventDbFailure,
   classifyEventDbOutcome,
-  classifyEventDbPriority,
   eventDatabaseBulkhead,
   getEventDbPriorityOverride,
   type EventDbOutcome,
@@ -604,7 +604,7 @@ function createBoundedServiceClient(
               const admitted = eventDatabaseBulkhead.acquire(
                 eventKey,
                 ctl.signal,
-                getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput),
+                eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
                 classifyEventDbConcurrencyLane(attemptInput)
               );
               // Under the bound the permit is returned synchronously: no await.

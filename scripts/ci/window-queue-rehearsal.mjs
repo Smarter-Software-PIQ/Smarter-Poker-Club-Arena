@@ -38,6 +38,8 @@ import {
 } from './maintenance-window-migrations.mjs';
 import { matchedByName, supersededBy } from './check-migrations-are-live.mjs';
 import { loadAliases } from './migration-aliases.mjs';
+import { NOT_REHEARSED } from './migration-guards-before-merge.mjs';
+import { committedVersions, isHeld, TRUNCATED_NAME_LENGTH } from './recorded-as-this-file.mjs';
 
 export const MIGRATION_FILE = /^(\d{14})_[a-z0-9_]+\.sql$/;
 
@@ -95,7 +97,9 @@ export function isPending(name, version, installed, evidence = {}) {
   const names = evidence.recordedNames;
   if (names && names.size) {
     const prefixes = new Set([...names].map((n) => n.slice(0, 55)));
-    if (matchedByName(name, names, prefixes)) return false;
+    // A name owned by another committed file is not this file's record
+    // (recorded-as-this-file.mjs, #13635): judge it as unrecorded below.
+    if (!evidence.ownedElsewhere?.(name) && matchedByName(name, names, prefixes)) return false;
   }
   if (evidence.aliasedFiles?.has(name)) return false;
   if (evidence.recentlyAdded?.has(name)) return true;
@@ -180,6 +184,37 @@ export function rehearsalSchemaOnlyExemptReason(sql) {
   return reason.length >= 20 ? reason : null;
 }
 
+/**
+ * SESSION AND WALL-CLOCK GUARDS DO NOT JUDGE A FILE ON THE COPY (2026-12-17,
+ * PR #13607). The copy installs every file as plain psql with no applier
+ * claim. A file that arms a guard refusing by WHO sends DDL or WHEN (the
+ * manual DDL guard, the break-window and release-freeze guards, the
+ * backup-export guard) turned every later file, and plpgsql_check's own
+ * scaffolding, into a refusal for who sent it, not for what it does:
+ * "manual DDL refused: CREATE SCHEMA supabase_migrations is not from the
+ * protected migration route". The names come from one list, NOT_REHEARSED in
+ * migration-guards-before-merge.mjs, which already keeps them off the exact
+ * guard rehearsal for the same reason; each has its own native proof. Run as
+ * the copy's superuser after every file that installs. Only a guard that is
+ * present and enabled is touched, and each one disarmed is named.
+ */
+export function disarmSessionGuardsSQL(names = Object.keys(NOT_REHEARSED)) {
+  for (const n of names)
+    if (!/^[a-z_][a-z0-9_]*$/.test(n)) throw new Error(`bad event trigger name ${n}`);
+  const list = names.map((n) => `'${n}'`).join(', ');
+  return `DO $ca_disarm$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT evtname FROM pg_catalog.pg_event_trigger
+            WHERE evtname IN (${list}) AND evtenabled <> 'D'
+            ORDER BY evtname LOOP
+    EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', r.evtname);
+    RAISE NOTICE 'ca-disarmed %', r.evtname;
+  END LOOP;
+END $ca_disarm$;
+`;
+}
+
 export function readTree(dir) {
   return readdirSync(dir)
     .filter((n) => MIGRATION_FILE.test(n))
@@ -212,6 +247,31 @@ export function evidenceFromEnv(env = process.env, repo) {
           .filter(Boolean)
       )
     : null;
+  let ownedElsewhere = null;
+  if (namesText) {
+    const rows = namesText
+      .split('\n')
+      .map((l) => l.split('\t'))
+      .filter((c) => c[0] && c[1])
+      .map((c) => ({ version: c[0].trim(), name: c[1].trim() }));
+    let files = null;
+    try {
+      files = readdirSync(join(repo ?? process.cwd(), 'supabase', 'migrations'));
+    } catch {
+      files = null;
+    }
+    if (files) {
+      const committed = committedVersions(files);
+      // Only a name with at least one matching row, none of which is this file's.
+      ownedElsewhere = (file) => {
+        const slug = String(file).slice(15, -4);
+        const any = rows.some(
+          (r) => r.name === slug || r.name === slug.slice(0, TRUNCATED_NAME_LENGTH)
+        );
+        return any && !isHeld(file, rows, committed);
+      };
+    }
+  }
   const addedText = read(env.RECENTLY_ADDED);
   const recentlyAdded = addedText
     ? new Set(
@@ -229,6 +289,7 @@ export function evidenceFromEnv(env = process.env, repo) {
     recordedNames: recordedNames && recordedNames.size ? recordedNames : null,
     recentlyAdded: recentlyAdded && recentlyAdded.size ? recentlyAdded : null,
     aliasedFiles,
+    ownedElsewhere,
   };
 }
 
@@ -566,7 +627,8 @@ export function analyzeExplainPlan(explainJson, hotTableStats) {
     }
     if (node.Plan) walk(node.Plan);
     const nodeType = node['Node Type'];
-    const relName = typeof node['Relation Name'] === 'string' ? node['Relation Name'].toLowerCase() : null;
+    const relName =
+      typeof node['Relation Name'] === 'string' ? node['Relation Name'].toLowerCase() : null;
     if (nodeType === 'Seq Scan' && relName) {
       const stat = lookup.get(relName);
       if (stat && Number(stat.est_rows) >= HOT_TABLE_ROW_THRESHOLD) {
@@ -718,11 +780,15 @@ function runExplainViaPsql(psqlArgv, statement, precedingDdl = []) {
   // transaction forces Postgres to pick any usable index and fall back to
   // Seq Scan ONLY when no selective index can answer the predicate.
   const explainSql = buildExplainSql(statement, precedingDdl);
-  const res = spawnSync(psqlArgv[0], [...psqlArgv.slice(1), '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'], {
-    input: explainSql,
-    encoding: 'utf8',
-    timeout: 15_000,
-  });
+  const res = spawnSync(
+    psqlArgv[0],
+    [...psqlArgv.slice(1), '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'],
+    {
+      input: explainSql,
+      encoding: 'utf8',
+      timeout: 15_000,
+    }
+  );
   if (res.status !== 0) {
     return {
       plan: null,
@@ -756,6 +822,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(
       JSON.stringify(planRehearsal(readTree(dir), installed, changed, evidenceFromEnv())) + '\n'
     );
+  } else if (cmd === 'disarm-session-guards') {
+    process.stdout.write(disarmSessionGuardsSQL());
   } else if (cmd === 'sql') {
     process.stdout.write(rehearsalSQL(a, readFileSync(join(dir, a), 'utf8')));
   } else if (cmd === 'schema-only-exempt') {
@@ -768,7 +836,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const stats = parseTableStats(readFileSync(a, 'utf8'));
     const singleMode = b === '--file';
     const changedNames = singleMode
-      ? [String(c || '').trim().replace(/^supabase\/migrations\//, '')].filter(Boolean)
+      ? [
+          String(c || '')
+            .trim()
+            .replace(/^supabase\/migrations\//, ''),
+        ].filter(Boolean)
       : lines(b).map((p) => p.replace(/^supabase\/migrations\//, ''));
     const psqlStr = (process.env.REHEARSAL_PSQL || '').trim();
     if (!psqlStr) {

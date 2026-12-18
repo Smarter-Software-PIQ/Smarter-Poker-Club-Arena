@@ -1,6 +1,6 @@
 # Daily Digest: Failed Production Checks (Data Contract)
 
-Status (2026-12-17): the module and this contract are on main; the line is NOT yet in the email. The daily digest exists (`fn_sp_daily_digest` and `fn_sp_digest_attention` in Postgres, rendered and sent by World Hub `/api/cron/daily-digest`, 7:00 AM Chicago), but its only identity is the Supabase service role: it has no GitHub token, so it cannot read Actions. Plugging this in is a World Hub change (or a Postgres receipt written by the check workflow); see "Plugging In".
+Status (2026-12-17, updated): wired through route 2 below in migration `20261217154650_production_check_outcomes_reach_the_daily_digest.sql` and the `record-production-check-outcomes` job of `post-deploy-e2e.yml`. World Hub needs no change: `src/lib/dailyDigest/render.mjs` `attentionHtml` prints every item `fn_sp_daily_digest` returns (title clipped at 260 characters with "and more", plus its status), so the item's title names each failed check with its failure count, latest revision and run id; per-job links are in `detail.failures` (shown on the email only if World Hub later renders `detail`). The GitHub reader in this file stays as the operator's command-line view of the same day.
 
 ## What The Line Says
 

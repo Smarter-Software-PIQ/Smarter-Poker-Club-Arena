@@ -1,0 +1,3 @@
+# 2026-12-17: the short-stack re-shove is priced on every answer (default OFF)
+
+New dark option `holdemTournamentShortStackReshoveIsPricedOnEveryAnswer` (PLO lead-21 worker reshove21), the successor of `holdemTournamentShortStackReshoveIsPriced` (which the generic final-step law found keeps a handed non-all-in re-raise and a handed covering all in at bounty events). Same node and measured prices; every priced node is answered with the best of fold, call and all in whatever the option-off answer was, so the answer is the same on every seed; in a bounty event it stands down where the Horse covers a live player or a bounty price option is on. Authority: `docs/horse-option-authority.d/holdemTournamentShortStackReshoveIsPricedOnEveryAnswer.md`.

@@ -54,6 +54,24 @@ done < <(jq -r '.invalid[] | [.name, .reason, (.changed|tostring)] | @tsv' <<<"$
 
 is_changed() { grep -Fxq -- "$1" <(sed 's#^supabase/migrations/##' "$CHANGED"); }
 
+# A file that arms a session or wall-clock guard (NOT_REHEARSED in
+# migration-guards-before-merge.mjs) would refuse every later file on this copy
+# for who sent it; disarm it as superuser after each install and name it
+# (window-queue-rehearsal.mjs disarmSessionGuardsSQL; PR #13607).
+disarm_session_guards() {
+  local log="$EVIDENCE/disarm-session-guards.log"
+  if node "$ROOT/scripts/ci/window-queue-rehearsal.mjs" disarm-session-guards \
+      | "${ADMIN_PSQL[@]}" -X -q -v ON_ERROR_STOP=1 > "$log" 2>&1; then
+    local n
+    while IFS= read -r n; do
+      say "- session guard \`$n\` armed by the file above: disarmed on this copy (it refuses by who sends DDL, not by what a file does; its native proof covers it)"
+    done < <(grep -oE 'ca-disarmed [a-z0-9_]+' "$log" | sed 's/^ca-disarmed //')
+  else
+    FAIL=1
+    say "- **REFUSED** session guards could not be disarmed on the copy ($(grep -m1 -E 'ERROR' "$log" | cut -c1-200))"
+  fi
+}
+
 SEED_READY=0
 NEEDS_RESEED=0
 seed_row_scale_stats() {
@@ -107,6 +125,7 @@ for f in "${ORDINARY[@]}"; do
   if "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 < "$MIG_DIR/$f" > "$EVIDENCE/$f.log" 2>&1; then
     say "- prerequisite \`$f\`: installed"
     NEEDS_RESEED=1
+    disarm_session_guards
   else
     err="$(grep -m1 -E 'ERROR' "$EVIDENCE/$f.log" | cut -c1-300)"
     if is_changed "$f"; then
@@ -131,6 +150,7 @@ for f in "${WINDOW[@]}"; do
       | "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 > "$EVIDENCE/$f.log" 2>&1; then
     say "- window \`$f\`: INSTALLED"
     NEEDS_RESEED=1
+    disarm_session_guards
   else
     err="$(grep -m1 -E 'ERROR' "$EVIDENCE/$f.log" | cut -c1-300)"
     if is_changed "$f"; then

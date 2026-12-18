@@ -1284,6 +1284,9 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
           const capturedShowdownResults = [...this.currentHandShowdownResults];
           const capturedPotSize = this.currentHandPotSize;
           const capturedPotAwards = this.buildPotAwardGroups();
+          // Each player's own chips in the hand, set above at WINNERS (net of
+          // a returned uncalled bet). Copied now: the next hand clears it.
+          const capturedContributions = new Map(this.currentHandContributions);
           const liveState = this.handController?.getState?.() as unknown as
             | {
                 communityCards?: Array<{ rank?: string; suit?: string }>;
@@ -1368,6 +1371,7 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
               capturedShowdownResults,
               capturedWinnersByBoard,
               capturedPotAwards,
+              capturedContributions,
             })
           );
 

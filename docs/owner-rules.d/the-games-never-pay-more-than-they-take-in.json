@@ -1,0 +1,9 @@
+{
+  "id": "the-games-never-pay-more-than-they-take-in",
+  "rule": "The games never pay more than they take in",
+  "words": "The first step of a bonus game can never ruin it: the first tile selected in Mines must always be a diamond, never a bomb; the first street (Road crossing) must always be successful; the Crash ship can never explode until after 1.1x.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-14",
+  "dateSource": "earliest commit of the law (fa918534f); the law does not state the date of the order",
+  "law": "tests/the-games-never-pay-more-than-they-take-in.law.test.ts"
+}

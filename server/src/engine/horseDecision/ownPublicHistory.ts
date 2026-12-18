@@ -1,10 +1,12 @@
 import {
   HORSE_HISTORY_LOAD_FAILURES,
   type HorseOwnPublicHistoryLoader,
+  type HorseOwnHistoryServed,
   type HorseHistoryLoadFailure,
   type HorseHistoryReadProvenance,
   type HorseHistoryReadReason,
 } from './ownPublicHistoryProvenance.js';
+import { ownPublicHistoryIsAsOfItsReadOn } from './ownPublicHistoryAsOfReadSwitch.js';
 import {
   HISTORY_ACTIVE_LOADS,
   HISTORY_WINDOW_MAX_BYTES,
@@ -395,6 +397,8 @@ type CacheEntry = {
   acknowledgedDigest?: string;
   acknowledgedAvailableAtMs?: number;
   readRefusal?: { cutoffMs: number; reason: HorseHistoryReadReason };
+  /** How the loader served this window and the instant it was read (determ21); absent for loaders that do not say. */
+  served?: HorseOwnHistoryServed;
   acknowledged: boolean;
   settled: boolean;
   retryAfterMs: number;
@@ -577,12 +581,30 @@ export class HorseOwnPublicHistoryCache {
       }
     };
     try {
-      void this.load(Object.freeze({ ...context }), (reason: HorseHistoryLoadFailure) => {
-        if (HORSE_HISTORY_LOAD_FAILURES.includes(reason)) entry.reason = reason;
-      })
+      void this.load(
+        Object.freeze({ ...context }),
+        (reason: HorseHistoryLoadFailure) => {
+          if (HORSE_HISTORY_LOAD_FAILURES.includes(reason)) entry.reason = reason;
+        },
+        (served: HorseOwnHistoryServed) => {
+          entry.served = served;
+        }
+      )
         .then((value) => {
           if (this.entries.get(key) !== entry) return;
-          const packet = makeOwnPublicHistoryPacket(value, this.now());
+          // THE WINDOW IS AS OF ITS READ (ownPublicHistoryIsAsOfItsRead, default off): the packet is stamped with the
+          // instant the database was asked, never the delivery time (a shared-cache window can be 15 minutes old).
+          // Off: the delivery time, as before (decisions unchanged).
+          const servedReadAtMs = entry.served?.readAtMs;
+          const stampAtMs =
+            ownPublicHistoryIsAsOfItsReadOn() &&
+            typeof servedReadAtMs === 'number' &&
+            Number.isSafeInteger(servedReadAtMs) &&
+            servedReadAtMs >= 0 &&
+            servedReadAtMs <= this.now()
+              ? servedReadAtMs
+              : this.now();
+          const packet = makeOwnPublicHistoryPacket(value, stampAtMs);
           if (packet && horseObserverReadContextKey(packet.context) === key) {
             // Serialize directly into an off-heap UTF-8 Buffer on load instead
             // of retaining a decoded JS object graph in V8 Old Space until ACK

@@ -10,7 +10,7 @@ page prints the same lists from `src/config/bankrollChallengeRules.ts`.
 
 Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).
 
-Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the 1 USD first month of VIP, for new players once per account, and the page and `src/config/bankrollChallengeRules.ts` say so. The door described below still reads the phone until its migration follows.
+Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the $1 first month of VIP, for new players once per account, and the page and `src/config/bankrollChallengeRules.ts` say so. The door described below still reads the phone until its migration follows.
 
 Dan, 2026-12-02 23:30 America/Chicago: "for the next 30 days, EVERY SINGLE
 PERSON who signs up for the club arena, gets the 25 promo chip bonus, no mater
@@ -51,7 +51,7 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Join VIP.** Eligible new players start with the 25 chips that come with the 1 USD first month of VIP, once per account. Complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
+1. **Sign Up And Join VIP.** Eligible new players start with the 25 chips that come with the $1 first month of VIP, once per account. Complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
 2. **Starts From Your 25 Alone.** Your challenge starts from your 25 signup chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
 3. **25 Chips, Added Automatically.** Your 25 chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet within 45 days to receive a 2,500 chip bonus, paid once.

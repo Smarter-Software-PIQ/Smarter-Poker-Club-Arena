@@ -25,6 +25,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { splitConcurrentPreamble } from '../scripts/ci/migration-concurrent-preamble.mjs';
 import { declaredProofs, proofIsRunnable } from '../scripts/ci/check-migrations-are-live.mjs';
+import { classifyMigration } from '../scripts/ci/recording-only.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const MIGRATIONS_DIR = join(ROOT, 'supabase', 'migrations');
@@ -758,7 +759,18 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
       for (const { jobname, schedule } of extractAlteredCronSchedules(sql)) {
         latestAlteredSchedule.set(jobname, { schedule, file });
       }
+      // A VERIFIED RECORDING KEEPS PRODUCTION'S SHAPE. A row in
+      // scripts/ci/recorded-migrations.manifest.json whose file hashes to what
+      // production ran (recording-only.mjs, manifestMatched) is that SQL byte for
+      // byte, and it may carry no BEGIN; ... COMMIT;: wrapping it would make it a
+      // different migration. apply-recorded-migration.mjs already answers such a
+      // file from the history and sends nothing, so only its transaction shape is
+      // excused here. Every other hygiene rule, including a non-concurrent index
+      // on a hot table, still applies to it.
+      const verifiedRecording =
+        classifyMigration(`supabase/migrations/${file}`, { repo: ROOT }).manifestMatched === true;
       for (const v of findConcurrentIndexHygieneViolations(sql)) {
+        if (verifiedRecording && v.startsWith('invalid concurrent preamble / transaction shape:')) continue;
         indexViolations.push(`${file}: ${v}`);
       }
     }
