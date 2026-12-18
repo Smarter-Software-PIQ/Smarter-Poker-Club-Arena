@@ -2532,6 +2532,23 @@ export function omahaSlowplayMixInLightningGateCandidates(
  * while it still counts. Any of them on admits the core's choice (the choice
  * is still checked against its own receipt and the request).
  */
+/**
+ * determ21 (2026-12-17): whether the delivered switch configuration turns ownPublicHistoryIsAsOfItsRead on (the main
+ * thread's own-history caches read it). Unreadable or absent: false. Never throws.
+ */
+export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
+  try {
+    const parsed = parseOptionSwitchConfig(switchConfig);
+    return (
+      parsed.ok &&
+      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
+        .ownPublicHistoryIsAsOfItsRead === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function omahaMathCoreGate(
   requestOpts: Readonly<Record<string, unknown>> | null | undefined,
   switchConfig: unknown,

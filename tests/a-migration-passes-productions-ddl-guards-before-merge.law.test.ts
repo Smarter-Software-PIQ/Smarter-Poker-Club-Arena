@@ -287,6 +287,11 @@ COMMIT;`;
       'ca_release_freeze_refuses_mgmt_api_ddl',
       'ca_backup_export_refuses_ddl',
       'ca_backup_export_refuses_drops',
+      // 2026-12-17: the manual DDL guard decides by who sent the file
+      // (tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts).
+      'ca_manual_ddl_refused',
+      'ca_manual_ddl_refused_drops',
+      'ca_manual_ddl_refused_concurrent',
     ]);
     expect(arm.triggerSql).toContain(
       "CREATE EVENT TRIGGER ca_superseded_function_body_is_refused ON ddl_command_end WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE') EXECUTE FUNCTION smarter_private.fn_ca_function_lineage_on_create();"

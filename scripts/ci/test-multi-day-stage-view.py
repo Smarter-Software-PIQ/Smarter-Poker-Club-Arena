@@ -59,6 +59,8 @@ CANDIDATE = '20260924063656_multi_day_stage_view_and_operator_doors.sql'
 SAFETY = '20261216182322_multi_day_accepted_custody_and_stack_evidence.sql'
 QUALIFIERS = '20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql'
 BADGE = '20261217060744_a_sealed_stage_plan_is_the_only_door_to_the_multi_day_badge.sql'
+BLOCKED = '20261217215729_a_refused_stage_bag_is_held_as_a_durable_blocked_stage_with_.sql'
+NO_SERIES = '20261217152718_a_sealed_multi_day_event_never_becomes_a_restart_series.sql'
 # The two launch-only money authorities, loaded from their newest definitions.
 # md5(prosrc) read from production on 2026-12-17: the bodies proven here are
 # the bodies that run there.
@@ -171,7 +173,9 @@ def main():
     return 0
 
 
-def run_all(c, capability):
+def run_all(c, capability, blocked=True):
+    """blocked=False leaves 20261217215729 to a caller that installs it in
+    production's order (after the multi-flight vocabulary, 20261217164610)."""
     ok = F.ok
     c.psql(F.FIXTURE)
     c.psql((MIG / '20260429i_x17_widen_tournaments_status_completing.sql').read_text())
@@ -327,6 +331,7 @@ def run_all(c, capability):
     assert c.val("SELECT count(*) FROM public.tournaments WHERE is_multi_day OR total_days > 1") == '1'
     ok('seal_door_delegates_validation_and_replays_one_receipt', 'two invalid plans refused by the RPC; one seal')
     badge_door_cases(c)
+    sealed_event_never_repeats(c)
 
     # ---- the read before the launch ---------------------------------------------
     before = view(c, USERS[0])
@@ -373,6 +378,8 @@ def run_all(c, capability):
                                     'accepted': None, 'hand_number': None}], denied
     assert count(c, 'tournament_stage_bags') == '0'
     ok('missing_hand_evidence_refuses_bag_even_for_a_matching_stack')
+    if blocked:
+        a_refused_bag_is_a_durable_blocked_stage(c, bag_call)
     assert qualifiers(c, OPERATOR)['reason'] == 'qualification_unavailable'
     bag = c.rpc(bag_call)
     assert bag['total_chips'] == sum(STACKS)
@@ -652,6 +659,138 @@ def badge_door_cases(c):
     assert count(c, 'tournament_stage_plans') == '1'
     F.ok('seal_refuses_a_restart_series_and_a_day_end_inside_the_add_on_window',
          'cutoff plus add-on levels; nothing sealed on refusal')
+
+
+def attention(c, uid, tournament=T1, session=SESSION):
+    return as_user(c, uid, "public.fn_operator_stage_attention('%s')" % tournament, session=session)
+
+
+def a_refused_bag_is_a_durable_blocked_stage(c, bag_call):
+    """20261217215729. T1 is day_ending with a current lease. A bag refusal the
+    engine will not retry becomes a durable blocked stage with a receipt; the
+    operator sees it with its reason; the next owner reopens it and the
+    ordinary bag then runs. Nothing moves."""
+    source = (MIG / BLOCKED).read_text()
+    view_md5 = c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_tournament_stage_view(uuid)'::regprocedure")
+    assert view_md5 == '2650a20099c8a0ea5fad095d1d976dbe', view_md5   # production's body, 2026-12-17
+    c.psql(source.replace('2650a20099c8a0ea5fad095d1d976dbe', 'changed'), error='MULTI_DAY_STAGE_VIEW_SOURCE_CHANGED')
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 6, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    for name in (SAFETY, CANDIDATE, QUALIFIERS, BADGE):
+        for proof in re.findall(r'^-- @live-proof: (.+?)\s*$', (MIG / name).read_text(), re.M):
+            assert c.val('SELECT (%s)::text' % proof) == 'true', (name, proof)
+    money = "SELECT (SELECT sum(stack) FROM public.table_seats WHERE left_at IS NULL)::text || ':' || (SELECT count(*) FROM public.tournament_stage_bags)"
+    before = c.val(money)
+    record = "public.fn_record_stage_block('%s', '%s', %d, '%s', '%s'::jsonb)"
+    detail = json.dumps({'seats': [{'user_id': USERS[0], 'felt': STACKS[0], 'accepted': None}]})
+    for role in ('anon', 'authenticated'):
+        c.psql("SET ROLE %s; SELECT %s;" % (role, record % (T1, F.LEASE, 1, 'stack_invalid', detail)), error='permission denied')
+        c.psql("SET ROLE %s; SELECT public.fn_reopen_blocked_stage('%s', '%s', 1);" % (role, T1, F.LEASE), error='permission denied')
+    assert c.rpc(record % (T1, F.LEASE2, 1, 'stack_invalid', detail))['reason'] == 'lease_lost'
+    assert c.rpc(record % (T1, F.LEASE, 1, 'Not A Reason', detail))['reason'] == 'invalid_request'
+    assert c.rpc(record % (T1, F.LEASE, 2, 'stack_invalid', detail))['reason'] == 'stage_not_ending'
+    assert attention(c, OPERATOR) == {'ok': True, 'tournament_id': T1, 'needs_attention': False}
+    first = c.rpc(record % (T1, F.LEASE, 1, 'felt_differs_from_accepted_hand', detail))
+    assert first['ok'] and first['replay'] is False and first['stage_state'] == 'blocked', first
+    assert c.rpc(record % (T1, F.LEASE, 1, 'felt_differs_from_accepted_hand', detail))['replay'] is True
+    second = c.rpc(record % (T1, F.LEASE, 1, 'stack_invalid', detail))
+    assert second['ok'] and second['replay'] is False and second['block_id'] != first['block_id'], second
+    assert c.val("SELECT state FROM public.tournament_stages WHERE tournament_id='%s' AND stage_no=1" % T1) == 'blocked'
+    assert c.val("SELECT count(*) FROM public.tournament_stage_transitions WHERE tournament_id='%s' AND kind='blocked'" % T1) == '2'
+    # The receipt is permanent and the stage row is the RPCs' alone.
+    c.psql("UPDATE public.tournament_stage_transitions SET facts = '{}' WHERE kind = 'blocked';", error='MULTI_DAY_STAGE')
+    c.psql("UPDATE public.tournament_stages SET state = 'day_ending' WHERE tournament_id = '%s';" % T1, error='MULTI_DAY_STAGE_WRITER_REQUIRED')
+    # What the operator sees, and nobody else.
+    seen = attention(c, OPERATOR)
+    assert seen['needs_attention'] is True and seen['stage_no'] == 1 and seen['day_no'] == 1, seen
+    assert seen['reason'] == 'stack_invalid' and seen['detail'] == json.loads(detail) and seen['blocked_at'], seen
+    for uid in (USERS[0], RAILBIRD, OUTSIDER):
+        assert attention(c, uid) == {'ok': False, 'reason': 'not_authorised'}, uid
+    assert attention(c, None) == {'ok': False, 'reason': 'not_authenticated'}
+    assert attention(c, OPERATOR, session=DEAD_SESSION) == {'ok': False, 'reason': 'session_revoked'}
+    assert attention(c, OPERATOR, tournament=MISSING) == {'ok': False, 'reason': 'tournament_not_found'}
+    c.psql("SET ROLE anon; SELECT public.fn_operator_stage_attention('%s');" % T1, error='permission denied')
+    # A player still sees where the event is.
+    got = view(c, USERS[0])
+    assert got['current_stage'] == {'stage_no': 1, 'day_no': 1, 'state': 'blocked'}, got['current_stage']
+    # The bag is not asked while the stage is blocked; nothing moved.
+    held = c.rpc(bag_call)
+    assert held['ok'] is False, held
+    assert c.val(money) == before
+    # The next owner reopens it: a stale lease cannot, the current one can, once.
+    reopen = "public.fn_reopen_blocked_stage('%s', '%s', 1)"
+    assert c.rpc(reopen % (T1, F.LEASE2))['reason'] == 'lease_lost'
+    opened = c.rpc(reopen % (T1, F.LEASE))
+    assert opened['ok'] and opened['reopened'] is True and opened['block_id'] == second['block_id'], opened
+    again = c.rpc(reopen % (T1, F.LEASE))
+    assert again['ok'] and again['reopened'] is False and again['replay'] is True, again
+    assert c.rpc("public.fn_reopen_blocked_stage('%s', '%s', 2)" % (T1, F.LEASE))['reason'] == 'stage_not_blocked'
+    assert c.val("SELECT state FROM public.tournament_stages WHERE tournament_id='%s' AND stage_no=1" % T1) == 'day_ending'
+    assert c.val("SELECT count(*) FROM public.tournament_stage_transitions WHERE tournament_id='%s' AND kind='unblocked'" % T1) == '1'
+    assert attention(c, OPERATOR) == {'ok': True, 'tournament_id': T1, 'needs_attention': False}
+    assert c.val(money) == before
+    F.ok('a_refused_bag_is_a_durable_blocked_stage_the_operator_sees_and_the_next_owner_reopens',
+         'lease fenced, receipted, operator-only reason, view keeps the stage, bag held, nothing moved')
+
+
+SERIES_REFUSED = 'A multi day event cannot repeat'
+
+
+def sealed_event_never_repeats(c):
+    """20261217152718. T1 is sealed and badged, T4 is not. Before the install a
+    restart setting could be written on the sealed event (the gap); after it,
+    no caller may, while an unsealed event and a cleared setting stay free."""
+    source = (MIG / NO_SERIES).read_text()
+    # The gap as it was: admitted, rolled back.
+    c.psql("BEGIN; UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; ROLLBACK;" % T1)
+    # A row that already breaks the rule refuses the install and changes nothing.
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; COMMIT;" % T1)
+    c.psql(source, error='MULTI_DAY_RESTART_SERIES_ALREADY_PRESENT')
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s'; COMMIT;" % T1)
+    assert c.val("SELECT count(*) FROM pg_proc WHERE proname = 'fn_tournaments_sealed_multi_day_never_repeats'") == '0'
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 3, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    assert '@install-window: daily-maintenance' in source and '@locks: public.tournaments' in source
+    # Every caller, the engine's service role included, is refused on the sealed event.
+    # Production grants service_role UPDATE of this column and SELECT of the plans (read 2026-12-17).
+    c.psql("GRANT SELECT ON public.tournaments TO service_role;"
+           " GRANT UPDATE (restart_every_minutes) ON public.tournaments TO service_role;"
+           " GRANT SELECT ON public.tournament_stage_plans TO service_role;")
+    for minutes in (5, 60, 10080):
+        c.psql("UPDATE public.tournaments SET restart_every_minutes = %d WHERE id = '%s';" % (minutes, T1), error=SERIES_REFUSED)
+        c.psql("SET ROLE service_role; UPDATE public.tournaments SET restart_every_minutes = %d WHERE id = '%s';"
+               % (minutes, T1), error=SERIES_REFUSED)
+    # A plan without a badge is refused too (badge taken off for the test only, rolled back).
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET is_multi_day = false, total_days = 1 WHERE id = '%s';"
+           " SET LOCAL session_replication_role = origin;"
+           " UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; COMMIT;" % (T1, T1),
+           error=SERIES_REFUSED)
+    # The other order: a series set first cannot be badged by the seal's own write.
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica;"
+           " UPDATE public.tournaments SET is_multi_day = false, total_days = 1, restart_every_minutes = 60 WHERE id = '%s';"
+           " SET LOCAL session_replication_role = origin;"
+           " SELECT set_config('app.multi_day_stage_seal', '%s', true);"
+           " UPDATE public.tournaments SET is_multi_day = true, total_days = 2 WHERE id = '%s'; COMMIT;" % (T1, T1, T1),
+           error=SERIES_REFUSED)
+    # Clearing or zeroing the setting, and any unrelated edit, pass on the sealed event.
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s';" % T1)
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = 0 WHERE id = '%s';" % T1)
+    c.psql("UPDATE public.tournaments SET restart_every_minutes = NULL WHERE id = '%s';" % T1)
+    # An unsealed, unbadged event may still become a series (rolled back).
+    c.psql("BEGIN; UPDATE public.tournaments SET restart_every_minutes = 60 WHERE id = '%s'; ROLLBACK;" % T4)
+    assert c.val("SELECT count(*) FROM public.tournaments WHERE COALESCE(restart_every_minutes, 0) > 0"
+                 " AND (is_multi_day OR total_days > 1)") == '0'
+    F.ok('a_sealed_multi_day_event_never_becomes_a_restart_series',
+         'edit after the seal refused for every caller; plan alone refuses; seal over a series refused; unsealed free')
 
 
 EVENT = 'a1000000-0000-4000-8000-0000000000e1'     # the two-day event

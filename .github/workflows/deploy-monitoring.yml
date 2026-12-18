@@ -515,6 +515,18 @@ jobs:
           query 'time() - max(poker_health_collected_timestamp_seconds)'
           query 'max(reliability_controller_heartbeat_timestamp_seconds)'
           query 'ALERTS{component="reliability-controller"}'
+          # Domain registrations and served certificates: days left, last
+          # read OK, and age of the reading (2026-12-17).
+          query '(smarter_poker_domain_expiry_timestamp_seconds - time()) / 86400'
+          query 'smarter_poker_domain_expiry_check_ok'
+          query 'time() - smarter_poker_domain_expiry_collected_timestamp_seconds'
+          query '(smarter_poker_tls_cert_expiry_timestamp_seconds - time()) / 86400'
+          query 'smarter_poker_tls_cert_expiry_check_ok'
+          query 'time() - smarter_poker_tls_cert_expiry_collected_timestamp_seconds'
+          query 'ALERTS{component=~"domain|tls"}'
+          ~/hssh "curl -sf --max-time 20 http://localhost:9090/api/v1/rules" \
+            | jq -c '.data.groups[] | select(.name == "domain-registration" or .name == "tls-certificate-expiry") | .rules[]
+                     | {name, health, state, lastError, lastEvaluation}'
           ~/hssh "curl -sf --max-time 20 http://localhost:9090/api/v1/rules" \
             | jq -c '.data.groups[] | select(.name == "reliability-controller") | .rules[]
                      | {name, health, state, lastError, lastEvaluation, evaluationTime, alerts: (.alerts | length)}'

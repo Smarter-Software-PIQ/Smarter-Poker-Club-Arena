@@ -186,7 +186,7 @@ describe('the owner hears only money', () => {
       AM.indexOf('receiver: email-delivery-loss')
     );
     expect(deliveryLoss).toContain(
-      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin7Days"'
+      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"'
     );
     expect(deliveryLoss).not.toMatch(/Engine|Drill|Cutover/);
   });

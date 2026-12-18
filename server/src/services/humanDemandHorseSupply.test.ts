@@ -7,6 +7,7 @@ import {
   humanDemandSupplySettingsFrom,
   isScheduledSatellite,
   rosterHasHuman,
+  satelliteQualifiesHorses,
   satelliteWaitsForHuman,
   smallerFieldApplies,
   smallerFieldExemption,
@@ -115,6 +116,32 @@ describe('A. a scheduled satellite waits for a person', () => {
     expect(satelliteWaitsForHuman(on(), { ...satellite, format_contract: null }, false, true)).toBe(
       false
     );
+  });
+});
+
+describe('satellites into the Nightly 35K qualify horses and players (owner order 2026-12-17)', () => {
+  const into35k = { ...satellite, name: 'Satellite Into Nightly 35K (NLH)' };
+
+  it('names the Nightly 35K feeders, and only them', () => {
+    expect(satelliteQualifiesHorses(into35k)).toBe(true);
+    expect(satelliteQualifiesHorses(satellite)).toBe(false);
+    expect(
+      satelliteQualifiesHorses({ ...satellite, name: 'Satellite Into Sunday 200 Deep Stack' })
+    ).toBe(false);
+  });
+
+  it('rule A never holds horses back from one, with the switch on and nobody entered', () => {
+    expect(satelliteWaitsForHuman(on(), into35k, false, true)).toBe(false);
+    expect(humanDemandMatters(on(0), into35k)).toBe(false);
+    // Every other satellite keeps rule A exactly as before.
+    expect(satelliteWaitsForHuman(on(), satellite, false, true)).toBe(true);
+    expect(humanDemandMatters(on(0), satellite)).toBe(true);
+  });
+
+  it('it is still a scheduled satellite, so rule B never shrinks its field either', () => {
+    expect(isScheduledSatellite(into35k)).toBe(true);
+    expect(smallerFieldExemption(into35k)).toBe('satellite');
+    expect(smallerFieldApplies(on(2), into35k)).toBe(false);
   });
 });
 

@@ -1,3 +1,4 @@
+import { markOwnHistoryAsOfReadHydrated } from './ownHistoryAsOfReadReceipt.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
@@ -641,7 +642,15 @@ export class HorseObserverReads {
         )
       ) {
         try {
+          const wasLoaded = historyEntry.historyPhase === 'loaded';
           this.hydrate(historyEntry, request.ownPublicHistory);
+          // ownPublicHistoryIsAsOfItsRead (default off): this decision is the one that hydrated with the option on.
+          if (
+            !wasLoaded &&
+            historyEntry.historyPhase === 'loaded' &&
+            carriedOpts?.ownPublicHistoryIsAsOfItsRead === true
+          )
+            markOwnHistoryAsOfReadHydrated();
         } catch {
           if (historyEntry.historyPhase === 'pending') this.flushPending(historyEntry);
           historyEntry.historyError = true;
