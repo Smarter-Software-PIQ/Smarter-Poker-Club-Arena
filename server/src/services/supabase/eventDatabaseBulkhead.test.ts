@@ -13,11 +13,13 @@ import {
   EVENT_DB_MIN_IN_FLIGHT,
   EVENT_DB_NON_HIGH_FRACTION,
   EVENT_DB_REBUY_MAX_IN_FLIGHT,
+  EVENT_DB_SERIALIZED_REBUY_RPCS,
   EventDatabaseBulkhead,
   classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
   classifyEventDbOutcome,
   classifyEventDbPriority,
+  eventDbAdmissionPriority,
   getEventDbPriorityOverride,
   isExpectedRebuyPlayerBusy,
   runWithEventDbPriority,
@@ -1237,5 +1239,149 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
       if (c.permit && !c.permit.released) bulkhead.release(c.permit, 'ok');
     }
     expect(bulkhead.snapshot().totalInFlight).toBe(0);
+  });
+});
+
+describe("an event's change lane (2026-12-18)", () => {
+  const rpc = (name: string) => `https://example.supabase.co/rest/v1/rpc/${name}`;
+
+  it('sends every call that takes the lane in Postgres through the lane, and nothing else', () => {
+    for (const name of EVENT_DB_SERIALIZED_REBUY_RPCS) {
+      expect(classifyEventDbConcurrencyLane(rpc(name)), name).toBe('serialized_rebuy');
+    }
+    for (const name of [
+      'fn_move_tournament_player',
+      'fn_eliminate_tournament_player_atomic',
+      'fn_claim_tournament_bounty_elimination',
+      'fn_collect_bounty',
+      'fn_f06_begin_break',
+      'fn_f06_request_park',
+      'fn_close_tournament_entry_window',
+      'fn_sweep_pending_tournament_bounties',
+    ]) {
+      expect(EVENT_DB_SERIALIZED_REBUY_RPCS.has(name), name).toBe(true);
+    }
+    expect(classifyEventDbConcurrencyLane(rpc('fn_f06_begin_hand'))).toBe('general');
+    expect(classifyEventDbConcurrencyLane(rpc('fn_f06_finish_hand'))).toBe('general');
+    expect(
+      classifyEventDbConcurrencyLane('https://example.supabase.co/rest/v1/table_seats?select=id')
+    ).toBe('general');
+  });
+
+  it('keeps high only for a call a table waits on, never for a purchase in a high scope', () => {
+    expect(eventDbAdmissionPriority(rpc('fn_move_tournament_player'), undefined)).toBe('high');
+    expect(eventDbAdmissionPriority(rpc('fn_eliminate_tournament_player_atomic'), 'high')).toBe(
+      'high'
+    );
+    expect(eventDbAdmissionPriority(rpc('fn_eliminate_tournament_player_atomic'), undefined)).toBe(
+      'normal'
+    );
+    expect(eventDbAdmissionPriority(rpc('process_tournament_rebuy'), 'high')).toBe('normal');
+    expect(eventDbAdmissionPriority(rpc('fn_register_horse_for_tournament'), 'high')).toBe(
+      'normal'
+    );
+    expect(eventDbAdmissionPriority(rpc('fn_f06_begin_hand'), undefined)).toBe('high');
+    expect(eventDbAdmissionPriority(rpc('fn_f06_begin_hand'), 'midhand')).toBe('midhand');
+  });
+
+  it('serves a parked seat move before purchases that parked earlier, moves in arrival order', async () => {
+    const bulkhead = quiet();
+    const order: string[] = [];
+    const held = Array.from({ length: EVENT_DB_REBUY_MAX_IN_FLIGHT }, () =>
+      ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy')
+    );
+    expect(held.every((c) => c.sync)).toBe(true);
+    const track = (label: string, priority: EventDbPriority) =>
+      (bulkhead.acquire('mtt-35k', undefined, priority, 'serialized_rebuy') as Promise<EventDbPermit>).then(
+        (p) => {
+          order.push(label);
+          return p;
+        }
+      );
+    const p1 = track('purchase-1', 'normal');
+    const p2 = track('purchase-2', 'normal');
+    const m1 = track('move-1', 'high');
+    const m2 = track('move-2', 'high');
+    for (const c of held) bulkhead.release(c.permit!, 'ok');
+    const permits = await Promise.all([m1, m2, p1]);
+    expect(order).toEqual(['move-1', 'move-2', 'purchase-1']);
+    for (const p of permits) bulkhead.release(p, 'ok');
+    bulkhead.release(await p2, 'ok');
+    expect(order).toEqual(['move-1', 'move-2', 'purchase-1', 'purchase-2']);
+    expect(bulkhead.snapshot().totalInFlight).toBe(0);
+  });
+
+  it("never holds more of one event's lane than its bound, moves included", async () => {
+    const bulkhead = quiet();
+    const calls = [
+      ...Array.from({ length: 4 }, () => ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy')),
+      ...Array.from({ length: 4 }, () => ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy')),
+    ];
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.filter((c) => c.permit !== null)).toHaveLength(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+    expect(calls.slice(0, EVENT_DB_REBUY_MAX_IN_FLIGHT).every((c) => c.permit !== null)).toBe(true);
+  });
+
+  it("lets a move through on its own event's lane while other events' purchases fill the fleet bound", async () => {
+    const bulkhead = quiet();
+    const others = ['mtt-a', 'mtt-b', 'mtt-c'].flatMap((key) =>
+      Array.from({ length: EVENT_DB_REBUY_MAX_IN_FLIGHT }, () =>
+        ask(bulkhead, key, undefined, 'normal', 'serialized_rebuy')
+      )
+    );
+    expect(others).toHaveLength(ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT);
+    expect(others.every((c) => c.sync)).toBe(true);
+    const purchase = ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy');
+    const move = ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy');
+    expect(purchase.permit).toBeNull();
+    expect(move.sync).toBe(true);
+    // The move took no fleet purchase slot and no non-high hand-path headroom.
+    const before = bulkhead.snapshot().nonHighInFlight;
+    bulkhead.release(move.permit!, 'ok');
+    expect(bulkhead.snapshot().nonHighInFlight).toBe(before);
+    bulkhead.release(others[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(purchase.permit).not.toBeNull();
+    bulkhead.release(purchase.permit!, 'ok');
+    for (const c of others.slice(1)) bulkhead.release(c.permit!, 'ok');
+    expect(bulkhead.snapshot().totalInFlight).toBe(0);
+  });
+
+  it('admits a parked move when its lane frees even with no non-high headroom left', async () => {
+    const bulkhead = quiet();
+    const general = Array.from({ length: ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT * 2 }, (_, i) =>
+      ask(bulkhead, `scan-${i % 8}`, undefined, 'normal', 'general')
+    );
+    const lane = Array.from({ length: EVENT_DB_REBUY_MAX_IN_FLIGHT }, () =>
+      ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy')
+    );
+    expect(lane.every((c) => c.sync)).toBe(true);
+    expect(bulkhead.snapshot().nonHighInFlight).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+    const move = ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy');
+    expect(move.permit).toBeNull();
+    bulkhead.release(lane[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(move.permit).not.toBeNull();
+    for (const c of [...lane.slice(1), move]) bulkhead.release(c.permit!, 'ok');
+    for (const c of general) if (c.permit) bulkhead.release(c.permit, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    for (const c of general) if (c.permit) bulkhead.release(c.permit, 'ok');
+  });
+
+  it('records a lane wait as normal, never as a between-hands wait', async () => {
+    const bulkhead = quiet();
+    const held = Array.from({ length: EVENT_DB_REBUY_MAX_IN_FLIGHT }, () =>
+      ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy')
+    );
+    const move = ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy');
+    await vi.advanceTimersByTimeAsync(500);
+    bulkhead.release(held[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(move.permit).not.toBeNull();
+    const prom = bulkhead.toPrometheusLines().join('\n');
+    expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="high"} 0');
+    expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="normal"} 1');
+    bulkhead.release(move.permit!, 'ok');
+    for (const c of held.slice(1)) bulkhead.release(c.permit!, 'ok');
   });
 });

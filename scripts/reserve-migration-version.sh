@@ -250,6 +250,15 @@ if is_taken "$version"; then
   fi
 fi
 
+# A NAME IS NEVER REUSED (2026-12-17, incident cef017f8). The database refuses a
+# second schema_migrations row with a taken name, so a file whose first 55
+# characters repeat another's can never install (20261217162721).
+taken_names="$( { ls "$mig_dir" 2>/dev/null || true; git ls-tree -r --name-only origin/main "$mig_dir" 2>/dev/null | sed 's#.*/##' || true; } | sed -E 's/^[0-9]{14}_//; s/\.sql$//' | cut -c1-55 | sort -u)"
+if grep -qxF "$(printf '%s' "$slug" | cut -c1-55)" <<< "$taken_names"; then
+  echo "refusing slug '$slug': another migration already has this name (first 55 characters). Choose a name of its own." >&2
+  exit 1
+fi
+
 path="$mig_dir/${version}_${slug}.sql"
 
 # Create it NOW. An unwritten reservation is not a reservation: the whole point
