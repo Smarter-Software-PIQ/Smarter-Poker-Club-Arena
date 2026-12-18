@@ -3043,6 +3043,20 @@
         "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
       ],
       "liveVerdict": "Read 2026-12-17 13:24 Chicago: public.hg_terms_acceptance, public.hg_trust_events and public.hg_reports exist with RLS on, no anon privilege, authenticated SELECT only on hg_terms_acceptance (own-row policy), and 0 rows each. hg_reports.group_id and hg_reports.resolved_by and hg_trust_events.actor have no leading index; the index migration that follows this recording builds them."
+    },
+    {
+      "version": "20261217210527",
+      "name": "trivia_solo_leaderboards_rank_every_player",
+      "file": "supabase/migrations/20261217210527_trivia_solo_leaderboards_rank_every_player.sql",
+      "md5": "0fd879652924122942ff2f324be93fe3",
+      "appliedToProductionAt": "2026-12-17T21:05:27Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217210527) md5 0fd879652924122942ff2f324be93fe3, equal to the committed file bytes",
+      "issue": "Trivia solo leaderboards rank every player (Dec 17, 3:05 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 16:40 Chicago: public.trivia_daily_leaderboard_v1(date, integer, integer, uuid) has definition md5 15327ecd91ea1b59f853bb69def25ce5 and public.trivia_mode_leaderboard_v1(text, text, date, integer, integer, uuid) has 8a5f80c553c318ecdbdecbdf053c050e, the two post-check values this migration pins; neither body mentions is_horse; both stay SECURITY DEFINER and STABLE with no anon or authenticated EXECUTE."
     }
   ]
 }
