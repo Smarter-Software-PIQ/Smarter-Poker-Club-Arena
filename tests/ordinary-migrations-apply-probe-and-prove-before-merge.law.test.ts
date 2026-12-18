@@ -250,6 +250,23 @@ describe('the Lightning prime-time evening', () => {
     expect(sql).toContain('EXCEPTION WHEN check_violation');
   });
 
+  it('writes a chip store only in origin mode, under its ALWAYS guards (2026-12-18)', () => {
+    // The first real run (draft rehearsal 50365293046) was refused by
+    // fn_ca_refuse_replica_money_write: "REFUSED: INSERT on public.table_seats
+    // under session_replication_role = replica". The rehearsal image is a
+    // hosted cluster (cluster_name main); a local initdb cluster is not, so the
+    // local proof had passed. Every table_seats write is wrapped in origin mode.
+    const lines = sql.split('\n');
+    const writes = lines
+      .map((l, i) => [l, i] as const)
+      .filter(([l]) => /\b(INSERT INTO|DELETE FROM|UPDATE)\s+public\.table_seats\b/.test(l));
+    expect(writes.length).toBeGreaterThan(1);
+    for (const [, i] of writes)
+      expect(lines[i - 1], lines[i]).toContain('pg_temp.pte_origin(true)');
+    expect(sql).toContain("tg.tgenabled = 'O'");
+    expect(sql).not.toMatch(/DISABLE TRIGGER (ALL|USER)/);
+  });
+
   it('is gated on the migrations that broke prime time', () => {
     expect(
       touchesPrimeTime(

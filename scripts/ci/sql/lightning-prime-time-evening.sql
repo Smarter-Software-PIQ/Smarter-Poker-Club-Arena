@@ -4,7 +4,31 @@
 -- {prime_time: [rows of public.cash_lightning_prime_time], games: [their cash_games configuration]}.
 -- Every failure raises 'prime-time evening: <label> at <step>: <what> ...'.
 
-DO $replica$ BEGIN PERFORM set_config('session_replication_role', 'replica', true); END $replica$;
+-- Fixture rows are written in replica mode (the copy's ordinary triggers and
+-- foreign keys need rows a schema-only copy does not hold), EXCEPT chip
+-- stores: public.table_seats carries the ENABLE ALWAYS guard
+-- fn_ca_refuse_replica_money_write, which refuses any replica-mode write on a
+-- hosted cluster (cluster_name main, as the rehearsal image is). Seats are
+-- written in origin mode with the table's ORIGIN-enabled triggers switched off
+-- for this transaction; the ALWAYS guards stay on, and so do its foreign keys.
+DO $replica$
+DECLARE t record; n integer := 0;
+BEGIN
+  FOR t IN SELECT tg.tgname FROM pg_trigger tg
+            WHERE tg.tgrelid = 'public.table_seats'::regclass AND NOT tg.tgisinternal AND tg.tgenabled = 'O'
+            ORDER BY tg.tgname LOOP
+    EXECUTE format('ALTER TABLE public.table_seats DISABLE TRIGGER %I', t.tgname);
+    n := n + 1;
+  END LOOP;
+  RAISE NOTICE 'pte|SETUP|% origin trigger(s) on public.table_seats off for the evening; its ALWAYS guards stay on', n;
+  PERFORM set_config('session_replication_role', 'replica', true);
+END $replica$;
+
+-- A write to a chip store, in origin mode (see above).
+CREATE FUNCTION pg_temp.pte_origin(p_on boolean)
+RETURNS void LANGUAGE sql AS $f$
+  SELECT set_config('session_replication_role', CASE WHEN p_on THEN 'origin' ELSE 'replica' END, true);
+$f$;
 
 CREATE FUNCTION pg_temp.pte_expect(p_where text, p_what text, p_got text, p_want text)
 RETURNS void LANGUAGE plpgsql AS $f$
@@ -52,8 +76,10 @@ BEGIN
   SELECT min(n) INTO v_seat FROM generate_series(1, p_ring) n
    WHERE NOT EXISTS (SELECT 1 FROM public.table_seats s WHERE s.table_id = v_table AND s.left_at IS NULL AND s.seat_number = n);
   INSERT INTO public.profiles (id, is_horse) VALUES (v_horse, true);
+  PERFORM pg_temp.pte_origin(true);
   INSERT INTO public.table_seats (table_id, seat_number, user_id, stack, active_game_scope, active_parent_key)
   VALUES (v_table, v_seat, v_horse, 100, 'cluster:' || p_game, 'table:' || v_table);
+  PERFORM pg_temp.pte_origin(false);
   RETURN (SELECT count(*) FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
            WHERE t.cluster_id = p_game AND s.left_at IS NULL)::integer;
 END $f$;
@@ -61,13 +87,16 @@ END $f$;
 -- Horses leave, newest first, until p_keep are seated (the chair is freed:
 -- table_seats holds one row per table and seat number).
 CREATE FUNCTION pg_temp.pte_leave_to(p_game uuid, p_keep integer)
-RETURNS void LANGUAGE sql AS $f$
+RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM pg_temp.pte_origin(true);
   DELETE FROM public.table_seats s
    WHERE s.id IN (SELECT s2.id FROM public.table_seats s2 JOIN public.tables t ON t.id = s2.table_id
                    WHERE t.cluster_id = p_game AND s2.left_at IS NULL
                    ORDER BY t.name DESC, s2.seat_number DESC
                    OFFSET p_keep);
-$f$;
+  PERFORM pg_temp.pte_origin(false);
+END $f$;
 
 DO $pte$
 DECLARE
