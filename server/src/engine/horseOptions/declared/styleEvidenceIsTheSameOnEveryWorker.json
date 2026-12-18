@@ -3,62 +3,68 @@
   "name": "styleEvidenceIsTheSameOnEveryWorker",
   "releaseDefault": "off",
   "ledger": {
-    "note": "PLO lead-23 worker styleA23 2026-12-18 (audit by onerecord23). Default off (read === true). Every game and format: the style learner's evidence (postflop aggression, river size buckets, the Horse reference, Lightning copies) was filed only by the decision worker that owns the table (the completed-hand mirror never carried it) and the boot rebuild read only hands with a person, so the style record a decision read depended on the hosting worker and on how long ago it booted (Dec 17: the deciding worker held 52.1% of an NLH tournament opponent's postflop evidence on 4 workers, 43.7% on 8). Live without the switch, memory only and read by no decision: every worker files every completed hand's style evidence once into a style evidence floor (own tables by a second run of the same learner, other tables inside the mirror, the boot reads' hands incl. one added read of the newest 12,000 floor hands whoever was dealt). On: a decision's style read takes the rows of the players seated at its table from that floor as of the decision's own time (later hands taken back out), never from the worker's own-table maps. Same learner, classifier and thresholds; no database read on the decision path.",
+    "note": "PLO lead-23 worker styleA23 2026-12-18 (audit by onerecord23). Default off (read === true). Every game and format: the style learner's evidence (postflop aggression, river size buckets, the Horse reference, Lightning copies) was filed only by the decision worker that owns the table (the completed-hand mirror never carried it) and the boot rebuild read only hands with a person, so the style record a decision read depended on the hosting worker and on how long ago it booted (Dec 17: the deciding worker held 52.1% of an NLH tournament opponent's postflop evidence on 4 workers, 43.7% on 8). Only while the option is switched on (lead-23 ruling 2026-12-18: no ungated load; with it off the worker does exactly what main does, no added boot read, no floor learning, no floor memory or counters): every worker files every completed hand's style evidence once into a style evidence floor (own tables by a second run of the same learner, other tables inside the mirror, the boot reads' hands incl. one added read of the newest 12,000 floor hands whoever was dealt). On: a decision's style read takes the rows of the players seated at its table from that floor as of the decision's own time (later hands taken back out), never from the worker's own-table maps. Same learner, classifier and thresholds; no database read on the decision path.",
     "since": "2026-12-18",
     "consumer": "horseDecision/observerReads.ts run + horseDecision/styleEvidenceFloor.ts (styleEvidenceIsTheSameOnEveryWorker)",
     "receipts": [
       {
         "key": "style_evidence_floor_seeded",
         "consumer": "services/HorseExploitHydrator.ts seedStyleEvidenceFromFloorHands (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "a worker boot read the newest floor hands and seeded its style evidence floor (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "a worker boot read the newest floor hands and seeded its style evidence floor (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_seed_stopped_budget",
         "consumer": "services/HorseExploitHydrator.ts seedStyleEvidenceFromFloorHands (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "the style evidence floor's boot read stopped on its 30 s budget and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "the style evidence floor's boot read stopped on its 30 s budget and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_seed_stopped_query",
         "consumer": "services/HorseExploitHydrator.ts seedStyleEvidenceFromFloorHands (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "the style evidence floor's boot read stopped on a query error and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "the style evidence floor's boot read stopped on a query error and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_seed_stopped_page",
         "consumer": "services/HorseExploitHydrator.ts seedStyleEvidenceFromFloorHands (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "the style evidence floor's boot read stopped on an invalid page and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "the style evidence floor's boot read stopped on an invalid page and seeded what it had read (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_seed_stopped_human_rows",
         "consumer": "services/HorseExploitHydrator.ts hydrateHorseExploitReads (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "seeding the style evidence floor from the boot rebuild's rows of hands with a person failed (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "seeding the style evidence floor from the boot rebuild's rows of hands with a person failed (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
+        "since": "2026-12-18"
+      },
+      {
+        "key": "style_evidence_floor_armed_after_ready",
+        "consumer": "horseDecision/styleEvidenceFloorArming.ts StyleEvidenceFloorArming (styleEvidenceIsTheSameOnEveryWorker)",
+        "note": "the option was switched on after this worker's READY, so its floor seed (the one added read) started then; until it finished the decision read the worker's own maps (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_learn_unavailable",
         "consumer": "horseDecision/workerRuntime.ts createPersistedMemoryLearner (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "filing one completed hand's style evidence into the floor failed; the observation itself went on (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "filing one completed hand's style evidence into the floor failed; the observation itself went on (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_rows_shed",
         "consumer": "horseDecision/workerRuntime.ts createPersistedMemoryLearner (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "the style evidence floor shed a row at its row cap; past it two workers may hold different rows (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "the style evidence floor shed a row at its row cap; past it two workers may hold different rows (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_mirror_lag_5_to_15s_seen",
         "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was 5 to 15 s (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was 5 to 15 s (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_mirror_lag_over_15s_seen",
         "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
-        "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was over 15 s (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
+        "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was over 15 s (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
       {
@@ -86,7 +92,7 @@
     ]
   },
   "actedReceipts": {
-    "none": "an input option: its per-decision receipts (style_evidence_floor_read, style_evidence_floor_differs and the lag bucket) are decision-record rule receipts, and its counters are live with the option off"
+    "none": "an input option: its per-decision receipts (style_evidence_floor_read, style_evidence_floor_differs and the lag bucket) are decision-record rule receipts, and its counters fire only while the option is switched on"
   },
   "league": [
     {

@@ -69,6 +69,7 @@ import {
 import {
   bootExploitReadsAndStyleEvidenceFloor,
   createPersistedMemoryLearner,
+  styleEvidenceFloorArming,
 } from './workerRuntime.js';
 import {
   HorseStyleEvidenceFloor,
@@ -77,6 +78,7 @@ import {
   STYLE_EVIDENCE_FLOOR_MAX_ROWS,
   type StyleEvidenceFloorView,
 } from './styleEvidenceFloor.js';
+import { StyleEvidenceFloorArming } from './styleEvidenceFloorArming.js';
 import {
   seedStyleEvidenceFromFloorHands,
   STYLE_EVIDENCE_SEED_BUDGET_MS,
@@ -702,14 +704,17 @@ for (const bootAt of [null, BOOT_AT])
 async function runWorker(spec: WorkerSpec, on: boolean, mutant?: Mutant): Promise<WorkerRun> {
   HorseMind.reset();
   const floor = mutant ? new MutantFloor(mutant) : new HorseStyleEvidenceFloor(() => clock);
-  const learn = createPersistedMemoryLearner(floor);
+  // the floor learns only while the option is switched on (lead-23 ruling: no ungated load)
+  const learn = createPersistedMemoryLearner(floor, () => on);
   const bank = new HorseObserverReads(2048, 4096, () => clock).useStyleEvidenceFloor(floor);
   let from = 0;
   if (spec.bootAt !== null) {
     clock = HANDS[spec.bootAt - 1]!.endMs + 1000;
     const rows = HANDS.slice(0, spec.bootAt).map(row);
     source(mutant === 'boot_seed_skips_horse_only_hands' ? rows.filter((r) => r.has_human) : rows);
-    await bootExploitReadsAndStyleEvidenceFloor(floor);
+    await bootExploitReadsAndStyleEvidenceFloor(
+      styleEvidenceFloorArming(floor).useSwitchProbe(() => on)
+    );
     from = spec.bootAt;
   }
   const outcomes: Outcome[] = [];
@@ -856,7 +861,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
   it('B2: a hand in the boot read and then owned, then mirrored, mirrored before the seed, or delivered twice is counted once', async () => {
     const some = HANDS.slice(0, 60);
     const once = new HorseStyleEvidenceFloor(() => clock);
-    const learnOnce = createPersistedMemoryLearner(once);
+    const learnOnce = createPersistedMemoryLearner(once, () => true);
     HorseMind.reset();
     for (const h of some) learnOnce(completion(h), true);
     const expected = JSON.stringify(once.exportRows());
@@ -865,14 +870,16 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     const boot = async (floor: HorseStyleEvidenceFloor) => {
       clock = some[some.length - 1]!.endMs + 1000;
       source(some.map(row));
-      await bootExploitReadsAndStyleEvidenceFloor(floor);
+      await bootExploitReadsAndStyleEvidenceFloor(
+        styleEvidenceFloorArming(floor).useSwitchProbe(() => true)
+      );
     };
     // (a) in the boot read (both reads: hands with a person are in each), then owned
     HorseMind.reset();
     const a = new HorseStyleEvidenceFloor(() => clock);
     await boot(a);
     expect(JSON.stringify(a.exportRows())).toBe(expected);
-    const learnA = createPersistedMemoryLearner(a);
+    const learnA = createPersistedMemoryLearner(a, () => true);
     for (const h of some) learnA(completion(h), true);
     expect(JSON.stringify(a.exportRows())).toBe(expected);
     expect(a.stats().duplicate).toBeGreaterThanOrEqual(some.length);
@@ -880,20 +887,20 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     HorseMind.reset();
     const b = new HorseStyleEvidenceFloor(() => clock);
     await boot(b);
-    const learnB = createPersistedMemoryLearner(b);
+    const learnB = createPersistedMemoryLearner(b, () => true);
     for (const h of some) learnB(completion(h), false);
     expect(JSON.stringify(b.exportRows())).toBe(expected);
     // (c) mirrored BEFORE the seed, and also in the boot read
     HorseMind.reset();
     const c = new HorseStyleEvidenceFloor(() => clock);
-    const learnC = createPersistedMemoryLearner(c);
+    const learnC = createPersistedMemoryLearner(c, () => true);
     for (const h of some.slice(40)) learnC(completion(h), false);
     await boot(c);
     expect(JSON.stringify(c.exportRows())).toBe(expected);
     // (d) delivered twice: owned twice, mirrored twice, owned then mirrored, mirrored then owned
     HorseMind.reset();
     const d = new HorseStyleEvidenceFloor(() => clock);
-    const learnD = createPersistedMemoryLearner(d);
+    const learnD = createPersistedMemoryLearner(d, () => true);
     some.forEach((h, i) => {
       const first = i % 2 === 0;
       const second = i % 4 < 2;
@@ -915,7 +922,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     for (const mutant of [undefined, 'no_take_back'] as const) {
       HorseMind.reset();
       const floor = mutant ? new MutantFloor(mutant) : new HorseStyleEvidenceFloor(() => clock);
-      const learn = createPersistedMemoryLearner(floor);
+      const learn = createPersistedMemoryLearner(floor, () => true);
       const bank = new HorseObserverReads(2048, 4096, () => clock).useStyleEvidenceFloor(floor);
       const spec = { workers: 4, shard: 2 };
       const feed = (from: number, to: number, pooledRows: boolean) => {
@@ -1064,7 +1071,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
   it('B5: over 504 decision nodes (every game, checked to and facing a bet, stacks from 20 to 1,500 big blinds) a decision with styleEvidenceIsTheSameOnEveryWorker on costs at most 1.10 times the same decision with it off', () => {
     HorseMind.reset();
     const floor = new HorseStyleEvidenceFloor(() => clock);
-    const learn = createPersistedMemoryLearner(floor);
+    const learn = createPersistedMemoryLearner(floor, () => true);
     const bank = new HorseObserverReads(2048, 4096, () => clock).useStyleEvidenceFloor(floor);
     for (const h of HANDS.slice(0, SECOND_NODES_AT)) {
       const request = completion(h);
@@ -1113,6 +1120,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     for (const state of ['on', 'off'] as const) {
       HorseMind.reset();
       const floor = new HorseStyleEvidenceFloor(() => clock);
+      const arming = styleEvidenceFloorArming(floor);
       const seen: Array<{ option: unknown; rows: string }> = [];
       const node = NODES.find(
         (n) => n.at === FIRST_NODES_AT && n.game.variant === 'plo4' && !n.facingBet
@@ -1121,7 +1129,8 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
         now: () => clock,
         // this worker owns no fixture table: every hand reaches it through the mirror
         ownsCompletedHand: () => false,
-        learnPersistedMemory: createPersistedMemoryLearner(floor),
+        learnPersistedMemory: createPersistedMemoryLearner(floor, () => arming.armed),
+        styleEvidenceArming: arming,
         optionSwitch: new OptionSwitchHolder(
           optionSwitchSourceFromStates({ [OPTION]: state }),
           () => {}
@@ -1143,7 +1152,18 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
         h.runtime.receive(completion(hand));
         await h.runtime.drain();
       }
-      expect(floor.stats().filed).toBe(FIRST_NODES_AT);
+      // switched on the floor learned every hand; switched off it learned nothing and holds nothing (exactly main)
+      if (state === 'on') expect(floor.stats().filed).toBe(FIRST_NODES_AT);
+      else
+        expect(floor.stats()).toEqual({
+          filed: 0,
+          duplicate: 0,
+          seeded: 0,
+          shed: 0,
+          rows: 0,
+          journal: 0,
+          handKeys: 0,
+        });
       const request = nodeRequest(node, false);
       clock = request.decisionTimeMs;
       await h.fast(request);
@@ -1164,6 +1184,81 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     }
   }, 120_000);
 
+  it('NO UNGATED LOAD (lead-23 ruling 2026-12-18): off, the learner files nothing; armed after READY the seed runs then and the read view skips the floor until it is done; switched off the floor is cleared', async () => {
+    HorseMind.reset();
+    const floor = new HorseStyleEvidenceFloor(() => clock);
+    let release: () => void = () => {};
+    let seeds = 0;
+    const notes: string[] = [];
+    const arming = new StyleEvidenceFloorArming(
+      floor,
+      (learn) => {
+        seeds++;
+        for (const h of HANDS.slice(0, 24)) {
+          const hand = styleEvidenceHandOfRow(row(h), h.hasHuman);
+          if (hand) learn(hand);
+        }
+        return new Promise<void>((resolve) => (release = resolve));
+      },
+      (f) => notes.push(f)
+    );
+    const learn = createPersistedMemoryLearner(floor, () => arming.armed);
+    // the boot with the switch off: main's boot, nothing seeded
+    arming.useSwitchProbe(() => false);
+    expect(arming.peek()).toBe(false);
+    arming.bootFinished();
+    for (const h of HANDS.slice(24, 48)) {
+      clock = h.endMs + 40;
+      learn(completion(h), horseDecisionShard(completion(h).fence, 4) === 0);
+    }
+    expect(floor.stats()).toEqual({
+      filed: 0,
+      duplicate: 0,
+      seeded: 0,
+      shed: 0,
+      rows: 0,
+      journal: 0,
+      handKeys: 0,
+    });
+    expect(seeds).toBe(0);
+    // switched on after READY: the seed starts at once, the floor is marked seeding until it settles
+    arming.set(true);
+    expect(seeds).toBe(1);
+    expect(notes).toEqual(['style_evidence_floor_armed_after_ready']);
+    expect(floor.seeding).toBe(true);
+    const bank = new HorseObserverReads(2048, 4096, () => clock).useStyleEvidenceFloor(floor);
+    const node = NODES.find((n) => n.at === FIRST_NODES_AT && n.game.variant === 'nlh')!;
+    const during = decide(bank, node, true);
+    expect(bank.takeStyleEvidenceFloorNote()?.unavailable ?? true).toBe(true);
+    expect(floor.stats().seeded).toBeGreaterThan(0);
+    release();
+    await new Promise((r) => setImmediate(r));
+    expect(floor.seeding).toBe(false);
+    const filedBefore = floor.stats().filed;
+    const h = HANDS[48]!;
+    clock = h.endMs + 40;
+    learn(completion(h), true);
+    expect(floor.stats().filed).toBe(filedBefore + 1);
+    void during;
+    // switched off: disarmed, cleared; the learner files nothing again
+    arming.set(false);
+    expect(floor.stats()).toEqual({
+      filed: 0,
+      duplicate: 0,
+      seeded: 0,
+      shed: 0,
+      rows: 0,
+      journal: 0,
+      handKeys: 0,
+    });
+    const h2 = HANDS[49]!;
+    learn(completion(h2), true);
+    expect(floor.stats().handKeys).toBe(0);
+    // armed again: seeded again
+    arming.set(true);
+    expect(seeds).toBe(2);
+  });
+
   it('B4 static: the floor awaits nothing, reads no database and sets no timer, and only the completed-hand path, the boot and the observer read view reach it', () => {
     const src = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
     const code = (file: string): string =>
@@ -1183,6 +1278,17 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
       /isHorse|is_horse|humanUserIds|has_human/,
     ])
       expect(floorCode).not.toMatch(banned);
+    // the arming starts the injected seed and settles on its promise; it reads nothing and sets no timer itself
+    const armingCode = code('engine/horseDecision/styleEvidenceFloorArming.ts');
+    for (const banned of [
+      /\bsetTimeout\b/,
+      /\bsetInterval\b/,
+      /\bsetImmediate\b/,
+      /supabase/i,
+      /\bfetch\(/,
+      /isHorse|is_horse|humanUserIds|has_human/,
+    ])
+      expect(armingCode).not.toMatch(banned);
     // the observer read view is synchronous: the option's block sits in run(), which returns T, never a promise
     const reads = code('engine/horseDecision/observerReads.ts');
     const run = reads.slice(reads.indexOf('  run<T>('), reads.indexOf('  receipt(request'));
@@ -1207,6 +1313,8 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
       'benchmark/ReplayStyleEvidenceArms.ts',
       'engine/HorseLogic.ts',
       'engine/horseDecision/observerReads.ts',
+      // the arming (lead-23 ruling 2026-12-18: the floor learns and is seeded only while switched on)
+      'engine/horseDecision/styleEvidenceFloorArming.ts',
       'engine/horseDecision/workerRuntime.ts',
       'services/HorseExploitHydrator.ts',
     ]);

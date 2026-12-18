@@ -893,12 +893,16 @@ export class HorseObserverReads {
     // or learned into. With the option off nothing below runs and both states are what they were. Memory only: no
     // await, no database read, no timer.
     let styleFloorMaps: HorseMindSandbox['styleMaps'];
-    // The floor's mirror lag at this decision is noted for the runtime's counters, option on or off (bar B4 reads
-    // the share of decisions over 15 s); a number, nothing else.
-    const styleFloorLagMs = this.styleEvidenceFloor.lagMs();
-    this.styleEvidenceNote = { lagMs: styleFloorLagMs, pastJournal: false, unavailable: false };
+    this.styleEvidenceNote = null;
     if (carriedOpts?.styleEvidenceIsTheSameOnEveryWorker === true) {
+      // The floor's mirror lag at this decision is noted for the runtime's counters (bar B4 reads the share of
+      // decisions over 15 s, measured with the option on); a number, nothing else.
+      const styleFloorLagMs = this.styleEvidenceFloor.lagMs();
+      const note = { lagMs: styleFloorLagMs, pastJournal: false, unavailable: false };
+      this.styleEvidenceNote = note;
       try {
+        // A seed started after READY is still running (styleEvidenceFloorArming.ts): the floor is not read yet.
+        if (this.styleEvidenceFloor.seeding) throw new Error('style evidence floor seeding');
         const gs = request.gameState;
         const view = this.styleEvidenceFloor.view(
           (Array.isArray(gs.players) ? gs.players : []).map((p) => p.user_id),
@@ -908,13 +912,13 @@ export class HorseObserverReads {
           HorseMind.styleMapsInPlace()
         );
         styleFloorMaps = view.maps;
-        if (!view.asOfComplete) this.styleEvidenceNote.pastJournal = true;
+        if (!view.asOfComplete) note.pastJournal = true;
         markStyleEvidenceFloorRead({
           lag: styleEvidenceFloorLagReceipt(styleFloorLagMs),
           differs: view.differs,
         });
       } catch {
-        this.styleEvidenceNote.unavailable = true;
+        note.unavailable = true;
       }
     }
     const styleFloorState = styleFloorMaps

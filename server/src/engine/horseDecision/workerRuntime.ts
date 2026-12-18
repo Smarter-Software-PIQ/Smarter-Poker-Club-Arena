@@ -156,6 +156,7 @@ import {
   liveStyleEvidenceFloor,
   type HorseStyleEvidenceFloor,
 } from './styleEvidenceFloor.js';
+import { StyleEvidenceFloorArming } from './styleEvidenceFloorArming.js';
 import { readReturnedRosterTransport } from '../../services/horseAcceptedRoster/schema.js';
 import {
   horseMindHandFromDecision,
@@ -445,6 +446,9 @@ export interface HorseDecisionWorkerDependencies {
    * (HorseOptionSwitch). Absent: a holder over the absent source, so every option runs at its release default.
    */
   optionSwitch?: OptionSwitchHolder;
+  /** styleEvidenceIsTheSameOnEveryWorker: the floor arming this runtime sets from its option switch at every job
+   *  (styleEvidenceFloorArming.ts). Absent: the process's own (liveStyleEvidenceArming). */
+  styleEvidenceArming?: StyleEvidenceFloorArming;
   /**
    * 2026-12-03 THE TRIAL (HorseOptionTrial.ts): the running randomised split trial, delivered on its own message.
    * Absent (every test and replay that does not pass one): no trial, and nothing of it runs.
@@ -736,7 +740,8 @@ export async function startOwnedServices(shard?: {
       // 2026-10-22: the maniac read survives the daily reset - replay the
       // recent human hands into the decayed exploit counters before READY.
       step('exploit_reads', async () => {
-        exploitFloorBootstrap = await bootExploitReadsAndStyleEvidenceFloor();
+        exploitFloorBootstrap =
+          await bootExploitReadsAndStyleEvidenceFloor(liveStyleEvidenceArming);
         return exploitFloorBootstrap;
       }),
       step('gto_charts', () => loadGtoChartsForBoot()),
@@ -958,39 +963,64 @@ export function ownPublicHistoryLoaded(receipt: HorseObserverReadReceipt | null)
   return receipt?.version === 2 || receipt?.individualVersion === 2;
 }
 
+/** A floor arming whose seed is the production one (the one added read, HorseExploitHydrator). */
+export function styleEvidenceFloorArming(floor: HorseStyleEvidenceFloor): StyleEvidenceFloorArming {
+  return new StyleEvidenceFloorArming(
+    floor,
+    (learn) => seedStyleEvidenceFromFloorHands(learn),
+    (feature) => noteFire(feature)
+  );
+}
+
+/** This process's floor arming (StyleEvidenceFloorArming): off until the live switch says on. */
+export const liveStyleEvidenceArming = styleEvidenceFloorArming(liveStyleEvidenceFloor);
+
 /**
  * The exploit boot rebuild, and styleEvidenceIsTheSameOnEveryWorker's seed of the style evidence floor
- * (styleEvidenceFloor.ts, bar A2): the floor is seeded from the rows the rebuild read (hands with a person) and from
- * one added read of the newest floor hands whoever was dealt, each hand filed once by the live learner. Memory only,
- * before READY; a failure leaves the floor with what it has, counted. Exported for the law (a late-booted worker).
+ * (styleEvidenceFloor.ts, bar A2). ONLY WHILE THE OPTION IS SWITCHED ON (lead-23 ruling 2026-12-18, no ungated
+ * load): the switch is peeked where the boot would seed, and with it off this is exactly main's boot step
+ * (hydrateHorseExploitReads alone: the same reads, nothing kept, nothing filed). Armed: the floor is seeded from the
+ * rows the rebuild read (hands with a person) and from one added read of the newest floor hands whoever was dealt,
+ * each hand filed once by the live learner; memory only, before READY; a failure leaves the floor with what it has,
+ * counted. Exported for the law (a late-booted worker, and the off boot's reads).
  */
 export async function bootExploitReadsAndStyleEvidenceFloor(
-  floor: HorseStyleEvidenceFloor = liveStyleEvidenceFloor
+  arming: StyleEvidenceFloorArming
 ): Promise<ExploitHydrationResult> {
-  const boot = await hydrateHorseExploitReads(undefined, undefined, (rows) => {
-    for (const row of rows) {
-      const hand = styleEvidenceHandOfRow(row, true);
-      if (hand) floor.learn(hand, false);
-    }
-  });
-  await seedStyleEvidenceFromFloorHands((hand) => floor.learn(hand, false));
-  return boot;
+  try {
+    const boot = await hydrateHorseExploitReads(undefined, undefined, () =>
+      arming.peek()
+        ? (rows) => {
+            for (const row of rows) {
+              const hand = styleEvidenceHandOfRow(row, true);
+              if (hand) arming.floor.learn(hand, false);
+            }
+          }
+        : null
+    );
+    if (arming.peek()) await arming.seedAtBoot();
+    return boot;
+  } finally {
+    arming.bootFinished();
+  }
 }
 
 /**
  * The worker's long-term completed-hand learner (HorseDecisionWorkerDependencies.learnPersistedMemory) over one
  * mirror dedupe and one style evidence floor. A hand of a table this worker owns is learned outside every sandbox
  * as before; a hand another shard owns goes through the mirror (mindMirror.ts) as before.
- * styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloor.ts, bar A1): either way the hand's style evidence is filed
- * once into `floor` by the same learner: a mirrored hand inside the mirror's sandbox, an owned hand by a second run
- * of the learner call observeCompletedHandInMind makes. The floor is memory only and read by no decision while the
- * option is off; a failure there never fails the observation. Exported for the law (one learner per worker).
+ * styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloor.ts, bar A1): ONLY WHILE `armed()` (the option switched on;
+ * off, this is exactly main's learner and nothing is filed), either way the hand's style evidence is filed once into
+ * `floor` by the same learner: a mirrored hand inside the mirror's sandbox, an owned hand by a second run of the
+ * learner call observeCompletedHandInMind makes. A failure there never fails the observation. Exported for the law (one learner per worker).
  */
 export function createPersistedMemoryLearner(
-  floor: HorseStyleEvidenceFloor
+  floor: HorseStyleEvidenceFloor,
+  /** Whether the option is switched on (StyleEvidenceFloorArming.armed): off, nothing is filed (exactly main). */
+  armed: () => boolean
 ): (request: ObserveCompletedHandRequest, owned: boolean) => void {
   const mirror = new HorseMindMirror(undefined, {
-    begin: (request) => floor.begin(request.handKey),
+    begin: (request) => (armed() ? floor.begin(request.handKey) : undefined),
     end: (request, learned) => {
       try {
         floor.file(request.handKey, lastActionMsOf(request.actions), learned, true);
@@ -1010,7 +1040,7 @@ export function createPersistedMemoryLearner(
         noteFire('style_evidence_floor_rows_shed');
       }
     }
-    if (owned)
+    if (owned && armed())
       try {
         floor.learn(
           {
@@ -1035,7 +1065,10 @@ export function createPersistedMemoryLearner(
 }
 
 /** This process's learner: bounded dedupe for hands another shard owns, and the process's style evidence floor. */
-const learnInLivePersistedMemory = createPersistedMemoryLearner(liveStyleEvidenceFloor);
+const learnInLivePersistedMemory = createPersistedMemoryLearner(
+  liveStyleEvidenceFloor,
+  () => liveStyleEvidenceArming.armed
+);
 
 /** See HorseDecisionWorkerDependencies.learnPersistedMemory. */
 export function learnCompletedHandInPersistedMemory(
@@ -1639,8 +1672,8 @@ export class HorseDecisionWorkerRuntime {
 
   /**
    * styleEvidenceIsTheSameOnEveryWorker counters (styleEvidenceFloor.ts): what the read view noted about the style
-   * evidence floor at the decision just made. The mirror lag buckets are counted with the option on or off (bar B4);
-   * the other two can only happen with it on. Telemetry only.
+   * evidence floor at the decision just made; only a decision made with the option on notes anything (bar B4's
+   * live counters are measured with the option on). Telemetry only.
    */
   private noteStyleEvidenceFloor(): void {
     const note = this.observerReads.takeStyleEvidenceFloorNote();
@@ -1714,6 +1747,10 @@ export class HorseDecisionWorkerRuntime {
     const opts = optionSwitchDecisionOpts(states);
     HorseMind.applyFixedLimitBetsAreNeverProbesOption(opts);
     HorseMind.applyStyleShiftReleaseIsNoiseAwareOption(opts);
+    // styleEvidenceIsTheSameOnEveryWorker: the floor learns (and its boot read runs) only while switched `on`.
+    (this.deps.styleEvidenceArming ?? liveStyleEvidenceArming).set(
+      states.styleEvidenceIsTheSameOnEveryWorker === 'on'
+    );
   }
   private featureAuthorityAdmitted = false;
   private tournamentFlagAdmission: HorseTournamentFlagAdmission | null = null;

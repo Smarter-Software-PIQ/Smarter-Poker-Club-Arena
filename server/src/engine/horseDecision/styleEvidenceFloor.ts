@@ -20,6 +20,7 @@
  *    decision's time is taken back out of the rows the decision is handed;
  *  - a decision is handed a small detached copy of the rows of the players seated at its table (never the floor maps
  *    themselves), so nothing a decision does can write the floor.
+ * The floor learns, and its boot read runs, only while the option is switched on (styleEvidenceFloorArming.ts).
  * The worker's own style maps are never touched: with the option off every read is what it was. Same learner, same
  * classifier and thresholds; nothing here awaits, reads a database, sets a timer or keys on person vs Horse.
  */
@@ -172,6 +173,9 @@ export class HorseStyleEvidenceFloor {
   private horizonMs = -Infinity;
   private readonly lags: number[] = [];
   private counts = { filed: 0, duplicate: 0, seeded: 0, shed: 0 };
+  /** True while a seed started after READY is running (styleEvidenceFloorArming.ts): the read view does not read
+   *  the floor then. */
+  seeding = false;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -474,7 +478,8 @@ export class HorseStyleEvidenceFloor {
   }
 }
 
-/** This process's floor: learned always (memory only), read only by a decision whose options turn the option on. */
+/** This process's floor: learned only while the option is switched on (styleEvidenceFloorArming.ts), read only by
+ *  a decision whose options turn the option on. */
 export const liveStyleEvidenceFloor = new HorseStyleEvidenceFloor();
 
 /**
