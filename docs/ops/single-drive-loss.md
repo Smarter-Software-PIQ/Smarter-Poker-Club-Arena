@@ -51,6 +51,26 @@ node scripts/ops/safe-worktree-prune.mjs --repo /Users/smarter.poker/Documents/c
 
 It takes a git worktree lock on each registration whose drive is not mounted, prunes, and unlocks exactly the ones it locked. git never prunes a locked worktree. `scripts/prune-stale-worktrees.sh` and `scripts/agent-tree-janitor.sh` call it; the law test fails if any script or hook runs the bare command.
 
+### A Prune From The Wrong Place (2026-12-17)
+
+Between 9:43 PM and 12:16 AM on 2026-12-17 about 340 of the shared clone's 370 registrations were deleted: every one that was not locked, on the boot disk and on both drives, with every working folder left in place (228 trees were found with a `.git` file pointing at nothing). No drive had dropped, and the scheduled janitor pruned 0 in both runs around it. A bare `git worktree prune` had been run where the clone is mounted under another root (an agent sandbox sees it at `/sessions/<id>/mnt/Documents/club-arena`): there no recorded path exists, so every registration looks deleted. A dry run from such a sandbox the next morning listed 7 of 7 unlocked registrations and 0 of 38 locked ones. Which session ran it is not recorded on the Mac.
+
+What follows from it:
+
+- **Never run `git worktree prune` from a sandbox, a container or any mount of the clone.** Only the helper above, on the Mac.
+- **A dangling `.git` file is worse than a dead one.** git names a registration after the folder (`wt`, `wt1`, `wt2`, ...). After a purge those names are free, the next `git worktree add` takes one, and an old tree whose `.git` file still names it now answers git commands with the NEW tree's HEAD and index. Check both directions before trusting a tree: `git -C <tree> rev-parse --absolute-git-dir` names a folder whose `gitdir` file is `<tree>/.git`.
+- **Lock a tree that must survive** (`git worktree lock <tree> --reason "<why>"`): git never prunes a locked worktree from any view, and the janitor leaves a locked tree whole.
+- The helper no longer trusts absence it cannot judge. It keeps a registration when only `/` or a top-level folder answers for its path (`viewCanJudgeAbsence`), when its registration carries a fresh keep marker, and it prunes nothing at all when more than 25 registrations look gone at once (`--max-gone <n>` for a real mass cleanup) or when a folder becomes absent between its decision and the prune.
+
+### Keep Marker
+
+```bash
+node scripts/ops/safe-worktree-prune.mjs --mark-keep <worktree> --until YYYY-MM-DD --reason "pinned build for the grade of <date>"
+node scripts/ops/safe-worktree-prune.mjs --is-kept <worktree>   # exit 0 kept, 3 not kept, 1 cannot tell
+```
+
+The marker is one file in the worktree's own git folder (`<common dir>/worktrees/<id>/agent-keep`), so it never dirties the tree. Through its day the helper never prunes that registration, `agent-tree-janitor.sh` frees nothing in the tree (on 2026-12-16 it freed `node_modules` in two idle trees pinned for grades) and `prune-stale-worktrees.sh` does not remove it. A helper that is missing or cannot tell keeps the tree.
+
 ### The Scheduled Janitor Runs Current Main (2026-11-26)
 
 The launchd job `~/Library/LaunchAgents/com.smarterpoker.agent-tree-janitor.plist` (04:30 and 16:30 local) used to run `scripts/agent-tree-janitor.sh` from the shared clone's checked-out working tree, which was older than the safe pruner and still ran a bare prune, and the janitor ran each clone's own `prune-stale-worktrees.sh` (every one of them with a bare prune). Now:
