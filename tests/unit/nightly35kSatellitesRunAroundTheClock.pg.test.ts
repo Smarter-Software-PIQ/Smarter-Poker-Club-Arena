@@ -227,6 +227,15 @@ function bootstrap(db: string, withRows: boolean) {
       END IF;
       RETURN NEW;
     END $f$;
+    -- Production's grants: service_role writes the board directly; the policy
+    -- row and the carve-out are postgres-only; the catalog is service_role's.
+    GRANT USAGE ON SCHEMA smarter_private TO service_role, authenticated, anon;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.tournament_schedules TO service_role;
+    REVOKE ALL ON smarter_private.daily_window_policy FROM PUBLIC;
+    REVOKE ALL ON FUNCTION smarter_private.daily_window_start_carveout(uuid, uuid, text, time) FROM PUBLIC;
+    REVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.fn_ca_midway_weekly_catalog() TO service_role;
+    ALTER FUNCTION public.fn_tournament_schedule_board_is_hard_coded() SECURITY DEFINER;
     CREATE TRIGGER a01_tournament_schedule_board_is_hard_coded BEFORE INSERT OR DELETE OR UPDATE ON public.tournament_schedules
       FOR EACH ROW EXECUTE FUNCTION public.fn_tournament_schedule_board_is_hard_coded();
     ${
@@ -456,6 +465,23 @@ describe.skipIf(!bin)(
       );
       expect(insert('Dawn Patrol', false, ['03:00']).status).toBe(0);
       expect(insert('Lunch Rush', true, ['12:00', '23:00', '06:00']).status).toBe(0);
+      // service_role (the engine) writes the board directly and holds none of
+      // the postgres-only reads the guard makes: it still gets the guard's own
+      // answer, never a permission error, and an ordinary write goes through.
+      const asService = (sql: string) => psql('board', `SET ROLE service_role; ${sql}`);
+      const svcBad = asService(
+        `INSERT INTO public.tournament_schedules (id, club_id, name, active, start_times_utc, days_of_week)
+       VALUES (gen_random_uuid(), '002c2d27-9584-4e52-835a-bb2be148fc81', 'Dawn Patrol', true, ARRAY['03:00'], ARRAY[1])`
+      );
+      expect(svcBad.status).not.toBe(0);
+      expect(svcBad.out).toContain('SCHEDULE_START_THE_ENGINE_NEVER_POSTS');
+      expect(svcBad.out).not.toMatch(/permission denied/i);
+      const svcOk = asService(
+        `UPDATE public.tournament_schedules SET updated_at = clock_timestamp() WHERE id IN ('${FEEDER_1}','${FEEDER_2}');
+       INSERT INTO public.tournament_schedules (id, club_id, name, active, start_times_utc, days_of_week)
+       VALUES (gen_random_uuid(), '002c2d27-9584-4e52-835a-bb2be148fc81', 'Brunch Stack', true, ARRAY['10:00'], ARRAY[1]);`
+      );
+      expect(svcOk.status, svcOk.out).toBe(0);
       // Installed once: a second run reads a preimage that is gone.
       const again = psql('board', MIG_NIGHT);
       expect(again.status).not.toBe(0);

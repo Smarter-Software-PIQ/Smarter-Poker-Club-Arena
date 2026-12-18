@@ -78,6 +78,9 @@ AS $function$
         OR (p_name='Nightly 35K Satellite 5'
             AND (p_local_start > '23:00'::time OR p_local_start <= '01:30'::time))),false)
 $function$;
+-- Grants restated exactly as installed: postgres only (its callers run as postgres).
+REVOKE ALL ON FUNCTION smarter_private.daily_window_start_carveout(uuid, uuid, text, time without time zone)
+  FROM PUBLIC, anon, authenticated, service_role;
 
 -- 2. The feeder times, through the hard-coded catalog. Read the preimage this
 --    file was written against: both feeders on, every day, at the times
@@ -209,9 +212,13 @@ END
 $verify$;
 
 -- 4. The board refuses a start the engine never posts.
+-- SECURITY DEFINER: service_role (the engine among it) writes this table
+-- directly, and the policy row and the carve-out it reads are postgres-only.
+-- Read-only: it raises or returns NEW, and writes nothing.
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_schedule_start_the_engine_posts()
  RETURNS trigger
  LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
