@@ -240,8 +240,31 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     expect(MENU_CSS).toContain('.vipSignupPlate {');
   });
 
-  it('is shown only once the profile read has said the player is not a member', () => {
-    expect(MENU).toContain('const showVipSignup = !!user?.id && vipKnown && !isVIP;');
+  it('is shown once the profile read has answered, and stays for a member who never took the $1 signup', async () => {
+    // The regression this pins: `!isVIP` hid the row from every player on a
+    // free VIP month (phone verification), who had never signed up at all.
+    expect(MENU).not.toContain('vipKnown && !isVIP');
+    expect(MENU).toContain('const showVipSignup = vipSignupMenuShown({');
+    expect(MENU).toContain('const vipIntro = useVipIntroEligibility(isOpen && !!user?.id && vipKnown);');
+    const { vipSignupMenuShown } = await import('../../src/components/navigation/vipSignupMenuCopy');
+    const unknown = { eligible: null, reason: null };
+    const shown = (
+      isVip: boolean,
+      answer: { eligible: boolean | null; reason: string | null },
+      vipKnown = true,
+      signedIn = true
+    ) => vipSignupMenuShown({ signedIn, vipKnown, isVip, answer });
+    // Not a member: always there once the profile read has answered.
+    expect(shown(false, unknown)).toBe(true);
+    expect(shown(false, unknown, false)).toBe(false);
+    expect(shown(false, unknown, true, false)).toBe(false);
+    // A member on a free VIP month who never signed up: never hidden.
+    expect(shown(true, { eligible: true, reason: null })).toBe(true);
+    expect(shown(true, { eligible: false, reason: 'verify_contact' })).toBe(true);
+    // A Card or Lifetime member, or an answer that has not landed: off.
+    expect(shown(true, { eligible: false, reason: 'already_subscribed' })).toBe(false);
+    expect(shown(true, { eligible: false, reason: 'lifetime' })).toBe(false);
+    expect(shown(true, unknown)).toBe(false);
     expect(MENU).toContain('{showVipSignup && (');
     const readAt = MENU.indexOf("setIsVIP(data.is_vip || data.tier === 'vip' || false);");
     // Bounded by the next statement of the same profile read, not a byte count.

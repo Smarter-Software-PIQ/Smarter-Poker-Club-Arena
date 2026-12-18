@@ -49,3 +49,31 @@ export function vipSignupMenuLine(answer: {
     ? VIP_SIGNUP_MENU_VERIFY_LINE
     : VIP_SIGNUP_MENU_REGULAR_LINE;
 }
+
+/**
+ * Is the Sign Up For VIP row on the menu? Every signed-in player who is not a
+ * member sees it. A member sees it too until they have taken the 1 USD signup
+ * (Dan, 2026-12-17: a player who never took the 1 USD signup must never have
+ * it hidden): a free VIP month from phone verification is not a signup. The server names that member: eligible, or not yet eligible only
+ * because a contact is unverified. A Card or Lifetime member, and a member
+ * whose answer has not landed, keep the row off.
+ *
+ * WHY THIS IS A FUNCTION: the row first shipped as `!isVIP`, which read "has
+ * VIP access" as "has signed up". Phone verification grants access without a
+ * signup, so every verified player lost the row the moment they verified.
+ * Access (is_vip) and signup (the server's first-month answer) are two facts;
+ * the menu must ask the second one.
+ */
+export function vipSignupMenuShown(input: {
+  signedIn: boolean;
+  vipKnown: boolean;
+  isVip: boolean;
+  answer: { eligible: boolean | null; reason: string | null };
+}): boolean {
+  if (!input.signedIn || !input.vipKnown) return false;
+  if (!input.isVip) return true;
+  return (
+    input.answer.eligible === true ||
+    (input.answer.eligible === false && input.answer.reason === 'verify_contact')
+  );
+}

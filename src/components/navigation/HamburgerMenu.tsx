@@ -61,7 +61,12 @@ import {
   useVipIntroEligibility,
   VIP_MEMBERSHIP_PURCHASE_PATH,
 } from '../../hooks/useVipIntroEligibility';
-import { vipSignupMenuLine, VIP_SIGNUP_MENU_LABEL, VIP_USD_PRICE_PROPS } from './vipSignupMenuCopy';
+import {
+  vipSignupMenuLine,
+  vipSignupMenuShown,
+  VIP_SIGNUP_MENU_LABEL,
+  VIP_USD_PRICE_PROPS,
+} from './vipSignupMenuCopy';
 import { fetchQuickLinkClubs, type QuickLinkClub } from '../../utils/clubQuickLink';
 import {
   LeaderboardService,
@@ -201,8 +206,15 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const [phoneUnverified, setPhoneUnverified] = useState(false);
   const [isPlatformStaff, setIsPlatformStaff] = useState(false);
   const { diamonds: diamondBalance } = useWalletStore();
-  const showVipSignup = !!user?.id && vipKnown && !isVIP;
-  const vipIntro = useVipIntroEligibility(isOpen && showVipSignup);
+  /* A member on a free VIP month has not signed up for anything: the row stays
+     until the 1 USD signup is taken (vipSignupMenuShown, Dan 2026-12-17). */
+  const vipIntro = useVipIntroEligibility(isOpen && !!user?.id && vipKnown);
+  const showVipSignup = vipSignupMenuShown({
+    signedIn: !!user?.id,
+    vipKnown,
+    isVip: isVIP,
+    answer: vipIntro,
+  });
   const vipSignupLine = vipSignupMenuLine(vipIntro);
   // Bible V8 §11.1: User table settings (12 toggles) from Supabase
   const {
