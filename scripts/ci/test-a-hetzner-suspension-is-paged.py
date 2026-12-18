@@ -91,7 +91,9 @@ RETURNS bigint LANGUAGE sql AS $$
 CREATE TABLE smarter_private.ca_engine_crash_watch_state (watch_key text PRIMARY KEY, last_run_at timestamptz,
   last_ok_at timestamptz, down_since timestamptz, down_failures integer NOT NULL DEFAULT 0, down_http_status integer,
   down_error text, down_near_prober boolean);
-INSERT INTO smarter_private.ca_engine_crash_watch_state (watch_key, last_run_at, last_ok_at) VALUES ('live', now(), now()), ('drill', now(), now());
+-- No 'live' row before install: the pre-merge rehearsal installs on a
+-- schema-only copy, and the migration's own probe must hold there too
+-- (it failed there once: run 50377258496, "probe": "stale").
 CREATE FUNCTION public.fn_ca_stall_watch_confirms_people_stuck() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 CREATE TABLE public.test_quiet (reason text);
 INSERT INTO public.test_quiet VALUES (NULL);
@@ -141,6 +143,9 @@ def main():
         assert sql(f'SELECT {proof}') == 't', 'the live proof must hold after install'
         assert sql("SELECT count(*) FROM public.operational_alert_events") == '0', 'the probe must unwind'
         assert sql("SELECT count(*) FROM public.notifications") == '0', 'the probe must unwind its page'
+        assert sql("SELECT count(*) FROM smarter_private.ca_engine_crash_watch_state") == '0', 'the probe must unwind its row'
+        sql("INSERT INTO smarter_private.ca_engine_crash_watch_state (watch_key, last_run_at, last_ok_at) "
+            "VALUES ('live', now(), now()), ('drill', now(), now())")
 
         def tick(at):
             return json.loads(sql(f"SELECT public.fn_ca_hetzner_network_watch('{at}'::timestamptz)"))

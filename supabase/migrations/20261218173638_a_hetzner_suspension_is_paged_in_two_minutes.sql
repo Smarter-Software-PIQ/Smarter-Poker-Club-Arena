@@ -550,10 +550,15 @@ BEGIN
 
   -- The engine probe, down for 3 minutes. With a server blocked it pages at
   -- once, inside a quiet window or not.
-  UPDATE smarter_private.ca_engine_crash_watch_state
-     SET last_run_at = c_now + interval '2 minutes', down_since = c_now - interval '1 minute', down_failures = 12,
-         down_http_status = NULL, down_error = 'Connection timed out after 5002 milliseconds', down_near_prober = false
-   WHERE watch_key = 'live';
+  -- Written, not updated: a schema-only copy (the pre-merge rehearsal) has
+  -- no crash watch row, and the probe must prove the same thing there.
+  INSERT INTO smarter_private.ca_engine_crash_watch_state AS w
+         (watch_key, last_run_at, down_since, down_failures, down_http_status, down_error, down_near_prober)
+  VALUES ('live', c_now + interval '2 minutes', c_now - interval '1 minute', 12, NULL,
+          'Connection timed out after 5002 milliseconds', false)
+  ON CONFLICT (watch_key) DO UPDATE
+     SET last_run_at = EXCLUDED.last_run_at, down_since = EXCLUDED.down_since, down_failures = EXCLUDED.down_failures,
+         down_http_status = NULL, down_error = EXCLUDED.down_error, down_near_prober = false;
   v_r := public.fn_ca_hetzner_network_watch(c_now + interval '2 minutes');
   v_unreach_id := (v_r->>'unreachable_raised')::bigint;
   SELECT payload->>'summary' INTO v_text FROM public.operational_alert_events
@@ -569,6 +574,9 @@ BEGIN
   UPDATE smarter_private.ca_engine_crash_watch_state
      SET last_run_at = c_now + interval '4 minutes', down_since = NULL, down_failures = 0
    WHERE watch_key = 'live';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'the probe lost its crash watch row';
+  END IF;
   v_r := public.fn_ca_hetzner_network_watch(c_now + interval '4 minutes');
   IF (SELECT count(*) FROM public.operational_alert_events
        WHERE id IN (v_blocked_id, v_unreach_id) AND status = 'resolved') <> 2 THEN
