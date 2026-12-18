@@ -3509,6 +3509,9 @@ export class LightningHandHost {
           capturedShowdownResults: this.showdown,
           capturedWinnersByBoard: this.winnersByBoard,
           capturedPotAwards: this.perPotAwards,
+          capturedContributions: new Map(
+            state.players.map((p) => [p.user_id, Number(p.totalInvested) || 0])
+          ),
         })
       );
       this.emitAll(

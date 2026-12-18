@@ -2,7 +2,7 @@ import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
-import { earnsConfettiShower } from '../components/table/confettiThreshold';
+import { earnsConfettiShower, heroHandProfit } from '../components/table/confettiThreshold';
 import type { SeatSlotProps } from '../components/table/SeatSlot';
 import { throwSeed, type SharedThrow } from '../lib/sharedThrows';
 import { useActionControllerSettings } from '../hooks/useActionControllerSettings';
@@ -3598,6 +3598,16 @@ function LiveTablePage({
        snapshot never writes it. The mapper only wants a floor; a ref gives
        it one without making this effect fire on its own output. */
     const mapped = mapEngineSnapshot(engineSnapshot, userId, tableStateRef.current.maxPlayers);
+    {
+      const heroInvested = (
+        (engineSnapshot as unknown as { players?: EnginePublicPlayer[] }).players ?? []
+      ).find((p) => p.user_id === userId)?.totalInvested;
+      heroSnapshotInvestedRef.current = {
+        handNumber: mapped.handNumber,
+        amount:
+          typeof heroInvested === 'number' && Number.isFinite(heroInvested) ? heroInvested : null,
+      };
+    }
     // Cancel any lingering post-hand reset timer once an authoritative snapshot
     // has already moved the table onto a newer hand (e.g. reconnect / delta jump).
     if (
@@ -9973,6 +9983,12 @@ function LiveTablePage({
   const heroPotsCountedRef = useRef<Set<string>>(new Set());
   /** The hand whose 25 BB confetti shower already played (one per hand). */
   const heroConfettiHandRef = useRef<number>(-1);
+  /** The hero's own chips in the current hand from the latest engine snapshot
+   *  (fallback for the confetti profit when pot_win carries no `invested`). */
+  const heroSnapshotInvestedRef = useRef<{ handNumber: number; amount: number | null }>({
+    handNumber: 0,
+    amount: null,
+  });
   const achievementFiredHandRef = useRef<number>(0);
   // P1-3 FIX: true only once hole cards were ACTUALLY applied to the hero
   // player object; gates the recovery-poll teardown so it doesn't stop while
@@ -23932,6 +23948,8 @@ function LiveTablePage({
             hand_description?: string;
             hole_card_indices?: number[];
             pot_index?: number;
+            /** The winner's own chips in the hand (engine, 2026-12-17). */
+            invested?: number;
           }>) || [];
         // SHOWDOWN POLISH 2026-08-25 (spec 16/19/33): the engine's ordered,
         // UNMERGED per-pot(-half) award groups. Everything below that needs
@@ -24301,19 +24319,26 @@ function LiveTablePage({
             presentPayoutVisual(() => {
               const bb = safeBB(tableStateRef.current.blinds, 1);
               const winBB = (amounts[userId] || potAmount) / bb;
-              /* 25 BB OR MORE, OR NO CONFETTI (Dan 2026-12-17): "CONFETTI
-                 SHOWER AFTER WINNING A HAND SHOULD ONLY PLAY WHEN THE USER
-                 WINS 25+ BB OR MORE." Judged on the hero's award for the
-                 WHOLE hand, so a main pot plus a side pot that together reach
-                 25 BB qualifies, and the shower plays once per hand, not once
-                 per pot. Cash and tournament tables use the same rule. */
+              /* 25 BB OF PROFIT OR NO CONFETTI (Dan 2026-12-17): "ONLY WHEN
+                 THE USER WINS 25 OR MORE BB (NOT INCLUDING THERE OWN CHIPS)".
+                 Profit is the hero's award for the WHOLE hand (every pot share
+                 summed) minus the hero's own chips in it: the engine's
+                 `invested` on this event, or the latest snapshot's
+                 totalInvested from an engine that predates it. Unknown means
+                 no shower. Once per hand, cash and tournament alike. */
               const heroOutcome = heroHandOutcomeRef.current;
               const heroHandWon = Math.max(
                 heroOutcome.handNumber === liveHandNumber ? heroOutcome.potWon : 0,
                 amounts[userId] || 0
               );
+              const snapInvested = heroSnapshotInvestedRef.current;
+              const heroProfit = heroHandProfit(
+                heroHandWon,
+                winnersArray.find((w) => w.user_id === userId)?.invested,
+                snapInvested.handNumber === liveHandNumber ? snapInvested.amount : null
+              );
               if (
-                earnsConfettiShower(heroHandWon, bb) &&
+                earnsConfettiShower(heroProfit, bb) &&
                 (liveHandNumber === 0 || heroConfettiHandRef.current !== liveHandNumber)
               ) {
                 heroConfettiHandRef.current = liveHandNumber;
