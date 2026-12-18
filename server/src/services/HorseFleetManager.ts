@@ -15,8 +15,10 @@ import {
   horseUnionCashTableAllowed,
   lightningGamesWithPlayingHumans,
   compareLightningStarters,
+  lightningPoolTargetFor,
   lightningStarterGameSeats,
   lightningStarterSeatTarget,
+  type LightningPrimeTargets,
   playingHumansAtCashTable,
   withinHumanDepartureDwellFor,
 } from './HorseUnionCashPlan.js';
@@ -733,6 +735,50 @@ export class HorseFleetManager {
       return ids;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * LIGHTNING PRIME TIME (Dan 2026-12-17): the games the database says are in
+   * prime time now, with the pool each must hold
+   * (fn_lightning_prime_time_targets). Read at most once a minute. A failed
+   * read keeps the last answer for ten minutes, so one lost round trip does
+   * not drop a ruled game back to two rings mid-evening; after that, or before
+   * the first read, the map is empty and every seeded game keeps its ordinary
+   * two-ring target. See lightningPoolTargetFor (HorseUnionCashPlan.ts).
+   */
+  private lightningPrimeRead: { at: number; okAt: number; targets: Map<string, number> } = {
+    at: 0,
+    okAt: 0,
+    targets: new Map(),
+  };
+
+  private async lightningPrimeTargets(): Promise<LightningPrimeTargets> {
+    const now = Date.now();
+    if (now - this.lightningPrimeRead.at < 60_000) return this.lightningPrimeRead.targets;
+    const keepOrDrop = (): LightningPrimeTargets => {
+      const stale = now - this.lightningPrimeRead.okAt > 600_000;
+      this.lightningPrimeRead = {
+        at: now,
+        okAt: this.lightningPrimeRead.okAt,
+        targets: stale ? new Map() : this.lightningPrimeRead.targets,
+      };
+      return this.lightningPrimeRead.targets;
+    };
+    try {
+      const { data, error } = await supabase.rpc('fn_lightning_prime_time_targets');
+      if (error) return keepOrDrop();
+      const targets = new Map<string, number>();
+      for (const row of (data ?? []) as Array<{ game_id?: unknown; target_players?: unknown }>) {
+        const target = Number(row.target_players);
+        if (typeof row.game_id === 'string' && Number.isFinite(target) && target > 0) {
+          targets.set(row.game_id, Math.floor(target));
+        }
+      }
+      this.lightningPrimeRead = { at: now, okAt: now, targets };
+      return targets;
+    } catch {
+      return keepOrDrop();
     }
   }
 
@@ -2496,6 +2542,8 @@ export class HorseFleetManager {
       const cashPlanPrimaryTables = horseCashPlanPrimaryTables(tables);
       /* Lightning Clusters run without the clock schedule (Dan 2026-11-05). */
       const cashPlanLightningGames = await this.lightningClusterIds();
+      /* Lightning prime time (Dan 2026-12-17): the ruled games' pool targets. */
+      const lightningPrimeTargets = await this.lightningPrimeTargets();
 
       /* ── THE DIAMOND ARENA (Dan 2026-10-06) ─────────────────────────────
          Deep Stack Society's horses play the arena's cash games too, through
@@ -3784,7 +3832,9 @@ export class HorseFleetManager {
          order. See lightningStarterTables (HorseUnionCashPlan.ts). */
       const lightningStarters = lightningStarterGameSeats(
         tables,
-        (tableId) => (seatsByTable.get(tableId) ?? []).length
+        (tableId) => (seatsByTable.get(tableId) ?? []).length,
+        undefined,
+        lightningPrimeTargets
       );
       /* A PLAN GAME WITH NO TABLE STARTS BEFORE ANOTHER GAME'S EXTRA TABLE
          (2026-11-18). One plan for the three doors a start is taken through:
@@ -4988,7 +5038,12 @@ export class HorseFleetManager {
           if (lightningGameTotal !== undefined) {
             seatTarget = Math.max(
               seatTarget,
-              lightningStarterSeatTarget(currentCount, table.max_players, lightningGameTotal)
+              lightningStarterSeatTarget(
+                currentCount,
+                table.max_players,
+                lightningGameTotal,
+                lightningPoolTargetFor(String(table.cluster_id ?? ''), lightningPrimeTargets)
+              )
             );
           }
           /* AN OPENING FEEDER IS SEEDED TO TWO, NOW (2026-09-05). The

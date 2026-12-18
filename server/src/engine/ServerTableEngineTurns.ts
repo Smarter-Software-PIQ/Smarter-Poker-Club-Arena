@@ -4276,6 +4276,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         committedPrizePoolCents: tctx?.committedPrizePoolCents ?? null,
         dueAddOnPricingPoolCents: tctx?.dueAddOnPricingPoolCents ?? null,
         dueAddOnChips: tctx?.dueAddOnChips ?? null,
+        finalPoolCentsPerChip: tctx?.finalPoolCentsPerChip ?? null,
         ...(tctx?.payoutTermsVersion === 1
           ? {
               payoutTermsVersion: 1 as const,
