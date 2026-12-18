@@ -320,11 +320,17 @@ jobs:
                     (async () => {
                       await client.connect();
                       const { rows } = await client.query(
-                        "SELECT version FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55) LIMIT 1",
+                        "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
                         [version, slug]
                       );
                       await client.end();
-                      if (rows.length > 0) process.stdout.write(String(rows[0].version || version));
+                      // A row whose version is the version of ANOTHER committed file records
+                      // that file, not this one (scripts/ci/recorded-as-this-file.mjs).
+                      // An unreadable directory leaves only rows under this version.
+                      let committed = null;
+                      try { committed = new Set(fs.readdirSync("supabase/migrations").map((f) => (/^(\d{14})_/.exec(f) || [])[1]).filter(Boolean)); } catch {}
+                      const own = rows.filter((r) => String(r.version) === version || (committed !== null && !committed.has(String(r.version))));
+                      if (own.length > 0) process.stdout.write(String(own[0].version || version));
                     })().catch(() => { client.end().catch(() => {}); });
                   ' 2>/dev/null)
                   if [[ -n "$already_recorded" ]]; then

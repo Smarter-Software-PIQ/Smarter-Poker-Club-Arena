@@ -88,6 +88,29 @@ describe('the Nightly 35K satellites stay on', () => {
     }
   });
 
+  it('the night: a carved-out overnight start, never one in the close, and the board refuses a start the engine never posts', () => {
+    const night = read('20261218012505_nightly_35k_satellites_run_into_the_night.sql');
+    expect(redefinesCatalog(night)).toBe(true);
+    for (const id of [FEEDER_1, FEEDER_2]) expect(night).toContain(id);
+    expect(night).toContain(`'["06:15","09:15","11:45","14:45","19:45","23:45"]'`);
+    expect(night).toContain(`'["01:15","07:45","10:45","13:15","16:15","21:45"]'`);
+    expect(night).toContain(
+      'CREATE OR REPLACE FUNCTION smarter_private.daily_window_start_carveout('
+    );
+    expect(night).toMatch(
+      /CREATE TRIGGER zz_a_start_the_engine_never_posts_is_refused\s+BEFORE INSERT OR UPDATE ON public\.tournament_schedules/
+    );
+    expect(night).toContain('NIGHTLY_35K_FEEDER_START_IN_THE_CLOSE_OR_TOO_CLOSE_TO_ITS_TARGET');
+    // The engine's spawner asks the same carve-out before it creates.
+    const engine = readFileSync(join(ROOT, 'server/src/maintenance/dailyWindow.ts'), 'utf8');
+    expect(engine).toContain('NIGHTLY_35K_SATELLITE_CARVE_OUT');
+    const spawner = readFileSync(
+      join(ROOT, 'server/src/services/ScheduledTournamentService.ts'),
+      'utf8'
+    );
+    expect(spawner).toMatch(/const carvedOut = dailyWindowCarveOut\(/);
+  });
+
   it('horse supply never holds horses back from a Nightly 35K satellite', () => {
     const src = readFileSync(join(ROOT, 'server/src/services/humanDemandHorseSupply.ts'), 'utf8');
     expect(src).toMatch(/SATELLITE_QUALIFIES_HORSES_NAMES[\s\S]{0,160}?nightly\\s\*35k/);

@@ -304,14 +304,14 @@ describe('the 25 to 1K bankroll challenge', () => {
       'Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).'
     );
     expect(doc).toContain(
-      'Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the 1 USD first month of VIP, for new players once per account'
+      'Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the $1 first month of VIP, for new players once per account'
     );
     expect(doc).toContain('## Hard Law: 25 To 1K Bankroll Challenge');
     expect(rules).toContain(
-      'Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
+      'Eligible New Players Under Any Agent Or Without An Agent Receive 25 Chips Automatically With Their ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
     );
     expect(rules).toContain(
-      'Eligible New Players Must Sign Up Under KingFish, Join VIP For 1 USD, And Complete Their Midway Union Club Membership To Receive 25 Chips.'
+      'Eligible New Players Must Sign Up Under KingFish, Join VIP For ${vipUsd(1)}, And Complete Their Midway Union Club Membership To Receive 25 Chips.'
     );
     expect(rules).toContain('Paid From The Midway Union Promo Wallet');
     expect(rules).toContain(
@@ -327,7 +327,7 @@ describe('the 25 to 1K bankroll challenge', () => {
     );
     expect(rules).toContain('Paid Once Per Person, Phone Number And Device.');
     expect(page).toContain(
-      'Eligible New Players Receive 25 Chips With The 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
+      'Eligible New Players Receive 25 Chips With The ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete.'
     );
     expect(page + rules).not.toMatch(/Every(?: Player|one) Who Signs Up/i);
     expect(page).toContain('KINGFISH_SIGNUP_BONUS_RULES.map');

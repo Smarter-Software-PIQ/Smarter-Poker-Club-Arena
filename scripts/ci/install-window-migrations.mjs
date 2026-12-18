@@ -95,6 +95,7 @@ import {
 } from './maintenance-window-migrations.mjs';
 import { splitConcurrentPreamble } from './migration-concurrent-preamble.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
 import { readMigrationCorpus } from './read-migration-corpus.mjs';
 
 const DIR = 'supabase/migrations';
@@ -197,12 +198,10 @@ try {
       declared.map((f) => f.slice(15, -4).slice(0, 55)),
     ]
   );
-  const versions = new Set(recorded.map((r) => r.version));
-  const names = new Set(recorded.map((r) => r.name));
-  queued = declared.filter((f) => {
-    const slug = f.slice(15, -4);
-    return !versions.has(f.slice(0, 14)) && !names.has(slug) && !names.has(slug.slice(0, 55));
-  });
+  // A name row whose version is ANOTHER committed file's records that file,
+  // not this one (recorded-as-this-file.mjs).
+  const committed = committedVersions(readdirSync(DIR));
+  queued = declared.filter((f) => !isHeld(f, recorded, committed));
 } catch (e) {
   finish(3, `UNKNOWN - could not read schema_migrations: ${e.message}`);
 }

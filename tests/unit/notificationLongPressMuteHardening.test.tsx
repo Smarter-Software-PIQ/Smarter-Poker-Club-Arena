@@ -304,7 +304,9 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
     // Undo failed, so Seat Available stays turned off: its row is not shown (a turned-off
     // type is never delivered or labelled "Muted") and the Turned Off manager still lists it.
     expect(screen.queryByText('Seat available at Table 4.')).toBeNull();
-    expect(screen.getByTestId('ca-notif-muted-manager-trigger')).toHaveTextContent('Turned Off (1)');
+    expect(screen.getByTestId('ca-notif-muted-manager-trigger')).toHaveTextContent(
+      'Turned Off (1)'
+    );
   });
 
   it('discards stale pref load responses and isolates state across account switches', async () => {

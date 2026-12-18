@@ -33,7 +33,7 @@
           ]
         },
         {
-          "asserts": "Only an awarded hero gets the showdown celebration (confetti and win sound), chops included",
+          "asserts": "Only an awarded hero gets the showdown celebration (win sound and particles), chops included; the confetti shower needs 25 BB of profit beyond the hero's own chips",
           "sources": [
             "src/pages/TablePage.tsx",
             "src/utils/winningCardTiming.ts",

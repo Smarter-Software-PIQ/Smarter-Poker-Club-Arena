@@ -164,10 +164,11 @@ describe('the Club Arena shows no dollar sign', () => {
     expect(r.status).toBe(0);
   }, 120_000);
 
-  it('exempts exactly two files, the tracker export and the VIP membership price, and says why', () => {
-    /* Dan, 2026-12-17, on the menu's Sign Up For VIP row: "THEY SHOULD BOTH
-       SAY $1". A real card charge in US dollars is not a chip amount; it is
-       the only rendered dollar sign in Club Arena. */
+  it('exempts exactly two files, the tracker export and vipUsd, and says why', () => {
+    /* Dan, 2026-12-17: "THEY SHOULD BOTH SAY $1", then VIP priced that way
+       everywhere. A VIP membership is a real card charge in US dollars, not a
+       chip amount. vipUsd is the one writer; tests/arena-dollar-signs.law
+       pins who may call it. */
     const src = readFileSync(GATE, 'utf8');
     const list = src.slice(
       src.indexOf('const SKIP_FILES = new Set(['),
@@ -175,19 +176,17 @@ describe('the Club Arena shows no dollar sign', () => {
     );
     expect(list.match(/'[^']+'/g)).toEqual([
       "'src/utils/pokerStarsExport.ts'",
-      "'src/components/navigation/vipSignupMenuCopy.ts'",
+      "'src/lib/arenaDisplay/vipUsd.ts'",
     ]);
     expect(src).toMatch(/Hold'em Manager and PokerTracker/);
     expect(src).toMatch(/THEY SHOULD BOTH SAY \$1/);
-    // The exempt file prints a dollar sign only in front of the VIP price.
-    const copy = readFileSync(join(ROOT, 'src/components/navigation/vipSignupMenuCopy.ts'), 'utf8');
-    const code = copy.slice(copy.indexOf('import {'));
-    expect(code.match(/\$\$\{[A-Z_]+\}/g)).toEqual([
-      '$${VIP_INTRO_FIRST_MONTH_USD}',
-      '$${VIP_INTRO_REGULAR_USD}',
-      '$${VIP_INTRO_FIRST_MONTH_USD}',
-    ]);
-    expect(code.replace(/\$\$\{/g, '{').replace(/\$\{/g, '')).not.toContain('$');
+    // The exempt file spells "$" exactly once, in front of a whole-dollar amount.
+    const vip = readFileSync(join(ROOT, 'src/lib/arenaDisplay/vipUsd.ts'), 'utf8');
+    const code = vip
+      .slice(vip.indexOf('export const VIP_USD_MARK'))
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code.match(/\$(?!\{)/g)).toEqual(['$']);
+    expect(code).toContain("return `${VIP_USD_MARK}$${whole.toLocaleString('en-US')}`;");
   });
 
   it('rides check-ui-text, so it runs wherever that gate runs: pre-push, CI and all-gates', () => {

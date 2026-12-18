@@ -205,14 +205,52 @@ it.each([
 ])(
   'known negative/departed anchor truth cannot fulfill a Join intent from stale legacy funding (%j)',
   async ({ rows, departed }) => {
+    /* Dan 2026-12-17: at an anchor halted for Lightning the SERVER decides
+       whether this player still has a chair in the room (the client's own
+       seat memory was wrong for him twice in one night). A player who really
+       left has no open session there, so nothing is followed. */
+    rpc.mockResolvedValue({
+      data: { pool_session_id: null, cluster_mode: 'lightning' },
+      error: null,
+    });
     setLightningEntryIntent(ANCHOR, CLUSTER);
     const c = consumer(rows, false, USER, true, true, departed);
     renderHook(() => useLightningAnchorHandoff(c.input));
     await act(async () => {});
     expect(c.navigate).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(c.followIntoRoom).not.toHaveBeenCalled();
   }
 );
+
+it.each([
+  { rows: [], departed: false },
+  { rows: [{ user_id: USER, stack: 200, leave_pending: false }], departed: true },
+])(
+  'a halted anchor follows an ACTIVE server session even when this device lost track of the seat (%j)',
+  async ({ rows, departed }) => {
+    const c = consumer(rows, false, USER, true, false, departed);
+    renderHook(() => useLightningAnchorHandoff(c.input));
+    await act(async () => {});
+    expect(c.followIntoRoom).toHaveBeenCalledExactlyOnceWith(POOL);
+    expect(c.navigate).toHaveBeenCalledWith(`/table/${POOL}`, { replace: true });
+  }
+);
+
+it('a halted anchor never follows a session that is no longer active (a leave in progress)', async () => {
+  rpc.mockResolvedValue({
+    data: {
+      pool_session_id: POOL,
+      state: 'stopping',
+      cluster_mode: 'lightning',
+      anchor_table_id: ANCHOR,
+    },
+    error: null,
+  });
+  const c = consumer([], false, USER, true, false, true);
+  renderHook(() => useLightningAnchorHandoff(c.input));
+  await act(async () => {});
+  expect(c.navigate).not.toHaveBeenCalled();
+});
 
 it('an observer never reuses a previous account record even while the legacy flag remains true', async () => {
   setLightningEntryIntent(ANCHOR, CLUSTER);
@@ -223,10 +261,15 @@ it('an observer never reuses a previous account record even while the legacy fla
     true,
     true
   );
+  /* The session read is the signed-in account's own (auth.uid() on the
+     server): a previous account's record is never consulted. */
+  rpc.mockResolvedValue({
+    data: { pool_session_id: null, cluster_mode: 'lightning' },
+    error: null,
+  });
   renderHook(() => useLightningAnchorHandoff(c.input));
   await act(async () => {});
   expect(c.navigate).not.toHaveBeenCalled();
-  expect(rpc).not.toHaveBeenCalled();
 });
 
 /* Dan 2026-10-24: "NO PART OF THE LIGHTNING GAMES OR FUNCTIONALITY SHOULD BE
