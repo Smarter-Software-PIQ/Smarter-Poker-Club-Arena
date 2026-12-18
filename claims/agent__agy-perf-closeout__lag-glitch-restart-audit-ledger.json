@@ -1,8 +1,0 @@
-{
-  "branch": "agent/agy-perf-closeout/lag-glitch-restart-audit-ledger",
-  "feature": "Full-stack lag, glitch & restart root-cause audit and hardening close-out ledger",
-  "holder": "agy-perf-overhaul-fc96ad2e",
-  "claimedAt": "2026-12-18T23:36:10.596Z",
-  "renewedAt": "2026-12-18T23:36:10.596Z",
-  "expiresAt": "2026-12-19T03:36:10.596Z"
-}
