@@ -122,6 +122,10 @@ describe('the table layout settles in a bounded number of passes', () => {
     // A page that stops answering is named, with the long tasks it reported.
     expect(settle).toMatch(/the page did not answer within \$\{SETTLE_ANSWER_MS\} ms/);
     expect(settle).toMatch(/console\.log\(\s*`\[long-task\] /);
+    // A stalled page's lost time moves the deadline, bounded and reported.
+    expect(settle).toMatch(/deadline \+= credit;/);
+    expect(settle).toMatch(/SETTLE_STALL_CREDIT - stallCreditMs/);
+    expect(settle).toMatch(/stallCreditMs: Math\.round\(stallCreditMs\)/);
     // The motion budget itself is unchanged.
     expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
   });

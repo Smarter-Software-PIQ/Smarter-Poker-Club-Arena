@@ -237,14 +237,21 @@ const recentLongTasks = (page: Page) => (longTasks.get(page) ?? []).slice(-12);
  */
 /** How long portraits may take to receive their size before motion is judged. */
 const SETTLE_PORTRAIT_BUDGET_MS = 20_000;
-/** Beyond the portrait wait and the motion budget: the passes that finish a
- * quiet run. A pass is two frames; the slowest measured placement pass was
- * 6.6 s (Chromium at 8x CPU throttle), so two passes fit in 20 s with room. */
-const SETTLE_ANSWER_MS = SETTLE_PORTRAIT_BUDGET_MS + 20_000;
+/** A settle pass is two frames plus, while an entrance runs, a 50 ms wait. */
+const SETTLE_PASS_EXPECTED_MS = 250;
+/** The most stall time the motion deadline may move by: three times the
+ * longest measured pass on a loaded WebKit runner (6.8 s, 2026-12-17), so a
+ * mount that meets several placement passes still gets its 8 s of running
+ * time, and a page that stalls without end still fails. */
+const SETTLE_STALL_CREDIT_MS = 20_000;
+/** Beyond the portrait wait, the motion budget and the stall credit: the
+ * passes that finish a quiet run. Two passes of the slowest measured
+ * placement pass (6.8 s) fit in 20 s with room. */
+const SETTLE_ANSWER_MS = SETTLE_PORTRAIT_BUDGET_MS + SETTLE_STALL_CREDIT_MS + 20_000;
 
 export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] = []) {
   const answer = page.evaluate(
-    async ([budget, PORTRAIT_BUDGET_MS]) => {
+    async ([budget, PORTRAIT_BUDGET_MS, SETTLE_PASS_EXPECTED, SETTLE_STALL_CREDIT]) => {
       // A frame, or 50 ms where a background page throttles its frames.
       const frame = () =>
         Promise.race([
@@ -315,7 +322,20 @@ export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] =
           portraitsNeverSized: unsizedPortraits(),
           withinMs: PORTRAIT_BUDGET_MS,
         });
-      const deadline = performance.now() + budget;
+      let deadline = performance.now() + budget;
+      /* TIME THE PAGE COULD NOT RUN IS NOT TIME THE SCENE SPENT MOVING
+         (2026-12-17). The table lays itself out in animation frames, and on a
+         loaded WebKit runner one placement pass held the page for 4.6 to 6.8
+         s (CSS Beat general shard 9 on b25c92b2: "no frame for 6690ms",
+         "frame 5208ms ... place()"). A scene whose layout pass was still
+         running at 8 s lands a few pixels later and was failed as moving. A
+         settle pass is two frames and needs about 33 to 100 ms, 150 ms with
+         the 50 ms animation wait; whatever a pass takes beyond
+         SETTLE_PASS_EXPECTED_MS is a stall, and the deadline moves by it, up
+         to SETTLE_STALL_CREDIT_MS in all. A scene that keeps moving while
+         the page runs still fails at the 8 s of running time, and a page that
+         stalls past the credit fails naming the stalls. */
+      let stallCreditMs = 0;
       let last = '';
       let quiet = 0;
       /* Why the last quiet run was broken, taken INSIDE the loop. The report
@@ -388,7 +408,14 @@ export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] =
         last = now;
         lastEls = nowEls;
         passes++;
-        longestPassMs = Math.max(longestPassMs, performance.now() - passStart);
+        const passMs = performance.now() - passStart;
+        longestPassMs = Math.max(longestPassMs, passMs);
+        const credit = Math.min(
+          Math.max(0, passMs - SETTLE_PASS_EXPECTED),
+          SETTLE_STALL_CREDIT - stallCreditMs
+        );
+        stallCreditMs += credit;
+        deadline += credit;
         if (quiet >= 2) return true;
         if (moved && performance.now() >= deadline) break;
       }
@@ -403,9 +430,10 @@ export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] =
         passes,
         longestPassMs: Math.round(longestPassMs),
         elapsedMs: Math.round(performance.now() - started),
+        stallCreditMs: Math.round(stallCreditMs),
       });
     },
-    [budgetMs, SETTLE_PORTRAIT_BUDGET_MS] as const
+    [budgetMs, SETTLE_PORTRAIT_BUDGET_MS, SETTLE_PASS_EXPECTED_MS, SETTLE_STALL_CREDIT_MS] as const
   );
   /* A page whose main thread never comes back cannot answer the evaluate, and
      the case used to end on the 180 s test timeout naming nothing (CSS Beat

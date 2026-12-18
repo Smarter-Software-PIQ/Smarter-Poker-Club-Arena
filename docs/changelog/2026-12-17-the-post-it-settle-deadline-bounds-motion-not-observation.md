@@ -96,3 +96,26 @@ Fix: the scene is served from `https://smarter.poker` (every request is still
 fulfilled from this repository or refused). Measured after: 55 of 55 portrait
 reads succeed directly, and all 83 cases of the post-it spec pass in Chromium.
 Pinned in `tests/the-table-layout-settles-in-bounded-passes.law.test.ts`.
+
+## Fourth CI run: the layout pass lands after the deadline
+
+With portraits sized, the next failure (desktop nine-seat, both attempts) named
+itself: one box change in the last pass, `longestPassMs` 6766 and 4568, and the
+page's own trace `frame 5208ms ... place()` and `no frame for 6690ms` with the page
+visible. The table's placement pass held the page for five to seven seconds, and
+the layout it wrote landed after 8 s of wall time, so a scene that was still being
+laid out was judged as moving.
+
+The settle budget now counts the time the page could run: what a settle pass takes
+beyond 250 ms (two frames and the 50 ms entrance wait) moves the deadline, up to
+20 s in all (three times the longest measured pass), reported as `stallCreditMs`. A
+plate moved every 60 ms still fails at 8.0 s with no credit (131 resets in 236
+passes); the page answer ceiling grows by the same 20 s.
+
+Measured in Chromium, per desktop nine-seat placement pass: the first ring search
+(gap 3) about 120 ms without a fit, then the chained search (gap 0.5, 384 options a
+chair) about 350 to 430 ms, split about evenly between building the options, the
+pair table and the 12,000-node search. A forward-checking search returned the same
+layout in all 875 searches of the spec but saved only about 4%, so it is not
+shipped. The placement pass itself costing seconds in WebKit is the open product
+defect named above.
