@@ -1,8 +1,0 @@
-{
-  "branch": "agent/agy-perf-w5/engine-ws-summary-and-memory",
-  "feature": "Wave 5 PR https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/13696: Engine WS deflate threshold, /ws/multi focus coalescing, and closed-room memory eviction",
-  "holder": "agy-perf-overhaul-fc96ad2e",
-  "claimedAt": "2026-12-18T18:18:12.147Z",
-  "renewedAt": "2026-12-18T19:05:52.231Z",
-  "expiresAt": "2026-12-18T23:05:52.231Z"
-}
