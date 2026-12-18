@@ -177,6 +177,21 @@ export function resolveNotificationMuteTarget(
   return { key, label: LABELS[key] };
 }
 
+/**
+ * A type the player turned off is not delivered (the database drops it on
+ * insert, 20261218015640), so the client never shows one either: a row that
+ * arrived before the switch, or in the instant around it, is left out of the
+ * list and the unread count instead of being painted "Muted".
+ */
+export function isNotificationTypeTurnedOff(
+  notification: { type?: string | null } | null | undefined,
+  turnedOffKeys: ReadonlySet<string>
+): boolean {
+  if (turnedOffKeys.size === 0) return false;
+  const target = resolveNotificationMuteTarget(notification);
+  return target !== null && turnedOffKeys.has(target.key);
+}
+
 export async function fetchMutedNotificationTypes(
   token: string,
   request: typeof fetch = fetch,

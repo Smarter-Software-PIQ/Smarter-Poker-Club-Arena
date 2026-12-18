@@ -69,6 +69,7 @@ import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
   listMutedNotificationTargets,
+  isNotificationTypeTurnedOff,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -651,10 +652,18 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
   }, [userId, applyRows]);
 
-  const unreadCount = useMemo(() => notifications.filter(isUnread).length, [notifications]);
+  const deliveredNotifications = useMemo(
+    () => notifications.filter((n) => !isNotificationTypeTurnedOff(n, mutedTypeKeys)),
+    [notifications, mutedTypeKeys]
+  );
+  const unreadCount = useMemo(
+    () => deliveredNotifications.filter(isUnread).length,
+    [deliveredNotifications]
+  );
   const visibleNotifications = useMemo(
-    () => (filter === 'unread' ? notifications.filter(isUnread) : notifications),
-    [filter, notifications]
+    () =>
+      filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications,
+    [filter, deliveredNotifications]
   );
 
   const tournamentArt = useMttNotificationArt(userId, visibleNotifications);
@@ -1137,7 +1146,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   setShowMutedManager(true);
                 }}
               >
-                {`Muted (${visibleMutedCount})`}
+                {`Turned Off (${visibleMutedCount})`}
               </button>
             );
           })()}
@@ -1370,18 +1379,6 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       </div>
                       <div className="ca-notif__timeRow">
                         <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
-                        {(() => {
-                          const rowMuteTarget = resolveNotificationMuteTarget(n);
-                          if (!rowMuteTarget || !mutedTypeKeys.has(rowMuteTarget.key)) return null;
-                          return (
-                            <span
-                              className="ca-notif__mutedPill"
-                              data-testid="ca-notif-row-muted-pill"
-                            >
-                              Muted
-                            </span>
-                          );
-                        })()}
                       </div>
                     </div>
 
@@ -1545,7 +1542,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               className="ca-notif__sheetBackdrop"
               role="dialog"
               aria-modal="true"
-              aria-label="Muted Notifications"
+              aria-label="Turned Off Notifications"
               aria-busy={managerBusy || undefined}
               data-testid="ca-notif-muted-manager-sheet"
               onClick={() => {
@@ -1553,14 +1550,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               }}
             >
               <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
-                <div className="ca-notif__sheetTitle">Muted Notifications</div>
+                <div className="ca-notif__sheetTitle">Turned Off Notifications</div>
                 {actionError && (
                   <div className="ca-notif__sheetError" role="alert">
                     {actionError}
                   </div>
                 )}
                 {mutedTargets.length === 0 ? (
-                  <div className="ca-notif__sheetEmpty">No Notification Types Are Muted.</div>
+                  <div className="ca-notif__sheetEmpty">No Notification Types Are Turned Off.</div>
                 ) : (
                   mutedTargets.map((target) => (
                     <div key={target.key} className="ca-notif__mutedRow">

@@ -301,17 +301,10 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
       /Could Not Update Notification Preference/i
     );
 
-    // Re-opening options sheet still reflects muted state (Turn On ...) because Undo failed.
-    fx.fetch.mockImplementationOnce(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ prefs: { seat_open: false } }),
-    }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
-    await flush();
-    expect(
-      screen.getByRole('button', { name: /Turn On Seat Available Notifications/i })
-    ).toBeTruthy();
+    // Undo failed, so Seat Available stays turned off: its row is not shown (a turned-off
+    // type is never delivered or labelled "Muted") and the Turned Off manager still lists it.
+    expect(screen.queryByText('Seat available at Table 4.')).toBeNull();
+    expect(screen.getByTestId('ca-notif-muted-manager-trigger')).toHaveTextContent('Turned Off (1)');
   });
 
   it('discards stale pref load responses and isolates state across account switches', async () => {

@@ -72,6 +72,9 @@ describe('an invite notifies the inviter only on join', () => {
   it('no current function sends a signup or verified invite notice', () => {
     const offenders: string[] = [];
     for (const [fn, raw] of bodies) {
+      // fn_notification_type_pref_key only maps a type to the switch that turns it
+      // off (20261218015640); it reads type names and sends nothing.
+      if (fn === 'fn_notification_type_pref_key') continue;
       const body = strip(raw);
       if (/'club_invite_(?:signup|verified)'/.test(body)) offenders.push(fn);
       if (

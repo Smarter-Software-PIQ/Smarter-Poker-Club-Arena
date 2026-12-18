@@ -29,6 +29,7 @@ import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
   listMutedNotificationTargets,
+  isNotificationTypeTurnedOff,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -64,7 +65,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
      Reading it from a ref keeps them out of the state updater, which React
      may run twice and which must stay free of side effects. */
   const notificationsRef = useRef<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -228,7 +228,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     suppressNextClickRef.current = null;
     notificationsRef.current = [];
     setNotifications([]);
-    setUnreadCount(0);
     setVisibleItems(new Set());
     setMenuNotifId(null);
     setMutedTypeKeys(new Set());
@@ -388,7 +387,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (mapped) {
       notificationsRef.current = mapped;
       setNotifications(mapped);
-      setUnreadCount(mapped.filter((n) => !n.isRead).length);
       setVisibleItems(new Set());
       clearStaggerTimers();
       staggerTimersRef.current = mapped.map((_, i) =>
@@ -433,7 +431,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         for (let idx = 0; idx < next.length; idx += 1) updated.add(idx);
         return updated;
       });
-      setUnreadCount(next.filter((row) => !row.isRead).length);
     },
     enabled: !!user?.id,
   });
@@ -468,7 +465,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     setNotifications(next);
     // Recount rather than decrement: dismissing an ALREADY-read row must not
     // move the badge, and the filtered list is the only honest source.
-    setUnreadCount(next.filter((n) => !n.isRead).length);
   });
 
   /* Read state has the same split brain: /notifications and this bell each
@@ -488,7 +484,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (next.every((n, i) => n === current[i])) return;
     notificationsRef.current = next;
     setNotifications(next);
-    setUnreadCount(next.filter((n) => !n.isRead).length);
   });
 
   const markAsRead = async (id: string) => {
@@ -571,7 +566,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       const next = notificationsRef.current.map((n) => (n.id === id ? { ...n, isRead: true } : n));
       notificationsRef.current = next;
       setNotifications(next);
-      setUnreadCount(next.filter((n) => !n.isRead).length);
     } catch (err) {
       reportError(err, 'NotificationDropdown.markAsRead');
       if (isMounted.current) setMuteError('Could Not Mark Notification Read. Please Try Again.');
@@ -652,7 +646,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       const next = notificationsRef.current.map((n) => (n.isRead ? n : { ...n, isRead: true }));
       notificationsRef.current = next;
       setNotifications(next);
-      setUnreadCount(0);
       // BUG-07 FIX: Emit NOTIFICATION_READ so header badge zeros instantly
       masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId: targetUserId });
     } catch (err) {
@@ -740,12 +733,22 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     }
   };
 
+  // A type the player turned off is never shown: the database stops
+  // delivering it (20261218015640), and a row that arrived before the switch
+  // is left out here rather than labelled.
+  const deliveredNotifications = notifications.filter(
+    (n) => !isNotificationTypeTurnedOff(n, mutedTypeKeys)
+  );
+  const shownUnreadCount = deliveredNotifications.filter((n) => !n.isRead).length;
+
   return (
     <div className={styles.container} ref={dropdownRef}>
       <button
         type="button"
         className={styles.trigger}
-        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} Unread)` : 'Notifications'}
+        aria-label={
+          shownUnreadCount > 0 ? `Notifications (${shownUnreadCount} Unread)` : 'Notifications'
+        }
         onClick={() => setIsOpen(!isOpen)}
       >
         <svg
@@ -762,7 +765,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
-        {unreadCount > 0 && <span className={styles.badge}>{unreadCount}</span>}
+        {shownUnreadCount > 0 && <span className={styles.badge}>{shownUnreadCount}</span>}
       </button>
 
       {isOpen && (
@@ -780,11 +783,11 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                     data-testid="ca-dropdown-muted-manager-trigger"
                     onClick={() => setShowMutedPanel((prev) => !prev)}
                   >
-                    {`Muted (${mutedCount})`}
+                    {`Turned Off (${mutedCount})`}
                   </button>
                 );
               })()}
-              {unreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
+              {shownUnreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
             </div>
           </div>
 
@@ -794,7 +797,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
               if (mutedTargets.length === 0) return null;
               return (
                 <div className={styles.mutedPanel} data-testid="ca-dropdown-muted-manager-panel">
-                  <div className={styles.mutedPanelTitle}>Muted Notifications</div>
+                  <div className={styles.mutedPanelTitle}>Turned Off Notifications</div>
                   {mutedTargets.map((target) => (
                     <div key={target.key} className={styles.mutedPanelRow}>
                       <span>{target.label}</span>
@@ -842,10 +845,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           <div className={styles.list}>
             {loading ? (
               <div className={styles.loading}>Loading...</div>
-            ) : notifications.length === 0 ? (
+            ) : deliveredNotifications.length === 0 ? (
               <div className={styles.empty}>No Notifications</div>
             ) : (
-              notifications.map((n, i) => {
+              deliveredNotifications.map((n, i) => {
                 const muteTarget = resolveNotificationMuteTarget(n);
                 const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
                 const menuOpen = menuNotifId === n.id;
@@ -918,7 +921,6 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                       <div className={styles.content}>
                         <span className={styles.title}>{n.title}</span>
                         <span className={styles.message}>{n.message}</span>
-                        {isMuted && <span className={styles.mutedPill}>Muted</span>}
                       </div>
                       <div className={styles.meta}>
                         <span className={styles.time}>{formatTime(n.createdAt)}</span>
