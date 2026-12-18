@@ -1,3 +1,5 @@
+import { supabase } from './supabase';
+
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_MOVE_PX = 10;
 
@@ -32,6 +34,7 @@ const LABELS: Record<string, string> = {
   seat_open: 'Seat Available',
   tournament_starting: 'Tournament Starting',
   nightly_invites: 'Nightly Invites',
+  trivia_challenges: 'Trivia Challenges',
   late_reg_closing: 'Late Reg Closing',
   venue_alert: 'Venue Alerts',
   personal_assistant_audit_complete: 'Leak Finder Audits',
@@ -49,6 +52,14 @@ const LABELS: Record<string, string> = {
 };
 
 const ALIASES: Record<string, string> = {
+  home_game_late: 'home_game_rsvp',
+  home_game_live: 'live',
+  home_game_new_followed: 'home_game_new',
+  home_game_seat: 'home_game_rsvp',
+  home_game_table: 'home_group_announcement',
+  home_game_waitlist_promoted: 'home_game_rsvp',
+  trivia_challenge_accepted: 'trivia_challenges',
+  trivia_challenge_received: 'trivia_challenges',
   message: 'new_message',
   dm: 'new_message',
   messenger_message: 'new_message',
@@ -156,20 +167,61 @@ const ALIASES: Record<string, string> = {
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
 
+/** Ops alert kinds that have a name of their own; any other kind is title-cased. */
+const OPS_KIND_LABELS: Record<string, string> = {
+  hand_delay: 'Delay Between Hands',
+  migrations: 'Migrations Not Installed',
+};
+
+/** The words for a switch key, or null when the key has no switch the player can see. */
+export function labelForNotificationKey(key: string): string | null {
+  if (LABELS[key]) return LABELS[key];
+  if (key.startsWith('ops_') && /^ops_[a-z0-9_]{1,40}$/.test(key)) {
+    const kind = key.slice(4);
+    const name =
+      OPS_KIND_LABELS[kind] ??
+      kind
+        .split('_')
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+    return `Ops Alerts: ${name}`;
+  }
+  return null;
+}
+
 export function listMutedNotificationTargets(
   mutedKeys: Iterable<string> | null | undefined
 ): NotificationMuteTarget[] {
   if (!mutedKeys) return [];
-  const keySet = mutedKeys instanceof Set ? mutedKeys : new Set(mutedKeys);
-  if (keySet.size === 0) return [];
-  return Object.entries(LABELS)
-    .filter(([key]) => keySet.has(key))
-    .map(([key, label]) => ({ key, label }));
+  const keys = Array.from(mutedKeys instanceof Set ? mutedKeys : new Set(mutedKeys));
+  if (keys.length === 0) return [];
+  const known = Object.keys(LABELS).filter((key) => keys.includes(key));
+  const ops = keys.filter((key) => key.startsWith('ops_')).sort();
+  return [...known, ...ops]
+    .map((key) => ({ key, label: labelForNotificationKey(key) }))
+    .filter((t): t is NotificationMuteTarget => t.label !== null);
 }
 
 export function resolveNotificationMuteTarget(
-  notification: { type?: string | null } | null | undefined
+  notification: { type?: string | null; data?: unknown } | null | undefined
 ): NotificationMuteTarget | null {
+  // An owner operations alert has a switch per alert kind (database:
+  // fn_notification_row_pref_key), so turning one kind off never silences
+  // sign-in security notices that share the 'system' type.
+  const data = notification?.data;
+  if (data && typeof data === 'object') {
+    const d = data as Record<string, unknown>;
+    if (
+      d.source === 'owner-real-alert' &&
+      typeof d.kind === 'string' &&
+      /^[a-z0-9_]{1,40}$/.test(d.kind)
+    ) {
+      const key = `ops_${d.kind}`;
+      const label = labelForNotificationKey(key);
+      return label ? { key, label } : null;
+    }
+  }
   const raw = typeof notification?.type === 'string' ? notification.type.trim() : '';
   if (!raw || UNGATED.has(raw)) return null;
   const key = LABELS[raw] ? raw : ALIASES[raw];
@@ -178,10 +230,12 @@ export function resolveNotificationMuteTarget(
 }
 
 /**
- * A type the player turned off is not delivered (the database drops it on
- * insert, 20261218015640), so the client never shows one either: a row that
- * arrived before the switch, or in the instant around it, is left out of the
- * list and the unread count instead of being painted "Muted".
+ * A type the player turned off is never received: the database stores its row
+ * already read and marked data.turned_off (20261218015640; it is never
+ * dropped, because producers read their row back). The client never shows
+ * such a row, nor one of a type turned off now that arrived before the
+ * switch: it is left out of the list and the unread count instead of being
+ * painted "Muted".
  */
 /**
  * PostgREST filter that leaves out rows the database stored as turned off
@@ -206,12 +260,51 @@ export function isNotificationTypeTurnedOff(
   return target !== null && turnedOffKeys.has(target.key);
 }
 
-export async function fetchMutedNotificationTypes(
+/**
+ * What the switches say right now, read exactly as the database reads them
+ * (fn_notification_pref_off): `false` is off; an ISO timestamp is a snooze, off
+ * until then; `phone:<key>` = false turns only the phone push off. Anything
+ * else (true, a malformed string) is on.
+ */
+export interface NotificationSwitches {
+  off: Set<string>;
+  snoozedUntil: Map<string, string>;
+  phoneOff: Set<string>;
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
+
+export function readNotificationSwitches(
+  prefs: Record<string, unknown> | null | undefined,
+  now: number = Date.now()
+): NotificationSwitches {
+  const off = new Set<string>();
+  const snoozedUntil = new Map<string, string>();
+  const phoneOff = new Set<string>();
+  for (const [key, value] of Object.entries(prefs ?? {})) {
+    if (key.startsWith('phone:')) {
+      if (value === false) phoneOff.add(key.slice(6));
+      continue;
+    }
+    if (value === false) {
+      off.add(key);
+    } else if (typeof value === 'string' && ISO_INSTANT.test(value)) {
+      const t = Date.parse(value);
+      if (Number.isFinite(t) && t > now) {
+        off.add(key);
+        snoozedUntil.set(key, value);
+      }
+    }
+  }
+  return { off, snoozedUntil, phoneOff };
+}
+
+export async function fetchNotificationSwitches(
   token: string,
   request: typeof fetch = fetch,
   signal?: AbortSignal
-): Promise<Set<string>> {
-  if (!token) return new Set();
+): Promise<NotificationSwitches> {
+  if (!token) return { off: new Set(), snoozedUntil: new Map(), phoneOff: new Set() };
   const res = await request('/api/notifications/push-types', {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
@@ -221,11 +314,44 @@ export async function fetchMutedNotificationTypes(
   if (!res.ok) throw new Error('Could Not Load Notification Preferences');
   const data = (await res.json()) as { prefs?: Record<string, unknown> };
   const prefs = data?.prefs && typeof data.prefs === 'object' ? data.prefs : {};
-  return new Set(
-    Object.entries(prefs)
-      .filter(([, enabled]) => enabled === false)
-      .map(([key]) => key)
-  );
+  return readNotificationSwitches(prefs);
+}
+
+export async function fetchMutedNotificationTypes(
+  token: string,
+  request: typeof fetch = fetch,
+  signal?: AbortSignal
+): Promise<Set<string>> {
+  return (await fetchNotificationSwitches(token, request, signal)).off;
+}
+
+/** 8:00 the next morning, local time: "Snooze Until Tomorrow Morning". */
+export function nextMorning(now: Date = new Date()): Date {
+  const d = new Date(now);
+  d.setDate(d.getDate() + 1);
+  d.setHours(8, 0, 0, 0);
+  return d;
+}
+
+async function callSwitchRpc(fn: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error('Could Not Save Notification Preference');
+  return data;
+}
+
+/** Off until `until` (null ends a snooze). The database caps it at 30 days. */
+export function snoozeNotificationType(key: string, until: Date | null): Promise<unknown> {
+  if (!key) throw new Error('Missing Notification Preference Key');
+  return callSwitchRpc('set_notification_snooze', {
+    p_key: key,
+    p_until: until ? until.toISOString() : null,
+  });
+}
+
+/** Phone push off or on for a type; the bell keeps it either way. */
+export function setNotificationPhoneEnabled(key: string, enabled: boolean): Promise<unknown> {
+  if (!key) throw new Error('Missing Notification Preference Key');
+  return callSwitchRpc('set_notification_phone_pref', { p_key: key, p_enabled: enabled });
 }
 
 export async function setNotificationTypeEnabled(
@@ -236,6 +362,11 @@ export async function setNotificationTypeEnabled(
   signal?: AbortSignal
 ): Promise<unknown> {
   if (!key || !token) throw new Error('Missing Notification Preference Key Or Sign In');
+  // Ops alert kinds are not in World Hub's catalogue of push types, which the
+  // push-types route checks; their switch is saved straight to the database.
+  if (key.startsWith('ops_')) {
+    return callSwitchRpc('set_push_type_pref', { p_key: key, p_enabled: enabled });
+  }
   const res = await request('/api/notifications/push-types', {
     method: 'PATCH',
     headers: {

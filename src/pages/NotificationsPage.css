@@ -740,3 +740,16 @@
   font-size: 12px;
   min-height: 32px;
 }
+
+/* Turned Off manager: a snoozed row carries its end time under its name, and
+   the bell-only list has its own heading. */
+.arena-workspace .ca-notif__mutedRowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.arena-workspace .ca-notif__sheetSubTitle {
+  margin-top: 12px;
+  font-size: 14px;
+}
