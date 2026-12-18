@@ -14,6 +14,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
+      - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
       - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
       - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
@@ -31,6 +34,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
+      - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
       - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
       - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
@@ -101,6 +107,19 @@ jobs:
           python3 -B scripts/ci/test-backup-export-ddl-guard-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
             --out artifacts/manual-ddl-guard/backup-export-pg17.json | tee artifacts/manual-ddl-guard/backup-export-pg17.log
           grep -q '^PASS  every backup-export DDL guard assertion held$' artifacts/manual-ddl-guard/backup-export-pg17.log
+      # 2026-12-17: manual DDL is refused outside the protected route.
+      - name: Prove manual DDL is refused outside the protected route on PostgreSQL 16
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-manual-ddl-is-refused-postgres.py --pg-bin /usr/lib/postgresql/16/bin \
+            --out artifacts/manual-ddl-guard/refused-pg16.json | tee artifacts/manual-ddl-guard/refused-pg16.log
+          grep -q '^PASS  every manual-DDL refusal assertion held$' artifacts/manual-ddl-guard/refused-pg16.log
+      - name: Prove manual DDL is refused outside the protected route on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-manual-ddl-is-refused-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
+            --out artifacts/manual-ddl-guard/refused-pg17.json | tee artifacts/manual-ddl-guard/refused-pg17.log
+          grep -q '^PASS  every manual-DDL refusal assertion held$' artifacts/manual-ddl-guard/refused-pg17.log
       - name: Retain the proof evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
