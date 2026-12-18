@@ -435,6 +435,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_check() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_check() TO service_role;
 
+-- periodic-work: the owner ruled a daily 17:00-23:00 Chicago floor (15+ players on 2+ tables); this job is the proof of that ruling and the page when it is missed. It repairs nothing and moves no money: the floor itself is produced by the demand, pool and cap rules above, not by this timer.
 SELECT cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'lightning-prime-time-check-5m';
 SELECT cron.schedule('lightning-prime-time-check-5m', '1-56/5 * * * *',
                      $cron$SELECT public.fn_lightning_prime_time_check()$cron$);
