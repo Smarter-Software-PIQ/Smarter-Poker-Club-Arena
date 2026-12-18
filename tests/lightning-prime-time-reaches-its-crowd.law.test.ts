@@ -159,11 +159,21 @@ describe('the check pages before the evening is lost, and pages again tomorrow',
     expect(MIGRATION).toContain('v_players >= r.min_players AND v_tables >= 2');
   });
 
-  it('a healthy read closes its own alert so the next failure is raised', () => {
-    expect(
-      MIGRATION.match(/resolution = 'fn_lightning_prime_time_check read it healthy again\.'/g)
-        ?.length
-    ).toBe(3);
+  it('a healthy read closes its own alert, and only its own, so the next failure is raised', () => {
+    expect(MIGRATION.match(/PERFORM public\.fn_lightning_alert_close\(v_key\);/g)?.length).toBe(3);
+    expect(MIGRATION).toContain('CREATE FUNCTION public.fn_lightning_alert_close(p_key text)');
+    expect(MIGRATION).toContain(
+      "p_key !~ '^lightning_(prime_time_(config|ramp|floor)|bomb_pot):[0-9a-f-]{36}$'"
+    );
     expect(newestTouching('FUNCTION public.fn_lightning_prime_time_check').name).toBe(NAME);
+  });
+
+  it('the threshold reader is patched in place, so the rule itself stays in the probe', () => {
+    expect(CODE).not.toContain(
+      'CREATE OR REPLACE FUNCTION public.fn_cash_cluster_lightning_thresholds('
+    );
+    expect(MIGRATION).toContain(
+      "RAISE EXCEPTION 'the threshold reader: a patch anchor was not found exactly once';"
+    );
   });
 });

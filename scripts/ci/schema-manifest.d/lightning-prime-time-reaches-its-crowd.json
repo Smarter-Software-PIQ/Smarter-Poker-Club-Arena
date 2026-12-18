@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/lightning-prime-time-converts-at-the-crowd-threshold",
+  "_comment": "Migration 20261218142726: the Horse fleet reads the games in prime time and their pool targets; the five-minute check closes its own alerts.",
+  "functions": ["fn_lightning_prime_time_targets", "fn_lightning_alert_close"]
+}

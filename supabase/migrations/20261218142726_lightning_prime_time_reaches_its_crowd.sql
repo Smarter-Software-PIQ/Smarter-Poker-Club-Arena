@@ -1,4 +1,4 @@
--- @live-proof: to_regprocedure('public.fn_lightning_prime_time_targets()') IS NOT NULL AND position('fn_ca_lightning_pool_needs_ring(p_game)' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_state(g.id)' IN pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_target(p_game_id)' IN pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) > 0 AND position('prime_time_ramp' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND position('prime_time_config' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (public.fn_cash_cluster_lightning_thresholds_probe('{}'::jsonb, 6) ->> 'on') = '18' AND NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND (public.fn_cash_cluster_lightning_thresholds_probe((SELECT cg.ruleset_snapshot -> 'lightning' FROM public.cash_games cg WHERE cg.id = r.game_id), (SELECT cg.handedness FROM public.cash_games cg WHERE cg.id = r.game_id)) ->> 'off')::integer >= r.min_players) AND md5(pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) = '95db4d65883391fc879492ba11fcc4ea' AND md5(pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) = '275d81f71236b8c86a730b64af495edc' AND md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) = '6cebecf1206ca6bd0f30b12d4e080019' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 'd6b4da8a743b9e20020f2e34e9bff19f'
+-- @live-proof: to_regprocedure('public.fn_lightning_prime_time_targets()') IS NOT NULL AND position('fn_ca_lightning_pool_needs_ring(p_game)' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_state(g.id)' IN pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_target(p_game_id)' IN pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) > 0 AND position('prime_time_ramp' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND position('prime_time_config' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (public.fn_cash_cluster_lightning_thresholds_probe('{}'::jsonb, 6) ->> 'on') = '18' AND NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND (public.fn_cash_cluster_lightning_thresholds_probe((SELECT cg.ruleset_snapshot -> 'lightning' FROM public.cash_games cg WHERE cg.id = r.game_id), (SELECT cg.handedness FROM public.cash_games cg WHERE cg.id = r.game_id)) ->> 'off')::integer >= r.min_players) AND md5(pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) = 'd44b1f6b08046cc62a0d0cfa47756360' AND md5(pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) = '275d81f71236b8c86a730b64af495edc' AND md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) = '6cebecf1206ca6bd0f30b12d4e080019' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '2be9c7f26c97257a65f4eb882cedcafd'
 -- 20261218142726_lightning_prime_time_reaches_its_crowd.sql
 --
 -- OWNER RULINGS THIS FILE MAKES WORK TOGETHER (Dan, 2026-12-17, Chicago):
@@ -89,23 +89,16 @@ BEGIN
 END $preimage$;
 
 -- ── 1. The ON line of a ruled game inside its window is the ruled floor ────
-CREATE OR REPLACE FUNCTION public.fn_cash_cluster_lightning_thresholds(p_game_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+-- Patched in place, never retyped: the rule itself (the defaults, the guards
+-- and the casts) lives in fn_cash_cluster_lightning_thresholds_probe, which
+-- this file does not touch.
+DO $thresholds$
 DECLARE
-  g record;
-  v jsonb;
-  v_prime jsonb;
-  v_floor integer;
-BEGIN
-  SELECT id, handedness, ruleset_snapshot, variant INTO g FROM public.cash_games WHERE id = p_game_id;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
-  END IF;
-  v := public.fn_cash_cluster_lightning_thresholds_probe(g.ruleset_snapshot -> 'lightning', g.handedness);
+  s text := pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure);
+  d constant text := $d$DECLARE g record;$d$;
+  e constant text := $e$DECLARE g record; v jsonb; v_prime jsonb; v_floor integer;$e$;
+  a constant text := $a$  RETURN public.fn_cash_cluster_lightning_thresholds_probe(g.ruleset_snapshot -> 'lightning', g.handedness)$a$;
+  b constant text := $b$  v := public.fn_cash_cluster_lightning_thresholds_probe(g.ruleset_snapshot -> 'lightning', g.handedness);
   -- LIGHTNING PRIME TIME REACHES ITS CROWD (20261218142726). Inside a ruled
   -- game's window and ramp the ON line is the owner's floor for that game
   -- (public.cash_lightning_prime_time.min_players) when it is below the
@@ -123,19 +116,14 @@ BEGIN
       v := v || jsonb_build_object('spec_on', v -> 'on', 'on', v_floor, 'prime_time', true);
     END IF;
   END IF;
-  RETURN v
-         || jsonb_build_object('game_id', g.id,
-              'lightning_allowed', public.fn_lightning_table_size_allowed(g.handedness)
-                                     AND public.fn_lightning_variant_allowed(g.variant))
-         || CASE WHEN NOT public.fn_lightning_table_size_allowed(g.handedness)
-                 THEN jsonb_build_object('reason', 'LIGHTNING_TABLE_SIZE_NOT_ALLOWED')
-                 WHEN NOT public.fn_lightning_variant_allowed(g.variant)
-                 THEN jsonb_build_object('reason', 'LIGHTNING_VARIANT_NOT_ALLOWED')
-                 ELSE '{}'::jsonb END;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.fn_cash_cluster_lightning_thresholds(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_cash_cluster_lightning_thresholds(uuid) TO service_role;
+  RETURN v$b$;
+BEGIN
+  IF (length(s) - length(replace(s, d, ''))) / length(d) <> 1
+     OR (length(s) - length(replace(s, a, ''))) / length(a) <> 1 THEN
+    RAISE EXCEPTION 'the threshold reader: a patch anchor was not found exactly once';
+  END IF;
+  EXECUTE replace(replace(s, d, e), a, b);
+END $thresholds$;
 
 -- ── 2. Before conversion a ruled game needs rings up to target plus one ────
 CREATE OR REPLACE FUNCTION public.fn_ca_lightning_pool_needs_ring(p_game_id uuid, p_exclude uuid DEFAULT NULL::uuid)
@@ -228,6 +216,36 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_targets() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_targets() TO service_role;
 
+-- ── 4b. A check closes only its own alert ─────────────────────────────────
+CREATE FUNCTION public.fn_lightning_alert_close(p_key text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+-- LIGHTNING PRIME TIME REACHES ITS CROWD (20261218142726): the five-minute
+-- check closes the operational alert it raised itself once it reads healthy,
+-- so the next failure is raised instead of hiding behind an open one. Only
+-- the check's own keys; any other key closes nothing. No money alert, no
+-- player, no obligation is read or closed here.
+DECLARE n integer;
+BEGIN
+  IF p_key IS NULL
+     OR p_key !~ '^lightning_(prime_time_(config|ramp|floor)|bomb_pot):[0-9a-f-]{36}$' THEN
+    RETURN 0;
+  END IF;
+  UPDATE public.financial_alerts fa
+     SET resolved = true, resolved_at = clock_timestamp(),
+         resolution = 'fn_lightning_prime_time_check read it healthy again.'
+   WHERE fa.source = 'lightning_alerts' AND fa.resolved IS NOT TRUE
+     AND fa.context ->> 'dedupe_key' = p_key;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.fn_lightning_alert_close(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_alert_close(text) TO service_role;
+
 -- ── 5. The check: can the ruling be met, is the ramp on time, is it met ────
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_check()
  RETURNS jsonb
@@ -277,11 +295,7 @@ BEGIN
         jsonb_build_object('fault', v_fault, 'min_players', r.min_players,
                            'target_players', r.target_players, 'thresholds', v_th));
     ELSE
-      UPDATE public.financial_alerts fa
-         SET resolved = true, resolved_at = clock_timestamp(),
-             resolution = 'fn_lightning_prime_time_check read it healthy again.'
-       WHERE fa.source = 'lightning_alerts' AND fa.resolved IS NOT TRUE
-         AND fa.context ->> 'dedupe_key' = v_key;
+      PERFORM public.fn_lightning_alert_close(v_key);
     END IF;
 
     -- (b) and (c): only inside the window and its ramp.
@@ -324,11 +338,7 @@ BEGIN
         jsonb_build_object('players', v_players, 'people', v_people, 'live_tables', v_tables,
                            'cluster_mode', g.cluster_mode, 'min_players', r.min_players));
     ELSE
-      UPDATE public.financial_alerts fa
-         SET resolved = true, resolved_at = clock_timestamp(),
-             resolution = 'fn_lightning_prime_time_check read it healthy again.'
-       WHERE fa.source = 'lightning_alerts' AND fa.resolved IS NOT TRUE
-         AND fa.context ->> 'dedupe_key' = v_key;
+      PERFORM public.fn_lightning_alert_close(v_key);
     END IF;
 
     v_key := 'lightning_prime_time_floor:' || r.game_id;
@@ -339,11 +349,7 @@ BEGIN
         jsonb_build_object('players', v_players, 'people', v_people, 'live_tables', v_tables,
                            'cluster_mode', g.cluster_mode, 'min_players', r.min_players));
     ELSIF v_ok AND v_in_window THEN
-      UPDATE public.financial_alerts fa
-         SET resolved = true, resolved_at = clock_timestamp(),
-             resolution = 'fn_lightning_prime_time_check read it healthy again.'
-       WHERE fa.source = 'lightning_alerts' AND fa.resolved IS NOT TRUE
-         AND fa.context ->> 'dedupe_key' = v_key;
+      PERFORM public.fn_lightning_alert_close(v_key);
     END IF;
     v_out := v_out || jsonb_build_object('game_id', r.game_id, 'players', v_players, 'people', v_people,
                                          'live_tables', v_tables, 'mode', g.cluster_mode,
@@ -439,8 +445,14 @@ EXCEPTION WHEN raise_exception THEN
 END $probe$;
 
 -- @probe-for: public.fn_lightning_prime_time_check
+-- @probe-for: public.fn_lightning_alert_close
 DO $probe$
 BEGIN
+  IF public.fn_lightning_alert_close(NULL) <> 0
+     OR public.fn_lightning_alert_close('anything else') <> 0
+     OR public.fn_lightning_alert_close('lightning_prime_time_floor:' || gen_random_uuid()) <> 0 THEN
+    RAISE EXCEPTION 'probe_alert_close_touched_a_row_it_does_not_own';
+  END IF;
   PERFORM public.fn_lightning_prime_time_check();
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
