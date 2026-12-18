@@ -103,7 +103,7 @@ export function VipSignupPlate({
       onClick={open}
       aria-label={[copy.label, copy.line, copy.pill].filter(Boolean).join('. ')}
     >
-      <VipChromeCrown size={40} />
+      <VipChromeCrown size={42} />
       <span className={styles.copy}>
         <span className={styles.label}>{copy.label}</span>
         <span className={styles.line}>{copy.line}</span>
