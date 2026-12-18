@@ -204,7 +204,10 @@ describe('PR C release-control hardening batch', () => {
 
     it('queries supabase_migrations.schema_migrations read-only before emitting queue-timeout REFUSED', () => {
       expect(script).toContain('ALREADY-APPLIED (drained by earlier run)');
-      expect(script).toContain('SELECT version FROM supabase_migrations.schema_migrations');
+      // 2026-12-17: the rows are judged by scripts/ci/migration-ledger-match.mjs, so a
+      // name row another file owns never answers ALREADY-APPLIED (20261217162721).
+      expect(script).toContain('SELECT version, name FROM supabase_migrations.schema_migrations');
+      expect(script).toContain('node scripts/ci/migration-ledger-match.mjs "$MIGRATION_FILE"');
       expect(script).toContain('supabase-prod-ca-2021.crt');
       expect(script).toContain('application_name: "apply-queue-already-check"');
       expect(script.indexOf('ALREADY-APPLIED (drained by earlier run)')).toBeLessThan(
@@ -225,6 +228,7 @@ describe('PR C release-control hardening batch', () => {
         dbRows: string;
         dbFail?: boolean;
         extraEnv?: Record<string, string>;
+        files?: string[];
       }) {
         const work = makeTemp('apply-queue-already-');
         const outFile = join(work, 'github-output');
@@ -234,6 +238,16 @@ describe('PR C release-control hardening batch', () => {
         mkdirSync(join(work, 'scripts/ci/certificates'), { recursive: true });
         writeFileSync(join(work, 'scripts/ci/certificates/supabase-prod-ca-2021.crt'), 'FAKE-CA\n');
         writeFileSync(outFile, '');
+        // The block pipes its rows through the shared ledger rule, which reads the
+        // migration listing: carry the two real modules and a listing.
+        for (const m of ['migration-ledger-match.mjs', 'same-name-migration-files.mjs'])
+          writeFileSync(
+            join(work, 'scripts/ci', m),
+            readFileSync(join(process.cwd(), 'scripts/ci', m), 'utf8')
+          );
+        mkdirSync(join(work, 'supabase/migrations'), { recursive: true });
+        for (const f of opts.files ?? ['20261211120000_sample_migration.sql'])
+          writeFileSync(join(work, 'supabase/migrations', f), '-- sample\n');
 
         // Stub pg module via NODE_PATH so the inline node -e check runs verbatim without network.
         const modDir = join(work, 'node_modules/pg');
@@ -287,11 +301,25 @@ ${patchedBlock}
       }
 
       // Already recorded -> exit 0, code=0, applied_count=0
-      const drained = runTimeoutBlock({ dbRows: '[{ version: "20261211120000" }]' });
+      const drained = runTimeoutBlock({
+        dbRows: '[{ version: "20261211120000", name: "sample_migration" }]',
+      });
       expect(drained.status, drained.stderr).toBe(0);
       expect(drained.output).toContain('code=0');
       expect(drained.output).toContain('applied_count=0');
       expect(drained.log).toContain('[apply] ALREADY-APPLIED (drained by earlier run)');
+
+      // Recorded only by NAME, and that row is another file's own version
+      // (20261217162721 vs 20261214041555) -> not this file's record: REFUSED.
+      const foreign = runTimeoutBlock({
+        dbRows: '[{ version: "20261201000000", name: "sample_migration" }]',
+        files: ['20261201000000_sample_migration.sql', '20261211120000_sample_migration.sql'],
+      });
+      expect(foreign.status).toBe(1);
+      expect(foreign.output).toContain('code=1');
+      expect(foreign.log).toContain(
+        '[apply] REFUSED: 1 earlier applier run(s) still active after 900s'
+      );
 
       // Not recorded -> exit 1, code=1, REFUSED
       const unapplied = runTimeoutBlock({ dbRows: '[]' });
