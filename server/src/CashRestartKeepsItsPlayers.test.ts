@@ -17,7 +17,7 @@ beforeAll(async () => {
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase.js'));
   errorReporter = await import('./services/errorReporter.js');
-});
+}, 60_000); // importing GameServer alone can pass 10s on a loaded CI runner
 
 beforeEach(() => {
   vi.stubEnv('DISABLE_HORSE_FLEET', 'false');
