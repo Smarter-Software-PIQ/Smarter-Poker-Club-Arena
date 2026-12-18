@@ -1,0 +1,8 @@
+{
+  "branch": "agent/agy-perf-w5/engine-ws-summary-and-memory",
+  "feature": "Engine WebSocket deflate threshold, background-table mux summary mode, and bounded diagnostic memory",
+  "holder": "agy-perf-overhaul-fc96ad2e",
+  "claimedAt": "2026-12-18T18:18:12.147Z",
+  "renewedAt": "2026-12-18T18:18:12.147Z",
+  "expiresAt": "2026-12-18T22:18:12.147Z"
+}
