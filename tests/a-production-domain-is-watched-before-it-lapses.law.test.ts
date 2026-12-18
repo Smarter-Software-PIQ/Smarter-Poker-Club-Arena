@@ -307,20 +307,24 @@ describe('the delivery-loss email does not share the failure domain, and carries
     expect(route.repeat_interval).toBe('24h');
   });
 
-  it('keeps the 30- and 21-day notices out of the hourly critical email', () => {
-    const quiet = routes.findIndex((r) =>
-      (r.matchers ?? []).includes(
-        'alertname=~"DomainRegistrationExpiresWithin30Days|DomainRegistrationExpiresWithin21Days"'
-      )
-    );
-    const critical = routes.findIndex(
-      (r) => r.receiver === 'email-critical' && (r.matchers ?? []).includes('severity="critical"')
-    );
-    expect(quiet).toBeGreaterThan(-1);
-    expect(quiet).toBeLessThan(critical);
-    expect(routes[quiet].receiver).toBe('null-receiver');
-    expect(routes[quiet].continue).toBe(false);
-  });
+  it.each(['DomainRegistrationExpiresWithin30Days', 'DomainRegistrationExpiresWithin21Days'])(
+    'keeps %s out of the hourly critical email on its own exact-match route',
+    (alertname) => {
+      // The deploy's routing guard compares exact matchers only. Folding the
+      // live 30-day matcher into a regex read as deleting it and refused the
+      // 2026-12-17 monitoring deploy, so each notice keeps its own route.
+      const quiet = routes.findIndex((r) =>
+        (r.matchers ?? []).includes(`alertname="${alertname}"`)
+      );
+      const critical = routes.findIndex(
+        (r) => r.receiver === 'email-critical' && (r.matchers ?? []).includes('severity="critical"')
+      );
+      expect(quiet).toBeGreaterThan(-1);
+      expect(quiet).toBeLessThan(critical);
+      expect(routes[quiet].receiver).toBe('null-receiver');
+      expect(routes[quiet].continue).toBe(false);
+    }
+  );
 });
 
 describe('a lapsing domain or certificate reaches the owner (20261217184459)', () => {
