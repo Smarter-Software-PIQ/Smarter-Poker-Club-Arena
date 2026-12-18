@@ -257,6 +257,8 @@ interface Motor {
   gain: GainNode;
   /** Everything that must be stopped when the voice ends. */
   sources: AudioScheduledSourceNode[];
+  /** Transient downstream nodes disconnected once all sources end. */
+  nodes: AudioNode[];
   /** When the sound switch was last consulted, in Date.now() ms. */
   checkedMs: number;
   /** The last target written, so an unchanged frame writes nothing. */
@@ -335,9 +337,12 @@ class SoundService {
     o1: OscillatorNode;
     o2: OscillatorNode;
     lfo: OscillatorNode;
+    lfoGain: GainNode;
     gain: GainNode;
     lp: BiquadFilterNode;
   } | null = null;
+  private noiseBufferCache = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
+  private noisePrngState = 0x9e3779b9;
   private timerWarningInterval: number | null = null;
 
   // Sound priority system: tracks the highest-priority sound played this frame
@@ -756,14 +761,92 @@ class SoundService {
 
   // ─── Internal Helpers ────────────────────────────────────────────────
 
+  /**
+   * Quantize duration into reusable millisecond buckets so repeated deals,
+   * folds, chip splashes, and crackles reuse pre-computed white-noise
+   * AudioBuffers per AudioContext without main-thread sample-loop stalls.
+   */
+  private quantizeNoiseDurationMs(seconds: number): number {
+    const ms = Math.max(10, Math.ceil(seconds * 1000));
+    if (ms <= 250) return Math.ceil(ms / 5) * 5;
+    return Math.ceil(ms / 50) * 50;
+  }
+
+  private getCachedNoiseBuffer(seconds: number): AudioBuffer {
+    const ctx = this.ctx!;
+    const bucketMs = this.quantizeNoiseDurationMs(seconds);
+    let byBucket = this.noiseBufferCache.get(ctx);
+    if (!byBucket) {
+      byBucket = new Map<number, AudioBuffer>();
+      this.noiseBufferCache.set(ctx, byBucket);
+    }
+    const existing = byBucket.get(bucketMs);
+    if (existing) return existing;
+
+    const sampleCount = Math.max(1, Math.floor((ctx.sampleRate * bucketMs) / 1000));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    const len = Math.min(sampleCount, data.length);
+    let state = this.noisePrngState | 1;
+    for (let i = 0; i < len; i++) {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      data[i] = (state >>> 0) / 2147483648 - 1;
+    }
+    this.noisePrngState = state;
+    byBucket.set(bucketMs, buffer);
+    return buffer;
+  }
+
+  /** Test/diagnostic seam: count cached noise buckets on the active AudioContext. */
+  __cachedNoiseBufferCount(): number {
+    if (!this.ctx) return 0;
+    return this.noiseBufferCache.get(this.ctx)?.size ?? 0;
+  }
+
+  /**
+   * Disconnect a one-shot source and its transient downstream nodes when
+   * playback finishes so completed subgraphs never accumulate on masterGain.
+   */
+  private releaseNodesOnEnded(
+    source: AudioScheduledSourceNode,
+    ...downstream: Array<AudioNode | null | undefined>
+  ): void {
+    const prev = source.onended;
+    source.onended = (ev) => {
+      if (typeof prev === 'function') {
+        try {
+          prev.call(source, ev);
+        } catch {
+          /* ignore */
+        }
+      }
+      try {
+        source.disconnect();
+      } catch {
+        /* ignore */
+      }
+      for (const node of downstream) {
+        if (!node) continue;
+        try {
+          node.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }
+
+  private safeStopBufferSource(source: AudioBufferSourceNode, when: number): void {
+    if (typeof source.stop === 'function') {
+      source.stop(when);
+    }
+  }
+
   private createNoiseBurst(time: number, duration: number, volume = 0.2, filterFreq = 1000) {
     if (!this.ctx) return;
-    const bufferSize = Math.floor(this.ctx.sampleRate * duration);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
+    const buffer = this.getCachedNoiseBuffer(duration);
 
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
@@ -779,7 +862,9 @@ class SoundService {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(noise, filter, gain);
     noise.start(time);
+    this.safeStopBufferSource(noise, time + duration);
   }
 
   /**
@@ -808,12 +893,7 @@ class SoundService {
     q = 0.9
   ) {
     if (!this.ctx) return;
-    const bufferSize = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
+    const buffer = this.getCachedNoiseBuffer(duration);
 
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
@@ -841,8 +921,9 @@ class SoundService {
     band.connect(highpass);
     highpass.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(noise, band, highpass, gain);
     noise.start(time);
-    noise.stop(time + duration);
+    this.safeStopBufferSource(noise, time + duration);
   }
 
   private playTone(
@@ -866,6 +947,7 @@ class SoundService {
 
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
 
     osc.start(t);
     osc.stop(t + duration);
@@ -897,6 +979,7 @@ class SoundService {
 
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
 
     osc.start(at);
     osc.stop(at + duration);
@@ -980,6 +1063,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t + 0.3);
     osc.stop(t + 0.38);
   }
@@ -1002,6 +1086,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t + 0.14);
     osc.stop(t + 0.2);
     haptic.light();
@@ -1055,6 +1140,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t + 0.14);
     osc.stop(t + 0.42);
     // shimmer
@@ -1120,6 +1206,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.06);
 
@@ -1135,6 +1222,7 @@ class SoundService {
       gain2.gain.exponentialRampToValueAtTime(0.001, t2 + 0.05);
       osc2.connect(gain2);
       gain2.connect(this.out);
+      this.releaseNodesOnEnded(osc2, gain2);
       osc2.start(t2);
       osc2.stop(t2 + 0.05);
     }, 35);
@@ -1204,10 +1292,7 @@ class SoundService {
      * beat later for the two cards. Quieter and lighter than before (0.11
      * peak vs 0.18) so folding never out-shouts the action.
      */
-    const bufferSize = Math.floor(this.ctx!.sampleRate * 0.26);
-    const buffer = this.ctx!.createBuffer(1, bufferSize, this.ctx!.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const buffer = this.getCachedNoiseBuffer(0.26);
 
     const noise = this.ctx!.createBufferSource();
     noise.buffer = buffer;
@@ -1228,8 +1313,9 @@ class SoundService {
     noise.connect(band);
     band.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(noise, band, gain);
     noise.start(t);
-    noise.stop(t + 0.26);
+    this.safeStopBufferSource(noise, t + 0.26);
 
     // The second card, a beat behind the first.
     this.createNoiseBurst(t + 0.06, 0.12, 0.045, 1600);
@@ -1294,6 +1380,7 @@ class SoundService {
     bassGain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
     bass.connect(bassGain);
     bassGain.connect(this.out);
+    this.releaseNodesOnEnded(bass, bassGain);
     bass.start(t);
     bass.stop(t + 0.4);
 
@@ -1314,6 +1401,7 @@ class SoundService {
           g.gain.exponentialRampToValueAtTime(0.001, tc + 0.05);
           osc.connect(g);
           g.connect(this.out);
+          this.releaseNodesOnEnded(osc, g);
           osc.start(tc);
           osc.stop(tc + 0.05);
         },
@@ -1331,6 +1419,7 @@ class SoundService {
     tensionGain.gain.linearRampToValueAtTime(0.001, t + 0.5);
     tension.connect(tensionGain);
     tensionGain.connect(this.out);
+    this.releaseNodesOnEnded(tension, tensionGain);
     tension.start(t + 0.15);
     tension.stop(t + 0.5);
 
@@ -1358,6 +1447,7 @@ class SoundService {
 
       osc.connect(gain);
       gain.connect(this.out);
+      this.releaseNodesOnEnded(osc, gain);
       osc.start(startTime);
       osc.stop(startTime + 0.5);
     });
@@ -1415,6 +1505,7 @@ class SoundService {
 
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.6);
 
@@ -1429,6 +1520,7 @@ class SoundService {
 
     osc2.connect(gain2);
     gain2.connect(this.out);
+    this.releaseNodesOnEnded(osc2, gain2);
     osc2.start(t);
     osc2.stop(t + 0.4);
 
@@ -1454,6 +1546,7 @@ class SoundService {
 
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.05);
 
@@ -1500,6 +1593,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.1);
 
@@ -1529,6 +1623,7 @@ class SoundService {
 
       osc.connect(gain);
       gain.connect(this.out);
+      this.releaseNodesOnEnded(osc, gain);
       osc.start(start);
       osc.stop(start + 0.3);
     });
@@ -1559,6 +1654,7 @@ class SoundService {
 
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.04);
 
@@ -1615,6 +1711,7 @@ class SoundService {
         g.gain.exponentialRampToValueAtTime(0.001, tc + 0.04);
         osc.connect(g);
         g.connect(this.out);
+        this.releaseNodesOnEnded(osc, g);
         osc.start(tc);
         osc.stop(tc + 0.04);
       }, i * 25);
@@ -1644,6 +1741,7 @@ class SoundService {
     osc.frequency.setValueAtTime(880, now);
     osc.frequency.setValueAtTime(1100, now + 0.08);
     osc.connect(gain);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(now);
     osc.stop(now + 0.15);
     haptic.light();
@@ -1664,6 +1762,7 @@ class SoundService {
     osc.frequency.setValueAtTime(1100, now);
     osc.frequency.setValueAtTime(820, now + 0.08);
     osc.connect(gain);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -1686,6 +1785,7 @@ class SoundService {
       env.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.04);
       osc.connect(env);
       env.connect(gain);
+      this.releaseNodesOnEnded(osc, env, i === 1 ? gain : null);
       osc.start(now + i * 0.07);
       osc.stop(now + i * 0.07 + 0.05);
     }
@@ -1713,6 +1813,7 @@ class SoundService {
       osc.frequency.value = freq;
       osc.connect(env);
       env.connect(gain);
+      this.releaseNodesOnEnded(osc, env, i === 1 ? gain : null);
       osc.start(now + i * 0.12);
       osc.stop(now + i * 0.12 + 0.3);
     });
@@ -1741,6 +1842,7 @@ class SoundService {
       osc.frequency.value = freq;
       osc.connect(env);
       env.connect(gain);
+      this.releaseNodesOnEnded(osc, env, i === 2 ? gain : null);
       osc.start(now + i * 0.1);
       osc.stop(now + i * 0.1 + 0.25);
     });
@@ -1831,6 +1933,7 @@ class SoundService {
       lfoGain.gain.value = 28;
       lfo.connect(lfoGain);
       lfoGain.connect(whistle.frequency);
+      this.releaseNodesOnEnded(lfo, lfoGain);
       lfo.start(t);
       lfo.stop(t + DROP);
 
@@ -1840,6 +1943,7 @@ class SoundService {
       wGain.gain.exponentialRampToValueAtTime(0.001, t + DROP);
       whistle.connect(wGain);
       wGain.connect(this.out);
+      this.releaseNodesOnEnded(whistle, wGain);
       whistle.start(t);
       whistle.stop(t + DROP);
     }
@@ -1856,6 +1960,7 @@ class SoundService {
     thGain.gain.exponentialRampToValueAtTime(0.001, t + DROP + 0.18);
     thump.connect(thGain);
     thGain.connect(this.out);
+    this.releaseNodesOnEnded(thump, thGain);
     thump.start(t + DROP);
     thump.stop(t + DROP + 0.18);
 
@@ -1902,15 +2007,13 @@ class SoundService {
     subGain.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
     sub.connect(subGain);
     subGain.connect(this.out);
+    this.releaseNodesOnEnded(sub, subGain);
     sub.start(t);
     sub.stop(t + 1.8);
 
     // Low rumble bed (filtered noise under 200Hz, same slow attack)
     const dur = 1.6;
-    const bufferSize = Math.floor(this.ctx!.sampleRate * dur);
-    const buffer = this.ctx!.createBuffer(1, bufferSize, this.ctx!.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const buffer = this.getCachedNoiseBuffer(dur);
     const noise = this.ctx!.createBufferSource();
     noise.buffer = buffer;
     const lp = this.ctx!.createBiquadFilter();
@@ -1923,7 +2026,9 @@ class SoundService {
     noise.connect(lp);
     lp.connect(nGain);
     nGain.connect(this.out);
+    this.releaseNodesOnEnded(noise, lp, nGain);
     noise.start(t);
+    this.safeStopBufferSource(noise, t + dur);
 
     haptic.bombPot();
   }
@@ -2006,6 +2111,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.15);
 
@@ -2028,6 +2134,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.08);
 
@@ -2046,6 +2153,7 @@ class SoundService {
       g2.gain.exponentialRampToValueAtTime(0.001, tc + 0.05);
       osc2.connect(g2);
       g2.connect(this.out);
+      this.releaseNodesOnEnded(osc2, g2);
       osc2.start(tc);
       osc2.stop(tc + 0.05);
     }, 60);
@@ -2070,6 +2178,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.17);
   }
@@ -2115,6 +2224,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(t);
     osc.stop(t + 0.17);
 
@@ -2363,7 +2473,7 @@ class SoundService {
 
     // Two bandpass "formants" in parallel. One filter is a buzz; two is a
     // vowel, and moving them is what turns "K" into "O".
-    const mk = (f0: number, f1: number, q: number, gain: number) => {
+    const mk = (f0: number, f1: number, q: number, gain: number): [BiquadFilterNode, GainNode] => {
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.Q.value = q;
@@ -2373,10 +2483,10 @@ class SoundService {
       g.gain.value = gain;
       osc.connect(bp);
       bp.connect(g);
-      return g;
+      return [bp, g];
     };
-    const f1 = mk(640, 230, 6, 1);
-    const f2 = mk(1000, 650, 8, 0.7);
+    const [bp1, f1] = mk(640, 230, 6, 1);
+    const [bp2, f2] = mk(1000, 650, 8, 0.7);
 
     // The envelope: a fast attack, a held shout, then a tail. Measured rms
     // climbs to peak inside 60ms and holds for ~150ms before falling away.
@@ -2389,6 +2499,7 @@ class SoundService {
     f1.connect(amp);
     f2.connect(amp);
     amp.connect(this.out);
+    this.releaseNodesOnEnded(osc, bp1, f1, bp2, f2, amp);
 
     osc.start(at);
     osc.stop(end + 0.02);
@@ -2459,7 +2570,7 @@ class SoundService {
     o2.start(t);
     lfo.start(t);
 
-    this.spinBed = { o1, o2, lfo, gain, lp };
+    this.spinBed = { o1, o2, lfo, lfoGain, gain, lp };
     haptic.medium();
   }
 
@@ -2500,6 +2611,9 @@ class SoundService {
     if (!bed || !this.ctx) return;
     const t = this.ctx.currentTime;
     try {
+      this.releaseNodesOnEnded(bed.o1, bed.lp, bed.gain);
+      this.releaseNodesOnEnded(bed.o2);
+      this.releaseNodesOnEnded(bed.lfo, bed.lfoGain);
       bed.gain.gain.cancelScheduledValues(t);
       bed.gain.gain.setValueAtTime(Math.max(0.0001, bed.gain.gain.value), t);
       bed.gain.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.01, fadeSec));
@@ -2549,8 +2663,9 @@ class SoundService {
     noise.connect(lp);
     lp.connect(ng);
     ng.connect(this.out);
+    this.releaseNodesOnEnded(noise, lp, ng);
     noise.start(t0);
-    noise.stop(t0 + dur + 0.4);
+    this.safeStopBufferSource(noise, t0 + dur + 0.4);
 
     /* One click per peg the light actually crosses.
 
@@ -2611,8 +2726,9 @@ class SoundService {
     src.connect(bp);
     bp.connect(g);
     g.connect(this.out);
+    this.releaseNodesOnEnded(src, bp, g);
     src.start(at);
-    src.stop(at + 0.04);
+    this.safeStopBufferSource(src, at + 0.04);
 
     const ring = this.ctx.createOscillator();
     const rg = this.ctx.createGain();
@@ -2622,18 +2738,14 @@ class SoundService {
     rg.gain.exponentialRampToValueAtTime(0.0001, at + 0.033);
     ring.connect(rg);
     rg.connect(this.out);
+    this.releaseNodesOnEnded(ring, rg);
     ring.start(at);
     ring.stop(at + 0.05);
   }
 
-  /** White noise of a given length. */
+  /** White noise of a given length (reused per AudioContext + quantized duration bucket). */
   private noiseBuffer(seconds: number): AudioBuffer {
-    const ctx = this.ctx!;
-    const n = Math.max(1, Math.floor(ctx.sampleRate * seconds));
-    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
-    return buf;
+    return this.getCachedNoiseBuffer(seconds);
   }
 
   /**
@@ -2693,6 +2805,7 @@ class SoundService {
     ];
     const CHORD = [261.63, 329.63, 392.0, 523.25];
 
+    let remainingVoices = CHORD.length * 2;
     CHORD.forEach((f, vi) => {
       [-9, 9].forEach((cents, di) => {
         const osc = ctx.createOscillator();
@@ -2709,6 +2822,7 @@ class SoundService {
         vibGain.gain.linearRampToValueAtTime(5.5, t + 0.9);
         vib.connect(vibGain);
         vibGain.connect(osc.detune);
+        this.releaseNodesOnEnded(vib, vibGain);
         vib.start(t);
         vib.stop(t + 3.8);
 
@@ -2717,6 +2831,7 @@ class SoundService {
         voice.gain.value = 0.055 / (1 + vi * 0.35);
         osc.connect(voice);
 
+        const formantNodes: AudioNode[] = [];
         FORMANTS.forEach(([freq, amp, q]) => {
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
@@ -2727,6 +2842,7 @@ class SoundService {
           voice.connect(bp);
           bp.connect(fg);
           fg.connect(bus);
+          formantNodes.push(bp, fg);
         });
 
         // A trace of unfiltered source keeps it from sounding hollow.
@@ -2734,6 +2850,20 @@ class SoundService {
         dry.gain.value = 0.05;
         voice.connect(dry);
         dry.connect(bus);
+
+        this.releaseNodesOnEnded(osc, voice, dry, ...formantNodes);
+        const prevEnded = osc.onended;
+        osc.onended = (ev) => {
+          if (typeof prevEnded === 'function') prevEnded.call(osc, ev);
+          remainingVoices -= 1;
+          if (remainingVoices <= 0) {
+            try {
+              bus.disconnect();
+            } catch {
+              /* ignore */
+            }
+          }
+        };
 
         osc.start(t);
         osc.stop(t + 3.8);
@@ -2792,6 +2922,7 @@ class SoundService {
     osc.connect(lp);
     lp.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, lp, gain);
     osc.start(t + 0.1);
     osc.stop(t + 2.15);
 
@@ -2826,6 +2957,7 @@ class SoundService {
       osc.connect(bp);
       bp.connect(gain);
       gain.connect(this.out);
+      this.releaseNodesOnEnded(osc, bp, gain);
       osc.start(t + 0.05);
       osc.stop(t + 0.9);
     });
@@ -2857,6 +2989,7 @@ class SoundService {
     subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
     sub.connect(subGain);
     subGain.connect(this.out);
+    this.releaseNodesOnEnded(sub, subGain);
     sub.start(t);
     sub.stop(t + 0.7);
 
@@ -2885,11 +3018,7 @@ class SoundService {
 
     // Suspense: rising filtered noise
     const noise = this.ctx!.createBufferSource();
-    const bufferSize = Math.floor(this.ctx!.sampleRate * 0.5);
-    const buffer = this.ctx!.createBuffer(1, bufferSize, this.ctx!.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-    noise.buffer = buffer;
+    noise.buffer = this.getCachedNoiseBuffer(0.5);
     const filter = this.ctx!.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(500, t);
@@ -2901,7 +3030,9 @@ class SoundService {
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.out);
+    this.releaseNodesOnEnded(noise, filter, nGain);
     noise.start(t);
+    this.safeStopBufferSource(noise, t + 0.5);
 
     // Reveal: bright major chord burst at peak
     const chord = [1046.5, 1318.51, 1567.98]; // C6, E6, G6
@@ -2968,7 +3099,11 @@ class SoundService {
     const stop = () => {
       if (!this.arenaScores.delete(stop)) return;
       abort.abort();
-      source.disconnect();
+      try {
+        source.disconnect();
+      } catch {
+        /* ignore */
+      }
     };
     this.arenaScores.add(stop);
     source.onended = stop;
@@ -3042,6 +3177,7 @@ class SoundService {
           g.gain.exponentialRampToValueAtTime(0.001, tc + 0.05);
           osc.connect(g);
           g.connect(this.out);
+          this.releaseNodesOnEnded(osc, g);
           osc.start(tc);
           osc.stop(tc + 0.05);
         },
@@ -3127,10 +3263,11 @@ class SoundService {
     return this.ensureContext();
   }
 
-  /** 1.2 s of white noise, filled once and shared by every short hit. */
+  /** 1.2 s of white noise, filled once per AudioContext and shared by every short hit. */
   private grainBuffer(): AudioBuffer {
-    if (!this.grain) this.grain = this.noiseBuffer(1.2);
-    return this.grain;
+    const next = this.getCachedNoiseBuffer(1.2);
+    this.grain = next;
+    return next;
   }
 
   /** A filtered slice of the shared grain: a click, a clop, a crack or a rumble. */
@@ -3158,6 +3295,7 @@ class SoundService {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(src, filter, gain);
     // A different slice of the grain each time, so repeated hits are not clones.
     src.start(at, Math.random() * (1.2 - dur), dur + 0.02);
   }
@@ -3175,6 +3313,7 @@ class SoundService {
     gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
     osc.connect(gain);
     gain.connect(this.out);
+    this.releaseNodesOnEnded(osc, gain);
     osc.start(at);
     osc.stop(at + duration + 0.02);
   }
@@ -3241,6 +3380,7 @@ class SoundService {
       band,
       gain,
       sources: [a, b, lfo, air],
+      nodes: [lfoGain, band, airGain, lp, gain],
       checkedMs: Date.now(),
       hz: 0,
       level: 0,
@@ -3293,10 +3433,32 @@ class SoundService {
     const t = this.ctx.currentTime;
     const fade = Math.max(0.02, fadeSec);
     try {
+      let remaining = motor.sources.length;
+      for (const source of motor.sources) {
+        source.onended = () => {
+          try {
+            source.disconnect();
+          } catch {
+            /* ignore */
+          }
+          remaining -= 1;
+          if (remaining <= 0) {
+            for (const node of motor.nodes) {
+              try {
+                node.disconnect();
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        };
+      }
       motor.gain.gain.cancelScheduledValues(t);
       motor.gain.gain.setValueAtTime(Math.max(0.0001, motor.gain.gain.value), t);
       motor.gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
-      for (const source of motor.sources) source.stop(t + fade + 0.05);
+      for (const source of motor.sources) {
+        if (typeof source.stop === 'function') source.stop(t + fade + 0.05);
+      }
     } catch {
       /* already stopped */
     }
@@ -3383,6 +3545,7 @@ class SoundService {
     tone.connect(this.out);
     const NOTES = [523.25, 659.25, 783.99, 1046.5];
     const hold = 1.1 * s;
+    let remaining = NOTES.length * 2;
     NOTES.forEach((f, i) => {
       const at = t + i * 0.09 * s;
       const end = i === 0 ? at + 0.22 * s : t + hold;
@@ -3398,6 +3561,24 @@ class SoundService {
         g.gain.exponentialRampToValueAtTime(0.0001, end);
         osc.connect(g);
         g.connect(bus);
+        this.releaseNodesOnEnded(osc, g);
+        const prevEnded = osc.onended;
+        osc.onended = (ev) => {
+          if (typeof prevEnded === 'function') prevEnded.call(osc, ev);
+          remaining -= 1;
+          if (remaining <= 0) {
+            try {
+              bus.disconnect();
+            } catch {
+              /* ignore */
+            }
+            try {
+              tone.disconnect();
+            } catch {
+              /* ignore */
+            }
+          }
+        };
         osc.start(at);
         osc.stop(end + 0.05);
       });
@@ -3501,16 +3682,18 @@ class SoundService {
     wobble.frequency.setValueAtTime(26, t);
     wobbleGain.gain.setValueAtTime(38, t);
     wobble.connect(wobbleGain);
-    [1240, 1335].forEach((f) => {
+    [1240, 1335].forEach((f, idx) => {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(f, t);
       osc.frequency.linearRampToValueAtTime(f * 0.9, t + dur);
       wobbleGain.connect(osc.frequency);
       osc.connect(band);
+      this.releaseNodesOnEnded(osc, idx === 1 ? band : null, idx === 1 ? bus : null);
       osc.start(t);
       osc.stop(t + dur + 0.05);
     });
+    this.releaseNodesOnEnded(wobble, wobbleGain);
     wobble.start(t);
     wobble.stop(t + dur + 0.05);
     this.grainBurst(t, dur, 0.06, 'bandpass', 2400, 1.2);
@@ -3535,11 +3718,12 @@ class SoundService {
     bus.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
     lp.connect(bus);
     bus.connect(this.out);
-    [392, 493.88].forEach((f) => {
+    [392, 493.88].forEach((f, idx) => {
       const osc = ctx.createOscillator();
       osc.type = 'square';
       osc.frequency.setValueAtTime(f, t);
       osc.connect(lp);
+      this.releaseNodesOnEnded(osc, idx === 1 ? lp : null, idx === 1 ? bus : null);
       osc.start(t);
       osc.stop(t + 0.38);
     });

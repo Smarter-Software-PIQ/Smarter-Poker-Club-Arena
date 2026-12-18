@@ -229,12 +229,12 @@ describe('Arena game-card creation', () => {
       mtt: {
         id: 'shark-mtt-v2',
         version: 2,
-        mobileAsset: /mtt\/cash-style-v3\/chassis\.png$/,
+        mobileAsset: /mtt\/cash-style-v3\/chassis-opt-v1\.webp$/,
       },
       nlh: {
         id: 'spade-nlh-premium-v1',
         version: 1,
-        mobileAsset: /nlh\/spade-nlh-premium-v1\/chassis-alpha-v2\.png$/,
+        mobileAsset: /nlh\/spade-nlh-premium-v1\/chassis-alpha-v2-opt-v1\.webp$/,
       },
       plo: {
         id: 'spade-plo-premium-v1',
@@ -262,7 +262,7 @@ describe('Arena game-card creation', () => {
       expect(resolved.skin.lifecycle).toBe('approved');
       expect(resolved.skin.version).toBe(approved.version);
       expect(resolved.skin.desktop.asset).toMatch(
-        family === 'mtt' ? /cash-style-v3\/chassis\.png$/ : /shell-desktop-v2\.webp$/
+        family === 'mtt' ? /cash-style-v3\/chassis-opt-v1\.webp$/ : /shell-desktop-v2\.webp$/
       );
       expect(resolved.skin.mobile.asset).toMatch(approved.mobileAsset);
       expect(Object.keys(resolved.template.zones).length).toBeGreaterThanOrEqual(5);

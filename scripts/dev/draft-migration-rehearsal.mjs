@@ -20,15 +20,19 @@ export const INSTALLED = 0;
 export const REFUSED = 1;
 export const UNKNOWN = 3;
 
-// The job names in window-migrations-install-before-merge.yml. Two of them are
-// required checks (scripts/ci/apply-main-ruleset.mjs), so they never change.
+// The job names in window-migrations-install-before-merge.yml. Three of them
+// are required checks (scripts/ci/apply-main-ruleset.mjs), so they never
+// change. `ordinary` (2026-12-18) proves a draft's ordinary migrations and
+// plays the Lightning prime-time evening before a pull request exists.
 export const JOBS = {
   scope: 'Which migrations this pull request changes',
   capture: "Capture production's schema (read-only)",
   captureGuards: "Capture what production's DDL guards read (read-only)",
   rehearse: "Window migrations install against production's schema",
+  ordinary: "Ordinary migrations apply, probe and prove on production's schema",
   guards: "Production's DDL guards pass before merge",
 };
+const JUDGES = ['rehearse', 'ordinary', 'guards'];
 
 // The step of the rehearse job that runs the draft's verify query.
 export const VERIFY_STEP = "Run the draft's verify query against the schema-only copy";
@@ -94,12 +98,13 @@ export function verdict(run) {
         reason: `job "${JOBS[key]}" ended ${got[key] || 'without a conclusion'}`,
       };
   }
-  if (got.rehearse === 'success' && got.guards === 'success')
+  if (JUDGES.every((k) => got[k] === 'success'))
     return {
       code: INSTALLED,
-      reason: "the draft installed against production's schema and passed its DDL guards",
+      reason:
+        "the draft installed against production's schema, proved its ordinary migrations and passed its DDL guards",
     };
-  const failed = ['rehearse', 'guards'].filter((k) => got[k] === 'failure');
+  const failed = JUDGES.filter((k) => got[k] === 'failure');
   if (failed.length) {
     // The verify query runs after the install. When it is the step that
     // failed, the migrations installed and the query's verdict is the refusal
@@ -116,7 +121,10 @@ export function verdict(run) {
     );
     return { code: REFUSED, reason: `refused by: ${names.join('; ')}` };
   }
-  return { code: UNKNOWN, reason: `rehearse ended ${got.rehearse}, guards ended ${got.guards}` };
+  return {
+    code: UNKNOWN,
+    reason: `rehearse ended ${got.rehearse}, ordinary ended ${got.ordinary}, guards ended ${got.guards}`,
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -74,6 +74,12 @@
       "kind": "mirror",
       "via": "financial_alerts resolution (fn_ca_incident_resolution_reaches_the_alerts)"
     },
+    "home-games-safety": {
+      "kind": "in-function",
+      "resolvers": ["hg_resolve_page", "hg_resolve_safety_alert", "hg_review_age_flag"],
+      "since": "20261218041100_home_game_round3 (Home Games round three)",
+      "condition": "staff resolve the safety report (hg_resolve_safety_alert) or review the age flag (hg_review_age_flag); hg_resolve_page records the resolved twin and resolves the firing row"
+    },
     "home-games-ops": {
       "kind": "in-function",
       "resolvers": ["hg_ops_signal"],
@@ -118,6 +124,10 @@
       "kind": "informational",
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "reason": "a single follow-up recorded once on 2026-11-02 (issue #9413); no producer records it again, and the Z2 migration resolved that row after checking the live fn_ca_engine_release_stall_check declares v_open uuid"
+    },
+    "hetzner-network-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_hetzner_network_report", "fn_ca_hetzner_network_watch"]
     },
     "migration-install-watch": {
       "kind": "in-function",

@@ -203,11 +203,34 @@ jobs:
           echo "LIVE_SHA=$REQUESTED_CLIENT_SHA" >> "$GITHUB_ENV"
       - name: Install locked verifier dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      # A LATER PUBLISH IS NOT A DEFECT IN THIS ONE (2026-12-18). Two of the
+      # four red hero proofs on 2026-12-17 only said that production had
+      # already moved to a newer release: that publish sends its own proof. The
+      # desktop layout proof below stands down the same way. A release that is
+      # not a forward one from the requested client is still a hard red.
+      - name: Confirm production still serves the requested client
+        id: live
+        run: |
+          set -euo pipefail
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info)
+          if [ "$SERVED" = "$LIVE_SHA" ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"
+          echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
+          echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
+          echo 'ready=false' >> "$GITHUB_OUTPUT"
       - name: Install Chromium only
+        if: steps.live.outputs.ready == 'true'
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
       - name: Verify loss, small chop and sole win on the published client
+        id: proof
+        if: steps.live.outputs.ready == 'true'
         env:
           BASE_URL: https://smarter.poker/hub/club-arena/
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -216,11 +239,29 @@ jobs:
           GAMEPLAY_CUSTOMIZATION_CERTIFICATION: '1'
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/hero-celebration.json
-        run: >-
-          npx playwright test --config=playwright.hero-celebration.config.ts
-          --workers=1 --retries=0 --reporter=line,json
-          --output=test-results/hero-celebration
+        run: |
+          set +e
+          npx playwright test --config=playwright.hero-celebration.config.ts \
+            --workers=1 --retries=0 --reporter=line,json \
+            --output=test-results/hero-celebration
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then
+            echo 'verdict=passed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only a publish that landed DURING the proof is no verdict. An
+          # unreadable answer, the same release or a rollback keeps the red.
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info) || exit "$code"
+          [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the proof"
+          echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
+          echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
       - name: Require an executed passing celebration case
+        if: steps.proof.outputs.verdict == 'passed'
         run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/hero-celebration.json
       - name: Retain scoped celebration evidence
         if: always()

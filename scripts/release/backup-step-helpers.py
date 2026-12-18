@@ -336,6 +336,51 @@ def cmd_filter_active_backup_runs(args: argparse.Namespace) -> int:
     return 0
 
 
+# A HOST THAT STOPS ANSWERING IS NO VERDICT (2026-12-18, run 50274149704).
+# The Backup host stopped answering mid-soak at 10:50:53Z (the live engine
+# went dark in the same second: a provider-level outage, not the build). The
+# session ended with ssh's own "Timeout, server ... not responding", no
+# certificate was printed, and the run published `failure` "Backup Engine
+# refused: see run", which reads as a refusal of the build. ssh exits 255
+# only for its own transport errors; with no certificate line and one of
+# ssh's transport messages at the end of the session, nothing was learned
+# about the build. The caller reports `error` naming the host, which never
+# replaces a success and is retried on the next cycle.
+CERT_SCHEMA_PREFIX = '{"schema": "club-arena-standby-certificate/v1"'
+SSH_TRANSPORT_LOSS = (
+    "not responding",
+    "Connection timed out",
+    "Connection refused",
+    "Connection reset by peer",
+    "Connection closed by",
+    "No route to host",
+    "Network is unreachable",
+    "Broken pipe",
+    "port 22: Operation timed out",
+)
+
+
+def host_lost(session: str, ssh_rc: int) -> bool:
+    if ssh_rc != 255:
+        return False
+    lines = [ln for ln in session.splitlines() if ln.strip()]
+    if any(ln.startswith(CERT_SCHEMA_PREFIX) for ln in lines):
+        return False
+    tail = lines[-3:]
+    return any(msg in ln for ln in tail for msg in SSH_TRANSPORT_LOSS)
+
+
+def cmd_host_lost(args: argparse.Namespace) -> int:
+    try:
+        session = Path(args.session).read_text(encoding="utf-8", errors="replace")
+        rc = int(args.ssh_rc)
+    except (OSError, ValueError):
+        print("")
+        return 0
+    print("hostlost" if host_lost(session, rc) else "")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -386,6 +431,11 @@ def build_parser() -> argparse.ArgumentParser:
     s9.add_argument("--now", type=int, default=None)
     s9.add_argument("--count-only", action="store_true")
     s9.set_defaults(func=cmd_filter_active_backup_runs)
+
+    s10 = sub.add_parser("host-lost")
+    s10.add_argument("session")
+    s10.add_argument("ssh_rc")
+    s10.set_defaults(func=cmd_host_lost)
 
     return p
 

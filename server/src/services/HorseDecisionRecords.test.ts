@@ -1,15 +1,16 @@
 /**
  * The decision-record writer (HorseDecisionRecords.ts) can never fail, delay or change a hand: it never rejects and
  * never throws, whatever the database does (an error reply, a throw, a synchronous throw from the client, a hang
- * past its timeout); it sheds past its ceilings; it rests after a failure; and it sends exactly one row per hand,
- * Horse seats only. The hand save calls it with `void` after the hand's own commit (everyHorseDecisionKeepsItsRecord
+ * past its timeout); it HOLDS a hand past its ceilings and while it rests after a failure (2026-12-18: held, in
+ * order, never shed; the stall, order, spill and overflow cases are in HorseDecisionRecords.hold.test.ts); and it
+ * sends exactly one row per hand, Horse seats only. The hand save calls it with `void` after the hand's own commit (everyHorseDecisionKeepsItsRecord
  * law D), so the hand's settlement has already happened and does not wait.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  mode: 'ok' as 'ok' | 'error' | 'throw' | 'sync_throw' | 'hang',
+  mode: 'ok' as 'ok' | 'error' | 'refuse' | 'throw' | 'sync_throw' | 'hang',
   sent: [] as unknown[],
   throttled: vi.fn(),
 }));
@@ -24,6 +25,8 @@ vi.mock('./supabase/client.js', () => ({
             h.sent.push(row);
             if (h.mode === 'error')
               return { error: { message: 'relation does not exist', code: '42P01' } };
+            if (h.mode === 'refuse')
+              return { error: { message: 'violates check constraint', code: '23514' } };
             if (h.mode === 'throw') throw new Error('network down');
             if (h.mode === 'hang')
               await new Promise((_, reject) =>
@@ -41,6 +44,7 @@ vi.mock('./errorReporter.js', () => ({ reportThrottled: h.throttled, reportError
 import {
   HORSE_DECISION_RECORDS_IN_FLIGHT_MAX,
   HORSE_DECISION_RECORDS_PER_MINUTE_MAX,
+  HORSE_DECISION_RECORDS_REST_MIN_MS,
   HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS,
   horseDecisionRecordsTally,
   resetHorseDecisionRecordsWriterForTest,
@@ -50,6 +54,7 @@ import type { PendingHorseDecisionRecord } from '../engine/HorseDecisionRecord.j
 import { horseDecisionRecordsLostTotal } from '../observability/engineInstruments.js';
 
 const HAND = '11111111-2222-3333-4444-555555555555';
+const HAND2 = '11111111-2222-3333-4444-666666666666';
 const META = {
   playedAt: '2026-12-13T21:00:00.000Z',
   hasHuman: false,
@@ -122,29 +127,63 @@ describe('the decision-record writer', () => {
     expect(horseDecisionRecordsTally().writesFailed).toBe(1);
   }, 10_000);
 
-  it('rests after a failure: the next hands are shed, not sent', async () => {
+  it('rests after a failure: the next hand is held, not sent and not lost, and both are written after the rest', async () => {
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 18, 2, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     h.mode = 'error';
     await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
     h.mode = 'ok';
-    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).toBe(0);
+    expect(await writeHorseDecisionRecords(HAND2, META, RECORDS, ROSTER)).toBe(0);
     expect(h.sent.length).toBe(1);
-    expect(horseDecisionRecordsTally().shedResting).toBe(1);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      heldResting: 1,
+      held: 2,
+      resting: true,
+      lostOverflow: 0,
+      lostRefused: 0,
+      shedResting: 0,
+    });
+    await vi.advanceTimersByTimeAsync(HORSE_DECISION_RECORDS_REST_MIN_MS + 1_000);
+    expect(h.sent.map((r) => (r as { hand_id: string }).hand_id)).toEqual([HAND, HAND, HAND2]);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      handsWritten: 2,
+      handsWrittenLate: 2,
+      held: 0,
+      resting: false,
+    });
   });
 
-  it('sheds past its per-minute ceiling and past its open-write ceiling', async () => {
+  it('holds past its per-minute ceiling and past its open-write ceiling, and loses nothing', async () => {
     for (let i = 0; i < HORSE_DECISION_RECORDS_PER_MINUTE_MAX + 5; i++)
       await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
     expect(h.sent.length).toBe(HORSE_DECISION_RECORDS_PER_MINUTE_MAX);
-    expect(horseDecisionRecordsTally().shedPerMinute).toBe(5);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      heldPerMinute: 5,
+      held: 5,
+      shedPerMinute: 0,
+      lostOverflow: 0,
+    });
     resetHorseDecisionRecordsWriterForTest();
     h.sent = [];
     h.mode = 'hang';
     const open = [];
     for (let i = 0; i < HORSE_DECISION_RECORDS_IN_FLIGHT_MAX + 3; i++)
       open.push(writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER));
-    expect(horseDecisionRecordsTally().shedInFlight).toBe(3);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      heldInFlight: 3,
+      held: 3,
+      shedInFlight: 0,
+    });
     expect(h.sent.length).toBe(HORSE_DECISION_RECORDS_IN_FLIGHT_MAX);
     await Promise.all(open);
+    // every write that hung is held again for the retry; none is lost
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      held: HORSE_DECISION_RECORDS_IN_FLIGHT_MAX + 3,
+      lostOverflow: 0,
+      lostRefused: 0,
+    });
   }, 15_000);
 
   /* MEASURED (hand_history, seven days to 2026-12-17 06:00 CST): the busiest 60 seconds held 229 hands and the
@@ -160,9 +199,11 @@ describe('the decision-record writer', () => {
     expect(h.sent.length).toBe(BUSIEST_MEASURED_60_SECONDS);
     expect(horseDecisionRecordsTally()).toMatchObject({
       handsWritten: BUSIEST_MEASURED_60_SECONDS,
-      shedPerMinute: 0,
-      shedInFlight: 0,
-      shedResting: 0,
+      held: 0,
+      heldPerMinute: 0,
+      lostOverflow: 0,
+      lostRefused: 0,
+      lostSpill: 0,
     });
   }, 15_000);
 
@@ -186,19 +227,40 @@ describe('the decision-record writer', () => {
 });
 
 // EVERY LOST RECORD IS COUNTED WHERE AN ALARM READS IT (2026-12-17). On December 16 the per-minute ceiling shed about
-// 4,470 evening hands and only the /health tally knew. Each kind of loss now moves the alarm's counter
-// (poker_horse_decision_records_lost_total{cause}, read by HorseBrainDecisionRecordsLost) together with the tally.
+// 4,470 evening hands and only the /health tally knew. Since 2026-12-18 a ceiling or a rest HOLDS the hand; what is
+// still a loss (overflow, a row the database refuses, an unreadable spill segment) moves the alarm's counter
+// (poker_horse_decision_records_lost_total{cause}) together with the tally.
 describe('a lost record is counted where the alarm reads it', () => {
   const lost = (cause: string) => horseDecisionRecordsLostTotal.get({ cause });
-  it('each kind of loss increments the counter by its cause, and the tally agrees', async () => {
-    const before = {
-      per_minute: lost('per_minute'),
-      in_flight: lost('in_flight'),
-      resting: lost('resting'),
-      write_failed: lost('write_failed'),
-    };
-    // per_minute: the minute's ceiling, then 5 more hands in the same minute
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 16, 2, 0, 0) });
+  it('a row the database refuses is lost alone, counted by its cause, and nothing rests', async () => {
+    const before = lost('write_failed');
+    h.mode = 'refuse';
+    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).toBe(0);
+    expect(lost('write_failed') - before).toBe(1);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      lostRefused: 1,
+      writesFailed: 1,
+      restSteps: 0,
+      held: 0,
+      resting: false,
+    });
+    h.mode = 'ok';
+    expect(await writeHorseDecisionRecords(HAND2, META, RECORDS, ROSTER)).toBe(1);
+  });
+
+  it('a hand that waits for a ceiling or a rest moves no loss counter', async () => {
+    const before = [
+      'overflow',
+      'write_failed',
+      'spill_failed',
+      'per_minute',
+      'in_flight',
+      'resting',
+    ].map(lost);
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 16, 2, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     for (let i = 0; i < HORSE_DECISION_RECORDS_PER_MINUTE_MAX + 5; i++)
       await writeHorseDecisionRecords(
         `${HAND.slice(0, -4)}${String(i).padStart(4, '0')}`,
@@ -206,37 +268,33 @@ describe('a lost record is counted where the alarm reads it', () => {
         RECORDS,
         ROSTER
       );
-    expect(lost('per_minute') - before.per_minute).toBe(5);
-    expect(horseDecisionRecordsTally().shedPerMinute).toBe(5);
-    // write_failed then resting: a failed write, then the next hand while the writer rests
     vi.setSystemTime(Date.UTC(2026, 11, 16, 2, 5, 0));
     h.mode = 'error';
     await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
-    await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
-    expect(lost('write_failed') - before.write_failed).toBe(1);
-    expect(lost('resting') - before.resting).toBe(1);
-    expect(horseDecisionRecordsTally().writesFailed).toBe(1);
-    expect(horseDecisionRecordsTally().shedResting).toBe(1);
-    // in_flight: the open-write ceiling held by hung writes
-    resetHorseDecisionRecordsWriterForTest();
-    h.mode = 'hang';
-    vi.setSystemTime(Date.UTC(2026, 11, 16, 3, 0, 0));
-    const open = Array.from({ length: HORSE_DECISION_RECORDS_IN_FLIGHT_MAX + 2 }, () =>
-      writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)
-    );
-    await Promise.resolve();
-    expect(lost('in_flight') - before.in_flight).toBe(2);
-    expect(horseDecisionRecordsTally().shedInFlight).toBe(2);
-    await vi.advanceTimersByTimeAsync(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS + 10);
-    await Promise.all(open);
+    await writeHorseDecisionRecords(HAND2, META, RECORDS, ROSTER);
+    expect(
+      ['overflow', 'write_failed', 'spill_failed', 'per_minute', 'in_flight', 'resting'].map(lost)
+    ).toEqual(before);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      lostOverflow: 0,
+      lostRefused: 0,
+      lostSpill: 0,
+    });
   });
 
-  it('the writer counts a loss in one place only, and the alarm reads that counter', () => {
+  it('the writer counts a loss in one place only, and the alarms read that counter', () => {
     const src = readFileSync(new URL('./HorseDecisionRecords.ts', import.meta.url), 'utf8');
     // every tally field of a loss is moved only inside noteLost
-    for (const f of ['shedPerMinute', 'shedInFlight', 'shedResting', 'writesFailed'])
-      expect(src.match(new RegExp(`tally\\.${f} \\+= 1`, 'g'))).toHaveLength(1);
-    expect(src.match(/horseDecisionRecordsLostTotal\.inc\(/g)).toHaveLength(1);
+    for (const f of ['lostOverflow', 'lostRefused', 'lostSpill'])
+      expect(src.match(new RegExp(`tally\\.${f} \\+= `, 'g'))).toHaveLength(1);
+    // the legacy shed fields are never moved again
+    expect(src).not.toMatch(/tally\.shed\w+ \+= /);
+    expect(src.match(/horseDecisionRecordsLostTotal\.inc\(hands, \{ cause \}\)/g)).toHaveLength(1);
+    // each cause exists at 0 from the first scrape, so the first lost hand is an increase
+    expect(src.match(/horseDecisionRecordsLostTotal\.inc\(/g)).toHaveLength(2);
+    expect(src).toContain('horseDecisionRecordsLostTotal.inc(0, { cause });');
+    for (const cause of ['overflow', 'write_failed', 'spill_failed'])
+      expect(lost(cause)).toBeGreaterThanOrEqual(0);
     const rules = readFileSync(
       new URL('../../../infra/monitoring/alert-rules.yml', import.meta.url),
       'utf8'
@@ -244,6 +302,10 @@ describe('a lost record is counted where the alarm reads it', () => {
     expect(rules).toContain('- alert: HorseBrainDecisionRecordsLost');
     expect(rules).toContain(
       'expr: sum by (cause) (increase(poker_horse_decision_records_lost_total[15m])) >= 10'
+    );
+    expect(rules).toContain('- alert: HorseBrainDecisionRecordsDropped');
+    expect(rules).toContain(
+      'expr: sum by (cause) (increase(poker_horse_decision_records_lost_total{cause=~"overflow|spill_failed"}[15m])) > 0'
     );
   });
 });

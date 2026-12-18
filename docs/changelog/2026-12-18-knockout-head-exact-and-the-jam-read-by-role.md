@@ -1,0 +1,5 @@
+# The knockout head is exact and the jammer is read by his role (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole, default OFF)
+
+2026-12-18, lane lead-23 worker bounty4 (lane folder plo-lead16-01BNteGa/bounty4).
+
+The successor of `holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool` (#13386, graded NOT MET on two bars: light calls of re-jams and of first-in jams, and its decision time ratio). The tournament context gains one counted figure, `finalPoolCentsPerChip`: the regular prize pool per final chip, from the committed-pool rule and the measured final add-ons per entry-or-rebuy of the event class (a derived pricing figure, never paid). The new option prices a covered player's head at (that figure + the bounty money in play now / the chips in play now), reads a lone jammer from the measured jam range of his role with no draw (a fold becomes a call only where the price holds at the measured equity less 2 standard errors), and only adds calls and jams. Off: identical. Registered by migration 20261218151321 (no switch row). Not graded yet: bars hashed 2026-12-18 before any option code, grade on hands from 2026-12-19, no earlier than 2026-12-23.

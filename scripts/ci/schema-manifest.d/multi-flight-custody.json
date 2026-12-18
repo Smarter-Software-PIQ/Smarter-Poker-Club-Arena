@@ -1,0 +1,14 @@
+{
+  "_owner": "lane-flights-lifecycle (tournaments lane). Migration 20261217172635_multi_flight_start_bag_and_merge_custody: flight end, flight bag, flight start and the merge; installed through apply-merged-migration after merge.",
+  "tables": [],
+  "functions": [
+    "fn_begin_flight_end",
+    "fn_bag_flight",
+    "fn_begin_flight_start",
+    "fn_seat_flight_entry",
+    "fn_complete_flight_start",
+    "fn_begin_merge_resume",
+    "fn_complete_merge_resume"
+  ],
+  "columns": {}
+}

@@ -57,6 +57,11 @@ const GRANDFATHERED_UNINDEXED_FKS = new Set<string>([
 const GRANDFATHERED_DEFINER_REPLACES = new Set<string>([
   // Dec 17 trivia direct apply; production ACL read 2026-12-17: postgres and service_role only.
   '20261217234421_trivia_friend_challenges_reach_horses.sql::public.trivia_friend_challenge_create_v1',
+  // Dec 17 trivia direct applies (9:15 and 9:18 PM Chicago); production ACL read 2026-12-17:
+  // postgres and service_role only. Each recording's own post-check refused to commit unless
+  // anon and authenticated lacked EXECUTE, so the applied recording is the ACL evidence.
+  '20261218031557_trivia_players_are_never_labelled_in_the_browser.sql::public.trivia_tournament_highlights_v2',
+  '20261218031815_trivia_weekly_pvp_quest_counts_every_opponent.sql::public.trivia_weekly_quests_summary_v1',
 ]);
 
 const BOOTSTRAP_SNAPSHOT = 'supabase/bootstrap/pokeriq-20261203.sql';
@@ -561,13 +566,19 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
         new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\s*\\(`).test(sql),
         `${key}: the recording must replace the routine, not create it`
       ).toBe(true);
+      // Either the bootstrap snapshot shows the kept ACL, or the recording's own
+      // post-check refused to commit while a client role (PUBLIC reaches both) held EXECUTE.
+      const inBootstrap =
+        new RegExp(`CREATE FUNCTION public\\.${name}\\(`).test(snapshot) &&
+        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(snapshot);
+      const postCheckRefusesClientExecute = ['anon', 'authenticated'].every((role) =>
+        new RegExp(
+          `\\$post\\$[\\s\\S]*has_function_privilege\\('${role}',\\s*'public\\.${name}\\([^)]*\\)',\\s*'EXECUTE'\\)[\\s\\S]*RAISE EXCEPTION[\\s\\S]*\\$post\\$`
+        ).test(sql)
+      );
       expect(
-        new RegExp(`CREATE FUNCTION public\\.${name}\\(`).test(snapshot),
-        `${key}: the routine must exist before the recording`
-      ).toBe(true);
-      expect(
-        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(snapshot),
-        `${key}: the kept ACL must revoke PUBLIC`
+        inBootstrap || postCheckRefusesClientExecute,
+        `${key}: the kept ACL must revoke PUBLIC in the bootstrap, or the recording's post-check must refuse anon and authenticated EXECUTE`
       ).toBe(true);
       expect(
         new RegExp(`GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`).test(snapshot + sql),
