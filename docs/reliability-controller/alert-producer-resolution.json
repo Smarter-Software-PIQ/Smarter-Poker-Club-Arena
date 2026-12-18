@@ -159,6 +159,13 @@
       "since": "20261212000543 (security swarm item 2)",
       "condition": "the next provider account watch run absorbs the change into the baseline"
     },
+    "provider-hosts-watch": {
+      "kind": "twin-event",
+      "via": "fn_ca_provider_hosts_watch_step (:resolved twin with payload.resolves)",
+      "resolvers": ["fn_ca_provider_hosts_watch_step"],
+      "since": "20261218164513 (hosting account suspension of 2026-12-18)",
+      "condition": "the engine or the client static origin returns any HTTP status to the 15-second outside watch"
+    },
     "rakeback-settler-read-horizon": {
       "kind": "in-function",
       "resolvers": ["fn_rakeback_settler_stranded_source_check"],
