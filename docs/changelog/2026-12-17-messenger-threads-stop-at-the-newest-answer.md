@@ -46,3 +46,12 @@ weekly statements), 0 differing rows; 14.0 s -> 3.0 s in total, long threads
 `tests/messenger-threads-stop-at-the-newest-answer.law.test.ts` refuses a later
 definition that brings back a materialized all-messages visibility set, drops the
 newest-first preview, or loses the unreachable-invoice gate.
+
+## Second pass (2026-12-18, `20261218043137`)
+Measured in production after `20261218001243` installed at 04:24 UTC: the poll
+went from p50 2,394 ms / p95 5,662 ms with 8 s timeouts to p50 348 ms / p95
+783 ms with none. One shape was still slow: a viewer whose 584-message threads
+are entirely visible to him paid 1.9-2.5 s, because Postgres computed the
+preview lateral's visibility column for every row before the ORDER BY ...
+LIMIT 1 sort. The preview is now an explicit newest-first walk that returns at
+its first answer, and the law pins the walk instead of LIMIT 1.

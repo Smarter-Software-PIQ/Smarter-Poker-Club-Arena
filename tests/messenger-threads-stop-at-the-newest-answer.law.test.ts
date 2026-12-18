@@ -26,7 +26,7 @@ const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
 
 describe('the messenger accounting threads stop at the newest answer', () => {
   it('the newest definition is the bounded one (or a later one that keeps its shape)', () => {
-    expect(latest >= '20261218001243').toBe(true);
+    expect(latest >= '20261218043137').toBe(true);
     expect(body).toContain('EACH QUESTION STOPS AT ITS NEWEST ANSWER');
   });
 
@@ -37,8 +37,15 @@ describe('the messenger accounting threads stop at the newest answer', () => {
     expect(code).not.toMatch(/SELECT\s+DISTINCT[\s\S]{0,400}fn_messenger_message_visible_to/i);
   });
 
-  it('the preview reads newest first and stops at one row', () => {
-    expect(code).toMatch(/ORDER BY m\.created_at DESC, m\.id DESC\s+LIMIT 1/);
+  it('the preview walks newest first and returns at its first answer', () => {
+    // An ORDER BY ... LIMIT 1 over a lateral that calls the visibility function
+    // still computed it for every row before the sort (2.5 s for a 584-message
+    // thread whose messages were all visible, 2026-12-18). The walk must exit.
+    expect(code).toMatch(/ORDER BY m\.created_at DESC, m\.id DESC\s+LOOP/);
+    expect((code.match(/\bEXIT;/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(code).not.toMatch(
+      /fn_messenger_message_visible_to[^;]*\)\s*\)?\s*[^;]*ORDER BY m\.created_at DESC, m\.id DESC\s+LIMIT 1/
+    );
   });
 
   it('an unreachable invoice row is passed over before any visibility call', () => {
