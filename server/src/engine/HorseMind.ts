@@ -2491,6 +2491,40 @@ export class HorseMind {
     return applied;
   }
 
+  /**
+   * styleEvidenceIsTheSameOnEveryWorker (horseDecision/styleEvidenceFloor.ts): the style maps IN PLACE (the process
+   * maps, or a sandbox's own while one is swapped in), BY REFERENCE and READ ONLY. The floor's per-hand receipt
+   * compares the rows the worker's own maps hold with the floor's rows; nothing is written through this and it never
+   * feeds a decision.
+   */
+  static styleMapsInPlace(): Readonly<HorseMindStyleMaps> {
+    return {
+      styleSizeShown: this.styleSizeShown,
+      styleAggression: this.styleAggression,
+      styleHorseReference: this.styleHorseReference,
+      styleSizeShownLightning: this.styleSizeShownLightning,
+      styleAggressionLightning: this.styleAggressionLightning,
+      styleHorseReferenceLightning: this.styleHorseReferenceLightning,
+      styleBootHandKeys: this.styleBootHandKeys,
+    };
+  }
+
+  /**
+   * styleEvidenceIsTheSameOnEveryWorker: the keys under which the style learner files one player's rows (aggression
+   * and river size buckets) and the Horse reference of one (variant, format, table size). Null for a variant the
+   * learner does not file. Pure.
+   */
+  static styleEvidenceKeysOf(
+    userId: string,
+    variant: string | null | undefined,
+    mode: MemoryMode,
+    size: MemorySize
+  ): { player: string; reference: string } | null {
+    const v = memoryVariant(variant);
+    if (!v) return null;
+    return { player: styleSizeKey(userId, v, mode, size), reference: `${v}|${mode}|${size}` };
+  }
+
   /** #4: the Horse population reference held for one (variant, format, table size), a copy (diagnostics and tests). */
   static styleHorseReferenceOf(
     variant: string,

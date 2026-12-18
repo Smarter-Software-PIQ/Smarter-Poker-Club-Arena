@@ -1750,6 +1750,7 @@ import {
   type TournamentUtilityWorkMeter,
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
+import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -18411,6 +18412,19 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     telemetryOn(opts)
   )
     noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
+  // styleEvidenceIsTheSameOnEveryWorker PER-HAND RECEIPTS (styleA23, telemetry only): this decision's style read took
+  // the seated players' rows from the worker's style evidence floor as of its own time. The receipts name the action
+  // the OUTERMOST decision left (before none: an input option): that the floor was read, whether a row differed from
+  // the worker's own-table maps, and the mirror lag bucket of the floor at the read.
+  if (omahaDecideDepth === 1) {
+    const styleFloorRead = takeStyleEvidenceFloorRead();
+    if (styleFloorRead && opts.styleEvidenceIsTheSameOnEveryWorker === true && telemetryOn(opts)) {
+      noteDecisionRuleReceipt('style_evidence_floor_read', null, final);
+      if (styleFloorRead.differs)
+        noteDecisionRuleReceipt('style_evidence_floor_differs', null, final);
+      noteDecisionRuleReceipt(styleFloorRead.lag, null, final);
+    }
+  }
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);

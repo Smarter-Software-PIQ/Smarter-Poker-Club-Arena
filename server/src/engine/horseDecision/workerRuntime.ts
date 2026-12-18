@@ -151,6 +151,11 @@ import { HorseMind } from '../HorseMind.js';
 import { publicMemoryDomainIsValid } from '../HorsePublicMemoryDomain.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
 import { HorseMindMirror, type HorseMindMirrorOutcome } from './mindMirror.js';
+import {
+  lastActionMsOf,
+  liveStyleEvidenceFloor,
+  type HorseStyleEvidenceFloor,
+} from './styleEvidenceFloor.js';
 import { readReturnedRosterTransport } from '../../services/horseAcceptedRoster/schema.js';
 import {
   horseMindHandFromDecision,
@@ -257,6 +262,8 @@ import { hydrateHorseMind } from '../../services/HorseMindHydrator.js';
 import {
   exploitHydrationSinceMs,
   hydrateHorseExploitReads,
+  seedStyleEvidenceFromFloorHands,
+  styleEvidenceHandOfRow,
   type ExploitHydrationResult,
 } from '../../services/HorseExploitHydrator.js';
 import {
@@ -729,7 +736,7 @@ export async function startOwnedServices(shard?: {
       // 2026-10-22: the maniac read survives the daily reset - replay the
       // recent human hands into the decayed exploit counters before READY.
       step('exploit_reads', async () => {
-        exploitFloorBootstrap = await hydrateHorseExploitReads();
+        exploitFloorBootstrap = await bootExploitReadsAndStyleEvidenceFloor();
         return exploitFloorBootstrap;
       }),
       step('gto_charts', () => loadGtoChartsForBoot()),
@@ -951,16 +958,91 @@ export function ownPublicHistoryLoaded(receipt: HorseObserverReadReceipt | null)
   return receipt?.version === 2 || receipt?.individualVersion === 2;
 }
 
-/** Bounded dedupe for hands another shard owns (mindMirror.ts). */
-const persistedMemoryMirror = new HorseMindMirror();
+/**
+ * The exploit boot rebuild, and styleEvidenceIsTheSameOnEveryWorker's seed of the style evidence floor
+ * (styleEvidenceFloor.ts, bar A2): the floor is seeded from the rows the rebuild read (hands with a person) and from
+ * one added read of the newest floor hands whoever was dealt, each hand filed once by the live learner. Memory only,
+ * before READY; a failure leaves the floor with what it has, counted. Exported for the law (a late-booted worker).
+ */
+export async function bootExploitReadsAndStyleEvidenceFloor(
+  floor: HorseStyleEvidenceFloor = liveStyleEvidenceFloor
+): Promise<ExploitHydrationResult> {
+  const boot = await hydrateHorseExploitReads(undefined, undefined, (rows) => {
+    for (const row of rows) {
+      const hand = styleEvidenceHandOfRow(row, true);
+      if (hand) floor.learn(hand, false);
+    }
+  });
+  await seedStyleEvidenceFromFloorHands((hand) => floor.learn(hand, false));
+  return boot;
+}
+
+/**
+ * The worker's long-term completed-hand learner (HorseDecisionWorkerDependencies.learnPersistedMemory) over one
+ * mirror dedupe and one style evidence floor. A hand of a table this worker owns is learned outside every sandbox
+ * as before; a hand another shard owns goes through the mirror (mindMirror.ts) as before.
+ * styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloor.ts, bar A1): either way the hand's style evidence is filed
+ * once into `floor` by the same learner: a mirrored hand inside the mirror's sandbox, an owned hand by a second run
+ * of the learner call observeCompletedHandInMind makes. The floor is memory only and read by no decision while the
+ * option is off; a failure there never fails the observation. Exported for the law (one learner per worker).
+ */
+export function createPersistedMemoryLearner(
+  floor: HorseStyleEvidenceFloor
+): (request: ObserveCompletedHandRequest, owned: boolean) => void {
+  const mirror = new HorseMindMirror(undefined, {
+    begin: (request) => floor.begin(request.handKey),
+    end: (request, learned) => {
+      try {
+        floor.file(request.handKey, lastActionMsOf(request.actions), learned, true);
+      } catch {
+        noteFire('style_evidence_floor_learn_unavailable');
+      }
+    },
+  });
+  let shed = 0;
+  return (request, owned) => {
+    try {
+      if (owned) observeCompletedHandInMind(request);
+      else mirror.learn(request, observeCompletedHandInMind);
+    } finally {
+      if (floor.shed > shed) {
+        shed = floor.shed;
+        noteFire('style_evidence_floor_rows_shed');
+      }
+    }
+    if (owned)
+      try {
+        floor.learn(
+          {
+            handKey: request.handKey,
+            actions: request.actions,
+            bigBlind: request.bigBlind,
+            showdown: request.showdown,
+            scope: request.scope,
+            durable: request.durableOpponentProfiles !== undefined,
+            riverCallContext: request.riverCallContext,
+            retainedRiverCalls: request.retainedRiverCalls,
+            mode: styleMemoryModeOf(request),
+            hasHuman: request.styleHasHuman === true,
+            speed: styleSpeedOf(request),
+          },
+          true
+        );
+      } catch {
+        noteFire('style_evidence_floor_learn_unavailable');
+      }
+  };
+}
+
+/** This process's learner: bounded dedupe for hands another shard owns, and the process's style evidence floor. */
+const learnInLivePersistedMemory = createPersistedMemoryLearner(liveStyleEvidenceFloor);
 
 /** See HorseDecisionWorkerDependencies.learnPersistedMemory. */
 export function learnCompletedHandInPersistedMemory(
   request: ObserveCompletedHandRequest,
   owned: boolean
 ): void {
-  if (owned) observeCompletedHandInMind(request);
-  else persistedMemoryMirror.learn(request, observeCompletedHandInMind);
+  learnInLivePersistedMemory(request, owned);
 }
 
 /** A started GC profile (HorseDecisionWorkerDependencies.gcProfile). */
@@ -1531,7 +1613,11 @@ export class HorseDecisionWorkerRuntime {
    */
   private readViewOpts(request: FastHorseDecisionRequest): FastHorseDecisionRequest['opts'] {
     // The options whose evidence the observer reads carry only when the decision's options turn them on.
-    const carried = ['styleLongShownMemory', 'holdemProfileCompletenessCap'] as const;
+    const carried = [
+      'styleLongShownMemory',
+      'holdemProfileCompletenessCap',
+      'styleEvidenceIsTheSameOnEveryWorker',
+    ] as const;
     let switched: Partial<Record<(typeof carried)[number], boolean | undefined>>;
     try {
       // fleet-wide, like the decision's own read of the switched set
