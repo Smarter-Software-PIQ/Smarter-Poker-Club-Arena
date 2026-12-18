@@ -2248,7 +2248,8 @@ export class LightningHandHost {
       decision.fast?.decisionRecord,
       'fold',
       false,
-      decision.fast?.optionReceipts
+      decision.fast?.optionReceipts,
+      decision.hudReadInstants
     );
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
@@ -2294,7 +2295,8 @@ export class LightningHandHost {
     core: unknown,
     decided: unknown,
     fallback: boolean,
-    receipts: unknown
+    receipts: unknown,
+    hudReadInstants?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2312,6 +2314,7 @@ export class LightningHandHost {
           decided: decided === 'fast_fold' ? 'fold' : decided,
           fallback,
           optionReceipts: fallback ? undefined : receipts,
+          hudReadInstants,
         });
         return;
       }
@@ -3123,7 +3126,8 @@ export class LightningHandHost {
           fast?.decisionRecord,
           shaped.action,
           !intended,
-          fast?.optionReceipts
+          fast?.optionReceipts,
+          decision.hudReadInstants
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {

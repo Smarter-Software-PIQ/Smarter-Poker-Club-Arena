@@ -50,6 +50,8 @@ export const HORSE_DECISION_OPTION_RECEIPTS_MAX = 8;
 export const HORSE_DECISION_EV_ENTRIES_MAX = 4;
 export const HORSE_DECISION_RECORD_ORDINAL_MAX = 9999;
 export const HORSE_DECISION_RECORD_SEAT_MAX = 15;
+/** The opponent HUD read instants of one decision (one per live opponent seat). */
+export const HORSE_DECISION_HUD_READ_INSTANTS_MAX = 15;
 
 export const HORSE_DECISION_ACTION_KINDS = [
   'fold',
@@ -101,6 +103,13 @@ export interface HorseDecisionRecordEntry {
   /** the option receipts this decision carried (an option changed it) */
   readonly op?: readonly string[];
   readonly ev?: readonly HorseDecisionRecordEv[];
+  /**
+   * RECORD ONLY (2026-12-18): for a decision that carried an opponent HUD packet, [opponent seat, epoch ms] pairs:
+   * when the engine process last read or wrote that opponent's stored profile (OpponentHudStore.profileReadInstants,
+   * #13605). It says how old the profile behind the packet was. Seats, never person ids. The table engine adds it
+   * after the action was accepted; the worker never sees it and it is in no decision input or decision key.
+   */
+  readonly hi?: ReadonlyArray<readonly [number, number]>;
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
@@ -464,6 +473,31 @@ function cleanLabels(value: unknown, max: number): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/** The HUD read instants as the record may hold them: [seat, epoch ms] pairs, one per seat, bounded; or undefined. */
+function cleanHudReadInstants(value: unknown): Array<[number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<[number, number]> = [];
+  const seen = new Set<number>();
+  for (const pair of value) {
+    if (out.length >= HORSE_DECISION_HUD_READ_INSTANTS_MAX) break;
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const seat: unknown = pair[0];
+    const at: unknown = pair[1];
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HORSE_DECISION_RECORD_SEAT_MAX ||
+      seen.has(seat)
+    )
+      continue;
+    if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) continue;
+    seen.add(seat);
+    out.push([seat, at]);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** The option receipt texts of a decision (`<option>:<before|none>><after>`), as labels. */
 function optionReceiptLabels(receipts: unknown): string[] | undefined {
   if (!Array.isArray(receipts)) return undefined;
@@ -492,6 +526,8 @@ export function horseDecisionRecordEntry(
     decided?: unknown;
     fallback?: unknown;
     optionReceipts?: unknown;
+    /** RECORD ONLY: OpponentHudStore opponentHudReadInstantsBySeat of this decision's snapshot, kept beside it */
+    hudReadInstants?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -519,6 +555,7 @@ export function horseDecisionRecordEntry(
     const rt = cleanLabels(c?.rt, HORSE_DECISION_ROUTE_TRAIL_MAX);
     const ev = cleanEv(c?.ev);
     const op = optionReceiptLabels(node.optionReceipts);
+    const hi = cleanHudReadInstants(node.hudReadInstants);
     return {
       o,
       s,
@@ -529,6 +566,7 @@ export function horseDecisionRecordEntry(
       ...(rt ? { rt } : {}),
       ...(op ? { op } : {}),
       ...(ev ? { ev } : {}),
+      ...(hi ? { hi } : {}),
     };
   } catch {
     return null;
