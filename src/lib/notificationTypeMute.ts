@@ -183,10 +183,24 @@ export function resolveNotificationMuteTarget(
  * arrived before the switch, or in the instant around it, is left out of the
  * list and the unread count instead of being painted "Muted".
  */
+/**
+ * PostgREST filter that leaves out rows the database stored as turned off
+ * (data.turned_off = true). `not.eq` alone would also drop every row whose
+ * data has no such key (NULL is not "not true"), so both arms are needed.
+ * Combine with other `.or()` filters freely: separate `or` params are ANDed.
+ */
+export const TURNED_OFF_EXCLUSION_OR = 'data->>turned_off.is.null,data->>turned_off.neq.true';
+
 export function isNotificationTypeTurnedOff(
-  notification: { type?: string | null } | null | undefined,
+  notification: { type?: string | null; data?: unknown } | null | undefined,
   turnedOffKeys: ReadonlySet<string>
 ): boolean {
+  // Stored already read by the database because its type was off when it
+  // arrived (ab_notification_type_turned_off): never shown, even after the
+  // player turns the type back on.
+  const data = notification?.data;
+  if (data && typeof data === 'object' && (data as Record<string, unknown>).turned_off === true)
+    return true;
   if (turnedOffKeys.size === 0) return false;
   const target = resolveNotificationMuteTarget(notification);
   return target !== null && turnedOffKeys.has(target.key);

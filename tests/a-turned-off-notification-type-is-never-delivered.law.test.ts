@@ -108,6 +108,11 @@ describe('a turned-off notification type is never delivered', () => {
       expect(src, rel).not.toMatch(/Muted Notification/);
       expect(src, rel).not.toMatch(/mutedPill/);
       expect(src, rel).not.toMatch(/`Muted \(/);
+      if (rel.endsWith('NotificationsPage.tsx')) {
+        // Every count on the page counts only what the page shows.
+        expect(src, rel).toMatch(/All <span>\{deliveredNotifications\.length\}<\/span>/);
+        expect(src, rel).not.toMatch(/All <span>\{notifications\.length\}/);
+      }
     }
   });
 });

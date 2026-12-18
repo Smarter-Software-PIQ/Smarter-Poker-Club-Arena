@@ -75,6 +75,7 @@ import {
   setNotificationTypeEnabled,
   type NotificationMuteTarget,
 } from '../lib/notificationTypeMute';
+import { flattenRepeats } from '../lib/notificationRepeats';
 import '../components/ops/ArenaOps.css';
 import './NotificationsPage.css';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
@@ -661,12 +662,16 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [deliveredNotifications]
   );
   const visibleNotifications = useMemo(
-    () =>
-      filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications,
+    () => (filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications),
     [filter, deliveredNotifications]
   );
 
   const tournamentArt = useMttNotificationArt(userId, visibleNotifications);
+  const [expandedRepeats, setExpandedRepeats] = useState<Set<string>>(() => new Set());
+  const listItems = useMemo(
+    () => flattenRepeats(visibleNotifications, expandedRepeats, isUnread),
+    [visibleNotifications, expandedRepeats]
+  );
 
   /* ── Refresh from the one feed endpoint ──────────────────────────── */
 
@@ -1123,7 +1128,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           aria-label="Filter Notifications"
         >
           <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All <span>{notifications.length}</span>
+            All <span>{deliveredNotifications.length}</span>
           </button>
           <button
             type="button"
@@ -1247,7 +1252,24 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             </button>
           </div>
         ) : (
-          visibleNotifications.map((n, index) => {
+          listItems.map((item, index) => {
+            if (item.kind === 'more') {
+              return (
+                <div
+                  key={`more:${item.headId}`}
+                  className="ca-notif__more arena-switch arena-ops-keys"
+                >
+                  <button
+                    type="button"
+                    data-testid="ca-notif-show-earlier"
+                    onClick={() => setExpandedRepeats((prev) => new Set(prev).add(item.headId))}
+                  >
+                    {`Show ${item.count} Earlier Like This${item.unread > 0 ? ` (${item.unread} Unread)` : ''}`}
+                  </button>
+                </div>
+              );
+            }
+            const n = item.row;
             const thumbnail = tournamentArt?.get(notificationTournamentId(n));
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
@@ -1262,7 +1284,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               .join(' ');
 
             const bucket = dayBucket(n.created_at);
-            const previous = index > 0 ? visibleNotifications[index - 1] : null;
+            let previous: FeedNotification | null = null;
+            for (let k = index - 1; k >= 0; k -= 1) {
+              const it = listItems[k];
+              if (it.kind === 'row') {
+                previous = it.row;
+                break;
+              }
+            }
             const showHeading = !previous || dayBucket(previous.created_at) !== bucket;
 
             return (

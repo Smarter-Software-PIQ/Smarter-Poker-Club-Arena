@@ -30,6 +30,7 @@ import {
   LONG_PRESS_MOVE_PX,
   listMutedNotificationTargets,
   isNotificationTypeTurnedOff,
+  TURNED_OFF_EXCLUSION_OR,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -361,6 +362,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         .select('id, type, title, message, data, read, is_read, created_at, action_url, link')
         .eq('user_id', targetUserId)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
+        .or(TURNED_OFF_EXCLUSION_OR)
         .order('created_at', { ascending: false })
         .limit(20);
 

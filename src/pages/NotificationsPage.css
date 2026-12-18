@@ -685,7 +685,6 @@
   flex-wrap: wrap;
 }
 
-
 .arena-workspace .ca-notif__sheetEmpty {
   padding: 16px 8px;
   text-align: center;
@@ -727,4 +726,17 @@
 .arena-workspace .ca-notif__mutedTurnOn:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: 2px;
+}
+
+/* Repeated notifications fold behind their newest row (notificationRepeats.ts).
+   The key sits under that row, indented to the text column, in the arena
+   chrome-key style. */
+.arena-workspace .ca-notif__more {
+  display: flex;
+  justify-content: flex-start;
+  padding: 4px 16px 10px 84px;
+}
+.arena-workspace .ca-notif__more > button {
+  font-size: 12px;
+  min-height: 32px;
 }
