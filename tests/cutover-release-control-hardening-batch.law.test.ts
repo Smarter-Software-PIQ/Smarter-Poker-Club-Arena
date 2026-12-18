@@ -204,7 +204,7 @@ describe('PR C release-control hardening batch', () => {
 
     it('queries supabase_migrations.schema_migrations read-only before emitting queue-timeout REFUSED', () => {
       expect(script).toContain('ALREADY-APPLIED (drained by earlier run)');
-      expect(script).toContain('SELECT version FROM supabase_migrations.schema_migrations');
+      expect(script).toContain('SELECT version, name FROM supabase_migrations.schema_migrations');
       expect(script).toContain('supabase-prod-ca-2021.crt');
       expect(script).toContain('application_name: "apply-queue-already-check"');
       expect(script.indexOf('ALREADY-APPLIED (drained by earlier run)')).toBeLessThan(
@@ -225,6 +225,7 @@ describe('PR C release-control hardening batch', () => {
         dbRows: string;
         dbFail?: boolean;
         extraEnv?: Record<string, string>;
+        migrationFiles?: string[];
       }) {
         const work = makeTemp('apply-queue-already-');
         const outFile = join(work, 'github-output');
@@ -234,6 +235,11 @@ describe('PR C release-control hardening batch', () => {
         mkdirSync(join(work, 'scripts/ci/certificates'), { recursive: true });
         writeFileSync(join(work, 'scripts/ci/certificates/supabase-prod-ca-2021.crt'), 'FAKE-CA\n');
         writeFileSync(outFile, '');
+        if (opts.migrationFiles) {
+          mkdirSync(join(work, 'supabase/migrations'), { recursive: true });
+          for (const f of opts.migrationFiles)
+            writeFileSync(join(work, 'supabase/migrations', f), 'BEGIN; COMMIT;\n');
+        }
 
         // Stub pg module via NODE_PATH so the inline node -e check runs verbatim without network.
         const modDir = join(work, 'node_modules/pg');
@@ -292,6 +298,27 @@ ${patchedBlock}
       expect(drained.output).toContain('code=0');
       expect(drained.output).toContain('applied_count=0');
       expect(drained.log).toContain('[apply] ALREADY-APPLIED (drained by earlier run)');
+
+      // A name row under ANOTHER committed file's version is that file's, not
+      // this one (2026-12-17, 20261217162721 behind 20261214041555) -> REFUSED.
+      const sharedName = runTimeoutBlock({
+        dbRows: '[{ version: "20261210090000", name: "sample_migration" }]',
+        migrationFiles: [
+          '20261210090000_sample_migration.sql',
+          '20261211120000_sample_migration.sql',
+        ],
+      });
+      expect(sharedName.status).toBe(1);
+      expect(sharedName.output).toContain('code=1');
+      expect(sharedName.log).not.toContain('ALREADY-APPLIED');
+
+      // A name row under a version no file carries is the apply-time stamp -> drained.
+      const stamped = runTimeoutBlock({
+        dbRows: '[{ version: "20261211123456", name: "sample_migration" }]',
+        migrationFiles: ['20261211120000_sample_migration.sql'],
+      });
+      expect(stamped.status, stamped.stderr).toBe(0);
+      expect(stamped.output).toContain('code=0');
 
       // Not recorded -> exit 1, code=1, REFUSED
       const unapplied = runTimeoutBlock({ dbRows: '[]' });
