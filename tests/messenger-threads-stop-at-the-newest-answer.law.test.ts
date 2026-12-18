@@ -1,0 +1,57 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * 2026-12-17, incidents 7c5dcaa6 and f38f05ca. fn_messenger_accounting_threads
+ * (behind fn_messenger_private_accounting_threads, polled every ~20 s by the World
+ * Hub inbox) ran its per-message visibility functions over every statement,
+ * delivery and message of each thread: 1.9 to 3.0 s for one 711-message thread,
+ * 113,053 calls averaging 530 ms. At a tournament launch and break it held
+ * PostgREST's pool and cash deals waited 2.7 to 4.0 s. The rewrite answers each
+ * question at its newest row and gates unreachable invoice rows with index reads;
+ * proved on production against the old body: 530 pairs, 0 differing rows, long
+ * threads 6,491 ms -> 13 ms. docs/changelog/2026-12-17-messenger-threads-stop-at-the-newest-answer.md
+ */
+const DIR = resolve(__dirname, '..', 'supabase', 'migrations');
+const DEFINES = /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_messenger_accounting_threads\s*\(/i;
+const latest = readdirSync(DIR)
+  .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+  .sort()
+  .filter((f) => DEFINES.test(readFileSync(join(DIR, f), 'utf8')))
+  .pop()!;
+const sql = readFileSync(join(DIR, latest), 'utf8');
+const body = sql.slice(sql.search(DEFINES));
+const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+
+describe('the messenger accounting threads stop at the newest answer', () => {
+  it('the newest definition is the bounded one (or a later one that keeps its shape)', () => {
+    expect(latest >= '20261218001243').toBe(true);
+    expect(body).toContain('EACH QUESTION STOPS AT ITS NEWEST ANSWER');
+  });
+
+  it('no materialized set evaluates visibility for every message of a thread', () => {
+    // The old shape: a MATERIALIZED visible_convs built with SELECT DISTINCT over
+    // every statement and delivery, each row calling the visibility function.
+    expect(code).not.toMatch(/visible_convs\s+AS\s+MATERIALIZED/i);
+    expect(code).not.toMatch(/SELECT\s+DISTINCT[\s\S]{0,400}fn_messenger_message_visible_to/i);
+  });
+
+  it('the preview reads newest first and stops at one row', () => {
+    expect(code).toMatch(/ORDER BY m\.created_at DESC, m\.id DESC\s+LIMIT 1/);
+  });
+
+  it('an unreachable invoice row is passed over before any visibility call', () => {
+    // The gate (index reads only) appears in front of both scans that can meet
+    // invoices the viewer was never delivered.
+    const gates =
+      code.match(/d2\.invoice_id = d1\.invoice_id AND d2\.recipient_id = p_user_id/g) ?? [];
+    expect(gates.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the caller guards and the 200-conversation bound', () => {
+    expect(code).toContain('cardinality(p_conversation_ids)>200');
+    expect(code).toContain("'accounting_threads_not_authorised'");
+    expect(code).toMatch(/STABLE SECURITY DEFINER/);
+  });
+});
