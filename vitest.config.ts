@@ -48,6 +48,9 @@ export default defineConfig({
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     exclude: ['node_modules', 'dist', 'e2e', 'tests/_archive/**'],
     setupFiles: ['tests/setup.ts'],
+    // Says once, before any file, when a local run has no owned SSD TMPDIR
+    // (tests/helpers/ownedScratch.ts).
+    globalSetup: ['tests/helpers/ownedScratch.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

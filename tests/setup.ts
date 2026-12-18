@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { childLocale } from './helpers/childLocale';
 
 /**
  * Every test file runs with a throwaway HOME.
@@ -43,6 +44,10 @@ if (!process.env.CLUB_ARENA_TEST_REAL_HOME) {
     }
   });
 }
+
+// A named locale for every child (PostgreSQL 17 on macOS will not start
+// without one). See tests/helpers/childLocale.ts.
+Object.assign(process.env, childLocale(process.env, process.platform));
 
 /**
  * Unmount between tests.

@@ -265,6 +265,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -307,6 +311,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -572,7 +580,12 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
     it(`launched with SIGTERM ignored, it still finishes and says so (${shell})`, async () => {
       const run = spawn('bash', ['-c', `trap '' TERM; exec ${shell} "${helper}"`], {
         cwd: tree,
-        env: { ...env(), AGENT_PUSH_LOAD_WAIT_SECONDS: '0', TMPDIR: fixture },
+        env: {
+          ...env(),
+          AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
+          TMPDIR: fixture,
+          CA_PUSH_TMP_ROOT: fixture,
+        },
       });
       let stderr = '';
       run.stderr.on('data', (chunk) => (stderr += chunk));
