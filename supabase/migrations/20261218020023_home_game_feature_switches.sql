@@ -25,8 +25,14 @@
 --      bounded batches: finished alert emails after 30 days, fatigue counters
 --      after 14 days, hourly claim failure counts after 45 days, trust
 --      counters after 2 days, setup drafts untouched for 90 days, and listing
---      view days after 400 days. Every figure a report reads stays inside its
---      window (the journey and daily summary read at most 30 days).
+--      view days after 400 days, invitation links a day past expiry, settled
+--      (expired, declined, cancelled) seat offers of games over 30 days old,
+--      and push receipts after 30 days. Every figure a report reads stays
+--      inside its window (the journey and daily summary read at most 30 days).
+--      Commander's legacy invite tokens are not swept here: their audit
+--      trigger would copy each token into the permanent audit log.
+--      Arrival details and links are already cleared when a game ends or a
+--      group closes (20261217183046); no camera health is stored.
 -- The other two switches (open_seats_nearby, stream_the_room) and
 -- alert_email_fallback are read by World Hub's routes and screens.
 -- periodic-work: none added (rides hg_ops_watch).
@@ -81,6 +87,7 @@ GRANT EXECUTE ON FUNCTION public.hg_set_feature_switch(text,boolean,text,uuid) T
 CREATE FUNCTION smarter_private.hg_expire_old_rows() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, public AS $$
 DECLARE n_emails int; n_fatigue int; n_claims int; n_trust int; n_drafts int; n_views int;
+  n_invites int; n_offers int; n_receipts int;
 BEGIN
  UPDATE public.hg_ops_watch_state SET last_expiry = current_date
   WHERE id AND (last_expiry IS NULL OR last_expiry < current_date);
@@ -103,8 +110,23 @@ BEGIN
  DELETE FROM public.hg_listing_views WHERE ctid IN (SELECT ctid FROM public.hg_listing_views
    WHERE day < current_date - 400 LIMIT 5000);
  GET DIAGNOSTICS n_views = ROW_COUNT;
+ -- An invitation link past its expiry can never be redeemed again.
+ DELETE FROM public.hg_invitations WHERE ctid IN (SELECT ctid FROM public.hg_invitations
+   WHERE expires_at < now() - interval '1 day' LIMIT 5000);
+ GET DIAGNOSTICS n_invites = ROW_COUNT;
+ -- Settled seat offers for a game more than 30 days gone. A claimed place is
+ -- attendance history and stays. Small batches: each delete signals its board.
+ DELETE FROM public.hg_seat_queue WHERE ctid IN (SELECT q.ctid FROM public.hg_seat_queue q
+   JOIN public.commander_home_games g ON g.id = q.game_id
+   WHERE q.state IN ('expired','declined','cancelled') AND g.scheduled_date < current_date - 30 LIMIT 1000);
+ GET DIAGNOSTICS n_offers = ROW_COUNT;
+ -- Per-device push receipts; the delivery figures read at most 30 days.
+ DELETE FROM public.hg_message_receipts WHERE ctid IN (SELECT ctid FROM public.hg_message_receipts
+   WHERE issued < now() - interval '30 days' LIMIT 5000);
+ GET DIAGNOSTICS n_receipts = ROW_COUNT;
  RETURN jsonb_build_object('ran', true, 'alert_emails', n_emails, 'fatigue', n_fatigue, 'claim_failures', n_claims,
-   'trust_events', n_trust, 'setup_drafts', n_drafts, 'listing_views', n_views);
+   'trust_events', n_trust, 'setup_drafts', n_drafts, 'listing_views', n_views,
+   'invitations', n_invites, 'seat_offers', n_offers, 'message_receipts', n_receipts);
 END $$;
 REVOKE ALL ON FUNCTION smarter_private.hg_expire_old_rows() FROM PUBLIC, anon, authenticated;
 
