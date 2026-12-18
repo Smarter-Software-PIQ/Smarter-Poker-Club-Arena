@@ -20,10 +20,18 @@
  *   3. a superseded twin (20261118025205 -> 20261118030451) still never
  *      installs;
  *   4. scripts/new-migration.mjs refuses a name that matches an existing
- *      file's name in its first 55 characters.
+ *      file's name in its first 55 characters;
+ *   5. the tree holds no live pair (2026-12-17, 22:15 CST): the applier's
+ *      database claim (smarter_private.fn_ca_migration_applier_claim_admit)
+ *      refuses any file whose name, or its first 55 characters, is already
+ *      recorded, whatever the version. Run 50222763073 refused the Dec 17
+ *      file that way, so it is SUPERSEDED BY 20261218041830, the same single
+ *      register call under a distinct name. From the order floor on, every
+ *      group of files sharing a 55-character name keeps at most one file that
+ *      is not superseded, so no installable file waits on a name.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   committedVersions,
@@ -36,7 +44,7 @@ import {
   pendingOlderFiles,
 } from '../scripts/ci/install-older-merged-first.mjs';
 import { isRecorded } from '../scripts/ci/window-migration-doors.mjs';
-import { matchedByName } from '../scripts/ci/check-migrations-are-live.mjs';
+import { matchedByName, supersededBy } from '../scripts/ci/check-migrations-are-live.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
@@ -154,5 +162,39 @@ describe('a new migration cannot take an existing name', () => {
     const src = read('scripts/new-migration.mjs');
     expect(src).toMatch(/names\.has\(slug\.slice\(0, 55\)\)/);
     expect(src).toMatch(/process\.exit\(1\)/);
+  });
+});
+
+describe('the tree holds no installable pair under one name', () => {
+  const DIR = resolve(ROOT, 'supabase/migrations');
+  const all = readdirSync(DIR).filter((f) => /^\d{14}_[a-z0-9_]+\.sql$/.test(f));
+  const FLOOR = '20261110000000';
+
+  it('the Dec 17 file is superseded by its distinct-name successor', () => {
+    const successor = all.find((f) => f.startsWith('20261218041830_'));
+    expect(successor).toBe(
+      '20261218041830_horse_option_register_opener_reraise_priced_on_every_answer.sql'
+    );
+    const dec17 = read(`supabase/migrations/${DEC17}`);
+    expect(supersededBy(dec17, all)).toBe('20261218041830');
+    const call =
+      "fn_ca_horse_option_register('holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer', 'plain', false, 'shadow', ";
+    expect(dec17).toContain(call);
+    expect(read(`supabase/migrations/${successor}`)).toContain(call);
+  });
+
+  it('from the order floor on, a shared 55-character name keeps at most one installable file', () => {
+    const groups = new Map<string, string[]>();
+    for (const f of all) {
+      const [, version, slug] = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(f)!;
+      if (version < FLOOR) continue;
+      const key = slug.slice(0, 55);
+      groups.set(key, [...(groups.get(key) ?? []), f]);
+    }
+    const live = [...groups.values()]
+      .filter((g) => g.length > 1)
+      .map((g) => g.filter((f) => !supersededBy(read(`supabase/migrations/${f}`), all)))
+      .filter((g) => g.length > 1);
+    expect(live).toEqual([]);
   });
 });

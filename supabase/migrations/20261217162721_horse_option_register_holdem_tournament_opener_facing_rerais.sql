@@ -1,3 +1,11 @@
+-- SUPERSEDED BY 20261218041830
+-- This file never installed and never can: its name, cut to 60 characters, is the name 20261214041555 is recorded
+-- under, and the applier's database claim refuses any file whose name is already recorded (ERROR 55000
+-- migration_already_applied, run 50222763073, 2026-12-17 22:15 CST). Production's whitelist has no row for
+-- holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer, so the same single register call is reissued under a
+-- distinct name as 20261218041830_horse_option_register_opener_reraise_priced_on_every_answer.sql. Register
+-- migrations commute and are idempotent, so the whitelist of the tree is unchanged. scripts/new-migration.mjs now
+-- refuses a name that repeats another file's first 55 characters, so no new pair can be reserved.
 -- 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option IN ('holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer')) = 1
 --
