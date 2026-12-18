@@ -16,13 +16,19 @@
  *   and showdown cards: a local evidence folder only); --replay-root reads the replay path's output
  *   (horse-live-options-replay.sh --out) and values its changed decisions with the same code; --decisions keeps every
  *   valued decision in the --json output.
- * Exit 0 no option WATCH or ROLLBACK-FLAG (v2: ROLLBACK-CANDIDATE), 1 one is, 64 bad arguments, 70 a failed read.
+ * Exit 0 no option WATCH or ROLLBACK-FLAG (v2: ROLLBACK-CANDIDATE), 1 one is, 64 bad arguments, 70 a failed read,
+ * 76 the database did not answer (a connection failure, tried 3 times: horse-guard-db-retry.mjs): not a result.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
+import {
+  DatabaseUnreachableError,
+  EXIT_DB_UNREACHABLE,
+  withBoundedRetry,
+} from './horse-guard-db-retry.mjs';
 import { writeFileSync } from 'node:fs';
 import {
   GUARD_DAYS,
@@ -44,7 +50,13 @@ import {
   rankVerdict,
   VERDICTS_V2,
 } from './horse-option-guard-v2-lib.mjs';
-import { calibrationOf, fetchBundle, foldContexts, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import {
+  calibrationOf,
+  fetchBundle,
+  foldContexts,
+  readReplayRoot,
+  replayRecordOf,
+} from './horse-option-guard-v2-io.mjs';
 
 const EXIT_USAGE = 64;
 const EXIT_FAILED = 70;
@@ -131,7 +143,9 @@ export function runCli(argv, deps = {}) {
     }
     let raw = o.fromJson
       ? JSON.parse(readFileSync(o.fromJson, 'utf8'))
-      : (deps.query ?? queryReadOnly)(sql, { supabaseWorkdir: o.supabaseWorkdir });
+      : withBoundedRetry(deps.query ?? queryReadOnly, { ...deps.retry, log: stderr })(sql, {
+          supabaseWorkdir: o.supabaseWorkdir,
+        });
     if (Array.isArray(raw)) raw = raw[0];
     if (raw && raw.guard) raw = typeof raw.guard === 'string' ? JSON.parse(raw.guard) : raw.guard;
     if (!raw || !Array.isArray(raw.options) || !Array.isArray(raw.hands))
@@ -155,7 +169,7 @@ export function runCli(argv, deps = {}) {
     return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-FLAG') ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
-    return EXIT_FAILED;
+    return e instanceof DatabaseUnreachableError ? EXIT_DB_UNREACHABLE : EXIT_FAILED;
   }
 }
 
@@ -174,7 +188,7 @@ export function runV2(o, { stdout, stderr, deps }) {
           options: 'recent',
           recentDays: o.days,
           cache: o.cache,
-          query: deps.query ?? queryReadOnly,
+          query: withBoundedRetry(deps.query ?? queryReadOnly, { ...deps.retry, log: stderr }),
           supabaseWorkdir: o.supabaseWorkdir,
           log: (m) => stderr(m),
         });
@@ -187,10 +201,16 @@ export function runV2(o, { stdout, stderr, deps }) {
     // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
     const cal = deps.calibration
       ? { table: deps.calibration, file: 'given', hands: 0 }
-      : calibrationOf({ file: o.calibration, replayRoot: o.replayRoot, ctx, calibrate: calibrationTable });
+      : calibrationOf({
+          file: o.calibration,
+          replayRoot: o.replayRoot,
+          ctx,
+          calibrate: calibrationTable,
+        });
     ctx.calibration = cal.table;
     // the full SE of a rollback candidate: a bootstrap of the whole valuation over the known ground (--bootstrap 0: off)
-    if (ctx.knownGround && o.bootstrap !== 0) ctx.boot = { kgRows: ctx.knownGround, B: o.bootstrap ?? BOOTSTRAP_DRAWS, models: [] };
+    if (ctx.knownGround && o.bootstrap !== 0)
+      ctx.boot = { kgRows: ctx.knownGround, B: o.bootstrap ?? BOOTSTRAP_DRAWS, models: [] };
     const recs = guardReportV2(bundle.hands, bundle.options, ctx, hashKey);
     // the replay path (horse-live-options-replay.sh --out <root>): each option judged from its switch ON
     const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
@@ -203,7 +223,12 @@ export function runV2(o, { stdout, stderr, deps }) {
     const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
     for (const [opt, rp] of Object.entries(rps))
       if (rp.hands) {
-        rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+        rp.row = guardReportV2(
+          rp.hands,
+          [{ option: opt, on_at: onAt.get(opt) ?? null }],
+          ctx,
+          hashKey
+        )[0];
         // the live check: with the option on live, the live hand must have taken the replayed ON action
         rp.liveCheck = liveCheck(rp);
         if (!rp.liveCheck.ok && rp.row.verdict !== 'NOT JUDGEABLE') {
@@ -217,7 +242,10 @@ export function runV2(o, { stdout, stderr, deps }) {
         const rp = rps[rec.option] ?? null;
         const c = combineLayers(rec, rp);
         // a rollback candidate's page line says whether it rests on one person, and which SE it used
-        const cmp = (w, x) => (x && x.onCompare && x.onCompare.estimated.n ? `${w}: ON as estimated ${msV(x.onCompare.estimated)}, ON as it really went ${msV(x.onCompare.realised)}` : null);
+        const cmp = (w, x) =>
+          x && x.onCompare && x.onCompare.estimated.n
+            ? `${w}: ON as estimated ${msV(x.onCompare.estimated)}, ON as it really went ${msV(x.onCompare.realised)}`
+            : null;
         const why =
           c.why ??
           (c.verdict === 'ROLLBACK-CANDIDATE' || c.verdict === 'WATCH'
@@ -230,12 +258,26 @@ export function runV2(o, { stdout, stderr, deps }) {
                 .filter(Boolean)
                 .join(' / ') || null
             : null);
-        return { option: rec.option, onSince: rec.onSince, rec, rp, ...c, why, nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99) };
+        return {
+          option: rec.option,
+          onSince: rec.onSince,
+          rec,
+          rp,
+          ...c,
+          why,
+          nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99),
+        };
       })
-      .sort((a, b) => rankVerdict(b.verdict) - rankVerdict(a.verdict) || a.nearZ - b.nearZ || a.option.localeCompare(b.option));
+      .sort(
+        (a, b) =>
+          rankVerdict(b.verdict) - rankVerdict(a.verdict) ||
+          a.nearZ - b.nearZ ||
+          a.option.localeCompare(b.option)
+      );
     if (o.nearOnly) {
       for (const r of rows)
-        if (r.verdict !== 'OK' || r.nearZ < -1) stdout(`${r.option} ${new Date(r.onSince).toISOString()}`);
+        if (r.verdict !== 'OK' || r.nearZ < -1)
+          stdout(`${r.option} ${new Date(r.onSince).toISOString()}`);
       return 0;
     }
     const strip = (r) => {
@@ -251,11 +293,24 @@ export function runV2(o, { stdout, stderr, deps }) {
             days: o.days,
             version: 2,
             replayBetReadRecord: record,
-            calibration: { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null },
+            calibration: {
+              file: cal.file,
+              hands: cal.hands ?? 0,
+              lines: Object.fromEntries(cal.table),
+              continuation: ctx.continuation ?? null,
+            },
             rows: rows.map((r) => ({
               ...r,
               rec: strip(r.rec),
-              rp: r.rp ? { status: r.rp.status, nodes: r.rp.nodes, changed: r.rp.changed, neither: r.rp.neither, row: strip(r.rp.row) } : null,
+              rp: r.rp
+                ? {
+                    status: r.rp.status,
+                    nodes: r.rp.nodes,
+                    changed: r.rp.changed,
+                    neither: r.rp.neither,
+                    row: strip(r.rp.row),
+                  }
+                : null,
             })),
           },
           null,
@@ -269,13 +324,17 @@ export function runV2(o, { stdout, stderr, deps }) {
       put('');
       put(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
       put('');
-      put(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
+      put(
+        cal.file
+          ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.`
+          : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).'
+      );
       if (o.json) writeFileSync(o.mdOut, `${buf.join('\n')}\n`);
     }
     return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
-    return EXIT_FAILED;
+    return e instanceof DatabaseUnreachableError ? EXIT_DB_UNREACHABLE : EXIT_FAILED;
   }
 }
 
