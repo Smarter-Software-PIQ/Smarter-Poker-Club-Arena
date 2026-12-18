@@ -420,7 +420,7 @@ from datetime import datetime, timezone
 previous = {}
 try:
     for line in open(os.environ["PREVIOUS"]):
-        m = re.match(r'smarter_poker_tls_cert_expiry_timestamp_seconds\{host="([^"]+)"\} (\d+)', line)
+        m = re.match(r'smarter_poker_tls_cert_expiry_timestamp_seconds\{(?:cert_)?host="([^"]+)"\} (\d+)', line)
         if m:
             previous[m.group(1)] = int(m.group(2))
 except OSError:
@@ -449,10 +449,10 @@ ok_lines = [
 ]
 for host in os.environ["HOSTS"].split():
     value = enddate(os.path.join(os.environ["DIR"], host + ".tls"))
-    ok_lines.append(f'smarter_poker_tls_cert_expiry_check_ok{{host="{host}"}} {1 if value else 0}')
+    ok_lines.append(f'smarter_poker_tls_cert_expiry_check_ok{{cert_host="{host}"}} {1 if value else 0}')
     value = value or previous.get(host)
     if value:
-        lines.append(f'smarter_poker_tls_cert_expiry_timestamp_seconds{{host="{host}"}} {value}')
+        lines.append(f'smarter_poker_tls_cert_expiry_timestamp_seconds{{cert_host="{host}"}} {value}')
 lines += ok_lines
 lines += [
     "# HELP smarter_poker_tls_cert_expiry_collected_timestamp_seconds When the certificates were last read.",

@@ -3903,9 +3903,9 @@ groups:
           severity: warning
           component: tls
         annotations:
-          summary: 'The {{ $labels.host }} certificate expires in {{ $value | humanizeDuration }} and has not renewed'
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }} and has not renewed'
           description: |
-            The TLS certificate {{ $labels.host }} serves ends in under 21
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 21
             days. Every certificate here renews itself about 30 days before
             its end, so this one did not: Vercel (smarter.poker, commander,
             bus), certbot on engine-01 (engine) and on estate-ci-1
@@ -3922,9 +3922,9 @@ groups:
           severity: critical
           component: tls
         annotations:
-          summary: 'The {{ $labels.host }} certificate expires in {{ $value | humanizeDuration }}; renewal has failed'
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }}; renewal has failed'
           description: |
-            The TLS certificate {{ $labels.host }} serves ends in under 7
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 7
             days and two weeks of automatic renewal have not replaced it.
             When it ends, browsers, the apps and Alertmanager deliveries to
             that host fail. This alert also reaches the owner (phone alert
@@ -3944,7 +3944,7 @@ groups:
           summary: 'A production certificate has not been readable for two days'
           description: |
             collect-monitoring-health.sh could not read the certificate of
-            {{ if $labels.host }}{{ $labels.host }}{{ else }}any host{{ end }}
+            {{ if $labels.cert_host }}{{ $labels.cert_host }}{{ else }}any host{{ end }}
             for two days, or the certificate textfile stopped updating, so
             TlsCertificateExpiresWithin21Days cannot fire for it. Check
             /var/lib/node-exporter-textfile/smarter_poker_tls_cert_expiry.prom
