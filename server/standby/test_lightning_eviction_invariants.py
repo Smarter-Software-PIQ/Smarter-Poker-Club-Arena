@@ -335,6 +335,147 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
 
 
 class LightningEvictionInvariantsPg17Tests(unittest.TestCase):
+    def test_cmd_seed_settles_copied_lightning_games_before_the_copy_is_valid(self):
+        src = ENGINE.read_text(encoding='utf-8')
+        seed = src[src.index('\ncmd_seed() {'):]
+        settled = seed.index('settled_lightning=$(settle_copied_lightning_games)')
+        self.assertLess(seed.index("standby cash cluster parent missing"), settled)
+        self.assertLess(settled, seed.index("data['restoreValidated'] = True"))
+
+    def test_a_copied_lightning_game_without_its_pool_is_settled_and_not_stranded(self):
+        """2026-12-18 run 50398928236: sixteen seats of a game copied in Lightning read as stranded."""
+        pg_bin = find_pg_bin()
+        if pg_bin is None:
+            self.skipTest('PostgreSQL 17 binaries not present')
+        src = ENGINE.read_text(encoding='utf-8')
+        fn = src[src.index('settle_copied_lightning_games() {'):]
+        fn = fn[:fn.index('\n}\n') + 3]
+        base = os.environ.get('TMPDIR') or tempfile.gettempdir()
+        workdir = Path(tempfile.mkdtemp(prefix='sb-st-', dir=base))
+        port = str(36000 + (os.getpid() % 10000))
+        user = os.environ.get('USER') or 'postgres'
+        started = False
+        try:
+            subprocess.run(
+                [str(pg_bin / 'initdb'), '-D', str(workdir / 'data'), '-A', 'trust', '--no-locale', '-U', user],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(
+                [
+                    str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'), '-l', str(workdir / 'pg.log'),
+                    '-o', f"-k {workdir} -p {port} -c listen_addresses='' -c shared_memory_type=mmap",
+                    '-w', 'start',
+                ],
+                check=True, capture_output=True, text=True,
+            )
+            started = True
+            psql = [str(pg_bin / 'psql'), '-h', str(workdir), '-p', port, '-U', user, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
+
+            def shell(call: str) -> subprocess.CompletedProcess:
+                script = f"""
+set -Eeuo pipefail
+export LIGHTNING_INVARIANT_RECHECK_SECONDS=0
+source {json.dumps(str(TRIALS))}
+{fn}
+psql_db() {{
+  {json.dumps(str(pg_bin / 'psql'))} -h {json.dumps(str(workdir))} -p {json.dumps(port)} -U {json.dumps(user)} -d postgres -v ON_ERROR_STOP=1 "$@"
+}}
+{call}
+"""
+                return subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=False)
+
+            def rows(sql: str) -> list[str]:
+                out = subprocess.run([*psql, '-XqAt', '-c', sql], check=True, capture_output=True, text=True).stdout
+                return out.split()
+
+            # A copy whose schema predates Lightning settles nothing.
+            bare = shell('settle_copied_lightning_games')
+            self.assertEqual((bare.returncode, bare.stdout.strip()), (0, '0'), bare.stderr)
+
+            # Games: 1 copied in Lightning without its pool; 2 in Lightning with
+            # an open pool session; 3 already must_move, halted by an operator.
+            subprocess.run(psql, input="""
+CREATE TABLE public.cash_games (id uuid PRIMARY KEY, cluster_mode text, lightning_enabled boolean, cluster_epoch integer);
+CREATE TABLE public.cash_cluster_epoch (cluster_id uuid, epoch integer, mode text, started_by text,
+  started_at timestamptz DEFAULT clock_timestamp(), ended_at timestamptz, PRIMARY KEY (cluster_id, epoch));
+CREATE TABLE public.tables (id uuid PRIMARY KEY, cluster_id uuid, tournament_id uuid, status text DEFAULT 'running',
+  lifecycle text DEFAULT 'live', is_deleted boolean DEFAULT false, dealing_halted_at timestamptz,
+  dealing_halted_reason text, dealing_halt_observed_at timestamptz);
+CREATE TABLE public.table_seats (id uuid PRIMARY KEY, table_id uuid, user_id uuid, seat_number integer, stack numeric,
+  joined_at timestamptz, left_at timestamptz, is_sitting_out boolean DEFAULT false, leave_pending boolean DEFAULT false);
+CREATE TABLE public.cash_player_session (id uuid PRIMARY KEY, player_id uuid, table_id uuid, baseline numeric,
+  opened_at timestamptz, closed_at timestamptz, hr_hands_required integer, hr_hands_played integer,
+  hr_completed boolean, hr_blind_off boolean, hr_engine_ack boolean, hr_started_at timestamptz);
+CREATE TABLE public.lightning_pool_session (id uuid PRIMARY KEY, cluster_id uuid, player_id uuid, anchor_seat_id uuid,
+  entered_at timestamptz, exited_at timestamptz, exit_reason text);
+CREATE TABLE public.lightning_instance (id uuid PRIMARY KEY, cluster_id uuid, hand_id uuid, state text);
+CREATE TABLE public.lightning_hand (hand_id uuid PRIMARY KEY, cluster_id uuid, cluster_epoch integer, formed_at timestamptz, settled_at timestamptz);
+CREATE TABLE public.lightning_hand_player (hand_id uuid, player_id uuid, PRIMARY KEY (hand_id, player_id));
+CREATE FUNCTION public.epoch_follows() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+  UPDATE public.cash_cluster_epoch SET ended_at = clock_timestamp() WHERE cluster_id = NEW.id AND ended_at IS NULL;
+  INSERT INTO public.cash_cluster_epoch (cluster_id, epoch, mode, started_by)
+  VALUES (NEW.id, NEW.cluster_epoch, NEW.cluster_mode, current_setting('ca.epoch_reason', true));
+  RETURN NULL; END $f$;
+INSERT INTO public.cash_games SELECT ('70000000-0000-4000-8000-00000000000' || n)::uuid,
+  CASE n WHEN 3 THEN 'must_move' ELSE 'lightning' END, true, 69 FROM generate_series(1, 3) n;
+INSERT INTO public.cash_cluster_epoch SELECT id, cluster_epoch, cluster_mode, 'lightning_on', clock_timestamp() - interval '30 minutes' FROM public.cash_games;
+INSERT INTO public.tables (id, cluster_id, dealing_halted_at, dealing_halted_reason)
+  SELECT ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('70000000-0000-4000-8000-00000000000' || n)::uuid,
+         now(), CASE n WHEN 3 THEN 'operator' ELSE 'lightning' END FROM generate_series(1, 3) n;
+INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joined_at)
+  SELECT ('40000000-0000-4000-8000-00000000000' || n)::uuid, ('30000000-0000-4000-8000-00000000000' || n)::uuid,
+         ('10000000-0000-4000-8000-00000000000' || n)::uuid, 1, 400, now() - interval '30 minutes' FROM generate_series(1, 3) n;
+INSERT INTO public.lightning_pool_session VALUES ('60000000-0000-4000-8000-000000000002', '70000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002', now() - interval '20 minutes');
+CREATE TRIGGER epoch_follows AFTER UPDATE OF cluster_epoch, cluster_mode ON public.cash_games FOR EACH ROW EXECUTE FUNCTION public.epoch_follows();
+""", check=True, capture_output=True, text=True)
+
+            before = shell('check_lightning_eviction_invariants')
+            self.assertEqual(before.returncode, 1, before.stderr)
+            stranded = json.loads(before.stdout)
+            self.assertEqual(stranded['strandedAnchorSeats'], 1)
+            self.assertEqual(stranded['strandedSamples'][0]['exit_reason'], 'never_entered')
+
+            seats = "SELECT md5(string_agg(to_jsonb(s)::text, '|' ORDER BY id)) FROM public.table_seats s"
+            seats_before = rows(seats)
+            settled = shell('settle_copied_lightning_games')
+            self.assertEqual((settled.returncode, settled.stdout.strip()), (0, '1'), settled.stderr)
+            self.assertEqual(rows(seats), seats_before)
+            self.assertEqual(
+                rows('SELECT cluster_mode, cluster_epoch FROM public.cash_games ORDER BY id'),
+                ['must_move|70', 'lightning|69', 'must_move|69'],
+            )
+            self.assertEqual(
+                rows("SELECT coalesce(dealing_halted_reason, 'dealing') FROM public.tables ORDER BY id"),
+                ['dealing', 'lightning', 'operator'],
+            )
+            self.assertEqual(
+                rows("SELECT mode, started_by FROM public.cash_cluster_epoch WHERE epoch = 70 AND ended_at IS NULL"),
+                ['must_move|standby_copy_has_no_pool'],
+            )
+            after = shell('check_lightning_eviction_invariants')
+            self.assertEqual(after.returncode, 0, after.stderr)
+            self.assertEqual(json.loads(after.stdout)['strandedAnchorSeats'], 0)
+
+            # Settling twice changes nothing more, and a seat really stranded in
+            # a game that has a pool is still caught.
+            self.assertEqual(shell('settle_copied_lightning_games').stdout.strip(), '0')
+            subprocess.run(psql, input="""
+INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joined_at) VALUES
+ ('40000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000009', 2, 400, now() - interval '30 minutes');
+""", check=True, capture_output=True, text=True)
+            self.assertEqual(shell('settle_copied_lightning_games').stdout.strip(), '0')
+            real = shell('check_lightning_eviction_invariants')
+            self.assertEqual(real.returncode, 1)
+            self.assertEqual(json.loads(real.stdout)['strandedAnchorSeats'], 1)
+        finally:
+            if started:
+                subprocess.run(
+                    [str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'), '-m', 'immediate', '-w', 'stop'],
+                    capture_output=True, text=True, check=False,
+                )
+            shutil.rmtree(workdir, ignore_errors=True)
+
     def test_real_sql_against_throwaway_postgres_17(self):
         pg_bin = find_pg_bin()
         if pg_bin is None:
