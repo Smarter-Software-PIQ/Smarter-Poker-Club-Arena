@@ -25,7 +25,10 @@ NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
 # chain (including its dependency fixtures), rather than passing on old code.
 UPLINE = MIG / '20261211142400_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql'
 RECOVERY_ALL = ROOT / 'scripts/ops/recover-missing-join-notices-20261211.sql'
-NOTIFICATION_SUCCESSORS = [UPLINE.name]
+# 20261218015640 stores a turned-off type's notice already read (never drops
+# it); every join-notice receipt below must still hold with it installed.
+TURNED_OFF = MIG / '20261218015640_turned_off_notification_types_stop_arriving.sql'
+NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name]
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -668,6 +671,13 @@ try:
     check('BEFORE: the one-hour referral window cannot see a recorded placement after an hour',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}') IS NULL") == 't'
           and emit(lost) == '' and q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{lost}'") == '0')
+    # TURNED_OFF pins production's set_push_type_pref and reads
+    # notification_preferences: install the recorded preimage byte for byte.
+    q("CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,"
+      " push_type_prefs jsonb DEFAULT '{}'::jsonb, updated_at timestamptz);")
+    setter = (MIG / '20260819225624_set_push_type_pref_accept_server_user_id.sql').read_text()
+    setter_start = setter.index('CREATE OR REPLACE FUNCTION public.set_push_type_pref(')
+    q(setter[setter_start:setter.index('$fn$;', setter_start) + len('$fn$;')])
     for successor in NOTIFICATION_SUCCESSORS:
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
