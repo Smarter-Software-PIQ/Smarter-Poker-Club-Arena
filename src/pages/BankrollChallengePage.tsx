@@ -16,6 +16,7 @@ import {
   SIGNUP_BONUS_HELD_SIGNAL,
 } from '../config/bankrollChallengeRules';
 import './BankrollChallengePage.css';
+import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 
 /**
  * THE 25 TO 1K BANKROLL CHALLENGE (Dan, 2026-12-02): the official rules and
@@ -113,16 +114,14 @@ function statusLine(data: ChallengeStatus): {
   if (!data.signed_in) {
     return {
       title: 'Sign In To See Your Progress',
-      message:
-        'Eligible New Players Receive 25 Chips With The 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete. See The Signup Bonus Rules Below.',
+      message: `Eligible New Players Receive 25 Chips With The ${vipUsd(1)} First Month Of VIP Once Their Midway Union Club Membership Is Complete. See The Signup Bonus Rules Below.`,
       tone: 'empty',
     };
   }
   if (!data.enrolled) {
     return {
       title: 'You Are Not In The Challenge Yet',
-      message:
-        'Your Challenge Starts When Your 25 Signup Chips Are Paid Into Your Club Wallet.',
+      message: 'Your Challenge Starts When Your 25 Signup Chips Are Paid Into Your Club Wallet.',
       tone: 'empty',
     };
   }
