@@ -394,16 +394,115 @@ export type EventDbPriority = 'high' | 'midhand' | 'normal';
 /**
  * Concurrency sub-lane within the event bulkhead (2026-12-14):
  *  - `general`: ordinary hand-path and read/sweep calls bounded by event/global limits
- *  - `serialized_rebuy`: `process_tournament_rebuy`, which serializes inside Postgres
- *    per tournament and is additionally bounded by EVENT_DB_REBUY_MAX_IN_FLIGHT and
- *    ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT so a rebuy storm never saturates hand slots.
+ *  - `serialized_rebuy`: every RPC whose Postgres body takes the event's change
+ *    lane R(id) (see EVENT_DB_SERIALIZED_REBUY_RPCS), which serializes inside
+ *    Postgres per tournament and is additionally bounded by
+ *    EVENT_DB_REBUY_MAX_IN_FLIGHT and ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT so a
+ *    storm of them never saturates hand slots.
  */
 export type EventDbConcurrencyLane = 'general' | 'serialized_rebuy';
 
-/** RPCs whose Postgres execution serializes per tournament on the rebuy lane. */
+/**
+ * EVERY CALL THAT TAKES THE EVENT'S CHANGE LANE WAITS FOR IT HERE, NOT IN THE
+ * DATABASE (2026-12-18).
+ *
+ * In Postgres one event's rebuys, re-entries, add-ons, seat moves, busts,
+ * bounty claims and collections, entry close, bounty sweep and break steps all
+ * take the same key, `ca:tournament-rebuy-lane:v1:<event>` exclusively
+ * (`fn_ca_share_tournament_lane_for_rebuy` / `_for_tables`), so the database
+ * runs them one at a time whatever the engine sends. Until this date only
+ * `process_tournament_rebuy` was bounded here. The others went out as general
+ * (the move even as `high`), and once a call in transit stopped counting
+ * against the pool (#13500, #13508, #13527: up to 48 calls of one event on the
+ * wire) they queued inside Postgres instead. Each waiter there holds a pool
+ * connection and an open transaction for as long as it waits, and the one
+ * holding the lane holds T(id) shared, the event row and its named tables, so
+ * the event's terminal authorities (T(id) exclusive) and the hands queued
+ * behind them waited on the whole line. Being slow there also counted as
+ * congestion for the event, halving its hand-path bound, which a slow call in
+ * this lane does not. On
+ * 2026-12-17 the Nightly 35K's 100 tables waited 959 s for T(id) and 845 s for
+ * R(id) between 7 and 10 PM Chicago, against 260 s and 261 s the night before
+ * with the same field, and its fold hands over budget went from 364 to 1,294.
+ *
+ * The database runs these calls one at a time whatever arrives, so bounding
+ * them to the lane's width (three, eight while an add-on break holds the
+ * field) takes no work away from it: the queue they formed moves from
+ * Postgres, where it held connections and stalled hands, to here, where it
+ * holds nothing. Inside the lane a call a table is waiting on (a seat move, a
+ * bust or break step in a `high` scope) is served before purchases, answers
+ * only to its own event's lane and not to the fleet's purchase bound, and
+ * takes no non-high hand-path headroom, as it took none before.
+ *
+ * The set is the database's own: `an-events-change-lane-call-waits-in-the-engine.law.test.ts`
+ * (tests/) derives, from the schema snapshot and every later migration,
+ * each function that reaches the change lane, and fails when the engine calls
+ * one that is not listed here.
+ */
 export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
   'process_tournament_rebuy',
+  'fn_move_tournament_player',
+  'fn_eliminate_tournament_player_atomic',
+  'fn_claim_tournament_bounty_elimination',
+  'fn_collect_bounty',
+  'fn_close_tournament_entry_window',
+  'fn_sweep_pending_tournament_bounties',
+  'fn_f06_begin_break',
+  'fn_f06_request_park',
+  'fn_collect_bounty_obligation',
+  'fn_seat_late_registrant',
+  'fn_register_horse_for_tournament',
+  'fn_register_horse_for_tournament_to_target',
+  'fn_seat_horse_in_seat_first_game',
+  'fn_execute_tournament_terminal_request',
+  'fn_execute_capped_satellite_terminal_request',
+  'fn_settle_satellite_qualifiers',
+  'fn_settle_satellite_tournament',
 ]);
+
+/**
+ * Purchases and entries in the change lane (2026-12-18). They are what the
+ * fleet-wide lane bound exists for, so they never ride a `high` scope past it:
+ * inside the lane only a call a table is waiting on (a move, a bust, a break
+ * step) may be `high`.
+ */
+export const EVENT_DB_LANE_PURCHASE_RPCS: ReadonlySet<string> = new Set([
+  'process_tournament_rebuy',
+  'fn_register_horse_for_tournament',
+  'fn_register_horse_for_tournament_to_target',
+  'fn_seat_horse_in_seat_first_game',
+]);
+
+/** The priority one event-scoped request is admitted with. */
+export function eventDbAdmissionPriority(
+  input: string | URL | Request,
+  override: EventDbPriority | undefined
+): EventDbPriority {
+  const requested = override ?? classifyEventDbPriority(input);
+  if (requested !== 'high') return requested;
+  const rpcName = eventDbRpcName(input);
+  return rpcName !== null && EVENT_DB_LANE_PURCHASE_RPCS.has(rpcName) ? 'normal' : requested;
+}
+
+function eventDbRpcName(input: string | URL | Request): string | null {
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof Request !== 'undefined' && input instanceof Request
+          ? input.url
+          : String(input);
+  let pathname: string;
+  try {
+    pathname = new URL(raw, 'https://localhost').pathname;
+  } catch {
+    return null;
+  }
+  const prefix = '/rest/v1/rpc/';
+  if (!pathname.startsWith(prefix)) return null;
+  return pathname.slice(prefix.length).replace(/\/+$/, '');
+}
 
 const eventDbPriorityOverride = new AsyncLocalStorage<EventDbPriority>();
 
@@ -525,24 +624,10 @@ export function classifyEventDbPriority(input: string | URL | Request): EventDbP
 export function classifyEventDbConcurrencyLane(
   input: string | URL | Request
 ): EventDbConcurrencyLane {
-  const raw =
-    typeof input === 'string'
-      ? input
-      : input instanceof URL
-        ? input.href
-        : typeof Request !== 'undefined' && input instanceof Request
-          ? input.url
-          : String(input);
-  let pathname: string;
-  try {
-    pathname = new URL(raw, 'https://localhost').pathname;
-  } catch {
-    return 'general';
-  }
-  const prefix = '/rest/v1/rpc/';
-  if (!pathname.startsWith(prefix)) return 'general';
-  const rpcName = pathname.slice(prefix.length).replace(/\/+$/, '');
-  return EVENT_DB_SERIALIZED_REBUY_RPCS.has(rpcName) ? 'serialized_rebuy' : 'general';
+  const rpcName = eventDbRpcName(input);
+  return rpcName !== null && EVENT_DB_SERIALIZED_REBUY_RPCS.has(rpcName)
+    ? 'serialized_rebuy'
+    : 'general';
 }
 
 export type EventDbOutcome =
@@ -569,6 +654,7 @@ interface Waiter {
   readonly resolve: (permit: EventDbPermit) => void;
   readonly reject: (reason: unknown) => void;
   readonly signal: AbortSignal | undefined;
+  /** `high` inside the change lane marks a call a table is waiting on. */
   readonly priority: EventDbPriority;
   readonly lane: EventDbConcurrencyLane;
   readonly enqueuedAt: number;
@@ -856,22 +942,30 @@ export class EventDatabaseBulkhead {
     }
     this.refreshTransit();
     const isRebuy = lane === 'serialized_rebuy';
-    const effectivePriority: EventDbPriority = isRebuy ? 'normal' : priority;
+    // Inside the change lane a call a table is waiting on (a seat move, a bust)
+    // keeps `high`: it still counts against the lane's own bounds, never against
+    // the non-high hand-path headroom it never used, and goes ahead of purchases.
+    const effectivePriority: EventDbPriority = isRebuy && priority !== 'high' ? 'normal' : priority;
     const isHigh = effectivePriority === 'high';
     const permit: EventDbPermit = { key, lane, priority: effectivePriority, released: false };
+    // The per-event bound is the database's own one-at-a-time lane; the fleet
+    // bound protects the pool from a purchase storm. A call a table is waiting
+    // on answers only to its own event's lane, never to purchases elsewhere.
     const rebuyRoom =
       !isRebuy ||
       (state.rebuyInFlight < this.rebuyLimitFor(state) &&
-        this.totalRebuyInFlight < this.allEventsRebuyLimit());
+        (isHigh || this.totalRebuyInFlight < this.allEventsRebuyLimit()));
     const nonHighRoom = isHigh || this.canAdmitNonHigh(state);
     // Parked serialized rebuys waiting on their own per-event/global rebuy cap
     // must NEVER force fast general calls to park, and parked non-high calls
     // waiting on the non-high headroom cap must NEVER force `high` between-hands
     // calls to park while reserved `high` slots are open.
-    const blockingParked = isHigh
-      ? state.highQueue.length
-      : isRebuy
-        ? this.parkedCount(state)
+    const blockingParked = isRebuy
+      ? isHigh
+        ? this.parkedTableWaitedLaneCalls(state)
+        : this.parkedCount(state)
+      : isHigh
+        ? state.highQueue.length
         : this.generalParkedCount(state);
     if (
       blockingParked === 0 &&
@@ -889,7 +983,7 @@ export class EventDatabaseBulkhead {
       }
       if (isRebuy) {
         state.rebuyInFlight++;
-        this.totalRebuyInFlight++;
+        if (!isHigh) this.totalRebuyInFlight++;
       }
       state.consecutiveHighServed = 0;
       state.consecutiveMidhandServed = 0;
@@ -934,7 +1028,15 @@ export class EventDatabaseBulkhead {
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
-      targetQueue.push(waiter);
+      if (isRebuy && isHigh) {
+        // A seat move or bust a table is waiting on goes ahead of purchases,
+        // behind earlier calls of its own kind (arrival order among them).
+        let at = 0;
+        while (at < targetQueue.length && targetQueue[at].priority === 'high') at++;
+        targetQueue.splice(at, 0, waiter);
+      } else {
+        targetQueue.push(waiter);
+      }
       this.waiting.add(key);
       this.note(key, state, 'is parking calls');
     });
@@ -949,13 +1051,15 @@ export class EventDatabaseBulkhead {
     if (!state) return;
     state.inFlight = Math.max(0, state.inFlight - 1);
     this.totalInFlight = Math.max(0, this.totalInFlight - 1);
-    if (permit.lane === 'serialized_rebuy' || permit.priority !== 'high') {
+    if (permit.priority !== 'high') {
       state.nonHighInFlight = Math.max(0, state.nonHighInFlight - 1);
       this.totalNonHighInFlight = Math.max(0, this.totalNonHighInFlight - 1);
     }
     if (permit.lane === 'serialized_rebuy') {
       state.rebuyInFlight = Math.max(0, state.rebuyInFlight - 1);
-      this.totalRebuyInFlight = Math.max(0, this.totalRebuyInFlight - 1);
+      if (permit.priority !== 'high') {
+        this.totalRebuyInFlight = Math.max(0, this.totalRebuyInFlight - 1);
+      }
     }
     if (this.open) return;
 
@@ -1336,7 +1440,7 @@ export class EventDatabaseBulkhead {
       const state = this.events.get(permit.key);
       if (!state) continue;
       if (state.inTransit === 0) this.transitStates.push(state);
-      const nonHigh = permit.lane === 'serialized_rebuy' || permit.priority !== 'high';
+      const nonHigh = permit.priority !== 'high';
       state.inTransit++;
       this.totalInTransit++;
       if (nonHigh) {
@@ -1347,12 +1451,19 @@ export class EventDatabaseBulkhead {
   }
 
   private canAdmitRebuy(state: EventState): boolean {
-    return (
-      state.rebuyQueue.length > 0 &&
-      this.canAdmitNonHigh(state) &&
-      state.rebuyInFlight < this.rebuyLimitFor(state) &&
-      this.totalRebuyInFlight < this.allEventsRebuyLimit()
-    );
+    if (state.rebuyQueue.length === 0) return false;
+    if (state.rebuyInFlight >= this.rebuyLimitFor(state)) return false;
+    // A call a table is waiting on (it leads the queue) answers only to its
+    // own event's lane, like an admission straight from acquire.
+    if (state.rebuyQueue[0].priority === 'high') return true;
+    return this.canAdmitNonHigh(state) && this.totalRebuyInFlight < this.allEventsRebuyLimit();
+  }
+
+  /** Parked change-lane calls a table is waiting on (they lead the lane's queue). */
+  private parkedTableWaitedLaneCalls(state: EventState): number {
+    let n = 0;
+    while (n < state.rebuyQueue.length && state.rebuyQueue[n].priority === 'high') n++;
+    return n;
   }
 
   /** One event's rebuy lane: wider only while its add-on break holds its field. */
@@ -1370,6 +1481,7 @@ export class EventDatabaseBulkhead {
 
   private hasAdmissibleWaiter(state: EventState): boolean {
     if (state.highQueue.length > 0) return true;
+    if (state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) return true;
     if (!this.canAdmitNonHigh(state)) return false;
     return (
       state.midhandQueue.length > 0 || state.normalQueue.length > 0 || this.canAdmitRebuy(state)
@@ -1553,7 +1665,10 @@ export class EventDatabaseBulkhead {
       }
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       const waitedMs = Math.max(0, this.now() - waiter.enqueuedAt);
-      const hist = this.waitByPriority[waiter.priority];
+      // A lane wait is the database's own serialization moved here, not a
+      // between-hands call kept from a free slot: it never reads as `high`.
+      const hist =
+        this.waitByPriority[waiter.lane === 'serialized_rebuy' ? 'normal' : waiter.priority];
       hist.count++;
       hist.sum += waitedMs;
       for (let i = 0; i < EVENT_DB_QUEUE_WAIT_BUCKETS_MS.length; i++) {
@@ -1562,13 +1677,13 @@ export class EventDatabaseBulkhead {
       this.stampAdmission(waiter.permit);
       bestState.inFlight++;
       this.totalInFlight++;
-      if (waiter.lane === 'serialized_rebuy' || waiter.priority !== 'high') {
+      if (waiter.priority !== 'high') {
         bestState.nonHighInFlight++;
         this.totalNonHighInFlight++;
       }
       if (waiter.lane === 'serialized_rebuy') {
         bestState.rebuyInFlight++;
-        this.totalRebuyInFlight++;
+        if (waiter.priority !== 'high') this.totalRebuyInFlight++;
       }
       this.waiting.delete(bestKey);
       if (this.parkedCount(bestState) > 0) this.waiting.add(bestKey);

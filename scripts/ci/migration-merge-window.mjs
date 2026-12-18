@@ -237,6 +237,85 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   };
 }
 
+/**
+ * ONE MIGRATION VERSION, ONE FILE (2026-12-18). Supabase keys
+ * schema_migrations on the 14-digit version, and the installer also treats two
+ * names that agree in their first 55 characters as one file, so the second
+ * file is silently never run. #13648 (Lightning crowd switch) and #13649 (Home
+ * Games round three) each hand-picked 20261218041000; each was green against
+ * the main it was built on, both merged in the 4:15 AM window on 2026-12-18,
+ * production recorded the Home Games file and the Lightning change never
+ * installed. Every per-pull-request check had passed, because the clash only
+ * exists between two open pull requests, or between a pull request and a main
+ * that moved after its checks ran. This status is the one check that sees every
+ * open pull request at merge time, so it holds:
+ *   - a pull request that adds a migration whose version or 55-character name
+ *     another file on main already has (main moved under it);
+ *   - the higher-numbered of two ready, active pull requests into main that add
+ *     migrations sharing a version or a 55-character name. The lower number
+ *     keeps the window; the other reissues with scripts/new-migration.mjs.
+ * The same file added by two pull requests (a stack) is one migration, not a
+ * clash. A draft or inactive pull request is not a contender (it is held
+ * anyway), so it never blocks a ready one; when it becomes ready, main or the
+ * ready one holds it instead.
+ */
+export const MIGRATION_NAME_PREFIX = 55;
+const MIGRATION_FILE = /^supabase\/migrations\/(\d{14})_([^/]+)\.sql$/;
+const ADDING = new Set(['ADDED', 'RENAMED', 'COPIED']);
+
+const identity = (path) => {
+  const m = MIGRATION_FILE.exec(path);
+  return m ? { path, file: path.slice('supabase/migrations/'.length), version: m[1], prefix: m[2].slice(0, MIGRATION_NAME_PREFIX) } : null;
+};
+
+/** The migrations a pull request adds (added, renamed or copied in), with version and 55-character name. */
+export function addedMigrations(files) {
+  return (files ?? []).filter((f) => ADDING.has(f.changeType)).map((f) => identity(f.path)).filter(Boolean);
+}
+
+/**
+ * Pull requests the window must hold for a migration identity clash:
+ * Map<number, description>. `prepared` are { pr, files } (every open pull
+ * request), `baseMigrations` the paths of main's migration files (undefined
+ * when they could not be read: then only pull requests are compared), and
+ * `subjects` the pull request numbers to judge (default: all).
+ */
+export function migrationIdentityHolds(prepared, { nowMs, baseMigrations, subjects = null }) {
+  const cut = (s) => (s.length <= 140 ? s : `${s.slice(0, 137)}...`);
+  const contender = ({ pr, files }) =>
+    pr.baseRefName === 'main' && !pr.isDraft && pullRequestActive(pr.updatedAt ?? null, nowMs) && Array.isArray(files);
+  const added = new Map();
+  for (const p of prepared) if (contender(p)) added.set(p.pr.number, addedMigrations(p.files));
+  const base = (baseMigrations ?? []).map(identity).filter(Boolean);
+  const holds = new Map();
+  for (const [number, mine] of added) {
+    if (subjects && !subjects.has(number)) continue;
+    let why = null;
+    for (const m of mine) {
+      const onMain = base.find((b) => b.file !== m.file && (b.version === m.version || b.prefix === m.prefix));
+      if (onMain) {
+        why = onMain.version === m.version
+          ? `Migration version ${m.version} is already ${onMain.file.slice(0, 50)} on main`
+          : `Migration ${m.version}'s name matches ${onMain.version} on main in 55 characters`;
+        break;
+      }
+      for (const [other, theirs] of added) {
+        if (other >= number) continue;
+        const twin = theirs.find((t) => t.file !== m.file && (t.version === m.version || t.prefix === m.prefix));
+        if (twin) {
+          why = twin.version === m.version
+            ? `Migration version ${m.version} is also used by #${other}`
+            : `Migration ${m.version}'s name matches #${other}'s ${twin.version} in 55 characters`;
+          break;
+        }
+      }
+      if (why) break;
+    }
+    if (why) holds.set(number, cut(`${why}: reissue it with node scripts/new-migration.mjs`));
+  }
+  return holds;
+}
+
 // -- GitHub runner ------------------------------------------------------------
 // One GitHub hiccup must not end a pass (2026-11-27): at 7:23 AM CST a keeper
 // died on a single 'gh: HTTP 504' reading the first page, and had it been the
@@ -366,7 +445,7 @@ function allFiles(repo, pr) {
 }
 
 /** True once a pass has read every open pull request in full, so later passes may use the slim query. */
-export const sweepState = { fullPassDone: false };
+export const sweepState = { fullPassDone: false, peersRead: false };
 
 const textCache = new Map();
 function headText(repo, sha, path) {
@@ -437,7 +516,36 @@ export function prepare({ repo, number = null }) {
     prepared.push({ pr, files, error });
   }
   if (number === null) sweepState.fullPassDone = true;
+  // Main's migration files, read once a pass (one tree call), for the
+  // identity clash hold. A failed read compares pull requests only: the
+  // per-pull-request collision check already compared each head with main.
+  try {
+    prepared.baseMigrations = readBaseMigrations(repo);
+  } catch {
+    prepared.baseMigrations = undefined;
+  }
+  // A pass over one pull request that adds a migration also needs every other
+  // open pull request's files, or two clashing heads could each be opened by
+  // their own keeper. Heads are cached, so only the first pass pays.
+  if (number !== null && prepared.some((p) => addedMigrations(p.files).length > 0)) {
+    prepared.peers = readPullRequests(repo, null, sweepState.peersRead).map((pr) => {
+      let files = null;
+      try {
+        files = allFiles(repo, pr);
+      } catch {
+        files = null;
+      }
+      return { pr, files };
+    });
+    sweepState.peersRead = true;
+  }
   return prepared;
+}
+
+function readBaseMigrations(repo) {
+  const tree = JSON.parse(gh(['api', `repos/${repo}/git/trees/main:supabase/migrations`]));
+  if (tree.truncated) throw new Error('main migration tree truncated');
+  return tree.tree.filter((t) => t.type === 'blob').map((t) => `supabase/migrations/${t.path}`);
 }
 
 /**
@@ -452,13 +560,22 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
   const resultByNumber = new Map();
   let stopped = null; // why the pass stopped writing early
   let unwritten = 0;
+  // Identity holds are judged once a pass, on the first verdict's clock (the
+  // clock is read once per verdict; activity is a seven-day threshold).
+  let holds = null;
+  const holdsAt = (nowMs) =>
+    (holds ??= migrationIdentityHolds(
+      prepared.peers ? [...prepared, ...prepared.peers.filter((q) => !byNumber.has(q.pr.number))] : prepared,
+      { nowMs, baseMigrations: prepared.baseMigrations, subjects: new Set(byNumber.keys()) }
+    ));
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
     const { files, error } = byNumber.get(pr.number);
     let verdict;
     try {
       if (error) throw error;
+      const nowMs = now();
       verdict = mergeWindowVerdict({
-        nowMs: now(),
+        nowMs,
         cadence,
         baseRef: pr.baseRefName,
         files,
@@ -467,6 +584,10 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
         isDraft: Boolean(pr.isDraft),
         updatedAt: pr.updatedAt ?? null,
       });
+      // A clash is never opened, not by a window and not by an outage override:
+      // the second file would merge and never install.
+      const held = holdsAt(nowMs).get(pr.number);
+      if (held) verdict = { state: 'failure', description: held };
     } catch (e) {
       verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
     }

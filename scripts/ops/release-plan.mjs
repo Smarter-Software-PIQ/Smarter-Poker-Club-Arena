@@ -63,6 +63,7 @@ import {
 } from '../ci/maintenance-window-migrations.mjs';
 import { splitConcurrentPreamble } from '../ci/migration-concurrent-preamble.mjs';
 import { supersededBy } from '../ci/check-migrations-are-live.mjs';
+import { committedVersions, isHeld } from '../ci/recorded-as-this-file.mjs';
 
 export const VERDICTS = Object.freeze({
   READY: 'READY',
@@ -385,14 +386,10 @@ async function readQueue(deps, declared, includeInstalled) {
     const { rows } = await client.query(
       `SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version, name`
     );
-    const versions = new Set(rows.map((r) => r.version));
-    const names = new Set(rows.map((r) => r.name));
-    const queued = candidates.filter((d) => {
-      const slug = d.file.slice(15, -4);
-      return (
-        !versions.has(d.file.slice(0, 14)) && !names.has(slug) && !names.has(slug.slice(0, 55))
-      );
-    });
+    // A name row whose version is another committed file's is not this file's
+    // install (recorded-as-this-file.mjs, #13635), here as in the installers.
+    const committed = committedVersions(readdirSync(deps.migrationsDir));
+    const queued = candidates.filter((d) => !isHeld(d.file, rows, committed));
     return {
       state: 'read',
       queued,

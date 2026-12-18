@@ -218,7 +218,7 @@ export function mergedAt(file, { cwd = ROOT, spawn = execFileSync } = {}) {
     const out = String(
       spawn(
         'git',
-        ['log', '-1', '--diff-filter=A', '--format=%ct', '--', `supabase/migrations/${file}`],
+        ['log', '-1', '--no-renames', '--diff-filter=A', '--format=%ct', '--', `supabase/migrations/${file}`],
         {
           cwd,
           encoding: 'utf8',

@@ -42,6 +42,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { classifyMigration } from '../scripts/ci/recording-only.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const CATALOG_PATH = join(ROOT, 'supabase/bootstrap/pokeriq-catalog-reference.json');
@@ -459,6 +460,39 @@ function buildBaselineRoutineState(routines: CatalogRoutine[]): Map<string, Rout
   return state;
 }
 
+/**
+ * A verified recording (byte-exact production SQL, manifest-matched) cannot
+ * gain a REVOKE line. When its own `$post$` block raises unless neither anon
+ * nor authenticated holds EXECUTE on a routine, production refused to commit
+ * it while a client role (a PUBLIC grant reaches both) could call that
+ * routine, so the applied recording proves the routine left the client roles
+ * out. Returns the state keys it proves. A routine that a recording only
+ * replaces, created outside this repository, otherwise looks newly created
+ * with Supabase's default EXECUTE grants (2026-12-17).
+ */
+export function recordingPostCheckedClientRevokes(file: string, sql: string): string[] {
+  const verdict = classifyMigration(`supabase/migrations/${file}`, { repo: ROOT }) as {
+    state?: string;
+    manifestMatched?: boolean;
+  } | null;
+  if (verdict?.state !== 'recorded' || verdict.manifestMatched !== true) return [];
+  const post = /DO\s+\$post\$([\s\S]*?)\$post\$/i.exec(sql)?.[1] ?? '';
+  if (!/RAISE\s+EXCEPTION/i.test(post)) return [];
+  const byRole = (role: string) =>
+    new Set(
+      [
+        ...post.matchAll(
+          new RegExp(
+            `(?<!NOT\\s)has_function_privilege\\('${role}',\\s*'public\\.([a-z0-9_]+)\\(([^)]*)\\)',\\s*'EXECUTE'\\)`,
+            'gi'
+          )
+        ),
+      ].map((m) => `${m[1].toLowerCase()}(${parseFunctionParams(m[2]).typeKey})`)
+    );
+  const anon = byRole('anon');
+  return [...byRole('authenticated')].filter((key) => anon.has(key));
+}
+
 function unaccountedAnonDefiners(
   state: Map<string, RoutineState>,
   allowedBySig: Set<string>,
@@ -516,6 +550,13 @@ describe('every anon-executable SECURITY DEFINER in bootstrap and post-baseline 
       if (baselineHashes.get(relPath) === sha256) continue;
       replayedCount += 1;
       replayMigrationSql(state, raw.toString('utf8'));
+      for (const key of recordingPostCheckedClientRevokes(file, raw.toString('utf8'))) {
+        const routine = state.get(key);
+        if (routine) {
+          routine.publicExec = false;
+          routine.anonExec = false;
+        }
+      }
     }
     expect(replayedCount).toBeGreaterThan(0);
 
@@ -525,6 +566,23 @@ describe('every anon-executable SECURITY DEFINER in bootstrap and post-baseline 
       'A baseline or forward-migration public SECURITY DEFINER function remains executable by ' +
         'PUBLIC or anon without revoking FROM PUBLIC, anon or recording it in ' +
         'docs/security/anon-executable-definers.json'
+    ).toEqual([]);
+  });
+
+  it('takes a client-role revoke only from a verified recording whose post-check refuses it', () => {
+    const file = '20261218031557_trivia_players_are_never_labelled_in_the_browser.sql';
+    const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+    expect(recordingPostCheckedClientRevokes(file, sql)).toEqual([
+      'trivia_tournament_highlights_v2(uuid)',
+    ]);
+    // The same text outside a verified recording proves nothing.
+    expect(recordingPostCheckedClientRevokes('29991231000000_not_recorded.sql', sql)).toEqual([]);
+    // A post-check that only checks one client role proves nothing.
+    expect(
+      recordingPostCheckedClientRevokes(
+        file,
+        sql.replace(/has_function_privilege\('anon'/g, "has_function_privilege('service_role'")
+      )
     ).toEqual([]);
   });
 
