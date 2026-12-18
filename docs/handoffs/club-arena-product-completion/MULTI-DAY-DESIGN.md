@@ -396,3 +396,36 @@ window closes; (e) the engine excludes flight plans from the terminal path, the
 bubble, hand-for-hand and the payout ladder until the pool is finalized. Each of
 (a), (d) and (e) edits a pinned money authority and needs its own preimage pin
 and a harness proving ordinary single-session events byte-for-byte unchanged.
+
+### 12.6 Custody (step 4, migration `20261217172635`) And What Is Still Open
+
+Built: flight end, flight bag (scoped to the flight's memberships, one survivor
+qualifies, qualifiers target the merge day, the next flight opens as
+`registering`, the merge day as `scheduled`), flight start (through the
+stage-resume receipt, so the existing status door, freeze guard and live-seat
+root guard admit it unchanged; level 1; at least two entries; mint check
+entries x starting stack), merge begin/complete (all flights bagged or
+cancelled; first level after the common flight end; seating through the
+unchanged `fn_seat_stage_entitlement`; consumed = sum of every flight's bags =
+felt = mirror). The fence now admits the single-flight day RPCs from the merge
+day on, never a flight and never the merge's own resume.
+
+Still open, in build order:
+1. Registration door: an AFTER INSERT trigger on
+   `tournament_participant_funding_receipts` (entry and re-entry rows) that writes
+   the membership of the current flight in the same transaction (every door,
+   horses identical; install window, the table is written by every entry), plus
+   the status gates that answer `registration_closed` for BAGGED (human core md5
+   `4995e7a5a61577acecf8ed585c6af170` line 62, human maintenance gate, horse core
+   md5 `de292d67477db8f275798a69c8336cc6` line 51) and the custody fence
+   (md5 `02458a7d18a1cff9b302ce516b3c7bce`) admitting a fresh `registered` roster
+   INSERT only while a flight is `registering`. Re-entry into a later flight goes
+   through `fn_ca_process_tournament_chip_purchase_money_v1` during that flight's
+   late registration; per-flight re-entry limits need that function too.
+2. Guarantee stand-down: `fn_ca_guarantee_entry_period_ended` (md5
+   `f47f31f21f90c81ee9cf4648de7f16c8`) and `fn_close_tournament_entry_window`
+   (md5 `9aeb98678f6184baabe1219f0287500d`) must answer "open" while any flight is
+   still `planned` or `registering`.
+3. Thin-flight cancel and refund through the established per-entry refund.
+4. Engine flight mode, then the client, then the R0 lockdown of the legacy
+   `tournament_flights` table and staged-create support for flight plans.

@@ -47,6 +47,7 @@ assert MIG == HERE.parents[1] / MIGRATIONS
 
 VOCABULARY = '20261217164610_multi_flight_stage_vocabulary_and_flight_memberships.sql'
 SEAL = '20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql'
+CUSTODY = '20261217172635_multi_flight_start_bag_and_merge_custody.sql'
 
 MF = 'a3000000-0000-4000-8000-000000000001'      # a multi-flight event
 MF_OTHER = 'a3000000-0000-4000-8000-000000000002'
@@ -436,6 +437,278 @@ def run_seal_cases(c):
     ok('the_single_flight_badge_and_the_unsealed_refusal_are_unchanged')
 
 
+# ---------------------------------------------------------------------------
+# Step 4 (20261217172635): flight end, flight bag, flight start, the merge.
+# Scenario: flights 1A and 1B, then Day 2 and Day 3. 1A: six entries (one a
+# horse), two bust, four bag. 1B: three fresh entries plus a 1A bust who
+# re-enters in 1B's late registration; a qualified 1A player is refused a 1B
+# entry; 1B ends with ONE survivor, who still qualifies. The merge seats five
+# qualifiers and proves the sum of both flights' bags.
+# ---------------------------------------------------------------------------
+EV = 'a4000000-0000-4000-8000-000000000001'
+LEASE_A = 'b4000000-0000-4000-8000-00000000000a'
+LEASE_B = 'b4000000-0000-4000-8000-00000000000b'
+F1_TABLES = ['d4000000-0000-4000-8000-000000000001', 'd4000000-0000-4000-8000-000000000002']
+F2_TABLE = 'd4000000-0000-4000-8000-000000000003'
+M_TABLE = 'd4000000-0000-4000-8000-000000000004'
+A_USERS = ['e4000000-0000-4000-8000-00000000000%d' % i for i in range(1, 7)]
+B_USERS = ['e4000000-0000-4000-8000-00000000001%d' % i for i in range(1, 4)]
+EV_HORSE = A_USERS[5]
+START = 10000
+HAND = [3000000]
+
+
+def lease(c, generation):
+    c.psql("INSERT INTO public.engine_tournament_leases (tournament_id, instance_id, lease_generation, protocol_version, heartbeat_at)"
+           " VALUES ('%s','engine-f','%s',2,clock_timestamp())"
+           " ON CONFLICT (tournament_id) DO UPDATE SET lease_generation = EXCLUDED.lease_generation, heartbeat_at = clock_timestamp();"
+           % (EV, generation))
+
+
+def flight_writer():
+    return writer(EV) + " SELECT set_config('app.multi_day_stage_custody', '%s', true);" % EV
+
+
+def hand(c, table, written):
+    HAND[0] += 1
+    c.psql("INSERT INTO public.hand_atomic_commits (table_id, hand_number, hand_id, payload_hash, stack_result)"
+           " VALUES ('%s', %d, gen_random_uuid(), repeat('b',64), '%s');"
+           % (table, HAND[0], json.dumps({'success': True, 'written': written})))
+
+
+def marks(c, tables):
+    rows = c.psql("SELECT table_id, max(hand_number) FROM public.hand_atomic_commits WHERE table_id IN (%s) GROUP BY 1 ORDER BY 1;"
+                  % ','.join("'%s'" % t for t in tables)).splitlines()
+    return json.dumps([{'table_id': r.split('|')[0], 'last_hand_number': int(r.split('|')[1])} for r in rows])
+
+
+def enter(c, user, stage, receipt_no, operation='entry', status_row=True, error=None):
+    """Stand-in for the registration door (MULTI-DAY-DESIGN.md 12.5, not built
+    yet): one roster row at the starting stack and its membership."""
+    sql = ['BEGIN;', flight_writer()]
+    if status_row:
+        sql.append("INSERT INTO public.tournament_players (tournament_id, user_id, username, chips, status, club_id)"
+                   " VALUES ('%s','%s','p',%d,'registered','%s')"
+                   " ON CONFLICT (tournament_id, user_id) DO UPDATE SET status = 'registered', chips = EXCLUDED.chips,"
+                   " table_id = NULL, seat_number = NULL;" % (EV, user, START, CLUB))
+    sql.append("INSERT INTO public.tournament_flight_memberships (tournament_id, flight_stage_no, user_id, registration_id,"
+               " funding_receipt_id, operation) SELECT '%s', %d, '%s', p.id, '%s', '%s' FROM public.tournament_players p"
+               " WHERE p.tournament_id = '%s' AND p.user_id = '%s';"
+               % (EV, stage, user, receipt(500 + receipt_no), operation, EV, user))
+    sql.append('COMMIT;')
+    return c.psql('\n'.join(sql), error=error) if error else c.psql('\n'.join(sql))
+
+
+def money_image(c):
+    return c.val("SELECT prize_pool || ':' || total_rake || ':' || bounty_pool || ':' || COALESCE(guaranteed_prize, 0)"
+                 " FROM public.tournaments WHERE id = '%s'" % EV)
+
+
+def felt(c):
+    return c.val("SELECT count(*) || ':' || COALESCE(sum(s.stack), 0)::bigint FROM public.table_seats s"
+                 " JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = '%s' AND s.left_at IS NULL" % EV)
+
+
+def bust(c, user):
+    c.psql("BEGIN; %s UPDATE public.table_seats s SET stack = 0, left_at = now() FROM public.tables t"
+           " WHERE t.id = s.table_id AND t.tournament_id = '%s' AND s.user_id = '%s' AND s.left_at IS NULL;"
+           " UPDATE public.tournament_players SET status = 'eliminated', chips = 0, table_id = NULL, seat_number = NULL"
+           " WHERE tournament_id = '%s' AND user_id = '%s'; COMMIT;" % (flight_writer(), EV, user, EV, user))
+
+
+def stage_states(c):
+    return c.val("SELECT string_agg(stage_no || '=' || state, ',' ORDER BY stage_no) FROM public.tournament_stages"
+                 " WHERE tournament_id = '%s'" % EV)
+
+
+def set_due(c, stage):
+    c.psql("BEGIN; %s UPDATE public.tournament_stages SET scheduled_start_utc = clock_timestamp() - interval '1 second'"
+           " WHERE tournament_id = '%s' AND stage_no = %d; COMMIT;" % (writer(EV), EV, stage))
+
+
+def run_custody(c):
+    ok = F.ok
+    source = (MIG / CUSTODY).read_text()
+    c.psql("CREATE TABLE IF NOT EXISTS public.profiles (id uuid PRIMARY KEY, is_horse boolean DEFAULT false);"
+           # Read by the production freeze guard on every roster insert.
+           " ALTER TABLE public.tournament_players ADD COLUMN IF NOT EXISTS is_satellite_qualifier boolean DEFAULT false,"
+           " ADD COLUMN IF NOT EXISTS source_satellite_id uuid;")
+    c.psql("INSERT INTO public.profiles (id, is_horse) VALUES ('%s', true) ON CONFLICT DO NOTHING;" % EV_HORSE)
+    fence_before = c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.fn_multi_flight_receipts_need_the_flight_rpcs()'::regprocedure")
+    c.psql(source.replace("AND p.capability_id = 'tournament.multi_day.multi_flight')\n     AND current_setting", "AND p.capability_id = 'x')\n     AND current_setting", 1),
+           error='MULTI_FLIGHT_FENCE_SOURCE_CHANGED')
+    assert c.val("SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.fn_multi_flight_receipts_need_the_flight_rpcs()'::regprocedure") == fence_before
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert len(proofs) == 3, proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    c.psql(source, error='MULTI_FLIGHT_CUSTODY_NAME_TAKEN')
+    ok('custody_installs_over_this_lanes_fence_only', '%d proofs; fence drift and a second install refused' % len(proofs))
+
+    # ---- seal and flight 1A (the ordinary launch, stood in) ----------------
+    c.psql("INSERT INTO public.tournaments (id, name, club_id, status, tournament_type, variant, start_time, late_reg_levels,"
+           " rebuy_levels, addon_levels, starting_chips, prize_pool, total_rake, bounty_pool)"
+           " VALUES ('%s', 'Flights Main', '%s', 'REGISTERING', 'MTT', 'nlh', now() + interval '1 hour', 4, 0, 0, %d, 900, 90, 0);"
+           % (EV, CLUB, START))
+    plan = flight_plan(flights=2, days=2)
+    assert seal_flights(c, EV, plan)['ok'] is True
+    for i, user in enumerate(A_USERS):
+        enter(c, user, 1, i)
+    money = money_image(c)
+    sql = ["BEGIN;", "SET LOCAL session_replication_role = replica;",
+           "UPDATE public.tournaments SET status='RUNNING', started_at=now(), current_level=12,"
+           " blind_level_state='{\"index\":12,\"small_blind\":300,\"big_blind\":600,\"ante\":600}' WHERE id='%s';" % EV]
+    for tid in F1_TABLES:
+        sql.append("INSERT INTO public.tables (id, tournament_id, club_id, status, current_players) VALUES ('%s','%s','%s','running',3);" % (tid, EV, CLUB))
+    for i, user in enumerate(A_USERS):
+        table = F1_TABLES[i // 3]
+        sql.append("UPDATE public.tournament_players SET status='playing', table_id='%s', seat_number=%d WHERE tournament_id='%s' AND user_id='%s';"
+                   % (table, i % 3 + 1, EV, user))
+        sql.append("INSERT INTO public.table_seats (table_id, seat_number, user_id, stack, status, horse_id, club_id)"
+                   " VALUES ('%s',%d,'%s',%d,'active',%s,'%s');" % (table, i % 3 + 1, user, START,
+                                                                    ("'%s'" % user) if user == EV_HORSE else 'NULL', CLUB))
+        # The ordinary launch never touches a membership: it stays 'registered'
+        # and the flight bag reads the seated roster row as the witness.
+    sql.append("COMMIT;")
+    c.psql('\n'.join(sql))
+    lease(c, LEASE_A)
+    # Play: A0 and A3 bust, chips flow to the others; every stack is an accepted hand.
+    bust(c, A_USERS[0])
+    bust(c, A_USERS[3])
+    stacks = {A_USERS[1]: 18000, A_USERS[2]: 7000, A_USERS[4]: 12000, A_USERS[5]: 23000}
+    c.psql("BEGIN; %s %s COMMIT;" % (flight_writer(), ' '.join(
+        "UPDATE public.table_seats SET stack = %d WHERE user_id = '%s' AND left_at IS NULL;" % (v, u) for u, v in stacks.items())))
+    hand(c, F1_TABLES[0], {A_USERS[1]: 18000, A_USERS[2]: 7000})
+    hand(c, F1_TABLES[1], {A_USERS[4]: 12000, A_USERS[5]: 23000})
+    assert felt(c) == '4:60000'
+
+    # A qualified-to-be (still playing) player cannot hold a second live entry.
+    enter(c, A_USERS[1], 2, 90, status_row=False, error='tournament_flight_memberships_one_live')
+
+    # ---- flight 1A ends and bags --------------------------------------------
+    assert c.rpc("public.fn_begin_flight_end('%s','%s',1,11)" % (EV, LEASE_A))['reason'] == 'level_mismatch'
+    assert c.rpc("public.fn_begin_flight_end('%s','%s',1,12)" % (EV, LEASE_A))['ok'] is True
+    assert c.rpc("public.fn_begin_flight_end('%s','%s',1,12)" % (EV, LEASE_A))['replay'] is True
+    c.psql("INSERT INTO public.hand_state_snapshots (table_id, hand_number, is_complete) VALUES ('%s', 7, false);" % F1_TABLES[0])
+    assert c.rpc("public.fn_bag_flight('%s','%s',1,'%s'::jsonb)" % (EV, LEASE_A, marks(c, F1_TABLES)))['reason'] == 'hand_in_flight'
+    c.psql("UPDATE public.hand_state_snapshots SET is_complete = true WHERE table_id = '%s';" % F1_TABLES[0])
+    # The single-flight whole-roster bag still refuses a flight plan whole.
+    c.psql("SET ROLE service_role; SELECT public.fn_bag_tournament_stage('%s','%s',1,'%s'::jsonb);" % (EV, LEASE_A, marks(c, F1_TABLES)),
+           error='MULTI_FLIGHT_STAGE_NEEDS_THE_FLIGHT_RPCS')
+    bag1 = c.rpc("public.fn_bag_flight('%s','%s',1,'%s'::jsonb)" % (EV, LEASE_A, marks(c, F1_TABLES)))
+    assert bag1['ok'] is True and bag1['players'] == 4 and bag1['total_chips'] == 60000 and bag1['eliminated_closed'] == 2, bag1
+    assert bag1['merge_stage_no'] == 3
+    assert c.rpc("public.fn_bag_flight('%s','%s',1,'[]'::jsonb)" % (EV, LEASE_A))['replay'] is True
+    assert stage_states(c) == '1=bagged,2=registering,3=planned,4=planned', stage_states(c)
+    assert c.val("SELECT status FROM public.tournaments WHERE id = '%s'" % EV) == 'BAGGED'
+    assert felt(c) == '0:0'
+    assert c.val("SELECT string_agg(state || count, ',' ORDER BY state) FROM (SELECT state, count(*) FROM public.tournament_flight_memberships"
+                 " WHERE tournament_id = '%s' AND flight_stage_no = 1 GROUP BY 1) x" % EV) == 'eliminated2,qualified4'
+    assert c.val("SELECT count(*) || ':' || sum(stack)::bigint || ':' || bool_and(target_stage_no = 3) FROM public.tournament_qualification_entitlements"
+                 " WHERE tournament_id = '%s'" % EV) == '4:60000:true'
+    assert c.val("SELECT seat_horse_id FROM public.tournament_stage_bags WHERE tournament_id = '%s' AND user_id = '%s'" % (EV, EV_HORSE)) == EV_HORSE
+    assert money_image(c) == money
+    ok('flight_1a_bags_only_its_field_into_entitlements_for_the_merge',
+       '4 of 6 qualify with 60,000 chips; busts closed; horse bagged like a human; money untouched')
+
+    # ---- registration for 1B while BAGGED (door stood in) -------------------
+    enter(c, A_USERS[2], 2, 91, status_row=False, error='tournament_flight_memberships_one_live')
+    for i, user in enumerate(B_USERS):
+        enter(c, user, 2, 10 + i)
+    c.psql("UPDATE public.tournament_players SET chips = 5 WHERE tournament_id = '%s' AND user_id = '%s';" % (EV, A_USERS[1]),
+           error='TOURNAMENT_BAGGED_CUSTODY')
+    ok('a_qualifier_is_refused_a_second_flight_and_bagged_stacks_stay_fenced')
+
+    # ---- flight 1B starts (restart: a successor lease adopts the start) -----
+    level1 = json.dumps({'index': 1, 'small_blind': 50, 'big_blind': 100, 'ante': 0, 'duration_ms': 1200000})
+    START_ID = 'c4000000-0000-4000-8000-000000000001'
+    begin = "public.fn_begin_flight_start('%s',2,'%s',1,'%s','%s'::jsonb)"
+    assert c.rpc(begin % (EV, START_ID, LEASE_A, level1))['reason'] == 'not_due'
+    set_due(c, 2)
+    assert c.rpc(begin % (EV, START_ID, LEASE_A, level1.replace('"index": 1', '"index": 13')))['reason'] == 'first_level_invalid'
+    started = c.rpc(begin % (EV, START_ID, LEASE_A, level1))
+    assert started['ok'] is True and started['entries'] == 3, started
+    lease(c, LEASE_B)
+    adopted = c.rpc(begin % (EV, START_ID, LEASE_B, level1))
+    assert adopted['replay'] is True and adopted['adopted'] is True
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica; INSERT INTO public.tables (id, tournament_id, club_id, status, current_players)"
+           " VALUES ('%s','%s','%s','waiting',0); COMMIT;" % (F2_TABLE, EV, CLUB))
+    members = dict(row.split('|') for row in c.psql(
+        "SELECT user_id, id FROM public.tournament_flight_memberships WHERE tournament_id = '%s' AND flight_stage_no = 2" % EV).splitlines())
+    seat = "public.fn_seat_flight_entry('%s','%s','%s','%s','%s',%d)"
+    assert c.rpc(seat % (EV, START_ID, LEASE_A, members[B_USERS[0]], F2_TABLE, 1))['reason'] == 'lease_lost'
+    for i, user in enumerate(B_USERS):
+        assert c.rpc(seat % (EV, START_ID, LEASE_B, members[user], F2_TABLE, i + 1))['ok'] is True
+    assert c.rpc(seat % (EV, START_ID, LEASE_B, members[B_USERS[0]], F2_TABLE, 1))['replay'] is True
+    assert c.rpc(seat % (EV, START_ID, LEASE_B, members[B_USERS[0]], F2_TABLE, 5))['reason'] == 'membership_already_seated'
+    assert felt(c) == '3:30000'
+    done = c.rpc("public.fn_complete_flight_start('%s','%s','%s')" % (EV, START_ID, LEASE_B))
+    assert done['ok'] is True and done['total_chips'] == 30000 and done['players'] == 3, done
+    assert c.rpc("public.fn_complete_flight_start('%s','%s','%s')" % (EV, START_ID, LEASE_B))['replay'] is True
+    assert c.val("SELECT status || ':' || current_level FROM public.tournaments WHERE id = '%s'" % EV) == 'RUNNING:1'
+    assert stage_states(c) == '1=bagged,2=running,3=planned,4=planned', stage_states(c)
+    assert money_image(c) == money
+    ok('flight_1b_starts_from_its_registrants_only_with_the_mint_check',
+       '3 x 10,000 on the felt; successor lease adopted; replays answered; money untouched')
+
+    # ---- late re-entry into 1B of a 1A bust (seat stood in) ----------------
+    enter(c, A_USERS[0], 2, 20, operation='reentry')
+    c.psql("BEGIN; %s SELECT public.fn_ca_lock_settlement_lane_for_tournament('%s', NULL);"
+           " INSERT INTO public.table_seats (table_id, seat_number, user_id, stack, status, club_id) VALUES ('%s',4,'%s',%d,'active','%s');"
+           " UPDATE public.tournament_players SET status='playing', table_id='%s', seat_number=4 WHERE tournament_id='%s' AND user_id='%s';"
+           " UPDATE public.tournament_flight_memberships SET state='playing' WHERE tournament_id='%s' AND user_id='%s' AND flight_stage_no=2;"
+           " COMMIT;" % (flight_writer(), EV, F2_TABLE, A_USERS[0], START, CLUB, F2_TABLE, EV, A_USERS[0], EV, A_USERS[0]))
+    # 1B plays down to ONE survivor, who holds all 40,000.
+    for user in (B_USERS[0], B_USERS[1], A_USERS[0]):
+        bust(c, user)
+    c.psql("BEGIN; %s UPDATE public.table_seats SET stack = 40000 WHERE user_id = '%s' AND left_at IS NULL; COMMIT;" % (flight_writer(), B_USERS[2]))
+    hand(c, F2_TABLE, {B_USERS[2]: 40000})
+    c.psql("UPDATE public.tournaments SET current_level = 12 WHERE id = '%s';" % EV)
+    assert c.rpc("public.fn_begin_flight_end('%s','%s',2,12)" % (EV, LEASE_B))['ok'] is True
+    bag2 = c.rpc("public.fn_bag_flight('%s','%s',2,'%s'::jsonb)" % (EV, LEASE_B, marks(c, [F2_TABLE])))
+    assert bag2['ok'] is True and bag2['players'] == 1 and bag2['total_chips'] == 40000 and bag2['eliminated_closed'] == 3, bag2
+    assert stage_states(c) == '1=bagged,2=bagged,3=scheduled,4=planned', stage_states(c)
+    assert c.val("SELECT count(*) FROM public.tournament_flight_memberships WHERE tournament_id = '%s' AND user_id = '%s'" % (EV, A_USERS[0])) == '2'
+    ok('a_flight_with_one_survivor_still_qualifies_and_a_bust_re_enters_a_later_flight',
+       'single survivor 40,000; 1A bust re-entered 1B and busted again; two memberships, never two live')
+
+    # ---- the merge -----------------------------------------------------------
+    level13 = json.dumps({'index': 13, 'small_blind': 400, 'big_blind': 800, 'ante': 800, 'duration_ms': 1200000})
+    RESUME = 'c4000000-0000-4000-8000-000000000002'
+    merge = "public.fn_begin_merge_resume('%s',3,'%s',1,'%s','%s'::jsonb)"
+    set_due(c, 3)
+    # The single-flight resume would seat only the last flight's view; refused whole.
+    c.psql("SET ROLE service_role; SELECT public.fn_begin_stage_resume('%s',3,'%s',1,'%s','%s'::jsonb);" % (EV, RESUME, LEASE_B, level13),
+           error='MULTI_FLIGHT_STAGE_NEEDS_THE_FLIGHT_RPCS')
+    assert c.rpc(merge % (EV, RESUME, LEASE_B, level1))['reason'] == 'first_level_invalid'
+    assert c.rpc(merge % (EV, RESUME, LEASE_B, level13))['ok'] is True
+    c.psql("BEGIN; SET LOCAL session_replication_role = replica; INSERT INTO public.tables (id, tournament_id, club_id, status, current_players)"
+           " VALUES ('%s','%s','%s','waiting',0); COMMIT;" % (M_TABLE, EV, CLUB))
+    ents = c.psql("SELECT id FROM public.tournament_qualification_entitlements WHERE tournament_id = '%s' ORDER BY user_id" % EV).splitlines()
+    assert len(ents) == 5
+    assert c.rpc("public.fn_complete_merge_resume('%s','%s','%s')" % (EV, RESUME, LEASE_B))['reason'] == 'unseated_entitlements'
+    for i, ent in enumerate(ents):
+        seated = c.rpc("public.fn_seat_stage_entitlement('%s','%s','%s','%s','%s',%d)" % (EV, RESUME, LEASE_B, ent, M_TABLE, i + 1))
+        assert seated['ok'] is True, seated
+    assert felt(c) == '5:100000'
+    merged = c.rpc("public.fn_complete_merge_resume('%s','%s','%s')" % (EV, RESUME, LEASE_B))
+    assert merged['ok'] is True and merged['players'] == 5 and merged['total_chips'] == 100000, merged
+    assert c.rpc("public.fn_complete_merge_resume('%s','%s','%s')" % (EV, RESUME, LEASE_B))['replay'] is True
+    assert stage_states(c) == '1=closed,2=closed,3=running,4=planned', stage_states(c)
+    assert c.val("SELECT status || ':' || current_level FROM public.tournaments WHERE id = '%s'" % EV) == 'RUNNING:13'
+    assert c.val("SELECT horse_id FROM public.table_seats WHERE table_id = '%s' AND user_id = '%s' AND left_at IS NULL" % (M_TABLE, EV_HORSE)) == EV_HORSE
+    assert money_image(c) == money
+    ok('the_merge_seats_every_qualifier_and_proves_the_sum_of_every_flight_bag',
+       '1A 60,000 + 1B 40,000 = 100,000 on the felt, mirror and entitlements; flights closed; money untouched')
+
+    # ---- from the merge on, the whole-roster day RPCs apply -----------------
+    c.psql("UPDATE public.tournaments SET current_level = 20 WHERE id = '%s';" % EV)
+    assert c.rpc("public.fn_begin_stage_end('%s','%s',3,20)" % (EV, LEASE_B))['ok'] is True
+    assert c.val("SELECT state FROM public.tournament_stages WHERE tournament_id = '%s' AND stage_no = 3" % EV) == 'day_ending'
+    ok('after_the_merge_the_single_flight_day_rpcs_run_the_one_field', 'Day 2 end admitted by the fence')
+
+
 def run_blocked_over_flights(c):
     """20261217215729 installs over the multi-flight vocabulary production
     holds: every flight state and kind is kept and blocked / unblocked join
@@ -493,6 +766,7 @@ def main():
             run_seal(c)
             run_vocabulary_cases(c)
             run_seal_cases(c)
+            run_custody(c)
         finally:
             c.stop()
     print('PASS multi-flight stages: %d cases on PostgreSQL %s' % (len(F.PASSED), F.PG))
