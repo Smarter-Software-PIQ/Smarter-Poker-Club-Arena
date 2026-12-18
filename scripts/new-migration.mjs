@@ -77,6 +77,31 @@ const slug = (process.argv.slice(2).join(' ') || 'migration')
   .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
 
 const taken = takenVersions();
+
+// A NAME IS ONE FILE'S (2026-12-17). The slug is cut to 60 characters and
+// the installer also reads the 55-character truncation, so two files whose
+// names agree that far look like one migration in schema_migrations:
+// 20261217162721 was skipped as ALREADY-APPLIED behind 20261214041555's row
+// and held every engine release for a cycle. Refuse a name another file on
+// this tree or main already has (scripts/ci/recorded-as-this-file.mjs is the
+// installer side of the same rule).
+{
+  const names = new Set();
+  const add = (name) => {
+    const m = /(\d{14})_([a-z0-9_]+)\.sql$/.exec(name);
+    if (m) names.add(m[2].slice(0, 55));
+  };
+  if (existsSync(DIR)) readdirSync(DIR).forEach(add);
+  sh(['ls-tree', '-r', '--name-only', 'origin/main', 'supabase/migrations']).split('\n').forEach(add);
+  if (names.has(slug.slice(0, 55))) {
+    console.error(
+      `the name "${slug}" matches an existing migration's name in its first 55 characters; ` +
+        'pick a name that differs earlier (schema_migrations would read both files as one)'
+    );
+    process.exit(1);
+  }
+}
+
 const now = new Date();
 let version = stamp(now);
 let bumped = 0;
