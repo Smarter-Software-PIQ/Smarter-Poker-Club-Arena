@@ -1,0 +1,215 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-18 lane lead-23 worker bounty4, the successor of holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (#13386, graded once 2026-12-18 NOT MET on two bars: 14 of 144 added lone-jam calls sat below the measured price by more than 2 standard errors, 9 of 38 calls of a re-jam because the re-jam table it read gave the caller 1.9 points more equity than the measured re-jam range and 5 of 101 calls of a first-in jam because a 3,000-draw Monte Carlo added a call where the draw came out high; its decision time ratio was a median 1.875). Default off (read === true). No Limit Hold'em tournaments with a live bounty only (PKO, flat knockout, mystery bounty while its bounty period is active; never a satellite), preflop only. Where the Horse covers an all-in player, the all-in call price adds the cash his knockout pays now (PKO half the head, flat the whole head, mystery the mean unopened chest) converted to chips at (regular pool per final chip + bounty money in play now / chips in play now), the regular pool per final chip being the committed-pool rule (HorseTournamentCommittedPool, unchanged) with the add-on count raised, while the add-on is offered and not over, to the measured final add-ons per entry-or-rebuy of the event class (each event once, 8 events, 30% cap) over the chips those purchases put in play. A derived pricing figure only, never paid. A lone jammer is read from the measured jam range of his role (first-in by depth and players behind, re-jam by depth, jam over a 3-bet by depth; each player once, 20 players, 30% cap, else the role pooled, else the option does nothing): the equity of the Horse's hand class against that cell on the fixed class table, no draw, and a fold becomes a call only where the price holds at that equity less 2 standard errors. With more than one player in the pot the option-off scenarios are kept as drawn and the exact heads are added. One table for every jammer, no person/Horse label, his own record not read. The option only adds: a call or jam the option-off price or chart makes stands. The chip-only Nash caller table, the big blind's chart against a small-blind jam and the open-jam chart keep every call or jam they make; their fold is priced with the head (never rolled) and changes only where min(chip EV, 0) + head EV > 0. A figure that cannot be read gives no head. Rides on holdemTournamentAllInCallIsPriced; where holdemTournamentShortStackAndBountyIsPriced or holdemTournamentAllInIsPricedOnOpponentPrizeEquity is on, that option owns the bounty term; where this option is on, its three predecessors are read as off. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_exact_head_priced_seen",
+        "consumer": "HorseLogic holdemAllInCallReference (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "default-off holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: an all-in call was priced with the exact head of a covered all-in player in it (the all-in call price or the chip-only chart fold); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_kept_seen",
+        "consumer": "HorseLogic holdemAllInCallReference (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole priced the head and the decision is the one the option-off price or chart gives; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_unpriced_seen",
+        "consumer": "HorseLogic holdemExactHeadChartCall (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: a chart fold with a collectible head could not be priced (no measured cell of the jam, or no equity) and stands; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_unmeasured_seen",
+        "consumer": "HorseLogic holdemAllInCallReference (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: a head was collectible but the lone all-in player's role is not measured (a jam over a limper, an all-in that was a call), so the option-off price stands; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_priced_seen",
+        "consumer": "HorseLogic decidePreflop open-jam chart (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "default-off holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: a first-in jam the chip-only chart did not make was priced with the exact heads of the covered players behind; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_kept_seen",
+        "consumer": "HorseLogic decidePreflop open-jam chart (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole priced the first-in jam with the heads and the chart fold or check stands (min(chip EV, 0) + head EV is not above zero); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_call_under_2bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned a fold into the call of an all-in (the option-off price or chart folds; the price with the exact head against the measured jam of his role calls); the heads counted are worth under 2 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_call_2_to_5bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned a fold into the call of an all-in (the option-off price or chart folds; the price with the exact head against the measured jam of his role calls); the heads counted are worth 2 to 5 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_call_5_to_10bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned a fold into the call of an all-in (the option-off price or chart folds; the price with the exact head against the measured jam of his role calls); the heads counted are worth 5 to 10 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_call_10bb_plus",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned a fold into the call of an all-in (the option-off price or chart folds; the price with the exact head against the measured jam of his role calls); the heads counted are worth 10 big blinds or more",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_under_2bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth under 2 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_2_to_5bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 2 to 5 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_5_to_10bb",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 5 to 10 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_exact_head_jam_10bb_plus",
+        "consumer": "HorseLogic noteExactHeadChange (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+        "note": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 10 big blinds or more",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_exact_head_call_under_2bb",
+      "holdem_tournament_exact_head_call_2_to_5bb",
+      "holdem_tournament_exact_head_call_5_to_10bb",
+      "holdem_tournament_exact_head_call_10bb_plus",
+      "holdem_tournament_exact_head_jam_under_2bb",
+      "holdem_tournament_exact_head_jam_2_to_5bb",
+      "holdem_tournament_exact_head_jam_5_to_10bb",
+      "holdem_tournament_exact_head_jam_10bb_plus"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_pko_holdem_tournament_knockout_head_is_exact_and_the_jam_is_read_by_role_12bb",
+      "seats": 6,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "isPko": true,
+          "isBounty": true,
+          "isMysteryBounty": false,
+          "mysteryBountyStage": "none",
+          "bountyFactor": 0.5,
+          "buyInCents": 3000,
+          "startingStackChips": 24,
+          "prizePoolCents": 450000,
+          "bountyPoolCents": 450000,
+          "meanBountyCents": 2000,
+          "bountyByUser": {
+            "league-1": 2000,
+            "league-2": 2000,
+            "league-3": 2000,
+            "league-4": 2000,
+            "league-5": 2000,
+            "league-6": 2000
+          },
+          "stacks": [
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40
+          ],
+          "finalPoolCentsPerChip": 62.5
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "handIdentity": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentExactHead.ts": "the default-off exact knockout head and the jammer read by his role (2026-12-18, holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole): the cash a knockout pays now in chips at (regular pool per final chip + bounty money in play now / chips in play now), the regular pool per final chip built on the committed-pool rule with the measured final add-on share, and the equity of a hand class against the measured jam range of a role with its standard error; pure arithmetic and table reads, no clock, no random draw; off it is never called by a decision",
+    "src/engine/HorseHoldemTournamentJamByRole.data.ts": "the measured jam range by role, depth and players behind (each player once, 20 players, 30% cap), with each hand class's equity against the cell and its standard error; generated by server/scripts/holdem-tournament-jam-by-role-fit; read only by HorseHoldemTournamentExactHead (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
+    "src/engine/HorseTournamentFinalAddOnShare.data.ts": "the measured final add-ons per entry-or-rebuy by event class (each event once, 8 events, 30% cap), generated from server/scripts/holdem-tournament-final-add-on-share-fit/fit.sql; read only by HorseHoldemTournamentExactHead (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "holdemPricedCall": [
+        1,
+        "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole per-hand receipt: builds the call the priced verdict already decided, only to name it in the receipt; the decision returned is not taken from this call"
+      ],
+      "noteExactHeadChange": [
+        3,
+        "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
+      ]
+    },
+    "outside": {
+      "return holdemExactHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);": [
+        1,
+        "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: the chart-fold head price is handed the telemetry flag only so it can note its receipts; its verdict never reads the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: the telemetry flag parameter of holdemExactHeadChartCall, read only to gate receipts"
+      ]
+    }
+  }
+}
