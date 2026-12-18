@@ -10,7 +10,8 @@
 # installed, as data, into a throwaway schema-only copy, through the same
 # rehearsal and DDL-guard jobs a pull request gets. A verify.sql committed on
 # the branch runs in that copy afterwards; its output and timing land in the
-# run's summary. The copy holds no rows. Nothing touches production.
+# run's summary. The copy holds no player rows (only the code-pinning rows in
+# scripts/ci/rehearsal-reference-rows.json). Nothing touches production.
 #
 # This is how a migration is tried before a pull request exists. Never probe
 # DDL against production (CLAUDE.md section 2, DDL rules 3 and 7).
