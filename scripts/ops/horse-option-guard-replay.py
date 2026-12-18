@@ -24,7 +24,7 @@ decision onward:
     worth), and reported.
 RECONCILE (2026-12-18). A replay figure is a result only when the replay reproduces what the live engine
 did on the same hands. For an option that is ON live, every job hand in the window is compared two ways:
-the option's own live per-hand receipt (ca_horse_hand_receipts, "<option>:<from>><to>") against the replay's
+the option's own live per-hand receipt (the `rec` rows of the full hands, "<option>:<from>><to>") against the replay's
 ON arm firing one of the option's acted receipts (scripts/ops/horse-option-acted-receipts.json) and playing
 the action the live hand recorded. When the hands that disagree are more than RECONCILE_TOLERANCE of the
 hands either side names (and more than one hand), the verdict is UNKNOWN: the header and every count say
