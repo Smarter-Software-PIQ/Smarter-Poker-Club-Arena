@@ -192,12 +192,14 @@ function categorise(type: string | null | undefined, message: string | null | un
   const msg = (message || '').toLowerCase();
 
   /* #SmarterCasinoRealism palette: seat calls are the one red light on the
-     desk, money is green felt, tournaments and distinctions are brass,
+     desk, money is green felt, tournaments and distinctions are violet,
      conversation and people are broadcast blue, the house is steel. The old
-     map used Instagram pink, Facebook blue and a YouTube-ish yellow. */
+     map used Instagram pink, Facebook blue and a YouTube-ish yellow, and the
+     first rewrite still lit tournaments in brass, which is gold: Dan's rule
+     (2026-12-17) is no yellow or gold anywhere on smarter.poker. */
   const SEAT = '#c6303f';
   const MONEY = '#1f8f55';
-  const BRASS = '#b8902f';
+  const VIOLET = '#6d4fc4';
   const BLUE = '#1e7fd0';
   const STEEL = '#4c5f6d';
 
@@ -214,19 +216,19 @@ function categorise(type: string | null | undefined, message: string | null | un
     t.startsWith('rakeback')
   )
     return { glyph: 'money', bg: MONEY };
-  if (t.startsWith('tournament')) return { glyph: 'trophy', bg: BRASS };
+  if (t.startsWith('tournament')) return { glyph: 'trophy', bg: VIOLET };
   if (t === 'achievement' || t === 'level_up' || t.startsWith('streak'))
-    return { glyph: 'star', bg: BRASS };
+    return { glyph: 'star', bg: VIOLET };
   if (t === 'message' || t === 'messenger_message' || t === 'comment' || t === 'mention')
     return { glyph: 'chat', bg: BLUE };
   if (t.startsWith('friend') || t === 'member_joined' || t === 'new_follow' || t === 'follow')
     return { glyph: 'person', bg: BLUE };
-  if (t.endsWith('announcement') || t === 'club_updates') return { glyph: 'megaphone', bg: BRASS };
+  if (t.endsWith('announcement') || t === 'club_updates') return { glyph: 'megaphone', bg: VIOLET };
 
   // Content fallback, for types that have not been enumerated yet.
   if (msg.includes('seat')) return { glyph: 'seat', bg: SEAT };
   if (msg.includes('rake') || msg.includes('settlement')) return { glyph: 'money', bg: MONEY };
-  if (msg.includes('tournament')) return { glyph: 'trophy', bg: BRASS };
+  if (msg.includes('tournament')) return { glyph: 'trophy', bg: VIOLET };
 
   return { glyph: 'bell', bg: STEEL };
 }
