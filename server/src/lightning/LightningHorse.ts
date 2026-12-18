@@ -25,6 +25,7 @@ import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.j
  * the time-bank burn for a "tank" decision when the horse's bank is usable.
  */
 import {
+  opponentHudReadInstantsBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
 } from '../services/OpponentHudStore.js';
@@ -138,6 +139,10 @@ export interface LightningHorseDecision {
   /** COREGUARD: the omahaMathCore receipt of a worker-failure answer the core's minimal computation priced
    *  (omahaMathCoreRecover); absent otherwise (the lane's own decision carries its receipt in `fast`). */
   omahaMathCore?: HorseDecision['omahaMathCore'];
+  /** RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind the asked snapshot's packet, by
+   *  seat (OpponentHudStore opponentHudReadInstantsBySeat). Kept beside the snapshot for the decision's record;
+   *  never in the snapshot, the worker request or the decision key. */
+  hudReadInstants?: Array<[number, number]>;
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -288,6 +293,12 @@ export async function decideLightningHorse(
     }
     const snapshot = buildLightningHorseSnapshot(turn);
     asked = snapshot;
+    // RECORD ONLY: read beside the finished snapshot (its key is already built), handed to the record on accept.
+    const hudReadInstants = opponentHudReadInstantsBySeat(
+      snapshot.gameState,
+      snapshot.player.user_id,
+      (snapshot as { opponentHud?: unknown }).opponentHud !== undefined
+    );
     const fast = await lane().decideFast(snapshot, signal, {
       deadlineMs: horseDecisionDeadlineMs({
         actionTimeSeconds: turn.actionTimeSeconds,
@@ -301,6 +312,7 @@ export async function decideLightningHorse(
       workerFallback: false,
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),
+      ...(hudReadInstants ? { hudReadInstants } : {}),
     });
   } catch (err) {
     if (signal.aborted) throw err;
