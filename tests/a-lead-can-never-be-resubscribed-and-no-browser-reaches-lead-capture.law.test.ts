@@ -46,7 +46,7 @@ const MIGRATION = readFileSync(
 const HARDENING = readFileSync(
   resolve(
     ROOT,
-    'supabase/migrations/20261218135730_marketing_list_emails_stay_lowercase_and_lead_stop_is_an_unsubscribe.sql'
+    'supabase/migrations/20261218135730_newsletter_emails_lowercase_and_lead_stop_unsubscribes.sql'
   ),
   'utf8'
 );
@@ -144,7 +144,10 @@ describe('lead capture law', () => {
     );
     // BEFORE triggers fire in name order: the lowercase one must run before the
     // SMS-suppression guard so that guard sees the normalized 'sms:' prefix.
-    expect('trg_newsletter_subscribers_a_lowercases_email' < 'trg_newsletter_subscribers_blocks_suppressed_sms').toBe(true);
+    expect(
+      'trg_newsletter_subscribers_a_lowercases_email' <
+        'trg_newsletter_subscribers_blocks_suppressed_sms'
+    ).toBe(true);
     expect(hardening).toMatch(/new\.email := lower\(btrim\(new\.email\)\)/);
     expect(hardening).toMatch(
       /add constraint newsletter_subscribers_email_is_lowercase\s+check \(email = lower\(btrim\(email\)\)\)/
@@ -157,10 +160,14 @@ describe('lead capture law', () => {
   });
 
   it('a lead STOP is recorded the way the rest of the site recognises an opt-out', () => {
-    const start = hardening.indexOf('create or replace function smarter_private.fn_lead_capture_unsubscribe(');
+    const start = hardening.indexOf(
+      'create or replace function smarter_private.fn_lead_capture_unsubscribe('
+    );
     expect(start).toBeGreaterThan(-1);
     const body = hardening.slice(start, hardening.indexOf('end $$;', start));
-    expect(body).toMatch(/^[\s\S]*?begin\s+if not smarter_private\.fn_lead_capture_key_ok\(p_key\) then/);
+    expect(body).toMatch(
+      /^[\s\S]*?begin\s+if not smarter_private\.fn_lead_capture_key_ok\(p_key\) then/
+    );
     expect(body).toMatch(/is_active = false/);
     expect(body).toMatch(
       /source = case when source in \('unsubscribe', 'resend_complaint', 'resend_bounce'\)\s+then source else 'unsubscribe' end/

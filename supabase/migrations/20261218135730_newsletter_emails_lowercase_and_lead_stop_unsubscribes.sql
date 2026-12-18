@@ -1,4 +1,4 @@
--- 20261218135730_marketing_list_emails_stay_lowercase_and_lead_stop_is_an_unsubscribe.sql
+-- 20261218135730_newsletter_emails_lowercase_and_lead_stop_unsubscribes.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.

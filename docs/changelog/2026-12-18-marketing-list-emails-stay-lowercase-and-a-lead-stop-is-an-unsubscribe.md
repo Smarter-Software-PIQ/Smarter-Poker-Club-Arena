@@ -11,7 +11,7 @@ Migration 20261218031046 (Facebook leads join the marketing list) promises that 
 
 ## What changed
 
-- `supabase/migrations/20261218135730_marketing_list_emails_stay_lowercase_and_lead_stop_is_an_unsubscribe.sql`
+- `supabase/migrations/20261218135730_newsletter_emails_lowercase_and_lead_stop_unsubscribes.sql`
   - `trg_newsletter_subscribers_a_lowercases_email` (BEFORE INSERT OR UPDATE OF email) lowercases and trims every address, and the validated CHECK `newsletter_subscribers_email_is_lowercase` refuses anything else. `UNIQUE (email)` is now in effect case-insensitive. The trigger's name sorts before `trg_newsletter_subscribers_blocks_suppressed_sms`, so the SMS-suppression guard also sees the normalized address.
   - `smarter_private.fn_lead_capture_unsubscribe` writes the record the site's own unsubscribe writes: `is_active = false`, `unsubscribed_at`, `source = 'unsubscribe'` (a complaint or bounce source is kept). The ad the lead came from stays in `smarter_private.lead_contacts`.
 - `tests/a-lead-can-never-be-resubscribed-and-no-browser-reaches-lead-capture.law.test.ts` pins both.
