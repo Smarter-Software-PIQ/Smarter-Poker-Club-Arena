@@ -67,7 +67,7 @@ BEGIN
                           'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')
          AND e->>'name' = 'Nightly 35K Satellite 5'
          AND (e->>'active')::boolean = false
-         AND e#>>'{config,satelliteTargetName}' = 'Nightly 35K (NLH)'
+         AND e->'config'->>'satelliteTargetName' = 'Nightly 35K (NLH)'
          AND e->'days_of_week' = '[1,2,3,4,5,6]'::jsonb
          AND jsonb_array_length(e->'start_times_utc') = 1) <> 2 THEN
     RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_PREIMAGE_CHANGED';
@@ -76,15 +76,15 @@ BEGIN
   SELECT jsonb_agg(
            CASE e->>'id'
              WHEN 'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa' THEN
-               e || jsonb_build_object(
-                 'active', true,
-                 'days_of_week', '[0,1,2,3,4,5,6]'::jsonb,
-                 'start_times_utc', '["03:45","07:45","11:45","14:45","19:45","23:45"]'::jsonb)
+               jsonb_set(jsonb_set(jsonb_set(e,
+                 '{active}', 'true'::jsonb, true),
+                 '{days_of_week}', '[0,1,2,3,4,5,6]'::jsonb, true),
+                 '{start_times_utc}', '["03:45","07:45","11:45","14:45","19:45","23:45"]'::jsonb, true)
              WHEN 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4' THEN
-               e || jsonb_build_object(
-                 'active', true,
-                 'days_of_week', '[0,1,2,3,4,5,6]'::jsonb,
-                 'start_times_utc', '["01:45","05:45","09:45","13:15","16:15","21:45"]'::jsonb)
+               jsonb_set(jsonb_set(jsonb_set(e,
+                 '{active}', 'true'::jsonb, true),
+                 '{days_of_week}', '[0,1,2,3,4,5,6]'::jsonb, true),
+                 '{start_times_utc}', '["01:45","05:45","09:45","13:15","16:15","21:45"]'::jsonb, true)
              ELSE e END
            ORDER BY ord)
     INTO v_projected
@@ -127,7 +127,7 @@ BEGIN
   -- The catalog is the authority and exists wherever this installs.
   SELECT count(*),
          coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')), 0),
-         coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e#>>'{config,guaranteedPrize}')::numeric, 0)), 0)
+         coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e->'config'->>'guaranteedPrize')::numeric, 0)), 0)
     INTO v_n, v_starts, v_gtd
     FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
    WHERE (e->>'active')::boolean;
@@ -141,10 +141,10 @@ BEGIN
          AND (e->>'active')::boolean
          AND e->'days_of_week' = '[0,1,2,3,4,5,6]'::jsonb
          AND jsonb_array_length(e->'start_times_utc') = 6
-         AND e#>>'{config,type}' = 'satellite'
-         AND e#>>'{config,satelliteTargetName}' = 'Nightly 35K (NLH)'
-         AND (e#>>'{config,buyIn}')::numeric = 5
-         AND (e#>>'{config,satelliteSeats}')::integer = 1) <> 2 THEN
+         AND e->'config'->>'type' = 'satellite'
+         AND e->'config'->>'satelliteTargetName' = 'Nightly 35K (NLH)'
+         AND (e->'config'->>'buyIn')::numeric = 5
+         AND (e->'config'->>'satelliteSeats')::integer = 1) <> 2 THEN
     RAISE EXCEPTION 'NIGHTLY_35K_FEEDER_CATALOG_POSTIMAGE_MISMATCH';
   END IF;
 

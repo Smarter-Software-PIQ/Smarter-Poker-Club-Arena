@@ -49,7 +49,8 @@ describe('the Nightly 35K satellites stay on', () => {
     const sql = read(ORDER);
     expect(redefinesCatalog(sql)).toBe(true);
     for (const id of [FEEDER_1, FEEDER_2]) expect(sql).toContain(id);
-    expect(sql).toContain(`'days_of_week', '[0,1,2,3,4,5,6]'::jsonb`);
+    expect(sql).toContain(`'{days_of_week}', '[0,1,2,3,4,5,6]'::jsonb`);
+    expect(sql).toContain(`'{active}', 'true'::jsonb`);
     expect(sql).toContain(`'["03:45","07:45","11:45","14:45","19:45","23:45"]'`);
     expect(sql).toContain(`'["01:45","05:45","09:45","13:15","16:15","21:45"]'`);
     expect(sql).toMatch(
