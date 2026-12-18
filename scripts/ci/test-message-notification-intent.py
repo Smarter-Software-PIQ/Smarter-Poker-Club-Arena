@@ -35,7 +35,12 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # must leave every message send intact, including to a recipient who turned
 # New Messages off.
 SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
-              "20261218015640_turned_off_notification_types_stop_arriving.sql"]
+              "20261218015640_turned_off_notification_types_stop_arriving.sql",
+              # 20261218044832 keeps the bell switch and the legacy category columns
+              # together; 20261218051241 adds snooze, phone-only and ops switches.
+              # Both name 'new_message' in their type map; neither sends anything.
+              "20261218044832_one_notification_switch_per_type.sql",
+              "20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -371,6 +376,7 @@ try:
     setter = (MIG / "20260819225624_set_push_type_pref_accept_server_user_id.sql").read_text()
     setter_start = setter.index("CREATE OR REPLACE FUNCTION public.set_push_type_pref(")
     q(setter[setter_start:setter.index("$fn$;", setter_start) + len("$fn$;")])
+    q("CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);")
     for successor in SUCCESSORS:
         q((MIG / successor).read_text())
     writer_coverage()
@@ -434,6 +440,13 @@ try:
           off["notifications_committed"] is True and counts(offreq)["messages"] == 1 and
           q(f"SELECT bool_and(read AND is_read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{off['message_id']}';") == "t")
     q(f"SELECT public.set_push_type_pref('new_message', true, '{B}');")
+    q(f"SELECT public.set_notification_snooze('new_message', now() + interval '1 hour', '{B}');")
+    snoozereq = request()
+    snoozed = send(snoozereq)
+    check("a recipient who snoozed New Messages still lets the message send, stored already read",
+          snoozed["notifications_committed"] is True and counts(snoozereq)["messages"] == 1 and
+          q(f"SELECT bool_and(read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{snoozed['message_id']}';") == "t")
+    q(f"SELECT public.set_notification_snooze('new_message', NULL, '{B}');")
     onreq = request()
     on = send(onreq)
     check("turning New Messages back on delivers the next message unread",
