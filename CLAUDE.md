@@ -2,7 +2,7 @@
 
 **Owner standing order November 20, 2026 15:16 Chicago (supersedes the 04:00-only rule below until he withdraws it):** Dan, verbatim: "WE ARE SCHEDULING CUT OVERS EVER 3 HOURS MOVING FORWARD UNTIL ANY AND ALL CORRECTIONS ARE FINISHED. NOT OCNES AT 4AM. MAKE SURE YOU ARE COORDINATING AND SCHEDULING ENGINE UPDATES AND CUT OVERS EVERY 3 HOURS UNTIL FURTHER NOTICE." Since November 21 02:22 Chicago the scheduled three-hourly route above carries this order; extra cutovers still run as single-use owner windows, each booked with `scripts/release/book-owner-engine-window.py --no-advance-notice` (standing no-announcement order of November 17) and run per [`docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md`](docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md); the 04:00 daily route still runs. Exactly ONE release custodian books, dispatches and pauses/resumes installers per window, named in `COORDINATION-INBOX.md`; every other lane merges its engine fixes with green checks and installed migrations before the booking merges, and makes no release-control edits or database windows from booking merge until SEALED. A second Stage dispatch for a window that is already claimed is refused on the host but still fails a receiver and raises a false release alert, so never send one. Every certification, admission, drain, freeze, rollback, seal and thaw safeguard still applies; only the 04:00-only timing is lifted.
 
-**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`; its 04:00-04:05-only timing is SUPERSEDED by the November 20 and 21 orders at the top of this file, which run the same certified cutover every three hours; the rest still applies):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
+**Owner direction November 6, 2026:** kept word for word in section 13 below, where its superseded 04:00-04:05-only timing is read with the November 20 and 21 orders above (this duplicate copy moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item A).
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
@@ -36,15 +36,7 @@ zero means the opposite of success.
 
 ## ↗ RESUMING THE CLUB OPERATIONS UPGRADE? READ `docs/HANDOFF-2026-09-03-club-operations-upgrade.md`
 
-A DIFFERENT programme from the one above, and a different handoff file. If you
-are picking up Dan's 8-phase upgrade of the club operator workspace
-(`/hub/club-arena/clubs/:club/operations` and its 26 sub pages), the current
-state, every live measurement, the defect register and the exact next actions
-are in
-[`docs/HANDOFF-2026-09-03-club-operations-upgrade.md`](./docs/HANDOFF-2026-09-03-club-operations-upgrade.md).
-Phases 1-3 of 8 are merged (squash `c22a3bb00`) and live; phase 4 is the club
-dashboard, and it starts on a fresh branch off `main`. The plan is
-[`docs/club-operations/OPERATIONS-UPGRADE-PLAN.md`](./docs/club-operations/OPERATIONS-UPGRADE-PLAN.md).
+Its September 3 status note (phases 1-3 of 8 merged) moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item B.
 
 ## ↗ REDESIGNING A PAGE, SUB PAGE OR WORKSPACE? READ `.claude/skills/smarter-design/SKILL.md`
 
@@ -400,28 +392,7 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
 
 ## 3. Historical migration programme (task-specific reference)
 
-This programme does not assign new work or override the current owner policy. Resume only the phase already authorized for this task, preserving actual migration prerequisites.
-
-There is a server-authoritative migration in progress. Before ANY code work, read:
-
-1. `MIGRATION-LAW.md` -- 11 laws governing all migration work
-2. `MASTER-MIGRATION-DOCUMENT.md` -- Section 8 for current phase order
-3. `MIGRATION-CHANGELOG.md` -- What's done, where to resume
-
-Phase order (sacred):
-
-```
-STEP 1: RIP OUT client-side engine code
-STEP 2: VERIFY CLEAN (grep confirms zero local authoritative state)
-STEP 3: FIX SERVER BLOCKERS (card security, auto-fold, timer)
-STEP 4: PORT CORE (PreciseActionTimer, ServerActionValidator, StateVerifier)
-STEP 5: PORT SUPPORTING (TimeBankEngine, DisconnectEngine, PreActionEngine)
-STEP 6: PORT ADVANCED (Straddle, RIT, Insurance, MixedGame, Rakeback)
-STEP 7: TOURNAMENT & EXTRAS (ChipRace, TableBalancer, OFC, Telemetry)
-STEP 8: TABLE SETTINGS & THEME CUSTOMIZATION (Bible V8 Chapter 11)
-```
-
-You CANNOT skip ahead. Every change: READ -> DOCUMENT -> CHANGE -> VERIFY -> LOG.
+The server-authoritative migration programme (`MIGRATION-LAW.md`, `MASTER-MIGRATION-DOCUMENT.md`, `MIGRATION-CHANGELOG.md`) does not assign new work; its phase order moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item C.
 
 ---
 
@@ -1620,6 +1591,13 @@ rules now live in the claim itself
 A takeover is recorded as a `claim_superseded` event on the incident with the
 previous claim; nothing is silently deleted.
 
+**Branches and features are claimed the same way (2026-12-17).** Before you
+start work on a branch, `node scripts/agents/claim-branch.mjs claim --branch
+<branch> --feature "<feature>"` (holder: `AGENT_CLAIM_HOLDER`). A second live
+claim on the same branch or feature is refused with the holder named; the
+pre-push hook warns when you push a branch another session holds. Rules:
+[`docs/BRANCH-CLAIMS.md`](docs/BRANCH-CLAIMS.md).
+
 **2. One checkout at a time.** Make worktrees with `scripts/agent-workspace.sh`,
 which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
@@ -1849,12 +1827,7 @@ pushes queue for that daily preparation; urgent releases and degraded-engine
 recovery retain explicit, bounded emergency admission. A request deadline or
 a missed daily window is never an emergency reason.
 
-**HISTORY (the one-time October 2026 hourly-to-daily transition, completed; the DDL-only exclusion and scorecard sentences at the end remain current):**
-The release transaction refuses routine hourly certificates even while an old
-engine is still serving during transition. Owner approved one final existing :55 window for this initial installation.
-The exact `Engine-Release: daily-maintenance-transition` commit trailer admits
-only an old engine's existing hourly certificate; it cannot request an extra
-break and is refused once the serving engine exposes its daily schedule.
+**From the one-time October 2026 hourly-to-daily transition (completed; its transition-only sentences moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item D):**
 Never mark routine work urgent just to avoid waiting. Builds/checks/merge proceed now.
 The database's conservative :50-:03 UTC DDL-only exclusion remains installed;
 it never freezes players. Its durable entry/release-boundary predicate also

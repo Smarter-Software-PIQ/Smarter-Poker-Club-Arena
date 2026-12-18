@@ -60,7 +60,7 @@ SELECT public.fn_set_capability_readiness('tournament.multi_day.single_flight', 
   jsonb_build_object('harnesses', jsonb_build_array('scripts/ci/test-multi-day-stage-foundation.py',
                      'scripts/ci/test-multi-day-stage-view.py','scripts/ci/test-tournament-staged-create-request.py'),
                      'engine_suite', 'server/src/tournament/MultiDayStageLifecycle.test.ts',
-                     'rehearsals', jsonb_build_array('49994565315', '<funded settlement rehearsal run id>')));
+                     'rehearsals', jsonb_build_array('49994565315', '50167594677')));
 ```
 
 Check after each: Q3 shows the new readiness and revision + 1, and one new event row. `fn_capability_available` is still `false` at `tested`.
@@ -196,7 +196,7 @@ The client reads readiness through `usePlatformCapability`; the Multi-Day switch
 |-------|-------|
 | Serving engine contains #13482 | P1, 2026-12-17 (compare `da9619c3...a8fc6e79`: ahead 24, behind 0) |
 | Guard, seal, bag, resume through production's triggers | rehearsal run 49994565315 (R6) |
-| Funded create, paid entries (3 humans, 3 horses, 100.00 each), launch, overlay funded once (460.00 from the club treasury), bag, resume, five busts through `fn_eliminate_tournament_player_atomic` | funded settlement rehearsal (`scripts/dev/rehearsals/20261217152718_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql`, branch `lane-multiday2-settlement-rehearsal`); see the final report for the run ids and the terminal settlement outcome |
+| Funded create, paid entries (3 humans, 3 horses, 100.00 each), launch, overlay funded once (460.00 from the club treasury), bag, resume, five busts through `fn_eliminate_tournament_player_atomic` | funded settlement rehearsal (`scripts/dev/rehearsals/20261217213000_a_resumed_multi_day_event_settles_with_funded_entries.verify.sql`, #13612): run 50167594677 passed with #13544 and #13551 installed (pool 1,000.00, overlay 460.00 journaled once, 60,000 chips bagged and reseated, winner paid 1,000.00, rake 60.00, escrow exactly zero); contrast run 50168996537 without them failed as expected |
 | Badge through production's guard and seal in the atomic create | `scripts/ci/test-tournament-staged-create-request.py` (R6 cases) |
 | Restart series refused after the seal | `scripts/ci/test-multi-day-stage-view.py`, `a_sealed_multi_day_event_never_becomes_a_restart_series` |
 | Blocked stage, operator reason, reopen | `scripts/ci/test-multi-day-stage-view.py`, `a_refused_bag_is_a_durable_blocked_stage_...`; `server/src/tournament/MultiDayStageLifecycle.test.ts` |

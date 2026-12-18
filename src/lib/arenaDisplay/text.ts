@@ -22,11 +22,22 @@ function displayChildren(value: unknown): unknown {
   return value;
 }
 
+/**
+ * The one exception (Dan, 2026-12-17, "THEY SHOULD BOTH SAY $1"): the VIP
+ * membership price on the hamburger menu's Sign Up For VIP row is a real card
+ * charge in US dollars, not a chip amount. Only an element carrying exactly
+ * this attribute and token keeps its symbol; see
+ * src/components/navigation/vipSignupMenuCopy.ts.
+ */
+export const VIP_USD_PRICE_ATTRIBUTE = 'data-usd-price';
+export const VIP_USD_PRICE_TOKEN = 'vip-membership';
+
 /** Transform display fields before React renders. Never alter routing, IDs,
  * event handlers, model objects, or financial data passed to components. */
 export function arenaDisplayProps(type: unknown, props: unknown): unknown {
   if (!props || typeof props !== 'object') return props;
   const input = props as Record<string, unknown>;
+  if (input[VIP_USD_PRICE_ATTRIBUTE] === VIP_USD_PRICE_TOKEN) return props;
   const output = { ...input };
   if ('children' in input) output.children = displayChildren(input.children);
   if (typeof type === 'string') {
