@@ -968,7 +968,7 @@ export function styleEvidenceFloorArming(floor: HorseStyleEvidenceFloor): StyleE
   return new StyleEvidenceFloorArming(
     floor,
     (learn) => seedStyleEvidenceFromFloorHands(learn),
-    (feature) => noteFire(feature)
+    () => noteFire('style_evidence_floor_armed_after_ready')
   );
 }
 
@@ -1747,9 +1747,15 @@ export class HorseDecisionWorkerRuntime {
     const opts = optionSwitchDecisionOpts(states);
     HorseMind.applyFixedLimitBetsAreNeverProbesOption(opts);
     HorseMind.applyStyleShiftReleaseIsNoiseAwareOption(opts);
-    // styleEvidenceIsTheSameOnEveryWorker: the floor learns (and its boot read runs) only while switched `on`.
+  }
+  /**
+   * styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloorArming.ts, lead-23 ruling 2026-12-18): the style evidence
+   * floor learns, and its seed read runs, only while the switch says `on`. Read from the states applyProcessSwitches
+   * has just refreshed for this job (no second read), before the job is dispatched.
+   */
+  private applyStyleEvidenceArming(): void {
     (this.deps.styleEvidenceArming ?? liveStyleEvidenceArming).set(
-      states.styleEvidenceIsTheSameOnEveryWorker === 'on'
+      this.optionSwitch.current().styleEvidenceIsTheSameOnEveryWorker === 'on'
     );
   }
   private featureAuthorityAdmitted = false;
@@ -2211,6 +2217,7 @@ export class HorseDecisionWorkerRuntime {
       // registry before the job runs, so everything it counts (the read view's history, the in-decision
       // observation, the completed-hand learner and the persisted memory) counts with one value.
       this.applyProcessSwitches();
+      this.applyStyleEvidenceArming();
       let outcome: HorseLifecycleOutcome = 'success';
       if (request.type === 'DECIDE_FAST')
         try {

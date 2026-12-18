@@ -32,7 +32,8 @@ export class StyleEvidenceFloorArming {
     private readonly seed: (
       learn: (hand: StyleEvidenceHand) => boolean
     ) => Promise<unknown> = async () => undefined,
-    private readonly note: (feature: string) => void = () => {}
+    /** Counted once per arming after READY (production: style_evidence_floor_armed_after_ready). */
+    private readonly onArmedAfterReady: () => void = () => {}
   ) {}
 
   /** Whether the floor learns and may be read: the option is switched on. */
@@ -94,7 +95,7 @@ export class StyleEvidenceFloorArming {
     if (this.seedState !== 'none') return;
     this.seedState = 'running';
     this.floor.seeding = true;
-    if (afterReady) this.note('style_evidence_floor_armed_after_ready');
+    if (afterReady) this.onArmedAfterReady();
     const gen = this.generation;
     const done = (): void => {
       if (gen !== this.generation || this.seedState !== 'running') return;

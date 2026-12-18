@@ -1200,7 +1200,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
         }
         return new Promise<void>((resolve) => (release = resolve));
       },
-      (f) => notes.push(f)
+      () => notes.push('style_evidence_floor_armed_after_ready')
     );
     const learn = createPersistedMemoryLearner(floor, () => arming.armed);
     // the boot with the switch off: main's boot, nothing seeded

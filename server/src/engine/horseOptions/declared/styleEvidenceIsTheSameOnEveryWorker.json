@@ -39,7 +39,7 @@
       },
       {
         "key": "style_evidence_floor_armed_after_ready",
-        "consumer": "horseDecision/styleEvidenceFloorArming.ts StyleEvidenceFloorArming (styleEvidenceIsTheSameOnEveryWorker)",
+        "consumer": "horseDecision/workerRuntime.ts styleEvidenceFloorArming (styleEvidenceIsTheSameOnEveryWorker)",
         "note": "the option was switched on after this worker's READY, so its floor seed (the one added read) started then; until it finished the decision read the worker's own maps (styleEvidenceIsTheSameOnEveryWorker, only while the option is switched on)",
         "since": "2026-12-18"
       },
