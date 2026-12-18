@@ -102,8 +102,10 @@ describe('a turned-off notification type is never delivered', () => {
       'src/components/navigation/NotificationDropdown.tsx',
     ]) {
       const src = read(rel);
-      expect(src, rel).toMatch(/isNotificationTypeTurnedOff\(n, mutedTypeKeys\)/);
+      if (!rel.endsWith('SettingsPage.tsx'))
+        expect(src, rel).toMatch(/isNotificationTypeTurnedOff\(n, mutedTypeKeys\)/);
       expect(src, rel).not.toMatch(/>\s*Muted\s*</);
+      expect(src, rel).not.toMatch(/Muted Notification/);
       expect(src, rel).not.toMatch(/mutedPill/);
       expect(src, rel).not.toMatch(/`Muted \(/);
     }

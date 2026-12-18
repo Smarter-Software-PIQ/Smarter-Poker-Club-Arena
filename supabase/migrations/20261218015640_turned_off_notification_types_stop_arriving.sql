@@ -316,6 +316,18 @@ $fn$;
 REVOKE ALL ON FUNCTION public.set_push_type_pref(text, boolean, uuid) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.set_push_type_pref(text, boolean, uuid) TO authenticated, service_role;
 
+-- Settle what is already there: a player who turned a type off before this
+-- file still has that type's unread rows counting on the bell. Mark them read
+-- once (nothing deleted). Bounded to the few players holding any switch off
+-- (0 on 2026-12-17), through idx_notifications_user_unread.
+UPDATE public.notifications n
+   SET read = true, is_read = true
+  FROM public.notification_preferences p
+ WHERE p.user_id = n.user_id
+   AND p.push_type_prefs <> '{}'::jsonb
+   AND n.read = false
+   AND p.push_type_prefs -> public.fn_notification_type_pref_key(n.type) = 'false'::jsonb;
+
 -- @probe-for: public.set_push_type_pref
 DO $probe$
 DECLARE

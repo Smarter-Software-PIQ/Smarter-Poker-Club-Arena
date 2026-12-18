@@ -223,6 +223,7 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     expect(settingsSrc).toMatch(/fetchMutedNotificationTypes/);
     expect(settingsSrc).toMatch(/setNotificationTypeEnabled/);
     expect(settingsSrc).toMatch(/data-testid="settings-muted-push-types"/);
+    expect(settingsSrc).toMatch(/Turned Off Notification Types/);
 
     const friendListSrc = fs.readFileSync(
       path.join(ROOT, 'src/components/social/FriendListPanel.tsx'),
