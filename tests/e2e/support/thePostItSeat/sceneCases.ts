@@ -125,7 +125,7 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
       Array.from(document.images).map((img) => img.decode().catch(() => undefined))
     );
   });
-  await settle(page);
+  await settle(page, 8000, errors);
   return errors;
 }
 
@@ -203,7 +203,7 @@ const SETTLE_PORTRAIT_BUDGET_MS = 20_000;
  * 6.6 s (Chromium at 8x CPU throttle), so two passes fit in 20 s with room. */
 const SETTLE_ANSWER_MS = SETTLE_PORTRAIT_BUDGET_MS + 20_000;
 
-export async function settle(page: Page, budgetMs = 8000) {
+export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] = []) {
   const answer = page.evaluate(
     async ([budget, PORTRAIT_BUDGET_MS]) => {
       // A frame, or 50 ms where a background page throttles its frames.
@@ -382,6 +382,7 @@ export async function settle(page: Page, budgetMs = 8000) {
           JSON.stringify({
             verdict: `the page did not answer within ${SETTLE_ANSWER_MS} ms`,
             longTasks: recentLongTasks(page),
+            pageErrors: pageErrors.slice(-3),
           })
         ),
       SETTLE_ANSWER_MS + budgetMs
@@ -393,7 +394,12 @@ export async function settle(page: Page, budgetMs = 8000) {
   const settled =
     raw === true || raw.includes('"longTasks"')
       ? raw
-      : JSON.stringify({ ...JSON.parse(raw), longTasks: recentLongTasks(page) });
+      : JSON.stringify({
+          ...JSON.parse(raw),
+          longTasks: recentLongTasks(page),
+          // A scene that threw never finishes laying out: say so.
+          pageErrors: pageErrors.slice(-3),
+        });
   expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
 }
 
