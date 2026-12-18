@@ -52,6 +52,23 @@ export const HORSE_DECISION_RECORD_ORDINAL_MAX = 9999;
 export const HORSE_DECISION_RECORD_SEAT_MAX = 15;
 /** The opponent HUD read instants of one decision (one per live opponent seat). */
 export const HORSE_DECISION_HUD_READ_INSTANTS_MAX = 15;
+/** WHAT THE DECISION HAD (2026-12-18): the opponent record sizes of one decision (one per live opponent seat). */
+export const HORSE_DECISION_OPPONENT_RECORDS_MAX = 15;
+/** A record size is a count of hands; anything above this is stored as this. */
+export const HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX = 9_999_999;
+/** The utility sites whose evaluation a budget can stop, and the stop reasons kept (a clock, or the work count). */
+export const HORSE_DECISION_BUDGET_STOP_SITES = [
+  'phase13',
+  'omaha_variant',
+  'remaining_variant',
+  'plo4',
+] as const;
+export const HORSE_DECISION_BUDGET_STOP_REASONS = ['operation_budget', 'work_budget'] as const;
+/** The acted decision time above which the worker skips the option shadow stage
+ *  (HorseOptionShadowStage OPTION_SHADOW_STAGE_ACTED_BUDGET_MS; the law pins the two equal). */
+export const HORSE_DECISION_SHADOW_ACTED_BUDGET_MS = 50;
+/** A decision-worker shard index (lane.ts MAX_HORSE_DECISION_WORKERS is 8). */
+export const HORSE_DECISION_WORKER_SHARD_MAX = 63;
 
 export const HORSE_DECISION_ACTION_KINDS = [
   'fold',
@@ -84,6 +101,23 @@ export interface HorseDecisionRecordCore {
   /** the route trail, in order */
   readonly rt?: readonly string[];
   readonly ev?: readonly HorseDecisionRecordEv[];
+  /**
+   * WHAT THE DECISION HAD (2026-12-18, PLO lead-23 worker reraise22). RECORD ONLY: built by the worker AFTER its
+   * decision is final, from values the decision already produced; nothing reads them to decide, and they are in no
+   * decision input and no decision key.
+   *   or: [opponent seat, hands] pairs: how many hands of each live opponent the deciding worker's memory held
+   *       (HorseMind.getStats(...).hands; 0 = it knew nothing of him). Seats, never person ids.
+   *   cs: the utility evaluations a budget stopped in this decision, `<site>:<reason>` (phase13:operation_budget is
+   *       the 4 ms clock; :work_budget is horseTournamentUtilityBudgetIsWork's count). A stopped evaluation is
+   *       unavailable and the reference action stood.
+   *   gs: the equity load governor's scale the decision ran at, kept only when under 1 (a smaller Monte Carlo sample).
+   *   sk: 1 when the acted decision took longer than the option shadow stage's acted budget, so every staged
+   *       shadow evaluation of this decision was skipped for budget.
+   */
+  readonly or?: ReadonlyArray<readonly [number, number]>;
+  readonly cs?: readonly string[];
+  readonly gs?: number;
+  readonly sk?: 1;
 }
 
 /** One stored record (one element of ca_horse_decision_records.decisions). */
@@ -110,6 +144,13 @@ export interface HorseDecisionRecordEntry {
    * after the action was accepted; the worker never sees it and it is in no decision input or decision key.
    */
   readonly hi?: ReadonlyArray<readonly [number, number]>;
+  /** WHAT THE DECISION HAD (2026-12-18), record only: see HorseDecisionRecordCore. */
+  readonly or?: ReadonlyArray<readonly [number, number]>;
+  readonly cs?: readonly string[];
+  readonly gs?: number;
+  readonly sk?: 1;
+  /** the decision-worker shard that decided (lane.ts routes a table to one shard); added by the table engine */
+  readonly w?: number;
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
@@ -341,6 +382,12 @@ export function buildHorseDecisionRecordCore(
     ruleReceipts?: readonly DecisionRuleReceipt[] | null;
     tournamentNote?: DecisionTournamentNote | null;
     evSites?: readonly DecisionEvSite[] | null;
+    /** RECORD ONLY: [seat, hands] of each live opponent in the deciding worker's memory, read after the decision */
+    opponentRecords?: unknown;
+    /** RECORD ONLY: the equity load governor's scale this decision ran at */
+    governorScale?: unknown;
+    /** RECORD ONLY: the acted decision's compute time, ms */
+    computeMs?: unknown;
   } = {}
 ): HorseDecisionRecordCore {
   try {
@@ -433,14 +480,96 @@ export function buildHorseDecisionRecordCore(
       );
       if (entry !== null) ev.push(entry);
     }
+    const or = cleanOpponentRecords(scope.opponentRecords);
+    const cs = budgetStopsOf(d);
+    const gs = cleanGovernorScale(scope.governorScale);
+    const sk =
+      typeof scope.computeMs === 'number' &&
+      Number.isFinite(scope.computeMs) &&
+      scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
       ...(ev.length > 0 ? { ev } : {}),
+      ...(or ? { or } : {}),
+      ...(cs ? { cs } : {}),
+      ...(gs !== undefined ? { gs } : {}),
+      ...(sk ? { sk: 1 as const } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
   }
+}
+
+/** The opponent record sizes as the record may hold them: [seat, hands] pairs, one per seat, bounded; or undefined. */
+function cleanOpponentRecords(value: unknown): Array<[number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<[number, number]> = [];
+  const seen = new Set<number>();
+  for (const pair of value) {
+    if (out.length >= HORSE_DECISION_OPPONENT_RECORDS_MAX) break;
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const seat: unknown = pair[0];
+    const hands: unknown = pair[1];
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HORSE_DECISION_RECORD_SEAT_MAX ||
+      seen.has(seat)
+    )
+      continue;
+    if (typeof hands !== 'number' || !Number.isFinite(hands) || hands < 0) continue;
+    seen.add(seat);
+    out.push([seat, Math.min(HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX, Math.floor(hands))]);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** The governor scale as the record may hold it: a number in (0, 1), two decimals; undefined at 1 or unreadable. */
+function cleanGovernorScale(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !(value > 0) || !(value < 1))
+    return undefined;
+  const rounded = Math.round(value * 100) / 100;
+  return rounded > 0 && rounded < 1 ? rounded : undefined;
+}
+
+const BUDGET_STOP_REASONS: ReadonlySet<string> = new Set(HORSE_DECISION_BUDGET_STOP_REASONS);
+const BUDGET_STOP_LABELS: ReadonlySet<string> = new Set(
+  HORSE_DECISION_BUDGET_STOP_SITES.flatMap((site) =>
+    HORSE_DECISION_BUDGET_STOP_REASONS.map((reason) => `${site}:${reason}`)
+  )
+);
+
+/** The utility evaluations a budget stopped, read from the receipts the decision already carries. */
+function budgetStopsOf(d: HorseDecision): string[] | undefined {
+  const out: string[] = [];
+  const add = (site: (typeof HORSE_DECISION_BUDGET_STOP_SITES)[number], receipt: unknown): void => {
+    try {
+      const reason = (receipt as { utilityUnavailableReason?: unknown } | null | undefined)
+        ?.utilityUnavailableReason;
+      if (typeof reason === 'string' && BUDGET_STOP_REASONS.has(reason))
+        out.push(`${site}:${reason}`);
+    } catch {
+      /* evidence only */
+    }
+  };
+  add('phase13', d.jointPolicy);
+  add('omaha_variant', d.omahaVariantPolicy);
+  add('remaining_variant', d.remainingVariantPolicy);
+  add('plo4', d.plo4Policy);
+  return out.length > 0 ? out : undefined;
+}
+
+/** The budget stops as a stored record may hold them (the closed `<site>:<reason>` set), or undefined. */
+function cleanBudgetStops(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const v of value) {
+    if (out.length >= BUDGET_STOP_LABELS.size) break;
+    if (typeof v === 'string' && BUDGET_STOP_LABELS.has(v) && !out.includes(v)) out.push(v);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 function cleanEv(value: unknown): HorseDecisionRecordEv[] | undefined {
@@ -528,6 +657,8 @@ export function horseDecisionRecordEntry(
     optionReceipts?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentHudReadInstantsBySeat of this decision's snapshot, kept beside it */
     hudReadInstants?: unknown;
+    /** RECORD ONLY: the decision-worker shard that owns this table (horseDecisionShard of the turn's fence) */
+    workerShard?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -556,6 +687,17 @@ export function horseDecisionRecordEntry(
     const ev = cleanEv(c?.ev);
     const op = optionReceiptLabels(node.optionReceipts);
     const hi = cleanHudReadInstants(node.hudReadInstants);
+    const or = cleanOpponentRecords(c?.or);
+    const cs = cleanBudgetStops(c?.cs);
+    const gs = cleanGovernorScale(c?.gs);
+    const sk = c?.sk === 1;
+    const w =
+      typeof node.workerShard === 'number' &&
+      Number.isInteger(node.workerShard) &&
+      node.workerShard >= 0 &&
+      node.workerShard <= HORSE_DECISION_WORKER_SHARD_MAX
+        ? node.workerShard
+        : undefined;
     return {
       o,
       s,
@@ -567,6 +709,11 @@ export function horseDecisionRecordEntry(
       ...(op ? { op } : {}),
       ...(ev ? { ev } : {}),
       ...(hi ? { hi } : {}),
+      ...(or ? { or } : {}),
+      ...(cs ? { cs } : {}),
+      ...(gs !== undefined ? { gs } : {}),
+      ...(sk ? { sk: 1 as const } : {}),
+      ...(w !== undefined ? { w } : {}),
     };
   } catch {
     return null;

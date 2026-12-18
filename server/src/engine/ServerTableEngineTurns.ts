@@ -1,4 +1,5 @@
 import { ownTurnArmRefusal } from './PreActionOnOwnTurn.js';
+import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
   opponentHudReadInstantsBySeat,
@@ -4464,6 +4465,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind this turn's packet, by seat.
     // Kept here, beside the snapshot; never in the snapshot, the worker request or the decision key.
     let pendingHudReadInstants: unknown;
+    // RECORD ONLY (2026-12-18): the decision-worker shard this turn's fence routes to (lane.ts). Never a decision input.
+    let pendingWorkerShard: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4899,6 +4902,15 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       decisionPlayer.user_id,
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
+    try {
+      const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
+      pendingWorkerShard =
+        typeof laneWorkers === 'number' && Number.isSafeInteger(laneWorkers) && laneWorkers >= 1
+          ? horseDecisionShard(decisionSnapshot.fence, laneWorkers)
+          : undefined;
+    } catch {
+      pendingWorkerShard = undefined;
+    }
 
     // ROOT-CAUSE CAPACITY FIX (2026-09-08). HorseLogic is CPU-heavy and owns
     // process-global RNG, opponent memory and solver stores. Running it in
@@ -6336,6 +6348,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     fallback: !intendedApplied,
                     optionReceipts: intendedApplied ? pendingOptionReceipts : undefined,
                     hudReadInstants: pendingHudReadInstants,
+                    workerShard: pendingWorkerShard,
                   }
                 );
               const matchesUtilitySelection =
