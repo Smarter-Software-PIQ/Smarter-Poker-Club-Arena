@@ -30,7 +30,12 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # claim_push_outbox_batch and widens fn_mint_push_receipt's allowlist to
 # new_message; its own proof is scripts/ci/test-push-receipt.py. Here it must
 # install over the captured claim and leave every message claim behaviour intact.
-SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql"]
+# 20261218015640 stores a turned-off type's notification already read rather
+# than dropping it, because fn_send_message_once reads its row back; here it
+# must leave every message send intact, including to a recipient who turned
+# New Messages off.
+SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
+              "20261218015640_turned_off_notification_types_stop_arriving.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -359,6 +364,13 @@ try:
     q(mint_new.replace(widened, "       OR o.event IN ('cashout_overdue', 'cashout_prebreach_warning', 'notice_board_mention', 'notice_board_reply')\n"))
     check("the device receipt mint preimage is production's definition",
           q("SELECT md5(pg_get_functiondef('public.fn_mint_push_receipt(uuid,uuid,text)'::regprocedure));") == "1f60843ad482e2fb03127f1e509cf69d")
+    # 20261218015640 pins production's set_push_type_pref and reads
+    # notification_preferences: install the recorded preimage byte for byte.
+    q("CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,"
+      " push_type_prefs jsonb DEFAULT '{}'::jsonb, updated_at timestamptz);")
+    setter = (MIG / "20260819225624_set_push_type_pref_accept_server_user_id.sql").read_text()
+    setter_start = setter.index("CREATE OR REPLACE FUNCTION public.set_push_type_pref(")
+    q(setter[setter_start:setter.index("$fn$;", setter_start) + len("$fn$;")])
     for successor in SUCCESSORS:
         q((MIG / successor).read_text())
     writer_coverage()
@@ -415,6 +427,17 @@ try:
     group = send(groupreq, conv=GROUP)
     check("group send notifies each other visible participant once", len(group["push_outbox_ids"]) == 2 and
           q(f"SELECT array_agg(user_id ORDER BY user_id)=ARRAY['{B}','{C}']::uuid[] FROM notifications WHERE data->>'message_id'='{group['message_id']}';") == "t")
+    q(f"SELECT public.set_push_type_pref('new_message', false, '{B}');")
+    offreq = request()
+    off = send(offreq)
+    check("a recipient who turned New Messages off still lets the message send, stored already read",
+          off["notifications_committed"] is True and counts(offreq)["messages"] == 1 and
+          q(f"SELECT bool_and(read AND is_read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{off['message_id']}';") == "t")
+    q(f"SELECT public.set_push_type_pref('new_message', true, '{B}');")
+    onreq = request()
+    on = send(onreq)
+    check("turning New Messages back on delivers the next message unread",
+          q(f"SELECT bool_and(NOT read AND data->>'turned_off' IS NULL) FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{on['message_id']}';") == "t")
     callreq = request()
     call = send(callreq, content="[CALL_RECEIPT]fixture", preview=None)
     check("call receipt deliberately commits empty delivery IDs", call["notifications_committed"] is True and call["push_outbox_ids"] == [] and counts(callreq)["notices"] == 0)

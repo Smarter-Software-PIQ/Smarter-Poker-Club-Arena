@@ -29,12 +29,17 @@ function sqlMap(): Map<string, string> {
     .sort()
     .reverse()
     .find((f) =>
-      fs.readFileSync(path.join(dir, f), 'utf8').includes('FUNCTION public.fn_notification_type_pref_key(')
+      fs
+        .readFileSync(path.join(dir, f), 'utf8')
+        .includes('FUNCTION public.fn_notification_type_pref_key(')
     );
   expect(file, 'a migration defines fn_notification_type_pref_key').toBeTruthy();
   const src = fs.readFileSync(path.join(dir, file as string), 'utf8');
   const body = src.slice(src.indexOf('FUNCTION public.fn_notification_type_pref_key('));
-  const values = body.slice(body.indexOf('FROM (VALUES'), body.indexOf(') AS m(notification_type, pref_key)'));
+  const values = body.slice(
+    body.indexOf('FROM (VALUES'),
+    body.indexOf(') AS m(notification_type, pref_key)')
+  );
   const map = new Map<string, string>();
   for (const m of values.matchAll(/\('([a-z0-9_]+)', '([a-z0-9_]+)'\)/g)) map.set(m[1], m[2]);
   return map;
@@ -64,10 +69,23 @@ describe('a turned-off notification type is never delivered', () => {
     }
   });
 
-  it('the trigger drops the row before any other BEFORE trigger and checks the player preference', () => {
-    const src = read('supabase/migrations/20261218015640_turned_off_notification_types_stop_arriving.sql');
-    expect(src).toMatch(/CREATE TRIGGER ab_notification_type_turned_off\s+BEFORE INSERT ON public\.notifications/);
-    expect(src).toMatch(/push_type_prefs -> v_key = 'false'::jsonb[\s\S]*?RETURN NULL;/);
+  it('the trigger stores a turned-off row already read and never drops it', () => {
+    const src = read(
+      'supabase/migrations/20261218015640_turned_off_notification_types_stop_arriving.sql'
+    );
+    expect(src).toMatch(
+      /CREATE TRIGGER ab_notification_type_turned_off\s+BEFORE INSERT ON public\.notifications/
+    );
+    const body = src.slice(
+      src.indexOf('FUNCTION public.fn_notification_type_turned_off_silences()'),
+      src.indexOf('REVOKE ALL ON FUNCTION public.fn_notification_type_turned_off_silences()')
+    );
+    expect(body).toMatch(
+      /push_type_prefs -> v_key = 'false'::jsonb[\s\S]*?NEW\.read := true;[\s\S]*?NEW\.is_read := true;/
+    );
+    // fn_send_message_once and the receipt-keeping producers read their row back:
+    // a dropped row would fail the send itself.
+    expect(body).not.toMatch(/RETURN NULL/);
   });
 
   it('the client hides a turned-off row and never labels it Muted', () => {
@@ -75,9 +93,14 @@ describe('a turned-off notification type is never delivered', () => {
     expect(isNotificationTypeTurnedOff({ type: 'daily_challenge' }, off)).toBe(true);
     expect(isNotificationTypeTurnedOff({ type: 'bankroll_challenge_ended' }, off)).toBe(true);
     expect(isNotificationTypeTurnedOff({ type: 'cashout_approved' }, off)).toBe(false);
-    expect(isNotificationTypeTurnedOff({ type: 'admin_test' }, new Set(['admin_test']))).toBe(false);
+    expect(isNotificationTypeTurnedOff({ type: 'admin_test' }, new Set(['admin_test']))).toBe(
+      false
+    );
 
-    for (const rel of ['src/pages/NotificationsPage.tsx', 'src/components/navigation/NotificationDropdown.tsx']) {
+    for (const rel of [
+      'src/pages/NotificationsPage.tsx',
+      'src/components/navigation/NotificationDropdown.tsx',
+    ]) {
       const src = read(rel);
       expect(src, rel).toMatch(/isNotificationTypeTurnedOff\(n, mutedTypeKeys\)/);
       expect(src, rel).not.toMatch(/>\s*Muted\s*</);

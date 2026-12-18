@@ -2,6 +2,7 @@
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'ab_notification_type_turned_off' AND tgrelid = 'public.notifications'::regclass AND NOT tgisinternal) AND public.fn_notification_type_pref_key('daily_challenge') = 'daily_challenge'
 --
 -- WHAT THIS CHANGES, AND WHY:
 --
@@ -20,18 +21,27 @@
 -- THE FIX. One BEFORE INSERT trigger on public.notifications resolves the
 -- row's type to its preference key with the SAME map the client uses
 -- (src/lib/notificationTypeMute.ts LABELS + ALIASES, pinned equal by
--- tests/a-turned-off-notification-type-is-never-delivered.law.test.ts) and
--- drops the row (RETURN NULL) when that key is false for the recipient.
--- A dropped row fires no AFTER trigger, so the push outbox mirror never sees
--- it either: turned off means not received, in app and on the phone.
+-- tests/a-turned-off-notification-type-is-never-delivered.law.test.ts). When
+-- that key is false for the recipient the row is stored already read and
+-- marked data.turned_off = true: it is never counted by the bell, never
+-- listed by the Notifications page or the dropdown (both hide a turned-off
+-- type), and the push dispatcher already honours the same switch.
 --
--- It follows fn_notification_delivery_guard (aa_), which already drops rows
--- the same way, and runs before every other BEFORE trigger (ab_ < hg_ < trg_
--- < zz_), so no side effect is taken for a row that is never delivered.
+-- WHY NOT DROP THE ROW (RETURN NULL). Thirty-two producers read their row
+-- back after inserting it. fn_send_message_once raises "Message Notification
+-- Was Not Persisted" when its row is missing, so a dropped row would have
+-- stopped the MESSAGE being sent to anyone who turned New Messages off, and
+-- the accounting, cashier and invoice deliveries record the notification id as
+-- their receipt. None of them checks read state (measured on production,
+-- 2026-12-17), so a row stored read keeps every producer whole while the
+-- player never receives it.
+--
+-- Turning a type off also marks that type's unread rows read
+-- (set_push_type_pref), so what arrived before the switch stops counting.
 -- Types outside the map (platform operational alerts, admin_test, self_test,
 -- diagnostic) are never gated, exactly as the client offers no switch for
--- them. Turning a type back on deletes the key (default-on model), and
--- delivery resumes on the next insert. Nothing already delivered is deleted.
+-- them. Turning a type back on deletes the key (default-on model), and new
+-- rows arrive unread again. Nothing is deleted.
 --
 -- notifications is not one of the rule 10 hot tables; CREATE TRIGGER takes
 -- SHARE ROW EXCLUSIVE for an instant, bounded by lock_timeout, as in
@@ -208,7 +218,7 @@ $body$;
 COMMENT ON FUNCTION public.fn_notification_type_pref_key(text) IS
   'Maps a notification type to the preference key a player turns on or off. Mirrors src/lib/notificationTypeMute.ts (LABELS + ALIASES); NULL means the type has no switch and is always delivered.';
 
-CREATE OR REPLACE FUNCTION public.fn_notification_type_turned_off_drops()
+CREATE OR REPLACE FUNCTION public.fn_notification_type_turned_off_silences()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -230,19 +240,23 @@ BEGIN
     WHERE np.user_id = NEW.user_id
       AND np.push_type_prefs -> v_key = 'false'::jsonb
   ) THEN
-    RETURN NULL;
+    -- Stored, never received: read on arrival and marked, so producers that
+    -- read their row back stay whole (see header).
+    NEW.read := true;
+    NEW.is_read := true;
+    NEW.data := COALESCE(NEW.data, '{}'::jsonb) || jsonb_build_object('turned_off', true);
   END IF;
   RETURN NEW;
 END
 $body$;
 
-REVOKE ALL ON FUNCTION public.fn_notification_type_turned_off_drops() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_notification_type_turned_off_silences() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS ab_notification_type_turned_off ON public.notifications;
 CREATE TRIGGER ab_notification_type_turned_off
   BEFORE INSERT ON public.notifications
   FOR EACH ROW
-  EXECUTE FUNCTION public.fn_notification_type_turned_off_drops();
+  EXECUTE FUNCTION public.fn_notification_type_turned_off_silences();
 
 -- Turning a type off also settles what already arrived: the player's unread
 -- rows of that type are marked read, so the bell stops counting notifications
@@ -313,9 +327,12 @@ BEGIN
     PERFORM public.set_push_type_pref('daily_challenge', false, v_uid);
     INSERT INTO public.notifications (user_id, type, title, message, data)
     VALUES (v_uid, 'daily_challenge', 'probe', 'probe', jsonb_build_object('source', 'migration_probe_20261218015640'));
-    GET DIAGNOSTICS v_rows = ROW_COUNT;
-    IF v_rows <> 0 THEN
-      RAISE EXCEPTION 'a turned-off type was still delivered' USING ERRCODE = 'P0001', HINT = 'not the sentinel';
+    SELECT count(*) INTO v_rows FROM public.notifications n
+     WHERE n.user_id = v_uid AND n.type = 'daily_challenge'
+       AND n.data ->> 'source' = 'migration_probe_20261218015640'
+       AND n.read AND n.is_read AND n.data ->> 'turned_off' = 'true';
+    IF v_rows <> 1 THEN
+      RAISE EXCEPTION 'a turned-off type was still delivered unread' USING ERRCODE = 'P0001', HINT = 'not the sentinel';
     END IF;
     PERFORM public.set_push_type_pref('daily_challenge', true, v_uid);
   END IF;

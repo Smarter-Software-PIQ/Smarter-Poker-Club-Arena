@@ -9,9 +9,12 @@ only the push sender read. Nothing on the insert into `public.notifications`
 checked it, so every producer kept delivering in-app rows.
 
 Fix (`20261218015640_turned_off_notification_types_stop_arriving.sql`):
-- `ab_notification_type_turned_off`, a BEFORE INSERT trigger, drops the row when
-  the recipient turned its type off. A dropped row also never reaches the push
-  outbox mirror.
+
+- `ab_notification_type_turned_off`, a BEFORE INSERT trigger, stores the row
+  already read and marked `data.turned_off` when the recipient turned its type
+  off. It is not dropped: 32 producers read their row back, and
+  `fn_send_message_once` would refuse to send a MESSAGE whose notification row
+  was missing. No producer checks read state.
 - `fn_notification_type_pref_key` maps type to switch with the same map as
   `src/lib/notificationTypeMute.ts`; the law test keeps the two equal.
 - `set_push_type_pref` marks that type's already-unread rows read when it is
