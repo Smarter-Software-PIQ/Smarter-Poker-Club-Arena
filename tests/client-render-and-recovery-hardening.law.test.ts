@@ -131,5 +131,11 @@ describe('LAW: client render, hidden lobby, and self-heal recovery hardening', (
     expect(tableCode).toContain('memoizedControllerSettings');
     expect(tableCode).toContain('hudUpperLeft');
     expect(tableCode).toContain('seatSlotHandlers');
+
+    const shellGateCode = stripComments(read('src/hooks/useShellUpdateGate.ts'));
+    expect(shellGateCode).not.toMatch(/\bfrom\s+['"]\.\.\/lib\/liveTableHold['"]/);
+    expect(shellGateCode).not.toMatch(/\bfrom\s+['"]\.\.\/lib\/shellReloadBlocker['"]/);
+    expect(shellGateCode).toContain("import('../lib/liveTableHold')");
+    expect(shellGateCode).toContain("import('../lib/shellReloadBlocker')");
   });
 });

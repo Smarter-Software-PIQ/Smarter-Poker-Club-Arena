@@ -10,10 +10,7 @@
  */
 import { useEffect } from 'react';
 import { masterBus } from '../core/MasterBus';
-import { hasLiveTables, onLiveTableHoldChange } from '../lib/liveTableHold';
-import { hasUnsavedWork } from '../lib/navigationGuard';
 import { readDeployedShell } from '../lib/readDeployedShell';
-import { isShellReloadBlocked } from '../lib/shellReloadBlocker';
 
 const TABLE_ROUTE_PATTERN = /\/table(?:\/|$)/;
 const PROTECTED_FINANCIAL_ROUTE_PATTERN =
@@ -76,6 +73,66 @@ export function useShellUpdateGate(): void {
 
     let armed = true;
     let deferredAtTable: { running: string; deployed: string } | null = null;
+    let lastPathname = window.location.pathname;
+    let stopLiveTableHoldWatch: (() => void) | null = null;
+    let watchingLiveTableHold = false;
+
+    const loadStaleIdleGuards = () =>
+      Promise.all([
+        import('../lib/liveTableHold'),
+        import('../lib/shellReloadBlocker'),
+        import('../lib/navigationGuard'),
+      ]);
+
+    const flushDeferredIdleTableExit = (previousPathname?: string) => {
+      if (!armed || !deferredAtTable) return;
+      const candidate = deferredAtTable;
+      void loadStaleIdleGuards()
+        .then(([liveHold, reloadBlocker, navGuard]) => {
+          if (!armed || !deferredAtTable) return;
+          if (
+            !canAdoptStaleShellOnIdle({
+              stale: true,
+              pathname: window.location.pathname,
+              previousPathname,
+              hasActiveTables: liveHold.hasLiveTables(),
+              reloadBlocked: reloadBlocker.isShellReloadBlocked(),
+              unsavedWork: navGuard.hasUnsavedWork(),
+            })
+          ) {
+            return;
+          }
+          const { running, deployed } = deferredAtTable;
+          deferredAtTable = null;
+          masterBus.emit('SHELL_STALENESS_CHECKED', {
+            stale: true,
+            source: 'resume-probe',
+            running,
+            deployed,
+          });
+        })
+        .catch(() => {
+          /* chunk load unavailable while offline: keep candidate deferred */
+          if (armed && !deferredAtTable) {
+            deferredAtTable = candidate;
+          }
+        });
+    };
+
+    const ensureLiveTableHoldWatch = () => {
+      if (!armed || watchingLiveTableHold) return;
+      watchingLiveTableHold = true;
+      void import('../lib/liveTableHold')
+        .then(({ onLiveTableHoldChange }) => {
+          if (!armed) return;
+          stopLiveTableHoldWatch = onLiveTableHoldChange((held) => {
+            if (!held) flushDeferredIdleTableExit(lastPathname);
+          });
+        })
+        .catch(() => {
+          watchingLiveTableHold = false;
+        });
+    };
 
     const recordStalenessObservation = (
       stale: boolean,
@@ -84,36 +141,27 @@ export function useShellUpdateGate(): void {
       deployed: string | null
     ) => {
       if (!deployed) return;
+      masterBus.emit('SHELL_STALENESS_CHECKED', { stale, source, running, deployed });
       if (!stale) {
         deferredAtTable = null;
-      } else if (isShellTableRoute(window.location.pathname) || hasLiveTables()) {
-        deferredAtTable = { running, deployed };
-      }
-      masterBus.emit('SHELL_STALENESS_CHECKED', { stale, source, running, deployed });
-    };
-
-    const flushDeferredIdleTableExit = (previousPathname?: string) => {
-      if (!armed || !deferredAtTable) return;
-      if (
-        !canAdoptStaleShellOnIdle({
-          stale: true,
-          pathname: window.location.pathname,
-          previousPathname,
-          hasActiveTables: hasLiveTables(),
-          reloadBlocked: isShellReloadBlocked(),
-          unsavedWork: hasUnsavedWork(),
-        })
-      ) {
         return;
       }
-      const { running, deployed } = deferredAtTable;
-      deferredAtTable = null;
-      masterBus.emit('SHELL_STALENESS_CHECKED', {
-        stale: true,
-        source: 'resume-probe',
-        running,
-        deployed,
-      });
+      if (isShellTableRoute(window.location.pathname)) {
+        deferredAtTable = { running, deployed };
+        ensureLiveTableHoldWatch();
+        return;
+      }
+      void import('../lib/liveTableHold')
+        .then(({ hasLiveTables }) => {
+          if (!armed) return;
+          if (hasLiveTables()) {
+            deferredAtTable = { running, deployed };
+            ensureLiveTableHoldWatch();
+          }
+        })
+        .catch(() => {
+          /* offline or blocked: nothing to defer */
+        });
     };
 
     let verifying = false;
@@ -198,10 +246,6 @@ export function useShellUpdateGate(): void {
     /* Focus returns without a visibility change on a desktop window that was
        merely behind another one. */
     const onFocus = () => checkStaleness();
-    let lastPathname = window.location.pathname;
-    const stopLiveTableHoldWatch = onLiveTableHoldChange((held) => {
-      if (!held) flushDeferredIdleTableExit(lastPathname);
-    });
     // Preserve the existing observation cadence; route changes never reload the page.
     const poll = window.setInterval(() => {
       const previousPathname = lastPathname;
@@ -238,7 +282,8 @@ export function useShellUpdateGate(): void {
 
     return () => {
       armed = false; // Ignore observations completing after unmount.
-      stopLiveTableHoldWatch();
+      stopLiveTableHoldWatch?.();
+      stopLiveTableHoldWatch = null;
       navigator.serviceWorker.removeEventListener('message', onMessage);
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       document.removeEventListener('visibilitychange', onVisibility);
