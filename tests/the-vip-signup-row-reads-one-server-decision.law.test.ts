@@ -219,8 +219,14 @@ describe('5. VIP is the $1 first month only, in the house colours (Dan, 2026-12-
         expect(warm, m[0]).toBe(false);
       }
     }
-    expect(CROWN).toContain('<linearGradient id={chrome}');
-    expect(CROWN).toContain('<radialGradient id={jewel}');
+    expect(CROWN).toContain('export const VIP_CROWN_PATH =');
+    expect(CROWN).toMatch(/<linearGradient id=\{`\$\{id\}j`\}/);
+    // The World Hub crown's outline (src/components/ui/VipChromeCrown.jsx), so
+    // both menus draw one crown; and its blue LED glow.
+    expect(CROWN).toContain(
+      "'M5.2 22.4 L3 9.2 L9.2 14.2 L11.6 6.6 L14.2 13.2 L16 3.8 L17.8 13.2 L20.4 6.6 L22.8 14.2 L29 9.2 L26.8 22.4 Z'"
+    );
+    expect(CROWN).toContain('floodColor="#3aa0ff"');
     expect(PLATE).toContain('<VipChromeCrown');
   });
 });
