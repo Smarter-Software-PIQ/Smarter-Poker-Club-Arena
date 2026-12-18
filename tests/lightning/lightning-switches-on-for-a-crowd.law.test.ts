@@ -8,7 +8,7 @@
  * / OFF 12 and 9-max ON 27 / OFF 18. The 2026-10-23 Classic/Lightning standard
  * (#7858) confused "five ready players FORM A HAND" with "five players SWITCH
  * THE GAME" and stamped on_threshold 5 / off_threshold 4 into every new game
- * from fn_cash_game_create_impl_20260905. 20261218041000 removes the stamp,
+ * from fn_cash_game_create_impl_20260905. 20261218102917 removes the stamp,
  * clears it from the twelve games that carried it, and puts the rule in a
  * CHECK constraint on public.cash_games.
  *
@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 import { migrationCorpus, migrationText } from '../helpers/migrationCorpus';
 
-const FIX = '20261218041000_lightning_switches_on_for_a_crowd_not_five.sql';
+const FIX = '20261218102917_lightning_crowd_switch_reissued_under_its_own_version.sql';
 const FIX_VERSION = FIX.slice(0, 14);
 
 describe('a Lightning game switches on for a crowd, not for five', () => {

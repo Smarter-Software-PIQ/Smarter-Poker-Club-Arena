@@ -1,3 +1,11 @@
+-- REISSUED UNDER ITS OWN VERSION (2026-12-18). This is #13648's migration,
+-- byte for byte below this note. It first landed as
+-- 20261218041000_lightning_switches_on_for_a_crowd_not_five.sql, the same
+-- version #13649 gave 20261218041000_home_game_round3_schema.sql. Both merged
+-- in the 4:15 AM window on 2026-12-18; production recorded 20261218041000 as
+-- the home game schema, so this file never ran. The version and name here come
+-- from scripts/new-migration.mjs. The SQL is unchanged.
+--
 -- LIGHTNING SWITCHES ON FOR A CROWD, NOT FOR FIVE (Dan 2026-12-17: "HOW ARE
 -- LIGHTNING GAMES STARTING WITH ONLY 5 PLAYERS AT THE TABLE ANYWAYS?!").
 --

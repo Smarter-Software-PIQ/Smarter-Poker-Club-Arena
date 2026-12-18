@@ -42,7 +42,9 @@ TABLE", "LIGHTNING JUST STARTED AND I DID NOT GET MOVED TO THE NEXT TABLE",
    chair. #13647.
 3. The creator no longer stamps a threshold, the stamp is cleared, and the CHECK
    `cash_games_lightning_switches_on_above_one_table` refuses any non-always_on
-   game whose ON threshold is at or below one table. Migration 20261218041000.
+   game whose ON threshold is at or below one table. Migration 20261218102917
+   (first merged as 20261218041000, which #13649 also used; reissued so it
+   installs).
 
 ## Hardening (why they cannot come back)
 
