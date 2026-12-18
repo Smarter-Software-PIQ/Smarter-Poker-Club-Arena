@@ -1,0 +1,144 @@
+# Domain and certificate expiry reach the owner in time (2026-12-17).
+# Proves against synthetic series that the 21-day registration notice fires
+# only once a name is under 21 days, the 7-day certificate alert fires once a
+# certificate is under 7 days (with the 21-day warning before it), and a
+# certificate that cannot be read for two days says the watch is blind.
+# Series are sampled every 5m like the real scrape: an hourly sample goes
+# stale after Prometheus's 5m lookback, so a `for: 1h` rule never fires.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 5m
+tests:
+  - name: a domain 22 days out says nothing; the 21-day notice fires once it is under 21 days, the 7-day one does not
+    interval: 5m
+    input_series:
+      - series: smarter_poker_domain_expiry_timestamp_seconds{domain="smarter.poker"}
+        values: 1900800x400
+    alert_rule_test:
+      - alertname: DomainRegistrationExpiresWithin21Days
+        eval_time: 23h
+        exp_alerts: []
+      - alertname: DomainRegistrationExpiresWithin21Days
+        eval_time: 26h
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: domain
+              domain: smarter.poker
+            exp_annotations:
+              summary: The smarter.poker registration expires in 20d 22h 0m 0s; renew it at the registrar
+              description: 'The registration of smarter.poker expires in under 21 days.
+
+                A lapse parks the name and takes everything served from it down,
+
+                the pager included (2026-12-09, incident 567fc8dd). Renewal is a
+
+                payment at the registrar (NameCheap for smarter.poker and the
+
+                PepNationLab names, Network Solutions for bekavactrading.com), so
+
+                the owner is told from here: a phone alert once, and an email
+
+                once a day until the date moves.
+
+                '
+              runbook: docs/runbooks/operational-alert-intake.md
+      - alertname: DomainRegistrationExpiresWithin7Days
+        eval_time: 26h
+        exp_alerts: []
+  - name: a certificate 8 days out raises the 21-day warning, then the 7-day critical once under 7 days
+    interval: 5m
+    input_series:
+      - series: smarter_poker_tls_cert_expiry_timestamp_seconds{host="engine.smarter.poker"}
+        values: 691200x400
+      - series: smarter_poker_tls_cert_expiry_check_ok{host="engine.smarter.poker"}
+        values: 1x400
+      - series: smarter_poker_tls_cert_expiry_collected_timestamp_seconds
+        values: 0+300x400
+    alert_rule_test:
+      - alertname: TlsCertificateExpiresWithin7Days
+        eval_time: 23h
+        exp_alerts: []
+      - alertname: TlsCertificateExpiresWithin7Days
+        eval_time: 26h
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: tls
+              host: engine.smarter.poker
+            exp_annotations:
+              summary: The engine.smarter.poker certificate expires in 6d 22h 0m 0s; renewal has failed
+              description: 'The TLS certificate engine.smarter.poker serves ends in under 7
+
+                days and two weeks of automatic renewal have not replaced it.
+
+                When it ends, browsers, the apps and Alertmanager deliveries to
+
+                that host fail. This alert also reaches the owner (phone alert
+
+                and a daily email).
+
+                '
+              runbook: docs/runbooks/operational-alert-intake.md
+      - alertname: TlsCertificateExpiresWithin21Days
+        eval_time: 26h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: tls
+              host: engine.smarter.poker
+            exp_annotations:
+              summary: The engine.smarter.poker certificate expires in 6d 22h 0m 0s and has not renewed
+              description: 'The TLS certificate engine.smarter.poker serves ends in under 21
+
+                days. Every certificate here renews itself about 30 days before
+
+                its end, so this one did not: Vercel (smarter.poker, commander,
+
+                bus), certbot on engine-01 (engine) and on estate-ci-1
+
+                (ca-static), Supabase custom domain (auth). Check the renewal for
+
+                that host; the CAA record allows letsencrypt.org, pki.goog and
+
+                sectigo.com only.
+
+                '
+              runbook: docs/runbooks/operational-alert-intake.md
+      - alertname: TlsCertificateExpiryUnreadable
+        eval_time: 26h
+        exp_alerts: []
+  - name: a certificate unreadable for two days says the watch is blind
+    interval: 1h
+    input_series:
+      - series: smarter_poker_tls_cert_expiry_check_ok{host="auth.smarter.poker"}
+        values: '0x80'
+      - series: smarter_poker_tls_cert_expiry_collected_timestamp_seconds
+        values: 0+3600x80
+    alert_rule_test:
+      - alertname: TlsCertificateExpiryUnreadable
+        eval_time: 72h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: tls
+              host: auth.smarter.poker
+            exp_annotations:
+              summary: A production certificate has not been readable for two days
+              description: 'collect-monitoring-health.sh could not read the certificate of
+
+                auth.smarter.poker
+
+                for two days, or the certificate textfile stopped updating, so
+
+                TlsCertificateExpiresWithin21Days cannot fire for it. Check
+
+                /var/lib/node-exporter-textfile/smarter_poker_tls_cert_expiry.prom
+
+                on engine-01 and whether the host answers on 443.
+
+                '
+              runbook: docs/runbooks/operational-alert-intake.md
+      - alertname: TlsCertificateExpiresWithin21Days
+        eval_time: 72h
+        exp_alerts: []
