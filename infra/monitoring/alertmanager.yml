@@ -131,8 +131,8 @@ route:
     # else does: the owner receives no engine, drill, cutover or routine noise
     # here (owner decision 2026-12-10), once a day at most. A registration
     # renewal is a payment only the owner can make, so the domain notice
-    # reaches him from 21 days out (2026-12-17); a certificate renews itself
-    # and the fleet works it from the inbox, so it reaches him only 7 days
+    # reaches the owner from 21 days out (2026-12-17); a certificate renews itself
+    # and the fleet works it from the inbox, so it reaches the owner only 7 days
     # out, when that has failed.
     - matchers:
         - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"
@@ -146,9 +146,17 @@ route:
 
     # The 30- and 21-day domain notices are in the inbox already (route
     # above), and the 21-day one emails the owner daily (route above). They
-    # must not fall through to the hourly critical email for weeks.
+    # must not fall through to the hourly critical email for weeks. Each keeps
+    # its own exact-match route: the deploy's routing guard reads exact
+    # matchers only, so folding the live 30-day matcher into a regex reads as
+    # deleting it and refuses the deploy (2026-12-17).
     - matchers:
-        - alertname=~"DomainRegistrationExpiresWithin30Days|DomainRegistrationExpiresWithin21Days"
+        - alertname="DomainRegistrationExpiresWithin30Days"
+      receiver: null-receiver
+      continue: false
+
+    - matchers:
+        - alertname="DomainRegistrationExpiresWithin21Days"
       receiver: null-receiver
       continue: false
 
