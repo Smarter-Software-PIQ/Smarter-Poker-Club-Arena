@@ -55,7 +55,7 @@ const probeOf = (paths: string[]): Probe => {
   return { exists: (p) => set.has(p), dev: () => 1, bootDev: 1 };
 };
 const porcelain = (trees: Array<{ path: string; locked?: string }>) =>
-  [{ path: '/Users/dan/Documents/club-arena' }, ...trees]
+  [{ path: '/bootdisk/dan/Documents/club-arena' }, ...trees]
     .flatMap((t) => [
       `worktree ${t.path}`,
       'HEAD aaa',
@@ -65,31 +65,32 @@ const porcelain = (trees: Array<{ path: string; locked?: string }>) =>
     ])
     .join('\n');
 
-/** The Mac as the Mac sees it, and the same clone as a sandbox sees it (nothing of the Mac's paths exists). */
+/** A stand-in for the boot disk's home (a literal home path is not allowed in a test: tests-are-portable).
+ * The Mac as the Mac sees it, and the same clone as a sandbox sees it (nothing of the Mac's paths exists). */
 const MAC = [
   '/',
-  '/Users',
-  '/Users/dan',
-  '/Users/dan/agent-work',
-  '/Users/dan/Documents',
-  '/Users/dan/Documents/club-arena',
+  '/bootdisk',
+  '/bootdisk/dan',
+  '/bootdisk/dan/agent-work',
+  '/bootdisk/dan/Documents',
+  '/bootdisk/dan/Documents/club-arena',
 ];
 const SANDBOX = ['/', '/sessions', '/sessions/rcw-1', '/sessions/rcw-1/mnt'];
 
 describe('a view that cannot see where a folder would be never calls it deleted', () => {
   it('judges absence only when a folder at least two levels below the root answers', () => {
-    expect(viewCanJudgeAbsence('/Users/dan/agent-work/tree-a', probeOf(MAC))).toBe(true);
-    expect(viewCanJudgeAbsence('/Users/dan/agent-work/tree-a', probeOf(SANDBOX))).toBe(false);
-    expect(viewCanJudgeAbsence('/Users/dan/agent-work/tree-a', probeOf(['/', '/Users']))).toBe(
-      false
-    );
+    expect(viewCanJudgeAbsence('/bootdisk/dan/agent-work/tree-a', probeOf(MAC))).toBe(true);
+    expect(viewCanJudgeAbsence('/bootdisk/dan/agent-work/tree-a', probeOf(SANDBOX))).toBe(false);
+    expect(
+      viewCanJudgeAbsence('/bootdisk/dan/agent-work/tree-a', probeOf(['/', '/bootdisk']))
+    ).toBe(false);
   });
 
   it('from the sandbox every registration is kept and protected; from the Mac the deleted one is gone', () => {
     const list = parseWorktreePorcelain(
       porcelain([
-        { path: '/Users/dan/agent-work/tree-a' },
-        { path: '/Users/dan/Documents/club-arena/.agent-trees/tree-b' },
+        { path: '/bootdisk/dan/agent-work/tree-a' },
+        { path: '/bootdisk/dan/Documents/club-arena/.agent-trees/tree-b' },
         { path: '/Volumes/SmarterWork/agent-work/extreme-capacity/lane/grade/wt' },
       ])
     );
@@ -97,8 +98,8 @@ describe('a view that cannot see where a folder would be never calls it deleted'
     expect(there.gone).toEqual([]);
     expect(there.protect).toHaveLength(3);
     expect(there.unknownView).toEqual([
-      '/Users/dan/agent-work/tree-a',
-      '/Users/dan/Documents/club-arena/.agent-trees/tree-b',
+      '/bootdisk/dan/agent-work/tree-a',
+      '/bootdisk/dan/Documents/club-arena/.agent-trees/tree-b',
     ]);
     // /Volumes is answered by the sandbox's own root disk: the older missing-drive rule.
     expect(there.missingDrive).toEqual([
@@ -107,7 +108,7 @@ describe('a view that cannot see where a folder would be never calls it deleted'
     // On the Mac tree-b is there, tree-a was deleted, and the drive's tree is there too.
     const mac = probeOf([
       ...MAC,
-      '/Users/dan/Documents/club-arena/.agent-trees/tree-b',
+      '/bootdisk/dan/Documents/club-arena/.agent-trees/tree-b',
       '/Volumes/SmarterWork/agent-work/extreme-capacity/lane/grade/wt',
     ]);
     const here = worktreePruneDecision(
@@ -115,13 +116,13 @@ describe('a view that cannot see where a folder would be never calls it deleted'
       { ...mac, dev: (p) => (p.startsWith('/Volumes/') ? 7 : 1) },
       { nowMs: NOW }
     );
-    expect(here.gone).toEqual(['/Users/dan/agent-work/tree-a']);
+    expect(here.gone).toEqual(['/bootdisk/dan/agent-work/tree-a']);
     expect(here.protect).toEqual([]);
   });
 
   it('run from the sandbox the helper locks every registration before git may prune (the 2026-12-17 purge)', () => {
     const trees = Array.from({ length: 40 }, (_, i) => ({
-      path: `/Users/dan/agent-work/tree-${i}`,
+      path: `/bootdisk/dan/agent-work/tree-${i}`,
     }));
     const locks = new Set<string>();
     const calls: string[][] = [];
@@ -157,12 +158,12 @@ describe('a view that cannot see where a folder would be never calls it deleted'
 
 describe('more absent registrations than housekeeping ever sees refuses the whole prune', () => {
   const many = Array.from({ length: MAX_GONE_DEFAULT + 1 }, (_, i) => ({
-    path: `/Users/dan/agent-work/gone-${i}`,
+    path: `/bootdisk/dan/agent-work/gone-${i}`,
   }));
   function run(argv: string[]) {
     const calls: string[][] = [];
     const out: string[] = [];
-    const code = runSafePrune(['--repo', '/Users/dan/Documents/club-arena', ...argv], {
+    const code = runSafePrune(['--repo', '/bootdisk/dan/Documents/club-arena', ...argv], {
       git: (_repo: string, args: string[]) => {
         calls.push(args);
         return { status: 0, stdout: args[1] === 'list' ? porcelain(many) : '', stderr: '' };
@@ -192,19 +193,19 @@ describe('more absent registrations than housekeeping ever sees refuses the whol
 
 describe('a folder that becomes absent during the pass stops the prune', () => {
   it('prunes nothing when the second listing shows an absent folder the decision did not allow', () => {
-    const paths = new Set([...MAC, '/Users/dan/agent-work/alive']);
+    const paths = new Set([...MAC, '/bootdisk/dan/agent-work/alive']);
     const calls: string[][] = [];
     let lists = 0;
-    const code = runSafePrune(['--repo', '/Users/dan/Documents/club-arena'], {
+    const code = runSafePrune(['--repo', '/bootdisk/dan/Documents/club-arena'], {
       git: (_repo: string, args: string[]) => {
         calls.push(args);
         if (args[1] === 'list') {
           lists += 1;
           // Between the two listings the folder vanishes (a drive dropping, seen from the boot disk).
-          if (lists === 2) paths.delete('/Users/dan/agent-work/alive');
+          if (lists === 2) paths.delete('/bootdisk/dan/agent-work/alive');
           return {
             status: 0,
-            stdout: porcelain([{ path: '/Users/dan/agent-work/alive' }]),
+            stdout: porcelain([{ path: '/bootdisk/dan/agent-work/alive' }]),
             stderr: '',
           };
         }
