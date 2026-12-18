@@ -216,19 +216,31 @@ $body$;
 
 CREATE OR REPLACE FUNCTION public.fn_notification_pref_off(p_value jsonb, p_at timestamptz DEFAULT now())
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 PARALLEL SAFE
 SET search_path = pg_catalog
 AS $body$
-  SELECT CASE
-    WHEN p_value IS NULL THEN false
-    WHEN p_value = 'false'::jsonb THEN true
-    WHEN jsonb_typeof(p_value) = 'string'
-     AND (p_value #>> '{}') ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$'
-      THEN (p_value #>> '{}')::timestamptz > p_at
-    ELSE false
-  END
+BEGIN
+  IF p_value IS NULL THEN
+    RETURN false;
+  END IF;
+  IF p_value = 'false'::jsonb THEN
+    RETURN true;
+  END IF;
+  IF jsonb_typeof(p_value) = 'string'
+     AND (p_value #>> '{}') ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$' THEN
+    BEGIN
+      RETURN (p_value #>> '{}')::timestamptz > p_at;
+    EXCEPTION WHEN OTHERS THEN
+      -- Shaped like a time but not one ("2026-13-45T99:99Z"). This runs inside
+      -- the BEFORE INSERT trigger, so raising would fail every notification
+      -- for the player. A value that cannot be read is on, never silence.
+      RETURN false;
+    END;
+  END IF;
+  RETURN false;
+END
 $body$;
 
 CREATE OR REPLACE FUNCTION public.fn_notification_row_pref_key(p_type text, p_data jsonb)
@@ -510,6 +522,7 @@ BEGIN
     OR public.fn_notification_pref_off('"2000-01-01T00:00:00Z"'::jsonb)
     OR NOT public.fn_notification_pref_off(to_jsonb(to_char((now() + interval '1 hour') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
     OR public.fn_notification_pref_off('"not a time"'::jsonb)
+    OR public.fn_notification_pref_off('"2026-13-45T99:99Z"'::jsonb)
     OR public.fn_notification_pref_off('true'::jsonb)
     OR public.fn_notification_row_pref_key('system', '{"source":"owner-real-alert","kind":"hand_delay"}'::jsonb) IS DISTINCT FROM 'ops_hand_delay'
     OR public.fn_notification_row_pref_key('system', '{}'::jsonb) IS DISTINCT FROM 'system' THEN

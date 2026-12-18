@@ -52,9 +52,11 @@ describe('a switch means the same thing in the client and the database', () => {
       SQL.indexOf('FUNCTION public.fn_notification_pref_off('),
       SQL.indexOf('FUNCTION public.fn_notification_row_pref_key(')
     );
-    expect(fn).toMatch(/WHEN p_value = 'false'::jsonb THEN true/);
+    expect(fn).toMatch(/IF p_value = 'false'::jsonb THEN\s+RETURN true;/);
     expect(fn).toMatch(/jsonb_typeof\(p_value\) = 'string'[\s\S]*?::timestamptz > p_at/);
-    expect(fn).toMatch(/ELSE false/);
+    // A time-shaped value that is not a time must never raise inside the insert trigger.
+    expect(fn).toMatch(/EXCEPTION WHEN OTHERS THEN[\s\S]*?RETURN false;/);
+    expect(SQL).toMatch(/fn_notification_pref_off\('"2026-13-45T99:99Z"'::jsonb\)/);
     const trig = SQL.slice(
       SQL.indexOf('FUNCTION public.fn_notification_type_turned_off_silences()')
     );
