@@ -2,7 +2,7 @@
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
--- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'ab_notification_type_turned_off' AND tgrelid = 'public.notifications'::regclass AND NOT tgisinternal) AND public.fn_notification_type_pref_key('daily_challenge') = 'daily_challenge'
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'ab_notification_type_turned_off' AND tgrelid = 'public.notifications'::regclass AND NOT tgisinternal) AND public.fn_notification_type_pref_key('daily_challenge') = 'daily_challenge' AND md5(pg_get_functiondef('public.set_push_type_pref(text,boolean,uuid)'::regprocedure)) = '92b6cfd08b3b9bf455bebd72cc04977d'
 --
 -- WHAT THIS CHANGES, AND WHY:
 --
