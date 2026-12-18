@@ -64,6 +64,11 @@ describe('draft migration rehearsal verdict', () => {
     expect(verdict(run({ rehearse: 'failure' })).code).toBe(REFUSED);
     expect(verdict(run({ guards: 'failure' })).code).toBe(REFUSED);
     expect(verdict(run({ rehearse: 'failure', guards: 'failure' })).reason).toContain(JOBS.guards);
+    // 2026-12-18: an ordinary migration whose probe or live proof fails, or a
+    // Lightning prime-time evening it breaks, refuses the draft too.
+    expect(verdict(run({ ordinary: 'failure' })).code).toBe(REFUSED);
+    expect(verdict(run({ ordinary: 'failure' })).reason).toBe(`refused by: ${JOBS.ordinary}`);
+    expect(verdict(run({ ordinary: null })).code).toBe(UNKNOWN);
   });
   it('names the verify query when it is the step that failed', () => {
     const withSteps = (conclusion: string) => {

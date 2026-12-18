@@ -66,6 +66,11 @@ const REQUIRED_CHECKS = [
   // window-migrations-install-before-merge.yml (guards job): every PR reports it;
   // a PR with no migration passes in seconds, pinned to GitHub Actions.
   { context: "Production's DDL guards pass before merge", integration_id: 15368 },
+  // window-migrations-install-before-merge.yml (ordinary job, 2026-12-18): every
+  // PR reports it; a PR with no migration passes in seconds. Main's queued
+  // ordinary migrations, then the PR's, each proven on production's schema,
+  // and the Lightning prime-time evening. Pinned to GitHub Actions.
+  { context: "Ordinary migrations apply, probe and prove on production's schema", integration_id: 15368 },
 ];
 
 const args = process.argv.slice(2);
