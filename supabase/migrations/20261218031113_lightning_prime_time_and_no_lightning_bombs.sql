@@ -200,7 +200,7 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
 AS $function$
   SELECT CASE WHEN (x.s ->> 'active')::boolean THEN (x.s ->> 'target_players')::integer ELSE 0 END
-    FROM (SELECT public.fn_lightning_prime_time_state(p_game_id, p_at) AS s) x;
+    FROM (SELECT public.fn_lightning_prime_time_state(p_game_id, p_at) AS s OFFSET 0) x;
 $function$;
 
 CREATE FUNCTION public.fn_lightning_prime_time_table(p_table_id uuid)
