@@ -82,7 +82,7 @@ describe('Club Arena offers Verify Your Phone Number to every unverified player'
     expect(menu).toMatch(/setPhoneUnverified\(data\.phone_verified !== true\);/);
     expect(menu).toMatch(/\{phoneUnverified && !IS_NATIVE_BUILD && \(/);
     expect(menu).toMatch(/tc\('Verify Your Phone Number'\)/);
-    expect(menu).toMatch(/tc\('Click To Verify Phone Number'\)/);
+    expect(menu).toMatch(/tc\('Verify Your Phone For 500 Free Diamonds'\)/);
     expect(menu).toMatch(/\/hub\/verify-phone/);
     expect(menu).toMatch(/window\.location\.assign\(verifyUrl\);/);
     const profileAt = menu.indexOf('className={styles.profilePlate}');
