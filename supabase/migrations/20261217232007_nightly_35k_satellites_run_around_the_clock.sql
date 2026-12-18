@@ -49,8 +49,15 @@ DO $catalog$
 DECLARE
   v_projected jsonb;
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_midway_weekly_catalog()'::regprocedure))
-     IS DISTINCT FROM '08f0b2d34ca45bfc26a02c702b1c7e26' THEN
+  -- The projection is built from the catalog installed at this moment, so a
+  -- later change to any other entry is carried, never overwritten. What this
+  -- file depends on is read exactly: 145 entries, 20 active series at 102
+  -- weekly starts, and the two feeders as they were left on 2026-12-12.
+  IF (SELECT count(*) <> 145
+             OR count(*) FILTER (WHERE (e->>'active')::boolean) <> 20
+             OR coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc'))
+                           FILTER (WHERE (e->>'active')::boolean), 0) <> 102
+        FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e) THEN
     RAISE EXCEPTION 'MIDWAY_CATALOG_PREIMAGE_CHANGED';
   END IF;
 
@@ -186,6 +193,88 @@ BEGIN
   END IF;
 END
 $verify$;
+
+-- THE NIGHTLY 35K SATELLITES STAY ON (hardening, same order).
+-- Both earlier stops came the same way: a migration redefined the hard-coded
+-- Midway catalog (20261208074455 retired every satellite on an audit of human
+-- entries; 20261210163403 restored only the Sunday 200 feeders) and
+-- a01_tournament_schedule_board_is_hard_coded carried the change onto the two
+-- rows with nothing to say this event had lost its qualifiers. From here a
+-- change that leaves either feeder off, off any day of the week, or with fewer
+-- than six starts a day is refused unless the same transaction names the owner
+-- order that asks for it:
+--   SET LOCAL ca.nightly_35k_satellites_owner_order = '<who, when, verbatim>';
+-- The trigger is named zz_ so it reads NEW after a01 has filled it from the
+-- catalog: it judges what the row will actually become.
+CREATE OR REPLACE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_order text := btrim(coalesce(current_setting('ca.nightly_35k_satellites_owner_order', true), ''));
+BEGIN
+  IF NEW.id NOT IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid,
+                    'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid) THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.active IS TRUE
+     AND NEW.days_of_week @> ARRAY[0,1,2,3,4,5,6]
+     AND cardinality(NEW.start_times_utc) >= 6
+     AND NEW.config->>'type' = 'satellite'
+     AND NEW.config->>'satelliteTargetName' = 'Nightly 35K (NLH)' THEN
+    RETURN NEW;
+  END IF;
+  IF length(v_order) >= 20 THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'NIGHTLY_35K_SATELLITES_STAY_ON: schedule % would stop qualifying players and horses into the Nightly 35K (active=%, days=%, starts=%). Owner order 2026-12-17: these run every day, around the clock. Name the owner order that changes it in ca.nightly_35k_satellites_owner_order.',
+    NEW.id, NEW.active, NEW.days_of_week, cardinality(NEW.start_times_utc)
+    USING ERRCODE = 'check_violation';
+END
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on() FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS zz_nightly_35k_satellites_stay_on ON public.tournament_schedules;
+CREATE TRIGGER zz_nightly_35k_satellites_stay_on
+  BEFORE UPDATE ON public.tournament_schedules
+  FOR EACH ROW
+  WHEN (OLD.id IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid, 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid))
+  EXECUTE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on();
+
+-- The guard is proved, not assumed, on a temporary copy of a feeder row (a01
+-- would refill the real row from the catalog): turning it off without an
+-- owner order is refused; with one it is allowed. Everything is undone.
+DO $guard_probe$
+DECLARE v_refused boolean := false;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.tournament_schedules
+                  WHERE id = 'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid) THEN
+    RETURN; -- schema-only rehearsal copy: no row to try it on
+  END IF;
+  BEGIN
+    PERFORM set_config('ca.nightly_35k_satellites_owner_order', '', true);
+    CREATE TEMP TABLE nightly_35k_guard_probe (LIKE public.tournament_schedules INCLUDING DEFAULTS) ON COMMIT DROP;
+    INSERT INTO nightly_35k_guard_probe SELECT * FROM public.tournament_schedules
+     WHERE id = 'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid;
+    CREATE TRIGGER nightly_35k_guard_probe_trg BEFORE UPDATE ON nightly_35k_guard_probe
+      FOR EACH ROW EXECUTE FUNCTION smarter_private.fn_ca_nightly_35k_satellites_stay_on();
+    BEGIN
+      UPDATE nightly_35k_guard_probe SET active = false;
+    EXCEPTION WHEN check_violation THEN
+      v_refused := true;
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'NIGHTLY_35K_GUARD_DID_NOT_REFUSE';
+    END IF;
+    PERFORM set_config('ca.nightly_35k_satellites_owner_order', 'probe: owner order text long enough', true);
+    UPDATE nightly_35k_guard_probe SET active = false;
+    PERFORM set_config('ca.nightly_35k_satellites_owner_order', '', true);
+    RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  END;
+END $guard_probe$;
 
 -- @probe-for: public.fn_ca_midway_weekly_catalog
 DO $probe$
