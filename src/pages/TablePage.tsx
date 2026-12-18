@@ -3068,6 +3068,11 @@ function LiveTablePage({
   const [lightningAnchorFunded, setLightningAnchorFunded] = useState(false);
   useEffect(() => setLightningAnchorFunded(false), [tableId, userId]);
   // A funded physical anchor survives an empty/stale public hand roster.
+  /* The handoff, for doors declared above its hook (openLightningAnchorEntry). */
+  const lightningHandoffRef = useRef<{
+    readyPoolSessionId: string | null;
+    viewReady: () => void;
+  } | null>(null);
   const [lightningAnchorFunding, setLightningAnchorFunding] = useState<{
     tableId: string;
     userId: string;
@@ -26840,6 +26845,16 @@ function LiveTablePage({
      player itself; nobody picks a chair on this felt. */
   const openLightningAnchorEntry = () => {
     if (!anchorLightningClusterId) return;
+    /* The player already holds a chair in this game's room (their seat went
+       into the pool when the game turned Lightning): straight back to it.
+       Dan 2026-12-17
+       sat out at his Must Move table, the game turned Lightning, and this
+       table showed other players' hands and an EMPTY chair; his seat and
+       208.75 were in the room the whole time with no visible way back. */
+    if (lightningHandoffRef.current?.readyPoolSessionId) {
+      lightningHandoffRef.current.viewReady();
+      return;
+    }
     navigate(lightningJoinRoute(anchorLightningClusterId));
   };
 
@@ -31004,6 +31019,10 @@ function LiveTablePage({
       lightningObserver ||
       tableState.dealingHaltedReason === 'lightning' ||
       anchorLightningClusterId !== null,
+    /* Dan 2026-12-17: "I DID NOT GET MOVED TO THE NEXT TABLE". A seated
+       player whose game turns Lightning is taken to their own chair in the
+       room, the way a must-move follows a moved seat. */
+    followWhenReady: true,
     follow: (poolSessionId) => {
       finalLightningDeal.followIntoRoom(poolSessionId);
       if (embeddedTableId) {
@@ -31013,6 +31032,7 @@ function LiveTablePage({
       navigate(`/table/${poolSessionId}`, { replace: true });
     },
   });
+  lightningHandoffRef.current = lightningHandoff;
 
   // Timer warning sound — tick when hero's time is running low.
   //
@@ -33991,8 +34011,13 @@ function LiveTablePage({
                     pendingSeat === null &&
                     !lightningRoom &&
                     /* A Lightning game's own tables: Join Lightning assigns the
-                       seat (the entry door holds it and opens the buy-in). */
-                    !anchorLightningClusterId &&
+                       seat (the entry door holds it and opens the buy-in).
+                       Dan 2026-12-17: "IF I WAS 'KICKED' I SHOULD SEE A +
+                       BUTTON, NOT AN EMPTY BUTTON". On the Lightning view of
+                       an anchor (lightningObserver) an open chair is a +, and
+                       handleSeatClick sends the tap to the player's own room
+                       or the Join Lightning door; nobody picks the chair. */
+                    (!anchorLightningClusterId || lightningObserver) &&
                     !tableState.players.some((pl) => pl && pl.id === userId) &&
                     /* A tournament seat is not for sale - EXCEPT in the
                        seat-first formats, where buying the seat IS how you

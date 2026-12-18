@@ -21,7 +21,21 @@
  *
  * An existing seated player whose game converts receives an explicit View
  * Game notice the moment the conversion commits (the commit signals the
- * player privately); their tab stays put until they choose it.
+ * player privately). With `followWhenReady` (the table view passes it) the tab
+ * then FOLLOWS THEIR OWN CHAIR into the room, exactly as a must-move follows a
+ * moved seat: Dan 2026-12-17, twice in twenty minutes (NLH 20:59, PLO4 21:21),
+ * his game turned Lightning, his seat and stack went into the pool (session
+ * active, 0 hands), and his tab stayed on the old table showing other people's
+ * hands, an EMPTY chair and a Join Lightning button: "I DID NOT GET MOVED TO
+ * THE NEXT TABLE". This is not the banned auto table switch (Dan 2026-08-28,
+ * urgency/queue focus changes between DIFFERENT games): it is the player's own
+ * seat in the same game moving, and the tab goes where the seat went.
+ *
+ * WHO IS ASKED: while the anchor is halted for Lightning the session is read
+ * whatever this device believes about its own seat. The client's funded flags
+ * can be wrong exactly here (the Lightning view replaces the physical roster,
+ * so the hero vanishes from it), and the read itself only answers for a pool
+ * session whose anchor is THIS table, so a spectator is never moved.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
@@ -180,9 +194,22 @@ export function useLightningAnchorHandoff(input: {
   anchorHaltedForLightning?: boolean;
   /** Re-point this tab at the pool-session room. */
   follow: (poolSessionId: string) => void;
+  /**
+   * Follow the player's own chair into the room as soon as it is ready while
+   * the anchor is halted for Lightning, instead of waiting for View Game.
+   */
+  followWhenReady?: boolean;
 }): LightningAnchorHandoff {
   const { tableId, isPoolSession, heroBoughtIn } = input;
-  const conversionFunded = input.existingAnchorFunded ?? heroBoughtIn;
+  const followWhenReady = input.followWhenReady === true;
+  const anchorHalted = input.anchorHaltedForLightning === true;
+  /* The conversion read: a seat this device knows is funded, or (for a
+     following table view) any anchor halted for Lightning. The second is
+     answered by the server alone: only an ACTIVE pool session anchored at
+     THIS table is accepted, never one the client merely remembers. */
+  const clientFunded = input.existingAnchorFunded ?? heroBoughtIn;
+  const serverOnly = !clientFunded && followWhenReady && anchorHalted;
+  const conversionFunded = clientFunded || serverOnly;
   /* Read at hand-off time: the navigate inside it changes identity on every
      route change, and a new closure each render must not restart the poll. */
   const followRef = useRef(input.follow);
@@ -241,7 +268,10 @@ export function useLightningAnchorHandoff(input: {
         const session = await fetchMyLightningSession(clusterId);
         if (stopped || version !== readVersion || identityRef.current !== identity) return 'stale';
         const ready =
-          hasLightningRoom(session) && session.anchorTableId === tableId && session.poolSessionId
+          hasLightningRoom(session) &&
+          session.anchorTableId === tableId &&
+          session.poolSessionId &&
+          (!serverOnly || String(session.state ?? '').toLowerCase() === 'active')
             ? { identity, id: session.poolSessionId }
             : null;
         setReadySession(ready);
@@ -391,7 +421,15 @@ export function useLightningAnchorHandoff(input: {
         window.removeEventListener(NATIVE_RESUME_EVENT, onNativeResume);
       }
     };
-  }, [tableId, input.clusterId, input.userId, isPoolSession, conversionFunded, identity]);
+  }, [
+    tableId,
+    input.clusterId,
+    input.userId,
+    isPoolSession,
+    conversionFunded,
+    serverOnly,
+    identity,
+  ]);
 
   const prevHaltScopeRef = useRef<{ identity: string; halted: boolean }>({
     identity,
@@ -425,8 +463,15 @@ export function useLightningAnchorHandoff(input: {
     followRef.current(readyPoolSessionId);
   }, [readyPoolSessionId, input.clusterId, identity, tableId]);
 
+  /* THE TAB FOLLOWS THE CHAIR (see the header). Once per ready room:
+     viewReady dedupes by session. */
   useEffect(() => {
-    if (!tableId || isPoolSession || !conversionFunded) {
+    if (!followWhenReady || !anchorHalted || !readyPoolSessionId || joining) return;
+    viewReady();
+  }, [followWhenReady, anchorHalted, readyPoolSessionId, joining, viewReady]);
+
+  useEffect(() => {
+    if (!tableId || isPoolSession || !clientFunded) {
       setJoining(false);
       return;
     }
@@ -495,7 +540,7 @@ export function useLightningAnchorHandoff(input: {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [tableId, isPoolSession, conversionFunded, cancelled, identity]);
+  }, [tableId, isPoolSession, clientFunded, cancelled, identity]);
 
   return { joining, cancel, readyPoolSessionId, viewReady };
 }
