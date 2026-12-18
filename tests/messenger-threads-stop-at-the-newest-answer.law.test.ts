@@ -49,11 +49,15 @@ describe('the messenger accounting threads stop at the newest answer', () => {
   });
 
   it('an unreachable invoice row is passed over before any visibility call', () => {
-    // The gate (index reads only) appears in front of both scans that can meet
-    // invoices the viewer was never delivered.
+    // The gate (index reads only) is checked before the preview walk calls the
+    // visibility function on a message.
     const gates =
       code.match(/d2\.invoice_id = d1\.invoice_id AND d2\.recipient_id = p_user_id/g) ?? [];
-    expect(gates.length).toBeGreaterThanOrEqual(2);
+    expect(gates.length).toBeGreaterThanOrEqual(1);
+    expect(code.indexOf('CONTINUE WHEN EXISTS')).toBeGreaterThan(-1);
+    expect(code.indexOf('CONTINUE WHEN EXISTS')).toBeLessThan(
+      code.indexOf('v_vis := COALESCE(public.fn_messenger_message_visible_to')
+    );
   });
 
   it('keeps the caller guards and the 200-conversation bound', () => {
