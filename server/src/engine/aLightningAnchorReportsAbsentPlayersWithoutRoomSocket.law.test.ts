@@ -57,6 +57,8 @@ const {
   reportLightningAnchorPlayerAbsent,
 } = await import('../lightning/LightningEngineInputDevice.js');
 
+const { LIGHTNING_ANCHOR_ONLY_GRACE_MS } = await import('../lightning/LightningAnchorOnlyClock.js');
+
 const TABLE = '70000000-0000-4000-8000-0000000000e1';
 const CLUSTER = '705270cd-03c2-40d9-8749-038f741a295c';
 const PERSON = 'eb0897c6-837b-438f-99ff-6ec6c1ad8346';
@@ -145,10 +147,15 @@ describe('an absent Lightning anchor seat with no room socket is reported discon
     );
     const heartbeat = pass.indexOf('await this.reportHorsesTheEngineHeartbeatKeepsHere();');
     const absence = pass.indexOf('await this.reportAbsentLightningPlayersWithoutSocket();');
+    // 2026-12-18: the opposite case (connected ONLY at the anchor) runs right after it.
+    const anchorOnly = pass.indexOf(
+      'await this.reportLightningPlayersConnectedOnlyAtTheirAnchor();'
+    );
     const ended = pass.indexOf('await this.standUpPlayersWhosePoolSessionEnded();');
     expect(heartbeat).toBeGreaterThan(-1);
     expect(absence).toBeGreaterThan(heartbeat);
-    expect(ended).toBeGreaterThan(absence);
+    expect(anchorOnly).toBeGreaterThan(absence);
+    expect(ended).toBeGreaterThan(anchorOnly);
 
     const dealing = SRC('engine/ServerTableEngineDealing.ts');
     const start = dealing.indexOf(
@@ -213,11 +220,22 @@ describe('an absent Lightning anchor seat with no room socket is reported discon
     registry.disconnect(ROOM_PERSON, PERSON);
     expect(report.disconnected).not.toHaveBeenCalled();
 
-    // While anchor is still live, zero DB reads and zero reports.
+    // While anchor is still live, zero DB reads and zero reports FROM THIS
+    // RULE. That is no longer without a limit (2026-12-18): the anchor-only
+    // rule beside it reports such a player once the away grace has run; see
+    // lightning/aConvertedPlayerWhoNeverOpensLightningKeepsTheFiveMinuteClock.
     mocks.unstamped.mockResolvedValue(new Map([[PERSON, ROOM_PERSON]]));
     await e.reportAbsentLightningPlayersWithoutSocket();
     expect(mocks.unstamped).not.toHaveBeenCalled();
     expect(report.disconnected).not.toHaveBeenCalled();
+    expect(registry.isPlayerAnchorOnly(CLUSTER, PERSON)).toBe(true);
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, PERSON)).toBe(false);
+    clock += LIGHTNING_ANCHOR_ONLY_GRACE_MS - 1;
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, PERSON)).toBe(false);
+    clock += 1;
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, PERSON)).toBe(true);
+    // Left unreported here so the rest of this case reads the anchor drop alone.
+    registry.clearAnchorOnlyPlayer(CLUSTER, PERSON);
 
     // Now the anchor socket drops too -> reported on the next check window.
     e.disconnectEngine.markDisconnected(TABLE, PERSON);
