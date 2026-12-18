@@ -97,4 +97,21 @@ describe('the table layout settles in a bounded number of passes', () => {
     // The old report diffed two back-to-back snapshots and was always empty.
     expect(settle).not.toMatch(/const cur = snapshot\(\)\.split\('\|'\)/);
   });
+
+  it('the settle deadline fails only a scene that is moving when it is reached', () => {
+    /* The loop used to end at the deadline whatever the last pass saw, so a
+       page busy with a long placement pass ran fewer than the three passes a
+       verdict needs and reported "not settled" with every reset at zero
+       (CSS Beat general shard 9, 2026-12-17). The deadline now ends the loop
+       only after a pass that saw motion; a quiet pass completes its run. */
+    expect(settle).not.toMatch(/while \(performance\.now\(\) < deadline\)/);
+    expect(settle).toMatch(/if \(moved && performance\.now\(\) >= deadline\) break;/);
+    expect(settle).toMatch(
+      /const moved = \(last !== '' && now !== last\) \|\| animating \|\| unsized > 0;/
+    );
+    // The failure says how busy the page was, so starvation is never silent.
+    expect(settle).toMatch(/passes,\s*longestPassMs: Math\.round\(longestPassMs\)/);
+    // The motion budget itself is unchanged.
+    expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000\)/);
+  });
 });

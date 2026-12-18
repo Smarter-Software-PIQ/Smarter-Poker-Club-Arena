@@ -221,7 +221,30 @@ export async function settle(page: Page, budgetMs = 8000) {
       let shifted: string[] = [];
       const resets = { boxes: 0, animations: 0, portraits: 0, nodesReplaced: 0 };
       let unsizedSeen = 0;
-      while (performance.now() < deadline) {
+      /* THE BUDGET BOUNDS MOTION, NOT OBSERVATION (2026-12-17). A settled
+         verdict needs three passes (one to read, two quiet). The loop used to
+         stop at the deadline whatever the last pass saw, so a page too busy
+         to run three passes in 8 s was reported as "not settled" with nothing
+         moving: resets all zero, moving and shifted empty (CSS Beat general
+         shard 9, WebKit, run of 7f72a09a). The busy page was the table's own
+         placement pass: on the small-desktop nine-seat all-in scene one
+         useProtectedCardLayout pass measured 600 to 900 ms in Chromium on a
+         two-core box and 4.7 to 6.6 s at 8x CPU throttle, almost all of it in
+         the opponent-ring search (jointOpponentShifts, opponentAvatarLayout).
+         WebKit with four workers on a two-core runner stretches it further,
+         and two such passes inside the window leave fewer than three settle
+         passes. So the deadline now decides only a scene that is MOVING when
+         it is reached: if the last pass saw a box change, a running entrance
+         or an unsized portrait, it fails with that evidence. If the last pass
+         saw nothing move, the quiet run is completing and the loop takes the
+         at most two passes it still needs; any motion in them fails at once.
+         No time is added to the budget, and passes / longestPassMs in the
+         report say how busy the page was. */
+      let passes = 0;
+      let longestPassMs = 0;
+      const started = performance.now();
+      for (;;) {
+        const passStart = performance.now();
         const running = finite();
         for (const a of running) blockers.add(describe(a));
         if (running.length) await new Promise((r) => setTimeout(r, 50));
@@ -250,18 +273,27 @@ export async function settle(page: Page, budgetMs = 8000) {
         }
         if (animating) resets.animations++;
         if (unsized) resets.portraits++;
+        // The first pass has nothing to compare with: it is not motion.
+        const moved = (last !== '' && now !== last) || animating || unsized > 0;
         quiet = now === last && !animating && !unsized ? quiet + 1 : 0;
         last = now;
         lastEls = nowEls;
+        passes++;
+        longestPassMs = Math.max(longestPassMs, performance.now() - passStart);
         if (quiet >= 2) return true;
+        if (moved && performance.now() >= deadline) break;
       }
       const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
       return JSON.stringify({
+        verdict: 'still moving at the deadline',
         moving: moving.slice(0, 6),
         shifted,
         resets,
         unsizedSeen,
         unsizedPortraits: unsizedPortraits(),
+        passes,
+        longestPassMs: Math.round(longestPassMs),
+        elapsedMs: Math.round(performance.now() - started),
       });
     },
     [budgetMs, SETTLE_PORTRAIT_BUDGET_MS] as const
