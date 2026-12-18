@@ -1,4 +1,4 @@
--- @live-proof: to_regprocedure('public.fn_lightning_prime_time_targets()') IS NOT NULL AND position('fn_ca_lightning_pool_needs_ring(p_game)' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_state(g.id)' IN pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_target(p_game_id)' IN pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) > 0 AND position('prime_time_ramp' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND position('prime_time_config' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (public.fn_cash_cluster_lightning_thresholds_probe('{}'::jsonb, 6) ->> 'on') = '18' AND NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND (public.fn_cash_cluster_lightning_thresholds_probe((SELECT cg.ruleset_snapshot -> 'lightning' FROM public.cash_games cg WHERE cg.id = r.game_id), (SELECT cg.handedness FROM public.cash_games cg WHERE cg.id = r.game_id)) ->> 'off')::integer >= r.min_players) AND md5(pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) = 'd44b1f6b08046cc62a0d0cfa47756360' AND md5(pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) = '275d81f71236b8c86a730b64af495edc' AND md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) = '6cebecf1206ca6bd0f30b12d4e080019' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '2be9c7f26c97257a65f4eb882cedcafd'
+-- @live-proof: to_regprocedure('public.fn_lightning_prime_time_targets()') IS NOT NULL AND position('fn_ca_lightning_pool_needs_ring(p_game)' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_state(g.id)' IN pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) > 0 AND position('fn_lightning_prime_time_target(p_game_id)' IN pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) > 0 AND position('prime_time_ramp' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND position('prime_time_config' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (public.fn_cash_cluster_lightning_thresholds_probe('{}'::jsonb, 6) ->> 'on') = '18' AND NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND (public.fn_cash_cluster_lightning_thresholds_probe((SELECT cg.ruleset_snapshot -> 'lightning' FROM public.cash_games cg WHERE cg.id = r.game_id), (SELECT cg.handedness FROM public.cash_games cg WHERE cg.id = r.game_id)) ->> 'off')::integer >= r.min_players) AND md5(pg_get_functiondef('public.fn_cash_cluster_lightning_thresholds(uuid)'::regprocedure)) = 'd44b1f6b08046cc62a0d0cfa47756360' AND md5(pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) = '275d81f71236b8c86a730b64af495edc' AND md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) = '6cebecf1206ca6bd0f30b12d4e080019' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '94771d9ee0867e9c6d0c447517554636' AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'fn_lightning_prime_time_check' AND regexp_replace(pg_get_functiondef(p.oid), '--[^\n]*', '', 'g') ~ 'is_horse|horse_id')
 -- 20261218142726_lightning_prime_time_reaches_its_crowd.sql
 --
 -- OWNER RULINGS THIS FILE MAKES WORK TOGETHER (Dan, 2026-12-17, Chicago):
@@ -246,6 +246,40 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_alert_close(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_alert_close(text) TO service_role;
 
+-- ── 4c. Who is at a ruled game ─────────────────────────────────────────────
+-- Its own function, outside the fn_lightning_ family: fn_lightning_rollout_
+-- readiness (invariants.law_10_5) refuses any fn_lightning_ function that
+-- reads the Horse flag unless it is recognised by md5, and 20261218031113
+-- put this count inside fn_lightning_prime_time_check, so readiness has read
+-- false on production since 04:16 on 2026-12-18. The count is a report
+-- column (how many of the seated are people); nothing is decided on it.
+CREATE FUNCTION public.fn_cash_prime_time_census(p_game_id uuid)
+ RETURNS TABLE(players integer, people integer, live_tables integer)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+  WITH p AS (
+    SELECT s.user_id AS player_id
+      FROM public.tables t JOIN public.table_seats s ON s.table_id = t.id
+     WHERE t.cluster_id = p_game_id AND NOT coalesce(t.is_deleted, false)
+       AND coalesce(t.lifecycle, '') <> 'closed' AND t.tournament_id IS NULL
+       AND s.left_at IS NULL AND s.user_id IS NOT NULL
+    UNION
+    SELECT ps.player_id FROM public.lightning_pool_session ps
+     WHERE ps.cluster_id = p_game_id AND ps.exited_at IS NULL)
+  SELECT (SELECT count(*) FROM p)::integer,
+         (SELECT count(*) FROM p LEFT JOIN public.profiles pr ON pr.id = p.player_id
+           WHERE pr.is_horse IS DISTINCT FROM true)::integer,
+         (SELECT count(*) FROM public.tables t
+           WHERE t.cluster_id = p_game_id AND NOT coalesce(t.is_deleted, false)
+             AND t.lifecycle = 'live' AND t.tournament_id IS NULL
+             AND EXISTS (SELECT 1 FROM public.table_seats s
+                          WHERE s.table_id = t.id AND s.left_at IS NULL))::integer;
+$function$;
+REVOKE ALL ON FUNCTION public.fn_cash_prime_time_census(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cash_prime_time_census(uuid) TO service_role;
+
 -- ── 5. The check: can the ruling be met, is the ramp on time, is it met ────
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_check()
  RETURNS jsonb
@@ -303,22 +337,8 @@ BEGIN
     IF NOT coalesce((v_state ->> 'active')::boolean, false) THEN CONTINUE; END IF;
     v_in_window := (v_state ->> 'in_window')::boolean;
     v_local := (clock_timestamp() AT TIME ZONE r.tz)::time;
-    WITH p AS (
-      SELECT s.user_id AS player_id
-        FROM public.tables t JOIN public.table_seats s ON s.table_id = t.id
-       WHERE t.cluster_id = r.game_id AND NOT coalesce(t.is_deleted, false)
-         AND coalesce(t.lifecycle, '') <> 'closed' AND t.tournament_id IS NULL
-         AND s.left_at IS NULL AND s.user_id IS NOT NULL
-      UNION
-      SELECT ps.player_id FROM public.lightning_pool_session ps
-       WHERE ps.cluster_id = r.game_id AND ps.exited_at IS NULL)
-    SELECT count(*)::integer, (count(*) FILTER (WHERE pr.is_horse IS DISTINCT FROM true))::integer
-      INTO v_players, v_people
-      FROM p LEFT JOIN public.profiles pr ON pr.id = p.player_id;
-    SELECT count(*)::integer INTO v_tables FROM public.tables t
-     WHERE t.cluster_id = r.game_id AND NOT coalesce(t.is_deleted, false)
-       AND t.lifecycle = 'live' AND t.tournament_id IS NULL
-       AND EXISTS (SELECT 1 FROM public.table_seats s WHERE s.table_id = t.id AND s.left_at IS NULL);
+    SELECT c.players, c.people, c.live_tables INTO v_players, v_people, v_tables
+      FROM public.fn_cash_prime_time_census(r.game_id) c;
     v_ok := NOT v_in_window OR (v_players >= r.min_players AND v_tables >= 2);
     -- Two rings on two tables half an hour before the window, or the floor
     -- will not be there when it opens.
@@ -446,8 +466,15 @@ END $probe$;
 
 -- @probe-for: public.fn_lightning_prime_time_check
 -- @probe-for: public.fn_lightning_alert_close
+-- @probe-for: public.fn_cash_prime_time_census
 DO $probe$
 BEGIN
+  IF (SELECT c.players + c.people + c.live_tables FROM public.fn_cash_prime_time_census(gen_random_uuid()) c) <> 0 THEN
+    RAISE EXCEPTION 'probe_unknown_game_has_nobody';
+  END IF;
+  IF regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure), '--[^\n]*', '', 'g') ~ 'is_horse|horse_id' THEN
+    RAISE EXCEPTION 'probe_the_check_reads_the_horse_flag_again';
+  END IF;
   IF public.fn_lightning_alert_close(NULL) <> 0
      OR public.fn_lightning_alert_close('anything else') <> 0
      OR public.fn_lightning_alert_close('lightning_prime_time_floor:' || gen_random_uuid()) <> 0 THEN

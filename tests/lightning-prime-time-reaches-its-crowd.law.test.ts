@@ -168,6 +168,17 @@ describe('the check pages before the evening is lost, and pages again tomorrow',
     expect(newestTouching('FUNCTION public.fn_lightning_prime_time_check').name).toBe(NAME);
   });
 
+  it('the check reads no Horse flag itself, so Lightning readiness (law 10.5) stays true', () => {
+    const start = MIGRATION.indexOf('FUNCTION public.fn_lightning_prime_time_check()');
+    const body = MIGRATION.slice(start, MIGRATION.indexOf('$function$;', start)).replace(
+      /--[^\n]*/g,
+      ''
+    );
+    expect(body).not.toMatch(/is_horse|horse_id/);
+    expect(body).toContain('FROM public.fn_cash_prime_time_census(r.game_id) c;');
+    expect(MIGRATION).toContain('CREATE FUNCTION public.fn_cash_prime_time_census(p_game_id uuid)');
+  });
+
   it('the threshold reader is patched in place, so the rule itself stays in the probe', () => {
     expect(CODE).not.toContain(
       'CREATE OR REPLACE FUNCTION public.fn_cash_cluster_lightning_thresholds('
