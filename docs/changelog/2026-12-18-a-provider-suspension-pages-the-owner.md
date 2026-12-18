@@ -117,8 +117,8 @@ owner is paged then, not told nothing for five hours.
 ## Proof
 
 - `scripts/ci/test-a-provider-suspension-pages-the-owner.py` on native
-  PostgreSQL 16 (workflow `a-provider-suspension-pages-the-owner.yml`, pull
-  request only, not a required check): rebuilds the owner page route from the
+  PostgreSQL 16 (run by hand before merge; no workflow carries it yet, so a
+  later change to these functions should re-run it): rebuilds the owner page route from the
   production fixture through every later patch with its md5 pins (c25df0b5
   then 88c7c880), confirms the tick pre-image is the one `20261210104822`
   recorded (d2bd3db1), installs the migration with its in-file probes, checks

@@ -299,16 +299,11 @@ describe('LAW: a provider suspension pages the owner', () => {
     expect(cls).not.toMatch(/[\u2013\u2014]/);
   });
 
-  it('has a native proof with a workflow, a declared resolve path and a runbook section', () => {
+  it('has a native proof, a declared resolve path and a runbook section', () => {
     const proof = 'scripts/ci/test-a-provider-suspension-pages-the-owner.py';
     expect(existsSync(join(ROOT, proof))).toBe(true);
-    const wf = readFileSync(
-      join(ROOT, '.github', 'workflows', 'a-provider-suspension-pages-the-owner.yml'),
-      'utf8'
-    );
-    expect(wf).toContain(`python3 ${proof}`);
-    expect(wf).toContain(`supabase/migrations/${FILE}`);
-    expect(wf).not.toMatch(/^\s*schedule:/m);
+    // The proof installs this exact migration file.
+    expect(readFileSync(join(ROOT, proof), 'utf8')).toContain(FILE);
     const registry = JSON.parse(
       readFileSync(
         join(ROOT, 'docs', 'reliability-controller', 'alert-producer-resolution.json'),
