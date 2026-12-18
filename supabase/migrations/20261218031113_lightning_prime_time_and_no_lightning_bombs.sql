@@ -132,7 +132,7 @@ CREATE TABLE public.cash_lightning_prime_time (
 COMMENT ON TABLE public.cash_lightning_prime_time IS
   'LIGHTNING PRIME TIME (Dan 2026-12-17): each row is a Lightning game that runs with min_players+ on 2+ tables every day between starts_local and ends_local (tz). No foreign key to cash_games on purpose (CLAUDE.md section 2 rule 7).';
 ALTER TABLE public.cash_lightning_prime_time ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cash_lightning_prime_time FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.cash_lightning_prime_time FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.cash_lightning_prime_time TO service_role;
 
 INSERT INTO public.cash_lightning_prime_time (game_id, label)
@@ -156,8 +156,8 @@ CREATE TABLE public.cash_lightning_prime_time_checks (
 CREATE INDEX cash_lightning_prime_time_checks_game_at
   ON public.cash_lightning_prime_time_checks (game_id, checked_at DESC);
 ALTER TABLE public.cash_lightning_prime_time_checks ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cash_lightning_prime_time_checks FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SEQUENCE public.cash_lightning_prime_time_checks_id_seq FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.cash_lightning_prime_time_checks FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON SEQUENCE public.cash_lightning_prime_time_checks_id_seq FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.cash_lightning_prime_time_checks TO service_role;
 
 -- ── 2. The clock ──────────────────────────────────────────────────────────
