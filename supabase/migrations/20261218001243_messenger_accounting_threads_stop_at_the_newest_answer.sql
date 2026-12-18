@@ -140,10 +140,30 @@ BEGIN
    ) visible ON true;
 END $function$;
 
+-- @probe-for: public.fn_messenger_accounting_threads
+DO $probe$
+DECLARE v_user uuid; v_ids uuid[]; v_rows int;
+BEGIN
+  -- The longest accounting thread, read from its sender's side: the shape that
+  -- cost 1.9-3.0 s. The new body must run and return one row for it.
+  SELECT c.sender_id, ARRAY[c.conversation_id] INTO v_user, v_ids
+    FROM public.accounting_conversations c
+    JOIN public.social_conversation_participants p
+      ON p.conversation_id = c.conversation_id AND p.user_id = c.sender_id
+   ORDER BY (SELECT count(*) FROM public.social_messages m WHERE m.conversation_id = c.conversation_id) DESC
+   LIMIT 1;
+  IF v_user IS NOT NULL THEN
+    SELECT count(*) INTO v_rows FROM public.fn_messenger_accounting_threads(v_user, v_ids);
+    IF v_rows <> 1 THEN RAISE EXCEPTION 'messenger threads probe returned % rows for one conversation', v_rows; END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- The grants production holds today (postgres, service_role, authenticated),
 -- stated so the definer hardening rule can read them.
-REVOKE ALL ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) FROM anon;
+REVOKE ALL ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_messenger_accounting_threads(uuid, uuid[]) TO authenticated, service_role;
 
 COMMIT;
