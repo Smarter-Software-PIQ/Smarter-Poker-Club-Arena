@@ -139,6 +139,31 @@ BEGIN
 END $post$;
 
 -- Function probes (law a-migration-proves-its-functions-before-commit). Always undone.
+-- @probe-for: public.hg_smart_fill
+DO $probe$
+DECLARE who uuid;
+BEGIN
+  IF to_regclass('auth.users') IS NOT NULL THEN
+    EXECUTE 'SELECT id FROM auth.users ORDER BY id LIMIT 1' INTO who;
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', coalesce(who::text, ''), true);
+  BEGIN
+    PERFORM public.hg_smart_fill(gen_random_uuid(), 'preview', '{}'::jsonb);
+  EXCEPTION WHEN raise_exception OR insufficient_privilege OR invalid_parameter_value OR no_data_found THEN
+    NULL; -- the function refused the made-up group: its body ran
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.hg_ops_watch
+DO $probe$
+BEGIN
+  PERFORM public.hg_ops_watch(true);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.hg_set_feature_switch
 -- @probe-for: smarter_private.hg_expire_old_rows
 -- @probe-for: smarter_private.hg_feature_on
