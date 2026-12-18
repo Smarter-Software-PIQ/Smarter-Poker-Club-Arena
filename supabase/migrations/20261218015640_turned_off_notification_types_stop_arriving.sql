@@ -302,6 +302,28 @@ $fn$;
 REVOKE ALL ON FUNCTION public.set_push_type_pref(text, boolean, uuid) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.set_push_type_pref(text, boolean, uuid) TO authenticated, service_role;
 
+-- @probe-for: public.set_push_type_pref
+DO $probe$
+DECLARE
+  v_uid uuid;
+  v_rows integer;
+BEGIN
+  SELECT id INTO v_uid FROM public.profiles ORDER BY id LIMIT 1;
+  IF v_uid IS NOT NULL THEN
+    PERFORM public.set_push_type_pref('daily_challenge', false, v_uid);
+    INSERT INTO public.notifications (user_id, type, title, message, data)
+    VALUES (v_uid, 'daily_challenge', 'probe', 'probe', jsonb_build_object('source', 'migration_probe_20261218015640'));
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows <> 0 THEN
+      RAISE EXCEPTION 'a turned-off type was still delivered' USING ERRCODE = 'P0001', HINT = 'not the sentinel';
+    END IF;
+    PERFORM public.set_push_type_pref('daily_challenge', true, v_uid);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- POST-APPLY ASSERTIONS
 DO $assert$
 BEGIN
