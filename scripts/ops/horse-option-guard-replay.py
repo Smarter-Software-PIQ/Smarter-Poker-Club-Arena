@@ -22,6 +22,21 @@ decision onward:
   - ON folds where the live Horse called: minus the realised chips from the call on;
   - anything else is counted as changed and left unvalued (the replay arms cannot say what it was
     worth), and reported.
+RECONCILE (2026-12-18). A replay figure is a result only when the replay reproduces what the live engine
+did on the same hands. For an option that is ON live, every job hand in the window is compared two ways:
+the option's own live per-hand receipt (the `rec` rows of the full hands, "<option>:<from>><to>") against the replay's
+ON arm firing one of the option's acted receipts (scripts/ops/horse-option-acted-receipts.json) and playing
+the action the live hand recorded. When the hands that disagree are more than RECONCILE_TOLERANCE of the
+hands either side names (and more than one hand), the verdict is UNKNOWN: the header and every count say
+UNKNOWN where a number would stand, guard.json carries reconcile.status "UNKNOWN", and the exit code is 75.
+A zero is printed only for an option the replay reproduces. Measured Dec 14-16: the cheap-call option's 12
+live-receipt hands are all reproduced (its live receipt "none>call" says the option ACTED, not that the
+action changed, and the replay's 0 changed is true); the river-bluff option's 5 live hands and the replay's
+6 share only 2, and the old output printed "0 changed vs people" for it.
+"vs people" (same date): a decision that faces no bet (a river opening bluff) used to be filed "not facing a
+person" whoever was in the pot, so a bluff into a person could never be counted against people. It is now
+"vs people" when a person is still in the hand at the decision.
+
 The legacy tripwire figure (Dec 10 lane tripwire.sh, "method A": the Horse's hand class at the bet
 against the bettor's shown hand class, bets and raises pooled, one board) is printed beside it for
 comparison only: it overstated folds (turn-gap, Dec 10) and is never used for the verdict.
@@ -230,6 +245,47 @@ def eq_at(table, p, k=8):
     return sum(e for _, e in near) / len(near)
 
 
+# ---------------------------------------------------------------- reconcile
+RECONCILE_TOLERANCE = 0.20
+EXIT_UNKNOWN = 75
+_KIND_CLASS = {'bet': 'wager', 'raise': 'wager', 'jam': 'wager', 'call': 'call', 'check': 'check', 'fold': 'fold'}
+
+
+def same_action(recorded, replayed):
+    """the live hand's recorded action kind against a replay arm's: bet and raise are one word here (the replay calls an
+    opening bet a raise), and all-in is whichever of call or wager the other side says."""
+    a, b = str(recorded), str(replayed)
+    if a in ('all_in', 'allin') or b in ('all_in', 'allin'):
+        other = b if a in ('all_in', 'allin') else a
+        return other in ('all_in', 'allin', 'call', 'bet', 'raise', 'jam')
+    return _KIND_CLASS.get(a, a) == _KIND_CLASS.get(b, b)
+
+
+def reconcile(option, live_state, acted, live_hands, replay_hands, job_hands, tolerance=RECONCILE_TOLERANCE):
+    """Does the replay reproduce the option's live receipts?
+    live_hands: {hand: [receipt text]} hands in the window with the option's own live per-hand receipt;
+    replay_hands: {hand: [(recorded kind, ON-arm kind)]} hands where the ON arm fired an acted receipt of the option;
+    acted: {'keys': [...], 'prefixes': [...]} or None when the option has no entry in the acted-receipt file.
+    -> dict(status REPRODUCED | UNKNOWN | NOT_APPLICABLE, reason, counts, the disagreeing hands)."""
+    out = dict(option=option, live_state=live_state, tolerance=tolerance, job_hands=len(job_hands))
+    if live_state != 'on':
+        return dict(out, status='NOT_APPLICABLE', reason=f'the option is {live_state} live: it leaves no live receipt to compare with')
+    if not acted or not (acted.get('keys') or acted.get('prefixes')):
+        return dict(out, status='UNKNOWN', reason='the option has no acted receipt in horse-option-acted-receipts.json: the replay cannot be compared with its live receipts')
+    L = {h for h in live_hands if h in job_hands}; R = set(replay_hands)
+    both = L & R
+    wrong_action = sorted(h for h in both if not any(same_action(rec, on) for rec, on in replay_hands[h]))
+    live_only = sorted(L - R); replay_only = sorted(R - L)
+    outside = sorted(h for h in live_hands if h not in job_hands)
+    union = L | R; disagree = len(live_only) + len(replay_only) + len(wrong_action)
+    allowed = max(1, int(tolerance * len(union)))
+    out.update(live_receipt_hands=len(L), replay_acted_hands=len(R), both=len(both), live_only=live_only, replay_only=replay_only,
+               wrong_action=wrong_action, live_receipt_hands_not_in_the_job=len(outside), disagree=disagree, allowed=allowed)
+    if disagree > allowed:
+        return dict(out, status='UNKNOWN', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed}): live only {len(live_only)}, replay only {len(replay_only)}, same hand but another action {len(wrong_action)}')
+    return dict(out, status='REPRODUCED', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed})')
+
+
 # ---------------------------------------------------------------- value
 def boot_total(calls, meth, B=1000, seed=7):
     """total EV of the selected calls, SE by resampling each bettor mix independently (the tripwire's bootstrap).
@@ -319,7 +375,14 @@ def value(a):
                     kind, sz = ag[j]
                     CELL[(s['u'], d['street'], kind, sz)].append((h['id'], pct(hole, board[:nb])))
 
-    # 2. changed decisions
+    # 2. changed decisions (and, for the reconcile, where the ON arm fired the option's acted receipts)
+    acted_file = a.acted_receipts or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'horse-option-acted-receipts.json')
+    try: ACTED = (json.load(open(acted_file)).get('options') or {}).get(a.option)
+    except (OSError, ValueError): ACTED = None
+    akeys = set((ACTED or {}).get('keys') or []); apref = tuple((ACTED or {}).get('prefixes') or [])
+    try: LIVE_STATE = {x['option']: x['state'] for x in json.load(open(os.path.join(a.replay, 'switch-live.json')))}.get(a.option, 'absent')
+    except (OSError, ValueError): LIVE_STATE = 'unknown'
+    REPLAY_ACTED = collections.defaultdict(list); ACTED_NODES = 0; JOB_HANDS = set()
     D = []; NODES = 0
     for r in rows:
         h = EXT.get(r['hand'])
@@ -327,6 +390,9 @@ def value(a):
         t = ts(h['createdAt'])
         if t < SINCE or (a.until and t >= ts(a.until)): continue
         NODES += 1
+        JOB_HANDS.add(r['hand'])
+        if any(x in akeys or (apref and x.startswith(apref)) for x in (r['arms']['on'].get('receipts') or [])):
+            ACTED_NODES += 1; REPLAY_ACTED[r['hand']].append((norm(r['recorded']), norm(maj(r['arms']['on']))))
         off = norm(maj(r['arms']['off'])); on = norm(maj(r['arms']['on'])); rec = norm(r['recorded'])
         if off == on: continue
         horse = {p['seat']: p['isHorse'] for p in h['players']}; uid = {p['seat']: p['userId'] for p in h['players']}
@@ -344,6 +410,11 @@ def value(a):
         facing = r['street'] != 'preflop' and tc > 0 and last is not None
         bettor = uid.get(last) if facing else None
         g = 'none' if not facing else ('horse' if horse.get(last) else 'person')
+        if not facing and r['street'] != 'preflop':
+            # no bet faced (an opening bet or a check): against people when a person is still in the hand
+            folded = {x['seat'] for x in acts if x['ord'] < r['ord'] and x['action'] == 'fold'}
+            still = sorted(str(uid[s2]) for s2 in uid if s2 != r['seat'] and s2 not in folded and not horse.get(s2))
+            if still: g = 'person'; bettor = still[0]
         dd = dict(hand=r['hand'], t=t, gv=h['variant'], street=r['street'], off=off, on=on, rec=rec, g=g, bettor=bettor,
                   change=off + '>' + on, live=('on' if rec == on else ('off' if rec == off else 'neither')), P=pot / bb, C=tc / bb)
         hf = F.get(r['hand'])
@@ -449,11 +520,29 @@ def value(a):
             leg[gv] = dict(added_calls=len(FC), turn=sum(d['street'] == 'turn' for d in FC), river=sum(d['street'] == 'river' for d in FC),
                            priced=n, mean=tot / n if n else None, se=se / n if n else None)
     res['legacy_tripwire_method_A_top_person'] = leg
-    lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {len(D)}"]
+    LIVE = {}
+    for hid, hf in F.items():
+        if hf['t'] < SINCE or (a.until and hf['t'] >= ts(a.until)): continue
+        got = [str(x.get('r')) for x in (hf.get('rec') or []) if str(x.get('r', '')).startswith(a.option + ':')]
+        if got: LIVE[hid] = got
+    rc = reconcile(a.option, LIVE_STATE, ACTED, LIVE, REPLAY_ACTED, JOB_HANDS)
+    rc['replay_acted_nodes'] = ACTED_NODES
+    res['reconcile'] = rc
+    UNK = rc['status'] == 'UNKNOWN'
+    shown = (lambda n: 'UNKNOWN' if UNK else n)
+    lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {shown(len(D))}"]
+    if rc['status'] == 'NOT_APPLICABLE':
+        lines.append(f"  RECONCILE not applicable: {rc['reason']}")
+    else:
+        lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands where the option acted {rc.get('replay_acted_hands', 'n/a')} ({ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
+    if UNK:
+        lines.append(f"  UNKNOWN: the replay does not reproduce this option's live receipts, so NOTHING below is a result (the replay counted {len(D)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
+        for k in ('live_only', 'replay_only', 'wrong_action'):
+            if rc.get(k): lines.append(f"    {k.replace('_', ' ')}: {' '.join(x[:8] for x in rc[k][:12])}")
     for k, lab in (('people', 'vs people'), ('people_without_top', 'vs people without the top person'), ('top', 'vs the top person'), ('not_facing_a_person', 'not facing a person')):
         s = res[k]
         ms = (f"{s['mean']:+.1f} +/- {s['se']:.1f} bb" if s['se'] is not None else f"{s['mean']:+.1f} bb (one decision)") if s['valued'] else 'n/a'
-        lines.append(f"  {lab:34s} changed {s['changed']} (added {s['added']}, removed {s['removed']}); valued {s['valued']} (realised {s['realised']}, estimated {s['estimated']}): {ms}; unvalued {s['unvalued']}")
+        lines.append(f"  {lab:34s} changed {shown(s['changed'])} (added {s['added']}, removed {s['removed']}); valued {s['valued']} (realised {s['realised']}, estimated {s['estimated']}): {ms}; unvalued {s['unvalued']}")
     lines.append(f"  top person {res['top_person_key']} share of changed decisions vs people {100 * res['top_share']:.0f}%")
     for gv, l in leg.items():
         ms = f"mean {l['mean']:+.1f} +/- {l['se']:.1f}" if l['priced'] else 'n=0'
@@ -462,6 +551,7 @@ def value(a):
     if a.json:
         json.dump(dict(res, decisions=[{k: v for k, v in d.items() if k not in ('X', 'Xh', 'A', 'Xkey', 'Akey', 'bettor')} | {'bettor_key': hashlib_key(d['bettor']) if d['bettor'] else None} for d in D]),
                   open(a.json, 'w'), default=str, indent=1)
+    return EXIT_UNKNOWN if UNK else 0
 
 
 def hashlib_key(u):
@@ -492,6 +582,26 @@ def selftest():
         assert n == 2 and abs(tot - (2.0 + 2.75)) < 1e-9 and 0 < se < 3, (tot, se)
     lone = {'X': [7.0], 'Xh': ['h9#0'], 'Xkey': 'q'}   # a one-entry list keeps its value whatever the draw
     assert boot_total([lone, {'X': [1.0], 'Xh': ['h8#0'], 'Xkey': 'q'}], 'X', B=50)[1] == 8.0
+    # reconcile: an option that is not on live has nothing to compare; one with no acted receipt cannot be compared
+    A = {'keys': ['k'], 'prefixes': []}
+    assert reconcile('o', 'off', A, {}, {}, set())['status'] == 'NOT_APPLICABLE'
+    assert reconcile('o', 'on', None, {}, {}, set())['status'] == 'UNKNOWN'
+    assert reconcile('o', 'on', {'keys': [], 'prefixes': []}, {}, {}, set())['status'] == 'UNKNOWN'
+    job = {f'h{i}' for i in range(20)}
+    # nothing live, nothing in the replay: a true zero
+    assert reconcile('o', 'on', A, {}, {}, job)['status'] == 'REPRODUCED'
+    # the cheap-call shape (Dec 14-16): 12 live hands all in the replay with the same action, one replay-only hand
+    live = {f'h{i}': ['o:none>call'] for i in range(12)}; rep_ = {f'h{i}': [('call', 'call')] for i in range(13)}
+    r = reconcile('o', 'on', A, live, rep_, job); assert r['status'] == 'REPRODUCED' and r['disagree'] == 1 and r['allowed'] == 2, r
+    # the river-bluff shape: 5 live, 6 replay, 2 shared
+    live = {f'h{i}': ['o:check>bet'] for i in range(5)}; rep_ = {f'h{i}': [('raise', 'raise')] for i in range(3, 9)}
+    r = reconcile('o', 'on', A, live, rep_, job); assert r['status'] == 'UNKNOWN' and r['disagree'] == 7 and r['both'] == 2, r
+    # the same hands but the replay's ON arm plays another action than the live hand recorded
+    live = {f'h{i}': ['o:check>bet'] for i in range(6)}; rep_ = {f'h{i}': [('raise', 'check')] for i in range(6)}
+    r = reconcile('o', 'on', A, live, rep_, job); assert r['status'] == 'UNKNOWN' and len(r['wrong_action']) == 6, r
+    # a live receipt hand outside the job is reported, never counted as a disagreement
+    r = reconcile('o', 'on', A, {'zz': ['o:none>call']}, {}, job); assert r['status'] == 'REPRODUCED' and r['live_receipt_hands_not_in_the_job'] == 1, r
+    assert same_action('bet', 'raise') and same_action('all_in', 'call') and same_action('raise', 'all_in') and not same_action('check', 'raise') and not same_action('all_in', 'fold')
     print('selftest ok')
 
 
@@ -509,6 +619,7 @@ if __name__ == '__main__':
     v.add_argument('--json')
     v.add_argument('--until', help='value only decisions before this instant')
     v.add_argument('--mix-until', help='end of the legacy shown mix (reproduce a past tripwire run only)')
+    v.add_argument('--acted-receipts', help='the acted-receipt file (default: horse-option-acted-receipts.json beside this script)')
     sub.add_parser('selftest')
     a = ap.parse_args()
     if a.cmd == 'mkjob':
@@ -517,5 +628,5 @@ if __name__ == '__main__':
             only = acted_nodes(a.base, [k for k in a.keys.split(',') if k], [k for k in a.prefixes.split(',') if k])
             print('acted nodes', len(only))
         mkjob(a.ext, a.out, only, [v for v in a.variants.split(',') if v] or None, a.tournaments_only)
-    elif a.cmd == 'value': value(a)
+    elif a.cmd == 'value': sys.exit(value(a))
     else: selftest()
