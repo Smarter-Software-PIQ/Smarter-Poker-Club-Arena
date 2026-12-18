@@ -4,13 +4,17 @@
 # Backup standby's own restore (server/standby/standby-engine.sh cmd_restore):
 # the same application schemas, extensions, expected roles, referenced-role
 # pre-creation, table-of-contents filter and production ownership. No seed,
-# no data, no production connection: the archive is the only input.
+# no player data, no production connection: the archive is the only input,
+# plus, when given, the few code-pinning rows a migration's own guard reads
+# (scripts/ci/rehearsal-reference-rows.json; 2026-12-18 a schema-only copy
+# refused smarter_private.heads_up_rematch_rederive() for want of its pins).
 #
-# Usage: restore-schema-for-rehearsal.sh <schema.dump> <container-name>
+# Usage: restore-schema-for-rehearsal.sh <schema.dump> <container-name> [reference-rows.json]
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DUMP="${1:?schema.dump}"
 NAME="${2:?container name}"
+REFERENCE_ROWS="${3:-}"
 IMAGE='supabase/postgres:17.6.1.063'
 WORKDIR="${RUNNER_TEMP:-/tmp}/rehearsal-restore"
 mkdir -p "$WORKDIR"
@@ -118,6 +122,9 @@ if ! admin_exec psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -q -f /tmp
   log "production's owners could not be set on the copy:"
   grep -v '^NOTICE' "$WORKDIR/owners.log" | tail -20 >&2
   exit 1
+fi
+if [ -n "$REFERENCE_ROWS" ]; then
+  REHEARSAL_DB_PASSWORD="$REHEARSAL_DB_PASSWORD" python3 "$ROOT/scripts/ci/rehearsal_reference_rows.py" load "$REFERENCE_ROWS" "$NAME" >&2
 fi
 psql_db -qc "DELETE FROM cron.job" >/dev/null
 tables=$(psql_db -Atc "select count(*) from pg_tables where schemaname='public'")
