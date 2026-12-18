@@ -61,6 +61,7 @@ import { engineDoors } from './check-engine-doors-exist.mjs';
 import { MIGRATION_DIR, createdFunctions, isRecorded } from './window-migration-doors.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { committedVersions } from './recorded-as-this-file.mjs';
 
 // The tree to judge. A trusted pull_request_target run points this at the
 // pull request's merge-result files, extracted as data (never executed), and
@@ -140,7 +141,7 @@ export function baseMigrationFiles(root, ref) {
  * not be read, which blurs "new here" and "already on main" - that degrades to
  * warned, never to allowed and never to refused.
  */
-export function classifyPrDoors({ missing, creators, baseFiles, recorded }) {
+export function classifyPrDoors({ missing, creators, baseFiles, recorded, committed = null }) {
   const refused = [];
   const allowed = [];
   const warned = [];
@@ -155,7 +156,7 @@ export function classifyPrDoors({ missing, creators, baseFiles, recorded }) {
     // A creator already recorded in schema_migrations cannot explain why the
     // function is absent, so prefer the files that are still pending.
     const pending = Array.isArray(recorded)
-      ? mine.filter((c) => !isRecorded(c.file, recorded))
+      ? mine.filter((c) => !isRecorded(c.file, recorded, committed))
       : mine;
     // Every creator is already recorded, yet the function is absent. The
     // migration ran and the door is still not there: real drift, and not
@@ -282,6 +283,7 @@ async function main() {
     creators,
     baseFiles,
     recorded: live.recorded ?? null,
+    committed: committedVersions(readdirSync(join(ROOT, MIGRATION_DIR))),
   });
 
   for (const name of refused) {

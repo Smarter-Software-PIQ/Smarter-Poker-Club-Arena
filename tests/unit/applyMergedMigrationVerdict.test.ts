@@ -214,7 +214,7 @@ describe('a verified recording answers from the history, not its shape', () => {
 
   it('a recording production does not hold is refused after the history read', () => {
     const src = readFileSync(applier, 'utf8');
-    const read = src.indexOf('already = rows;');
+    const read = src.indexOf('already = rowsForFile(');
     const deferred = src.indexOf('if (deferredShapeRefusal && already.length === 0)');
     expect(read).toBeGreaterThan(-1);
     expect(deferred).toBeGreaterThan(read);
