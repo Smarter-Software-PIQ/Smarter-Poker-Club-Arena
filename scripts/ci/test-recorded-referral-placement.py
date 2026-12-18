@@ -35,6 +35,7 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql',
     '20261215160000_vip_signup_promo_open_to_all_players_no_expiry.sql',
     '20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql',
+    '20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql',
 ]
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
@@ -1288,6 +1289,16 @@ try:
       "message text NOT NULL, context jsonb DEFAULT '{}'::jsonb, resolved boolean NOT NULL DEFAULT false, "
       "resolved_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), resolved_by uuid, resolution text)")
     q(body('20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql', 'fn_ca_promo_play_through_on_ledger'))
+    # 20261218143127 edits the production chip-dumping check; install that body and
+    # the evidence tables it reads in place of the stub.
+    q("CREATE TABLE collusion_tracking(player_a uuid, player_b uuid, pattern_type text, status text); "
+      "CREATE TABLE anti_cheat_flags(player_id uuid, flag_type text, status text); "
+      "CREATE TABLE ca_promo_integrity_cases(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_user_id uuid, recipient_id uuid); "
+      "CREATE TABLE ca_promo_integrity_releases(case_id uuid)")
+    dumping_sql = (MIG / '20261206184148_bankroll_challenge_45_day_cap_and_chip_dumping_rules.sql').read_text()
+    at = dumping_sql.index('CREATE OR REPLACE FUNCTION smarter_private.bankroll_challenge_has_chip_dumping(')
+    q('DROP FUNCTION smarter_private.bankroll_challenge_has_chip_dumping(uuid)')
+    q(dumping_sql[at:dumping_sql.index('$dumping$;', at) + len('$dumping$;')])
     for successor in VIP_SIGNUP_SUCCESSORS:
         q((MIG / successor).read_text())
 
@@ -1336,6 +1347,45 @@ try:
           and renewal_again.get('status') == 'already_awarded' and unpaid.get('status') == 'invalid_request'
           and q("SELECT count(*) FROM vip_renewal_promo_awards WHERE stripe_invoice_id LIKE 'in_vipgate%'") == '1',
           (renewal, renewal_again, unpaid))
+    # 2026-12-18: 63 of 272 real players were refused paid rewards because the
+    # chip-dumping check counted rows whose other player is a horse.
+    horse = player('vip-horse')
+    q(f"UPDATE profiles SET is_horse=true WHERE id='{horse}'")
+    def renew(u, invoice):
+        return json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{u}','sub_{invoice}','in_{invoice}',2000,now())"))
+    def open_alerts(source):
+        return int(q(f"SELECT count(*) FROM financial_alerts WHERE source='{source}' AND NOT resolved"))
+    beat, lost = player('vip-beat-a-horse', AGENT, verified=True), player('vip-lost-to-a-horse', AGENT, verified=True)
+    q(f"INSERT INTO collusion_tracking VALUES('{horse}','{beat}','CHIP_DUMP','open'),('{lost}','{horse}','CHIP_DUMP','open'); "
+      f"INSERT INTO ca_promo_integrity_cases(source_user_id,recipient_id) VALUES('{lost}','{horse}')")
+    for label, u in (('beat', beat), ('lost to', lost)):
+        paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{u}','sub_h{u[-4:]}','in_h{u[-4:]}',100,now())"))
+        renewed = renew(u, 'hr' + u[-4:])
+        check(f'a player who {label} a horse still gets the 25 signup and 20 renewal chips',
+              paid.get('chips_status') == 'granted' and renewed.get('status') == 'awarded', (paid, renewed))
+    cheat, partner = player('vip-dumper', AGENT, verified=True), player('vip-dump-partner', AGENT, verified=True)
+    q(f"INSERT INTO collusion_tracking VALUES('{cheat}','{partner}','CHIP_DUMP','open')")
+    for side in (cheat, partner):
+        check('chip dumping between two people still disqualifies both',
+              q(f"SELECT smarter_private.bankroll_challenge_has_chip_dumping('{side}')") == 't')
+    refused = [json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{cheat}','sub_cheat1','in_cheat1',100,now())")) for _ in range(2)]
+    renewals = [renew(cheat, 'cheat2') for _ in range(2)]
+    check('a refused paid signup and a refused paid renewal each raise exactly one open alert',
+          refused[1].get('chips_status') == 'chip_dumping_disqualified'
+          and renewals[1].get('status') == 'chip_dumping_disqualified'
+          and open_alerts('vip_signup_promo_chips') == 1 and open_alerts('vip_renewal_promo_chips') == 1,
+          (refused, renewals))
+    q("UPDATE collusion_tracking SET status='cleared'")
+    paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{cheat}','sub_cheat1','in_cheat1',100,now())"))
+    renewed = renew(cheat, 'cheat2')
+    check('once the player is cleared the same invoices pay and both alerts close themselves',
+          paid.get('chips_status') == 'granted' and renewed.get('status') == 'awarded'
+          and open_alerts('vip_signup_promo_chips') == 0 and open_alerts('vip_renewal_promo_chips') == 0,
+          (paid, renewed))
+    unverified = player('vip-unverified', AGENT)
+    waiting = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{unverified}','sub_unver1','in_unver1',100,now())"))
+    check('a payer who still has to verify a phone is waiting, not an alert',
+          waiting.get('chips_status') == 'phone_not_verified' and open_alerts('vip_signup_promo_chips') == 0, waiting)
     check('browser roles cannot reach a VIP promo award', q(
         "SELECT has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
         "OR has_function_privilege('authenticated','public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
