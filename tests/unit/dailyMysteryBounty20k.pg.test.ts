@@ -18,6 +18,14 @@ const MIG = readFileSync(
   'utf8'
 );
 
+const MIG_SATS = readFileSync(
+  join(
+    ROOT,
+    'supabase/migrations/20261218184808_satellites_run_into_the_daily_100_chip_mystery_bounty.sql'
+  ),
+  'utf8'
+);
+
 const bin = [
   process.env.PG_BIN,
   process.env.PG17_BINDIR,
@@ -105,8 +113,32 @@ const entry = (
 
 function catalog() {
   const six = ['06:15', '09:15', '11:45', '14:45', '19:45', '23:45'];
+  const sixB = ['01:15', '07:45', '10:45', '13:15', '16:15', '21:45'];
   const out = [
-    ...FEEDERS.map((id) => entry(id, 'Nightly 35K Satellite 5', true, ALL, six)),
+    ...FEEDERS.map((id, i) =>
+      entry(id, 'Nightly 35K Satellite 5', true, ALL, i === 0 ? six : sixB, {
+        type: 'satellite',
+        buyIn: 5,
+        satelliteSeats: 1,
+        satelliteTargetName: 'Nightly 35K (NLH)',
+        midwayWeeklyRevision: 'owner-sheet-2026-11-07-v1',
+        midwayWeeklyTerms: {
+          name: 'Nightly 35K Satellite 5',
+          variant: 'satellite',
+          buy_in_amount: 4.5,
+          buy_in_fee: 0.5,
+          rebuy_cost: 5,
+          addon_cost: 5,
+          satellite_seats: 1,
+        },
+      })
+    ),
+    ...['11:15', '13:15', '17:45', '20:15'].map((t, i) =>
+      entry(uuid(900 + i), 'Sunday Deep Stack Satellite 30', true, ALL, [t], {
+        type: 'satellite',
+        satelliteTargetName: 'Sunday 200 Deep Stack',
+      })
+    ),
     entry(KNOCKOUT, 'Monday Knockout', true, [1], ['21:00'], { buyIn: 30, guaranteedPrize: 750 }),
     entry(TEMPLATE, 'Sunday Night Mystery Bounty', false, [0], ['20:00'], {
       type: 'mystery_bounty',
@@ -136,12 +168,12 @@ function catalog() {
       },
     }),
   ];
-  // 19 more active series: 13 x 5 days + 6 x 6 days = 101 starts, 259,500 GTD.
-  for (let i = 0; i < 19; i += 1) {
-    const days = i < 13 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
+  // 15 more active series: 13 x 5 days + 2 x 4 days = 73 starts, 259,500 GTD.
+  for (let i = 0; i < 15; i += 1) {
+    const days = i < 13 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
     out.push(
       entry(uuid(i + 1), `Active Series ${i + 1}`, true, days, ['12:00'], {
-        guaranteedPrize: i === 18 ? 43250 : 0,
+        guaranteedPrize: i === 0 ? 51900 : 0,
       })
     );
   }
@@ -293,6 +325,47 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
 
   it('refuses a second install', () => {
     const r = psql('board', MIG);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
+  });
+
+  it('then runs satellites into it: two series, twelve starts, 15 chips, and nothing else changes', () => {
+    const rest = `SELECT md5(string_agg((to_jsonb(s) - 'updated_at')::text, ',' ORDER BY id))
+      FROM public.tournament_schedules s WHERE id::text NOT LIKE 'a70c1028-2100-4000-9000-0000000000a%'`;
+    const before = ok('board', rest);
+    for (const db of ['empty_board', 'board']) ok(db, MIG_SATS);
+    expect(ok('empty_board', 'SELECT count(*) FROM public.tournament_schedules')).toBe('0');
+    expect(ok('board', rest)).toBe(before);
+    const rows = JSON.parse(
+      ok(
+        'board',
+        `SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM public.tournament_schedules s
+          WHERE config->>'satelliteTargetName' = '100 Chip Mystery Bounty - 20K GTD (NLH)'`
+      )
+    );
+    expect(rows.map((r: { start_times_utc: string[] }) => r.start_times_utc)).toEqual([
+      ['06:45', '09:30', '12:15', '15:00', '17:15', '22:15'],
+      ['08:15', '11:00', '13:45', '16:00', '18:15', '22:45'],
+    ]);
+    for (const r of rows) {
+      expect(r).toMatchObject({ active: true, days_of_week: ALL, time_zone: 'America/Chicago' });
+      expect(r.config).toMatchObject({ type: 'satellite', buyIn: 15, satelliteSeats: 1 });
+      expect(r.config.midwayWeeklyTerms).toMatchObject({
+        name: '100 Chip Mystery Satellite 15',
+        buy_in_amount: 13.5,
+        buy_in_fee: 1.5,
+        rebuy_cost: 15,
+        addon_cost: 15,
+        satellite_seats: 1,
+      });
+    }
+    const again = psql('board', MIG_SATS);
+    expect(again.status).not.toBe(0);
+    expect(again.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
+  });
+
+  it('the satellites refuse to install before the event they feed', () => {
+    const r = psql('posted', MIG_SATS);
     expect(r.status).not.toBe(0);
     expect(r.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
   });
