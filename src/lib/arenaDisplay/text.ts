@@ -4,13 +4,17 @@ const dollarDisplayCharacters = new RegExp(
   `[$＄﹩${String.fromCodePoint(0x1f4b2, 0x1f4b0, 0x1f4b5)}]`,
   'gu'
 );
+/* A VIP membership price written by src/lib/arenaDisplay/vipUsd.ts (Dan,
+   2026-12-17): WORD JOINER, ASCII "$", then a digit. Matched first so it is
+   kept; every other dollar character is still removed. */
+const vipUsdPriceOrDollar = new RegExp(`\\u2060\\$(?=\\d)|${dollarDisplayCharacters.source}`, 'gu');
 
 /** Owner rule, 2026-10-09: no dollar signs in either arena's displayed copy. */
 export function arenaDisplayText(text: string): string {
   // Callers are typed, but popup copy reaches here from untyped bus payloads;
   // a non-string must never throw during render (2026-10-20, MilestoneToast).
   if (typeof text !== 'string') return typeof text === 'number' ? String(text) : '';
-  return text.replace(dollarDisplayCharacters, '');
+  return text.replace(vipUsdPriceOrDollar, (match) => (match.startsWith('\u2060') ? match : ''));
 }
 
 function displayChildren(value: unknown): unknown {

@@ -38,6 +38,7 @@ import {
   type VipPlan,
   type WalletInfo,
 } from './marketplaceShared';
+import { vipUsd } from '../../lib/arenaDisplay/vipUsd';
 
 /**
  * The store SDK module (src/lib/native/purchases.ts). App build only, and a
@@ -651,13 +652,14 @@ export default function MembershipTab({
               </div>
               <div className={styles.planName}>{formatPopupText(plan.name)}</div>
               <div className={styles.planPrice}>
-                {/* Every term is priced in USD; the Diamond figure uses the same
-                    100-per-dollar conversion. A term shows USD only when the
+                {/* Every term is priced in US dollars, printed with "$" (Dan,
+                    2026-12-17) through vipUsd; the Diamond figure uses the same
+                    100-per-dollar conversion. A term shows dollars only when the
                     server marks its complete Card lifecycle ready. */}
                 {firstMonthOfferFor(plan)
-                  ? '1\u00a0USD'
+                  ? vipUsd(1)
                   : cardCheckoutIsReady(plan)
-                    ? `${(plan.priceUsd ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 })} USD`
+                    ? vipUsd(plan.priceUsd ?? 0)
                     : `${fmt(plan.priceDiamonds)} Diamonds`}
               </div>
               {/* The first-month offer is a sentence a player decides on, not a
@@ -666,7 +668,7 @@ export default function MembershipTab({
                   Payment. The amount and its unit never break apart. */}
               {firstMonthOfferFor(plan) ? (
                 <div className={styles.planOffer}>
-                  {`First Month With 500 Diamonds And 25 Chips, Then ${(plan.priceUsd ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}\u00a0USD Per Month.`}{' '}
+                  {`First Month With 500 Diamonds And 25 Chips, Then ${vipUsd(plan.priceUsd ?? 0)} Per Month.`}{' '}
                   <span className={styles.planOfferTerms}>Cancel Anytime.</span>
                 </div>
               ) : (
@@ -705,7 +707,7 @@ export default function MembershipTab({
                           : native
                             ? 'Subscribe'
                             : firstMonthOfferFor(plan)
-                              ? 'Subscribe For 1\u00a0USD'
+                              ? `Subscribe For ${vipUsd(1)}`
                               : 'Subscribe With Card'}
                     </button>
                   )}

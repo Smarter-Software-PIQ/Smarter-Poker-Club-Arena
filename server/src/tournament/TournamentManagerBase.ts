@@ -174,6 +174,15 @@ import {
   type TournamentLifecycleToken,
 } from './TournamentLifecycleEpoch.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
+import { raiseEngineAlert, resolveEngineAlert } from '../services/engineAlerts.js';
+import {
+  INTENDED_WAIT_ALERT_NAME,
+  INTENDED_WAIT_CHECK_MS,
+  IntendedWaitWatch,
+  intendedWaitAlert,
+  type IntendedWaitKind,
+  type IntendedWaitTable,
+} from './intendedWaitWatch.js';
 import {
   bagTournamentStage,
   beginStageEnd,
@@ -2598,6 +2607,7 @@ export abstract class TournamentManagerBase {
     if (this.mysteryActivationBoundaryPending) {
       engine.pauseAfterHand(undefined, { beforeNextHand: true, untilResumed: true });
       this.mysteryActivationBoundaryEngines.add(engine);
+      engine.setTournamentHoldPresentation?.('mystery_bounty_hold');
     }
     if (this.successorDrainRequested) {
       engine.pauseAfterHand(undefined, { beforeNextHand: true, untilResumed: true });
@@ -3939,6 +3949,7 @@ export abstract class TournamentManagerBase {
     for (const timer of this.lifecycleIntervals) clearInterval(timer);
     this.lifecycleTimeouts.clear();
     this.lifecycleIntervals.clear();
+    this.intendedWaitTimer = null;
     this.blindStartTimer = null;
     this.bookedLevelAwaitingMaintenance = false;
     this.breakResumeRetryTimer = null;
@@ -6802,6 +6813,10 @@ export abstract class TournamentManagerBase {
     for (const engine of this.tableEngines.values()) {
       engine.pauseAfterHand(undefined, { beforeNextHand: true, untilResumed: true });
       this.mysteryActivationBoundaryEngines.add(engine);
+      // "Chests Opening" on the felt (2026-12-17): players sat 11 to 45 s on a
+      // Hand-For-Hand pill while one slow table finished. The hold protects the
+      // chest payouts, so it stays, and now says what it is. Display only.
+      engine.setTournamentHoldPresentation?.('mystery_bounty_hold');
     }
   }
 
@@ -6812,6 +6827,7 @@ export abstract class TournamentManagerBase {
     this.syncOwedHoldRecord();
     const engines = [...this.mysteryActivationBoundaryEngines];
     this.mysteryActivationBoundaryEngines.clear();
+    for (const engine of engines) engine.setTournamentHoldPresentation?.(null);
     if (!this.running) return;
     if (this.handForHandActive) {
       this.advanceHandForHandBarrier();
@@ -7509,6 +7525,7 @@ export abstract class TournamentManagerBase {
    */
   private recordHandForHand(active: boolean): void {
     this.handForHandHoldWanted = active;
+    this.syncIntendedWaitWatch();
     // A stopped manager owns no hold: its last write always closes the interval.
     const open =
       this.running && (this.handForHandHoldWanted || this.mysteryActivationBoundaryPending);
@@ -7554,6 +7571,95 @@ export abstract class TournamentManagerBase {
       });
     } catch (error) {
       report(error);
+    }
+  }
+
+  /**
+   * AN INTENDED WAIT THAT OVERRUNS IS AN ALERT (2026-12-17). The hand-gap watch
+   * skips both owed holds above, so a freeze inside one was never reported.
+   * While either hold is armed this manager looks every few seconds at how
+   * long its tables have sat, and raises ClubArenaIntendedWaitOverran naming
+   * the tournament, the hold and the tables when the wait has nothing left to
+   * wait for or runs past any honest wait. See intendedWaitWatch.ts for the
+   * measured bounds. Armed only while a hold is: a manager with no hold has no
+   * interval, so the drain checks that require none are unaffected.
+   */
+  private readonly intendedWaitWatch = new IntendedWaitWatch();
+  private intendedWaitTimer: ReturnType<typeof setInterval> | null = null;
+
+  private syncIntendedWaitWatch(): void {
+    const armed =
+      this.running && (this.handForHandHoldWanted || this.mysteryActivationBoundaryPending);
+    if (armed && this.intendedWaitTimer === null) {
+      this.intendedWaitTimer = this.setLifecycleInterval(
+        () => this.observeIntendedWait(),
+        INTENDED_WAIT_CHECK_MS
+      );
+    } else if (!armed && this.intendedWaitTimer !== null) {
+      this.clearLifecycleInterval(this.intendedWaitTimer);
+      this.intendedWaitTimer = null;
+    }
+    // A released hold closes a firing alert at once, not at the next tick.
+    if (!armed && this.intendedWaitWatch.isFiring()) this.observeIntendedWait();
+  }
+
+  /** Which owed hold owns the tables right now (the mystery hold outranks the barrier). */
+  private intendedWaitKind(): IntendedWaitKind | null {
+    if (!this.running) return null;
+    if (this.mysteryActivationBoundaryPending) return 'mystery_bounty_hold';
+    if (this.handForHandHoldWanted) return 'hand_for_hand';
+    return null;
+  }
+
+  /** One look. Never throws, never touches a table; it only reports. */
+  protected observeIntendedWait(nowMs: number = Date.now()): void {
+    try {
+      const kind = this.intendedWaitKind();
+      const engines: Array<[string, ServerTableEngine | undefined]> =
+        kind === 'mystery_bounty_hold'
+          ? [...this.tableEngines.entries()]
+          : kind === 'hand_for_hand'
+            ? [...this.handForHandTableIds].map((id) => [id, this.tableEngines.get(id)])
+            : [];
+      const tables: IntendedWaitTable[] = engines.map(([tableId, engine]) => {
+        const parked =
+          engine && typeof engine.msParkedBetweenHands === 'function'
+            ? engine.msParkedBetweenHands()
+            : null;
+        return { tableId, parkedMs: parked };
+      });
+      const otherOwnerHolds =
+        this.isOnBreak() ||
+        this.stageEndPause !== null ||
+        this.addOnDrainPending ||
+        this.addOnBreakActive ||
+        this.satelliteQualifierBoundaryPending ||
+        this.successorDrainRequested ||
+        this.bountyOnlyFinalTwoOwnsPause() ||
+        isMaintenanceFrozen() ||
+        engines.some(([, engine]) => engine?.isHandForHandReleaseBlocked?.() === true);
+      const transition = this.intendedWaitWatch.observe({ nowMs, kind, otherOwnerHolds, tables });
+      const component = `intended-wait:${this.tournamentId}`;
+      if (transition.type === 'fire') {
+        const alert = intendedWaitAlert({
+          tournamentId: this.tournamentId,
+          tournamentName:
+            typeof this.tournamentCache?.name === 'string' ? this.tournamentCache.name : null,
+          overrun: transition.overrun,
+        });
+        console.warn(`[Tournament:${this.tournamentId.slice(0, 8)}] ${alert.summary}`);
+        void raiseEngineAlert(alert).catch(() => undefined);
+      } else if (transition.type === 'resolve') {
+        void resolveEngineAlert(
+          INTENDED_WAIT_ALERT_NAME,
+          component,
+          'The intended wait ended'
+        ).catch(() => undefined);
+      }
+    } catch (error) {
+      reportError(error, 'Tournament.intended_wait_watch_failed', {
+        tournamentId: this.tournamentId,
+      });
     }
   }
 

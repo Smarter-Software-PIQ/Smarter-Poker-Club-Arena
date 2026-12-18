@@ -184,6 +184,26 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "table_liveness"
     },
+    "SeatOperationSlowP95": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/seat-operation-latency.md"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts",
+      "incidentClass": "table_liveness"
+    },
+    "SeatOperationNearTimeout": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/seat-operation-latency.md"
+      ],
+      "verificationCommand": "cd server && npx vitest run src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts",
+      "incidentClass": "table_liveness"
+    },
     "EventDbBulkheadOpen": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1774,6 +1794,46 @@
       "incidentClass": "monitoring_pipeline"
     },
     "DomainRegistrationExpiresWithin7Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "DomainRegistrationExpiresWithin21Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiresWithin21Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiresWithin7Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "TlsCertificateExpiryUnreadable": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/scripts/collect-monitoring-health.sh",

@@ -1,0 +1,9 @@
+{
+  "id": "agents-merge-their-own-work",
+  "rule": "Agents merge their own work",
+  "words": "I DON'T APPROVE ANYTHING, AND NO OTHER AGENT HAS EVER HAD THIS PROBLEM UNTIL RIGHT NOW AND TODAY, FIGURE OUT WHAT BROKE OR WHAT IS CAUSING THIS, AND REMOVE IT. ALL AGENTS PUSH AND PUBLISH THERE OWN CODE!!",
+  "wordsKind": "verbatim",
+  "date": "2026-12-14",
+  "dateSource": "earliest commit of the law (77682b288); the law does not state the date of the order",
+  "law": "tests/agents-merge-their-own-work.law.test.ts"
+}

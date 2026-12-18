@@ -57,6 +57,10 @@ import { CLUB_ARENA_SUPPORT_NAV, getClubArenaNavigation } from '../../config/clu
 import { switchClubTarget } from '../../utils/clubScopedPath';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
+import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
+import { useVipMenuOffer } from '../../hooks/useVipMenuOffer';
+import { VipSignupPlate } from '../vip/VipSignupPlate';
+import { usesInAppStorefront } from '../../utils/hubMarketplace';
 import { fetchQuickLinkClubs, type QuickLinkClub } from '../../utils/clubQuickLink';
 import {
   LeaderboardService,
@@ -185,12 +189,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   );
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
   const [isVIP, setIsVIP] = useState(false);
-  /* An unverified player is offered the welcome package (30-day VIP card and
-     500 diamonds) from here too (2026-10-23): invite signups land in Club
-     Arena, not the Hub home screen, so the Hub menu entry alone was never seen. */
+  /* An unverified player is offered phone verification from here too
+     (2026-10-23, 2026-12-03): invite signups land in Club Arena, not the Hub
+     home screen. Verifying pays 500 Diamonds and no longer grants VIP: VIP is
+     the $1 first month only (Dan, 2026-12-17). */
   const [phoneUnverified, setPhoneUnverified] = useState(false);
   const [isPlatformStaff, setIsPlatformStaff] = useState(false);
   const { diamonds: diamondBalance } = useWalletStore();
+  /* Sign Up For VIP (Dan 2026-12-17): the server's answer for this account,
+     read again on each open once it is a minute old, and this device's live
+     VIP state (src/hooks/useVipMenuOffer.ts). Never the one-shot profile read
+     above: that read happens once per mount and ignores vip_expires_at. */
+  const vipMenu = useVipMenuOffer(user?.id ?? null, isOpen);
   // Bible V8 §11.1: User table settings (12 toggles) from Supabase
   const {
     settings: tableSettings,
@@ -1294,6 +1304,22 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           </button>
         </div>
 
+        {/* Sign Up For VIP: the top setting (Dan 2026-12-17). What it says and
+            whether it shows come from the server (src/lib/vipMenuOffer.ts); a
+            tap opens the World Hub page for that answer. */}
+        <VipSignupPlate
+          offer={vipMenu.offer}
+          localVip={vipMenu.localVip}
+          variantKey={user?.id ?? null}
+          visitor={vipMenu.visitor}
+          entry="ca_menu"
+          native={usesInAppStorefront()}
+          mayLeave={mayLeaveCurrentPage}
+          onTapped={onClose}
+          onNativeOpen={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}
+          dataMenuTop="vip-signup"
+        />
+
         <button
           type="button"
           className={styles.navItem}
@@ -1398,7 +1424,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             <span>
               <span className={styles.verifyPhoneLabel}>{tc('Verify Your Phone Number')}</span>
               <span className={styles.verifyPhoneDescription}>
-                {tc('Click To Verify Phone Number')}
+                {tc('Verify Your Phone For 500 Free Diamonds')}
               </span>
             </span>
             <span className={styles.navArrow} aria-hidden="true">

@@ -1,0 +1,9 @@
+{
+  "id": "a-horse-that-is-already-folding-folds-right-away",
+  "rule": "A horse that is already folding folds right away",
+  "words": "YES, HORSES SHOULD FOLD RIGHT AWAY IF THEY WERE ALREADY FOLDING.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-24",
+  "dateSource": "stated in the law",
+  "law": "server/src/lightning/AHorseThatIsAlreadyFoldingFoldsRightAway.law.test.ts"
+}

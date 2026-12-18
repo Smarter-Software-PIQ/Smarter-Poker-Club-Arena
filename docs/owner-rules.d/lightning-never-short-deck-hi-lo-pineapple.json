@@ -1,0 +1,9 @@
+{
+  "id": "lightning-never-short-deck-hi-lo-pineapple",
+  "rule": "Lightning never short deck hi lo pineapple",
+  "words": "SHORT DESK AND OMAHA HI LOW SHOULD NOT BE RUNNING LIGHTNING AT THIS POINT, JUST FEEDER GAMES.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-25",
+  "dateSource": "stated in the law",
+  "law": "tests/lightning/lightning-never-short-deck-hi-lo-pineapple.law.test.ts"
+}

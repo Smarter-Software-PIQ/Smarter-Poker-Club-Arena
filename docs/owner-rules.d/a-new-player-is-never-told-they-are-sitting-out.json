@@ -1,0 +1,9 @@
+{
+  "id": "a-new-player-is-never-told-they-are-sitting-out",
+  "rule": "A new player is never told they are sitting out",
+  "words": "WHEN YOU SIT DOWN TO A GAME, IT SHOULD NEVER EVER EVER MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR STATUS 'SITTING OUT' WHEN YOU FIRST JOIN A GAME, THATS A BUG OR GLITCH THAT NEEDS TO GET FIXED NOW.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-14",
+  "dateSource": "earliest commit of the law (2a3bca426); the law does not state the date of the order",
+  "law": "tests/a-new-player-is-never-told-they-are-sitting-out.law.test.ts"
+}

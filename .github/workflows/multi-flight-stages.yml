@@ -1,0 +1,37 @@
+name: Multi-flight stages (PostgreSQL proof)
+
+# Runs scripts/ci/test-multi-flight-stages.py against a throwaway PostgreSQL
+# cluster (the runner image's own PostgreSQL 16), never production: the whole
+# single-flight stage chain (test-multi-day-stage-view.py, run to the end) and
+# then every multi-flight migration with its cases. Its own workflow so the
+# pinned accounting_postgres projection is not restamped for a capability that
+# is still switched off. No timer (CLAUDE.md 10.85): pull_request only.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/20261217164610_multi_flight_stage_vocabulary_and_flight_memberships.sql
+      - supabase/migrations/20261217165525_multi_flight_seal_continuation_and_single_flight_fence.sql
+      - scripts/ci/test-multi-flight-stages.py
+      - scripts/ci/test-multi-day-stage-view.py
+      - scripts/ci/test-multi-day-stage-foundation.py
+      - .github/workflows/multi-flight-stages.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: multi-flight-stages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Multi-flight stages keep one membership per entry and the single-flight chain unchanged
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Prove it on PostgreSQL 16
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
+        run: python3 -B scripts/ci/test-multi-flight-stages.py

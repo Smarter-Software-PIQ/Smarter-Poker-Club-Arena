@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { arenaDisplayText } from '../src/lib/arenaDisplay/text';
+import { vipUsd } from '../src/lib/arenaDisplay/vipUsd';
 import { formatGameTitle } from '../src/utils/formatGameTitle';
 import { formatPopupText } from '../src/utils/popupStyle';
 import { titleCase } from '../src/utils/titleCase';
@@ -109,6 +110,66 @@ describe('dollar signs never reach arena display copy', () => {
     const config = readFileSync('vite.config.ts', 'utf8');
     for (const file of ['jsx-runtime.ts', 'jsx-dev-runtime.ts'])
       expect(config).toContain(`./src/lib/arenaDisplay/${file}`);
+  });
+
+  it('keeps a dollar sign only where vipUsd wrote it: a VIP membership price', () => {
+    /* Dan, 2026-12-17: "THEY SHOULD BOTH SAY $1", then priced VIP that way
+       everywhere. vipUsd writes WORD JOINER + "$" + digits; nothing else
+       survives. The mark travels inside the string, so no element has to
+       remember to opt in (the per-element marker it replaced did, and a
+       forgotten one printed "1 First Month"). */
+    expect(vipUsd(1)).toBe('\u2060$1');
+    expect(vipUsd(20)).toBe('\u2060$20');
+    expect(arenaDisplayText(`Join For ${vipUsd(1)}`)).toBe('Join For \u2060$1');
+    // A plain dollar sign is still stripped, before and after a kept price.
+    expect(arenaDisplayText(`$5 Chips, ${vipUsd(20)}/Month, $25`)).toBe(
+      '5 Chips, \u2060$20/Month, 25'
+    );
+    // The mark buys nothing without a digit after it, or before another symbol.
+    expect(arenaDisplayText('\u2060$x \u2060＄1 \u2060\u2060$')).toBe(
+      '\u2060x \u20601 \u2060\u2060'
+    );
+    // Pictograms are still removed (two UTF-16 units each).
+    expect(arenaDisplayText(`${String.fromCodePoint(0x1f4b2)}5`)).toBe('5');
+    // Through the render layer, the formatters and an attribute alike.
+    const html = renderToStaticMarkup(
+      <button aria-label={`Sign Up For VIP. ${vipUsd(1)} First Month`}>
+        <span>{`${vipUsd(1)} First Month`}</span>
+        <span>$5 Chips</span>
+      </button>
+    );
+    expect(html).toContain('aria-label="Sign Up For VIP. \u2060$1 First Month"');
+    expect(html).toContain('>\u2060$1 First Month<');
+    expect(html).toContain('>5 Chips<');
+    expect(titleCase(`join for ${vipUsd(1)}`)).toBe('Join For \u2060$1');
+    expect(formatPopupText(`paid you $49.95 for ${vipUsd(20)}`)).toBe(
+      'Paid You 49.95 For \u2060$20'
+    );
+  });
+
+  it('pins the files that may price VIP in dollars; a chip amount cannot borrow vipUsd', () => {
+    /* git grep exits 1 when nothing matches; that is an answer, not an error. */
+    const grep = (...args: string[]) => {
+      try {
+        return execFileSync('git', ['grep', '--untracked', '-l', ...args, '--', 'src'], {
+          encoding: 'utf8',
+        }).trim();
+      } catch (error) {
+        if ((error as { status?: number }).status === 1) return '';
+        throw error;
+      }
+    };
+    const users = grep('-E', "from '[^']*arenaDisplay/vipUsd'").split('\n').sort();
+    expect(users).toEqual([
+      'src/config/bankrollChallengeRules.ts',
+      'src/hooks/useVipIntroEligibility.ts',
+      'src/lib/vipMenuOffer.ts',
+      'src/pages/BankrollChallengePage.tsx',
+      'src/pages/marketplace/MembershipTab.tsx',
+    ]);
+    // The retired per-element marker is gone everywhere.
+    const marker = grep('-e', 'data-usd-price', '-e', 'VIP_USD_PRICE');
+    expect(marker).toBe('');
   });
 
   it('applies the same rule in the production and development runtime', () => {

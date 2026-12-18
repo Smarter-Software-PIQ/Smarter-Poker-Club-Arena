@@ -42,8 +42,8 @@ done
   alertname=ClusterPassSlow component=cluster severity=warning page=sms
 # 2026-12-10 (incident 567fc8dd): the pager's own road down, or the name it
 # stands on about to lapse, also emails the owner on another domain; the
-# 30-day domain notice stays in the inbox with no email; nothing else reaches
-# email-delivery-loss.
+# 30-day domain notice stays in the inbox with no email; only the alerts
+# below reach email-delivery-loss.
 for name in PagerDeliveryFailing WorldHubUnreachableFromMonitoring; do
   "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-delivery-loss,email-critical \
     alertname="$name" component=monitoring severity=critical
@@ -52,6 +52,17 @@ done
   alertname=DomainRegistrationExpiresWithin7Days component=domain severity=critical domain=smarter.poker
 "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,null-receiver \
   alertname=DomainRegistrationExpiresWithin30Days component=domain severity=critical domain=smarter.poker
+# 2026-12-17: the renewal is the owner's payment, so he is emailed daily from
+# 21 days out, never hourly; a certificate reaches him only at 7 days, and
+# its 21-day notice and blind spot stay in the inbox.
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-delivery-loss,null-receiver \
+  alertname=DomainRegistrationExpiresWithin21Days component=domain severity=critical domain=smarter.poker
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-delivery-loss,email-critical \
+  alertname=TlsCertificateExpiresWithin7Days component=tls severity=critical host=engine.smarter.poker
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox \
+  alertname=TlsCertificateExpiresWithin21Days component=tls severity=warning host=engine.smarter.poker
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox \
+  alertname=TlsCertificateExpiryUnreadable component=tls severity=warning
 "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox \
   alertname=DomainRegistrationExpiryUnreadable component=domain severity=warning
 "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-critical \

@@ -453,7 +453,7 @@ describe('B. nothing awaited on the turn path', () => {
     // when its decision replaced it.
     expect(count(turns, 'pendingOptionReceipts = fastResult.optionReceipts;')).toBe(1);
     expect(count(turns, 'pendingOptionReceipts = deepResult.optionReceipts;')).toBe(1);
-    // The count is per hand: cleared at the deal, copied into the settlement snapshot.
+    // The count is per hand: a new one at the deal, handed to the settlement snapshot as itself.
     expect(
       count(
         code('engine/ServerTableEngineDealing.ts'),
@@ -461,9 +461,10 @@ describe('B. nothing awaited on the turn path', () => {
       )
     ).toBe(1);
     const settlement = code('engine/ServerTableEngineSettlement.ts');
-    expect(settlement).toMatch(
-      /horseOptionReceipts:\s*this\.currentHandOptionReceipts instanceof Map && this\.currentHandOptionReceipts\.size > 0\s*\? \(Object\.fromEntries\(this\.currentHandOptionReceipts\) as Record<string, number>\)\s*: undefined,/
-    );
+    // Handed over as the hand's own Map (never copied at settlement: a hand-ending fold is counted after it;
+    // aPerHandListReachesTheSaveByReference.law.test.ts), and turned into rows only after the hand's commit.
+    expect(settlement).toContain('horseOptionReceipts: this.currentHandOptionReceipts,');
+    expect(settlement.match(/this\.currentHandOptionReceipts\b/g)).toHaveLength(1);
     expect(settlement).not.toMatch(/HorseHandOptionReceipts/);
     // Lightning's copy is the module's total one: a count that is missing, empty or holds anything but
     // receipt texts gives nothing.
@@ -511,13 +512,17 @@ describe('B. nothing awaited on the turn path', () => {
     expect(count(save, 'writeHorseHandReceipts(')).toBe(1);
     expect(save).not.toMatch(/await\s+writeHorseHandReceipts/);
     expect(save).toMatch(
-      /if \(\s*handId &&\s*inserted\.settlementCommitted &&\s*handWritesOptionReceipts\(rosterHasHuman, params\.horseOptionReceipts\)\s*\)\s*void writeHorseHandReceipts\(handId, params\.horseOptionReceipts\);/
+      /if \(\s*handId &&\s*inserted\.settlementCommitted &&\s*handWritesOptionReceipts\(rosterHasHuman, optionReceiptCounts\)\s*\)\s*void writeHorseHandReceipts\(handId, optionReceiptCounts\);/
     );
     // It follows the commit (the `inserted` receipt exists) and the receipts never enter the hand row.
     expect(save.indexOf('void writeHorseHandReceipts(')).toBeGreaterThan(
       save.indexOf('insertHandHistoryRow(')
     );
-    expect(count(save, 'horseOptionReceipts')).toBe(3);
+    expect(count(save, 'horseOptionReceipts')).toBe(5);
+    // the hand's Map is read into rows after the commit
+    expect(save.indexOf('const optionReceiptCounts')).toBeGreaterThan(
+      save.indexOf('const inserted = await insertHandHistoryRow(')
+    );
     const writer = code('services/HorseHandReceipts.ts');
     expect(writer).toMatch(/rosterHasHuman === true/);
     expect(writer).toContain(
