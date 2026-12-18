@@ -161,10 +161,14 @@ export function readVisitorVipMenuOffer(
   visitorPending = (async () => {
     try {
       const { supabase } = await import('../lib/supabase');
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (session) return null;
+      const { data, error } = await supabase.auth.getSession();
+      // Could not tell whether anyone is signed in: show no visitor plate
+      // rather than risk showing it to a member whose session is loading.
+      if (error) {
+        console.warn('[vip-menu] session read failed', error.message);
+        return null;
+      }
+      if (data.session) return null;
       if (visitorHeld && Date.now() - visitorHeld.at < maxAgeMs) return visitorHeld.offer;
       const shared = await import('../pages/marketplace/marketplaceShared');
       const offer = await shared.fetchVisitorVipMenuOffer();
