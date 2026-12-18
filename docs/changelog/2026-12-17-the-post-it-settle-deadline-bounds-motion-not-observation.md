@@ -75,27 +75,22 @@ Also fixed in the harness: every mount added its toast-watching init script
 again, so the sixteenth mount on one page ran sixteen document-wide
 MutationObservers. It is now installed once per document.
 
-## Third CI run: the portraits were never sized, and why
+## Third CI run: the portraits were never sized
 
-With long tasks and frame stalls now reported, the retry failed with
+With long tasks and frame stalls reported, a retry failed with
 `portraitsNeverSized: 8` after 20 s, one 235 ms frame and no page error: the page
-was idle and the portraits simply never received `--sp-opponent-art-scale`.
+was idle and no opponent received `--sp-opponent-art-scale`.
 
-The cause was the fixture's origin. The table resolves every table portrait to
-`https://smarter.poker/avatars/table/...?art=...`, and the scene was served from
-`http://seat-notes.fixture`. The table sizes a portrait from its painted pixels
-(`opponentAvatarLayout` `alpha`): drawn from another origin, the canvas is tainted,
-`getImageData` throws, and the read falls back to a CORS probe of the same URL. The
-fixture fulfilled that probe with no CORS header. Measured in Chromium: every
-portrait read in this scene (55 of 55 in one case) took the fallback, and Chromium
-let the probe through; WebKit on a loaded runner refused it now and then, the read
-resolved null, and that portrait was never sized. The live table is served from
-`https://smarter.poker`, so production never takes that path.
-
-Fix: the scene is served from `https://smarter.poker` (every request is still
-fulfilled from this repository or refused). Measured after: 55 of 55 portrait
-reads succeed directly, and all 83 cases of the post-it spec pass in Chromium.
-Pinned in `tests/the-table-layout-settles-in-bounded-passes.law.test.ts`.
+A first theory was the fixture's origin: the table resolves table portraits to
+`https://smarter.poker/...`, the scene was served from `http://seat-notes.fixture`,
+and in Chromium every portrait alpha read (55 of 55) hit a tainted canvas and
+went through the CORS probe fallback. Serving the scene from `https://smarter.poker`
+made every read direct, but the fifth CI run still showed `portraitsNeverSized` 5
+and 8 with the page idle, so that was not the cause and the change was reverted.
+The report now lists every portrait (the hero's included) with its source,
+`complete`, `naturalWidth`, `loading` and scale, because all opponents going
+unsized at once points at the one gate they share in `prepare` (every portrait,
+the hero's anchor first, must be decoded and read before any is sized).
 
 ## Fourth CI run: the layout pass lands after the deadline
 
