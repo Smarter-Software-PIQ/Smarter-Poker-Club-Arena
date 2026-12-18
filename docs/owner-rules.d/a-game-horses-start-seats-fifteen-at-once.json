@@ -1,0 +1,9 @@
+{
+  "id": "a-game-horses-start-seats-fifteen-at-once",
+  "rule": "A game horses start seats fifteen at once",
+  "words": "When a game is \"first started\" it can be created with up to 15 horses, the 2-4 minute rule is only in place when a human starts a game, and horses start...  change that law and logic now.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-18",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/aHorseStartedGameFillsWithoutEnginePacing.law.test.ts"
+}
