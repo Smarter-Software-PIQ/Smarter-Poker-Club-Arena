@@ -26,9 +26,16 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..');
 const MIGRATION = readFileSync(
-  resolve(ROOT, 'supabase/migrations/20261218031046_lead_capture_adds_facebook_leads_to_the_marketing_list.sql'), 'utf8');
+  resolve(
+    ROOT,
+    'supabase/migrations/20261218031046_lead_capture_adds_facebook_leads_to_the_marketing_list.sql'
+  ),
+  'utf8'
+);
 const EDGE = readFileSync(resolve(ROOT, 'supabase/functions/lead-capture/index.ts'), 'utf8');
-const code = MIGRATION.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+const code = MIGRATION.split('\n')
+  .filter((l) => !l.trim().startsWith('--'))
+  .join('\n');
 
 function fnBody(name: string): string {
   const start = code.indexOf(`create or replace function smarter_private.${name}(`);
@@ -41,17 +48,24 @@ const CALLABLE = ['fn_lead_capture_upsert', 'fn_lead_capture_unsubscribe', 'fn_l
 
 describe('lead capture law', () => {
   it('no browser role can execute any lead-capture function', () => {
-    expect(code).not.toMatch(/grant\s+execute[^;]*fn_lead_capture[^;]*to\s+[^;]*(anon|authenticated|public)/i);
+    expect(code).not.toMatch(
+      /grant\s+execute[^;]*fn_lead_capture[^;]*to\s+[^;]*(anon|authenticated|public)/i
+    );
     for (const fn of [...CALLABLE, 'fn_lead_capture_key_ok', 'fn_lead_capture_norm_email']) {
       expect(code, `${fn} revoked from browsers`).toMatch(
-        new RegExp(`revoke all on function smarter_private\\.${fn}\\([^)]*\\) from public, anon, authenticated;`));
+        new RegExp(
+          `revoke all on function smarter_private\\.${fn}\\([^)]*\\) from public, anon, authenticated;`
+        )
+      );
     }
     expect(code).not.toMatch(/function\s+public\.fn_lead_capture/i);
   });
 
   it('the add function never re-subscribes anyone', () => {
     const body = fnBody('fn_lead_capture_upsert');
-    expect(body).toMatch(/insert into public\.newsletter_subscribers[\s\S]*on conflict \(email\) do nothing/);
+    expect(body).toMatch(
+      /insert into public\.newsletter_subscribers[\s\S]*on conflict \(email\) do nothing/
+    );
     expect(body).not.toMatch(/update\s+public\.newsletter_subscribers/i);
     expect(body).not.toMatch(/is_active\s*=\s*true/i);
   });
@@ -59,8 +73,12 @@ describe('lead capture law', () => {
   it('every callable function checks the key first', () => {
     for (const fn of CALLABLE) {
       const body = fnBody(fn);
+      // The first statement after BEGIN, bounded by the end of its IF block.
       const begin = body.indexOf('begin');
-      expect(body.slice(begin, begin + 160), fn).toMatch(/if not smarter_private\.fn_lead_capture_key_ok\(p_key\)/);
+      const firstBlock = body.slice(begin, body.indexOf('end if;', begin));
+      expect(firstBlock, fn).toMatch(
+        /^begin\s+if not smarter_private\.fn_lead_capture_key_ok\(p_key\) then/
+      );
     }
   });
 

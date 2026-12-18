@@ -174,6 +174,71 @@ begin
 end $$;
 revoke all on function smarter_private.fn_lead_capture_stats(text) from public, anon, authenticated;
 
+-- Each probe runs the new body once inside a subtransaction that is always
+-- undone (scripts/ci/templates/function-probe.sql). The fixture key and the
+-- probe email exist only inside it. A wrong answer raises a different message
+-- and rolls the whole migration back.
+
+-- @probe-for: smarter_private.fn_lead_capture_key_ok
+DO $probe$
+BEGIN
+  INSERT INTO smarter_private.lead_capture_keys (key_hash, label)
+  VALUES (encode(sha256(convert_to(repeat('p', 40), 'UTF8')), 'hex'), 'migration probe');
+  IF NOT smarter_private.fn_lead_capture_key_ok(repeat('p', 40)) THEN RAISE EXCEPTION 'probe: fixture key refused'; END IF;
+  IF smarter_private.fn_lead_capture_key_ok(repeat('q', 40)) THEN RAISE EXCEPTION 'probe: unknown key accepted'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.fn_lead_capture_upsert
+DO $probe$
+DECLARE v text;
+BEGIN
+  INSERT INTO smarter_private.lead_capture_keys (key_hash, label)
+  VALUES (encode(sha256(convert_to(repeat('p', 40), 'UTF8')), 'hex'), 'migration probe');
+  v := smarter_private.fn_lead_capture_upsert(repeat('p', 40), '100000000000001', 'Migration.Probe@Lead-Capture.invalid',
+         'Migration Probe', '+15555550100', 'probe', now());
+  IF v <> 'added' THEN RAISE EXCEPTION 'probe: first add returned %', v; END IF;
+  v := smarter_private.fn_lead_capture_upsert(repeat('p', 40), '100000000000001', 'migration.probe@lead-capture.invalid',
+         'Migration Probe', '+15555550100', 'probe', now());
+  IF v <> 'already_on_list' THEN RAISE EXCEPTION 'probe: repeat add returned %', v; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.fn_lead_capture_unsubscribe
+DO $probe$
+DECLARE v text;
+BEGIN
+  INSERT INTO smarter_private.lead_capture_keys (key_hash, label)
+  VALUES (encode(sha256(convert_to(repeat('p', 40), 'UTF8')), 'hex'), 'migration probe');
+  PERFORM smarter_private.fn_lead_capture_upsert(repeat('p', 40), '100000000000002', 'stop.probe@lead-capture.invalid',
+         'Stop Probe', null, null, now());
+  v := smarter_private.fn_lead_capture_unsubscribe(repeat('p', 40), 'Stop.Probe@lead-capture.invalid');
+  IF v <> 'unsubscribed' THEN RAISE EXCEPTION 'probe: unsubscribe returned %', v; END IF;
+  v := smarter_private.fn_lead_capture_upsert(repeat('p', 40), '100000000000003', 'stop.probe@lead-capture.invalid',
+         'Stop Probe', null, null, now());
+  IF v <> 'unsubscribed' THEN RAISE EXCEPTION 'probe: opted-out email was re-added (%)', v; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.fn_lead_capture_stats
+DO $probe$
+DECLARE v json;
+BEGIN
+  INSERT INTO smarter_private.lead_capture_keys (key_hash, label)
+  VALUES (encode(sha256(convert_to(repeat('p', 40), 'UTF8')), 'hex'), 'migration probe');
+  v := smarter_private.fn_lead_capture_stats(repeat('p', 40));
+  IF v->>'leads' IS NULL OR v->>'with_account' IS NULL THEN RAISE EXCEPTION 'probe: stats returned %', v; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- The Mac lead watcher's key (only its SHA-256 fingerprint is stored; the key itself stays on the Mac).
 insert into smarter_private.lead_capture_keys (key_hash, label)
 values ('94ba0df8924e4358578ce7205d015b66f28d0be4d8593744cc7a21670be8d63d', 'Mac Studio lead watcher')
