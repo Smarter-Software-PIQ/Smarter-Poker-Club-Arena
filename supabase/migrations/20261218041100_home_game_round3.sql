@@ -551,16 +551,16 @@ END $edit3$;
 DO $edit4$
 DECLARE s text := pg_get_functiondef('smarter_private.hg_account_leaves(uuid,boolean)'::regprocedure);
 BEGIN
-  IF (length(s) - length(replace(s, $a$ UPDATE public.commander_home_games SET status = 'cancelled', cancelled_at = now(),
-   cancellation_reason = 'The Host Is No Longer Available'$a$, ''))) / length($a$ UPDATE public.commander_home_games SET status = 'cancelled', cancelled_at = now(),
-   cancellation_reason = 'The Host Is No Longer Available'$a$) <> 1 THEN
+  IF (length(s) - length(replace(s, $a$ PERFORM set_config('request.jwt.claims', '', true);
+$a$, ''))) / length($a$ PERFORM set_config('request.jwt.claims', '', true);
+$a$) <> 1 THEN
     RAISE EXCEPTION 'pre-flight failed: smarter_private.hg_account_leaves(uuid,boolean) insertion point 1 is not where it was reviewed';
   END IF;
-  s := replace(s, $a$ UPDATE public.commander_home_games SET status = 'cancelled', cancelled_at = now(),
-   cancellation_reason = 'The Host Is No Longer Available'$a$, $r$ -- 2026-12-18: an owner's active groups pass to their longest-standing co-host first.
+  s := replace(s, $a$ PERFORM set_config('request.jwt.claims', '', true);
+$a$, $r$ PERFORM set_config('request.jwt.claims', '', true);
+ -- 2026-12-18: an owner's active groups pass to their longest-standing co-host first.
  PERFORM smarter_private.hg_pass_groups_on(p_user);
- UPDATE public.commander_home_games SET status = 'cancelled', cancelled_at = now(),
-   cancellation_reason = 'The Host Is No Longer Available'$r$);
+$r$);
   EXECUTE s;
 END $edit4$;
 
