@@ -24,7 +24,8 @@
  *     price is printed at all.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
   parseVipMenuOffer,
@@ -34,6 +35,8 @@ import {
 } from '../src/lib/vipMenuOffer';
 import { VIP_MENU_OFFER_MAX_AGE_MS } from '../src/hooks/useVipMenuOffer';
 import { sliceEnclosingBlock } from './helpers/sourceWindow';
+
+const VIP_CREST_SHA256 = '6444893c3be3656dee3b5fe64a0a836b05536913cc6d85657d82e012e23426c2';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const MENU = read('src/components/navigation/HamburgerMenu.tsx');
@@ -179,14 +182,6 @@ describe('5. VIP is the $1 first month only, in the house colours (Dan, 2026-12-
     resolve(__dirname, '../src/components/vip/VipSignupPlate.module.css'),
     'utf8'
   );
-  const CROWN = readFileSync(
-    resolve(__dirname, '../src/components/vip/VipChromeCrown.tsx'),
-    'utf8'
-  );
-  const CROWN_CSS = readFileSync(
-    resolve(__dirname, '../src/components/vip/VipChromeCrown.module.css'),
-    'utf8'
-  );
 
   it('no state offers a free month or sends the player to verify a phone', () => {
     for (const state of ['intro', 'verify', 'comeback', 'regular', 'update_card', 'unknown']) {
@@ -202,9 +197,9 @@ describe('5. VIP is the $1 first month only, in the house colours (Dan, 2026-12-
     }
   });
 
-  it('the plate and crown carry no gold or yellow, and the crown is drawn, not a line icon', () => {
+  it('the plate carries no gold or yellow and wears the VIP page crest, never another crown', () => {
     const noComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const css of [noComments(PLATE_CSS), noComments(CROWN_CSS)]) {
+    for (const css of [noComments(PLATE_CSS)]) {
       expect(css).not.toMatch(/gold|yellow|amber/i);
       // Gold and amber: strong red and green over a weak blue. The red of a
       // failed renewal (green equal to blue) is allowed.
@@ -219,14 +214,15 @@ describe('5. VIP is the $1 first month only, in the house colours (Dan, 2026-12-
         expect(warm, m[0]).toBe(false);
       }
     }
-    expect(CROWN).toContain('export const VIP_CROWN_PATH =');
-    expect(CROWN).toMatch(/<linearGradient id=\{`\$\{id\}j`\}/);
-    // The World Hub crown's outline (src/components/ui/VipChromeCrown.jsx), so
-    // both menus draw one crown; and its blue LED glow.
-    expect(CROWN).toContain(
-      "'M5.2 22.4 L3 9.2 L9.2 14.2 L11.6 6.6 L14.2 13.2 L16 3.8 L17.8 13.2 L20.4 6.6 L22.8 14.2 L29 9.2 L26.8 22.4 Z'"
-    );
-    expect(CROWN).toContain('floodColor="#3aa0ff"');
-    expect(PLATE).toContain('<VipChromeCrown');
+    // Dan, 2026-12-17: "use what we already use in the vip page". The crest is
+    // the World Hub VIP plan cards' file, byte for byte (its sha256 is pinned
+    // so a redraw cannot slip in); a line icon (first plate) and a drawn SVG
+    // crown (second plate) were both rejected.
+    const crest = readFileSync(resolve(__dirname, '../src/components/vip/vip-crest.webp'));
+    expect(createHash('sha256').update(crest).digest('hex')).toBe(VIP_CREST_SHA256);
+    expect(PLATE).toContain("import vipCrest from './vip-crest.webp';");
+    expect(PLATE).toMatch(/<img src=\{vipCrest\}/);
+    expect(PLATE).not.toMatch(/<svg|VipChromeCrown|lucide-react/);
+    expect(existsSync(resolve(__dirname, '../src/components/vip/VipChromeCrown.tsx'))).toBe(false);
   });
 });

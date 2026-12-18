@@ -16,7 +16,10 @@
 
 import { useEffect, useRef } from 'react';
 import styles from './VipSignupPlate.module.css';
-import { VipChromeCrown } from './VipChromeCrown';
+/* The crest the World Hub VIP page's plan cards wear
+   (World Hub public/images/smarterdesign/headers/vip-crest.webp, byte-identical).
+   Dan, 2026-12-17: "use what we already use in the vip page". */
+import vipCrest from './vip-crest.webp';
 import {
   vipSignupRowCopy,
   vipSignupRowHref,
@@ -103,7 +106,9 @@ export function VipSignupPlate({
       onClick={open}
       aria-label={[copy.label, copy.line, copy.pill].filter(Boolean).join('. ')}
     >
-      <VipChromeCrown size={42} />
+      <span className={styles.crest} aria-hidden="true">
+        <img src={vipCrest} alt="" width={168} height={132} decoding="async" />
+      </span>
       <span className={styles.copy}>
         <span className={styles.label}>{copy.label}</span>
         <span className={styles.line}>{copy.line}</span>

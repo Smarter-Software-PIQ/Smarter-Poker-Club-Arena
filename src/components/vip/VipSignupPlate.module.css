@@ -1,7 +1,7 @@
 .plate {
   /* Sign Up For VIP, the top setting (Dan 2026-12-17). The membership card as
-     a plate: a gunmetal face in a chrome rim, a chrome crown on a gunmetal
-     disc (VipChromeCrown), chrome lettering, a lit blue price pill and a blue
+     a plate: a gunmetal face in a chrome rim, the VIP page's crest
+     (vip-crest.webp), chrome lettering, a lit blue price pill and a blue
      LED strip. No gold or yellow anywhere (Dan, 2026-12-17). Light tokens
      only; no image. The World Hub row is the same plate
      (src/components/ui/VipSignupMenuRow.jsx there). */
@@ -95,6 +95,20 @@
   font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
+}
+
+.crest {
+  display: block;
+  width: 52px;
+  height: 41px;
+  filter: drop-shadow(0 3px 4px #000);
+}
+
+.crest img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .copy {

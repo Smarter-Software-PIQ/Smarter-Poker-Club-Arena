@@ -94,10 +94,16 @@ covers every state it can be in.
     state says "free month" or "phone", no href to verify-phone).
 11. **Gold on a site that uses none.** Dan: "we don't use yellow anywhere".
     The plate's rim, LED, line and arrow are now chrome and the console
-    blue, and the generic line crown is replaced by `VipChromeCrown` (chrome
-    gradient bands, dark outline, top highlight, three blue LED jewels, blue
-    glow, on a gunmetal disc). Tone `gold` is renamed `chrome`. Pinned: law 5
-    reads the plate and crown CSS and refuses any gold or amber colour.
+    blue. Tone `gold` is renamed `chrome`. Pinned: law 5 refuses any gold or
+    amber colour in the plate CSS.
+12. **A crown nobody asked for, twice.** The first plate used a generic line
+    icon; a hand-drawn SVG crown replaced it and Dan rejected that too: "use
+    what we already use in the vip page". The plate now wears the World Hub
+    VIP plan cards' crest, `vip-crest.webp`, copied byte for byte into
+    `src/components/vip/` and imported, so it ships in the bundle. Why it
+    broke: each crown was invented instead of taken from the approved VIP
+    surface. Pinned: law 5 checks the crest's sha256 and refuses an SVG or
+    icon-set crown on the plate.
 
 ## Not built
 
