@@ -237,8 +237,11 @@ describe('one rule for every player, and the driver is on the live path', () => 
     for (const loop of [base, dealing]) {
       const gate = loop.indexOf("this.setLoopPhase('cluster_dealing_halted');");
       expect(gate).toBeGreaterThan(-1);
-      const afterGate = loop.slice(gate, gate + 900);
-      expect(afterGate).toContain('await this.passWhileDealingHalted();');
+      // Bounded by structure: the pass is awaited before the loop names any
+      // other phase after the halt gate.
+      const pass = loop.indexOf('await this.passWhileDealingHalted();', gate);
+      expect(pass).toBeGreaterThan(gate);
+      expect(loop.slice(gate + 1, pass)).not.toContain('this.setLoopPhase(');
     }
     const pass = base.slice(
       base.indexOf('protected async passWhileDealingHalted('),
@@ -253,10 +256,9 @@ describe('one rule for every player, and the driver is on the live path', () => 
     expect(anchorOnly).toBeGreaterThan(absence);
     expect(ended).toBeGreaterThan(anchorOnly);
     // The override delegates to the base pass first, so the driver is not skipped.
-    const override = dealing.slice(
-      dealing.indexOf('protected override async passWhileDealingHalted('),
-      dealing.indexOf('protected override async passWhileDealingHalted(') + 200
-    );
+    const overrideStart = dealing.indexOf('protected override async passWhileDealingHalted(');
+    expect(overrideStart).toBeGreaterThan(-1);
+    const override = dealing.slice(overrideStart, dealing.indexOf('\n  }\n', overrideStart));
     expect(override).toContain('await super.passWhileDealingHalted();');
   });
 
