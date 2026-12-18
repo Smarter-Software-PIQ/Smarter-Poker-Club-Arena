@@ -2,7 +2,7 @@ import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
-import { earnsConfettiShower } from '../components/table/confettiThreshold';
+import { earnsConfettiShower, heroHandProfit } from '../components/table/confettiThreshold';
 import type { SeatSlotProps } from '../components/table/SeatSlot';
 import { throwSeed, type SharedThrow } from '../lib/sharedThrows';
 import { useActionControllerSettings } from '../hooks/useActionControllerSettings';
@@ -3069,6 +3069,11 @@ function LiveTablePage({
   const [lightningAnchorFunded, setLightningAnchorFunded] = useState(false);
   useEffect(() => setLightningAnchorFunded(false), [tableId, userId]);
   // A funded physical anchor survives an empty/stale public hand roster.
+  /* The handoff, for doors declared above its hook (openLightningAnchorEntry). */
+  const lightningHandoffRef = useRef<{
+    readyPoolSessionId: string | null;
+    viewReady: () => void;
+  } | null>(null);
   const [lightningAnchorFunding, setLightningAnchorFunding] = useState<{
     tableId: string;
     userId: string;
@@ -3506,6 +3511,12 @@ function LiveTablePage({
   // the feature flag is on. This one effect replaces the entire Supabase-
   // Realtime-as-game-state path (which PR-5 deletes). The mapping is pure
   // and idempotent; same snapshot → same patch, so React dedupes renders.
+  /** The hero's own chips in the current hand from the latest engine snapshot
+   *  (fallback for the confetti profit when pot_win carries no `invested`). */
+  const heroSnapshotInvestedRef = useRef<{ handNumber: number; amount: number | null }>({
+    handNumber: 0,
+    amount: null,
+  });
   useEffect(() => {
     if (!USE_ENGINE_WS) return;
     if (!engineSnapshot) return;
@@ -3593,6 +3604,16 @@ function LiveTablePage({
        snapshot never writes it. The mapper only wants a floor; a ref gives
        it one without making this effect fire on its own output. */
     const mapped = mapEngineSnapshot(engineSnapshot, userId, tableStateRef.current.maxPlayers);
+    {
+      const heroInvested = (
+        (engineSnapshot as unknown as { players?: EnginePublicPlayer[] }).players ?? []
+      ).find((p) => p.user_id === userId)?.totalInvested;
+      heroSnapshotInvestedRef.current = {
+        handNumber: mapped.handNumber,
+        amount:
+          typeof heroInvested === 'number' && Number.isFinite(heroInvested) ? heroInvested : null,
+      };
+    }
     // Cancel any lingering post-hand reset timer once an authoritative snapshot
     // has already moved the table onto a newer hand (e.g. reconnect / delta jump).
     if (
@@ -23927,6 +23948,8 @@ function LiveTablePage({
             hand_description?: string;
             hole_card_indices?: number[];
             pot_index?: number;
+            /** The winner's own chips in the hand (engine, 2026-12-17). */
+            invested?: number;
           }>) || [];
         // SHOWDOWN POLISH 2026-08-25 (spec 16/19/33): the engine's ordered,
         // UNMERGED per-pot(-half) award groups. Everything below that needs
@@ -24296,19 +24319,26 @@ function LiveTablePage({
             presentPayoutVisual(() => {
               const bb = safeBB(tableStateRef.current.blinds, 1);
               const winBB = (amounts[userId] || potAmount) / bb;
-              /* 25 BB OR MORE, OR NO CONFETTI (Dan 2026-12-17): "CONFETTI
-                 SHOWER AFTER WINNING A HAND SHOULD ONLY PLAY WHEN THE USER
-                 WINS 25+ BB OR MORE." Judged on the hero's award for the
-                 WHOLE hand, so a main pot plus a side pot that together reach
-                 25 BB qualifies, and the shower plays once per hand, not once
-                 per pot. Cash and tournament tables use the same rule. */
+              /* 25 BB OF PROFIT OR NO CONFETTI (Dan 2026-12-17): "ONLY WHEN
+                 THE USER WINS 25 OR MORE BB (NOT INCLUDING THERE OWN CHIPS)".
+                 Profit is the hero's award for the WHOLE hand (every pot share
+                 summed) minus the hero's own chips in it: the engine's
+                 `invested` on this event, or the latest snapshot's
+                 totalInvested from an engine that predates it. Unknown means
+                 no shower. Once per hand, cash and tournament alike. */
               const heroOutcome = heroHandOutcomeRef.current;
               const heroHandWon = Math.max(
                 heroOutcome.handNumber === liveHandNumber ? heroOutcome.potWon : 0,
                 amounts[userId] || 0
               );
+              const snapInvested = heroSnapshotInvestedRef.current;
+              const heroProfit = heroHandProfit(
+                heroHandWon,
+                winnersArray.find((w) => w.user_id === userId)?.invested,
+                snapInvested.handNumber === liveHandNumber ? snapInvested.amount : null
+              );
               if (
-                earnsConfettiShower(heroHandWon, bb) &&
+                earnsConfettiShower(heroProfit, bb) &&
                 (liveHandNumber === 0 || heroConfettiHandRef.current !== liveHandNumber)
               ) {
                 heroConfettiHandRef.current = liveHandNumber;
@@ -26862,6 +26892,16 @@ function LiveTablePage({
      player itself; nobody picks a chair on this felt. */
   const openLightningAnchorEntry = () => {
     if (!anchorLightningClusterId) return;
+    /* The player already holds a chair in this game's room (their seat went
+       into the pool when the game turned Lightning): straight back to it.
+       Dan 2026-12-17
+       sat out at his Must Move table, the game turned Lightning, and this
+       table showed other players' hands and an EMPTY chair; his seat and
+       208.75 were in the room the whole time with no visible way back. */
+    if (lightningHandoffRef.current?.readyPoolSessionId) {
+      lightningHandoffRef.current.viewReady();
+      return;
+    }
     navigate(lightningJoinRoute(anchorLightningClusterId));
   };
 
@@ -31026,6 +31066,10 @@ function LiveTablePage({
       lightningObserver ||
       tableState.dealingHaltedReason === 'lightning' ||
       anchorLightningClusterId !== null,
+    /* Dan 2026-12-17: "I DID NOT GET MOVED TO THE NEXT TABLE". A seated
+       player whose game turns Lightning is taken to their own chair in the
+       room, the way a must-move follows a moved seat. */
+    followWhenReady: true,
     follow: (poolSessionId) => {
       finalLightningDeal.followIntoRoom(poolSessionId);
       if (embeddedTableId) {
@@ -31035,6 +31079,7 @@ function LiveTablePage({
       navigate(`/table/${poolSessionId}`, { replace: true });
     },
   });
+  lightningHandoffRef.current = lightningHandoff;
 
   // Timer warning sound — tick when hero's time is running low.
   //
@@ -34013,8 +34058,13 @@ function LiveTablePage({
                     pendingSeat === null &&
                     !lightningRoom &&
                     /* A Lightning game's own tables: Join Lightning assigns the
-                       seat (the entry door holds it and opens the buy-in). */
-                    !anchorLightningClusterId &&
+                       seat (the entry door holds it and opens the buy-in).
+                       Dan 2026-12-17: "IF I WAS 'KICKED' I SHOULD SEE A +
+                       BUTTON, NOT AN EMPTY BUTTON". On the Lightning view of
+                       an anchor (lightningObserver) an open chair is a +, and
+                       handleSeatClick sends the tap to the player's own room
+                       or the Join Lightning door; nobody picks the chair. */
+                    (!anchorLightningClusterId || lightningObserver) &&
                     !tableState.players.some((pl) => pl && pl.id === userId) &&
                     /* A tournament seat is not for sale - EXCEPT in the
                        seat-first formats, where buying the seat IS how you

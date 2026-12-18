@@ -6,6 +6,8 @@
      only; no image. The World Hub row is the same plate
      (src/components/ui/VipSignupMenuRow.jsx there). */
   position: relative;
+  /* Never squeezed by a flex column (the drawer): its own height, always. */
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
