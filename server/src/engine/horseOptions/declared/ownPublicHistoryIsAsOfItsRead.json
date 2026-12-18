@@ -1,0 +1,89 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "ownPublicHistoryIsAsOfItsRead",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-21 worker determ21 2026-12-17. Default off (read === true). Every game and format: the Horse's own public history a new worker memory hydrates from. Since Wave 7B (#13477, Dec 16 7:05 PM) a process-wide 15-minute cache can serve a window read up to 15 minutes earlier, stamped as if read at delivery; modelled on Dec 17 hands, 17.8% of hydrations (4 workers) came from it, age p50 455 s, every one missing own hands (p50 3, p90 12). On: a cached window is never served after a hand that observer was dealt in under the same read key has been committed since the read (the hydration reads the database), and the packet is stamped with the read's own instant. Off: served as before; the read instant, source and age are counted either way (horse_own_history_served_*).",
+    "since": "2026-12-17",
+    "consumer": "services/HorseOwnPublicHistory.ts + horseDecision/ownPublicHistory.ts (ownPublicHistoryIsAsOfItsRead)",
+    "receipts": [
+      {
+        "key": "horse_own_history_cache_dropped_after_own_hand",
+        "consumer": "services/HorseOwnPublicHistory.ts lookupRawReadEntry (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a cached own-history window was dropped because the observer has played past it (ownPublicHistoryIsAsOfItsRead)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_served_fresh",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a hydration window was read from the database (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_served_shared_cache",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a hydration window was served from the shared read cache (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_served_joined_flight",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a hydration joined an in-flight database read (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_cache_age_under_1m",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a shared-cache hit read under 1 minute before (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_cache_age_1_to_5m",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a shared-cache hit read 1 to 5 minutes before (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_cache_age_5_to_10m",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a shared-cache hit read 5 to 10 minutes before (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_cache_age_10_to_15m",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a shared-cache hit read 10 to 15 minutes before (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      },
+      {
+        "key": "horse_own_history_shared_cache_after_own_hand",
+        "consumer": "services/HorseOwnPublicHistory.ts reportServed (ownPublicHistoryIsAsOfItsRead)",
+        "note": "a shared-cache hit was served after the observer had a hand committed under the same read key (option off) (ownPublicHistoryIsAsOfItsRead counters, live with the option off)",
+        "since": "2026-12-17"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["own_public_history_as_of_read_decided"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its only per-decision receipt names the hydrating decision, and the cache counters are not decision receipts"
+  },
+  "league": [
+    {
+      "name": "{variant}_own_public_history_is_as_of_its_read",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "ownPublicHistoryIsAsOfItsRead": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "services/aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/ownHistoryAsOfReadReceipt.ts": "the per-hand receipt mark of ownPublicHistoryIsAsOfItsRead (determ21, 2026-12-17): telemetry only, never the action",
+    "src/engine/horseDecision/ownPublicHistoryAsOfReadSwitch.ts": "the main thread's read of ownPublicHistoryIsAsOfItsRead from the delivered switch (determ21, 2026-12-17): what the own-history caches serve and stamp"
+  }
+}

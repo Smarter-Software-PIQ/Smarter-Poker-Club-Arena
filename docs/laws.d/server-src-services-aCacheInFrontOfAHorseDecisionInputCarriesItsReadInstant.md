@@ -1,0 +1,3 @@
+# server/src/services/aCacheInFrontOfAHorseDecisionInputCarriesItsReadInstant.law.test.ts
+
+A cache in front of a Horse decision input carries its read instant to the consumer: the own public history cache reports the original read instant and its source on every serve (never the delivery time), counts hits by age and hits after an own committed hand, and with `ownPublicHistoryIsAsOfItsRead` on never serves past an own committed hand and stamps the packet with the read instant; every decision-input cache is enumerated with how its read time travels, and a TTL cache in a Horse decision service that is not enumerated fails.
