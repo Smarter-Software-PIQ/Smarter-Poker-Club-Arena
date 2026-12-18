@@ -9,18 +9,19 @@
  * writer already had, measured against the synchronous work of the writer of 2026-12-17 (build the row, read the
  * ceilings, open the request) on the same machine in the same process (testing/relativeCost.ts):
  *
- *   A. a hand SENT at once: MEASURED 1.45 to 1.52 times the December 17 writer over eight runs on the lane's Mac
- *      (Node 24.15; 32 hands 0.105 to 0.119 ms against 0.071 to 0.082 ms, the round's reset included): about 1.2
- *      microseconds more per hand saved, the queue's own bookkeeping. BAR 2.5. One synchronous file call in the
- *      path (tens of microseconds) would read above 8.
- *   B. a hand HELD (the open-write ceiling here; a rest takes the same path): MEASURED 0.82 to 0.88 of the
+ *   A. a hand SENT at once: MEASURED 1.50 to 1.61 times the December 17 writer over eight runs on the lane's Mac
+ *      (Node 24.15, clock pinned; 32 hands 0.099 to 0.109 ms against 0.063 to 0.072 ms, the round's reset
+ *      included): about 1.2 microseconds more per hand saved, the queue's own bookkeeping. BAR 2.5. One
+ *      synchronous file call in the path (tens of microseconds) would read above 8.
+ *   B. a hand HELD (the open-write ceiling here; a rest takes the same path): MEASURED 0.90 to 0.93 of the
  *      December 17 writer sending the same 512 hands (32 sent and 480 held against 512 sent). BAR 1.25: holding a
- *      hand never costs the hand save more than sending one did.
+ *      hand does not cost the hand save more than sending one did.
  *   C. the writer and its spill make no synchronous file call, and nothing on the decision path imports them.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 
 const db = vi.hoisted(() => ({ opened: 0 }));
@@ -71,29 +72,38 @@ const IDS = Array.from(
   (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 );
 
-/** The synchronous work of one call of the writer as it stood on 2026-12-17 (#13571), line for line. */
-let inFlight = 0;
-let minuteStartedAt = 0;
-let minuteRows = 0;
-const restUntil = 0;
-function writerOfDecember17(handId: string): void {
-  const row = horseDecisionRecordRow(handId, META, RECORDS, ROSTER);
-  if (row === null) return;
-  const now = Date.now();
-  if (now < restUntil) return;
-  if (now - minuteStartedAt >= 60_000) {
-    minuteStartedAt = now;
-    minuteRows = 0;
-  }
-  minuteRows += 1;
-  inFlight += 1;
-  void supabase
-    .from(HORSE_DECISION_RECORDS_TABLE)
-    .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
-    .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS));
-}
-
 describe('LAW: holding a decision record costs the hand save no more than sending it did', () => {
+  // One fixed instant for both sides: the writer and the December 17 reference read the same pinned clock, so
+  // neither a ceiling's minute nor a rest can start inside a measured round.
+  beforeAll(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 18, 2, 30, 0));
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** The synchronous work of one call of the writer as it stood on 2026-12-17 (#13571), line for line. */
+  let inFlight = 0;
+  let minuteStartedAt = 0;
+  let minuteRows = 0;
+  const restUntil = 0;
+  function writerOfDecember17(handId: string): void {
+    const row = horseDecisionRecordRow(handId, META, RECORDS, ROSTER);
+    if (row === null) return;
+    const now = Date.now();
+    if (now < restUntil) return;
+    if (now - minuteStartedAt >= 60_000) {
+      minuteStartedAt = now;
+      minuteRows = 0;
+    }
+    minuteRows += 1;
+    inFlight += 1;
+    void supabase
+      .from(HORSE_DECISION_RECORDS_TABLE)
+      .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
+      .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS));
+  }
+
   it('A. a hand sent at once stays within the cost of the writer of December 17 (ratio under 2.5)', () => {
     const SENT = HORSE_DECISION_RECORDS_IN_FLIGHT_MAX;
     const subject = () => {
@@ -136,7 +146,7 @@ describe('LAW: holding a decision record costs the hand save no more than sendin
   });
 
   it('C. no synchronous file call in the writer or its spill, and the decision path never imports them', () => {
-    const here = new URL('.', import.meta.url).pathname;
+    const here = fileURLToPath(new URL('.', import.meta.url));
     for (const file of ['HorseDecisionRecords.ts', 'HorseDecisionRecordsSpill.ts']) {
       const src = readFileSync(join(here, file), 'utf8');
       expect(src, file).not.toMatch(/\b\w+Sync\s*\(/);

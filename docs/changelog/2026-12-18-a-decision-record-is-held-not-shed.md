@@ -91,7 +91,7 @@ at 0 from the first scrape). `HorseBrainDecisionRecordsLost` is unchanged (10 lo
   held rows are replayed oldest first and equal the rows a healthy writer sends; the disk spill pages out and back in
   order; a restarted process adopts its predecessor's segments; overflow drops the arriving hand only, counted.
 - `server/src/services/aHeldDecisionRecordCostsTheHandSaveNothingMore.law.test.ts`: the hand save's cost against the
-  December 17 writer (sent 1.45 to 1.52 times, bar 2.5; held 0.82 to 0.88, bar 1.25), no synchronous file call, no
+  December 17 writer (sent 1.50 to 1.61 times, bar 2.5; held 0.90 to 0.93, bar 1.25), no synchronous file call, no
   importer on the decision path.
 - `tests/monitoring/horse-decision-records-lost.test.yml`: both alerts.
 

@@ -181,6 +181,8 @@ interface Held {
   refusals: number;
   /** True once the row has waited for any reason. */
   late: boolean;
+  /** The write that is open for this row, while one is. It never rejects. */
+  sending?: Promise<number>;
 }
 
 /** Oldest rows, in memory, in arrival order; `headAt` is the next to send. */
@@ -332,6 +334,7 @@ function accept(item: Held): void {
 function putBack(item: Held): void {
   memoryDecisions += item.row.decisions.length;
   item.late = true;
+  item.sending = undefined;
   let at = headAt;
   while (at < head.length && head[at].seq < item.seq) at += 1;
   head.splice(at, 0, item);
@@ -353,7 +356,44 @@ function moveRows(): void {
   if (spillBusy) return;
   const mine = generation;
   const now = Date.now();
-  // Page the oldest of the tail out, a full segment at a time.
+  // Bring the oldest rows back first when the head has run down: from the disk, or from the tail when nothing
+  // older is on disk or on its way there.
+  if (headRows() <= HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) {
+    if ((spill?.rows ?? 0) > 0) {
+      spillBusy = true;
+      const onDisk = theSpill().rows;
+      const reading = theSpill().readOldest();
+      readingRows = onDisk - theSpill().rows;
+      void reading.then((read) => {
+        if (mine !== generation) return;
+        spillBusy = false;
+        readingRows = 0;
+        if (read) {
+          noteLost('spill_failed', read.lost);
+          tally.spillRowsTaken += read.taken;
+          const seqs = read.adopted ? null : (spilledSeqs.shift() ?? null);
+          read.rows.forEach((row, at) => {
+            if (!row || typeof row.hand_id !== 'string' || !Array.isArray(row.decisions)) {
+              noteLost('spill_failed');
+              return;
+            }
+            // Older than anything in memory behind the head: they join the head, in the order they were written,
+            // under the arrival numbers they were paged out with.
+            memoryDecisions += row.decisions.length;
+            head.push({ seq: seqs?.[at] ?? ++adoptedSeq, row, refusals: 0, late: true });
+          });
+        }
+        pump();
+      });
+      return;
+    }
+    if (writingRows === 0 && tail.length > 0) {
+      // Nothing older is on disk: the tail is next in line and goes straight to the head.
+      const room = HORSE_DECISION_RECORDS_HOLD_HEAD_MAX - headRows();
+      for (const item of tail.splice(0, room)) head.push(item);
+    }
+  }
+  // Page the oldest of the tail out, a full segment at a time (older rows are ahead of it: a full head or the disk).
   if (
     tail.length >= HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS &&
     now >= spillRefusedUntil &&
@@ -378,42 +418,6 @@ function moveRows(): void {
         }
         pump();
       });
-    return;
-  }
-  // Bring the oldest rows back when the head has run down.
-  if (headRows() > HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) return;
-  if ((spill?.rows ?? 0) > 0) {
-    spillBusy = true;
-    const onDisk = theSpill().rows;
-    const reading = theSpill().readOldest();
-    readingRows = onDisk - theSpill().rows;
-    void reading.then((read) => {
-      if (mine !== generation) return;
-      spillBusy = false;
-      readingRows = 0;
-      if (read) {
-        noteLost('spill_failed', read.lost);
-        tally.spillRowsTaken += read.taken;
-        const seqs = read.adopted ? null : (spilledSeqs.shift() ?? null);
-        read.rows.forEach((row, at) => {
-          if (!row || typeof row.hand_id !== 'string' || !Array.isArray(row.decisions)) {
-            noteLost('spill_failed');
-            return;
-          }
-          // Older than anything in memory behind the head: they join the head, in the order they were written,
-          // under the arrival numbers they were paged out with.
-          memoryDecisions += row.decisions.length;
-          head.push({ seq: seqs?.[at] ?? ++adoptedSeq, row, refusals: 0, late: true });
-        });
-      }
-      pump();
-    });
-    return;
-  }
-  if (writingRows === 0 && tail.length > 0 && headRows() < HORSE_DECISION_RECORDS_HOLD_HEAD_MAX) {
-    // Nothing older is on disk: the tail is next in line.
-    const room = HORSE_DECISION_RECORDS_HOLD_HEAD_MAX - headRows();
-    for (const item of tail.splice(0, room)) head.push(item);
   }
 }
 
@@ -493,8 +497,7 @@ function adoptLeftovers(): Promise<void> {
 }
 
 /** Sends what may be sent now, oldest first. Synchronous up to each write's own first await; never throws. */
-function pump(only?: Held): Promise<number> | null {
-  let mine: Promise<number> | null = null;
+function pump(): void {
   try {
     for (;;) {
       if (headRows() === 0) {
@@ -525,15 +528,14 @@ function pump(only?: Held): Promise<number> | null {
       const item = takeOldest();
       minuteRows += 1;
       inFlight += 1;
-      const sent = send(item);
-      if (item === only) mine = sent;
+      // Kept on the row (send never rejects): the hand save that offered it reads its own write's result.
+      item.sending = send(item);
     }
     if (heldRows() === 0) draining = false;
     else moveRows();
   } catch {
     /* the hold never throws into a hand save */
   }
-  return mine;
 }
 
 /**
@@ -571,8 +573,8 @@ export async function writeHorseDecisionRecords(
     const now = Date.now();
     const item: Held = { seq: ++seq, row, refusals: 0, late: false };
     accept(item);
-    const sent = pump(item);
-    if (sent !== null) return await sent;
+    pump();
+    if (item.sending !== undefined) return await item.sending;
     item.late = true;
     if (now < restUntil || restMs > 0) tally.heldResting += 1;
     else if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) tally.heldPerMinute += 1;
