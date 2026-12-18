@@ -16,11 +16,14 @@ const d = 'diamonds';
 const s = 'spades';
 const cl = 'clubs';
 
-const icmRisk = HorseLogic.__testables.icmRisk as (
+/** icmRisk takes the hero's chips (2026-12-17); these cases are written in big blinds. */
+const icmRiskOnChips = HorseLogic.__testables.icmRisk as (
   gs: HorseGameStateV2,
-  stackBB: number,
+  heroChips: number,
   useV16?: boolean
 ) => number;
+const icmRisk = (gs: HorseGameStateV2, stackBB: number, useV16?: boolean): number =>
+  icmRiskOnChips(gs, stackBB * gs.bigBlind, useV16);
 
 describe('V16 real ICM', () => {
   const baseGs = (stacks: number[], payoutPct: number[]): HorseGameStateV2 =>

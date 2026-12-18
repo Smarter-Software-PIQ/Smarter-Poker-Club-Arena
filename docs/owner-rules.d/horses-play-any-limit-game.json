@@ -1,0 +1,9 @@
+{
+  "id": "horses-play-any-limit-game",
+  "rule": "Horses play any limit game",
+  "words": "5/10 IS LIMIT NOT NO LIMIT, THE STAKES BUY INS ARE LOWER TO WHAT 20 BIGS I THINK? HORSES ARE ALLOWED TO PLAY ANY LIMIT GAME, REGUARDLESS OF THE '1/2 LIMIT' LAW. THAT SHOULD NEVER APPLY TO LIMIT GAMES",
+  "wordsKind": "verbatim",
+  "date": "2026-11-29",
+  "dateSource": "earliest commit of the law (ef135f8a0); the law does not state the date of the order",
+  "law": "server/src/services/horsesPlayAnyLimitGame.law.test.ts"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "every-game-is-a-must-move-game",
+  "rule": "Every game is a must move game",
+  "words": "NO ALL CLASSIC GAMES ARE ALSO MUST MOVE GAMES. THEY JUST DON'T MOVE TO LIGHTNING. EVERY SINGLE GAME IS A MUST MOVE GAME, IF THEY ARE LABELED AS 'LIGHTNING' THEY CONVERT WHEN ENOUGH PLAYERS JOIN.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-07",
+  "dateSource": "stated in the law",
+  "law": "tests/every-game-is-a-must-move-game.law.test.ts"
+}

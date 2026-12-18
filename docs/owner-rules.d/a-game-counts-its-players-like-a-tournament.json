@@ -1,0 +1,9 @@
+{
+  "id": "a-game-counts-its-players-like-a-tournament",
+  "rule": "A game counts its players like a tournament",
+  "words": "0/6 SHOULD NEVER BE A THING ON MUST MOVE GAMES, IT SHOULD ACT LIKE A TOURNAMENT COUNTER, AND COUNT HOW MANY PLAYERS ARE INSIDE THIS GAME TYPE.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-04",
+  "dateSource": "earliest commit of the law (f11e193f4); the law does not state the date of the order",
+  "law": "tests/a-game-counts-its-players-like-a-tournament.law.test.ts"
+}

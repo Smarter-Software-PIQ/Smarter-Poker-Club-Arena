@@ -1,0 +1,9 @@
+{
+  "id": "the-floor-is-full",
+  "rule": "The floor is full",
+  "words": "HORSES CAN FILL ALL SEATS, AND ONLY 'GET UP' WHEN A REAL HUMAN IS ON THE WAITING LIST FOR 75% OF ALL GAMES. THE OTHER 25% OF GAMES SHOULD HAVE ANYWHERE FROM ONE, TO A FULL GAME. IT SHOULD BE SPARATIC, BUT HORSES NEED TO BE OCCUPYING AT LEAST 75% OF ALL SEATS IN THE CASH GAMES, AND THEY SHOULD BE PLAYING 4 TABLES AT ONCE!",
+  "wordsKind": "verbatim",
+  "date": "2026-09-02",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/theFloorIsFull.law.test.ts"
+}

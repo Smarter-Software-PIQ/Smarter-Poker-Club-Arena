@@ -1,0 +1,9 @@
+{
+  "id": "a-called-name-keeps-its-place",
+  "rule": "A called name keeps its place",
+  "words": "Horses need to join waiting lists. All games should not be 'full with no waiting lists' in fact there should always be one-seats open if there is no waiting lists ... MAKE SURE THIS FUNCTIONALITY IS FULLY UPDATED AND CORRECTED",
+  "wordsKind": "verbatim",
+  "date": "2026-11-23",
+  "dateSource": "earliest commit of the law (ffec83e5d); the law does not state the date of the order",
+  "law": "server/src/services/aCalledNameKeepsItsPlace.law.test.ts"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "a-full-game-always-has-a-waiting-list",
+  "rule": "A full game always has a waiting list",
+  "words": "Horses need to join waiting lists. All games should not be 'full with no waiting lists' in fact there should always be one-seats open if there is no waiting lists correct that logic and functionality for No Limit Holdem games. MAKE SURE THIS FUNCTIONALITY IS FULLY UPDATED AND CORRECTED.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-22",
+  "dateSource": "earliest commit of the law (a0a85b117); the law does not state the date of the order",
+  "law": "server/src/services/aFullGameAlwaysHasAWaitingList.law.test.ts"
+}

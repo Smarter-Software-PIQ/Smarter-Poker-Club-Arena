@@ -1,0 +1,9 @@
+{
+  "id": "the-mobile-lobby-chrome-stays-fixed",
+  "rule": "The mobile lobby chrome stays fixed",
+  "words": "shouldn't say LOADING BALANC. It should just have 5 BALANCES or how ever many wallets that user has only.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-09",
+  "dateSource": "earliest commit of the law (ad1324e11); the law does not state the date of the order",
+  "law": "tests/the-mobile-lobby-chrome-stays-fixed.law.test.ts"
+}
