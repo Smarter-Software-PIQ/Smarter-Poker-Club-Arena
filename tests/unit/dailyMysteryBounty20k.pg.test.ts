@@ -1,0 +1,310 @@
+/**
+ * THE DAILY 100 CHIP MYSTERY BOUNTY, 9:00 PM CHICAGO, 20K GUARANTEED (2026-12-18).
+ *
+ * Owner: "100 chip daily mystery bounty at 9pm cst 50% of prize pool goes to
+ * the mystery bounty pool like always. 20k guarantee". Native PostgreSQL proof
+ * of the migration below on a catalog with production's shape (145 entries,
+ * 22 active, 186 weekly starts, 260,250 weekly GTD).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const ROOT = resolve(__dirname, '../..');
+const MIG = readFileSync(
+  join(ROOT, 'supabase/migrations/20261218170258_daily_9_pm_100_chip_mystery_bounty_20k.sql'),
+  'utf8'
+);
+
+const bin = [
+  process.env.PG_BIN,
+  process.env.PG17_BINDIR,
+  '/opt/homebrew/opt/postgresql@17/bin',
+  '/opt/homebrew/bin',
+  '/usr/lib/postgresql/18/bin',
+  '/usr/lib/postgresql/17/bin',
+  '/usr/lib/postgresql/16/bin',
+  '/usr/bin',
+].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
+
+const scratchParent =
+  process.env.PG_SCRATCH_PARENT ||
+  process.env.RUNNER_TEMP ||
+  (existsSync('/Volumes/SmarterWork/agent-work/extreme-capacity')
+    ? '/Volumes/SmarterWork/agent-work/extreme-capacity'
+    : tmpdir());
+
+const UNION = 'fade0000-0000-0000-0000-000000000001';
+const NEW_ID = 'a70c1028-2100-4000-9000-000000000001';
+const KNOCKOUT = '296696e7-7789-44f7-85bc-35b2911ef5cd';
+const TEMPLATE = '255eb83a-6c6d-4757-b04e-e659885705d0';
+const FEEDERS = ['f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'];
+
+let scratch = '';
+let started = false;
+const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
+for (const k of Object.keys(env)) if (k.startsWith('PG')) delete env[k];
+
+function psql(db: string, sql: string) {
+  const r = spawnSync(
+    `${bin}/psql`,
+    [
+      '-h',
+      join(scratch, 's'),
+      '-p',
+      '5432',
+      '-U',
+      'postgres',
+      '-d',
+      db,
+      '-X',
+      '-q',
+      '-A',
+      '-t',
+      '-v',
+      'ON_ERROR_STOP=1',
+    ],
+    { input: sql, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024 }
+  );
+  return {
+    status: r.status ?? 1,
+    out: (r.stdout ?? '') + (r.stderr ?? ''),
+    stdout: (r.stdout ?? '').trim(),
+  };
+}
+function ok(db: string, sql: string) {
+  const r = psql(db, sql);
+  expect(r.status, r.out.slice(-3000)).toBe(0);
+  return r.stdout;
+}
+
+const uuid = (n: number) => `93000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+const entry = (
+  id: string,
+  name: string,
+  active: boolean,
+  days: number[],
+  times: string[],
+  config: Record<string, unknown> = {}
+) => ({
+  id,
+  name,
+  active,
+  club_id: UNION,
+  union_id: UNION,
+  time_zone: 'America/Chicago',
+  description: 'Owner Weekly Schedule, November 7, 2026',
+  days_of_week: days,
+  start_times_utc: times,
+  interval_minutes: null,
+  config: { name, ...config },
+});
+
+function catalog() {
+  const six = ['06:15', '09:15', '11:45', '14:45', '19:45', '23:45'];
+  const out = [
+    ...FEEDERS.map((id) => entry(id, 'Nightly 35K Satellite 5', true, ALL, six)),
+    entry(KNOCKOUT, 'Monday Knockout', true, [1], ['21:00'], { buyIn: 30, guaranteedPrize: 750 }),
+    entry(TEMPLATE, 'Sunday Night Mystery Bounty', false, [0], ['20:00'], {
+      type: 'mystery_bounty',
+      buyIn: 50,
+      bountyAmount: 25,
+      guaranteedPrize: 2500,
+      startingStack: 10000,
+      mysteryBountyPoolPercent: 100,
+      midwaySourceScheduleId: TEMPLATE,
+      midwayWeeklyTerms: {
+        name: 'Sunday Night Mystery Bounty',
+        game_type: 'NLH',
+        is_mystery_bounty: true,
+        is_pinned: false,
+        buy_in_amount: 45,
+        buy_in_fee: 5,
+        rebuy_cost: 50,
+        addon_cost: 50,
+        bounty_amount: 25,
+        guaranteed_prize: 2500,
+        starting_chips: 10000,
+        late_reg_levels: 10,
+        mystery_bounty_min: 12.5,
+        mystery_bounty_max: 250,
+        mystery_bounty_pool_percent: 100,
+      },
+    }),
+  ];
+  // 19 more active series: 13 x 5 days + 6 x 6 days = 101 starts, 259,500 GTD.
+  for (let i = 0; i < 19; i += 1) {
+    const days = i < 13 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
+    out.push(
+      entry(uuid(i + 1), `Active Series ${i + 1}`, true, days, ['12:00'], {
+        guaranteedPrize: i === 18 ? 43250 : 0,
+      })
+    );
+  }
+  while (out.length < 145)
+    out.push(entry(uuid(500 + out.length), `Retired ${out.length}`, false, [1], ['21:00']));
+  return out;
+}
+
+function bootstrap(db: string, withRows: boolean) {
+  ok(
+    db,
+    `
+    DO $r$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+    END $r$;
+    CREATE TABLE public.tournaments (id uuid PRIMARY KEY, schedule_id uuid, start_time timestamptz);
+    CREATE TABLE public.tournament_schedules (
+      id uuid PRIMARY KEY, club_id uuid NOT NULL, union_id uuid, name text NOT NULL,
+      active boolean NOT NULL DEFAULT true, time_zone text, description text,
+      days_of_week integer[] NOT NULL DEFAULT '{}', start_times_utc text[] NOT NULL DEFAULT '{}',
+      interval_minutes integer, config jsonb NOT NULL DEFAULT '{}', created_by uuid,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE FUNCTION public.fn_ca_midway_weekly_catalog() RETURNS jsonb LANGUAGE sql STABLE
+      AS $f$ SELECT $c$${JSON.stringify(catalog())}$c$::jsonb $f$;
+    -- Production's a01 board trigger, reduced to what it does for a catalog row.
+    CREATE FUNCTION public.board() RETURNS trigger LANGUAGE plpgsql AS $f$
+    DECLARE owned jsonb;
+    BEGIN
+      SELECT value INTO owned FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog())
+       WHERE value->>'id' = NEW.id::text;
+      IF owned IS NOT NULL THEN NEW := jsonb_populate_record(NEW, owned); END IF;
+      RETURN NEW;
+    END $f$;
+    CREATE TRIGGER a01 BEFORE INSERT OR UPDATE ON public.tournament_schedules
+      FOR EACH ROW EXECUTE FUNCTION public.board();
+    ${
+      withRows
+        ? `INSERT INTO public.tournament_schedules (id, club_id, union_id, name)
+           SELECT (e->>'id')::uuid, (e->>'club_id')::uuid, (e->>'union_id')::uuid, e->>'name'
+             FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e;`
+        : ''
+    }`
+  );
+}
+
+describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native PG)', () => {
+  beforeAll(() => {
+    mkdirSync(scratchParent, { recursive: true });
+    scratch = mkdtempSync(join(scratchParent, 'pg-mystery20k-'));
+    mkdirSync(join(scratch, 's'));
+    execFileSync(
+      `${bin}/initdb`,
+      ['-D', join(scratch, 'd'), '-U', 'postgres', '-A', 'trust', '--no-sync', '-E', 'UTF8'],
+      {
+        env,
+        stdio: 'pipe',
+      }
+    );
+    execFileSync(
+      `${bin}/pg_ctl`,
+      [
+        '-D',
+        join(scratch, 'd'),
+        '-l',
+        join(scratch, 'pg.log'),
+        '-o',
+        `-k ${join(scratch, 's')} -h "" -p 5432`,
+        '-w',
+        'start',
+      ],
+      { env, stdio: 'pipe' }
+    );
+    started = true;
+    ok('postgres', 'CREATE DATABASE board; CREATE DATABASE empty_board; CREATE DATABASE posted;');
+    bootstrap('board', true);
+    bootstrap('empty_board', false);
+    bootstrap('posted', true);
+  }, 60_000);
+
+  afterAll(() => {
+    if (started && bin) {
+      try {
+        execFileSync(`${bin}/pg_ctl`, ['-D', join(scratch, 'd'), '-m', 'immediate', 'stop'], {
+          env,
+          stdio: 'pipe',
+        });
+      } catch {
+        /* already stopped */
+      }
+    }
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const others = `SELECT md5(string_agg((to_jsonb(s) - 'updated_at')::text, ',' ORDER BY id))
+      FROM public.tournament_schedules s WHERE id NOT IN ('${NEW_ID}','${KNOCKOUT}')`;
+
+  it('installs on the schema-only rehearsal copy, and adds no row there', () => {
+    ok('empty_board', MIG);
+    expect(ok('empty_board', 'SELECT count(*) FROM public.tournament_schedules')).toBe('0');
+  });
+
+  it('posts the event daily at 21:00 with half of each entry as the bounty, and changes only the Knockout start', () => {
+    const before = ok('board', others);
+    ok('board', MIG);
+    const row = JSON.parse(
+      ok('board', `SELECT to_jsonb(s) FROM public.tournament_schedules s WHERE id = '${NEW_ID}'`)
+    );
+    expect(row).toMatchObject({
+      name: '100 Chip Mystery Bounty - 20K GTD (NLH)',
+      active: true,
+      time_zone: 'America/Chicago',
+      days_of_week: ALL,
+      start_times_utc: ['21:00'],
+    });
+    expect(row.config).toMatchObject({
+      name: row.name,
+      buyIn: 100,
+      bountyAmount: 50,
+      guaranteedPrize: 20000,
+      startingStack: 10000,
+      midwaySourceScheduleId: NEW_ID,
+    });
+    const t = row.config.midwayWeeklyTerms;
+    expect(t).toMatchObject({
+      name: row.name,
+      is_pinned: true,
+      is_mystery_bounty: true,
+      guaranteed_prize: 20000,
+      rebuy_cost: 100,
+      addon_cost: 100,
+      starting_chips: 10000,
+      late_reg_levels: 10,
+      mystery_bounty_pool_percent: 100,
+    });
+    expect(t.buy_in_amount + t.buy_in_fee).toBe(100);
+    expect(t.bounty_amount).toBe((t.buy_in_amount + t.buy_in_fee) / 2);
+    expect(
+      ok(
+        'board',
+        `SELECT start_times_utc::text || days_of_week::text || (config->>'guaranteedPrize')
+           FROM public.tournament_schedules WHERE id = '${KNOCKOUT}'`
+      )
+    ).toBe('{21:30}{1}750');
+    expect(ok('board', others)).toBe(before);
+  });
+
+  it('refuses a second install', () => {
+    const r = psql('board', MIG);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
+  });
+
+  it('refuses when a Monday Knockout is already posted at the old time, and leaves the board alone', () => {
+    ok(
+      'posted',
+      `INSERT INTO public.tournaments VALUES (gen_random_uuid(), '${KNOCKOUT}', now() + interval '1 day')`
+    );
+    const r = psql('posted', MIG);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('MONDAY_KNOCKOUT_ALREADY_POSTED_AT_THE_OLD_TIME');
+    expect(
+      ok('posted', `SELECT count(*) FROM public.tournament_schedules WHERE id = '${NEW_ID}'`)
+    ).toBe('0');
+  });
+});
