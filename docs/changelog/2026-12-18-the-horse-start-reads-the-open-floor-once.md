@@ -19,3 +19,4 @@ What the rule says is unchanged.
 
 - Law `tests/the-horse-start-reads-the-open-floor-once.law.test.ts` refuses a per-table ask, a history scan for the dwell, a probe over tournament history and a wall-clock abort.
 - The ordinary-migration rehearsal check (#13689) proves a migration on production's schema before merge, but that copy has no rows, so this law is what guards the row-count trap.
+- `tests/a-feeder-the-hourly-cap-would-refuse-is-not-opened.law.test.ts` chose "the latest migration that names `FUNCTION public.fn_cash_hourly_table_admissions(`" as the one that defines it, so a GRANT or REVOKE line counted as a definition and the law read a file with no body. It now counts only `CREATE [OR REPLACE] FUNCTION`.
