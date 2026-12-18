@@ -1,0 +1,3 @@
+# tests/a-lead-can-never-be-resubscribed-and-no-browser-reaches-lead-capture.law.test.ts
+
+The Facebook lead-capture functions (migration 20261218031046) stay in smarter_private with EXECUTE revoked from PUBLIC, anon and authenticated, are reached only by the lead-capture Edge Function (which reads only SUPABASE_DB_URL), check the key fingerprint first, never re-subscribe anyone who opted out of the marketing list, and create no SMS list row. Since migration 20261218135730, public.newsletter_subscribers stores every address lowercased and trimmed (trigger plus validated CHECK), so an opt-out matches in any letter case, and a lead STOP writes source 'unsubscribe', the record keep links and the subscribe API recognise as an explicit opt-out.

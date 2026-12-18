@@ -7999,6 +7999,8 @@ export abstract class ServerTableEngineBase {
     if (!this.lifecycleCanMutate()) return;
     await this.reportAbsentLightningPlayersWithoutSocket();
     if (!this.lifecycleCanMutate()) return;
+    await this.reportLightningPlayersConnectedOnlyAtTheirAnchor();
+    if (!this.lifecycleCanMutate()) return;
     await this.standUpPlayersWhosePoolSessionEnded();
     if (!this.lifecycleCanMutate()) return;
     await this.standUpExpiredLightningSitOuts();
@@ -8104,6 +8106,38 @@ export abstract class ServerTableEngineBase {
    * ServerTableEngineDealing overrides this; the base holds nothing.
    */
   protected async reportAbsentLightningPlayersWithoutSocket(): Promise<void> {
+    /* ServerTableEngineDealing owns it; see its override. */
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  A PLAYER CONNECTED ONLY AT THEIR ANCHOR KEEPS THE FIVE-MINUTE CLOCK (2026-12-18)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * The rule above speaks for a player with no socket anywhere. A player whose
+   * client stayed on THIS table's socket and never opened their Lightning room
+   * was the opposite case and had no limit at all: matching withholds them
+   * (LightningPresence, "present in the room"), and the presence door kept the
+   * reaper's clock off for as long as this socket was live. Measured
+   * 2026-12-17: converted from MUST MOVE at 20:59:36 Chicago, 46 minutes and 0
+   * hands in the pool, removed only after the anchor socket dropped at
+   * 21:42:52; and about two hours the same way on 2026-12-11.
+   *
+   * The owner's rule is five minutes away, then removed
+   * (DisconnectEngine.SITOUT_MAX_MS). So each parked pass looks at every
+   * seated player this engine sees connected and tells the Lightning registry;
+   * the registry times the anchor-only stretch (LightningAnchorOnlyClock) and,
+   * once it has lasted the grace (the five minutes less the reaper's own
+   * timeout) and the open pool session is still unstamped, the player is
+   * reported `disconnected` through the SAME presence reporter a closing room
+   * socket uses. The database reaper then exits the session by its ordinary
+   * path. One rule for every player (CLAUDE.md 10.5); never during a
+   * conversion; and a platform freeze restarts every clock (section 13 rule
+   * 4: a deadline is thawed, not burned).
+   *
+   * ServerTableEngineDealing overrides this; the base holds nothing.
+   */
+  protected async reportLightningPlayersConnectedOnlyAtTheirAnchor(): Promise<void> {
     /* ServerTableEngineDealing owns it; see its override. */
   }
 

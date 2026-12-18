@@ -124,10 +124,14 @@ import {
   lightningUnstampedPoolSessions,
 } from '../services/supabase/lightningAnchor.js';
 import {
+  clearLightningAnchorOnlyPlayer,
   isLightningPlayerConnectedAnywhere,
+  observeLightningAnchorOnlyPlayer,
   readCoalescedUnstampedLightningPoolSessions,
+  reportLightningAnchorOnlyPlayerOverdue,
   reportLightningAnchorPlayerAbsent,
   reportLightningEngineInputDeviceLive,
+  restartLightningAnchorOnlyClocks,
 } from '../lightning/LightningEngineInputDevice.js';
 import { nextHandGap } from './nextHandGapRecorder.js';
 import { isClusterHaltedSample } from './NextHandGap.js';
@@ -7425,6 +7429,123 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         console.log(
           `[ServerTableEngine:${this.tableId}] ${current.username}'s Lightning disconnect ` +
             `reported: absent at anchor with no live Lightning room socket`
+        );
+      }
+    }
+  }
+
+  /** When the parked pass last looked for players connected only at this anchor. */
+  protected anchorOnlyCheckedAt = 0;
+
+  /**
+   * The parked anchor's answer for a seated player whose client is connected
+   * HERE and nowhere their Lightning hand is played (2026-12-18; see the base
+   * hook for the measurement). This engine only says whom it sees connected;
+   * the Lightning registry decides who is anchor-only (a positive connected
+   * observation that is not the seat's input device, no live room socket, not
+   * quarantined) and keeps the grace clock. A player whose stretch has lasted
+   * the grace and whose open pool session is still unstamped is reported
+   * `disconnected` through the presence reporter, once per stretch.
+   *
+   * One rule for every player (CLAUDE.md 10.5): this method reads no player
+   * identity. A seat whose input device is this engine is connected on its
+   * own device, so the registry never names it anchor-only.
+   *
+   * Not on this clock: a seat that the seat row and this engine both say is
+   * sat out (standUpExpiredLightningSitOuts already runs the same five minutes
+   * on exactly that seat), a seat that is leaving, a busted seat and a
+   * blinded-off seat (each has its own way out). Never during a
+   * conversion. A platform freeze restarts every clock, so a maintenance
+   * break never runs one down (CLAUDE.md 13 rules 4 and 5). Zero database
+   * reads until somebody is actually due, and nothing at all when the pool
+   * cannot be read or the port is unwired (fail-closed).
+   */
+  protected override async reportLightningPlayersConnectedOnlyAtTheirAnchor(): Promise<void> {
+    if (this.isTournamentTable()) return;
+    const clusterId = this.tableInfo?.cluster_id ? String(this.tableInfo.cluster_id) : '';
+    if (!clusterId) return;
+    if (isMaintenanceFrozen()) {
+      // Thawed, not burned: the frozen interval is never counted against a player.
+      restartLightningAnchorOnlyClocks();
+      return;
+    }
+    if (this.lightningObserverCluster() !== clusterId) {
+      // Not (or not yet) Lightning at this anchor: nobody seated here is
+      // "connected only at their anchor", and no stretch survives into the
+      // next time the Cluster is.
+      for (const p of this.seatedPlayers) clearLightningAnchorOnlyPlayer(clusterId, p.user_id);
+      return;
+    }
+    const now = Date.now();
+    if (now - (this.anchorOnlyCheckedAt || 0) < ServerTableEngineDealing.ENGINE_PRESENCE_CHECK_MS)
+      return;
+    this.anchorOnlyCheckedAt = now;
+
+    const connectedHere = (p: SeatedPlayer): boolean => {
+      const fsm = this.disconnectEngine.getFsmState(this.tableId, p.user_id);
+      return (
+        presenceFromFsm(
+          fsm?.state ?? null,
+          this.disconnectEngine.isConnected(this.tableId, p.user_id)
+        ) === 'connected'
+      );
+    };
+    // A sat-out seat is on the cash sit-out clock only when the seat row and
+    // this engine's memory AGREE that it is sat out (that clock demands both).
+    // When they disagree no other clock owns the seat, so this one runs.
+    const onAnotherClock = (p: SeatedPlayer): boolean =>
+      Number(p.stack) <= 0 ||
+      p.leave_pending === true ||
+      this.leaveHeldByClock.has(p.user_id) ||
+      this.isBlindedOff(p.user_id) ||
+      (p.is_sitting_out === true &&
+        this.disconnectEngine.getFsmState(this.tableId, p.user_id)?.state === 'SAT_OUT');
+
+    const due: SeatedPlayer[] = [];
+    for (const p of this.seatedPlayers) {
+      if (!connectedHere(p)) {
+        // This anchor is not the witness. The stretch ends unless another
+        // anchor of the Cluster still sees the player anchor-only.
+        clearLightningAnchorOnlyPlayer(clusterId, p.user_id, true);
+        continue;
+      }
+      if (onAnotherClock(p)) {
+        clearLightningAnchorOnlyPlayer(clusterId, p.user_id);
+        continue;
+      }
+      if (observeLightningAnchorOnlyPlayer(clusterId, p.user_id)) due.push(p);
+    }
+    if (due.length === 0) return;
+
+    const dueIds = due.map((p) => p.user_id);
+    let unstamped: Map<string, string>;
+    try {
+      const coalesced = readCoalescedUnstampedLightningPoolSessions(clusterId, dueIds);
+      unstamped = await this.withStepBudget(
+        'lightning_anchor_only_read',
+        ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
+        coalesced ?? lightningUnstampedPoolSessions(clusterId, dueIds)
+      );
+    } catch (err) {
+      // Could not tell: nobody is reported on a guess; the next ask reads again.
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.lightning_anchor_only_read');
+      return;
+    }
+    if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    if (this.lightningObserverCluster() !== clusterId) return;
+
+    for (const candidate of due) {
+      // Only a player holding an open pool session the database has not stamped.
+      if (!unstamped.has(candidate.user_id)) continue;
+      // Re-read the live seat after the await; the registry re-checks the rest.
+      const current = this.seatedPlayers.find(
+        (p) => p.user_id === candidate.user_id && p.occupancy_id === candidate.occupancy_id
+      );
+      if (!current || !connectedHere(current) || onAnotherClock(current)) continue;
+      if (reportLightningAnchorOnlyPlayerOverdue(clusterId, current.user_id)) {
+        console.log(
+          `[ServerTableEngine:${this.tableId}] ${current.username}'s Lightning disconnect ` +
+            `reported: connected only at this anchor past the away grace, Lightning room never opened`
         );
       }
     }

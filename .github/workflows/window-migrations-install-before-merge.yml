@@ -166,6 +166,8 @@ jobs:
             scripts/ci/ubuntu-apt-mirror.py
             scripts/ci/ubuntu-apt-mirrors.txt
             scripts/verification-harness/leaderboard-native-function-batch.mjs
+            scripts/ci/rehearsal-reference-rows.json
+            scripts/ci/rehearsal_reference_rows.py
           sparse-checkout-cone-mode: false
       - name: Build the Backup engine's batched read-only export client
         run: |
@@ -194,6 +196,9 @@ jobs:
             -c "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.schemaname, t.relname), '[]'::json) FROM (SELECT s.schemaname, s.relname, GREATEST(COALESCE(c.reltuples, 0)::bigint, s.n_live_tup)::bigint AS est_rows, pg_relation_size(s.relid)::bigint AS rel_bytes, GREATEST(COALESCE(c.relpages, 0), 0)::bigint AS rel_pages FROM pg_stat_user_tables s JOIN pg_catalog.pg_class c ON c.oid = s.relid WHERE s.schemaname IN ('public', 'smarter_private')) t" \
             > "$RUNNER_TEMP/out/table-stats.json"
           [ -s "$RUNNER_TEMP/out/table-stats.json" ]
+          # The few code-pinning rows a migration's own guard reads (function
+          # signatures and md5s only; scripts/ci/rehearsal-reference-rows.json).
+          PSQL=/usr/lib/postgresql/17/bin/psql python3 scripts/ci/rehearsal_reference_rows.py capture "$RUNNER_TEMP/out/reference-rows.json"
           # Same flags and bound as the Backup engine's nightly export.
           PGOPTIONS='-c default_transaction_read_only=on' LD_LIBRARY_PATH="$PG_LIB" timeout 270 "$PG_DUMP" "$DATABASE_URL" \
             --schema-only --no-owner --lock-wait-timeout=2000 -Fc \
@@ -206,6 +211,7 @@ jobs:
             ${{ runner.temp }}/out/schema.dump
             ${{ runner.temp }}/out/installed.txt
             ${{ runner.temp }}/out/table-stats.json
+            ${{ runner.temp }}/out/reference-rows.json
           if-no-files-found: error
           retention-days: 1
 
@@ -308,7 +314,7 @@ jobs:
         run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
       - name: Restore production's schema into a throwaway database
         if: needs.scope.outputs.rehearse == 'true'
-        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" window-rehearsal-db
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" window-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
       - name: Install the queue in the installer's order
         if: needs.scope.outputs.rehearse == 'true'
         env:

@@ -1,0 +1,11 @@
+{
+  "_owner": "lane-flights-seal (tournaments lane). Migration 20261217165525_multi_flight_seal_continuation_and_single_flight_fence: the multi-flight seal, its operator door, continuation and the single-flight fence; installed through apply-merged-migration after merge.",
+  "tables": [],
+  "functions": [
+    "fn_seal_tournament_flight_plan",
+    "fn_operator_seal_flight_plan",
+    "fn_can_continue_multi_flight",
+    "fn_multi_flight_receipts_need_the_flight_rpcs"
+  ],
+  "columns": {}
+}
