@@ -214,6 +214,8 @@ let spilledSeqs: number[][] = [];
 /** Rows adopted from an earlier process are older than every row of this one: they count up from far below zero. */
 let adoptedSeq = -1e12;
 let adoption: Promise<void> | null = null;
+/** When to ask the disk for leftovers a second time; 0 once asked (or never due). */
+let adoptAgainAt = 0;
 /** Bumped by the test reset so a disk call that finishes after it touches nothing. */
 let generation = 0;
 
@@ -290,6 +292,7 @@ export function resetHorseDecisionRecordsWriterForTest(spillDirectoryForTest?: s
   adoptedSeq = -1e12;
   // A test that names no directory adopts nothing (it must not read another test's leftovers).
   adoption = spillDirectoryForTest === undefined ? Promise.resolve() : null;
+  adoptAgainAt = 0;
   generation += 1;
 }
 
@@ -547,15 +550,13 @@ export async function writeHorseDecisionRecords(
   try {
     const row = horseDecisionRecordRow(handId, meta, records, roster);
     if (row === null) return 0;
-    if (adoption === null) {
-      // Off the hand's path: rows an earlier process left on disk are replayed first. Asked once now and once more
-      // when a segment that was too fresh to take now (its writer may have been alive) is old enough.
+    if (adoption === null || (adoptAgainAt !== 0 && Date.now() >= adoptAgainAt)) {
+      // Off the hand's path: rows an earlier process left on disk are replayed first. Asked on this process's first
+      // hand and once more on the first hand after a segment that was too fresh to take then (its writer may have
+      // been alive) is old enough. No timer: a process that saves no hand reads no directory.
+      adoptAgainAt =
+        adoption === null ? Date.now() + HORSE_DECISION_RECORDS_SPILL_ADOPT_MIN_AGE_MS + 30_000 : 0;
       adoption = adoptLeftovers();
-      const again = setTimeout(
-        () => void adoptLeftovers(),
-        HORSE_DECISION_RECORDS_SPILL_ADOPT_MIN_AGE_MS + 30_000
-      );
-      (again as { unref?: () => void }).unref?.();
     }
     if (
       memoryRows() >= HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX ||

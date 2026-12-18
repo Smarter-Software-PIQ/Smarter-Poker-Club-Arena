@@ -379,6 +379,44 @@ describe('past the memory bound the hold pages to local disk', () => {
   }, 60_000);
 });
 
+describe('a segment too fresh to adopt on the first hand is adopted on a later one', () => {
+  it('a process restarted within seconds leaves the fresh segment alone, then takes it once it is old enough', async () => {
+    const HANDS = HORSE_DECISION_RECORDS_HOLD_HEAD_MAX + HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS;
+    db.mode = 'stall';
+    void offer(1);
+    await vi.advanceTimersByTimeAsync(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS + 10);
+    for (let n = 2; n <= HANDS; n++) void offer(n);
+    await settleDisk(
+      () => horseDecisionRecordsTally().heldOnDisk === HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS,
+      'one segment paged out'
+    );
+    resetHorseDecisionRecordsWriterForTest(join(scratch, 'spill'));
+    Object.assign(db, { mode: 'ok', started: [], landed: [], open: 0 });
+    // the restart is immediate: the segment is seconds old, so its writer might still be alive
+    vi.setSystemTime(performance.timeOrigin + performance.now() + 2_000);
+    void offer(900_001);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settleDisk(() => readdirSync(join(scratch, 'spill')).length === 1, 'the first look');
+    await new Promise<void>((resolve) => realImmediate(resolve));
+    expect(horseDecisionRecordsTally()).toMatchObject({ spillRowsAdopted: 0, handsWritten: 1 });
+    // the first hand after the adoption age has passed takes it
+    await vi.advanceTimersByTimeAsync(HORSE_DECISION_RECORDS_SPILL_ADOPT_MIN_AGE_MS + 40_000);
+    void offer(900_002);
+    await settleDisk(() => horseDecisionRecordsTally().spillRowsAdopted > 0, 'the second look');
+    for (let s = 0; s < 90 && horseDecisionRecordsTally().held > 0; s++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await settleDisk(() => !horseDecisionRecordsTally().spillBusy, 'a segment read back');
+    }
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      spillRowsAdopted: HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS,
+      handsWritten: HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS + 2,
+      held: 0,
+      lostSpill: 0,
+    });
+    expect(readdirSync(join(scratch, 'spill'))).toEqual([]);
+  }, 60_000);
+});
+
 describe('a hand is lost only when memory and disk are both full, by age alone', () => {
   it('with no usable disk the hold is the memory bound; past it the ARRIVING hand is lost whoever sat in it, and counted', async () => {
     // a spill directory that cannot exist: its parent is a file
