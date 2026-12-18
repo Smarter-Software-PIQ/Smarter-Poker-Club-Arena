@@ -43,10 +43,11 @@ export function tournamentStartAllowed(at: Date): boolean {
 }
 
 /**
- * THE ONE CARVE-OUT (owner 2026-11-04): the Midway Union's 12:30 AM Chicago
- * Midnight Free Buy starts after 11:00 PM, every day. Nothing else does, and
- * no other room's event of the same name: the Diamond Arena keeps the close.
- * The database policy holds the same single exception.
+ * THE MIDNIGHT FREE BUY CARVE-OUT (owner 2026-11-04): the Midway Union's 12:30
+ * AM Chicago Midnight Free Buy starts after 11:00 PM, every day. No other
+ * room's event of the same name does: the Diamond Arena keeps the close. The
+ * database carve-out (smarter_private.daily_window_start_carveout) holds the
+ * same exception. The Nightly 35K satellites below are the only other one.
  */
 export const DAILY_WINDOW_CARVE_OUT = {
   unionId: 'fade0000-0000-0000-0000-000000000001',
@@ -54,16 +55,49 @@ export const DAILY_WINDOW_CARVE_OUT = {
   start: '00:30',
 } as const;
 
-/** True only for the Midway Union's Midnight Free Buy starting at 00:30 Chicago. */
+/**
+ * THE NIGHTLY 35K SATELLITES RUN INTO THE NIGHT (owner 2026-12-17 17:12 Chicago:
+ * "satellites to this running throughout the night and day"). The Midway
+ * Union's Nightly 35K Satellite 5 may start after 11:00 PM up to 1:30 AM
+ * Chicago. Nothing later: the games close at 4:00 AM with the last hand at
+ * 3:58, and these run 75 to 93 minutes (measured 2026-12-03..10), so a 1:30
+ * start ends by about 3:03 with nearly an hour to spare. 3:45 and 5:45 AM
+ * starts would sit inside the close, which no order reopens. The database
+ * carve-out holds the same bounds.
+ */
+export const NIGHTLY_35K_SATELLITE_CARVE_OUT = {
+  unionId: 'fade0000-0000-0000-0000-000000000001',
+  name: 'Nightly 35K Satellite 5',
+  after: '23:00',
+  lastStart: '01:30',
+} as const;
+
+function nightly35kSatelliteCarveOut(
+  event: { clubId?: string | null; unionId?: string | null; name?: unknown },
+  at: Date
+): boolean {
+  const c = NIGHTLY_35K_SATELLITE_CARVE_OUT;
+  if (!(event.unionId === c.unionId || event.clubId === c.unionId)) return false;
+  if (String(event.name ?? '').trim() !== c.name) return false;
+  const t = chicagoClock(at);
+  return t > c.after || t <= c.lastStart;
+}
+
+/**
+ * True for the Midway Union's Midnight Free Buy starting at 00:30 Chicago and
+ * for its Nightly 35K Satellite 5 starting after 11:00 PM up to 1:30 AM. Never
+ * inside the 4:00 to 6:00 AM close.
+ */
 export function dailyWindowCarveOut(
   event: { clubId?: string | null; unionId?: string | null; name?: unknown },
   at: Date
 ): boolean {
   const c = DAILY_WINDOW_CARVE_OUT;
   return (
-    (event.unionId === c.unionId || event.clubId === c.unionId) &&
-    String(event.name ?? '').trim() === c.name &&
-    chicagoClock(at) === c.start
+    ((event.unionId === c.unionId || event.clubId === c.unionId) &&
+      String(event.name ?? '').trim() === c.name &&
+      chicagoClock(at) === c.start) ||
+    nightly35kSatelliteCarveOut(event, at)
   );
 }
 
