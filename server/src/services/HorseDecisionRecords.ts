@@ -2,29 +2,58 @@
  * EVERY HORSE DECISION KEEPS ITS RECORD, WRITTEN AFTER THE HAND (2026-12-13, PLO lead-20 worker evidence20;
  * engine/HorseDecisionRecord.ts). Insert only into public.ca_horse_decision_records, one row per committed hand,
  * fire-and-forget after the hand's own commit like the per-hand option receipts and their pointers
- * (HorseHandReceipts.ts, HorseHandReceiptDecisions.ts): the hand save never waits for it, and a failed, refused, timed
- * out or shed write (the table not installed yet, a timeout, the ceiling) is never thrown and touches nothing else.
- * A replayed hand inserts nothing twice (primary key hand_id). Horse seats only (the roster decides; an unknown
- * roster writes nothing). No card and no person id can reach a row.
+ * (HorseHandReceipts.ts, HorseHandReceiptDecisions.ts): the hand save never waits for it, and a failed, refused,
+ * timed out or held write is never thrown and touches nothing else. A replayed hand inserts nothing twice (primary
+ * key hand_id). Horse seats only (the roster decides; an unknown roster writes nothing). No card and no person id
+ * can reach a row.
  *
- * BOUNDED. At most HORSE_DECISION_RECORDS_IN_FLIGHT_MAX writes are open at once and at most
- * HORSE_DECISION_RECORDS_PER_MINUTE_MAX rows are sent per minute by one engine process; past either, the hand's record
- * is shed and counted. After a failed write the writer rests (one minute, doubling to ten) so a missing table or a
- * struggling database is not asked again for every hand. The tally (kept, shed by cause, failed, timed out) is
- * horseDecisionRecordsTally(), published on the engine's /health as `horseDecisionRecords`.
+ * A HAND'S RECORD IS HELD, NOT SHED (2026-12-18, PLO lead-23 worker writer23). Until this date a hand that met the
+ * per-minute ceiling, the open-write ceiling or the rest after a failed write lost its record. On December 17
+ * (engine 4c50e537) 351 of 38,809 hands lost it in two episodes, 7:45:07 to 7:49:13 PM (222) and 8:22:05 to
+ * 8:23:12 PM (129): the database answered slowly for a few minutes, three writes (then one) passed the 5 s timeout,
+ * each failure doubled the rest (60, 120, 240 s) and every hand played during the rest was dropped untried. Now:
  *
- * EVERY LOST RECORD IS COUNTED WHERE AN ALARM READS IT (2026-12-17, harden21). Each shed or failed hand also
- * increments poker_horse_decision_records_lost_total{cause} on /metrics (noteLost below, the one place a loss is
- * counted), which the alert HorseBrainDecisionRecordsLost reads. A tally on /health alone is a guard with no reader
- * (CLAUDE.md 10.86 rule 3): that is how the December 16 evening shed went unseen.
+ *   ONE STALL, ONE REST STEP. A failure steps the rest (60 s, doubling to 600 s) only when its write was sent after
+ *   the last step. Writes that were open together when the database stalled are one stall and one step. After a
+ *   rest ONE write goes out alone; the next goes only when that one succeeded.
+ *
+ *   HELD IN ORDER. A row that cannot be sent now (resting, or either ceiling) waits in an in-memory queue, oldest
+ *   first; past HORSE_DECISION_RECORDS_HOLD_HEAD_MAX rows the newest are paged out to local disk
+ *   (HorseDecisionRecordsSpill.ts, asynchronous calls only) and read back in order. A failed write's row goes back
+ *   to the front. Nothing is ever chosen by who sat in the hand: the hold reads a row's arrival order and nothing
+ *   else about it.
+ *
+ *   WRITTEN LATE WITH ITS OWN TIME. A held row is the row built when the hand ended: played_at is the hand's own
+ *   time whenever the row lands; recorded_at (the table's default) is when it landed.
+ *
+ *   WITHIN THE SAME DATABASE BUDGET. At most HORSE_DECISION_RECORDS_IN_FLIGHT_MAX writes are open and at most
+ *   HORSE_DECISION_RECORDS_PER_MINUTE_MAX rows are sent per minute by one engine process, live and late together;
+ *   while a backlog drains at most HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX writes are open.
+ *
+ *   A ROW IS LOST ONLY (a) `overflow`: the memory hold and the disk spill are both full, and then it is the
+ *   arriving, newest hand that is not held (age only); (b) `write_failed`: the database answered and refused that
+ *   row itself (a data error, or HORSE_DECISION_RECORDS_REFUSALS_MAX refusals); (c) `spill_failed`: a paged-out
+ *   segment could not be read back. Each is counted in noteLost, the one place a loss is counted: the /health tally
+ *   and poker_horse_decision_records_lost_total{cause} move together, and the alerts HorseBrainDecisionRecordsLost
+ *   and HorseBrainDecisionRecordsDropped read that counter.
+ *
+ * The tally is horseDecisionRecordsTally(), published on the engine's /health as `horseDecisionRecords`. A reader
+ * that counts rows against hands must wait for `held` 0, or count only hands older than `oldestHeldPlayedAt`: a
+ * held hand is not a lost hand.
  */
 import { supabase } from './supabase/client.js';
 import { reportThrottled } from './errorReporter.js';
 import { horseDecisionRecordsLostTotal } from '../observability/engineInstruments.js';
 import { horseHandReceiptFailureText } from './HorseHandReceipts.js';
 import {
+  HORSE_DECISION_RECORDS_SPILL_ADOPT_MIN_AGE_MS,
+  HorseDecisionRecordsSpill,
+  horseDecisionRecordsSpillDirectory,
+} from './HorseDecisionRecordsSpill.js';
+import {
   HORSE_DECISION_RECORDS_TABLE,
   horseDecisionRecordRow,
+  type HorseDecisionRecordRow,
   type PendingHorseDecisionRecord,
 } from '../engine/HorseDecisionRecord.js';
 
@@ -41,71 +70,473 @@ export const HORSE_DECISION_RECORDS_IN_FLIGHT_MAX = 32;
  * and the 9 PM hour 5,177 of 6,713 (77%), about 4,470 hands unrecorded, and it clipped the busiest minutes of eight
  * other hours of the day (7,915 of the week's five-second marks had more than 100 hands in the minute before them).
  *
- * 300 is 1.3 times the busiest measured 60 seconds: no minute of those seven days would have shed. Storage is bounded
- * by the ONE 30-day retention every hand has (never by shedding, and never differently for a hand with a person): a
- * stored hand is 1,175 bytes with its index (146 MB for 124,454 rows), so today's volume is 61 MB a day and 1.84 GB
- * held. The ceiling itself, if every minute of 30 days ran at it, is 432,000 hands and 508 MB a day, 15.2 GB held;
- * should the table ever need to be smaller, shorten the retention for every hand. Past the ceiling records are shed
- * and counted (shedPerMinute, on /health as horseDecisionRecords), never queued.
+ * 300 is 1.3 times the busiest measured 60 seconds: no minute of those seven days would have waited. Storage is
+ * bounded by the ONE 30-day retention every hand has (never by losing rows, and never differently for a hand with a
+ * person): a stored hand is 1,175 bytes with its index (146 MB for 124,454 rows), so today's volume is 61 MB a day
+ * and 1.84 GB held. The ceiling itself, if every minute of 30 days ran at it, is 432,000 hands and 508 MB a day,
+ * 15.2 GB held; should the table ever need to be smaller, shorten the retention for every hand. Since 2026-12-18 a
+ * row past the ceiling waits for the next minute (held, in order); it is no longer shed.
  */
 export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = 300;
 export const HORSE_DECISION_RECORDS_REST_MIN_MS = 60_000;
 export const HORSE_DECISION_RECORDS_REST_MAX_MS = 600_000;
+/**
+ * While a backlog drains (rows that waited out a rest), at most this many writes are open: an eighth of the
+ * open-write ceiling, so a database that has just answered again is handed the backlog four small inserts at a
+ * time, never 32, and never more than the same 300 rows a minute.
+ */
+export const HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX = 4;
+/**
+ * THE HOLD'S BOUNDS, FROM MEASUREMENT (hand_history, engine 4c50e537, 2026-12-17 4 PM to 2026-12-18 4 AM: 38,841
+ * hands, busiest clock minute 219 at 8:30 PM, busiest four minutes 834).
+ *
+ * HEAD 2,048 rows in memory, oldest first: 9.3 minutes of the busiest minute, so the longest stall seen (4 minutes
+ * 6 seconds, at most 876 hands at that rate) never reaches the disk. TAIL up to 2,048 more rows in memory (the
+ * newest, being cut into segments for the disk, or kept when the disk refuses): with no usable disk the hold is
+ * 4,096 rows, 18.7 minutes of the busiest minute. A stored hand averages 1,158 bytes (8.2 decisions); the per-hand
+ * maximum is 400 decisions, so memory is also bounded by decisions held (98,304, about 14 MB as JSON) and a few
+ * very large rows cannot pass it.
+ *
+ * SPILL 32,768 rows and 64 MB on local disk, in segments of 128 rows (about 150 KB, well under a millisecond to
+ * serialise). Head, spill and tail together hold 36,864 hands: every hand of the two busiest hours of the busiest
+ * measured day (8 PM and 9 PM on December 16: 9,024 + 7,643 = 16,667) twice over, or 2 hours 48 minutes of the
+ * busiest minute. At the drain ceiling a full hold empties in about two hours of an otherwise idle writer.
+ */
+export const HORSE_DECISION_RECORDS_HOLD_HEAD_MAX = 2_048;
+export const HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX = 4_096;
+export const HORSE_DECISION_RECORDS_HOLD_MEMORY_DECISIONS_MAX = 98_304;
+export const HORSE_DECISION_RECORDS_SPILL_ROWS_MAX = 32_768;
+export const HORSE_DECISION_RECORDS_SPILL_BYTES_MAX = 64 * 1024 * 1024;
+export const HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS = 128;
+/** After the disk refuses a segment it is not asked again for this long (the rows stay in memory). */
+export const HORSE_DECISION_RECORDS_SPILL_RETRY_MS = 60_000;
+/**
+ * A row the database has ANSWERED with an error this many times is given up (a timeout or a network failure is not
+ * an answer and never counts): one row the database will never take cannot hold every later hand behind it.
+ */
+export const HORSE_DECISION_RECORDS_REFUSALS_MAX = 3;
+
+type LostCause = 'overflow' | 'write_failed' | 'spill_failed';
 
 const tally = {
   handsWritten: 0,
   decisionsWritten: 0,
+  /** Of handsWritten, the hands whose row waited (a rest, a ceiling or a failed first try) before it landed. */
+  handsWrittenLate: 0,
+  /** Write attempts that failed. Since 2026-12-18 a failed attempt is retried: it is not a lost hand. */
   writesFailed: 0,
   /** Of writesFailed, the writes that gave up at HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS. */
   writesTimedOut: 0,
+  /** How many times the rest was stepped: one per database stall, however many writes failed in it. */
+  restSteps: 0,
+  /** Hands that had to wait, by why they could not be sent on arrival. */
+  heldResting: 0,
+  heldPerMinute: 0,
+  heldInFlight: 0,
+  heldBehind: 0,
+  /** The most hands held at once since this process started. */
+  heldPeak: 0,
+  /** Hands LOST, by cause. The only fields that count a hand with no record. */
+  lostOverflow: 0,
+  lostRefused: 0,
+  lostSpill: 0,
+  /** Rows a later engine process adopted from this one's spill (theirs to write; not lost). */
+  spillRowsTaken: 0,
+  /** Rows this process adopted from an earlier process's spill. */
+  spillRowsAdopted: 0,
+  /**
+   * Always 0 since 2026-12-18, kept so a reader of the December 17 fields does not break: these three causes now
+   * hold the hand (heldInFlight, heldPerMinute, heldResting) instead of shedding it.
+   */
   shedInFlight: 0,
   shedPerMinute: 0,
   shedResting: 0,
   lastError: null as string | null,
 };
 /** The one place a lost record is counted: the /health tally and the alarm's counter move together. */
-function noteLost(cause: 'per_minute' | 'in_flight' | 'resting' | 'write_failed'): void {
-  if (cause === 'per_minute') tally.shedPerMinute += 1;
-  else if (cause === 'in_flight') tally.shedInFlight += 1;
-  else if (cause === 'resting') tally.shedResting += 1;
-  else tally.writesFailed += 1;
+function noteLost(cause: LostCause, hands = 1): void {
+  if (hands <= 0) return;
+  if (cause === 'overflow') tally.lostOverflow += hands;
+  else if (cause === 'write_failed') tally.lostRefused += hands;
+  else tally.lostSpill += hands;
   try {
-    horseDecisionRecordsLostTotal.inc(1, { cause });
+    horseDecisionRecordsLostTotal.inc(hands, { cause });
   } catch {
     /* counting a lost record never throws */
   }
 }
+try {
+  // The series exist at 0 from the first scrape, so the first lost hand is an increase the alerts can see.
+  for (const cause of ['overflow', 'write_failed', 'spill_failed'] as const)
+    horseDecisionRecordsLostTotal.inc(0, { cause });
+} catch {
+  /* a metric never stops the engine from starting */
+}
 
+interface Held {
+  /** Arrival order in this process: the only thing the hold ever sorts or drops by. */
+  seq: number;
+  row: HorseDecisionRecordRow;
+  /** Times the database answered this row with an error. */
+  refusals: number;
+  /** True once the row has waited for any reason. */
+  late: boolean;
+}
+
+/** Oldest rows, in memory, in arrival order; `headAt` is the next to send. */
+let head: Held[] = [];
+let headAt = 0;
+/** Newest rows, in memory, while older rows are on disk or being written there. */
+let tail: Held[] = [];
+/** Rows of segments handed to the disk and not yet confirmed there (still in memory). */
+let writingRows = 0;
+/** Rows of the segment being read back from disk (off the disk's count, not yet in the head). */
+let readingRows = 0;
+let memoryDecisions = 0;
+let seq = 0;
 let inFlight = 0;
 let minuteStartedAt = 0;
 let minuteRows = 0;
 let restUntil = 0;
 let restMs = 0;
+/** Counts rest steps. A write remembers the count it was sent under; only a failure under the current count steps. */
+let stall = 0;
+/** True from a rest step until the hold is empty: the drain's lower open-write ceiling applies. */
+let draining = false;
+let wake: ReturnType<typeof setTimeout> | null = null;
+let wakeAt = 0;
+let spill: HorseDecisionRecordsSpill<HorseDecisionRecordRow> | null = null;
+let spillDirectory: string | null = null;
+let spillBusy = false;
+let spillRefusedUntil = 0;
+/** Arrival numbers of this process's paged-out rows, one list per segment, in the spill's own order. */
+let spilledSeqs: number[][] = [];
+/** Rows adopted from an earlier process are older than every row of this one: they count up from far below zero. */
+let adoptedSeq = -1e12;
+let adoption: Promise<void> | null = null;
+/** Bumped by the test reset so a disk call that finishes after it touches nothing. */
+let generation = 0;
 
-export function horseDecisionRecordsTally(): Readonly<typeof tally> {
-  return { ...tally };
+function headRows(): number {
+  return head.length - headAt;
+}
+function memoryRows(): number {
+  return headRows() + tail.length + writingRows;
+}
+function heldRows(): number {
+  return memoryRows() + readingRows + (spill?.rows ?? 0);
+}
+function theSpill(): HorseDecisionRecordsSpill<HorseDecisionRecordRow> {
+  return (spill ??= new HorseDecisionRecordsSpill<HorseDecisionRecordRow>({
+    directory: spillDirectory ?? horseDecisionRecordsSpillDirectory(),
+    maxRows: HORSE_DECISION_RECORDS_SPILL_ROWS_MAX,
+    maxBytes: HORSE_DECISION_RECORDS_SPILL_BYTES_MAX,
+  }));
 }
 
-/** Tests only: put the writer back to a fresh process. */
-export function resetHorseDecisionRecordsWriterForTest(): void {
-  tally.handsWritten = 0;
-  tally.decisionsWritten = 0;
-  tally.writesFailed = 0;
-  tally.writesTimedOut = 0;
-  tally.shedInFlight = 0;
-  tally.shedPerMinute = 0;
-  tally.shedResting = 0;
-  tally.lastError = null;
+export function horseDecisionRecordsTally(): Readonly<
+  typeof tally & {
+    held: number;
+    heldInMemory: number;
+    heldOnDisk: number;
+    /** True while a segment is being written to or read from the disk. */
+    spillBusy: boolean;
+    oldestHeldPlayedAt: string | null;
+    resting: boolean;
+    spillError: string | null;
+  }
+> {
+  const oldest =
+    head[headAt]?.row.played_at ?? spill?.oldestPlayedAt ?? tail[0]?.row.played_at ?? null;
+  return {
+    ...tally,
+    held: heldRows(),
+    heldInMemory: memoryRows(),
+    heldOnDisk: (spill?.rows ?? 0) + readingRows,
+    spillBusy,
+    oldestHeldPlayedAt: typeof oldest === 'string' ? oldest : null,
+    resting: Date.now() < restUntil,
+    spillError: spill?.lastError ?? null,
+  };
+}
+
+/** Tests only: put the writer back to a fresh process. `spillDirectoryForTest` is where this test's spill lives. */
+export function resetHorseDecisionRecordsWriterForTest(spillDirectoryForTest?: string): void {
+  for (const key of Object.keys(tally) as Array<keyof typeof tally>)
+    if (key === 'lastError') tally.lastError = null;
+    else tally[key] = 0;
+  head = [];
+  headAt = 0;
+  tail = [];
+  writingRows = 0;
+  readingRows = 0;
+  memoryDecisions = 0;
+  seq = 0;
   inFlight = 0;
   minuteStartedAt = 0;
   minuteRows = 0;
   restUntil = 0;
   restMs = 0;
+  stall = 0;
+  draining = false;
+  if (wake !== null) clearTimeout(wake);
+  wake = null;
+  wakeAt = 0;
+  spill = null;
+  spillDirectory = spillDirectoryForTest ?? null;
+  spillBusy = false;
+  spillRefusedUntil = 0;
+  spilledSeqs = [];
+  adoptedSeq = -1e12;
+  // A test that names no directory adopts nothing (it must not read another test's leftovers).
+  adoption = spillDirectoryForTest === undefined ? Promise.resolve() : null;
+  generation += 1;
+}
+
+function arm(delayMs: number): void {
+  const at = Date.now() + Math.max(1, delayMs);
+  if (wake !== null) {
+    if (wakeAt <= at) return;
+    clearTimeout(wake);
+  }
+  wakeAt = at;
+  wake = setTimeout(
+    () => {
+      wake = null;
+      pump();
+    },
+    Math.max(1, delayMs)
+  );
+  // The hold never keeps a stopping process alive.
+  (wake as { unref?: () => void }).unref?.();
+}
+
+function accept(item: Held): void {
+  memoryDecisions += item.row.decisions.length;
+  // Arrival order is kept: once anything newer than the head is on disk, on its way there or in the tail, an
+  // arriving row joins the tail.
+  if (
+    tail.length === 0 &&
+    writingRows === 0 &&
+    (spill?.rows ?? 0) === 0 &&
+    headRows() < HORSE_DECISION_RECORDS_HOLD_HEAD_MAX
+  )
+    head.push(item);
+  else tail.push(item);
+}
+
+/** A failed write's row goes back in front of every newer row. */
+function putBack(item: Held): void {
+  memoryDecisions += item.row.decisions.length;
+  item.late = true;
+  let at = headAt;
+  while (at < head.length && head[at].seq < item.seq) at += 1;
+  head.splice(at, 0, item);
+}
+
+function takeOldest(): Held {
+  const item = head[headAt];
+  headAt += 1;
+  if (headAt >= 1_024 && headAt * 2 >= head.length) {
+    head = head.slice(headAt);
+    headAt = 0;
+  }
+  memoryDecisions -= item.row.decisions.length;
+  return item;
+}
+
+/** Moves rows between memory and disk. One disk call at a time; never awaited by a hand. */
+function moveRows(): void {
+  if (spillBusy) return;
+  const mine = generation;
+  const now = Date.now();
+  // Page the oldest of the tail out, a full segment at a time.
+  if (
+    tail.length >= HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS &&
+    now >= spillRefusedUntil &&
+    theSpill().hasRoomFor(HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS)
+  ) {
+    const segment = tail.splice(0, HORSE_DECISION_RECORDS_SPILL_SEGMENT_ROWS);
+    writingRows += segment.length;
+    spillBusy = true;
+    void theSpill()
+      .write(segment.map((item) => item.row))
+      .then((written) => {
+        if (mine !== generation) return;
+        spillBusy = false;
+        writingRows -= segment.length;
+        if (written) {
+          for (const item of segment) memoryDecisions -= item.row.decisions.length;
+          spilledSeqs.push(segment.map((item) => item.seq));
+        } else {
+          // The disk refused: the rows stay in memory, in order, and the disk is left alone for a while.
+          tail.unshift(...segment);
+          spillRefusedUntil = Date.now() + HORSE_DECISION_RECORDS_SPILL_RETRY_MS;
+        }
+        pump();
+      });
+    return;
+  }
+  // Bring the oldest rows back when the head has run down.
+  if (headRows() > HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) return;
+  if ((spill?.rows ?? 0) > 0) {
+    spillBusy = true;
+    const onDisk = theSpill().rows;
+    const reading = theSpill().readOldest();
+    readingRows = onDisk - theSpill().rows;
+    void reading.then((read) => {
+      if (mine !== generation) return;
+      spillBusy = false;
+      readingRows = 0;
+      if (read) {
+        noteLost('spill_failed', read.lost);
+        tally.spillRowsTaken += read.taken;
+        const seqs = read.adopted ? null : (spilledSeqs.shift() ?? null);
+        read.rows.forEach((row, at) => {
+          if (!row || typeof row.hand_id !== 'string' || !Array.isArray(row.decisions)) {
+            noteLost('spill_failed');
+            return;
+          }
+          // Older than anything in memory behind the head: they join the head, in the order they were written,
+          // under the arrival numbers they were paged out with.
+          memoryDecisions += row.decisions.length;
+          head.push({ seq: seqs?.[at] ?? ++adoptedSeq, row, refusals: 0, late: true });
+        });
+      }
+      pump();
+    });
+    return;
+  }
+  if (writingRows === 0 && tail.length > 0 && headRows() < HORSE_DECISION_RECORDS_HOLD_HEAD_MAX) {
+    // Nothing older is on disk: the tail is next in line.
+    const room = HORSE_DECISION_RECORDS_HOLD_HEAD_MAX - headRows();
+    for (const item of tail.splice(0, room)) head.push(item);
+  }
+}
+
+async function send(item: Held): Promise<number> {
+  const sentUnder = stall;
+  const mine = generation;
+  const row = item.row;
+  try {
+    const { error } = await supabase
+      .from(HORSE_DECISION_RECORDS_TABLE)
+      .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
+      .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS));
+    if (error) throw error;
+    if (mine !== generation) return 0;
+    tally.handsWritten += 1;
+    tally.decisionsWritten += row.decisions.length;
+    if (item.late) tally.handsWrittenLate += 1;
+    // The database answered a write sent after the last rest step: the stall is over.
+    if (sentUnder === stall) {
+      restMs = 0;
+      restUntil = 0;
+    }
+    return row.decisions.length;
+  } catch (error) {
+    if (mine !== generation) return 0;
+    try {
+      tally.writesFailed += 1;
+      const text = horseHandReceiptFailureText(error);
+      tally.lastError = text;
+      const timedOut = text.startsWith('timeout');
+      if (timedOut) tally.writesTimedOut += 1;
+      const answered = !timedOut && !text.startsWith('network');
+      if (answered) item.refusals += 1;
+      // SQLSTATE class 22 (data exception) and 23 (integrity constraint): the database is answering and will never
+      // take this row. It is lost alone and nothing rests.
+      const dataRefusal = /^refused:2[23]/.test(text);
+      if (dataRefusal || item.refusals >= HORSE_DECISION_RECORDS_REFUSALS_MAX)
+        noteLost('write_failed');
+      else putBack(item);
+      if (!dataRefusal && sentUnder === stall) {
+        // ONE STALL, ONE REST STEP: writes sent before this step and failing after it do not step again.
+        stall += 1;
+        tally.restSteps += 1;
+        restMs =
+          restMs === 0
+            ? HORSE_DECISION_RECORDS_REST_MIN_MS
+            : Math.min(restMs * 2, HORSE_DECISION_RECORDS_REST_MAX_MS);
+        restUntil = Date.now() + restMs;
+        draining = true;
+      }
+      reportThrottled(
+        'HorseDecisionRecords.write_failed',
+        `horse decision records not written: ${text}`
+      );
+    } catch {
+      /* reporting a failed write never throws */
+    }
+    return 0;
+  } finally {
+    if (mine === generation) {
+      inFlight = Math.max(0, inFlight - 1);
+      pump();
+    }
+  }
+}
+
+function adoptLeftovers(): Promise<void> {
+  const mine = generation;
+  return theSpill()
+    .adoptLeftovers()
+    .then((rows) => {
+      if (mine !== generation || rows === 0) return;
+      tally.spillRowsAdopted += rows;
+      draining = true;
+      pump();
+    });
+}
+
+/** Sends what may be sent now, oldest first. Synchronous up to each write's own first await; never throws. */
+function pump(only?: Held): Promise<number> | null {
+  let mine: Promise<number> | null = null;
+  try {
+    for (;;) {
+      if (headRows() === 0) {
+        moveRows();
+        if (headRows() === 0) break;
+      }
+      const now = Date.now();
+      if (now < restUntil) {
+        arm(restUntil - now);
+        break;
+      }
+      // After a rest one write goes out alone; a backlog drains under its own lower ceiling.
+      const ceiling =
+        restMs > 0
+          ? 1
+          : draining
+            ? HORSE_DECISION_RECORDS_DRAIN_IN_FLIGHT_MAX
+            : HORSE_DECISION_RECORDS_IN_FLIGHT_MAX;
+      if (inFlight >= ceiling) break;
+      if (now - minuteStartedAt >= 60_000) {
+        minuteStartedAt = now;
+        minuteRows = 0;
+      }
+      if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) {
+        arm(minuteStartedAt + 60_000 - now);
+        break;
+      }
+      const item = takeOldest();
+      minuteRows += 1;
+      inFlight += 1;
+      const sent = send(item);
+      if (item === only) mine = sent;
+    }
+    if (heldRows() === 0) draining = false;
+    else moveRows();
+  } catch {
+    /* the hold never throws into a hand save */
+  }
+  return mine;
 }
 
 /**
- * Writes one hand's record row; resolves to how many decisions were sent (0 on nothing to write, a shed write or any
- * failure). Never rejects, never throws synchronously.
+ * Writes one hand's record row, or holds it to be written when the database can take it. Resolves to how many
+ * decisions were written by a write started in this call (0 on nothing to write, a held hand, a lost hand or a
+ * failed first try: the tally says which). Never rejects, never throws synchronously.
  */
 export async function writeHorseDecisionRecords(
   handId: string,
@@ -113,58 +544,43 @@ export async function writeHorseDecisionRecords(
   records: readonly PendingHorseDecisionRecord[] | null | undefined,
   roster: ReadonlyArray<{ userId: string; isHorse: boolean }> | null | undefined
 ): Promise<number> {
-  let opened = false;
   try {
     const row = horseDecisionRecordRow(handId, meta, records, roster);
     if (row === null) return 0;
-    const now = Date.now();
-    if (now < restUntil) {
-      noteLost('resting');
-      return 0;
-    }
-    if (now - minuteStartedAt >= 60_000) {
-      minuteStartedAt = now;
-      minuteRows = 0;
-    }
-    if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) {
-      noteLost('per_minute');
-      return 0;
-    }
-    if (inFlight >= HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) {
-      noteLost('in_flight');
-      return 0;
-    }
-    minuteRows += 1;
-    inFlight += 1;
-    opened = true;
-    const { error } = await supabase
-      .from(HORSE_DECISION_RECORDS_TABLE)
-      .upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })
-      .abortSignal(AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS));
-    if (error) throw error;
-    tally.handsWritten += 1;
-    tally.decisionsWritten += row.decisions.length;
-    restMs = 0;
-    return row.decisions.length;
-  } catch (error) {
-    try {
-      noteLost('write_failed');
-      restMs =
-        restMs === 0
-          ? HORSE_DECISION_RECORDS_REST_MIN_MS
-          : Math.min(restMs * 2, HORSE_DECISION_RECORDS_REST_MAX_MS);
-      restUntil = Date.now() + restMs;
-      tally.lastError = horseHandReceiptFailureText(error);
-      if (tally.lastError.startsWith('timeout')) tally.writesTimedOut += 1;
-      reportThrottled(
-        'HorseDecisionRecords.write_failed',
-        `horse decision records not written: ${tally.lastError}`
+    if (adoption === null) {
+      // Off the hand's path: rows an earlier process left on disk are replayed first. Asked once now and once more
+      // when a segment that was too fresh to take now (its writer may have been alive) is old enough.
+      adoption = adoptLeftovers();
+      const again = setTimeout(
+        () => void adoptLeftovers(),
+        HORSE_DECISION_RECORDS_SPILL_ADOPT_MIN_AGE_MS + 30_000
       );
-    } catch {
-      /* reporting a lost record never throws */
+      (again as { unref?: () => void }).unref?.();
     }
+    if (
+      memoryRows() >= HORSE_DECISION_RECORDS_HOLD_MEMORY_MAX ||
+      memoryDecisions + row.decisions.length > HORSE_DECISION_RECORDS_HOLD_MEMORY_DECISIONS_MAX
+    ) {
+      // Memory is full, which means the disk is full or refusing too (moveRows pages out whenever it can). The
+      // arriving hand is the one not held: by arrival order alone.
+      noteLost('overflow');
+      pump();
+      return 0;
+    }
+    const now = Date.now();
+    const item: Held = { seq: ++seq, row, refusals: 0, late: false };
+    accept(item);
+    const sent = pump(item);
+    if (sent !== null) return await sent;
+    item.late = true;
+    if (now < restUntil || restMs > 0) tally.heldResting += 1;
+    else if (minuteRows >= HORSE_DECISION_RECORDS_PER_MINUTE_MAX) tally.heldPerMinute += 1;
+    else if (inFlight >= HORSE_DECISION_RECORDS_IN_FLIGHT_MAX) tally.heldInFlight += 1;
+    else tally.heldBehind += 1;
+    const held = heldRows();
+    if (held > tally.heldPeak) tally.heldPeak = held;
     return 0;
-  } finally {
-    if (opened) inFlight = Math.max(0, inFlight - 1);
+  } catch {
+    return 0;
   }
 }
