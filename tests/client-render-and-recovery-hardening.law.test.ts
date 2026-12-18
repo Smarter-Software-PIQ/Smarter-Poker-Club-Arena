@@ -12,6 +12,7 @@ const stripComments = (src: string) =>
 afterEach(() => {
   supabaseConnectionWatchdog.stop();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('LAW: client render, hidden lobby, and self-heal recovery hardening', () => {
@@ -60,6 +61,8 @@ describe('LAW: client render, hidden lobby, and self-heal recovery hardening', (
     expect(code).toMatch(/rt\.connect\(\)/);
     expect(code).toMatch(/ch\.rejoin\(\)/);
 
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://certification.supabase.invalid');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'sb_publishable_certification');
     const realFetch = globalThis.fetch;
     const sbRecord = supabase as unknown as Record<string, unknown>;
     const prevGetChannels = sbRecord.getChannels;

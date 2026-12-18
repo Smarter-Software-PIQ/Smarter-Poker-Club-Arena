@@ -51,6 +51,7 @@ afterEach(() => {
   supabaseConnectionWatchdog.stop();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('1. useEngineTableState — non-blocking FIFO delivery & hidden-slot churn gating', () => {
@@ -220,6 +221,8 @@ describe('2. RealtimeAdmission & sendRest — recoverable latches and wake GET-o
 
   it('retries a wake-window TypeError("Load failed") once after 300ms strictly for GET/HEAD, never for POST or RPC writes', async () => {
     vi.useFakeTimers();
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://unit.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key-for-unit-tests');
     const actualSupabase =
       await vi.importActual<typeof import('../../src/lib/supabase')>('../../src/lib/supabase');
     const realFetch = globalThis.fetch;
@@ -277,6 +280,8 @@ describe('2. RealtimeAdmission & sendRest — recoverable latches and wake GET-o
 
 describe('3. supabaseConnectionWatchdog — non-clobbering channel recovery', () => {
   it('reconnects transport and calls channel.rejoin() without calling channel.subscribe() or clobbering consumer callbacks', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://certification.supabase.invalid');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'sb_publishable_certification');
     const realFetch = globalThis.fetch;
     const sbRecord = supabase as unknown as Record<string, unknown>;
     const prevGetChannels = sbRecord.getChannels;

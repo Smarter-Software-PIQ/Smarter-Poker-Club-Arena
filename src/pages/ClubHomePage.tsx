@@ -2067,8 +2067,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          per-club setting. */
       let occupancyInFlight = false;
       const pollOccupancy = async () => {
-        if (!isCurrent() || occupancyInFlight) return;
-        if (!isLobbyVisibleNow()) {
+        if (!isCurrent() || occupancyInFlight || !isVisibleRef.current) return;
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
           needsRefreshOnVisibleRef.current = true;
           return;
         }
@@ -2823,10 +2823,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // correct: a player coming back wants current data immediately, not up to
     // 90 seconds later.
     const runFallback = () => {
-      if (
-        !isVisibleRef.current ||
-        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
-      ) {
+      if (!isVisibleRef.current) needsRefreshOnVisibleRef.current = true;
+      if (!isVisibleRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         needsRefreshOnVisibleRef.current = true;
         return;
       }
@@ -2911,17 +2910,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           error: unknown;
         }>
       >();
-      const readSharedMembership = (targetClubId: string, targetUserId: string) => {
+      const readSharedMembership = (
+        targetClubId: string,
+        targetUserId: string,
+        queryOverride?: () => PromiseLike<{ data: unknown; error: unknown }>
+      ) => {
         const key = `${targetClubId}:${targetUserId}`;
         const existing = sharedMembershipPromises.get(key);
         if (existing) return existing;
         const promise = Promise.resolve(
-          supabase
-            .from('club_members')
-            .select('role, status, chip_balance')
-            .eq('club_id', targetClubId)
-            .eq('user_id', targetUserId)
-            .maybeSingle()
+          queryOverride
+            ? queryOverride()
+            : supabase
+                .from('club_members')
+                .select('role, status, chip_balance')
+                .eq('club_id', targetClubId)
+                .eq('user_id', targetUserId)
+                .maybeSingle()
         ).then(
           (r) => ({
             data: r.data as {
@@ -2938,11 +2943,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       };
 
       // Load club info — smart resolve: clubId may be UUID or integer club_id
-      const [{ column: clubCol, value: clubVal }] = await Promise.all([
-        resolveClubLookupFilter(clubId),
-        // Kick off local-storage session warm check concurrently without blocking club lookup
-        Promise.resolve(),
-      ]);
+      const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
       const { data: clubData, error: clubError } = await retryFetch(
         () =>
           supabase
@@ -3129,7 +3130,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             } else if (localSession?.userId) {
               const { data: memStat, error: memErr } = await readSharedMembership(
                 home.club.id,
-                localSession.userId
+                localSession.userId,
+                () =>
+                  supabase
+                    .from('club_members')
+                    .select('role, status, chip_balance')
+                    .eq('club_id', home.club.id)
+                    .eq('user_id', localSession!.userId)
+                    .maybeSingle()
               );
               /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
                  `error` was discarded here, and Supabase resolves

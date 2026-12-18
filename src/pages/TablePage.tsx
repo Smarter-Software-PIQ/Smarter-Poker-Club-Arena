@@ -6808,13 +6808,6 @@ function LiveTablePage({
       heroSeatRef.current = 0;
       // A confirmed exit retires the optimistic purchase as well as the roster.
       // Otherwise an empty engine seat is drawn again as our zero-stack chair.
-      seatArrivalGuardRef.current = {
-        tableId: '',
-        mode: null,
-        seatNumber: null,
-        inFlightKey: null,
-        inFlightPromise: null,
-      };
       setPendingSeat(null);
       setSelectedSeat(null);
       pendingSeatStackRef.current = 0;
@@ -17059,6 +17052,37 @@ function LiveTablePage({
     return localStorage.getItem(STORAGE_KEYS.USE_REAL_NAME) === 'true';
   });
 
+  // One-tap in-place table resync + foreground wake self-heal: reconnects or
+  // probes the engine WebSocket, pulls a fresh authoritative snapshot, re-arms
+  // hero hole-card hydration if blind mid-hand, clears stuck local action
+  // fences, and repairs scaled card layout without reloading the page.
+  const handleResyncTable = useCallback(
+    (opts?: { silent?: boolean; toastMessage?: string }) => {
+      resetEngineCircuitBreaker();
+      heroActedFenceRef.current = null;
+      reconnectEngineNow();
+      probeEngineLink();
+      requestEngineSnapshot();
+      const live = tableStateRef.current;
+      if (live.isHandInProgress && live.heroSeat > 0) {
+        const heroRow = live.players[live.heroSeat - 1];
+        const missingCards =
+          Boolean(heroRow) &&
+          heroRow?.status !== 'sitting_out' &&
+          heroRow?.status !== 'away' &&
+          !(heroRow?.holeCards && heroRow.holeCards.length > 0);
+        if (missingCards) {
+          heroCardFetchRef.current?.(true);
+        }
+      }
+      triggerDesktopDisplayRepair();
+      if (!opts?.silent) {
+        toast?.success?.(opts?.toastMessage ?? 'Table Resynced');
+      }
+    },
+    [probeEngineLink, reconnectEngineNow, requestEngineSnapshot, toast]
+  );
+
   // Sync settings when changed from other components (like TableMenu)
   useMasterBusSubscription('TABLE_MENU_ACTION', (event) => {
     if (event.tableId !== tableId) return;
@@ -17252,37 +17276,6 @@ function LiveTablePage({
         break;
     }
   });
-
-  // One-tap in-place table resync + foreground wake self-heal: reconnects or
-  // probes the engine WebSocket, pulls a fresh authoritative snapshot, re-arms
-  // hero hole-card hydration if blind mid-hand, clears stuck local action
-  // fences, and repairs scaled card layout without reloading the page.
-  const handleResyncTable = useCallback(
-    (opts?: { silent?: boolean; toastMessage?: string }) => {
-      resetEngineCircuitBreaker();
-      heroActedFenceRef.current = null;
-      reconnectEngineNow();
-      probeEngineLink();
-      requestEngineSnapshot();
-      const live = tableStateRef.current;
-      if (live.isHandInProgress && live.heroSeat > 0) {
-        const heroRow = live.players[live.heroSeat - 1];
-        const missingCards =
-          Boolean(heroRow) &&
-          heroRow?.status !== 'sitting_out' &&
-          heroRow?.status !== 'away' &&
-          !(heroRow?.holeCards && heroRow.holeCards.length > 0);
-        if (missingCards) {
-          heroCardFetchRef.current?.(true);
-        }
-      }
-      triggerDesktopDisplayRepair();
-      if (!opts?.silent) {
-        toast?.success?.(opts?.toastMessage ?? 'Table Resynced');
-      }
-    },
-    [probeEngineLink, reconnectEngineNow, requestEngineSnapshot, toast]
-  );
 
   const lastBackgroundedAtMsRef = useRef<number | null>(null);
   useEffect(() => {
@@ -26735,6 +26728,13 @@ function LiveTablePage({
     };
   }, [tableId, userId]);
 
+  useEffect(() => {
+    if (tableState.heroSeat <= 0) {
+      seatArrivalGuardRef.current.mode = null;
+      seatArrivalGuardRef.current.seatNumber = null;
+    }
+  }, [tableState.heroSeat]);
+
   const sendSeatArrival = useCallback(
     (
       targetTableId: string,
@@ -26750,6 +26750,10 @@ function LiveTablePage({
       }
 
       const guard = seatArrivalGuardRef.current;
+      if (leftSeatPendingRef.current && guard.mode === 'seated') {
+        guard.mode = null;
+        guard.seatNumber = null;
+      }
       if (guard.tableId !== targetTableId) {
         guard.tableId = targetTableId;
         guard.mode = null;
@@ -30680,7 +30684,7 @@ function LiveTablePage({
   useEffect(() => {
     onTableInfoUpdate?.({ leaveNextHandQueued });
   }, [leaveNextHandQueued, onTableInfoUpdate]);
-  const requestLeaveAtNextHand = async () => {
+  const requestLeaveAtNextHandImpl = async () => {
     if (lightningRoom || lightningCapableClusterId) {
       if (finalLightningDeal.pending || leaveNextHand.pending || lightningLeaveAfterHand.busy)
         return;
@@ -30701,6 +30705,9 @@ function LiveTablePage({
     if (queued) toast.info('You Will Leave The Table After This Hand.', { vital: true });
     else toast.warning(leaveNextHand.getError() || 'Could Not Queue Your Leave. Please Try Again.');
   };
+  const requestLeaveAtNextHandRef = useRef(requestLeaveAtNextHandImpl);
+  requestLeaveAtNextHandRef.current = requestLeaveAtNextHandImpl;
+  const requestLeaveAtNextHand = useCallback(() => requestLeaveAtNextHandRef.current(), []);
 
   /**
    * ── IS THERE ACTUALLY A SEAT AT THIS TABLE? (Dan 2026-09-07, item 9) ──────
@@ -31447,10 +31454,10 @@ function LiveTablePage({
     room: lightningRoom,
     userId,
     enabled:
-      isAutoRebuyEnabled &&
       !lightningRoomClosed &&
       !leftSeatPendingRef.current &&
-      Boolean(userId && userId !== 'guest' && readLocalSession()?.accessToken),
+      Boolean(userId && userId !== 'guest' && readLocalSession()?.accessToken) &&
+      isAutoRebuyEnabled,
     originalIntentReady: lightningOriginalTopUpReady,
     balance: accountBalance,
     event: engineLastEvent,
@@ -32249,9 +32256,6 @@ function LiveTablePage({
     return map;
   }, [setShowThrowableSelector, setThrowTargetSeat]);
 
-  const requestLeaveAtNextHandRef = useRef(requestLeaveAtNextHand);
-  requestLeaveAtNextHandRef.current = requestLeaveAtNextHand;
-  const handleRequestLeaveAtNextHand = useCallback(() => requestLeaveAtNextHandRef.current(), []);
   const handleCancelLightningLeave = useCallback(() => {
     void requestLeaveAtNextHandRef.current();
   }, []);
@@ -32274,30 +32278,12 @@ function LiveTablePage({
     },
     [embeddedTableId, heroSeatedOnTable, navigate, onTableInfoUpdate, tableId]
   );
-  const handleOpenTimeBankStore = useCallback(() => setShowTimeBankStore(true), []);
-  const handlePreviousHandTap = useCallback(() => {
-    if (reviewedLightningDeal) {
-      setPinnedLightningDeal(reviewedLightningDeal);
-      setPinnedLightningDealStatus('pending');
-    }
-    setShowHandDetail(true);
-  }, [reviewedLightningDeal]);
   const offerShareWhenRecordedRef = useRef(offerShareWhenRecorded);
   offerShareWhenRecordedRef.current = offerShareWhenRecorded;
-  const handlePreviousHandShare = useCallback(() => {
-    const recording = shareRecording.current;
-    if (recording.pendingHand() == null && !recording.sealed()) {
-      toast?.info?.('Play a hand to the end, then share it.');
-      return;
-    }
-    offerShareWhenRecordedRef.current(null, () => {
-      const hand = recording.sealed();
-      if (!hand) return;
-      setSharedHandId(null);
-      setSharedHandData(hand);
-      setShowShareHand(true);
-    });
-  }, [toast]);
+  const offerShareWhenRecordedStable = useCallback(
+    (hand: number | null, offer: () => void) => offerShareWhenRecordedRef.current(hand, offer),
+    []
+  );
 
   const hudUpperLeft = useMemo(
     () => (
@@ -32307,7 +32293,7 @@ function LiveTablePage({
             key={`${lightningRoom.poolSessionId}/${userId}`}
             queued={finalLightningDeal.queued || lightningLeaveAfterHand.queued}
             pending={finalLightningDeal.pending || resumingLightning}
-            onLeave={handleRequestLeaveAtNextHand}
+            onLeave={requestLeaveAtNextHand}
             waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
             onCancel={handleCancelLightningLeave}
           />
@@ -32315,7 +32301,7 @@ function LiveTablePage({
           <LightningFeederLeaveControl
             queued={finalLightningDeal.queued || leaveNextHand.queued}
             pending={finalLightningDeal.pending || leaveNextHand.pending}
-            onLeave={handleRequestLeaveAtNextHand}
+            onLeave={requestLeaveAtNextHand}
             waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
             onCancel={handleCancelLightningLeave}
           />
@@ -32326,7 +32312,6 @@ function LiveTablePage({
       finalLightningDeal.pending,
       finalLightningDeal.queued,
       handleCancelLightningLeave,
-      handleRequestLeaveAtNextHand,
       heroIsSeated,
       leaveNextHand.pending,
       leaveNextHand.queued,
@@ -32334,6 +32319,7 @@ function LiveTablePage({
       lightningLeaveAfterHand.queued,
       lightningRoom,
       lightningRoomClosed,
+      requestLeaveAtNextHand,
       resumingLightning,
       userId,
     ]
@@ -32372,8 +32358,9 @@ function LiveTablePage({
   );
 
   const rabbitHandKey = rabbitHandNumberRef.current;
-  const hudBottomLeft = useMemo(
-    () => (
+  const hudBottomLeft = useMemo(() => {
+    const offerShareWhenRecorded = offerShareWhenRecordedStable;
+    return (
       <div className="hud-ul-column hud-bl-row">
         {raisePanelOpen ? null : (
           <>
@@ -32383,7 +32370,7 @@ function LiveTablePage({
                 low={!timeBankUnlimited && (timeBanksRemaining ?? 99) <= 1}
                 unlimited={timeBankUnlimited}
                 bankSeconds={timeBankGrantedSeconds}
-                onClick={timeBankUnlimited ? undefined : handleOpenTimeBankStore}
+                onClick={timeBankUnlimited ? undefined : () => setShowTimeBankStore(true)}
               />
             )}
             {hudSlotControl === 'rabbit' && (
@@ -32422,43 +32409,60 @@ function LiveTablePage({
               didWin={prevHandResult?.didWin ?? false}
               didFold={prevHandResult?.didFold ?? false}
               handDescription={prevHandResult?.handDescription}
-              onTap={handlePreviousHandTap}
-              onShareHand={handlePreviousHandShare}
+              onTap={() => {
+                if (reviewedLightningDeal) {
+                  setPinnedLightningDeal(reviewedLightningDeal);
+                  setPinnedLightningDealStatus('pending');
+                }
+                setShowHandDetail(true);
+              }}
+              onShareHand={() => {
+                const recording = shareRecording.current;
+                if (recording.pendingHand() == null && !recording.sealed()) {
+                  toast?.info?.('Play a hand to the end, then share it.');
+                  return;
+                }
+                offerShareWhenRecorded(null, () => {
+                  const hand = recording.sealed();
+                  if (!hand) return;
+                  setSharedHandId(null);
+                  setSharedHandData(hand);
+                  setShowShareHand(true);
+                });
+              }}
             />
           )}
         </div>
       </div>
-    ),
-    [
-      handleOpenTimeBankStore,
-      handlePreviousHandShare,
-      handlePreviousHandTap,
-      handleRabbitReveal,
-      heroAtTable,
-      hudSlotControl,
-      isRabbitAvailable,
-      lastCompletedHandId,
-      lightningObserver,
-      prevHandResult?.didFold,
-      prevHandResult?.didWin,
-      prevHandResult?.handDescription,
-      prevHandResult?.handNumber,
-      prevHandResult?.result,
-      rabbitCardsAvailable,
-      rabbitDiamondCost,
-      rabbitHandKey,
-      raisePanelOpen,
-      registerLogLastHandHotkey,
-      registerRabbitHotkey,
-      reviewedLightningDeal?.number,
-      timeBankGrantedSeconds,
-      timeBankUnlimited,
-      timeBanksRemaining,
-      userId,
-      v8Settings.auto_rabbit_hunt,
-      viewerIsVip,
-    ]
-  );
+    );
+  }, [
+    handleRabbitReveal,
+    heroAtTable,
+    hudSlotControl,
+    isRabbitAvailable,
+    lastCompletedHandId,
+    lightningObserver,
+    offerShareWhenRecordedStable,
+    prevHandResult?.didFold,
+    prevHandResult?.didWin,
+    prevHandResult?.handDescription,
+    prevHandResult?.handNumber,
+    prevHandResult?.result,
+    rabbitCardsAvailable,
+    rabbitDiamondCost,
+    rabbitHandKey,
+    raisePanelOpen,
+    registerLogLastHandHotkey,
+    registerRabbitHotkey,
+    reviewedLightningDeal,
+    timeBankGrantedSeconds,
+    timeBankUnlimited,
+    timeBanksRemaining,
+    toast,
+    userId,
+    v8Settings.auto_rabbit_hunt,
+    viewerIsVip,
+  ]);
 
   // Desktop canonical stage: display:contents when inactive (zero DOM/layout
   // effect on phones, tablets, tile view, and tall desktop monitors), and
@@ -33814,48 +33818,6 @@ function LiveTablePage({
               } as any;
             }
 
-            if (displayPlayer) {
-              const prevCached = prevDisplayPlayersRef.current[seatNumber];
-              if (
-                prevCached &&
-                prevCached.id === displayPlayer.id &&
-                prevCached.name === displayPlayer.name &&
-                prevCached.stack === displayPlayer.stack &&
-                prevCached.stackPending === displayPlayer.stackPending &&
-                prevCached.status === displayPlayer.status &&
-                prevCached.isHero === displayPlayer.isHero &&
-                prevCached.showCards === displayPlayer.showCards &&
-                prevCached.avatar === displayPlayer.avatar &&
-                prevCached.frame === displayPlayer.frame &&
-                prevCached.aura === displayPlayer.aura &&
-                prevCached.seatArrival === displayPlayer.seatArrival &&
-                prevCached.waitingForButton === displayPlayer.waitingForButton &&
-                prevCached.isMucked === displayPlayer.isMucked &&
-                prevCached.bounty === displayPlayer.bounty &&
-                (() => {
-                  const a = prevCached.holeCards;
-                  const b = displayPlayer.holeCards;
-                  if (a === b) return true;
-                  if (!a || !b || a.length !== b.length) return false;
-                  for (let ci = 0; ci < a.length; ci += 1) {
-                    const ca = a[ci];
-                    const cb = b[ci];
-                    if (ca === cb) continue;
-                    if (!ca || !cb || ca.rank !== cb.rank || ca.suit !== cb.suit) return false;
-                  }
-                  return true;
-                })()
-              ) {
-                displayPlayer = prevCached;
-              } else {
-                prevDisplayPlayersRef.current[seatNumber] = displayPlayer;
-              }
-            } else {
-              delete prevDisplayPlayersRef.current[seatNumber];
-            }
-            seatHandlerCtxRef.current.displayPlayers[seatNumber] = displayPlayer;
-            const seatHandlers = seatSlotHandlers[seatNumber];
-
             // THE CHIP RAIL. Dan 2026-08-21: every player's chips sit the
             // same distance from them, whatever seat they are in.
             //
@@ -33937,6 +33899,47 @@ function LiveTablePage({
                 ? 30
                 : 0);
             const headSeenNow = Date.now();
+            if (displayPlayer) {
+              const prevCached = prevDisplayPlayersRef.current[seatNumber];
+              if (
+                prevCached &&
+                prevCached.id === displayPlayer.id &&
+                prevCached.name === displayPlayer.name &&
+                prevCached.stack === displayPlayer.stack &&
+                prevCached.stackPending === displayPlayer.stackPending &&
+                prevCached.status === displayPlayer.status &&
+                prevCached.isHero === displayPlayer.isHero &&
+                prevCached.showCards === displayPlayer.showCards &&
+                prevCached.avatar === displayPlayer.avatar &&
+                prevCached.frame === displayPlayer.frame &&
+                prevCached.aura === displayPlayer.aura &&
+                prevCached.seatArrival === displayPlayer.seatArrival &&
+                prevCached.waitingForButton === displayPlayer.waitingForButton &&
+                prevCached.isMucked === displayPlayer.isMucked &&
+                prevCached.bounty === displayPlayer.bounty &&
+                (() => {
+                  const a = prevCached.holeCards;
+                  const b = displayPlayer.holeCards;
+                  if (a === b) return true;
+                  if (!a || !b || a.length !== b.length) return false;
+                  for (let ci = 0; ci < a.length; ci += 1) {
+                    const ca = a[ci];
+                    const cb = b[ci];
+                    if (ca === cb) continue;
+                    if (!ca || !cb || ca.rank !== cb.rank || ca.suit !== cb.suit) return false;
+                  }
+                  return true;
+                })()
+              ) {
+                displayPlayer = prevCached;
+              } else {
+                prevDisplayPlayersRef.current[seatNumber] = displayPlayer;
+              }
+            } else {
+              delete prevDisplayPlayersRef.current[seatNumber];
+            }
+            seatHandlerCtxRef.current.displayPlayers[seatNumber] = displayPlayer;
+            const seatHandlers = seatSlotHandlers[seatNumber];
             const seatBounty = seatBountyBadge({
               isBountyTournament: Boolean(tableState.isBountyTournament),
               mysteryChestsLive,

@@ -220,6 +220,8 @@ export function useEngineTableState(
     },
     [deliverDiscreteFrame]
   );
+  const enqueueDiscreteFrameRef = useRef(enqueueDiscreteFrame);
+  enqueueDiscreteFrameRef.current = enqueueDiscreteFrame;
 
   // Drain queued discrete events in strict causal FIFO order across React commits
   // without synchronous ReactDOM.flushSync layout thrashing.
@@ -309,11 +311,11 @@ export function useEngineTableState(
       onEvent: (payload) => {
         if (clientRef.current !== client) return;
         if (!isVisibleRef.current && isCosmeticOnlyHiddenEvent(payload)) return;
-        enqueueDiscreteFrame({ kind: 'event', payload });
+        enqueueDiscreteFrameRef.current({ kind: 'event', payload });
       },
       onUserEvent: (payload) => {
         if (clientRef.current !== client) return;
-        enqueueDiscreteFrame({ kind: 'user', payload });
+        enqueueDiscreteFrameRef.current({ kind: 'user', payload });
       },
     });
 
@@ -341,7 +343,7 @@ export function useEngineTableState(
       setLastEvent(null);
       setLastUserEvent(null);
     };
-  }, [tableId, enabled, enqueueDiscreteFrame]);
+  }, [tableId, enabled]);
 
   const requestSnapshot = useCallback(() => clientRef.current?.requestSnapshot(), []);
   const reconnectNow = useCallback(() => clientRef.current?.reconnectNow(), []);
