@@ -63,7 +63,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '10s';
 
 -- 1. PRE-FLIGHT: the installed bodies are exactly the ones this file edits.
 DO $precheck$
