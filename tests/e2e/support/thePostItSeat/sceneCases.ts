@@ -704,11 +704,11 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             };
             const x = w.left - delta('x'),
               y = w.top - delta('y');
-            const obstructed = Array.from(
+            const blockers = Array.from(
               document.querySelectorAll(
                 '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
               )
-            ).some((el) => {
+            ).filter((el) => {
               const r = el.getBoundingClientRect();
               return (
                 r.width &&
@@ -718,6 +718,16 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 y < r.bottom + 1.5 &&
                 y + w.height > r.top - 1.5
               );
+            });
+            const obstructed = blockers.length > 0;
+            // What the unslid wager would touch, and by how much, for the report.
+            const blockedBy = blockers.map((el) => {
+              const r = el.getBoundingClientRect();
+              const overlapX = Math.min(x + w.width, r.right) - Math.max(x, r.left);
+              const overlapY = Math.min(y + w.height, r.bottom) - Math.max(y, r.top);
+              return `${String(el.className).split(' ')[0]} in ${
+                el.closest<HTMLElement>('.seat')?.dataset.seatNum ?? 'board'
+              } [${[r.left, r.top, r.width, r.height].map((n) => n.toFixed(1))}] overlap ${overlapX.toFixed(2)} x ${overlapY.toFixed(2)}`;
             });
             let covered = 0;
             const under = new Set<string>();
@@ -776,6 +786,8 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 ).slice(0, 12),
               ],
               obstructed,
+              blockedBy,
+              unslid: [x, y, w.width, w.height].map((n) => Math.round(n * 10) / 10),
               slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
               others,
             };
@@ -793,7 +805,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           );
           const plain = await measure(chair);
           expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
-          expect(plain.slid, `${who}: only a blocked wager moves`).toBe(plain.obstructed);
+          expect(
+            plain.slid,
+            `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)})`
+          ).toBe(plain.obstructed);
           expect(
             plain.others,
             `${who}: no wager over a plate, action or card even without notes`
