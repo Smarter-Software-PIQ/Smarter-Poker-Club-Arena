@@ -212,7 +212,7 @@ describe('6. Verify Your Phone Number is the top choice under the profile card f
     expect(verifyAt).toBeGreaterThan(profileAt);
     expect(contextAt).toBeGreaterThan(verifyAt);
     expect(MENU).toContain("tc('Verify Your Phone Number')");
-    expect(MENU).toContain("tc('Click To Verify Phone Number')");
+    expect(MENU).toContain("tc('Verify Your Phone For 500 Free Diamonds')");
     expect(MENU).toContain('window.location.assign(verifyUrl);');
     expect(MENU_CSS).toContain('.verifyPhonePlate {');
   });
@@ -225,11 +225,16 @@ describe('6. Verify Your Phone Number is the top choice under the profile card f
  * & 500 Diamonds."
  */
 describe('7. Sign Up For VIP is the top setting for every player who is not a member', () => {
-  const HOOK = read('src/hooks/useVipIntroEligibility.ts');
+  /* Dan, 2026-12-17: the top setting is "Sign Up For VIP"; then "THEY SHOULD
+     BOTH SAY $1"; then the whole follow-up list. The row's words and whether
+     it shows are the server's (src/lib/vipMenuOffer.ts); its unit and law
+     tests live in tests/unit/vipSignupRow.test.tsx and
+     tests/the-vip-signup-row-reads-one-server-decision.law.test.ts. */
+  const PLATE = read('src/components/vip/VipSignupPlate.tsx');
 
   it('renders the plate above Table Studio and every other row in the drawer', () => {
     const railAt = MENU.indexOf('className={styles.utilityRail}');
-    const vipAt = MENU.indexOf('className={styles.vipSignupPlate}');
+    const vipAt = MENU.indexOf('<VipSignupPlate');
     const studioAt = MENU.indexOf('aria-label="Open Table Studio"');
     const profileAt = MENU.indexOf('className={styles.profilePlate}');
     expect(railAt).toBeGreaterThan(-1);
@@ -237,76 +242,30 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     expect(studioAt).toBeGreaterThan(vipAt);
     expect(profileAt).toBeGreaterThan(vipAt);
     expect(MENU.slice(railAt, vipAt)).not.toContain('className={styles.navItem}');
-    expect(MENU_CSS).toContain('.vipSignupPlate {');
+    expect(MENU.match(/<VipSignupPlate\b/g)).toHaveLength(1);
   });
 
-  it('is shown once the profile read has answered, and stays for a member who never took the $1 signup', async () => {
-    // The regression this pins: `!isVIP` hid the row from every player on a
-    // free VIP month (phone verification), who had never signed up at all.
+  it('reads the server answer and the live VIP state, never the one-shot profile read', () => {
+    expect(MENU).toContain('const vipMenu = useVipMenuOffer(user?.id ?? null, isOpen);');
+    expect(MENU).toContain('offer={vipMenu.offer}');
+    expect(MENU).toContain('localVip={vipMenu.localVip}');
+    // The retired gate is gone: it read VIP once per mount and ignored expiry.
+    expect(MENU).not.toMatch(/vipKnown|showVipSignup|setVipKnown/);
+    // A member on a free VIP month who never took the $1 keeps the row: the
+    // rule lives in vipSignupRowVisible and is pinned by
+    // tests/vip-access-is-not-a-vip-signup.law.test.ts.
     expect(MENU).not.toContain('vipKnown && !isVIP');
-    expect(MENU).toContain('const showVipSignup = vipSignupMenuShown({');
-    expect(MENU).toContain('const vipIntro = useVipIntroEligibility(isOpen && !!user?.id && vipKnown);');
-    const { vipSignupMenuShown } = await import('../../src/components/navigation/vipSignupMenuCopy');
-    const unknown = { eligible: null, reason: null };
-    const shown = (
-      isVip: boolean,
-      answer: { eligible: boolean | null; reason: string | null },
-      vipKnown = true,
-      signedIn = true
-    ) => vipSignupMenuShown({ signedIn, vipKnown, isVip, answer });
-    // Not a member: always there once the profile read has answered.
-    expect(shown(false, unknown)).toBe(true);
-    expect(shown(false, unknown, false)).toBe(false);
-    expect(shown(false, unknown, true, false)).toBe(false);
-    // A member on a free VIP month who never signed up: never hidden.
-    expect(shown(true, { eligible: true, reason: null })).toBe(true);
-    expect(shown(true, { eligible: false, reason: 'verify_contact' })).toBe(true);
-    // A Card or Lifetime member, or an answer that has not landed: off.
-    expect(shown(true, { eligible: false, reason: 'already_subscribed' })).toBe(false);
-    expect(shown(true, { eligible: false, reason: 'lifetime' })).toBe(false);
-    expect(shown(true, unknown)).toBe(false);
-    expect(MENU).toContain('{showVipSignup && (');
-    const readAt = MENU.indexOf("setIsVIP(data.is_vip || data.tier === 'vip' || false);");
-    // Bounded by the next statement of the same profile read, not a byte count.
-    const nextAt = MENU.indexOf('setPhoneUnverified(data.phone_verified !== true);', readAt);
-    expect(readAt).toBeGreaterThan(-1);
-    expect(nextAt).toBeGreaterThan(readAt);
-    expect(MENU.slice(readAt, nextAt)).toContain('setVipKnown(true);');
   });
 
-  it('opens the membership tab with the Monthly plan, the one place a checkout starts', () => {
-    expect(MENU).toContain('onClick={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}');
-    expect(HOOK).toContain(
-      "export const VIP_MEMBERSHIP_PURCHASE_PATH = '/marketplace?tab=membership&plan=vip-monthly';"
-    );
-    expect(APP).toContain('path="marketplace"');
-  });
-
-  it('offers the 1 dollar first month with 25 Chips and 500 Diamonds only when the server says so', async () => {
-    // Dan, 2026-12-17, on this row and the World Hub's: "THEY SHOULD BOTH SAY $1".
-    const copy = await import('../../src/components/navigation/vipSignupMenuCopy');
-    expect(copy.VIP_SIGNUP_MENU_LABEL).toBe('Sign Up For VIP');
-    expect(copy.VIP_SIGNUP_MENU_INTRO_LINE).toBe('$1 First Month With 25 Chips And 500 Diamonds');
-    const line = copy.vipSignupMenuLine;
-    expect(line({ eligible: true, reason: null, priceLine: 'x' })).toBe(
-      copy.VIP_SIGNUP_MENU_INTRO_LINE
-    );
-    // A returning subscriber is told the price they will actually pay.
-    expect(line({ eligible: false, reason: null, priceLine: 'x' })).toBe(
-      '$20 Per Month. Cancel Anytime.'
-    );
-    expect(line({ eligible: false, reason: 'verify_contact', priceLine: 'x' })).toBe(
-      'Verify Your Email Or Phone To Unlock The $1 First Month'
-    );
-    // Unknown, and the native app, name no price at all.
-    expect(line({ eligible: null, reason: null, priceLine: null })).toBe(
-      copy.VIP_SIGNUP_MENU_UNKNOWN_LINE
-    );
-    expect(line({ eligible: true, reason: null, priceLine: null })).toBe(
-      copy.VIP_SIGNUP_MENU_UNKNOWN_LINE
-    );
-    expect(copy.VIP_SIGNUP_MENU_UNKNOWN_LINE).not.toMatch(/[$\d]|USD/);
-    // The row's elements carry the marker that lets the symbol render.
-    expect(MENU).toContain('{...VIP_USD_PRICE_PROPS}');
+  it('opens World Hub pages on the web and the in-app membership tab in the native app', () => {
+    expect(MENU).toContain('entry="ca_menu"');
+    expect(MENU).toContain('native={usesInAppStorefront()}');
+    expect(MENU).toContain('onNativeOpen={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}');
+    expect(MENU).toContain('mayLeave={mayLeaveCurrentPage}');
+    expect(PLATE).toContain(': vipSignupRowHref(state, entry)');
+    // A signed-out visitor (the public Help and Legal pages carry this menu)
+    // signs in first.
+    expect(MENU).toContain('visitor={vipMenu.visitor}');
+    expect(PLATE).toContain('? vipSignupVisitorHref(state, entry)');
   });
 });

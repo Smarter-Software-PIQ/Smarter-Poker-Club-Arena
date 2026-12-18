@@ -31,6 +31,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
 
 export const MIGRATION_DIR = join('supabase', 'migrations');
 const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
@@ -72,7 +73,10 @@ export function windowMigrationCreators(root) {
 }
 
 /** "Queued" exactly as the window installer reads it: no version or name row. */
-export function isRecorded(file, recorded) {
+export function isRecorded(file, recorded, committed = null) {
+  // With the committed versions, a name row whose version is ANOTHER committed
+  // file's records that file, not this one (recorded-as-this-file.mjs).
+  if (committed) return isHeld(file, recorded, committed);
   const version = file.slice(0, 14);
   const slug = file.slice(15, -4);
   return recorded.some(
@@ -105,6 +109,7 @@ export function classifyMissingDoors({ root, missing, recorded, mainRef }) {
   const creators = new Map();
   const reasons = new Map();
   const windows = windowMigrationCreators(root);
+  const committed = committedVersions(readdirSync(join(root, MIGRATION_DIR)));
   for (const name of missing) {
     const files = [...windows].filter(([, names]) => names.has(name)).map(([file]) => file);
     if (files.length === 0) {
@@ -120,7 +125,7 @@ export function classifyMissingDoors({ root, missing, recorded, mainRef }) {
       continue;
     }
     const admitted = files.filter((file) => {
-      if (isRecorded(file, recorded)) return false;
+      if (isRecorded(file, recorded, committed)) return false;
       const main = protectedMainBytes(root, file, mainRef);
       return main !== null && main.equals(readFileSync(join(root, MIGRATION_DIR, file)));
     });

@@ -2,6 +2,7 @@ import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
+import { earnsConfettiShower } from '../components/table/confettiThreshold';
 import type { SeatSlotProps } from '../components/table/SeatSlot';
 import { throwSeed, type SharedThrow } from '../lib/sharedThrows';
 import { useActionControllerSettings } from '../hooks/useActionControllerSettings';
@@ -3068,6 +3069,11 @@ function LiveTablePage({
   const [lightningAnchorFunded, setLightningAnchorFunded] = useState(false);
   useEffect(() => setLightningAnchorFunded(false), [tableId, userId]);
   // A funded physical anchor survives an empty/stale public hand roster.
+  /* The handoff, for doors declared above its hook (openLightningAnchorEntry). */
+  const lightningHandoffRef = useRef<{
+    readyPoolSessionId: string | null;
+    viewReady: () => void;
+  } | null>(null);
   const [lightningAnchorFunding, setLightningAnchorFunding] = useState<{
     tableId: string;
     userId: string;
@@ -9965,6 +9971,8 @@ function LiveTablePage({
   /** Pot identities already added to `potWon`, so a split/side-pot hand adds
    *  each share once and a re-sent frame adds none. Cleared at hand start. */
   const heroPotsCountedRef = useRef<Set<string>>(new Set());
+  /** The hand whose 25 BB confetti shower already played (one per hand). */
+  const heroConfettiHandRef = useRef<number>(-1);
   const achievementFiredHandRef = useRef<number>(0);
   // P1-3 FIX: true only once hole cards were ACTUALLY applied to the hero
   // player object; gates the recovery-poll teardown so it doesn't stop while
@@ -24261,8 +24269,10 @@ function LiveTablePage({
           // re-rendered yet and the render-time mirror assignment would still
           // hold the previous hand's winners when Share Hand reads it.
           winnerInfoRef.current = merged;
-          // Every hero win, including a small chop, gets confetti. Massive
-          // wins retain the existing screen shake and big-win sound tier.
+          // Every hero win gets the win sound and seat particles. The
+          // full-screen confetti shower is reserved for a hand in which the
+          // hero is awarded 25 BB or more (Dan 2026-12-17, confettiThreshold.ts).
+          // Massive wins retain the existing screen shake and big-win sound tier.
           if (winnerIds.includes(userId)) {
             // Accumulate the hero's win for the achievement/challenge fire at
             // HAND_COMPLETE (POT_WIN can fire once per pot on split/side pots).
@@ -24291,14 +24301,31 @@ function LiveTablePage({
             presentPayoutVisual(() => {
               const bb = safeBB(tableStateRef.current.blinds, 1);
               const winBB = (amounts[userId] || potAmount) / bb;
-              // ANIMATION AUDIT 2026-08-27: setShowConfetti(true) was a no-op
-              // when the previous burst was still airborne (ConfettiCanvas
-              // only fires on the false→true edge) — back-to-back qualifying
-              // wins produced ONE burst. Clear-then-set on the next macrotask
-              // so every win gets its own burst (same pattern as
-              // useAnimationQueue.complete()).
-              setShowConfetti(false);
-              setTimeout(() => setShowConfetti(true), 0);
+              /* 25 BB OR MORE, OR NO CONFETTI (Dan 2026-12-17): "CONFETTI
+                 SHOWER AFTER WINNING A HAND SHOULD ONLY PLAY WHEN THE USER
+                 WINS 25+ BB OR MORE." Judged on the hero's award for the
+                 WHOLE hand, so a main pot plus a side pot that together reach
+                 25 BB qualifies, and the shower plays once per hand, not once
+                 per pot. Cash and tournament tables use the same rule. */
+              const heroOutcome = heroHandOutcomeRef.current;
+              const heroHandWon = Math.max(
+                heroOutcome.handNumber === liveHandNumber ? heroOutcome.potWon : 0,
+                amounts[userId] || 0
+              );
+              if (
+                earnsConfettiShower(heroHandWon, bb) &&
+                (liveHandNumber === 0 || heroConfettiHandRef.current !== liveHandNumber)
+              ) {
+                heroConfettiHandRef.current = liveHandNumber;
+                // ANIMATION AUDIT 2026-08-27: setShowConfetti(true) was a no-op
+                // when the previous burst was still airborne (ConfettiCanvas
+                // only fires on the false→true edge) — back-to-back qualifying
+                // wins produced ONE burst. Clear-then-set on the next macrotask
+                // so every qualifying hand gets its own burst (same pattern as
+                // useAnimationQueue.complete()).
+                setShowConfetti(false);
+                setTimeout(() => setShowConfetti(true), 0);
+              }
               if (winBB >= 50) {
                 // Screen shake for massive win.
                 // ANIMATION AUDIT 2026-08-27: three fixes. (1) In multi-table
@@ -26840,6 +26867,16 @@ function LiveTablePage({
      player itself; nobody picks a chair on this felt. */
   const openLightningAnchorEntry = () => {
     if (!anchorLightningClusterId) return;
+    /* The player already holds a chair in this game's room (their seat went
+       into the pool when the game turned Lightning): straight back to it.
+       Dan 2026-12-17
+       sat out at his Must Move table, the game turned Lightning, and this
+       table showed other players' hands and an EMPTY chair; his seat and
+       208.75 were in the room the whole time with no visible way back. */
+    if (lightningHandoffRef.current?.readyPoolSessionId) {
+      lightningHandoffRef.current.viewReady();
+      return;
+    }
     navigate(lightningJoinRoute(anchorLightningClusterId));
   };
 
@@ -31004,6 +31041,10 @@ function LiveTablePage({
       lightningObserver ||
       tableState.dealingHaltedReason === 'lightning' ||
       anchorLightningClusterId !== null,
+    /* Dan 2026-12-17: "I DID NOT GET MOVED TO THE NEXT TABLE". A seated
+       player whose game turns Lightning is taken to their own chair in the
+       room, the way a must-move follows a moved seat. */
+    followWhenReady: true,
     follow: (poolSessionId) => {
       finalLightningDeal.followIntoRoom(poolSessionId);
       if (embeddedTableId) {
@@ -31013,6 +31054,7 @@ function LiveTablePage({
       navigate(`/table/${poolSessionId}`, { replace: true });
     },
   });
+  lightningHandoffRef.current = lightningHandoff;
 
   // Timer warning sound — tick when hero's time is running low.
   //
@@ -33991,8 +34033,13 @@ function LiveTablePage({
                     pendingSeat === null &&
                     !lightningRoom &&
                     /* A Lightning game's own tables: Join Lightning assigns the
-                       seat (the entry door holds it and opens the buy-in). */
-                    !anchorLightningClusterId &&
+                       seat (the entry door holds it and opens the buy-in).
+                       Dan 2026-12-17: "IF I WAS 'KICKED' I SHOULD SEE A +
+                       BUTTON, NOT AN EMPTY BUTTON". On the Lightning view of
+                       an anchor (lightningObserver) an open chair is a +, and
+                       handleSeatClick sends the tap to the player's own room
+                       or the Join Lightning door; nobody picks the chair. */
+                    (!anchorLightningClusterId || lightningObserver) &&
                     !tableState.players.some((pl) => pl && pl.id === userId) &&
                     /* A tournament seat is not for sale - EXCEPT in the
                        seat-first formats, where buying the seat IS how you

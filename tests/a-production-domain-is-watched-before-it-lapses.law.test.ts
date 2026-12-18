@@ -186,15 +186,17 @@ describe('the collector reads the certificate every production host serves', () 
   it('publishes the end date of the served certificate, and check_ok 0 where none was read', () => {
     const { tls } = run('tls-first', { comAnswers: true, textfiles: shared });
     expect(tls).toMatch(
-      /^smarter_poker_tls_cert_expiry_timestamp_seconds\{host="engine\.smarter\.poker"\} 1804930867$/m
+      /^smarter_poker_tls_cert_expiry_timestamp_seconds\{cert_host="engine\.smarter\.poker"\} 1804930867$/m
     );
     expect(tls).toMatch(
-      /^smarter_poker_tls_cert_expiry_check_ok\{host="engine\.smarter\.poker"\} 1$/m
+      /^smarter_poker_tls_cert_expiry_check_ok\{cert_host="engine\.smarter\.poker"\} 1$/m
     );
     expect(tls).toMatch(
-      /^smarter_poker_tls_cert_expiry_check_ok\{host="auth\.smarter\.poker"\} 0$/m
+      /^smarter_poker_tls_cert_expiry_check_ok\{cert_host="auth\.smarter\.poker"\} 0$/m
     );
-    expect(tls).not.toMatch(/tls_cert_expiry_timestamp_seconds\{host="auth\.smarter\.poker"\}/);
+    expect(tls).not.toMatch(
+      /tls_cert_expiry_timestamp_seconds\{cert_host="auth\.smarter\.poker"\}/
+    );
     expect(tls).toMatch(/^smarter_poker_tls_cert_expiry_collected_timestamp_seconds \d+$/m);
   });
 
@@ -220,10 +222,10 @@ describe('the collector reads the certificate every production host serves', () 
     });
     const tls = readFileSync(file, 'utf8');
     expect(tls).toMatch(
-      /^smarter_poker_tls_cert_expiry_check_ok\{host="engine\.smarter\.poker"\} 0$/m
+      /^smarter_poker_tls_cert_expiry_check_ok\{cert_host="engine\.smarter\.poker"\} 0$/m
     );
     expect(tls).toMatch(
-      /^smarter_poker_tls_cert_expiry_timestamp_seconds\{host="engine\.smarter\.poker"\} 1804930867$/m
+      /^smarter_poker_tls_cert_expiry_timestamp_seconds\{cert_host="engine\.smarter\.poker"\} 1804930867$/m
     );
   });
 
@@ -244,6 +246,40 @@ describe('the collector reads the certificate every production host serves', () 
 type Rule = { alert?: string; expr: string; labels?: Record<string, string> };
 const rules: Rule[] = RULES.groups.flatMap((g: { rules: Rule[] }) => g.rules);
 const rule = (name: string) => rules.find((r) => r.alert === name);
+
+describe('no expiry series carries a label the scrape target already sets', () => {
+  // Prometheus renames a textfile label that collides with a target label
+  // (host="engine-01", role="engine" on node_engine01, plus instance and
+  // job) to exported_<name>. On 2026-12-17 the certificate series used host,
+  // went live as exported_host, and every certificate alert would have named
+  // engine-01 instead of the certificate. Any expiry series must use its own
+  // label names.
+  const PROM = parse(readFileSync(join(ROOT, 'infra/monitoring/prometheus.yml'), 'utf8'));
+  const job = PROM.scrape_configs.find((c: { job_name: string }) => c.job_name === 'node_engine01');
+  const reserved = new Set<string>(['instance', 'job']);
+  for (const sc of job.static_configs)
+    for (const k of Object.keys(sc.labels ?? {})) reserved.add(k);
+
+  it('knows the target labels it must avoid', () => {
+    expect(reserved.has('host')).toBe(true);
+  });
+
+  it('writes no domain or certificate series with a reserved label', () => {
+    const { out, tls } = run('label-collisions', { comAnswers: true });
+    const labels = [...`${out}\n${tls}`.matchAll(/^[a-z_]+\{([^}]*)\}/gm)].flatMap((m) =>
+      [...m[1].matchAll(/([a-zA-Z_]+)="/g)].map((l) => l[1])
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.filter((l) => reserved.has(l))).toEqual([]);
+  });
+
+  it('has every expiry alert name its subject by the label the series carries', () => {
+    for (const r of rules.filter((x) => /^(Domain|TlsCertificate)/.test(x.alert ?? ''))) {
+      const text = JSON.stringify((r as { annotations?: unknown }).annotations ?? {});
+      for (const name of reserved) expect(text).not.toContain(`$labels.${name} `);
+    }
+  });
+});
 
 describe('the alerts fire before the name lapses', () => {
   it('raises a critical alert 30, 21 and 7 days out', () => {
