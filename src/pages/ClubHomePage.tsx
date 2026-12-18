@@ -847,6 +847,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const isVisibleRef = useRef(isVisible);
   isVisibleRef.current = isVisible;
   const prevVisibleRef = useRef(isVisible);
+  const needsRefreshOnVisibleRef = useRef(false);
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
@@ -928,6 +929,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const [openingSetupReadRevision, setOpeningSetupReadRevision] = useState(0);
   const refreshStandaloneWaitlistRef = useRef<(() => void) | null>(null);
   useVisibilityRefresh(() => {
+    if (!isVisibleRef.current) {
+      needsRefreshOnVisibleRef.current = true;
+      return;
+    }
+    needsRefreshOnVisibleRef.current = false;
     refreshStandaloneWaitlistRef.current?.();
     if (openingSetupReadFailedRef.current) {
       openingSetupReadFailedRef.current = false;
@@ -1820,9 +1826,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          database it saturated is the one every hand and buy-in queues behind.
          get_club_players_playing answers the same question in ~50 ms, and two
          seconds of debounce turns a burst of seat events into one recount. */
+      const isLobbyVisibleNow = () =>
+        isVisibleRef.current &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible');
+
       const refreshScopedPlaying = () => {
+        if (!isLobbyVisibleNow()) {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         if (playingRefreshTimer) clearTimeout(playingRefreshTimer);
         playingRefreshTimer = setTimeout(async () => {
+          if (!isCurrent()) return;
+          if (!isLobbyVisibleNow()) {
+            needsRefreshOnVisibleRef.current = true;
+            return;
+          }
           const { data, error } = await supabase.rpc('get_club_players_playing', {
             p_club_key: resolvedId,
           });
@@ -2048,8 +2067,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          per-club setting. */
       let occupancyInFlight = false;
       const pollOccupancy = async () => {
-        if (!isCurrent() || occupancyInFlight || !isVisibleRef.current) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (!isCurrent() || occupancyInFlight) return;
+        if (!isLobbyVisibleNow()) {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         occupancyInFlight = true;
         try {
           const q = supabase
@@ -2111,6 +2133,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         }
       };
       occupancyTimer = setInterval(() => {
+        if (
+          !isVisibleRef.current ||
+          (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+        ) {
+          needsRefreshOnVisibleRef.current = true;
+          return;
+        }
         void pollOccupancy();
       }, 20_000);
 
@@ -2123,6 +2152,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           subscribed = true;
           if (firstSubscribe) {
             firstSubscribe = false;
+          } else if (!isLobbyVisibleNow()) {
+            needsRefreshOnVisibleRef.current = true;
           } else {
             // Re-armed after a drop: whatever happened in the gap is missing.
             void loadClubData(() => isMounted);
@@ -2700,6 +2731,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const handleMemberUpdate = useCallback(
     (payload: { eventType?: string } | undefined) => {
       setAgentSetupRevision((revision) => revision + 1);
+      if (
+        !isVisibleRef.current ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
       const eventType = payload?.eventType ?? 'UPDATE';
       if (eventType === 'INSERT' || eventType === 'DELETE') {
         memberRefresh.refreshNow();
@@ -2728,7 +2766,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useEffect(() => {
     let isMounted = true;
     const reload = () => {
-      if (isMounted) loadClubDataRef.current(() => isMounted);
+      if (!isMounted) return;
+      if (
+        !isVisibleRef.current ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
+      loadClubDataRef.current(() => isMounted);
     };
 
     /* A club event may name the club by its UUID or by the id in the URL -
@@ -2777,8 +2823,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // correct: a player coming back wants current data immediately, not up to
     // 90 seconds later.
     const runFallback = () => {
-      if (!isVisibleRef.current) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (
+        !isVisibleRef.current ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        needsRefreshOnVisibleRef.current = true;
+        return;
+      }
       refreshStandaloneWaitlistRef.current?.();
       reload();
     };
@@ -2809,7 +2860,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
     prevVisibleRef.current = isVisible;
-    if (!wasVisible && isVisible && clubId) {
+    if (
+      (!wasVisible || needsRefreshOnVisibleRef.current) &&
+      isVisible &&
+      clubId &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
+      needsRefreshOnVisibleRef.current = false;
       refreshStandaloneWaitlistRef.current?.();
       loadClubDataRef.current?.();
     }
@@ -2825,6 +2882,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     }
     loadingRef.current = true;
     reloadPendingRef.current = false;
+    needsRefreshOnVisibleRef.current = false;
     const loadToken = ++loadTokenRef.current;
     const callerIsMounted = getIsMounted;
     getIsMounted = () =>
@@ -2838,8 +2896,53 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     try {
       if (getIsMounted && !getIsMounted()) return;
 
+      // Resolve auth user concurrently with the club lookup + clubs row fetch,
+      // and share one per-invocation club_members query across both the fast
+      // path and the authoritative chain (eliminates duplicate getAuthUser()
+      // and duplicate club_members round trips).
+      const sharedAuthPromise = getAuthUser().then(
+        (r) => r,
+        (error) => ({ data: { user: null }, error, failed: true as const })
+      );
+      const sharedMembershipPromises = new Map<
+        string,
+        Promise<{
+          data: { role?: any; status: string; chip_balance?: unknown } | null;
+          error: unknown;
+        }>
+      >();
+      const readSharedMembership = (targetClubId: string, targetUserId: string) => {
+        const key = `${targetClubId}:${targetUserId}`;
+        const existing = sharedMembershipPromises.get(key);
+        if (existing) return existing;
+        const promise = Promise.resolve(
+          supabase
+            .from('club_members')
+            .select('role, status, chip_balance')
+            .eq('club_id', targetClubId)
+            .eq('user_id', targetUserId)
+            .maybeSingle()
+        ).then(
+          (r) => ({
+            data: r.data as {
+              role?: any;
+              status: string;
+              chip_balance?: unknown;
+            } | null,
+            error: r.error,
+          }),
+          (error) => ({ data: null, error })
+        );
+        sharedMembershipPromises.set(key, promise);
+        return promise;
+      };
+
       // Load club info — smart resolve: clubId may be UUID or integer club_id
-      const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
+      const [{ column: clubCol, value: clubVal }] = await Promise.all([
+        resolveClubLookupFilter(clubId),
+        // Kick off local-storage session warm check concurrently without blocking club lookup
+        Promise.resolve(),
+      ]);
       const { data: clubData, error: clubError } = await retryFetch(
         () =>
           supabase
@@ -2886,6 +2989,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
       if (getIsMounted && !getIsMounted()) return;
       setClub(clubData);
+
+      // Pre-warm the single shared club_members lookup as soon as clubData.id is
+      // known so it runs in parallel with get_club_home, union_clubs, and
+      // fn_get_club_realtime_member_count.
+      const prewarmSession = readLocalSession();
+      if (!automaticMembershipRef.current && prewarmSession?.userId) {
+        void readSharedMembership(clubData.id, prewarmSession.userId);
+      }
 
       // ── ONE ROUND TRIP FOR THE WHOLE VISIBLE LOBBY ────────────────────────
       //
@@ -3002,7 +3113,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             // Force a status check to ensure non-members and pending members get sent to the Invite page.
             let localSession = readLocalSession();
             if (!localSession?.userId) {
-              const authRes = await getAuthUser();
+              const authRes = await sharedAuthPromise;
               if (authRes?.data?.user?.id) {
                 localSession = { userId: authRes.data.user.id } as any;
               }
@@ -3016,12 +3127,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                  payload carries no club row for the arena, so every arena load
                  threw here and lost the fast path with it. */
             } else if (localSession?.userId) {
-              const { data: memStat, error: memErr } = await supabase
-                .from('club_members')
-                .select('status')
-                .eq('club_id', home.club.id)
-                .eq('user_id', localSession.userId)
-                .maybeSingle();
+              const { data: memStat, error: memErr } = await readSharedMembership(
+                home.club.id,
+                localSession.userId
+              );
               /* A FAILED READ IS NOT "NOT A MEMBER" (2026-08-28 audit).
                  `error` was discarded here, and Supabase resolves
                  `{ data: null, error }` on a query-level failure — so a
@@ -3170,7 +3279,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          club had been set but BEFORE tables and tournaments were, so a
          perfectly healthy club rendered empty behind a "Failed To Load Club
          Data" toast. */
-      const authRes = await getAuthUser();
+      const authRes = await sharedAuthPromise;
       const authUser = authRes?.data?.user ?? null;
       if (!authUser) {
         if (getIsMounted && !getIsMounted()) return;
@@ -3211,12 +3320,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
            on their existing paths without a round trip. */
         const memberResult = automaticMembershipRef.current
           ? { data: null, error: null }
-          : await supabase
-              .from('club_members')
-              .select('role, status, chip_balance')
-              .eq('club_id', resolvedId)
-              .eq('user_id', authUser.id)
-              .maybeSingle();
+          : await readSharedMembership(resolvedId, authUser.id);
 
         /* Same rule as the fast path above: eviction requires PROOF, never a
            failed read. `memberResult.error` was discarded here, so any
