@@ -308,7 +308,22 @@ export class HorseStyleEvidenceFloor {
       if (hand.handKey) this.counts.duplicate++;
       return false;
     }
-    HorseMind.runInSandbox({ ...HorseMind.createSandbox(), styleMaps: scratch }, () =>
+    HorseStyleEvidenceFloor.learnInto(scratch, hand);
+    return this.file(
+      hand.handKey,
+      lastActionMsOf(hand.actions) ?? hand.fallbackAtMs ?? null,
+      scratch,
+      live
+    );
+  }
+
+  /**
+   * Run the owner's style learner (HorseMind.observeHandComplete) on one completed hand INTO the given style maps,
+   * inside a throwaway sandbox with every counter paused. With empty maps what it leaves is that hand's evidence
+   * alone. Also the replay's way to file one hand into an arm's maps (benchmark/ReplayStyleEvidenceArms.ts).
+   */
+  static learnInto(maps: HorseMindStyleMaps, hand: StyleEvidenceHand): void {
+    HorseMind.runInSandbox({ ...HorseMind.createSandbox(), styleMaps: maps }, () =>
       withBrainTelemetrySuspended(() =>
         HorseMind.observeHandComplete(
           hand.handKey,
@@ -324,12 +339,6 @@ export class HorseStyleEvidenceFloor {
           hand.speed
         )
       )
-    );
-    return this.file(
-      hand.handKey,
-      lastActionMsOf(hand.actions) ?? hand.fallbackAtMs ?? null,
-      scratch,
-      live
     );
   }
 

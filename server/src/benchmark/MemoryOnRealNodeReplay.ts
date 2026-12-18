@@ -65,6 +65,11 @@ import {
   replayAtWithMemory,
   withSeatIds,
 } from './ReplayOpponentMemory.js';
+import type {
+  ReplayStyleEvidenceArms,
+  StyleEvidenceArmNames,
+  StyleEvidenceBootReport,
+} from './ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
 import {
   clearDecisionHud,
@@ -383,6 +388,13 @@ export interface MemoryInputs {
    * (line.refused 'bounty_figures_missing'), never replayed as a regular event.
    */
   bounty?: ReplayBountyAsOf | null;
+  /**
+   * The style maps each arm reads (horse-memory-replay.ts --style-evidence-every-hand; ReplayStyleEvidenceArms): an
+   * own-tables arm reads the maps of the worker that owns the decision's table, a floor arm
+   * (styleEvidenceIsTheSameOnEveryWorker on) the floor's view as of the decision. Needs `history`. Absent: every
+   * arm reads the replay memory's own style maps, as before.
+   */
+  styleEvidence?: ReplayStyleEvidenceArms | null;
 }
 export interface MemoryMode {
   memory: 'on' | 'off';
@@ -513,6 +525,10 @@ export interface ReplayLine {
    * blinds. The amounts are required: a grade that compares arms by kind only is blind to a size change
    * (replayArmChanges; law aGradedReplayRecordsAmountsWhenBothArmsBet).
    */
+  /** with style evidence arms: the floor hands learned so far, and for each floor arm whether a row it read
+   *  differs from each own-tables arm's rows (and whether its view was complete as of the decision) */
+  styleEvidenceLearned?: number;
+  styleEvidence?: Record<string, { differs: Record<string, boolean>; asOfComplete: boolean }>;
   arms?: Record<
     string,
     {
@@ -593,6 +609,16 @@ export function replayJob(
     arms: string[];
     dropped: string[];
     bands: 'file' | 'none';
+    /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
+     *  counters and every engine boot's seed report */
+    styleEvidence?: {
+      hands: number;
+      learned: number;
+      skipped: number;
+      arms: StyleEvidenceArmNames;
+      floor: ReturnType<ReplayStyleEvidenceArms['floorStats']>;
+      boots: StyleEvidenceBootReport[];
+    };
   };
 } {
   const mode = memoryModeOf(opts.memory);
@@ -650,6 +676,13 @@ export function replayJob(
       }
       if (opts.memory.betRead && t !== null)
         line.betReadLearned = opts.memory.betRead.learnThrough(t, hand.handId);
+      const styleEvidence = opts.memory.styleEvidence ?? null;
+      if (styleEvidence) {
+        if (!history || t === null)
+          throw new Error('style evidence arms need the memory-on replay and the decision time');
+        styleEvidence.learnThrough(t, hand.handId);
+        line.styleEvidenceLearned = styleEvidence.learned;
+      }
       const hud = opts.memory.hud ?? null;
       const st = history || hud ? withSeatIds(st0, hand) : st0;
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
@@ -683,9 +716,33 @@ export function replayJob(
         if (packet) installDecisionHud(packet);
         let r: ReturnType<typeof replayAt>;
         const t0 = performance.now();
+        // the arm's own style maps, laid over the replay memory's sandbox for this decision only
+        const styleArm =
+          styleEvidence && history
+            ? styleEvidence.mapsFor(arm, {
+                tableId: hand.tableId,
+                userIds: (st.gs as unknown as { players: Array<{ user_id: string }> }).players.map(
+                  (p) => p.user_id
+                ),
+                variant: hand.variant,
+                mode: st.pn.mode === 'cash' ? 'cash' : 'tournament',
+                atMs: t!,
+              })
+            : null;
+        if (styleArm?.differs)
+          (line.styleEvidence ??= {})[arm] = {
+            differs: styleArm.differs,
+            asOfComplete: styleArm.asOfComplete !== false,
+          };
         try {
           r = history
-            ? replayAtWithMemory(history, st, prof, opts.seeds, o)
+            ? replayAtWithMemory(
+                styleArm ? { sandbox: { ...history.sandbox, styleMaps: styleArm.maps } } : history,
+                st,
+                prof,
+                opts.seeds,
+                o
+              )
             : replayAt(st, prof, opts.seeds, o);
         } finally {
           clearDecisionHud();
@@ -711,6 +768,18 @@ export function replayJob(
       arms: Object.keys(arms),
       dropped,
       bands: opts.bands ? 'file' : 'none',
+      ...(opts.memory.styleEvidence
+        ? {
+            styleEvidence: {
+              hands: opts.memory.styleEvidence.size,
+              learned: opts.memory.styleEvidence.learned,
+              skipped: opts.memory.styleEvidence.skipped,
+              arms: opts.memory.styleEvidence.arms,
+              floor: opts.memory.styleEvidence.floorStats(),
+              boots: opts.memory.styleEvidence.boots,
+            },
+          }
+        : {}),
     },
   };
 }

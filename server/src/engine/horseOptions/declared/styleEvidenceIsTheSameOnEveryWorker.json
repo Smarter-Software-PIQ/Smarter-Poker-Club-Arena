@@ -51,25 +51,25 @@
       },
       {
         "key": "style_evidence_floor_mirror_lag_5_to_15s_seen",
-        "consumer": "horseDecision/observerReads.ts run (styleEvidenceIsTheSameOnEveryWorker)",
+        "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
         "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was 5 to 15 s (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_mirror_lag_over_15s_seen",
-        "consumer": "horseDecision/observerReads.ts run (styleEvidenceIsTheSameOnEveryWorker)",
+        "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
         "note": "a decision was made while the worker's largest mirror lag over its last 64 learned hands was over 15 s (styleEvidenceIsTheSameOnEveryWorker, live with the option off)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_as_of_past_journal",
-        "consumer": "horseDecision/observerReads.ts run (styleEvidenceIsTheSameOnEveryWorker)",
+        "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
         "note": "a decision's time was older than the floor's take-back journal reaches, so its view may hold a later hand (styleEvidenceIsTheSameOnEveryWorker)",
         "since": "2026-12-18"
       },
       {
         "key": "style_evidence_floor_read_unavailable",
-        "consumer": "horseDecision/observerReads.ts run (styleEvidenceIsTheSameOnEveryWorker)",
+        "consumer": "horseDecision/workerRuntime.ts noteStyleEvidenceFloor (styleEvidenceIsTheSameOnEveryWorker)",
         "note": "building a decision's style evidence floor view failed; the decision read the worker's own maps (styleEvidenceIsTheSameOnEveryWorker)",
         "since": "2026-12-18"
       }

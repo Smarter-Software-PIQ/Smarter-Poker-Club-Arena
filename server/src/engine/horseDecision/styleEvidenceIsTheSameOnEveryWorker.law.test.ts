@@ -1102,7 +1102,7 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
         );
         return `${d.action}:${d.amount ?? ''}`;
       });
-    const cost = measureRelativeCost(actions(on), actions(off), { warmupRounds: 1, rounds: 5 });
+    const cost = measureRelativeCost(actions(on), actions(off), { warmupRounds: 2, rounds: 9 });
     console.log(
       `[styleEvidenceIsTheSameOnEveryWorker] cost of 504 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
     );
@@ -1203,6 +1203,8 @@ describe('styleEvidenceIsTheSameOnEveryWorker', () => {
     };
     walk(src);
     expect(importers.sort()).toEqual([
+      // the grade replay's arms (offline; never loaded by the engine)
+      'benchmark/ReplayStyleEvidenceArms.ts',
       'engine/HorseLogic.ts',
       'engine/horseDecision/observerReads.ts',
       'engine/horseDecision/workerRuntime.ts',

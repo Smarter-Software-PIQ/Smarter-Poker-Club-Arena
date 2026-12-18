@@ -1637,6 +1637,21 @@ export class HorseDecisionWorkerRuntime {
     return opts;
   }
 
+  /**
+   * styleEvidenceIsTheSameOnEveryWorker counters (styleEvidenceFloor.ts): what the read view noted about the style
+   * evidence floor at the decision just made. The mirror lag buckets are counted with the option on or off (bar B4);
+   * the other two can only happen with it on. Telemetry only.
+   */
+  private noteStyleEvidenceFloor(): void {
+    const note = this.observerReads.takeStyleEvidenceFloorNote();
+    if (!note) return;
+    if (note.lagMs > 15_000) this.deps.noteFeature('style_evidence_floor_mirror_lag_over_15s_seen');
+    else if (note.lagMs >= 5_000)
+      this.deps.noteFeature('style_evidence_floor_mirror_lag_5_to_15s_seen');
+    if (note.pastJournal) this.deps.noteFeature('style_evidence_floor_as_of_past_journal');
+    if (note.unavailable) this.deps.noteFeature('style_evidence_floor_read_unavailable');
+  }
+
   private get optionSwitch(): OptionSwitchHolder {
     return (this.optionSwitchHolder ??=
       this.deps.optionSwitch ??
@@ -2161,9 +2176,17 @@ export class HorseDecisionWorkerRuntime {
       this.applyProcessSwitches();
       let outcome: HorseLifecycleOutcome = 'success';
       if (request.type === 'DECIDE_FAST')
-        outcome = (
-          this.deps.runDecisionReadView ?? this.observerReads.run.bind(this.observerReads)
-        )(request, () => this.executeFastWithUpgradeEvidence(request), this.readViewOpts(request));
+        try {
+          outcome = (
+            this.deps.runDecisionReadView ?? this.observerReads.run.bind(this.observerReads)
+          )(
+            request,
+            () => this.executeFastWithUpgradeEvidence(request),
+            this.readViewOpts(request)
+          );
+        } finally {
+          this.noteStyleEvidenceFloor();
+        }
       else if (request.type === 'DECIDE_DEEP') outcome = this.executeDeep(request);
       else if (request.type === 'OBSERVE_REQUEST_RETIREMENT') {
         // Canonical shape and attribution are checked without executing a

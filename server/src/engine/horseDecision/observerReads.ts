@@ -5,7 +5,6 @@ import {
   styleEvidenceFloorLagReceipt,
   type HorseStyleEvidenceFloor,
 } from './styleEvidenceFloor.js';
-import { noteFire } from '../BrainTelemetry.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
@@ -183,6 +182,19 @@ export class HorseObserverReads {
   useStyleEvidenceFloor(floor: HorseStyleEvidenceFloor): this {
     this.styleEvidenceFloor = floor;
     return this;
+  }
+  private styleEvidenceNote: { lagMs: number; pastJournal: boolean; unavailable: boolean } | null =
+    null;
+  /** The last decision's style evidence floor conditions (its mirror lag; whether its view was older than the
+   *  take-back journal; whether building the view failed), for the runtime's counters. Cleared by the take. */
+  takeStyleEvidenceFloorNote(): {
+    lagMs: number;
+    pastJournal: boolean;
+    unavailable: boolean;
+  } | null {
+    const note = this.styleEvidenceNote;
+    this.styleEvidenceNote = null;
+    return note;
   }
   /** Entries resident on this shard; diagnostics only. */
   size(): number {
@@ -881,11 +893,10 @@ export class HorseObserverReads {
     // or learned into. With the option off nothing below runs and both states are what they were. Memory only: no
     // await, no database read, no timer.
     let styleFloorMaps: HorseMindSandbox['styleMaps'];
-    // The floor's mirror lag is counted on every decision, option on or off, when it is 5 s or more (bar B4 reads
-    // the share of decisions over 15 s); a number compare, nothing else.
+    // The floor's mirror lag at this decision is noted for the runtime's counters, option on or off (bar B4 reads
+    // the share of decisions over 15 s); a number, nothing else.
     const styleFloorLagMs = this.styleEvidenceFloor.lagMs();
-    if (styleFloorLagMs > 15_000) noteFire('style_evidence_floor_mirror_lag_over_15s_seen');
-    else if (styleFloorLagMs >= 5_000) noteFire('style_evidence_floor_mirror_lag_5_to_15s_seen');
+    this.styleEvidenceNote = { lagMs: styleFloorLagMs, pastJournal: false, unavailable: false };
     if (carriedOpts?.styleEvidenceIsTheSameOnEveryWorker === true) {
       try {
         const gs = request.gameState;
@@ -897,13 +908,13 @@ export class HorseObserverReads {
           HorseMind.styleMapsInPlace()
         );
         styleFloorMaps = view.maps;
-        if (!view.asOfComplete) noteFire('style_evidence_floor_as_of_past_journal');
+        if (!view.asOfComplete) this.styleEvidenceNote.pastJournal = true;
         markStyleEvidenceFloorRead({
           lag: styleEvidenceFloorLagReceipt(styleFloorLagMs),
           differs: view.differs,
         });
       } catch {
-        noteFire('style_evidence_floor_read_unavailable');
+        this.styleEvidenceNote.unavailable = true;
       }
     }
     const styleFloorState = styleFloorMaps
