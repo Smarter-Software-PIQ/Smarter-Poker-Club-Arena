@@ -6809,7 +6809,7 @@ function LiveTablePage({
       // A confirmed exit retires the optimistic purchase as well as the roster.
       // Otherwise an empty engine seat is drawn again as our zero-stack chair.
       seatArrivalGuardRef.current = {
-        tableId: tableId ?? '',
+        tableId: '',
         mode: null,
         seatNumber: null,
         inFlightKey: null,
@@ -26880,7 +26880,7 @@ function LiveTablePage({
     if (held !== null && pendingSeat === null && heroSeatRef.current <= 0) {
       void sendSeatArrival(tableId ?? '', 'release');
     }
-  }, [pendingSeat, tableId]);
+  }, [pendingSeat, sendSeatArrival, tableId]);
   const handleSeatClick = (seatNumber: number) => {
     /* LIGHTNING: the engine assigns every seat (Dan 2026-10-24: "YOU DON'T
        SELECT YOUR SEAT"). A pool-session room has no `tables` row to buy into. */
@@ -31594,7 +31594,7 @@ function LiveTablePage({
         !autoTopUpInFlightRef.current &&
         !leftSeatPendingRef.current &&
         heroSeatData.seatArrival !== 'buying_in' &&
-        (!tableState.clusterId || tableGameLightningState !== null) &&
+        (!tableState.clusterId || tableGameLightningState?.clusterMode !== undefined) &&
         Boolean(userId && userId !== 'guest' && readLocalSession()?.accessToken)
       ) {
         const maxBuyIn =
@@ -32247,11 +32247,14 @@ function LiveTablePage({
       };
     }
     return map;
-  }, []);
+  }, [setShowThrowableSelector, setThrowTargetSeat]);
 
+  const requestLeaveAtNextHandRef = useRef(requestLeaveAtNextHand);
+  requestLeaveAtNextHandRef.current = requestLeaveAtNextHand;
+  const handleRequestLeaveAtNextHand = useCallback(() => requestLeaveAtNextHandRef.current(), []);
   const handleCancelLightningLeave = useCallback(() => {
-    void requestLeaveAtNextHand();
-  }, [requestLeaveAtNextHand]);
+    void requestLeaveAtNextHandRef.current();
+  }, []);
   const handleOpenMustMoveLobby = useCallback(() => setShowMustMoveLobby(true), []);
   const handleClusterGoToTable = useCallback(
     (dest: string) => {
@@ -32279,20 +32282,22 @@ function LiveTablePage({
     }
     setShowHandDetail(true);
   }, [reviewedLightningDeal]);
+  const offerShareWhenRecordedRef = useRef(offerShareWhenRecorded);
+  offerShareWhenRecordedRef.current = offerShareWhenRecorded;
   const handlePreviousHandShare = useCallback(() => {
     const recording = shareRecording.current;
     if (recording.pendingHand() == null && !recording.sealed()) {
       toast?.info?.('Play a hand to the end, then share it.');
       return;
     }
-    offerShareWhenRecorded(null, () => {
+    offerShareWhenRecordedRef.current(null, () => {
       const hand = recording.sealed();
       if (!hand) return;
       setSharedHandId(null);
       setSharedHandData(hand);
       setShowShareHand(true);
     });
-  }, [offerShareWhenRecorded, toast]);
+  }, [toast]);
 
   const hudUpperLeft = useMemo(
     () => (
@@ -32302,7 +32307,7 @@ function LiveTablePage({
             key={`${lightningRoom.poolSessionId}/${userId}`}
             queued={finalLightningDeal.queued || lightningLeaveAfterHand.queued}
             pending={finalLightningDeal.pending || resumingLightning}
-            onLeave={requestLeaveAtNextHand}
+            onLeave={handleRequestLeaveAtNextHand}
             waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
             onCancel={handleCancelLightningLeave}
           />
@@ -32310,7 +32315,7 @@ function LiveTablePage({
           <LightningFeederLeaveControl
             queued={finalLightningDeal.queued || leaveNextHand.queued}
             pending={finalLightningDeal.pending || leaveNextHand.pending}
-            onLeave={requestLeaveAtNextHand}
+            onLeave={handleRequestLeaveAtNextHand}
             waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
             onCancel={handleCancelLightningLeave}
           />
@@ -32321,6 +32326,7 @@ function LiveTablePage({
       finalLightningDeal.pending,
       finalLightningDeal.queued,
       handleCancelLightningLeave,
+      handleRequestLeaveAtNextHand,
       heroIsSeated,
       leaveNextHand.pending,
       leaveNextHand.queued,
@@ -32328,7 +32334,6 @@ function LiveTablePage({
       lightningLeaveAfterHand.queued,
       lightningRoom,
       lightningRoomClosed,
-      requestLeaveAtNextHand,
       resumingLightning,
       userId,
     ]
