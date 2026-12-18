@@ -12,6 +12,7 @@
  * request at merge time: it now holds the second one, and any pull request
  * whose migration version or 55-character name main already has.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   addedMigrations,
@@ -120,5 +121,26 @@ describe('one migration version names one file', () => {
     expect(src).toMatch(/const held = holdsAt\(nowMs\)\.get\(pr\.number\);\s+if \(held\) verdict = \{ state: 'failure'/);
     expect(src).toMatch(/prepared\.baseMigrations = readBaseMigrations\(repo\)/);
     expect(src).toMatch(/prepared\.peers = readPullRequests\(repo, null/);
+  });
+
+  // The reissue itself showed the second hole: git reads a migration moved to a
+  // new version as a RENAME, and every check that listed "added" migrations
+  // with --diff-filter=A or AM skipped it (the version collision check said
+  // "0 new migration(s)" for 20261218102917). A rename to a new version is a
+  // new migration to the installer, so each of those calls turns renames off.
+  it('every added-migration listing in scripts/ci sees a migration renamed to a new version', () => {
+    const offenders: string[] = [];
+    for (const name of readdirSync('scripts/ci')) {
+      if (!/\.(mjs|js|sh)$/.test(name)) continue;
+      const lines = readFileSync(`scripts/ci/${name}`, 'utf8').split('\n');
+      lines.forEach((line, i) => {
+        const m = /--diff-filter=([A-Z]+)/.exec(line);
+        if (!m || !m[1].includes('A') || m[1].includes('R')) return;
+        if (!/^\s*(\*|\/\/)/.test(line) && !lines.slice(Math.max(0, i - 3), i + 1).join(' ').includes('--no-renames')) {
+          offenders.push(`${name}:${i + 1}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
   });
 });
