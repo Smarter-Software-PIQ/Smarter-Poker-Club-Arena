@@ -11,8 +11,8 @@
  *
  * Three answers, and they stay three:
  *
- *   true   the server says this account qualifies    -> the 1 USD line
- *   false  the server says it does not               -> the regular 20 USD line
+ *   true   the server says this account qualifies    -> the $1 line
+ *   false  the server says it does not               -> the regular $20 line
  *   null   nobody could say (signed out, the read
  *          failed, the terms did not match)          -> NO price at all
  *
@@ -33,18 +33,21 @@
 import { useEffect, useState } from 'react';
 import { useUserStore } from '../stores/useUserStore';
 import { usesInAppStorefront } from '../utils/hubMarketplace';
+import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 
 /** The 1 USD first month and the 20 USD renewal, in whole USD. */
 export const VIP_INTRO_FIRST_MONTH_USD = 1;
 export const VIP_INTRO_REGULAR_USD = 20;
 
 /**
- * Club Arena prints no currency symbol: the amounts are worded in USD. The
- * 1 USD first month includes 500 Diamonds and 25 Chips (Dan, 2026-12-14).
+ * VIP membership prices print with a dollar sign (Dan, 2026-12-17: "THEY
+ * SHOULD BOTH SAY $1"), through vipUsd, the one place Club Arena may write it
+ * (src/lib/arenaDisplay/vipUsd.ts). Chips and diamonds never do. The $1 first
+ * month includes 500 Diamonds and 25 Chips (Dan, 2026-12-14).
  */
-export const VIP_INTRO_PRICE_LINE = `First Month ${VIP_INTRO_FIRST_MONTH_USD} USD With 500 Diamonds And 25 Chips, Then ${VIP_INTRO_REGULAR_USD} USD Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime.`;
-export const VIP_REGULAR_PRICE_LINE = `${VIP_INTRO_REGULAR_USD} USD Per Month. Cancel Anytime.`;
-export const VIP_INTRO_VERIFY_CONTACT_LINE = `Verify Your Email Or Phone To Unlock The ${VIP_INTRO_FIRST_MONTH_USD} USD First Month`;
+export const VIP_INTRO_PRICE_LINE = `First Month ${vipUsd(VIP_INTRO_FIRST_MONTH_USD)} With 500 Diamonds And 25 Chips, Then ${vipUsd(VIP_INTRO_REGULAR_USD)} Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime.`;
+export const VIP_REGULAR_PRICE_LINE = `${vipUsd(VIP_INTRO_REGULAR_USD)} Per Month. Cancel Anytime.`;
+export const VIP_INTRO_VERIFY_CONTACT_LINE = `Verify Your Email To Unlock The ${vipUsd(VIP_INTRO_FIRST_MONTH_USD)} First Month`;
 
 /**
  * Where every upgrade prompt sends the player: the marketplace membership tab

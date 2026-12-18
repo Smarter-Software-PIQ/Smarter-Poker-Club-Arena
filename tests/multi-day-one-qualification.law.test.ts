@@ -1,9 +1,10 @@
 /**
  * LAW (owner decision, MULTI-DAY-DESIGN.md section 1; R6, 2026-12-17): one
  * surviving qualification per player per event, consumed exactly once, and one
- * door to the multi-day badge. No stack aggregation, no second seat, no event
- * badged Multi-Day without a sealed plan, and none of the multi-flight
- * structure columns, ever.
+ * door to the multi-day badge: a sealed plan (the stage-plan seal, or the
+ * flight-plan seal of a multi-flight event). No stack aggregation, no second
+ * seat, no event badged Multi-Day without a sealed plan, and none of the
+ * multi-flight structure columns, ever.
  *
  * Executed on a real PostgreSQL by scripts/ci/test-multi-day-stage-view.py and
  * scripts/ci/test-multi-day-stage-foundation.py; this law pins the constraints
@@ -127,12 +128,31 @@ describe('one qualification per player, one door to the badge', () => {
     expect(patch).toContain("PERFORM set_config('app.multi_day_stage_seal', '', true);");
     expect(patch).toContain("md5(p.prosrc) = 'af99631497291f3264a7c9d02d1bc24b'");
     expect(patch).toContain("'reason', 'restart_series_not_multi_day'");
+    // The seal marker has exactly two writers: the single-flight stage-plan seal
+    // (20261217060744) and the multi-flight flight-plan seal (20261217165525,
+    // MULTI-DAY-DESIGN.md section 12), which seals a flight plan the same way
+    // under the same marker. Any other migration that names the marker is a
+    // second door to the badge.
+    const SEAL_DOORS = ['20261217060744_', '20261217165525_'];
     const others = readdirSync(MIG).filter(
       (file) =>
-        !file.startsWith('20261217060744_') &&
+        !SEAL_DOORS.some((prefix) => file.startsWith(prefix)) &&
         readFileSync(join(MIG, file), 'utf8').includes('app.multi_day_stage_seal')
     );
     expect(others).toEqual([]);
+    // In the flight-plan seal the marker is named twice, set and cleared around
+    // the one badge UPDATE, and only inside fn_seal_tournament_flight_plan.
+    const FLIGHT = migration('20261217165525');
+    const flightCode = sqlCode(FLIGHT);
+    expect(flightCode.match(/app\.multi_day_stage_seal/g)).toHaveLength(2);
+    const sealStart = FLIGHT.indexOf('CREATE FUNCTION public.fn_seal_tournament_flight_plan(');
+    const sealEnd = FLIGHT.indexOf('$fn$;', sealStart);
+    expect(sealStart).toBeGreaterThan(-1);
+    expect(FLIGHT.slice(sealStart, sealEnd)).toContain(
+      "PERFORM set_config('app.multi_day_stage_seal', p_tournament_id::text, true);\n" +
+        '  UPDATE public.tournaments SET is_multi_day = true, total_days = v_day WHERE id = p_tournament_id;\n' +
+        "  PERFORM set_config('app.multi_day_stage_seal', '', true);"
+    );
     for (const dir of ['src', 'server/src']) {
       const hits: string[] = [];
       const walk = (path: string) => {

@@ -31,8 +31,10 @@
  *   - a 14-digit migration file in supabase/migrations on this checkout of
  *     main, with ORDER_FLOOR <= version < V;
  *   - not held by production the way the applier itself reads it (version, or
- *     name, or the name's 55-character truncation), so this never picks a file
- *     the applier would answer ALREADY-APPLIED;
+ *     name, or the name's 55-character truncation, where a name row whose
+ *     version is ANOTHER committed file's belongs to that file:
+ *     recorded-as-this-file.mjs), so this never picks a file the applier would
+ *     answer ALREADY-APPLIED, and never skips one that shares only a name;
  *   - not a "-- @install-window: daily-maintenance" file: those stay QUEUED for
  *     the 04:00 window route and are never sent here, exactly as before, and
  *     they do not hold a later ordinary file back (only the files' own chain
@@ -66,6 +68,7 @@
  * usage: DATABASE_URL=... node scripts/ci/install-older-merged-first.mjs \
  *          --migration <file> --ssl-root-cert <path> [--dry-run]
  */
+import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -95,21 +98,16 @@ const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 export function pendingOlderFiles({ target, files, readSql, installed }) {
   const t = FILE.exec(target);
   if (!t) throw new Error(`"${target}" is not a migration filename`);
-  const versions = new Set();
-  const names = new Set();
-  for (const r of installed) {
-    versions.add(String(r.version));
-    names.add(String(r.name));
-  }
+  const committed = committedVersions(files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
   for (const f of [...files].sort()) {
     const m = FILE.exec(f);
     if (!m) continue;
-    const [, version, slug] = m;
+    const [, version] = m;
     if (version < ORDER_FLOOR || version >= t[1]) continue;
-    if (versions.has(version) || names.has(slug) || names.has(slug.slice(0, 55))) continue;
+    if (isHeld(f, installed, committed)) continue;
     const sql = readSql(f);
     if (supersededBy(sql, files)) {
       superseded.push(f);
@@ -215,12 +213,7 @@ export function pendingNewerDrainFiles({
     ? utcVersionAt(cycleWin.cycleStartMs - THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES * 60_000)
     : null;
 
-  const versions = new Set();
-  const names = new Set();
-  for (const r of installed) {
-    versions.add(String(r.version));
-    names.add(String(r.name));
-  }
+  const committed = committedVersions(files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
@@ -228,9 +221,9 @@ export function pendingNewerDrainFiles({
   for (const f of [...files].sort()) {
     const m = FILE.exec(f);
     if (!m) continue;
-    const [, version, slug] = m;
+    const [, version] = m;
     if (version < ORDER_FLOOR || version <= t[1]) continue;
-    if (versions.has(version) || names.has(slug) || names.has(slug.slice(0, 55))) continue;
+    if (isHeld(f, installed, committed)) continue;
     const sql = readSql(f);
     if (supersededBy(sql, files)) {
       superseded.push(f);

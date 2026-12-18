@@ -3057,6 +3057,102 @@
         "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
       ],
       "liveVerdict": "Read 2026-12-17 16:40 Chicago: public.trivia_daily_leaderboard_v1(date, integer, integer, uuid) has definition md5 15327ecd91ea1b59f853bb69def25ce5 and public.trivia_mode_leaderboard_v1(text, text, date, integer, integer, uuid) has 8a5f80c553c318ecdbdecbdf053c050e, the two post-check values this migration pins; neither body mentions is_horse; both stay SECURITY DEFINER and STABLE with no anon or authenticated EXECUTE."
+    },
+    {
+      "version": "20261217234253",
+      "name": "trivia_friend_challenge_horse_answers",
+      "file": "supabase/migrations/20261217234253_trivia_friend_challenge_horse_answers.sql",
+      "md5": "1b1775ef15966d0bb54f0629a5f29341",
+      "appliedToProductionAt": "2026-12-17T23:42:53Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261217234253 joined by newline, md5 1b1775ef15966d0bb54f0629a5f29341, equal to the committed file bytes",
+      "issue": "Trivia friend challenge horse answer table (Dec 17, 5:42 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_horse_answers exists with row level security on and no anon or authenticated SELECT, the state this migration's post-check pins."
+    },
+    {
+      "version": "20261217234421",
+      "name": "trivia_friend_challenges_reach_horses",
+      "file": "supabase/migrations/20261217234421_trivia_friend_challenges_reach_horses.sql",
+      "md5": "3dba7a1fe248e93737d0518631a8bd63",
+      "appliedToProductionAt": "2026-12-17T23:44:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261217234421 joined by newline, md5 3dba7a1fe248e93737d0518631a8bd63, equal to the committed file bytes",
+      "issue": "Trivia friend challenges reach horses (Dec 17, 5:44 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_create_v1(uuid, integer, integer, uuid) has definition md5 41cea68edfaf0891379728e027862a29, public.trivia_expire_stale_sessions_v1(integer) has 722af5c25373319eb67869b071c43573 and public.trivia_friend_challenge__horse_answer(uuid, boolean) has 883acf5b14f9d9638072185f82d5fccf, the three post-check values this migration pins; anon has no EXECUTE on trivia_friend_challenge_horse_answers_due_v1."
+    },
+    {
+      "version": "20261218000421",
+      "name": "trivia_friend_challenge_horse_acceptance_is_announced",
+      "file": "supabase/migrations/20261218000421_trivia_friend_challenge_horse_acceptance_is_announced.sql",
+      "md5": "18525b39d7ec7bc67c6a346f8cfa0a22",
+      "appliedToProductionAt": "2026-12-18T00:04:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218000421 joined by newline, md5 18525b39d7ec7bc67c6a346f8cfa0a22, equal to the committed file bytes",
+      "issue": "Trivia friend challenge horse acceptance is announced (Dec 17, 6:04 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_horse_answers has the announced_at column and public.trivia_friend_challenge_horse_acceptances_announce_v1(uuid, text, integer) has definition md5 79e5f75f369bb0133241daf44589c0ca, the post-check value this migration pins, with no authenticated EXECUTE."
+    },
+    {
+      "version": "20261218031557",
+      "name": "trivia_players_are_never_labelled_in_the_browser",
+      "file": "supabase/migrations/20261218031557_trivia_players_are_never_labelled_in_the_browser.sql",
+      "md5": "62f7a453963dfc186d59548f0f15dd64",
+      "appliedToProductionAt": "2026-12-18T03:15:57Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218031557 joined by newline, md5 62f7a453963dfc186d59548f0f15dd64, equal to the committed file bytes",
+      "issue": "Trivia players are never labelled in the browser (Dec 17, 9:15 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.trivia_tournament_highlights_v2(uuid)",
+          "md5": "84e862ad792615e2ab723e958b802559"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: public.trivia_tournament_highlights_v2(uuid) has definition md5 84e862ad792615e2ab723e958b802559 with no participant_kind and ACL postgres and service_role only; authenticated has no SELECT on match_kind in trivia_pvp_matches or trivia_pvp_queue, the values this migration's post-check pins."
+    },
+    {
+      "version": "20261218031815",
+      "name": "trivia_weekly_pvp_quest_counts_every_opponent",
+      "file": "supabase/migrations/20261218031815_trivia_weekly_pvp_quest_counts_every_opponent.sql",
+      "md5": "425a098d3bc8c610ce72d2da40c52ccf",
+      "appliedToProductionAt": "2026-12-18T03:18:15Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218031815 joined by newline, md5 425a098d3bc8c610ce72d2da40c52ccf, equal to the committed file bytes",
+      "issue": "Trivia weekly PvP quest counts every opponent (Dec 17, 9:18 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.trivia_weekly_quests_summary_v1(uuid,date)",
+          "md5": "7dba8308aa4bebfbd9f0eb8aa3b071e8"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: public.trivia_weekly_quests_summary_v1(uuid, date) has definition md5 7dba8308aa4bebfbd9f0eb8aa3b071e8, names no kind of player, and its ACL is postgres and service_role only, the values this migration's post-check pins."
+    },
+    {
+      "version": "20261218034319",
+      "name": "commander_cash_member_tag_backfill",
+      "file": "supabase/migrations/20261218034319_commander_cash_member_tag_backfill.sql",
+      "md5": "3d15dc8d171c42727caf20b50e145b7f",
+      "appliedToProductionAt": "2026-12-18T03:43:19Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218034319 joined by newline, md5 3d15dc8d171c42727caf20b50e145b7f, equal to the committed file bytes",
+      "issue": "Commander cash member tag backfill (Dec 17, 9:43 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: 2 rows of public.commander_cash_transactions carry a [MEMBER:<uuid>] tag; the backfill is idempotent (it skips tagged rows), so a replay would change nothing."
     }
   ]
 }

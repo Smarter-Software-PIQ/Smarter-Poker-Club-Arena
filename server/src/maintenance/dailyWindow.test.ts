@@ -4,6 +4,7 @@ import path from 'path';
 import {
   DAILY_WINDOW,
   chicagoClock,
+  NIGHTLY_35K_SATELLITE_CARVE_OUT,
   dailyWindowCarveOut,
   spinSngBoardsOpen,
   tournamentStartAllowed,
@@ -80,6 +81,60 @@ describe('the engine daily window', () => {
           unionId: null,
           name: 'Midnight Free Buy (NLH)',
         },
+        at
+      )
+    ).toBe(false);
+  });
+  it('lets the Midway Nightly 35K Satellite 5 start after 11:00 PM up to 1:30 AM, and never in the close (owner 2026-12-17)', () => {
+    const midway = 'fade0000-0000-0000-0000-000000000001';
+    const sat = { clubId: midway, unionId: midway, name: 'Nightly 35K Satellite 5' };
+    expect(NIGHTLY_35K_SATELLITE_CARVE_OUT).toEqual({
+      unionId: midway,
+      name: 'Nightly 35K Satellite 5',
+      after: '23:00',
+      lastStart: '01:30',
+    });
+    // Its two overnight starts, winter and summer.
+    for (const iso of [
+      '2026-12-17T23:45:00-06:00',
+      '2026-12-18T01:15:00-06:00',
+      '2026-07-05T23:45:00-05:00',
+      '2026-07-06T01:15:00-05:00',
+    ]) {
+      expect(tournamentStartAllowed(chicago(iso)), iso).toBe(false);
+      expect(dailyWindowCarveOut(sat, chicago(iso)), iso).toBe(true);
+    }
+    // The bounds: 1:30 in, 1:31 out; 23:00 is the ordinary last start already.
+    expect(dailyWindowCarveOut(sat, chicago('2026-12-18T01:30:00-06:00'))).toBe(true);
+    expect(dailyWindowCarveOut(sat, chicago('2026-12-18T01:31:00-06:00'))).toBe(false);
+    // Never inside the close or the stretch before it.
+    for (const iso of [
+      '2026-12-18T03:45:00-06:00',
+      '2026-12-18T04:30:00-06:00',
+      '2026-12-18T05:45:00-06:00',
+    ])
+      expect(dailyWindowCarveOut(sat, chicago(iso)), iso).toBe(false);
+    // The engine and the database carve-out hold the same bounds.
+    const dir = path.resolve(__dirname, '../../../supabase/migrations');
+    const night = fs.readFileSync(
+      path.join(dir, '20261218012505_nightly_35k_satellites_run_into_the_night.sql'),
+      'utf8'
+    );
+    const c = NIGHTLY_35K_SATELLITE_CARVE_OUT;
+    expect(night).toContain(`p_name='${c.name}'`);
+    expect(night).toContain(
+      `p_local_start > '${c.after}'::time OR p_local_start <= '${c.lastStart}'::time`
+    );
+    expect(night).toContain(`p_union_id='${c.unionId}'::uuid`);
+    // Only that event, only in the Midway Union.
+    const at = chicago('2026-12-17T23:45:00-06:00');
+    expect(dailyWindowCarveOut({ ...sat, name: 'Sunday Deep Stack Satellite 30' }, at)).toBe(false);
+    expect(dailyWindowCarveOut({ ...sat, name: 'Satellite Into Nightly 35K (NLH)' }, at)).toBe(
+      false
+    );
+    expect(
+      dailyWindowCarveOut(
+        { clubId: '002c2d27-9584-4e52-835a-bb2be148fc81', unionId: null, name: sat.name },
         at
       )
     ).toBe(false);

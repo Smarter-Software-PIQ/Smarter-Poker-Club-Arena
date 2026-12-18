@@ -53,9 +53,14 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     }
 
     const clientSrc = readServer('src/services/supabase/client.ts');
+    // 2026-12-18: admission goes through eventDbAdmissionPriority, which honors the
+    // ALS override first and only demotes a purchase into the event's change lane
+    // (purchases never ride ahead of table-waited lane calls or skip the fleet cap).
     expect(clientSrc).toContain(
-      'getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput)'
+      'eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride())'
     );
+    const bulkheadSrc = readServer('src/services/supabase/eventDatabaseBulkhead.ts');
+    expect(bulkheadSrc).toMatch(/override \?\? classifyEventDbPriority\(input\)/);
   });
 
   it('keeps TournamentManager boundary plan recovery, high-priority parked door reads, and batched multi-destination door prefetch wired', () => {

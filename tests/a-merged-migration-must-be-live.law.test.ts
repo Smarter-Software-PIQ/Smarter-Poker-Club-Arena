@@ -715,6 +715,8 @@ describe('a held migration is in flight from its merge, not from its stamp (2026
     expect(seen[1]).toEqual([
       'log',
       '-1',
+      // A migration reissued under a new version is a rename to git (2026-12-18).
+      '--no-renames',
       '--diff-filter=A',
       '--format=%ct',
       '--',

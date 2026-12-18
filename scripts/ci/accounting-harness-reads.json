@@ -2068,6 +2068,7 @@
     "supabase/migrations/20261217060744_a_sealed_stage_plan_is_the_only_door_to_the_multi_day_badge.sql",
     "supabase/migrations/20261217152718_a_sealed_multi_day_event_never_becomes_a_restart_series.sql",
     "supabase/migrations/20261217184427_the_database_disk_wait_names_its_cause.sql",
+    "supabase/migrations/20261217215729_a_refused_stage_bag_is_held_as_a_durable_blocked_stage_with_.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

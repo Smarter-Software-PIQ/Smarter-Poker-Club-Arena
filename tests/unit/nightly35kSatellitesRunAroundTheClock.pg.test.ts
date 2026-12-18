@@ -16,6 +16,10 @@
  *   4. The guard: a catalog change that turns a feeder off, drops a day or
  *      cuts its starts is refused; the same change naming an owner order is
  *      allowed; other rows are never judged by it.
+ *   5. 20261218012505 (the daily window): the feeders move off 3:45 and 5:45
+ *      AM, the overnight starts are 11:45 PM and 1:15 AM, and the database
+ *      carve-out admits exactly those (after 11:00 PM up to 1:30 AM, this
+ *      event, the Midway Union) while the Midnight Free Buy keeps its own.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -26,6 +30,11 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(__dirname, '../..');
 const MIG = readFileSync(
   join(ROOT, 'supabase/migrations/20261217232007_nightly_35k_satellites_run_around_the_clock.sql'),
+  'utf8'
+);
+
+const MIG_NIGHT = readFileSync(
+  join(ROOT, 'supabase/migrations/20261218012505_nightly_35k_satellites_run_into_the_night.sql'),
   'utf8'
 );
 
@@ -189,6 +198,27 @@ function bootstrap(db: string, withRows: boolean) {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
     END $r$;
     CREATE SCHEMA smarter_private;
+    -- Production's O(1) zone check (20261208074455).
+    CREATE FUNCTION public.fn_schedule_time_zone_is_known(p_zone text) RETURNS boolean
+     LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $z$
+    BEGIN
+      IF p_zone IS NULL THEN RETURN true; END IF;
+      IF p_zone NOT IN ('UTC', 'GMT') AND p_zone !~ '^[A-Z][A-Za-z]+/[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)?$' THEN RETURN false; END IF;
+      PERFORM pg_catalog.timezone(p_zone, '2000-01-01 00:00:00+00'::timestamptz);
+      RETURN true;
+    EXCEPTION WHEN invalid_parameter_value THEN RETURN false;
+    END $z$;
+    -- Production's daily window policy and its carve-out before 20261218012505.
+    CREATE TABLE smarter_private.daily_window_policy (
+      singleton boolean PRIMARY KEY, time_zone text NOT NULL, window_start time NOT NULL,
+      window_end time NOT NULL, spin_sng_stop time NOT NULL, last_hand time NOT NULL,
+      first_tournament_start time NOT NULL, last_tournament_start time NOT NULL);
+    INSERT INTO smarter_private.daily_window_policy
+      VALUES (true, 'America/Chicago', '04:00', '06:00', '03:00', '03:58', '06:00', '23:00');
+    CREATE FUNCTION smarter_private.daily_window_start_carveout(p_union_id uuid, p_club_id uuid, p_name text, p_local_start time)
+     RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $f$
+     SELECT coalesce((p_union_id='${UNION}'::uuid OR p_club_id='${UNION}'::uuid)
+       AND p_name='Midnight Free Buy (NLH)' AND p_local_start='00:30'::time,false) $f$;
     CREATE TABLE public.tournament_schedules (
       id uuid PRIMARY KEY, club_id uuid NOT NULL, union_id uuid, name text NOT NULL,
       active boolean NOT NULL DEFAULT true, time_zone text NOT NULL DEFAULT 'America/Chicago',
@@ -207,6 +237,15 @@ function bootstrap(db: string, withRows: boolean) {
       END IF;
       RETURN NEW;
     END $f$;
+    -- Production's grants: service_role writes the board directly; the policy
+    -- row and the carve-out are postgres-only; the catalog is service_role's.
+    GRANT USAGE ON SCHEMA smarter_private TO service_role, authenticated, anon;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.tournament_schedules TO service_role;
+    REVOKE ALL ON smarter_private.daily_window_policy FROM PUBLIC;
+    REVOKE ALL ON FUNCTION smarter_private.daily_window_start_carveout(uuid, uuid, text, time) FROM PUBLIC;
+    REVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.fn_ca_midway_weekly_catalog() TO service_role;
+    ALTER FUNCTION public.fn_tournament_schedule_board_is_hard_coded() SECURITY DEFINER;
     CREATE TRIGGER a01_tournament_schedule_board_is_hard_coded BEFORE INSERT OR DELETE OR UPDATE ON public.tournament_schedules
       FOR EACH ROW EXECUTE FUNCTION public.fn_tournament_schedule_board_is_hard_coded();
     ${
@@ -381,6 +420,82 @@ describe.skipIf(!bin)(
           `SELECT count(*) FROM public.tournament_schedules WHERE id IN ('${FEEDER_1}','${FEEDER_2}') AND active`
         )
       ).toBe('2');
+    });
+    it('moves the feeders out of the close and runs them into the night (20261218012505)', () => {
+      for (const db of ['empty_board', 'board']) ok(db, MIG_NIGHT);
+      expect(
+        ok(
+          'board',
+          `SELECT string_agg(id || '|' || active || '|' || days_of_week::text || '|' || array_to_string(start_times_utc, ','), E'\\n' ORDER BY id)
+           FROM public.tournament_schedules WHERE id IN ('${FEEDER_1}','${FEEDER_2}')`
+        ).split('\n')
+      ).toEqual([
+        `${FEEDER_2}|true|{0,1,2,3,4,5,6}|01:15,07:45,10:45,13:15,16:15,21:45`,
+        `${FEEDER_1}|true|{0,1,2,3,4,5,6}|06:15,09:15,11:45,14:45,19:45,23:45`,
+      ]);
+      expect(
+        ok(
+          'board',
+          `SELECT count(*) || '|' || sum(cardinality(days_of_week) * cardinality(start_times_utc)) || '|' ||
+                sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0))
+           FROM public.tournament_schedules WHERE active AND union_id = '${UNION}'`
+        )
+      ).toBe('22|186|260250');
+      const carve = (name: string, t: string, club = UNION) =>
+        ok(
+          'board',
+          `SELECT smarter_private.daily_window_start_carveout('${club}', '${club}', '${name}', '${t}'::time)`
+        );
+      expect(carve('Nightly 35K Satellite 5', '23:45')).toBe('t');
+      expect(carve('Nightly 35K Satellite 5', '01:15')).toBe('t');
+      expect(carve('Nightly 35K Satellite 5', '01:30')).toBe('t');
+      expect(carve('Nightly 35K Satellite 5', '01:31')).toBe('f');
+      expect(carve('Nightly 35K Satellite 5', '03:45')).toBe('f');
+      expect(carve('Nightly 35K Satellite 5', '05:45')).toBe('f');
+      expect(carve('Sunday Deep Stack Satellite 30', '23:45')).toBe('f');
+      expect(
+        carve('Nightly 35K Satellite 5', '23:45', '002c2d27-9584-4e52-835a-bb2be148fc81')
+      ).toBe('f');
+      expect(carve('Midnight Free Buy (NLH)', '00:30')).toBe('t');
+      expect(carve('Midnight Free Buy (NLH)', '00:31')).toBe('f');
+      // The board now refuses an active start the engine would never post,
+      // from any writer; an inactive row and the carved-out times are fine.
+      const insert = (name: string, active: boolean, times: string[]) =>
+        psql(
+          'board',
+          `INSERT INTO public.tournament_schedules (id, club_id, union_id, name, active, start_times_utc, days_of_week)
+         VALUES (gen_random_uuid(), '002c2d27-9584-4e52-835a-bb2be148fc81', NULL, '${name}', ${active},
+                 ARRAY[${times.map((t) => `'${t}'`).join(',')}], ARRAY[1])`
+        );
+      const early = insert('Dawn Patrol', true, ['03:00']);
+      expect(early.status).not.toBe(0);
+      expect(early.out).toContain('SCHEDULE_START_THE_ENGINE_NEVER_POSTS');
+      expect(insert('Late Owl', true, ['23:30']).out).toContain(
+        'SCHEDULE_START_THE_ENGINE_NEVER_POSTS'
+      );
+      expect(insert('Dawn Patrol', false, ['03:00']).status).toBe(0);
+      expect(insert('Lunch Rush', true, ['12:00', '23:00', '06:00']).status).toBe(0);
+      // service_role (the engine) writes the board directly and holds none of
+      // the postgres-only reads the guard makes: it still gets the guard's own
+      // answer, never a permission error, and an ordinary write goes through.
+      const asService = (sql: string) => psql('board', `SET ROLE service_role; ${sql}`);
+      const svcBad = asService(
+        `INSERT INTO public.tournament_schedules (id, club_id, name, active, start_times_utc, days_of_week)
+       VALUES (gen_random_uuid(), '002c2d27-9584-4e52-835a-bb2be148fc81', 'Dawn Patrol', true, ARRAY['03:00'], ARRAY[1])`
+      );
+      expect(svcBad.status).not.toBe(0);
+      expect(svcBad.out).toContain('SCHEDULE_START_THE_ENGINE_NEVER_POSTS');
+      expect(svcBad.out).not.toMatch(/permission denied/i);
+      const svcOk = asService(
+        `UPDATE public.tournament_schedules SET updated_at = clock_timestamp() WHERE id IN ('${FEEDER_1}','${FEEDER_2}');
+       INSERT INTO public.tournament_schedules (id, club_id, name, active, start_times_utc, days_of_week)
+       VALUES (gen_random_uuid(), '002c2d27-9584-4e52-835a-bb2be148fc81', 'Brunch Stack', true, ARRAY['10:00'], ARRAY[1]);`
+      );
+      expect(svcOk.status, svcOk.out).toBe(0);
+      // Installed once: a second run reads a preimage that is gone.
+      const again = psql('board', MIG_NIGHT);
+      expect(again.status).not.toBe(0);
+      expect(again.out).toMatch(/PREIMAGE_CHANGED/);
     });
   }
 );
