@@ -4,6 +4,9 @@
 #   2. smarter.poker down while engine-01 has internet fires only the hub one.
 #   3. a missing control reading still alarms (unknown is never silence).
 #   4. a healthy pair, and a control blip with smarter.poker healthy, are quiet.
+#   5. a control that answers one minute in five no longer silences the alarm.
+#   6. a host whose name lookups are broken is not read as smarter.poker down.
+#   7. a probe that stops reporting raises RoadProbeMetricsStale.
 rule_files:
   - ../../infra/monitoring/alert-rules.yml
 evaluation_interval: 30s
@@ -17,10 +20,10 @@ tests:
         values: '1 0x12'
     promql_expr_test:
       - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
-        eval_time: 5m
+        eval_time: 4m
         exp_samples: []
       - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
-        eval_time: 7m
+        eval_time: 8m
         exp_samples:
           - labels: '{reason="monitoring_host_isolated"}'
             value: 1
@@ -33,7 +36,7 @@ tests:
         values: '1x13'
     promql_expr_test:
       - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
-        eval_time: 7m
+        eval_time: 8m
         exp_samples:
           - labels: '{reason="world_hub_unreachable"}'
             value: 1
@@ -44,7 +47,7 @@ tests:
         values: '1 0x12'
     promql_expr_test:
       - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
-        eval_time: 7m
+        eval_time: 8m
         exp_samples:
           - labels: '{reason="world_hub_unreachable"}'
             value: 1
@@ -59,3 +62,70 @@ tests:
       - expr: count(ALERTS{alertname="WorldHubUnreachableFromMonitoring"})
         eval_time: 12m
         exp_samples: []
+  - name: a connection that flaps still alarms
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x25'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{reason="world_hub_unreachable"}'
+            value: 1
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 13m
+        exp_samples:
+          - labels: '{reason="world_hub_unreachable"}'
+            value: 1
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{reason="world_hub_unreachable"}'
+            value: 1
+  - name: only the name lookups of the monitoring host are broken
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x12'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1x13'
+      - series: 'smarter_poker_monitoring_host_dns_ok{host="engine-01"}'
+        values: '1 0x12'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{reason="monitoring_host_dns"}'
+            value: 1
+  - name: no internet and no lookups is the isolated host alone
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collect_ok{host="engine-01"}'
+        values: '1 0x12'
+      - series: 'smarter_poker_monitoring_host_egress_ok{host="engine-01"}'
+        values: '1 0x12'
+      - series: 'smarter_poker_monitoring_host_dns_ok{host="engine-01"}'
+        values: '1 0x12'
+    promql_expr_test:
+      - expr: count by (reason) (ALERTS{alertname="WorldHubUnreachableFromMonitoring",alertstate="firing"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{reason="monitoring_host_isolated"}'
+            value: 1
+  - name: a probe that stops reporting says so
+    interval: 1m
+    input_series:
+      - series: 'smarter_poker_web_health_collected_timestamp_seconds{host="engine-01"}'
+        values: '0+60x5 300x25'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RoadProbeMetricsStale",alertstate="firing"})
+        eval_time: 12m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="RoadProbeMetricsStale",alertstate="firing"})
+        eval_time: 22m
+        exp_samples:
+          - labels: '{}'
+            value: 1
