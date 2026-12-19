@@ -342,6 +342,13 @@ class LightningEvictionInvariantsPg17Tests(unittest.TestCase):
         self.assertLess(seed.index("standby cash cluster parent missing"), settled)
         self.assertLess(settled, seed.index("data['restoreValidated'] = True"))
 
+    def test_cmd_seed_observes_copied_cash_tables_before_the_copy_is_valid(self):
+        src = ENGINE.read_text(encoding='utf-8')
+        seed = src[src.index('\ncmd_seed() {'):]
+        observed = seed.index('observed_tables=$(observe_copied_cash_tables)')
+        self.assertLess(seed.index("standby cash cluster parent missing"), observed)
+        self.assertLess(observed, seed.index("data['restoreValidated'] = True"))
+
     def test_a_copied_lightning_game_without_its_pool_is_settled_and_not_stranded(self):
         """2026-12-18 run 50398928236: sixteen seats of a game copied in Lightning read as stranded."""
         pg_bin = find_pg_bin()
@@ -350,6 +357,8 @@ class LightningEvictionInvariantsPg17Tests(unittest.TestCase):
         src = ENGINE.read_text(encoding='utf-8')
         fn = src[src.index('settle_copied_lightning_games() {'):]
         fn = fn[:fn.index('\n}\n') + 3]
+        observe = src[src.index('observe_copied_cash_tables() {'):]
+        fn += observe[:observe.index('\n}\n') + 3]
         base = os.environ.get('TMPDIR') or tempfile.gettempdir()
         workdir = Path(tempfile.mkdtemp(prefix='sb-st-', dir=base))
         port = str(36000 + (os.getpid() % 10000))
@@ -392,6 +401,9 @@ psql_db() {{
             bare = shell('settle_copied_lightning_games')
             self.assertEqual((bare.returncode, bare.stdout.strip()), (0, '0'), bare.stderr)
 
+            unobserved = shell('observe_copied_cash_tables')
+            self.assertEqual((unobserved.returncode, unobserved.stdout.strip()), (0, '0'), unobserved.stderr)
+
             # Games: 1 copied in Lightning without its pool; 2 in Lightning with
             # an open pool session; 3 already must_move, halted by an operator.
             subprocess.run(psql, input="""
@@ -429,6 +441,34 @@ INSERT INTO public.lightning_pool_session VALUES ('60000000-0000-4000-8000-00000
   '10000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002', now() - interval '20 minutes');
 CREATE TRIGGER epoch_follows AFTER UPDATE OF cluster_epoch, cluster_mode ON public.cash_games FOR EACH ROW EXECUTE FUNCTION public.epoch_follows();
 """, check=True, capture_output=True, text=True)
+
+            # Tables 1 and 2 arrived unobserved; 3 already has its own record; a
+            # tournament table is not a cash table. Columns, operations and the
+            # projected keys are production's (read 2026-12-18).
+            subprocess.run(psql, input="""
+CREATE TABLE public.union_pnl_inventory_events (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  source_name text NOT NULL, row_id uuid NOT NULL, observed_at timestamptz NOT NULL, transaction_id xid8 NOT NULL,
+  operation text NOT NULL CHECK (operation IN ('baseline', 'INSERT', 'UPDATE', 'DELETE')), before_row jsonb, after_row jsonb,
+  CHECK ((operation IN ('baseline', 'INSERT') AND before_row IS NULL AND after_row IS NOT NULL)
+      OR (operation = 'UPDATE' AND before_row IS NOT NULL AND after_row IS NOT NULL)
+      OR (operation = 'DELETE' AND before_row IS NOT NULL AND after_row IS NULL)));
+CREATE FUNCTION public.fn_union_pnl_original_frame(OUT transaction_id xid8, OUT observed_at timestamptz)
+  LANGUAGE sql VOLATILE AS $f$ SELECT pg_current_xact_id(), clock_timestamp() $f$;
+CREATE FUNCTION public.fn_union_pnl_inventory_project(p_source text, p_row jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE
+  AS $f$ SELECT jsonb_build_object('id', p_row->'id', 'tournament_id', p_row->'tournament_id') $f$;
+INSERT INTO public.tables (id, tournament_id) VALUES ('30000000-0000-4000-8000-000000000008', '90000000-0000-4000-8000-000000000001');
+INSERT INTO public.union_pnl_inventory_events (source_name, row_id, observed_at, transaction_id, operation, after_row)
+  VALUES ('tables', '30000000-0000-4000-8000-000000000003', now() - interval '1 day', pg_current_xact_id(), 'INSERT', '{}');
+""", check=True, capture_output=True, text=True)
+            observed = shell('observe_copied_cash_tables')
+            self.assertEqual((observed.returncode, observed.stdout.strip()), (0, '2'), observed.stderr)
+            self.assertEqual(
+                rows("SELECT right(row_id::text, 1), operation, right(after_row->>'id', 1) FROM public.union_pnl_inventory_events ORDER BY row_id"),
+                ['1|baseline|1', '2|baseline|2', '3|INSERT|'],
+            )
+            self.assertEqual(shell('observe_copied_cash_tables').stdout.strip(), '0')
+            subprocess.run([*psql, '-c', "DELETE FROM public.tables WHERE tournament_id IS NOT NULL"],
+                           check=True, capture_output=True, text=True)
 
             before = shell('check_lightning_eviction_invariants')
             self.assertEqual(before.returncode, 1, before.stderr)
