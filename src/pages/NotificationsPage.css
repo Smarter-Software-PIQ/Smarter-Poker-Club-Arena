@@ -685,17 +685,6 @@
   flex-wrap: wrap;
 }
 
-.arena-workspace .ca-notif__mutedPill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: rgba(214, 232, 255, 0.78);
-  background: rgba(255, 255, 255, 0.1);
-}
-
 .arena-workspace .ca-notif__sheetEmpty {
   padding: 16px 8px;
   text-align: center;
@@ -737,4 +726,30 @@
 .arena-workspace .ca-notif__mutedTurnOn:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: 2px;
+}
+
+/* Repeated notifications fold behind their newest row (notificationRepeats.ts).
+   The key sits under that row, indented to the text column, in the arena
+   chrome-key style. */
+.arena-workspace .ca-notif__more {
+  display: flex;
+  justify-content: flex-start;
+  padding: 4px 16px 10px 84px;
+}
+.arena-workspace .ca-notif__more > button {
+  font-size: 12px;
+  min-height: 32px;
+}
+
+/* Turned Off manager: a snoozed row carries its end time under its name, and
+   the bell-only list has its own heading. */
+.arena-workspace .ca-notif__mutedRowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.arena-workspace .ca-notif__sheetSubTitle {
+  margin-top: 12px;
+  font-size: 14px;
 }

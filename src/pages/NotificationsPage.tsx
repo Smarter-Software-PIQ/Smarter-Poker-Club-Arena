@@ -69,11 +69,17 @@ import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
   listMutedNotificationTargets,
+  isNotificationTypeTurnedOff,
   resolveNotificationMuteTarget,
-  fetchMutedNotificationTypes,
+  fetchNotificationSwitches,
   setNotificationTypeEnabled,
+  snoozeNotificationType,
+  setNotificationPhoneEnabled,
+  nextMorning,
   type NotificationMuteTarget,
+  type NotificationSwitches,
 } from '../lib/notificationTypeMute';
+import { flattenRepeats } from '../lib/notificationRepeats';
 import {
   categoriseNotification,
   formatNotificationDisplayText,
@@ -326,6 +332,13 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [snoozedUntil, setSnoozedUntil] = useState<Map<string, string>>(() => new Map());
+  const [phoneOffKeys, setPhoneOffKeys] = useState<Set<string>>(() => new Set());
+  const applySwitches = useCallback((sw: NotificationSwitches) => {
+    setMutedTypeKeys(sw.off);
+    setSnoozedUntil(sw.snoozedUntil);
+    setPhoneOffKeys(sw.phoneOff);
+  }, []);
   const [loadingMutePrefs, setLoadingMutePrefs] = useState(false);
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
@@ -411,14 +424,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             return;
           const session = data?.session;
           if (!session?.access_token || session.user?.id !== userId) return;
-          const muted = await fetchMutedNotificationTypes(
+          const switches = await fetchNotificationSwitches(
             session.access_token,
             fetch,
             owner.controller.signal
           );
           if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current)
             return;
-          setMutedTypeKeys(muted);
+          applySwitches(switches);
         } catch (err) {
           if (!owner.active || ownerRef.current !== owner) return;
           console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
@@ -429,7 +442,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         }
       })();
     },
-    [clearLongPress, userId]
+    [clearLongPress, userId, applySwitches]
   );
 
   const startLongPress = useCallback(
@@ -533,6 +546,65 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     },
     [userId]
   );
+
+  /** Snooze a type (null ends the snooze) or turn only its phone push off/on. */
+  const handleSwitchAction = useCallback(
+    async (
+      target: NotificationMuteTarget,
+      action: { kind: 'snooze'; until: Date | null } | { kind: 'phone'; enabled: boolean }
+    ) => {
+      const owner = ownerRef.current;
+      if (!userId || !owner?.active || !target?.key || muteBusyRef.current) return;
+      muteBusyRef.current = true;
+      mutePrefsSeqRef.current += 1;
+      setMutingTypeKey(target.key);
+      setActionError(null);
+      try {
+        if (action.kind === 'snooze') await snoozeNotificationType(target.key, action.until);
+        else await setNotificationPhoneEnabled(target.key, action.enabled);
+        if (!owner.active || ownerRef.current !== owner) return;
+        mutePrefsSeqRef.current += 1;
+        if (action.kind === 'snooze') {
+          const until = action.until ? action.until.toISOString() : null;
+          setSnoozedUntil((prev) => {
+            const next = new Map(prev);
+            if (until) next.set(target.key, until);
+            else next.delete(target.key);
+            return next;
+          });
+          setMutedTypeKeys((prev) => {
+            const next = new Set(prev);
+            if (until) next.add(target.key);
+            else next.delete(target.key);
+            return next;
+          });
+        } else {
+          setPhoneOffKeys((prev) => {
+            const next = new Set(prev);
+            if (action.enabled) next.delete(target.key);
+            else next.add(target.key);
+            return next;
+          });
+        }
+        masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+          userId,
+          key: target.key,
+          enabled: action.kind === 'snooze' ? action.until === null : true,
+        });
+        setActionSheetNotif(null);
+      } catch (err) {
+        if (!owner.active || ownerRef.current !== owner) return;
+        console.warn('[Notifications] switch action failed:', (err as Error)?.message || err);
+        setActionError('Could Not Update Notification Preference. Please Try Again.');
+      } finally {
+        muteBusyRef.current = false;
+        if (owner.active && ownerRef.current === owner) {
+          setMutingTypeKey(null);
+        }
+      }
+    },
+    [userId]
+  );
   const [filter, setFilter] = usePlayerPreference<'all' | 'unread'>(
     'NotificationsPage:filter',
     'all'
@@ -621,13 +693,25 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
   }, [userId, applyRows]);
 
-  const unreadCount = useMemo(() => notifications.filter(isUnread).length, [notifications]);
+  const deliveredNotifications = useMemo(
+    () => notifications.filter((n) => !isNotificationTypeTurnedOff(n, mutedTypeKeys)),
+    [notifications, mutedTypeKeys]
+  );
+  const unreadCount = useMemo(
+    () => deliveredNotifications.filter(isUnread).length,
+    [deliveredNotifications]
+  );
   const visibleNotifications = useMemo(
-    () => (filter === 'unread' ? notifications.filter(isUnread) : notifications),
-    [filter, notifications]
+    () => (filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications),
+    [filter, deliveredNotifications]
   );
 
   const tournamentArt = useMttNotificationArt(userId, visibleNotifications);
+  const [expandedRepeats, setExpandedRepeats] = useState<Set<string>>(() => new Set());
+  const listItems = useMemo(
+    () => flattenRepeats(visibleNotifications, expandedRepeats, isUnread),
+    [visibleNotifications, expandedRepeats]
+  );
 
   /* ── Refresh from the one feed endpoint ──────────────────────────── */
 
@@ -679,15 +763,15 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             setLoading(false);
             if (!mutedHydratedRef.current) {
               const prefSeq = ++mutePrefsSeqRef.current;
-              void fetchMutedNotificationTypes(session.access_token, fetch, owner.controller.signal)
-                .then((muted) => {
+              void fetchNotificationSwitches(session.access_token, fetch, owner.controller.signal)
+                .then((switches) => {
                   if (
                     owner.active &&
                     ownerRef.current === owner &&
                     prefSeq === mutePrefsSeqRef.current
                   ) {
                     mutedHydratedRef.current = true;
-                    setMutedTypeKeys(muted);
+                    applySwitches(switches);
                   }
                 })
                 .catch(() => {
@@ -711,7 +795,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
     owner.inFlight = run();
     return owner.inFlight;
-  }, [userId, applyRows]);
+  }, [userId, applyRows, applySwitches]);
 
   useEffect(() => {
     void refresh();
@@ -1084,7 +1168,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           aria-label="Filter Notifications"
         >
           <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All <span>{notifications.length}</span>
+            All <span>{deliveredNotifications.length}</span>
           </button>
           <button
             type="button"
@@ -1096,7 +1180,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         </div>
         <div className="ca-notif__actions arena-switch arena-ops-keys">
           {(() => {
-            const visibleMutedCount = listMutedNotificationTargets(mutedTypeKeys).length;
+            const visibleMutedCount =
+              listMutedNotificationTargets(mutedTypeKeys).length +
+              listMutedNotificationTargets(phoneOffKeys).filter((t) => !mutedTypeKeys.has(t.key))
+                .length;
             if (visibleMutedCount === 0) return null;
             return (
               <button
@@ -1107,7 +1194,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   setShowMutedManager(true);
                 }}
               >
-                {`Muted (${visibleMutedCount})`}
+                {`Turned Off (${visibleMutedCount})`}
               </button>
             );
           })()}
@@ -1208,7 +1295,24 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             </button>
           </div>
         ) : (
-          visibleNotifications.map((n, index) => {
+          listItems.map((item, index) => {
+            if (item.kind === 'more') {
+              return (
+                <div
+                  key={`more:${item.headId}`}
+                  className="ca-notif__more arena-switch arena-ops-keys"
+                >
+                  <button
+                    type="button"
+                    data-testid="ca-notif-show-earlier"
+                    onClick={() => setExpandedRepeats((prev) => new Set(prev).add(item.headId))}
+                  >
+                    {`Show ${item.count} Earlier Like This${item.unread > 0 ? ` (${item.unread} Unread)` : ''}`}
+                  </button>
+                </div>
+              );
+            }
+            const n = item.row;
             const thumbnail = tournamentArt?.get(notificationTournamentId(n));
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
@@ -1225,7 +1329,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               .join(' ');
 
             const bucket = dayBucket(n.created_at);
-            const previous = index > 0 ? visibleNotifications[index - 1] : null;
+            let previous: FeedNotification | null = null;
+            for (let k = index - 1; k >= 0; k -= 1) {
+              const it = listItems[k];
+              if (it.kind === 'row') {
+                previous = it.row;
+                break;
+              }
+            }
             const showHeading = !previous || dayBucket(previous.created_at) !== bucket;
 
             return (
@@ -1342,18 +1453,6 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       </div>
                       <div className="ca-notif__timeRow">
                         <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
-                        {(() => {
-                          const rowMuteTarget = resolveNotificationMuteTarget(n);
-                          if (!rowMuteTarget || !mutedTypeKeys.has(rowMuteTarget.key)) return null;
-                          return (
-                            <span
-                              className="ca-notif__mutedPill"
-                              data-testid="ca-notif-row-muted-pill"
-                            >
-                              Muted
-                            </span>
-                          );
-                        })()}
                       </div>
                     </div>
 
@@ -1471,6 +1570,68 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   </button>
                 )}
 
+                {muteTarget && !isMuted && (
+                  <>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-snooze-hour"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'snooze',
+                          until: new Date(Date.now() + 60 * 60 * 1000),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">Snooze For 1 Hour</span>
+                      <span className="ca-notif__sheetItemSub">
+                        {`No ${muteTarget.label} Notifications For An Hour, Then Back On By Itself.`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-snooze-morning"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'snooze',
+                          until: nextMorning(),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">
+                        Snooze Until Tomorrow Morning
+                      </span>
+                      <span className="ca-notif__sheetItemSub">Back On At 8:00 AM.</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-phone-toggle"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'phone',
+                          enabled: phoneOffKeys.has(muteTarget.key),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">
+                        {phoneOffKeys.has(muteTarget.key)
+                          ? 'Send These To My Phone Again'
+                          : 'Keep In The Bell, Not On My Phone'}
+                      </span>
+                      <span className="ca-notif__sheetItemSub">
+                        {phoneOffKeys.has(muteTarget.key)
+                          ? 'Phone Alerts Resume For This Type.'
+                          : 'Still Listed Here, With No Phone Alert.'}
+                      </span>
+                    </button>
+                  </>
+                )}
+
                 {isUnread(actionSheetNotif) && (
                   <button
                     type="button"
@@ -1516,6 +1677,9 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       {showMutedManager &&
         (() => {
           const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+          const phoneTargets = listMutedNotificationTargets(phoneOffKeys).filter(
+            (t) => !mutedTypeKeys.has(t.key)
+          );
           const managerBusy = mutingTypeKey !== null;
           return (
             <div
@@ -1523,7 +1687,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               className="ca-notif__sheetBackdrop"
               role="dialog"
               aria-modal="true"
-              aria-label="Muted Notifications"
+              aria-label="Turned Off Notifications"
               aria-busy={managerBusy || undefined}
               data-testid="ca-notif-muted-manager-sheet"
               onClick={() => {
@@ -1531,28 +1695,63 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               }}
             >
               <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
-                <div className="ca-notif__sheetTitle">Muted Notifications</div>
+                <div className="ca-notif__sheetTitle">Turned Off Notifications</div>
                 {actionError && (
                   <div className="ca-notif__sheetError" role="alert">
                     {actionError}
                   </div>
                 )}
                 {mutedTargets.length === 0 ? (
-                  <div className="ca-notif__sheetEmpty">No Notification Types Are Muted.</div>
+                  <div className="ca-notif__sheetEmpty">No Notification Types Are Turned Off.</div>
                 ) : (
-                  mutedTargets.map((target) => (
-                    <div key={target.key} className="ca-notif__mutedRow">
-                      <span className="ca-notif__sheetItemLabel">{target.label}</span>
-                      <button
-                        type="button"
-                        className="ca-notif__mutedTurnOn"
-                        disabled={managerBusy}
-                        onClick={() => void handleToggleTypeMute(target, true)}
-                      >
-                        Turn On
-                      </button>
+                  mutedTargets.map((target) => {
+                    const until = snoozedUntil.get(target.key);
+                    return (
+                      <div key={target.key} className="ca-notif__mutedRow">
+                        <span className="ca-notif__mutedRowText">
+                          <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                          {until && (
+                            <span
+                              className="ca-notif__sheetItemSub"
+                              data-testid="ca-notif-snoozed-until"
+                            >
+                              {`Snoozed Until ${formatSnoozeEnd(until)}`}
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="ca-notif__mutedTurnOn"
+                          disabled={managerBusy}
+                          onClick={() => void handleToggleTypeMute(target, true)}
+                        >
+                          Turn On
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+                {phoneTargets.length > 0 && (
+                  <>
+                    <div className="ca-notif__sheetTitle ca-notif__sheetSubTitle">
+                      Bell Only, Not On Your Phone
                     </div>
-                  ))
+                    {phoneTargets.map((target) => (
+                      <div key={`phone:${target.key}`} className="ca-notif__mutedRow">
+                        <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                        <button
+                          type="button"
+                          className="ca-notif__mutedTurnOn"
+                          disabled={managerBusy}
+                          onClick={() =>
+                            void handleSwitchAction(target, { kind: 'phone', enabled: true })
+                          }
+                        >
+                          Phone On
+                        </button>
+                      </div>
+                    ))}
+                  </>
                 )}
                 <button
                   type="button"
@@ -1577,6 +1776,17 @@ function NotificationFeed({ userId }: { userId: string | null }) {
  * rather than lib/date's formatRelativeShort ("5m ago"), so the two surfaces
  * do not disagree about the same row. Deliberate, not an oversight.
  */
+/** "8:00 AM", or "Dec 19, 8:00 AM" when the snooze ends on another day. */
+function formatSnoozeEnd(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const sameDay = new Date().toDateString() === d.toDateString();
+  return sameDay
+    ? time
+    : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 function timeAgo(date: string | null | undefined): string {
   if (!date) return '';
   const s = Math.floor((Date.now() - new Date(date).getTime()) / 1000);

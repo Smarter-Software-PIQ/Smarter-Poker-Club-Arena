@@ -68,7 +68,7 @@
 }
 
 .alert-item.type-warning {
-  border-left: 4px solid var(--accent-gold);
+  border-left: 4px solid var(--accent-orange);
 }
 
 .alert-item.type-info {
@@ -101,8 +101,8 @@
 }
 
 .type-warning .alert-icon {
-  background: rgba(241, 196, 15, 0.2);
-  color: var(--accent-gold);
+  background: rgba(247, 147, 26, 0.2);
+  color: var(--accent-orange);
 }
 
 .type-info .alert-icon {
