@@ -49,9 +49,6 @@ ALTER TABLE smarter_private.lead_contacts
   ADD COLUMN IF NOT EXISTS admin_status text NOT NULL DEFAULT 'new' CHECK (admin_status IN ('new', 'contacted', 'joined', 'bad_number', 'archived')),
   ADD COLUMN IF NOT EXISTS admin_notes text CHECK (admin_notes IS NULL OR length(admin_notes) <= 2000);
 
-CREATE INDEX IF NOT EXISTS idx_lead_contacts_email ON smarter_private.lead_contacts (email);
-CREATE INDEX IF NOT EXISTS idx_lead_contacts_submitted_at ON smarter_private.lead_contacts (submitted_at DESC);
-
 -- Refresh matched_user_id for existing contacts that have since created an account.
 UPDATE smarter_private.lead_contacts lc
 SET matched_user_id = u.id,
