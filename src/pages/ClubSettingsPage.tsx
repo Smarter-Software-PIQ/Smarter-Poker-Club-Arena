@@ -22,6 +22,7 @@ import SecondFactorSettings from '../components/security/SecondFactorSettings';
 import ClubStaffTwoFactorRule from '../components/security/ClubStaffTwoFactorRule';
 import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
+import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import {
   PLAYER_HUD_CLUB_SWITCH_LABEL,
@@ -1949,6 +1950,10 @@ export default function ClubSettingsPage() {
         {/* HIT AND RUN (owner 2026-11-06): the club's hand count before
             leaving. The database decides who may change it. */}
         {clubUUID && <ClubHandCountPanel clubId={clubUUID} />}
+
+        {/* MINIMUM CASH OUT (owner 2026-12-19): 50-chip Midway Union standard,
+            configurable per club by club owners, co-owners and admins. */}
+        {clubUUID && <ClubMinCashoutPanel clubId={clubUUID} />}
 
         {/* THE SMARTER HUD whole-club switch (lane HUD-OPS, 2026-12-05): stored
             under clubs.id in player_hud_table_switches; overrides every cash game,
