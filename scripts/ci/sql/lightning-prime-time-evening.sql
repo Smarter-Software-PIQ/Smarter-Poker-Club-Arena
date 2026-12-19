@@ -261,9 +261,37 @@ BEGIN
     RAISE NOTICE 'pte|%|in-window floor check ok at % on 2+ tables, not ok at %', r.label, r.min_players, r.min_players - 1;
     PERFORM pg_temp.pte_leave_to(r.game_id, r.min_players);
 
-    -- 6. After the window: back to normal.
-    v_where := r.label || ' at ' || (r.ends_local + interval '30 seconds')::text || ' (after the window)';
-    PERFORM pg_temp.pte_at(r.game_id, r.ends_local + interval '30 seconds');
+    -- 5b. The peak (20261219005135): inside peak_starts_local-peak_ends_local
+    --     the pool target is peak_target_players, the floor is unchanged.
+    IF (to_jsonb(r) ->> 'peak_starts_local') IS NOT NULL THEN
+      v_where := r.label || ' at ' || ((to_jsonb(r) ->> 'peak_starts_local')::time + interval '1 minute')::text || ' (the peak)';
+      PERFORM pg_temp.pte_at(r.game_id, (to_jsonb(r) ->> 'peak_starts_local')::time + interval '1 minute');
+      PERFORM pg_temp.pte_expect(v_where, 'pool target', public.fn_lightning_prime_time_target(r.game_id)::text,
+        to_jsonb(r) ->> 'peak_target_players');
+      PERFORM pg_temp.pte_expect(v_where, 'ON line', public.fn_cash_cluster_lightning_thresholds(r.game_id) ->> 'on', r.min_players::text);
+      RAISE NOTICE 'pte|%|peak from %: pool target %', r.label, to_jsonb(r) ->> 'peak_starts_local', to_jsonb(r) ->> 'peak_target_players';
+    END IF;
+
+    -- 5c. The taper (20261219005135): taper_minutes after the window the game
+    --     is no longer active (demand, ON line and floor check are back to
+    --     normal) but is still listed for the fleet with a target stepping down
+    --     from target_players, and its tables stay off the Horse-only cap.
+    IF coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0) > 0 THEN
+      v_where := r.label || ' at ' || (r.ends_local + interval '30 seconds')::text || ' (the taper)';
+      PERFORM pg_temp.pte_at(r.game_id, r.ends_local + interval '30 seconds');
+      PERFORM pg_temp.pte_expect(v_where, 'prime time active', public.fn_lightning_prime_time_active(r.game_id)::text, 'false');
+      PERFORM pg_temp.pte_expect(v_where, 'pool target', public.fn_lightning_prime_time_target(r.game_id)::text, r.target_players::text);
+      PERFORM pg_temp.pte_expect(v_where, 'listed as a prime-time target',
+        EXISTS (SELECT 1 FROM public.fn_lightning_prime_time_targets() t WHERE t.game_id = r.game_id)::text, 'true');
+      PERFORM pg_temp.pte_expect(v_where, 'ON line', public.fn_cash_cluster_lightning_thresholds(r.game_id) ->> 'on', v_on_spec::text);
+      RAISE NOTICE 'pte|%|taper from %: listed, target %, not active', r.label, r.ends_local, r.target_players;
+    END IF;
+
+    -- 6. After the window and its taper: back to normal.
+    v_where := r.label || ' at ' || (r.ends_local + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
+                                     + interval '30 seconds')::text || ' (after the window)';
+    PERFORM pg_temp.pte_at(r.game_id, r.ends_local + make_interval(mins => coalesce((to_jsonb(r) ->> 'taper_minutes')::integer, 0))
+                                      + interval '30 seconds');
     PERFORM pg_temp.pte_expect(v_where, 'prime time active', public.fn_lightning_prime_time_active(r.game_id)::text, 'false');
     v_dem := public.fn_cash_cluster_human_demand(r.game_id);
     PERFORM pg_temp.pte_expect(v_where, 'demand', v_dem ->> 'demand', 'false');
