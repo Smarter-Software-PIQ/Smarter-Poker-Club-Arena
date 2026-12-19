@@ -5342,6 +5342,15 @@
 .seat__wager-group {
   display: contents;
 }
+/* A bet's place on the felt is written by the layout and read back in the same
+   pass (useProtectedCardLayout). It must apply at once: a transition here makes
+   the pass measure the spot the bet is leaving, and the bet then flips between
+   two places forever (Dan 2026-12-18). The slide-in and the sweep to the pot
+   are animations on the chips inside, and are untouched. */
+.seat__wager-group,
+.seat__bet-chips {
+  transition: none;
+}
 @media (min-width: 769px), (orientation: landscape) {
   .seat__wager-group:has(.seat__allin-puck) {
     position: absolute;

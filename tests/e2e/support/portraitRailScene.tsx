@@ -92,6 +92,24 @@ export function Review({
   );
   const jackpot = document.documentElement.dataset.jackpot || 'mini';
   const revealed = document.documentElement.dataset.revealed !== 'false';
+  /* data-bet-amounts="1:723,6:2127" puts an exact contribution in front of each
+     named chair, and data-all-in-seats="6" puts only those chairs all in: one
+     live street, as a real hand has it, instead of the same bet everywhere. */
+  const betAmounts = document.documentElement.dataset.betAmounts
+    ? new Map(
+        document.documentElement.dataset.betAmounts
+          .split(',')
+          .map((entry) => entry.split(':').map(Number) as [number, number])
+      )
+    : null;
+  const allInSeats = document.documentElement.dataset.allInSeats
+    ?.split(',')
+    .filter(Boolean)
+    .map(Number);
+  const isAllIn = (i: number) =>
+    allInSeats
+      ? allInSeats.includes(i)
+      : document.documentElement.dataset.allIn === 'true' && i % 3 === 0;
   // A tabled PLO6 hand at every seat (Dan 2026-10-22: a player could not see
   // the PLO6 hand he lost to).
   const villainCards = Number(document.documentElement.dataset.villainCards || 2);
@@ -185,6 +203,7 @@ export function Review({
                 : 'table-page table-page--embedded'
             }${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
+            data-felt-theme={document.documentElement.dataset.feltTheme}
             data-hole-card-count={heroCards}
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
@@ -306,7 +325,10 @@ export function Review({
                     </div>
                   </div>
                   <div className="pot-area">
-                    <PotDisplay mainPot={82.01} bigBlind={2} />
+                    <PotDisplay
+                      mainPot={Number(document.documentElement.dataset.pot || 82.01)}
+                      bigBlind={2}
+                    />
                   </div>
                   {seats.map((p, i) => {
                     const pod = seatPodPx(width, i === 0, size.w, {
@@ -368,15 +390,18 @@ export function Review({
                                       : i === 0 && document.documentElement.dataset.heroAvatar
                                         ? document.documentElement.dataset.heroAvatar
                                         : `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarMix === 'true' ? (i % 2 ? 'vip_aztec_warrior@2x.webp' : 'vip_wolf@2x.webp') : document.documentElement.dataset.avatar || 'vip_wolf@2x.webp'}`,
-                                  stack:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
-                                      ? 0
-                                      : document.documentElement.dataset.stack
-                                        ? Number(document.documentElement.dataset.stack)
-                                        : 93.23,
-                                  status:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
-                                      ? 'all_in'
+                                  stack: isAllIn(i)
+                                    ? 0
+                                    : document.documentElement.dataset.stack
+                                      ? Number(document.documentElement.dataset.stack)
+                                      : 93.23,
+                                  status: isAllIn(i)
+                                    ? 'all_in'
+                                    : betAmounts &&
+                                        (document.documentElement.dataset.folded || '')
+                                          .split(',')
+                                          .includes(String(i))
+                                      ? 'folded'
                                       : 'active',
                                   holeCards:
                                     i === 0
@@ -425,10 +450,15 @@ export function Review({
                           }
                           lastBetAmount={
                             /* data-bets="0,3,5" bets only those chairs; absent, every chair bets. */
-                            document.documentElement.dataset.bets === undefined ||
-                            document.documentElement.dataset.bets.split(',').map(Number).includes(i)
-                              ? Number(document.documentElement.dataset.betAmount || 120)
-                              : 0
+                            betAmounts
+                              ? (betAmounts.get(i) ?? 0)
+                              : document.documentElement.dataset.bets === undefined ||
+                                  document.documentElement.dataset.bets
+                                    .split(',')
+                                    .map(Number)
+                                    .includes(i)
+                                ? Number(document.documentElement.dataset.betAmount || 120)
+                                : 0
                           }
                           bigBlind={
                             document.documentElement.dataset.bigBlind

@@ -81,7 +81,9 @@ describe('it collapses motion without destroying meaning', () => {
   });
 
   it('transitions and smooth scrolling are covered too', () => {
-    expect(RM).toMatch(/transition-duration:\s*1ms\s*!important/);
+    // 0s, never 1ms: a universal non-zero duration makes EVERY property of
+    // every element transition (tests/the-chips-hold-still-on-the-felt.law.test.tsx).
+    expect(RM).toMatch(/transition-duration:\s*0s\s*!important/);
     expect(RM).toMatch(/scroll-behavior:\s*auto\s*!important/);
   });
 });

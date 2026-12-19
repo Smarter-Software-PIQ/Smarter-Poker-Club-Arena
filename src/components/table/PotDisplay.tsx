@@ -43,6 +43,7 @@ import {
   type ChipDenomination,
 } from '../../lib/chipDenominations';
 import { formatBigBlinds, formatTableChips } from '../../utils/format';
+import { useCollectedPot } from '../../hooks/useCollectedPot';
 import './PotDisplay.css';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -72,8 +73,15 @@ export interface PotDisplayProps {
    * front of the players). The engine's pot figure includes these the moment
    * they are wagered, so the top pill shows (mainPot - streetBets) — chips
    * only count as "in the pot" once they physically sweep to the middle.
+   *
+   * It must come from the SAME engine snapshot as `mainPot`, never from the
+   * felt: the felt runs ahead of the snapshot, and a bet taken off a pot that
+   * does not hold it yet empties the middle of the table (useCollectedPot).
    */
   streetBets?: number;
+  /** True while bets are sweeping into the middle; the pot grows when they
+      land. Leave it out where nothing sweeps. */
+  sweeping?: boolean;
   /**
    * The hand this pot belongs to. Used ONLY to expire the carried-over amount
    * below - see lastNonZeroPotRef. Without it the component has no idea a hand
@@ -327,6 +335,7 @@ function PotDisplayComponent({
   showChipsFallbackLabel = false,
   onToggleDisplayMode,
   streetBets = 0,
+  sweeping,
   collectTo = null,
   awardedPot = 0,
   handNumber = 0,
@@ -334,7 +343,14 @@ function PotDisplayComponent({
 }: PotDisplayProps) {
   // Chips only belong to the pot once swept to the middle: the top pill shows
   // the collected portion, the lower pill shows what's still in front of seats.
-  const collectedPot = Math.max(0, mainPot - Math.max(0, streetBets));
+  const settledPot = Math.max(0, mainPot - Math.max(0, streetBets));
+  const collectedPot = useCollectedPot({
+    hand: handNumber,
+    middle: settledPot,
+    bets: streetBets,
+    sweeping,
+    pushing: collectTo != null,
+  });
 
   // Pot update pulse animation — triggers CSS class briefly on change
   const [isPotUpdated, setIsPotUpdated] = useState(false);
@@ -397,8 +413,10 @@ function PotDisplayComponent({
   const displayPot =
     collectedPot > 0 ? collectedPot : collectTo ? lastNonZeroPotRef.current || awardedPot || 0 : 0;
   useEffect(() => {
-    if (collectedPot > 0) lastNonZeroPotRef.current = collectedPot;
-  }, [collectedPot]);
+    // The settled figure, not the shown one: a hand that ends while its last
+    // bets are still sweeping in must push everything that was won.
+    if (settledPot > 0) lastNonZeroPotRef.current = settledPot;
+  }, [settledPot]);
 
   // Total pot calculation
   const totalPot = useMemo(() => {
@@ -484,6 +502,7 @@ export const PotDisplay = memo(PotDisplayComponent, (prev, next) => {
   // Return true if props are equal (skip re-render)
   if (prev.mainPot !== next.mainPot) return false;
   if (prev.streetBets !== next.streetBets) return false;
+  if (prev.sweeping !== next.sweeping) return false;
   if (prev.currency !== next.currency) return false;
   if (prev.bigBlind !== next.bigBlind) return false;
   if (prev.displayMode !== next.displayMode) return false;
