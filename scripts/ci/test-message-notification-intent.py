@@ -30,7 +30,12 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # claim_push_outbox_batch and widens fn_mint_push_receipt's allowlist to
 # new_message; its own proof is scripts/ci/test-push-receipt.py. Here it must
 # install over the captured claim and leave every message claim behaviour intact.
-SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql"]
+# 20261218141053 rewrites fn_accounting_correction_is_unverified from SQL to
+# PL/pgSQL with the same body (a SECURITY DEFINER SQL function re-planned its
+# join on every invoice visibility call); it installs over the captured helper
+# and every invoice visibility check here must still pass.
+SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
+              "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
