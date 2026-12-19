@@ -1386,9 +1386,11 @@ BEGIN
       'strandedAnchorSeats', 0,
       'stalledBlindOffSessions', 0,
       'stuckLeavePendingSeats', 0,
+      'unsettledLightningPools', 0,
       'strandedSamples', '[]'::json,
       'stalledSamples', '[]'::json,
-      'stuckLeavePendingSamples', '[]'::json
+      'stuckLeavePendingSamples', '[]'::json,
+      'unsettledLightningSamples', '[]'::json
     );
   ELSE
     v_res_union := CASE
@@ -1726,19 +1728,42 @@ BEGIN
             )
           )
         ORDER BY pending_since ASC
+      ),
+      -- 4. Unsettled Lightning pools (2026-12-19 hardening after 2026-12-18 #13728):
+      --    Before #13728, 0 of 206 Lightning hands settled on the Backup copy
+      --    (every hand was refused with original_lightning_game_scope_unproven)
+      --    yet certification passed blindly. Flag any cluster with >=5 aged hands
+      --    (3..30m old) and 0 settled, or >=10 aged hands with more than half unsettled.
+      unsettled_lightning AS (
+        SELECT
+          lh.cluster_id,
+          count(*)::int AS formed_aged,
+          count(lh.settled_at)::int AS settled_aged,
+          count(*) FILTER (WHERE lh.settled_at IS NULL)::int AS unsettled_aged,
+          min(lh.formed_at) FILTER (WHERE lh.settled_at IS NULL) AS oldest_unsettled_at
+        FROM public.lightning_hand lh
+        WHERE lh.formed_at >= clock_timestamp() - interval '30 minutes'
+          AND lh.formed_at <= clock_timestamp() - interval '3 minutes'
+        GROUP BY lh.cluster_id
+        HAVING (count(*) >= 5 AND count(lh.settled_at) = 0)
+            OR (count(*) >= 10 AND count(lh.settled_at) * 2 < count(*))
+        ORDER BY unsettled_aged DESC, oldest_unsettled_at ASC
       )
       SELECT json_build_object(
         'status', CASE
           WHEN (SELECT count(*) FROM stranded) = 0
            AND (SELECT count(*) FROM stalled) = 0
            AND (SELECT count(*) FROM stuck_leave_pending) = 0
+           AND (SELECT count(*) FROM unsettled_lightning) = 0
           THEN 'pass' ELSE 'fail' END,
         'strandedAnchorSeats', (SELECT count(*)::int FROM stranded),
         'stalledBlindOffSessions', (SELECT count(*)::int FROM stalled),
         'stuckLeavePendingSeats', (SELECT count(*)::int FROM stuck_leave_pending),
+        'unsettledLightningPools', (SELECT count(*)::int FROM unsettled_lightning),
         'strandedSamples', COALESCE((SELECT json_agg(row_to_json(s)) FROM (SELECT * FROM stranded LIMIT 10) s), '[]'::json),
         'stalledSamples', COALESCE((SELECT json_agg(row_to_json(b)) FROM (SELECT * FROM stalled LIMIT 50) b), '[]'::json),
-        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json)
+        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json),
+        'unsettledLightningSamples', COALESCE((SELECT json_agg(row_to_json(u)) FROM (SELECT * FROM unsettled_lightning LIMIT 10) u), '[]'::json)
       )
     $q$,
       v_res_union,
@@ -1768,7 +1793,7 @@ check_lightning_eviction_invariants() {
   local raw1='' raw2='' sql_rc=0 recheck_sec="${LIGHTNING_INVARIANT_RECHECK_SECONDS:-8}" needs_recheck='0'
   raw1=$(_query_lightning_eviction_invariants) || sql_rc=$?
   if [ "$sql_rc" -ne 0 ] || [ -z "$raw1" ]; then
-    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
     echo "standby-trials: FAIL lightning eviction invariants unreadable (psql rc=$sql_rc)" >&2
     return 2
   fi
@@ -1802,7 +1827,7 @@ PY_NEEDS_RECHECK
     sql_rc=0
     raw2=$(_query_lightning_eviction_invariants) || sql_rc=$?
     if [ "$sql_rc" -ne 0 ] || [ -z "$raw2" ]; then
-      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
       echo "standby-trials: FAIL lightning eviction invariants recheck unreadable (psql rc=$sql_rc)" >&2
       return 2
     fi
@@ -1824,17 +1849,21 @@ def parse_snapshot(raw_text):
     stranded = obj.get('strandedAnchorSeats')
     stalled = obj.get('stalledBlindOffSessions')
     stuck_leave = obj.get('stuckLeavePendingSeats')
+    unsettled = obj.get('unsettledLightningPools', 0)
     stranded_samples = obj.get('strandedSamples')
     stalled_samples = obj.get('stalledSamples')
     stuck_leave_samples = obj.get('stuckLeavePendingSamples')
+    unsettled_samples = obj.get('unsettledLightningSamples', [])
     if (
         status not in ('pass', 'fail', 'not_armed')
         or type(stranded) is not int or stranded < 0
         or type(stalled) is not int or stalled < 0
         or type(stuck_leave) is not int or stuck_leave < 0
+        or type(unsettled) is not int or unsettled < 0
         or not isinstance(stranded_samples, list)
         or not isinstance(stalled_samples, list)
         or not isinstance(stuck_leave_samples, list)
+        or not isinstance(unsettled_samples, list)
     ):
         return None, "schema violation"
     return {
@@ -1842,9 +1871,11 @@ def parse_snapshot(raw_text):
         'strandedAnchorSeats': stranded,
         'stalledBlindOffSessions': stalled,
         'stuckLeavePendingSeats': stuck_leave,
+        'unsettledLightningPools': unsettled,
         'strandedSamples': stranded_samples,
         'stalledSamples': stalled_samples,
         'stuckLeavePendingSamples': stuck_leave_samples,
+        'unsettledLightningSamples': unsettled_samples,
     }, None
 
 def fail_unreadable(reason):
@@ -1853,9 +1884,11 @@ def fail_unreadable(reason):
         'strandedAnchorSeats': None,
         'stalledBlindOffSessions': None,
         'stuckLeavePendingSeats': None,
+        'unsettledLightningPools': None,
         'strandedSamples': [],
         'stalledSamples': [],
         'stuckLeavePendingSamples': [],
+        'unsettledLightningSamples': [],
     }))
     print(f"standby-trials: FAIL lightning eviction invariants {reason}", file=sys.stderr)
     sys.exit(2)
@@ -1911,37 +1944,43 @@ if did_recheck:
     stranded = snap2['strandedAnchorSeats']
     stalled = len(confirmed_stalled_samples) + overflow
     stuck_leave = snap2['stuckLeavePendingSeats']
+    unsettled = snap2['unsettledLightningPools']
     stranded_samples = snap2['strandedSamples']
     stalled_samples = confirmed_stalled_samples
     stuck_leave_samples = snap2['stuckLeavePendingSamples']
+    unsettled_samples = snap2['unsettledLightningSamples']
     raw_status = snap2['status']
 else:
     stranded = snap1['strandedAnchorSeats']
     stalled = snap1['stalledBlindOffSessions']
     stuck_leave = snap1['stuckLeavePendingSeats']
+    unsettled = snap1['unsettledLightningPools']
     stranded_samples = snap1['strandedSamples']
     stalled_samples = snap1['stalledSamples']
     stuck_leave_samples = snap1['stuckLeavePendingSamples']
+    unsettled_samples = snap1['unsettledLightningSamples']
     raw_status = snap1['status']
 
 effective_status = (
     'not_armed'
     if raw_status == 'not_armed'
-    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 else 'fail')
+    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 and unsettled == 0 else 'fail')
 )
 out = {
     'status': effective_status,
     'strandedAnchorSeats': stranded,
     'stalledBlindOffSessions': stalled,
     'stuckLeavePendingSeats': stuck_leave,
+    'unsettledLightningPools': unsettled,
     'strandedSamples': stranded_samples[:10],
     'stalledSamples': stalled_samples[:10],
     'stuckLeavePendingSamples': stuck_leave_samples[:10],
+    'unsettledLightningSamples': unsettled_samples[:10],
 }
 print(json.dumps(out))
 if effective_status == 'fail':
     print(
-        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}",
+        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}, unsettledLightningPools={unsettled}",
         file=sys.stderr,
     )
     sys.exit(1)

@@ -58,4 +58,18 @@ describe('the Horse start reads the open floor once', () => {
       /FROM public\.tables t WHERE t\.tournament_id IS NOT NULL\s+AND public\.fn_cash_horse_start_unpaced/
     );
   });
+
+  it('the probe reads the whole floor once before the open-table loop (#13715)', () => {
+    // Calling fn_cash_horse_start_unpaced_tables() inside FOR r IN ... LOOP ran one
+    // full-floor pass per open table (45 ms x 113 tables = 5-8 s of the 8 s timeout).
+    const probeCode = CODE.slice(CODE.indexOf('DO $probe$'));
+    const loopStart = probeCode.indexOf('FOR r IN');
+    const loopEnd = probeCode.indexOf('END LOOP;', loopStart);
+    expect(loopStart).toBeGreaterThan(0);
+    expect(loopEnd).toBeGreaterThan(loopStart);
+    const beforeLoop = probeCode.slice(0, loopStart);
+    const insideLoop = probeCode.slice(loopStart, loopEnd);
+    expect(beforeLoop).toContain('fn_cash_horse_start_unpaced_tables()');
+    expect(insideLoop).not.toContain('fn_cash_horse_start_unpaced_tables()');
+  });
 });
