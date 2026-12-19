@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native PostgreSQL 17 proof for 20261219033523_hand_gap_seatless_rebuy_lock_incremental_fold_and_f06_receipt.sql.
+"""Native PostgreSQL 17 proof for 20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql.
 
 Builds a throwaway PostgreSQL cluster on 127.0.0.1 (zero network outside loopback,
 zero files outside TMPDIR, zero production access), installs the exact pinned
@@ -55,7 +55,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / 'scripts/ci/fixtures/hand-gap-seatless-rebuy/preimages.json'
-MIGRATION = ROOT / 'supabase/migrations/20261219033523_hand_gap_seatless_rebuy_lock_incremental_fold_and_f06_receipt.sql'
+MIGRATION = ROOT / 'supabase/migrations/20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql'
 
 
 def resolve_pg_bin() -> pathlib.Path:

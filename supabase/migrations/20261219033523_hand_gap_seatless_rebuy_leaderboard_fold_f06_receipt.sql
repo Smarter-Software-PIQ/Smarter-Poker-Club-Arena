@@ -1,4 +1,4 @@
--- 20261219033523_hand_gap_seatless_rebuy_lock_incremental_fold_and_f06_receipt.sql
+-- 20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql
 --
 -- TOURNAMENT HAND-GAP DATABASE ROOT-CAUSE FIXES (incident bf089610, 2026-12-19):
 --

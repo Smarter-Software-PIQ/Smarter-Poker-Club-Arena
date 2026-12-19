@@ -14,7 +14,7 @@ import { findTournamentHotRowLockViolations } from '../scripts/ci/check-migratio
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
 
-const FILE = '20261219033523_hand_gap_seatless_rebuy_lock_incremental_fold_and_f06_receipt.sql';
+const FILE = '20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql';
 const MIGRATION_PATH = join(__dirname, '..', 'supabase', 'migrations', FILE);
 const FIXTURE_PATH = join(
   __dirname,
