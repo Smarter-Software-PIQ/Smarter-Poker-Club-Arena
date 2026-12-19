@@ -146,7 +146,7 @@ DECLARE v_left text; v_refused boolean := false;
 BEGIN
   BEGIN
     EXECUTE $probe$CREATE FUNCTION smarter_private.fn_ca_rerun_probe() RETURNS void LANGUAGE plpgsql
-      AS $b$ BEGIN RAISE EXCEPTION 'probe' USING ERRCODE = '40001'; END $b$ $probe$;
+      AS $b$ BEGIN RAISE SQLSTATE '40001'; END $b$ $probe$;
   EXCEPTION WHEN object_not_in_prerequisite_state THEN
     v_refused := SQLERRM LIKE 'POSTGREST_RERUN_REFUSED:%';
   END;
