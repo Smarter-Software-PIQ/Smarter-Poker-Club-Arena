@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e240f1b799c08d11dc645d601f9348bf' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_target(uuid,timestamp with time zone)'::regprocedure)) = 'c36e7aed072b4e475e04fdc97bad43ce' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_targets()'::regprocedure)) = 'f44f8b22dc6a8b0ccf0865c083e7c90b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_table(uuid)'::regprocedure)) = 'b63ea8194e5faff8c4e6e0c22b7c5053' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '4ffb9694ee76e089f92be2d21c415629' AND position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (SELECT count(*) FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.ramp_minutes = 30 AND r.taper_minutes = 30 AND r.peak_target_players = 22 AND r.peak_starts_local = '19:00' AND r.peak_ends_local = '22:00') = 2 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:29:00-06') = 0 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:30:00-06') = 18 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 20:00:00-06') = 22 AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') = 16 AND NOT public.fn_lightning_prime_time_active('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:30:00-06') = 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e240f1b799c08d11dc645d601f9348bf' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_target(uuid,timestamp with time zone)'::regprocedure)) = 'c36e7aed072b4e475e04fdc97bad43ce' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_targets()'::regprocedure)) = 'f44f8b22dc6a8b0ccf0865c083e7c90b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_table(uuid)'::regprocedure)) = 'b63ea8194e5faff8c4e6e0c22b7c5053' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '4ffb9694ee76e089f92be2d21c415629' AND position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (SELECT count(*) FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.ramp_minutes = 30 AND r.taper_minutes = 30 AND r.peak_target_players = 22 AND r.peak_starts_local = '19:00' AND r.peak_ends_local = '22:00') = 2 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:29:00-06') = 0 AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.game_id = '563279fc-c09a-48a6-b487-c4f34f289095'::uuid AND r.enabled) OR (public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:30:00-06') = 18 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 20:00:00-06') = 22)) AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.game_id = '705270cd-03c2-40d9-8749-038f741a295c'::uuid AND r.enabled) OR public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') = 16) AND NOT public.fn_lightning_prime_time_active('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:30:00-06') = 0
 -- 20261219005135_lightning_prime_time_peak_ramp_and_taper.sql
 --
 -- OWNER RULING THIS FILE SERVES (Dan 2026-12-17 20:49 Chicago): "LIGHTNING
@@ -93,7 +93,8 @@ ALTER TABLE public.cash_lightning_prime_time
   ADD COLUMN IF NOT EXISTS taper_minutes integer NOT NULL DEFAULT 0;
 
 ALTER TABLE public.cash_lightning_prime_time
-  DROP CONSTRAINT IF EXISTS cash_lightning_prime_time_peak_check,
+  DROP CONSTRAINT IF EXISTS cash_lightning_prime_time_peak_check;
+ALTER TABLE public.cash_lightning_prime_time
   ADD CONSTRAINT cash_lightning_prime_time_peak_check CHECK (
     (peak_starts_local IS NULL) = (peak_ends_local IS NULL)
     AND (peak_starts_local IS NULL) = (peak_target_players IS NULL)
@@ -102,12 +103,19 @@ ALTER TABLE public.cash_lightning_prime_time
              AND peak_ends_local > peak_starts_local
              -- a peak only raises the pool, and never past the thin-pool line
              -- (the matcher deals four-handed only while the pool is at most 24)
-             AND peak_target_players >= target_players AND peak_target_players <= 24))),
-  DROP CONSTRAINT IF EXISTS cash_lightning_prime_time_taper_check,
+             AND peak_target_players >= target_players AND peak_target_players <= 24))) NOT VALID;
+ALTER TABLE public.cash_lightning_prime_time
+  VALIDATE CONSTRAINT cash_lightning_prime_time_peak_check;
+
+ALTER TABLE public.cash_lightning_prime_time
+  DROP CONSTRAINT IF EXISTS cash_lightning_prime_time_taper_check;
+ALTER TABLE public.cash_lightning_prime_time
   ADD CONSTRAINT cash_lightning_prime_time_taper_check CHECK (
     taper_minutes BETWEEN 0 AND 60
     -- the taper ends by midnight, so one local day holds the whole evening
-    AND (ends_local - '00:00:00'::time) + make_interval(mins => taper_minutes) <= interval '24 hours');
+    AND (ends_local - '00:00:00'::time) + make_interval(mins => taper_minutes) <= interval '24 hours') NOT VALID;
+ALTER TABLE public.cash_lightning_prime_time
+  VALIDATE CONSTRAINT cash_lightning_prime_time_taper_check;
 
 COMMENT ON COLUMN public.cash_lightning_prime_time.peak_target_players IS
   'Pool target between peak_starts_local and peak_ends_local (inside the window); target_players the rest of it. 20261219005135.';
