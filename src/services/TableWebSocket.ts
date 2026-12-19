@@ -142,11 +142,13 @@ export class TableWebSocket {
   private cleanupWakeListeners: (() => void) | null = null;
 
   constructor(tableId: string, userId: string, username: string, anonymity: boolean | null = null) {
-    this.tableId = tableId;
+    this.tableId = typeof tableId === 'string' ? tableId.trim() : '';
     this.userId = userId;
     this.username = username;
     this.anonymity = anonymity;
-    this.attachWakeListeners();
+    if (this.tableId) {
+      this.attachWakeListeners();
+    }
   }
 
   /** True only when the engine has said this table is not anonymous. */
@@ -274,7 +276,7 @@ export class TableWebSocket {
   private cancelPendingConnect: (() => void) | null = null;
 
   connect(): Promise<boolean> {
-    if (this.destroyed) return Promise.resolve(false);
+    if (this.destroyed || !this.tableId) return Promise.resolve(false);
     if (this.connectInFlight) return this.connectInFlight;
     if (this.isConnected && this.channel) return Promise.resolve(true);
     this.connectInFlight = this.connectOnce().finally(() => {
@@ -284,6 +286,7 @@ export class TableWebSocket {
   }
 
   private async connectOnce(): Promise<boolean> {
+    if (!this.tableId) return false;
     if (!this.supabase) {
       reportError('Supabase not configured, running in offline mode', 'TableWS.connect.noSupabase');
       return false;
@@ -383,8 +386,14 @@ export class TableWebSocket {
           this.handlePresenceSync();
         })
         .on('presence', { event: 'join' }, ({ newPresences }) => {})
-        .on('presence', { event: 'leave' }, ({ leftPresences }) => {})
-        .on(
+        .on('presence', { event: 'leave' }, ({ leftPresences }) => {});
+
+      // Anonymous tables forbid reading/inserting `table_chat` via restrictive
+      // RLS (`table_chat_not_at_an_anonymous_table`), so skip registering a
+      // `postgres_changes` listener there to avoid wasted WAL/RLS fan-out in
+      // `realtime.list_changes`.
+      if (this.anonymity !== true) {
+        this.channel.on(
           'postgres_changes',
           {
             event: 'INSERT',
@@ -400,6 +409,7 @@ export class TableWebSocket {
               .catch(() => {});
           }
         );
+      }
 
       // Subscribe to channel - returns the channel, callback receives status
       // Only register with RoomService after SUBSCRIBED so RoomService never holds a dead channel.
@@ -865,7 +875,19 @@ export function useTableWebSocket(
   const [lastEvent, setLastEvent] = useState<GameEvent | null>(null);
 
   useEffect(() => {
-    const ws = new TableWebSocket(tableId, userId, usernameRef.current, anonymityRef.current);
+    const normalizedTableId = typeof tableId === 'string' ? tableId.trim() : '';
+    if (!normalizedTableId) {
+      wsRef.current = null;
+      setIsConnected(false);
+      setPresence(null);
+      return;
+    }
+    const ws = new TableWebSocket(
+      normalizedTableId,
+      userId,
+      usernameRef.current,
+      anonymityRef.current
+    );
     wsRef.current = ws;
 
     // Set up handlers
