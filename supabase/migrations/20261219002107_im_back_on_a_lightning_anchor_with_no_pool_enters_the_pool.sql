@@ -59,8 +59,9 @@ DECLARE
   fn constant regprocedure := 'public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure;
   -- md5(pg_get_functiondef) as production holds it (2026-12-18, read-only).
   old_hash constant text := 'd95782478bbc68e0ddbe7bef14202714';
+  -- md5(pg_get_functiondef) after this file, measured on the schema-only copy.
+  new_hash constant text := '584313fb336d8653569393ecbd4b7a3f';
   -- fn_lightning_pool_enter, the door this now calls, as production holds it.
-  door constant regprocedure := 'public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure;
   door_hash constant text := '06e7a46998d41e36792f61bcf4b5066a';
 
   a_old constant text :=
@@ -115,7 +116,11 @@ BEGIN
   IF md5(pg_get_functiondef(fn)) IS DISTINCT FROM old_hash THEN
     RAISE EXCEPTION 'sitback_pool_preimage_changed' USING ERRCODE = '55000';
   END IF;
-  IF md5(pg_get_functiondef(door)) IS DISTINCT FROM door_hash THEN
+  -- The door is read by name (it has one overload), not by a signature
+  -- literal: this file reads it, it does not rewrite it.
+  IF (SELECT count(*) <> 1 OR bool_or(md5(pg_get_functiondef(p.oid)) IS DISTINCT FROM door_hash)
+        FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'fn_lightning_pool_enter') THEN
     RAISE EXCEPTION 'sitback_pool_door_changed' USING ERRCODE = '55000';
   END IF;
   SELECT to_jsonb(p) - 'prosrc' INTO meta FROM pg_proc p WHERE p.oid = fn;
@@ -132,7 +137,8 @@ BEGIN
   EXECUTE replacement;
 
   -- Declared post-image: exactly the three replacements, nothing else.
-  IF pg_get_functiondef(fn) IS DISTINCT FROM replacement THEN
+  IF pg_get_functiondef(fn) IS DISTINCT FROM replacement
+     OR md5(pg_get_functiondef(fn)) IS DISTINCT FROM new_hash THEN
     RAISE EXCEPTION 'sitback_pool_postimage_changed' USING ERRCODE = '55000';
   END IF;
   IF (SELECT to_jsonb(p) - 'prosrc' FROM pg_proc p WHERE p.oid = fn) IS DISTINCT FROM meta THEN
