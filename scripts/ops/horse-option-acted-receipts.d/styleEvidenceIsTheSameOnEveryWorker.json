@@ -1,0 +1,13 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of styleEvidenceIsTheSameOnEveryWorker (do not edit by hand)",
+  "option": "styleEvidenceIsTheSameOnEveryWorker",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "none_declared",
+    "keys": [],
+    "prefixes": [],
+    "unlessOn": [],
+    "reason": "an input option: its per-decision receipts (style_evidence_floor_read, style_evidence_floor_differs and the lag bucket) are decision-record rule receipts, and its counters fire only while the option is switched on"
+  }
+}

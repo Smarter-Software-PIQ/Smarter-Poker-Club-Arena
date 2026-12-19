@@ -360,7 +360,9 @@ let telemetryArmed = false;
  * after; nothing is reset between seeds because nothing was written.
  */
 export function replayAtWithMemory(
-  memory: AsOfOpponentMemory,
+  /** the sandbox the decision reads: the as-of memory's own, or a copy of it carrying an arm's own style maps
+   *  (ReplayStyleEvidenceArms) */
+  memory: Pick<AsOfOpponentMemory, 'sandbox'>,
   st: ReturnType<typeof stateAt>,
   profile: ReplayProfile,
   seeds: readonly number[],

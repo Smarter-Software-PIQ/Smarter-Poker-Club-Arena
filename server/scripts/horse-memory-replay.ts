@@ -40,6 +40,14 @@
  * (opponent_hud_profiles user '*'), the priors production attaches by stake; without it the priors are empty and
  * meta.hudPriors says "none".
  *
+ * --style-evidence-every-hand <dir of partNNNNN.jsonl.gz> [--style-evidence-boots <engine-boots.json>] (needs
+ * --history): every hand of the floor (public columns only: src/benchmark/ReplayStyleEvidenceArms.ts FloorHandRow).
+ * The arms then read the style maps a production worker would have held: `off` the own-table maps of the worker
+ * that owns the decision's table on 4 workers, an arm named `off8` the same on 8, and `on` the style evidence floor
+ * as of the decision (option styleEvidenceIsTheSameOnEveryWorker). Every boot empties and rebuilds them as the
+ * engine does (boots from the file, else read off the hands' engine builds). meta.styleEvidence reports the hands,
+ * the floor's counters and each boot's seed.
+ *
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
@@ -63,6 +71,10 @@ import {
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
+import {
+  ReplayStyleEvidenceArms,
+  type FloorHandRow,
+} from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
 import { parseHudPopulation, type HudPopulation } from '../src/engine/opponentHud/OpponentHud.js';
 
@@ -192,6 +204,33 @@ const bounty = bountyFile
   ? new ReplayBountyAsOf(JSON.parse(readFileSync(bountyFile, 'utf8')))
   : null;
 
+// --style-evidence-every-hand: every hand of the floor (public columns, ReplayStyleEvidenceArms.FloorHandRow), so
+// each arm reads the style maps a production worker would have held (styleEvidenceIsTheSameOnEveryWorker).
+let styleEvidence: ReplayStyleEvidenceArms | null = null;
+const se = opt('style-evidence-every-hand');
+if (se) {
+  if (!history) throw new Error('--style-evidence-every-hand needs --history');
+  const floorRows: FloorHandRow[] = [];
+  for (const f of readdirSync(se)
+    .filter((n) => /^part\d+\.jsonl\.gz$/.test(n))
+    .sort())
+    for (const l of gunzipSync(readFileSync(join(se, f)))
+      .toString('utf8')
+      .split('\n'))
+      if (l.trim()) floorRows.push(JSON.parse(l) as FloorHandRow);
+  if (floorRows.length === 0) throw new Error('--style-evidence-every-hand: no floor hand rows');
+  const sb = opt('style-evidence-boots');
+  styleEvidence = new ReplayStyleEvidenceArms(
+    floorRows,
+    undefined,
+    sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
+  );
+  console.error(
+    `style evidence floor hands ${styleEvidence.size} (${styleEvidence.skipped} rows not learnable), boots ${sb ? 'from the file' : 'read off the builds'}`
+  );
+} else if (opt('style-evidence-boots'))
+  throw new Error('--style-evidence-boots needs --style-evidence-every-hand');
+
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
@@ -200,7 +239,14 @@ const lines: string[] = [];
 const { meta } = replayJob(job, rows, {
   seeds,
   armSpecs,
-  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud, bounty },
+  memory: {
+    history,
+    betRead,
+    allowMemoryOff: args.includes('--allow-memory-off'),
+    hud,
+    bounty,
+    styleEvidence,
+  },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
 });

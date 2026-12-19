@@ -76,6 +76,7 @@ src/benchmark/RemainingVariantReferenceSpots.ts
 src/benchmark/ReplayArmReceipts.ts
 src/benchmark/ReplayBountyAsOf.ts
 src/benchmark/ReplayOpponentMemory.ts
+src/benchmark/ReplayStyleEvidenceArms.ts
 src/benchmark/RiverBluffLiveReport.ts
 src/benchmark/RiverValueDefenseLeague.ts
 src/benchmark/StyleReadLeagueField.ts

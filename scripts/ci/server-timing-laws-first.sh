@@ -22,7 +22,8 @@
 #     run is the original command, unchanged, with its original verdict;
 #   - it failed: that is the verdict, and the second run does not start;
 #   - it passed: the second run may now be empty, so it alone is given
-#     --passWithNoTests.
+#     --passWithNoTests (unless the command already carries it: Vitest refuses
+#     the flag twice).
 #
 # tests/a-timing-law-is-measured-alone.law.test.ts runs this file against a
 # recording Vitest for each of those cases.
@@ -46,4 +47,11 @@ if [ "$ca_timing_status" -ne 0 ]; then
   exit "$ca_timing_status"
 fi
 echo "[timing laws first] the rest of this selection, in parallel:"
-SERVER_TIMING_LAWS=apart "$@" --passWithNoTests
+# The hook already gives --passWithNoTests to a selection that holds changed tests or source contracts
+# (.husky/pre-push RELATED_TEST_ARGS, SERVER_RELATED_ARGS). Vitest refuses the flag twice ("Expected a single value
+# for option --passWithNoTests", 2026-12-18, PR #13693's push), so it is added only when the command lacks it.
+ca_pass_empty=(--passWithNoTests)
+for ca_arg in "$@"; do
+  case "$ca_arg" in --passWithNoTests | --passWithNoTests=*) ca_pass_empty=() ;; esac
+done
+SERVER_TIMING_LAWS=apart "$@" ${ca_pass_empty[@]+"${ca_pass_empty[@]}"}

@@ -18,6 +18,7 @@ import type { HorseDecisionWorkerRequest } from './protocol.js';
 import {
   HorseDecisionWorkerRuntime,
   defaultHorseDecisionWorkerDependencies,
+  liveStyleEvidenceArming,
   startOwnedServices,
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
@@ -94,6 +95,19 @@ if (!isMainThread && parentPort) {
   const styleSwitchInbox = createStyleSwitchWorkerInbox();
   // 2026-12-03 THE TRIAL'S OWN DELIVERY (HorseOptionTrial.ts): nothing delivered, unreadable, invalid or stale = no trial.
   const optionTrialInbox = createOptionTrialWorkerInbox();
+  // styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloorArming.ts): the boot peeks the live
+  // switch through its own holder over the same inbox (no database read, no receipt), so a worker booted with the
+  // option on seeds its floor before READY and a worker booted with it off does exactly what main does.
+  const styleEvidenceSwitchPeek = new OptionSwitchHolder(
+    styleSwitchInbox.optionSource,
+    () => undefined,
+    0
+  );
+  liveStyleEvidenceArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).styleEvidenceIsTheSameOnEveryWorker ===
+      'on'
+  );
   const runtime = new HorseDecisionWorkerRuntime((message) => port.postMessage(message), {
     ...deps,
     styleSwitch: new StyleSwitchHolder(styleSwitchInbox.source, (feature) =>
