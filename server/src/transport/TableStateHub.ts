@@ -119,7 +119,44 @@ export interface TableStateHubMemoryStats {
   observedFinished: number;
   pendingRailbirdFlushes: number;
   pendingBackgroundFlushes?: number;
+  replayBufferEntries?: number;
   aliasBooks: number;
+}
+
+export interface HubSubscribeOptions {
+  /**
+   * Last contiguous state `seq` applied by this client for `tableId`.
+   * When valid (`> 0`, `<= room.lastSeq`), within `DELTA_REPLAY_MAX_AGE_MS` (15s),
+   * still inside the 32-entry ring buffer, and free of any private hole-card /
+   * per-seat hidden-state boundary for this viewer, `TableStateHub` replays
+   * only the missed contiguous frames instead of a full `SNAPSHOT`.
+   * Any doubt fails safe to full `SNAPSHOT` hydration.
+   */
+  lastSeenSeq?: number;
+  /** Optional clock override for deterministic tests; defaults to `Date.now()`. */
+  nowMs?: number;
+}
+
+export interface HubStatePublishOptions {
+  /**
+   * Optional per-user bespoke state overrides (e.g. personalized legal actions
+   * or private fields). Recipients not listed here share the single
+   * pre-serialized public frame string; listed recipients receive their bespoke
+   * per-user payload without ever mutating `room.lastSnapshot` or leaking to
+   * another player or spectator.
+   */
+  perUserState?: ReadonlyMap<string, GameStateSnapshot> | Record<string, GameStateSnapshot>;
+}
+
+export interface HubEventEmitOptions {
+  /**
+   * Optional per-user bespoke event payloads. Recipients not listed here share
+   * the single pre-serialized public event string; listed recipients receive
+   * their bespoke per-user `EVENT` frame with zero cross-socket leakage.
+   */
+  perUserPayload?:
+    | ReadonlyMap<string, Record<string, unknown>>
+    | Record<string, Record<string, unknown>>;
 }
 
 /**
@@ -132,6 +169,11 @@ export interface HubSubscriber {
   readonly readyState: number; // ws.OPEN === 1
   /** 2026-09-04: who is behind this socket, so sendToUser can find them. */
   readonly userId?: string;
+  /**
+   * Optional last contiguous state `seq` reported on short `<15s` reconnects.
+   * May also be supplied per call via `HubSubscribeOptions.lastSeenSeq`.
+   */
+  readonly lastSeenSeq?: number;
   /**
    * Optional mux foreground focus hint (`SET_TABLE_FOCUS`). Undefined/true means
    * foreground (`0ms` delivery). When `false`, non-critical villain-vs-villain
@@ -194,6 +236,16 @@ export const RAILBIRD_COALESCE_MS = 500;
  * Flushes the pre-serialized cached SNAPSHOT so no DELTA seq gap ever occurs.
  */
 export const BACKGROUND_TABLE_COALESCE_MS = 350;
+
+/**
+ * Phase 2 Item #17: Bounded per-room delta/event ring buffer capacity and
+ * maximum reconnect replay age. Reconnects outside `DELTA_REPLAY_MAX_AGE_MS`,
+ * falling off `MAX_REPLAY_BUFFER`, or crossing a private-deal / hidden-state
+ * boundary fail safe to full `SNAPSHOT` hydration.
+ */
+export const MAX_REPLAY_BUFFER = 32;
+export const DELTA_REPLAY_MAX_AGE_MS = 15_000;
+const MAX_TRACKED_PRIVATE_USERS_PER_ROOM = 64;
 
 /**
  * D3 (2026-08-25) — REVEAL RETENTION. A tiny, self-expiring hold for the
@@ -276,6 +328,24 @@ interface RetainedEvent {
   payload: Record<string, unknown>;
   replayUntil: number;
   delivered: WeakSet<HubSubscriber>;
+  wirePrefix?: string | null;
+  wireSuffix?: string | null;
+  lastReplayTs?: number;
+  lastReplayJson?: string | null;
+}
+
+interface ReplayBufferEntry {
+  kind: 'DELTA' | 'EVENT';
+  /** State `seq` after this entry (`DeltaMessage.seq`, or `room.lastSeq` for `EVENT`). */
+  seq: number;
+  /** Prior state `seq` (`seq - 1` for `DELTA`, `seq` for `EVENT`). */
+  prev: number;
+  recordedAtMs: number;
+  message: DeltaMessage | EventMessage;
+  /** Pre-serialized public JSON string reused across live broadcast and delta replay. */
+  wireJson: string | null;
+  /** True when this entry crossed a private hole-card deal or hidden-state boundary. */
+  privateDealBoundary: boolean;
 }
 
 /**
@@ -288,6 +358,8 @@ interface TableRoom {
   lastSnapshotJson: string | null;
   lastSnapshotTimePrefix: string | null;
   lastSnapshotTimeSuffix: string | null;
+  lastResyncSnapshotAtMs: number;
+  lastResyncSnapshotJson: string | null;
   /**
    * Deferred snapshot builder registered by `publishLazy()` while a table has
    * zero WebSocket subscribers. Materialized on demand in `subscribe()` or
@@ -298,6 +370,24 @@ interface TableRoom {
   lazySnapshotOwner?: object;
   lastSeq: number;
   lastPublishedAt: number;
+  /** Epoch ms when a subscriber last detached, bounding solo-blip delta buffering. */
+  lastUnsubscribedAt: number;
+  /** Bounded 32-entry ring buffer of recent public DELTAs and EVENTs for `<15s` resume. */
+  replayBuffer: ReplayBufferEntry[];
+  /** Earliest state `seq` from which `replayBuffer` holds a contiguous DELTA chain. */
+  replayAnchorSeq: number;
+  /** Epoch ms when `replayAnchorSeq` was established. */
+  replayAnchorAtMs: number;
+  /** Latest hand identity (`hand_id` or `hand_number`) observed in `lastSnapshot`. */
+  lastHandKey: string | null;
+  /** Latest `room.lastSeq` at which a new hand / global private-card deal occurred. */
+  lastPrivateDealSeq: number;
+  /** Per-user latest `room.lastSeq` at which private `sendToUser` / bespoke state fired. */
+  privateBoundaryByUser: Map<string, number>;
+  /** Latest state `seq` sent to each live subscriber adapter (prevents duplicate replay). */
+  lastSentSeq: WeakMap<HubSubscriber, number>;
+  /** Subscribers holding bespoke per-user snapshot fields requiring a full state frame next. */
+  bespokeStateSubs: WeakSet<HubSubscriber>;
   /** State loss belongs to this room, even on a socket shared by several tables. */
   missingState: WeakSet<HubSubscriber>;
   /** Seated user_ids from the latest wireState carrying a `players` array; null until seen. */
@@ -350,6 +440,56 @@ function extractCurrentPlayerId(state: GameStateSnapshot | null): string | null 
   if (!state) return null;
   const cp = (state as { current_player?: unknown }).current_player;
   return typeof cp === 'string' && cp.length > 0 ? cp : null;
+}
+
+function extractHandKey(state: GameStateSnapshot | null): string | null {
+  if (!state) return null;
+  const handId = (state as { hand_id?: unknown }).hand_id;
+  if (typeof handId === 'string' && handId.length > 0) return `id:${handId}`;
+  const handNum = (state as { hand_number?: unknown }).hand_number;
+  if (typeof handNum === 'number' && Number.isFinite(handNum) && handNum > 0) {
+    return `n:${handNum}`;
+  }
+  return null;
+}
+
+function isPrivateDealEventPayload(payload: Record<string, unknown>): boolean {
+  const t = payload.type ?? payload.kind;
+  return (
+    t === 'hand_started' ||
+    t === 'hole_cards' ||
+    t === 'deal_cards' ||
+    t === 'cards_dealt' ||
+    t === 'hole_cards_dealt' ||
+    payload.private_deal === true
+  );
+}
+
+function lookupPerUserOverride<T>(
+  source: ReadonlyMap<string, T> | Record<string, T> | undefined,
+  userId: string | undefined
+): T | undefined {
+  if (!source || typeof userId !== 'string' || userId.length === 0) return undefined;
+  if (source instanceof Map) return (source as ReadonlyMap<string, T>).get(userId);
+  const rec = source as Record<string, T>;
+  return Object.prototype.hasOwnProperty.call(rec, userId) ? rec[userId] : undefined;
+}
+
+function forEachPerUserOverrideKey<T>(
+  source: ReadonlyMap<string, T> | Record<string, T> | undefined,
+  visit: (userId: string) => void
+): void {
+  if (!source) return;
+  if (source instanceof Map) {
+    for (const key of source.keys()) {
+      if (typeof key === 'string' && key.length > 0) visit(key);
+    }
+    return;
+  }
+  const keys = Object.keys(source);
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].length > 0) visit(keys[i]);
+  }
 }
 
 /**
@@ -570,6 +710,7 @@ export class TableStateHub {
       if (room) {
         room.lazySnapshotProvider = null;
         room.lazySnapshotOwner = undefined;
+        this.clearReplayBuffer(room);
       }
     }
     this.projections.set(tableId, { owner, active });
@@ -622,6 +763,7 @@ export class TableStateHub {
     room.lazySnapshotOwner = owner;
     room.lastSnapshot = null;
     this.invalidateSnapshotCache(room);
+    this.clearReplayBuffer(room);
     room.lastPublishedAt = Date.now();
     return room.lastSeq;
   }
@@ -632,7 +774,12 @@ export class TableStateHub {
    * Subsequent publishes → computes JSON Patch diff, sends DELTA.
    * Messages go out to every OPEN subscriber; closed subscribers are evicted.
    */
-  publish(tableId: string, state: GameStateSnapshot, owner?: object): number {
+  publish(
+    tableId: string,
+    state: GameStateSnapshot,
+    owner?: object,
+    opts?: HubStatePublishOptions
+  ): number {
     if (!this.acceptsPublisher(tableId, owner)) return this.rooms.get(tableId)?.lastSeq ?? 0;
     // Diff the same JSON shape clients actually receive. structuredClone
     // retains undefined object keys which JSON omits, causing later DELTAs
@@ -646,28 +793,72 @@ export class TableStateHub {
     room.lazySnapshotOwner = undefined;
     const prev = room.lastSeq;
     const next = prev + 1;
+    const now = Date.now();
     const nextSeated = extractSeatedUserIds(wireState);
     const seatSetChanged = nextSeated !== null && !seatSetsEqual(room.seatedUserIds, nextSeated);
     if (nextSeated !== null) {
       room.seatedUserIds = nextSeated;
     }
+    const nextHandKey = extractHandKey(wireState);
+    const handChanged =
+      room.lastHandKey !== null && nextHandKey !== null && nextHandKey !== room.lastHandKey;
+    let hasPerUserOverrides = false;
+    forEachPerUserOverrideKey(opts?.perUserState, (uid) => {
+      hasPerUserOverrides = true;
+      this.recordUserPrivateBoundary(room, uid, next);
+    });
 
     if (room.subscribers.size === 0) {
       // Unwatched table fast-path: preserve exact Round 25 no-op seq semantics
       // and late-join SNAPSHOT state without building RFC-6902 patch arrays or
       // stringifying a message nobody is subscribed to receive (1e532243).
+      // Exception: if a subscriber disconnected within DELTA_REPLAY_MAX_AGE_MS
+      // (a 1-5s solo-player mobile network blip), compute the DELTA patch
+      // (still 0 JSON.stringify!) so their immediate reconnect can delta-resume.
       if (room.lastSnapshot) {
         if (wireStateEquals(room.lastSnapshot, wireState, true)) {
           EngineTelemetry.recordCacheHit();
-          room.lastPublishedAt = Date.now();
+          room.lastPublishedAt = now;
           return prev;
+        }
+        if (
+          room.lastUnsubscribedAt > 0 &&
+          now - room.lastUnsubscribedAt <= DELTA_REPLAY_MAX_AGE_MS
+        ) {
+          const patch = compare(room.lastSnapshot, wireState) as JsonPatchOperation[];
+          if (patch.length === 0) {
+            EngineTelemetry.recordCacheHit();
+            room.lastPublishedAt = now;
+            return prev;
+          }
+          EngineTelemetry.recordCacheMiss();
+          const deltaMessage: DeltaMessage = { type: 'DELTA', tableId, seq: next, prev, patch };
+          room.lastSnapshot = wireState;
+          room.lastHandKey = nextHandKey ?? room.lastHandKey;
+          this.invalidateSnapshotCache(room);
+          room.lastSeq = next;
+          room.lastPublishedAt = now;
+          if (handChanged) room.lastPrivateDealSeq = next;
+          this.pushReplayEntry(room, {
+            kind: 'DELTA',
+            seq: next,
+            prev,
+            recordedAtMs: now,
+            message: deltaMessage,
+            wireJson: null,
+            privateDealBoundary: handChanged,
+          });
+          return next;
         }
         EngineTelemetry.recordCacheMiss();
       }
       room.lastSnapshot = wireState;
+      room.lastHandKey = nextHandKey;
       this.invalidateSnapshotCache(room);
       room.lastSeq = next;
-      room.lastPublishedAt = Date.now();
+      room.lastPublishedAt = now;
+      if (handChanged) room.lastPrivateDealSeq = next;
+      this.resetReplayAnchor(room, next, now);
       return next;
     }
 
@@ -678,9 +869,9 @@ export class TableStateHub {
       // Phase 4 Stream 3: 0-allocation structural equality fast-path before
       // invoking fast-json-patch.compare() on identical no-op publishes
       // (ignoring volatile top-level server_time_ms ticks).
-      if (wireStateEquals(room.lastSnapshot, wireState, true)) {
+      if (!hasPerUserOverrides && wireStateEquals(room.lastSnapshot, wireState, true)) {
         EngineTelemetry.recordCacheHit();
-        room.lastPublishedAt = Date.now();
+        room.lastPublishedAt = now;
         return prev;
       }
       const patch = compare(room.lastSnapshot, wireState) as JsonPatchOperation[];
@@ -691,22 +882,46 @@ export class TableStateHub {
       // change" cycle. Liveness is signalled by lastPublishedAt + the next
       // real DELTA, not by seq numbers the client never sees. Just bump
       // the timestamp and bail.
-      if (patch.length === 0) {
+      if (!hasPerUserOverrides && patch.length === 0) {
         EngineTelemetry.recordCacheHit();
-        room.lastPublishedAt = Date.now();
+        room.lastPublishedAt = now;
         return prev;
       }
       EngineTelemetry.recordCacheMiss();
-      message = { type: 'DELTA', tableId, seq: next, prev, patch };
+      message =
+        patch.length === 0
+          ? { type: 'SNAPSHOT', tableId, seq: next, state: wireState }
+          : { type: 'DELTA', tableId, seq: next, prev, patch };
     }
 
     const prevCurrentPlayer = extractCurrentPlayerId(room.lastSnapshot);
     room.lastSnapshot = wireState;
+    room.lastHandKey = nextHandKey ?? room.lastHandKey;
     this.invalidateSnapshotCache(room);
     room.lastSeq = next;
-    room.lastPublishedAt = Date.now();
+    room.lastPublishedAt = now;
+    if (handChanged) room.lastPrivateDealSeq = next;
 
-    this.broadcastState(room, message, seatSetChanged, prevCurrentPlayer);
+    const publicWireJson = this.broadcastState(
+      room,
+      message,
+      seatSetChanged,
+      prevCurrentPlayer,
+      opts?.perUserState
+    );
+    if (message.type === 'SNAPSHOT') {
+      this.resetReplayAnchor(room, next, now);
+    } else {
+      this.pushReplayEntry(room, {
+        kind: 'DELTA',
+        seq: next,
+        prev,
+        recordedAtMs: now,
+        message,
+        wireJson: publicWireJson,
+        privateDealBoundary: handChanged,
+      });
+    }
     return next;
   }
 
@@ -714,6 +929,8 @@ export class TableStateHub {
     room.lastSnapshotJson = null;
     room.lastSnapshotTimePrefix = null;
     room.lastSnapshotTimeSuffix = null;
+    room.lastResyncSnapshotAtMs = 0;
+    room.lastResyncSnapshotJson = null;
   }
 
   private snapshotPayload(room: TableRoom): string {
@@ -761,9 +978,15 @@ export class TableStateHub {
     if (snap && typeof snap.server_time_ms === 'number' && Number.isFinite(snap.server_time_ms)) {
       const now = Date.now();
       if (now > snap.server_time_ms) {
+        if (room.lastResyncSnapshotAtMs === now && room.lastResyncSnapshotJson !== null) {
+          return room.lastResyncSnapshotJson;
+        }
         this.snapshotPayload(room);
         if (room.lastSnapshotTimePrefix !== null && room.lastSnapshotTimeSuffix !== null) {
-          return `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
+          const spliced = `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
+          room.lastResyncSnapshotAtMs = now;
+          room.lastResyncSnapshotJson = spliced;
+          return spliced;
         }
         const fresh: SnapshotMessage = {
           type: 'SNAPSHOT',
@@ -771,7 +994,10 @@ export class TableStateHub {
           seq: room.lastSeq,
           state: { ...snap, server_time_ms: now },
         };
-        return JSON.stringify(fresh);
+        const serialized = JSON.stringify(fresh);
+        room.lastResyncSnapshotAtMs = now;
+        room.lastResyncSnapshotJson = serialized;
+        return serialized;
       }
     }
     return this.snapshotPayload(room);
@@ -799,10 +1025,13 @@ export class TableStateHub {
     if (nextSeated !== null) {
       room.seatedUserIds = nextSeated;
     }
+    const now = Date.now();
     room.lastSnapshot = wireState;
+    room.lastHandKey = extractHandKey(wireState);
     this.invalidateSnapshotCache(room);
     room.lastSeq += 1;
-    room.lastPublishedAt = Date.now();
+    room.lastPublishedAt = now;
+    this.resetReplayAnchor(room, room.lastSeq, now);
     return wireState;
   }
 
@@ -828,15 +1057,22 @@ export class TableStateHub {
 
   /**
    * Attach a subscriber to a table. The subscriber immediately receives a
-   * SNAPSHOT of the current state if one exists. If the table has never
-   * published, the subscriber is held and receives the next publish.
+   * SNAPSHOT of the current state if one exists — or, on a short `<15s`
+   * reconnect supplying a valid `lastSeenSeq` inside the 32-entry ring buffer
+   * with zero private-deal / hidden-state boundaries crossed, replays only the
+   * contiguous DELTAs/EVENTs. Any gap, staleness, or private-deal boundary
+   * fails safe to full SNAPSHOT hydration.
    */
-  subscribe(tableId: string, sub: HubSubscriber): void {
+  subscribe(tableId: string, sub: HubSubscriber, opts?: HubSubscribeOptions): void {
     if (this.hardEvicted.has(sub)) return;
     const room = this.getOrCreateRoom(tableId);
     this.addRoomSubscriber(room, sub);
+    const requestedLastSeenSeq = opts?.lastSeenSeq ?? sub.lastSeenSeq;
+    const now = opts?.nowMs ?? Date.now();
     if (this.materializeLazySnapshot(room)) {
-      this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
+      if (!this.tryReplayDeltaResume(room, sub, requestedLastSeenSeq, now)) {
+        this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
+      }
     }
     // D3: a client that connects DURING the reveal window still gets the
     // reveal. The snapshot above cannot carry it (Law 1.16 — a snapshot must
@@ -873,7 +1109,9 @@ export class TableStateHub {
   unsubscribe(tableId: string, sub: HubSubscriber): void {
     const room = this.rooms.get(tableId);
     if (!room) return;
-    this.removeRoomSubscriber(tableId, room, sub);
+    if (this.removeRoomSubscriber(tableId, room, sub)) {
+      room.lastUnsubscribedAt = Date.now();
+    }
     this.cleanupRailbirdSubscriber(room, sub);
     this.cleanupBackgroundSubscriber(room, sub);
     this.observedHands.leave(sub, tableId);
@@ -887,11 +1125,13 @@ export class TableStateHub {
   unsubscribeAll(sub: HubSubscriber): void {
     const tableIds = this.subscriberRooms.get(sub);
     if (tableIds) {
+      const now = Date.now();
       this.subscriberRooms.delete(sub);
       for (const tableId of tableIds) {
         const room = this.rooms.get(tableId);
         if (!room) continue;
         if (room.subscribers.delete(sub)) {
+          room.lastUnsubscribedAt = now;
           this.cleanupRailbirdSubscriber(room, sub);
           this.cleanupBackgroundSubscriber(room, sub);
           this.pruneEmptyResetRoom(tableId, room);
@@ -913,6 +1153,7 @@ export class TableStateHub {
       this.clearBackgroundTimer(room);
       room.backgroundDirty = false;
       room.coalescedBackgroundSubs.clear();
+      this.clearReplayBuffer(room);
       this.observedHands.clear(tableId);
       this.rooms.delete(tableId);
       this.eventSeqs.delete(tableId);
@@ -923,7 +1164,12 @@ export class TableStateHub {
   /**
    * Emit a transient event (e.g. time bank timeout, insurance offer) to all subscribers.
    */
-  emitEvent(tableId: string, payload: Record<string, unknown>, owner?: object): void {
+  emitEvent(
+    tableId: string,
+    payload: Record<string, unknown>,
+    owner?: object,
+    opts?: HubEventEmitOptions
+  ): void {
     if (!this.acceptsPublisher(tableId, owner)) return;
     // STATS FACT LAYER 2026-08-21 — capture all-in equity on its way past.
     //
@@ -963,6 +1209,14 @@ export class TableStateHub {
 
     const room = this.rooms.get(tableId);
     if (!room) return;
+    const now = Date.now();
+    const isPrivateDeal = isPrivateDealEventPayload(payload);
+    if (isPrivateDeal && room.lastSeq > 0) {
+      room.lastPrivateDealSeq = room.lastSeq;
+    }
+    forEachPerUserOverrideKey(opts?.perUserPayload, (uid) => {
+      this.recordUserPrivateBoundary(room, uid, room.lastSeq);
+    });
     const handNumber = Number(payload.hand_number);
     if (payload.type === 'hand_started')
       this.observedHands.start(tableId, handNumber, room.subscribers);
@@ -976,13 +1230,30 @@ export class TableStateHub {
     // SHOWDOWN POLISH 2026-08-25: stamp the per-table event sequence.
     const seq = (this.eventSeqs.get(tableId) ?? 0) + 1;
     this.eventSeqs.set(tableId, seq);
+    const eventMessage: EventMessage = { type: 'EVENT', tableId, seq, ts: now, payload };
     // The delivered set records who actually got it live, so a later resync
     // from the SAME socket does not replay a beat it already animated.
-    this.broadcast(
+    const publicWireJson = this.broadcast(
       room,
-      { type: 'EVENT', tableId, seq, ts: Date.now(), payload },
-      retention?.delivered
+      eventMessage,
+      retention?.delivered,
+      opts?.perUserPayload
     );
+    if (
+      room.lastSnapshot !== null &&
+      (room.subscribers.size > 0 ||
+        (room.lastUnsubscribedAt > 0 && now - room.lastUnsubscribedAt <= DELTA_REPLAY_MAX_AGE_MS))
+    ) {
+      this.pushReplayEntry(room, {
+        kind: 'EVENT',
+        seq: room.lastSeq,
+        prev: room.lastSeq,
+        recordedAtMs: now,
+        message: eventMessage,
+        wireJson: publicWireJson,
+        privateDealBoundary: isPrivateDeal,
+      });
+    }
     if (payload.type === 'hand_complete') this.observedHands.finish(tableId, handNumber);
   }
 
@@ -1005,7 +1276,9 @@ export class TableStateHub {
     // A physical observer projection never receives private cash-engine frames.
     if (!this.acceptsPublisher(tableId)) return 0;
     const room = this.rooms.get(tableId);
-    if (!room || !userId || room.subscribers.size === 0) return 0;
+    if (!room || !userId) return 0;
+    this.recordUserPrivateBoundary(room, userId, room.lastSeq);
+    if (room.subscribers.size === 0) return 0;
     let data: string | undefined;
     let delivered = 0;
     for (const sub of room.subscribers) {
@@ -1041,13 +1314,26 @@ export class TableStateHub {
 
   /**
    * Re-send the latest snapshot to a single subscriber. Used when the client
-   * sends RESYNC after detecting a gap.
+   * sends RESYNC after detecting a gap. When `opts.lastSeenSeq` is explicitly
+   * supplied (short `<15s` reconnect delta-resume), attempts safe delta replay
+   * first and falls back to full `SNAPSHOT` hydration on any doubt.
    */
-  resync(tableId: string, sub: HubSubscriber): boolean {
+  resync(tableId: string, sub: HubSubscriber, opts?: HubSubscribeOptions): boolean {
     const room = this.rooms.get(tableId);
     const snapshot = room ? this.materializeLazySnapshot(room) : null;
     if (room && snapshot) {
-      this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
+      const requestedLastSeenSeq = opts?.lastSeenSeq;
+      const now = opts?.nowMs ?? Date.now();
+      const effectiveLastSeen =
+        typeof requestedLastSeenSeq === 'number' && Number.isSafeInteger(requestedLastSeenSeq)
+          ? Math.max(requestedLastSeenSeq, room.lastSentSeq.get(sub) ?? 0)
+          : undefined;
+      if (
+        effectiveLastSeen === undefined ||
+        !this.tryReplayDeltaResume(room, sub, effectiveLastSeen, now)
+      ) {
+        this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
+      }
     }
     // D3: a RESYNC is the recovery path for a client that MISSED messages, and
     // until now it recovered only state. The snapshot carries no multiplier, so
@@ -1103,6 +1389,7 @@ export class TableStateHub {
     this.clearBackgroundTimer(room);
     room.backgroundDirty = false;
     room.coalescedBackgroundSubs.clear();
+    this.clearReplayBuffer(room);
     room.seatedUserIds = null;
     room.lastRailbirdFlushAt = null;
     room.lastBackgroundFlushAt = null;
@@ -1139,6 +1426,49 @@ export class TableStateHub {
       /* delivery is best-effort; the room reset is the point */
     }
     book?.clearCache();
+  }
+
+  /**
+   * Permanently evict a closed table's room, replay ring buffer, retained
+   * reveal queue, observed-hand state, event sequence counter, and alias book
+   * so retired rooms leave 0 bytes in memory.
+   */
+  evictRoom(tableId: string): boolean {
+    const hadAny =
+      this.rooms.has(tableId) ||
+      this.eventSeqs.has(tableId) ||
+      this.retained.has(tableId) ||
+      this.projections.has(tableId) ||
+      this.aliasBooks.has(tableId);
+    this.projections.delete(tableId);
+    this.retained.delete(tableId);
+    this.observedHands.clear(tableId);
+    this.eventSeqs.delete(tableId);
+    this.aliasBooks.delete(tableId);
+    const room = this.rooms.get(tableId);
+    if (room) {
+      this.clearRailbirdTimer(room);
+      room.railbirdDirty = false;
+      room.coalescedRailbirds.clear();
+      this.clearBackgroundTimer(room);
+      room.backgroundDirty = false;
+      room.coalescedBackgroundSubs.clear();
+      this.clearReplayBuffer(room);
+      room.lastSnapshot = null;
+      this.invalidateSnapshotCache(room);
+      room.lazySnapshotProvider = null;
+      room.lazySnapshotOwner = undefined;
+      for (const sub of Array.from(room.subscribers)) {
+        this.removeRoomSubscriber(tableId, room, sub);
+      }
+      this.rooms.delete(tableId);
+    }
+    return hadAny;
+  }
+
+  /** Read-only count of currently buffered replay entries for `tableId`. */
+  replayBufferSize(tableId: string): number {
+    return this.rooms.get(tableId)?.replayBuffer.length ?? 0;
   }
 
   // ─── Metrics helpers — used by /health and tests ───────────────────────────
@@ -1185,6 +1515,7 @@ export class TableStateHub {
     let emptyZombieRooms = 0;
     let pendingRailbirdFlushes = 0;
     let pendingBackgroundFlushes = 0;
+    let replayBufferEntries = 0;
     for (const room of this.rooms.values()) {
       if (
         room.subscribers.size === 0 &&
@@ -1199,6 +1530,7 @@ export class TableStateHub {
       if (room.backgroundTimer !== null) {
         pendingBackgroundFlushes++;
       }
+      replayBufferEntries += room.replayBuffer.length;
     }
     const observed = this.observedHands.stats();
     return {
@@ -1211,6 +1543,7 @@ export class TableStateHub {
       observedFinished: observed.finished,
       pendingRailbirdFlushes,
       pendingBackgroundFlushes,
+      replayBufferEntries,
       aliasBooks: this.aliasBooks.size,
     };
   }
@@ -1261,25 +1594,66 @@ export class TableStateHub {
    */
   private replayRetained(tableId: string, sub: HubSubscriber): void {
     if (this.retained.size === 0) return;
-    this.pruneRetained(Date.now());
+    const now = Date.now();
+    this.pruneRetained(now);
     const list = this.retained.get(tableId);
     if (!list || list.length === 0) return;
 
     for (const entry of list) {
       if (entry.delivered.has(sub)) continue;
-      const message: EventMessage = {
-        type: 'EVENT',
-        tableId,
-        // `ts` is the REPLAY instant, so a freshness check on the client sees
-        // the event's true age rather than believing a retained hit is new.
-        ts: Date.now(),
-        payload: { ...entry.payload, replayed: true },
-      };
-      if (this.safeSend(tableId, sub, JSON.stringify(message))) {
+      const wire = this.serializeRetainedReplay(tableId, entry, now);
+      if (this.safeSend(tableId, sub, wire)) {
         entry.delivered.add(sub);
         this.replayedEvents++;
       }
     }
+  }
+
+  private serializeRetainedReplay(tableId: string, entry: RetainedEvent, now: number): string {
+    if (entry.lastReplayTs === now && entry.lastReplayJson) {
+      return entry.lastReplayJson;
+    }
+    if (entry.wirePrefix !== undefined) {
+      if (
+        entry.wirePrefix !== null &&
+        entry.wireSuffix !== null &&
+        entry.wireSuffix !== undefined
+      ) {
+        const spliced = `${entry.wirePrefix}${now}${entry.wireSuffix}`;
+        entry.lastReplayTs = now;
+        entry.lastReplayJson = spliced;
+        return spliced;
+      }
+      const fallback: EventMessage = {
+        type: 'EVENT',
+        tableId,
+        ts: now,
+        payload: { ...entry.payload, replayed: true },
+      };
+      const raw = JSON.stringify(fallback);
+      entry.lastReplayTs = now;
+      entry.lastReplayJson = raw;
+      return raw;
+    }
+    const message: EventMessage = {
+      type: 'EVENT',
+      tableId,
+      ts: now,
+      payload: { ...entry.payload, replayed: true },
+    };
+    const json = JSON.stringify(message);
+    const needle = `,"ts":${now},"payload":`;
+    const at = json.indexOf(needle);
+    if (at >= 0) {
+      entry.wirePrefix = json.slice(0, at + ',"ts":'.length);
+      entry.wireSuffix = json.slice(at + `,"ts":${now}`.length);
+    } else {
+      entry.wirePrefix = null;
+      entry.wireSuffix = null;
+    }
+    entry.lastReplayTs = now;
+    entry.lastReplayJson = json;
+    return json;
   }
 
   /** Drop everything past its own deadline, and any table left with nothing. */
@@ -1306,9 +1680,20 @@ export class TableStateHub {
         lastSnapshotJson: null,
         lastSnapshotTimePrefix: null,
         lastSnapshotTimeSuffix: null,
+        lastResyncSnapshotAtMs: 0,
+        lastResyncSnapshotJson: null,
         lazySnapshotProvider: null,
         lastSeq: 0,
         lastPublishedAt: 0,
+        lastUnsubscribedAt: 0,
+        replayBuffer: [],
+        replayAnchorSeq: 0,
+        replayAnchorAtMs: 0,
+        lastHandKey: null,
+        lastPrivateDealSeq: 0,
+        privateBoundaryByUser: new Map(),
+        lastSentSeq: new WeakMap(),
+        bespokeStateSubs: new WeakSet(),
         missingState: new WeakSet(),
         seatedUserIds: null,
         railbirdDirty: false,
@@ -1326,11 +1711,229 @@ export class TableStateHub {
     return room;
   }
 
+  private clearReplayBuffer(room: TableRoom): void {
+    room.replayBuffer.length = 0;
+    room.replayAnchorSeq = 0;
+    room.replayAnchorAtMs = 0;
+    room.lastHandKey = null;
+    room.lastPrivateDealSeq = 0;
+    room.privateBoundaryByUser.clear();
+    room.lastUnsubscribedAt = 0;
+  }
+
+  private resetReplayAnchor(room: TableRoom, seq: number, now: number): void {
+    room.replayBuffer.length = 0;
+    room.replayAnchorSeq = seq;
+    room.replayAnchorAtMs = now;
+  }
+
+  private recordUserPrivateBoundary(room: TableRoom, userId: string, seq: number): void {
+    if (!userId) return;
+    if (
+      !room.privateBoundaryByUser.has(userId) &&
+      room.privateBoundaryByUser.size >= MAX_TRACKED_PRIVATE_USERS_PER_ROOM
+    ) {
+      const oldest = room.privateBoundaryByUser.keys().next().value;
+      if (oldest !== undefined) room.privateBoundaryByUser.delete(oldest);
+    }
+    room.privateBoundaryByUser.set(userId, seq);
+  }
+
+  private pushReplayEntry(room: TableRoom, entry: ReplayBufferEntry): void {
+    room.replayBuffer.push(entry);
+    if (room.replayBuffer.length > MAX_REPLAY_BUFFER) {
+      room.replayBuffer.splice(0, room.replayBuffer.length - MAX_REPLAY_BUFFER);
+      let nextAnchorSeq = room.lastSeq;
+      let nextAnchorAtMs = entry.recordedAtMs;
+      for (let i = 0; i < room.replayBuffer.length; i++) {
+        const item = room.replayBuffer[i];
+        if (item.kind === 'DELTA') {
+          nextAnchorSeq = item.prev;
+          nextAnchorAtMs = item.recordedAtMs;
+          break;
+        }
+      }
+      room.replayAnchorSeq = nextAnchorSeq;
+      room.replayAnchorAtMs = nextAnchorAtMs;
+    }
+  }
+
+  private tryReplayDeltaResume(
+    room: TableRoom,
+    sub: HubSubscriber,
+    lastSeenSeq: number | undefined,
+    now: number
+  ): boolean {
+    if (
+      typeof lastSeenSeq !== 'number' ||
+      !Number.isSafeInteger(lastSeenSeq) ||
+      lastSeenSeq <= 0 ||
+      !room.lastSnapshot ||
+      room.lastSeq <= 0 ||
+      lastSeenSeq > room.lastSeq
+    ) {
+      return false;
+    }
+    if (
+      room.missingState.has(sub) ||
+      room.coalescedRailbirds.has(sub) ||
+      room.coalescedBackgroundSubs.has(sub) ||
+      room.bespokeStateSubs.has(sub)
+    ) {
+      return false;
+    }
+    if (room.replayAnchorSeq <= 0 || lastSeenSeq < room.replayAnchorSeq) {
+      return false;
+    }
+
+    // Critical privacy & financial safety check: if any private deal or
+    // per-user hidden state boundary occurred at or after `lastSeenSeq`, fail
+    // safe to full SNAPSHOT hydration so hole cards / private state are never
+    // silently dropped or left inconsistent.
+    if (room.lastPrivateDealSeq > lastSeenSeq) {
+      return false;
+    }
+    if (typeof sub.userId === 'string' && sub.userId.length > 0) {
+      const userPrivateSeq = room.privateBoundaryByUser.get(sub.userId);
+      if (userPrivateSeq !== undefined && userPrivateSeq >= lastSeenSeq) {
+        return false;
+      }
+    } else if (room.seatedUserIds === null && room.privateBoundaryByUser.size > 0) {
+      for (const userPrivateSeq of room.privateBoundaryByUser.values()) {
+        if (userPrivateSeq >= lastSeenSeq) return false;
+      }
+    }
+
+    if (lastSeenSeq === room.lastSeq) {
+      if (room.lastPublishedAt <= 0 || now - room.lastPublishedAt > DELTA_REPLAY_MAX_AGE_MS) {
+        return false;
+      }
+      // Also refuse if any buffered EVENT at `seq === lastSeenSeq` crossed a private deal.
+      for (let i = 0; i < room.replayBuffer.length; i++) {
+        const entry = room.replayBuffer[i];
+        if (entry.seq >= lastSeenSeq && entry.privateDealBoundary) return false;
+      }
+      const confirmNoop: DeltaMessage = {
+        type: 'DELTA',
+        tableId: room.tableId,
+        seq: room.lastSeq,
+        prev: room.lastSeq,
+        patch: [],
+      };
+      const sent = this.safeSend(room.tableId, sub, JSON.stringify(confirmNoop));
+      if (!sent) {
+        room.missingState.add(sub);
+        this.observedHands.missed(room.tableId, sub);
+        return false;
+      }
+      room.missingState.delete(sub);
+      room.railbirdInitialized.add(sub);
+      room.lastSentSeq.set(sub, room.lastSeq);
+      return true;
+    }
+
+    // Collect entries strictly after `lastSeenSeq` and verify 100% contiguous
+    // DELTA progression (`expectedPrev -> expectedPrev + 1 .. room.lastSeq`),
+    // `<15s` freshness on every entry, and zero private-deal boundaries.
+    const toReplay: ReplayBufferEntry[] = [];
+    let expectedPrev = lastSeenSeq;
+    let sawFirstDelta = false;
+    for (let i = 0; i < room.replayBuffer.length; i++) {
+      const entry = room.replayBuffer[i];
+      if (entry.kind === 'DELTA') {
+        if (entry.seq <= lastSeenSeq) continue;
+        if (entry.prev !== expectedPrev || entry.seq !== expectedPrev + 1) {
+          return false;
+        }
+        if (
+          entry.privateDealBoundary ||
+          now - entry.recordedAtMs > DELTA_REPLAY_MAX_AGE_MS ||
+          now < entry.recordedAtMs
+        ) {
+          return false;
+        }
+        sawFirstDelta = true;
+        expectedPrev = entry.seq;
+        toReplay.push(entry);
+      } else {
+        // Replay public EVENTs emitted strictly after `lastSeenSeq` was crossed
+        // (or at `lastSeenSeq` right before the next DELTA).
+        if (entry.seq < lastSeenSeq) continue;
+        if (entry.privateDealBoundary) return false;
+        if (!sawFirstDelta && entry.seq === lastSeenSeq) {
+          if (now - entry.recordedAtMs > DELTA_REPLAY_MAX_AGE_MS || now < entry.recordedAtMs) {
+            return false;
+          }
+          toReplay.push(entry);
+          continue;
+        }
+        if (now - entry.recordedAtMs > DELTA_REPLAY_MAX_AGE_MS || now < entry.recordedAtMs) {
+          return false;
+        }
+        toReplay.push(entry);
+      }
+    }
+    if (expectedPrev !== room.lastSeq || !sawFirstDelta) {
+      return false;
+    }
+
+    const book = this.aliasBooks.get(room.tableId);
+    for (let i = 0; i < toReplay.length; i++) {
+      const entry = toReplay[i];
+      const rawJson = (entry.wireJson ??= JSON.stringify(entry.message));
+      const frame = book ? this.resolveAliasedFrame(book, rawJson, sub.userId) : rawJson;
+      const sent = this.safeSend(room.tableId, sub, frame, false, true);
+      if (!sent) {
+        room.missingState.add(sub);
+        this.observedHands.missed(room.tableId, sub);
+        return false;
+      }
+      if (entry.kind === 'DELTA') {
+        room.lastSentSeq.set(sub, entry.seq);
+      }
+    }
+    room.missingState.delete(sub);
+    room.coalescedRailbirds.delete(sub);
+    room.coalescedBackgroundSubs.delete(sub);
+    room.railbirdInitialized.add(sub);
+    room.lastSentSeq.set(sub, room.lastSeq);
+    return true;
+  }
+
+  private resolveAliasedFrame(
+    book: SeatAliasBook,
+    rawJson: string,
+    userId: string | undefined,
+    sharedPublic?: { value?: string },
+    perViewer?: Map<string, string>
+  ): string {
+    const shared = sharedPublic
+      ? (sharedPublic.value ??= book.publicText(rawJson))
+      : book.publicText(rawJson);
+    if (!userId || book.aliasOf(userId) === null) {
+      return shared;
+    }
+    if (perViewer) {
+      let bespoke = perViewer.get(userId);
+      if (bespoke === undefined) {
+        bespoke = book.viewerText(rawJson, userId);
+        perViewer.set(userId, bespoke);
+      }
+      return bespoke;
+    }
+    return book.viewerText(rawJson, userId);
+  }
+
   /**
    * 2026-08-15: JSON.stringify is done ONCE for the whole room (C16 perf opt),
    * so a throw here took down delivery for every subscriber AND propagated
    * synchronously into broadcastCurrentState's ~16 mostly-unguarded call sites.
    * Delivery is best-effort; the engine is not.
+   *
+   * Phase 2 Item #16: shared public frame strings are serialized lazily at most
+   * ONCE per broadcast pass across all spectators / non-personalized recipients,
+   * while bespoke per-player payloads are serialized per targeted `userId` and
+   * never leaked to another player or spectator.
    */
   private broadcast(
     room: TableRoom,
@@ -1340,25 +1943,25 @@ export class TableStateHub {
      * received it. A subscriber that was soft-dropped here (or whose send
      * threw) is deliberately NOT recorded, so its resync replays the event.
      */
-    delivered?: WeakSet<HubSubscriber>
-  ): void {
-    if (room.subscribers.size === 0) return;
-
-    // C16: serialize ONCE for the whole room. This used to sit inside safeSend,
-    // i.e. inside the per-subscriber loop, so a table with a dozen spectators
-    // re-stringified the same full-state payload a dozen times per publish. The
-    // message is identical for every subscriber — the Hub publishes the already
-    // public-scrubbed shape — so there is nothing per-subscriber to serialize.
-    const payload =
-      message.type === 'SNAPSHOT' && room.lastSnapshot === message.state
-        ? this.snapshotPayload(room)
-        : JSON.stringify(message);
+    delivered?: WeakSet<HubSubscriber>,
+    perUserPayload?:
+      | ReadonlyMap<string, Record<string, unknown>>
+      | Record<string, Record<string, unknown>>,
+    perUserState?: ReadonlyMap<string, GameStateSnapshot> | Record<string, GameStateSnapshot>
+  ): string | null {
+    if (room.subscribers.size === 0) return null;
 
     // B12: a SNAPSHOT is the recovery path for a client that has missed
     // messages, so it is never dropped. DELTA and EVENT are catch-up-able.
     const droppable = message.type !== 'SNAPSHOT';
+    const book = this.aliasBooks.get(room.tableId);
 
+    let rawPublicJson: string | null = null;
+    const sharedAliasedBox: { value?: string } = {};
+    let perViewerAliased: Map<string, string> | undefined;
+    let bespokeWireByUser: Map<string, string> | undefined;
     let recoverySnapshot: string | undefined;
+
     for (const sub of room.subscribers) {
       // A later EVENT has no state-sequence dependency on the wire. After a
       // soft-dropped DELTA it could give an older client a new decision token
@@ -1381,16 +1984,124 @@ export class TableStateHub {
         if (!this.sendSnapshot(room, sub, recoverySnapshot)) continue;
         repairedDecision = true;
       }
-      const sent = this.safeSend(room.tableId, sub, payload, droppable && !repairedDecision);
+
+      const customEventPayload =
+        message.type === 'EVENT' ? lookupPerUserOverride(perUserPayload, sub.userId) : undefined;
+      const customStatePayload =
+        message.type === 'SNAPSHOT' || message.type === 'DELTA'
+          ? lookupPerUserOverride(perUserState, sub.userId)
+          : undefined;
+
+      if (
+        customStatePayload !== undefined &&
+        sub.userId &&
+        (message.type === 'SNAPSHOT' || message.type === 'DELTA')
+      ) {
+        bespokeWireByUser ??= new Map();
+        let bespokeWire = bespokeWireByUser.get(sub.userId);
+        if (bespokeWire === undefined) {
+          const normalized = cloneJsonWire(customStatePayload) as GameStateSnapshot;
+          if (book) book.learn(normalized);
+          const bespokeSnap: SnapshotMessage = {
+            type: 'SNAPSHOT',
+            tableId: room.tableId,
+            seq: message.seq,
+            state: normalized,
+          };
+          const json = JSON.stringify(bespokeSnap);
+          bespokeWire = book ? book.viewerText(json, sub.userId) : json;
+          bespokeWireByUser.set(sub.userId, bespokeWire);
+        }
+        const sent = this.safeSend(room.tableId, sub, bespokeWire, false, true);
+        if (sent) {
+          room.bespokeStateSubs.add(sub);
+          room.missingState.delete(sub);
+          room.lastSentSeq.set(sub, message.seq);
+          delivered?.add(sub);
+        } else {
+          room.missingState.add(sub);
+          this.observedHands.missed(room.tableId, sub);
+        }
+        continue;
+      }
+
+      if (customEventPayload !== undefined && message.type === 'EVENT' && sub.userId) {
+        bespokeWireByUser ??= new Map();
+        let bespokeWire = bespokeWireByUser.get(sub.userId);
+        if (bespokeWire === undefined) {
+          let payloadForUser = customEventPayload;
+          if (book) {
+            book.learn(payloadForUser);
+            payloadForUser = withoutSeatNames(payloadForUser);
+          }
+          const bespokeEvent: EventMessage = {
+            type: 'EVENT',
+            tableId: room.tableId,
+            seq: message.seq,
+            ts: message.ts,
+            payload: payloadForUser,
+          };
+          const json = JSON.stringify(bespokeEvent);
+          bespokeWire = book ? book.viewerText(json, sub.userId) : json;
+          bespokeWireByUser.set(sub.userId, bespokeWire);
+        }
+        const sent = this.safeSend(
+          room.tableId,
+          sub,
+          bespokeWire,
+          droppable && !repairedDecision,
+          true
+        );
+        if (!sent) this.observedHands.missed(room.tableId, sub);
+        if (sent) delivered?.add(sub);
+        continue;
+      }
+
+      if (message.type === 'DELTA' && room.bespokeStateSubs.has(sub)) {
+        const snapJson = this.snapshotPayload(room);
+        const sent = this.sendSnapshot(room, sub, snapJson);
+        if (sent) delivered?.add(sub);
+        continue;
+      }
+
+      rawPublicJson ??=
+        message.type === 'SNAPSHOT' && room.lastSnapshot === message.state
+          ? this.snapshotPayload(room)
+          : JSON.stringify(message);
+      const wireForRecipient = book
+        ? this.resolveAliasedFrame(
+            book,
+            rawPublicJson,
+            sub.userId,
+            sharedAliasedBox,
+            (perViewerAliased ??= new Map())
+          )
+        : rawPublicJson;
+
+      const sent = this.safeSend(
+        room.tableId,
+        sub,
+        wireForRecipient,
+        droppable && !repairedDecision,
+        true
+      );
       if (message.type === 'SNAPSHOT') {
-        if (sent) room.missingState.delete(sub);
+        if (sent) {
+          room.bespokeStateSubs.delete(sub);
+          room.missingState.delete(sub);
+          room.lastSentSeq.set(sub, message.seq);
+        } else {
+          room.missingState.add(sub);
+        }
+      } else if (message.type === 'DELTA') {
+        if (sent) room.lastSentSeq.set(sub, message.seq);
         else room.missingState.add(sub);
-      } else if (message.type === 'DELTA' && !sent) {
-        room.missingState.add(sub);
       }
       if (!sent) this.observedHands.missed(room.tableId, sub);
       if (sent) delivered?.add(sub);
     }
+
+    return rawPublicJson;
   }
 
   private clearRailbirdTimer(room: TableRoom): void {
@@ -1433,14 +2144,14 @@ export class TableStateHub {
     room: TableRoom,
     message: SnapshotMessage | DeltaMessage,
     seatSetChanged: boolean,
-    prevCurrentPlayer: string | null = null
-  ): void {
-    if (room.subscribers.size === 0) return;
+    prevCurrentPlayer: string | null = null,
+    perUserState?: ReadonlyMap<string, GameStateSnapshot> | Record<string, GameStateSnapshot>
+  ): string | null {
+    if (room.subscribers.size === 0) return null;
 
     // Rooms where no `players` array has been seen yet keep the exact 0ms path.
     if (room.seatedUserIds === null) {
-      this.broadcast(room, message);
-      return;
+      return this.broadcast(room, message, undefined, undefined, perUserState);
     }
 
     const now = Date.now();
@@ -1459,7 +2170,11 @@ export class TableStateHub {
       now - room.lastBackgroundFlushAt >= BACKGROUND_TABLE_COALESCE_MS;
 
     const droppable = message.type !== 'SNAPSHOT';
-    let wirePayload: string | undefined;
+    const book = this.aliasBooks.get(room.tableId);
+    let wirePayload: string | null = null;
+    const sharedAliasedBox: { value?: string } = {};
+    let perViewerAliased: Map<string, string> | undefined;
+    let bespokeWireByUser: Map<string, string> | undefined;
     let snapPayload: string | undefined;
     let anyRailbirdDelivered = false;
     let anyRailbirdCoalesced = false;
@@ -1467,15 +2182,16 @@ export class TableStateHub {
     let anyBackgroundCoalesced = false;
 
     for (const sub of room.subscribers) {
+      const customStatePayload = lookupPerUserOverride(perUserState, sub.userId);
       const railbird = this.isUnseatedRailbird(room, sub);
       const needsFirstFrame = !room.railbirdInitialized.has(sub);
-      if (railbird && !flushRailbirdsNow && !needsFirstFrame) {
+      if (customStatePayload === undefined && railbird && !flushRailbirdsNow && !needsFirstFrame) {
         room.coalescedRailbirds.add(sub);
         room.railbirdDirty = true;
         anyRailbirdCoalesced = true;
         continue;
       }
-      if (!railbird && sub.focused === false) {
+      if (customStatePayload === undefined && !railbird && sub.focused === false) {
         const heroAction = isHeroActionState(room.lastSnapshot, prevCurrentPlayer, sub.userId);
         if (!flushAllBackgroundNow && !needsFirstFrame && !heroAction) {
           room.coalescedBackgroundSubs.add(sub);
@@ -1486,8 +2202,47 @@ export class TableStateHub {
       }
 
       if (
+        customStatePayload !== undefined &&
+        sub.userId &&
+        (message.type === 'SNAPSHOT' || message.type === 'DELTA')
+      ) {
+        bespokeWireByUser ??= new Map();
+        let bespokeWire = bespokeWireByUser.get(sub.userId);
+        if (bespokeWire === undefined) {
+          const normalized = cloneJsonWire(customStatePayload) as GameStateSnapshot;
+          if (book) book.learn(normalized);
+          const bespokeSnap: SnapshotMessage = {
+            type: 'SNAPSHOT',
+            tableId: room.tableId,
+            seq: message.seq,
+            state: normalized,
+          };
+          const json = JSON.stringify(bespokeSnap);
+          bespokeWire = book ? book.viewerText(json, sub.userId) : json;
+          bespokeWireByUser.set(sub.userId, bespokeWire);
+        }
+        const sent = this.safeSend(room.tableId, sub, bespokeWire, false, true);
+        if (sent) {
+          room.bespokeStateSubs.add(sub);
+          room.missingState.delete(sub);
+          room.coalescedRailbirds.delete(sub);
+          room.coalescedBackgroundSubs.delete(sub);
+          room.railbirdInitialized.add(sub);
+          room.lastSentSeq.set(sub, message.seq);
+          if (railbird) anyRailbirdDelivered = true;
+          else if (sub.focused === false) anyBackgroundDelivered = true;
+        } else {
+          room.missingState.add(sub);
+          this.observedHands.missed(room.tableId, sub);
+        }
+        continue;
+      }
+
+      if (
         message.type === 'DELTA' &&
-        (room.coalescedRailbirds.has(sub) || room.coalescedBackgroundSubs.has(sub))
+        (room.coalescedRailbirds.has(sub) ||
+          room.coalescedBackgroundSubs.has(sub) ||
+          room.bespokeStateSubs.has(sub))
       ) {
         snapPayload ??= this.snapshotPayload(room);
         const sent = this.sendSnapshot(room, sub, snapPayload);
@@ -1502,17 +2257,30 @@ export class TableStateHub {
         message.type === 'SNAPSHOT' && room.lastSnapshot === message.state
           ? this.snapshotPayload(room)
           : JSON.stringify(message);
+      const wireForRecipient = book
+        ? this.resolveAliasedFrame(
+            book,
+            wirePayload,
+            sub.userId,
+            sharedAliasedBox,
+            (perViewerAliased ??= new Map())
+          )
+        : wirePayload;
 
-      const sent = this.safeSend(room.tableId, sub, wirePayload, droppable);
+      const sent = this.safeSend(room.tableId, sub, wireForRecipient, droppable, true);
       if (message.type === 'SNAPSHOT') {
         if (sent) {
+          room.bespokeStateSubs.delete(sub);
           room.missingState.delete(sub);
           room.coalescedRailbirds.delete(sub);
           room.coalescedBackgroundSubs.delete(sub);
+          room.lastSentSeq.set(sub, message.seq);
         } else {
           room.missingState.add(sub);
         }
-      } else if (!sent) {
+      } else if (sent) {
+        room.lastSentSeq.set(sub, message.seq);
+      } else {
         room.missingState.add(sub);
       }
       if (!sent) {
@@ -1561,6 +2329,8 @@ export class TableStateHub {
         room.backgroundTimer.unref?.();
       }
     }
+
+    return wirePayload;
   }
 
   private flushRailbirds(room: TableRoom): void {
@@ -1603,6 +2373,7 @@ export class TableStateHub {
     const sent = this.safeSend(room.tableId, sub, payload);
     if (!sent) this.observedHands.missed(room.tableId, sub);
     if (sent) {
+      room.bespokeStateSubs.delete(sub);
       room.missingState.delete(sub);
       room.coalescedRailbirds.delete(sub);
       room.coalescedBackgroundSubs.delete(sub);
@@ -1611,6 +2382,7 @@ export class TableStateHub {
         room.backgroundDirty = false;
       }
       room.railbirdInitialized.add(sub);
+      room.lastSentSeq.set(sub, room.lastSeq);
     } else {
       room.missingState.add(sub);
     }
@@ -1628,7 +2400,8 @@ export class TableStateHub {
     tableId: string,
     sub: HubSubscriber,
     payload: string,
-    droppable = false
+    droppable = false,
+    preAliased = false
   ): boolean {
     if (!this.canSend(tableId, sub)) return false;
     const buffered = sub.bufferedAmount ?? 0;
@@ -1637,8 +2410,12 @@ export class TableStateHub {
       return false;
     }
     try {
-      const book = this.aliasBooks.get(tableId);
-      sub.send(book ? book.viewerText(payload, sub.userId) : payload);
+      if (preAliased) {
+        sub.send(payload);
+      } else {
+        const book = this.aliasBooks.get(tableId);
+        sub.send(book ? book.viewerText(payload, sub.userId) : payload);
+      }
       return true;
     } catch {
       // A failed replay remains undelivered and can retry if the socket lives.
