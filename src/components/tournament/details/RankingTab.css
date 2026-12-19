@@ -190,6 +190,10 @@
   background: linear-gradient(90deg, #b91c1c 0%, var(--tl-danger) 100%);
 }
 
+.rk-meter-legend__swatch--top-ten {
+  background: var(--stack-top-ten, #60a5fa);
+}
+
 .rk-meter-legend__tick {
   display: inline-block;
   width: 3px;
