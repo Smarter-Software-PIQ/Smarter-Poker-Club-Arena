@@ -393,15 +393,20 @@ describe('a table break or post-commit barrier never strands tournament hands', 
       // 1) Multi-pass visitTournamentBreakPage recovery runs BEFORE prepareFreshTableBalance:
       m.isProcessingEliminations = true;
       let realAReleasedBeforeBreakRecover = false;
-      m.visitTournamentBreakPage = vi.fn(async (visit: (s: any) => Promise<void>) => {
-        await visit({
-          ok: true,
-          break_id: id(9050),
-          source_table_id: shortC.tableId,
-          state: 'park_requested',
-          members: [],
-        });
-        return true;
+      delete m.visitTournamentBreakPage;
+      let discoveredOnce = false;
+      m.discoverTournamentBreaks = vi.fn(async () => {
+        if (discoveredOnce) return [];
+        discoveredOnce = true;
+        return [
+          {
+            ok: true,
+            break_id: id(9050),
+            source_table_id: shortC.tableId,
+            state: 'park_requested',
+            members: [],
+          },
+        ];
       });
       m.recoverTournamentBreak = vi.fn(async () => {
         realAReleasedBeforeBreakRecover = !realA.hasTournamentMovePauseOwner(

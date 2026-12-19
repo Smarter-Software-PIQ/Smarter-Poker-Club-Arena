@@ -1698,6 +1698,15 @@ export class TournamentManager extends TournamentManagerEliminations {
     for (const state of work) {
       if (!this.eliminationMutationAllowed()) return false;
       visited.add(state.break_id);
+      if (visited.size === 1) {
+        this.releaseGapFencesNotIn(
+          new Set([...this.tablesHeldByDurableBreaks(), ...work.map((op) => op.source_table_id)]),
+          { releaseParkedWhenManagerHeld: true }
+        );
+      } else if (this.isProcessingEliminations) {
+        await this.serveParkedBoundaryBalanceWithinSweep();
+        if (!this.eliminationMutationAllowed()) return false;
+      }
       try {
         await visit(state);
       } catch (error) {
@@ -2586,6 +2595,10 @@ export class TournamentManager extends TournamentManagerEliminations {
   }
 
   protected async recoverTournamentBreak(state: TournamentTableBreakState): Promise<void> {
+    this.releaseGapFencesNotIn(
+      new Set([...this.tablesHeldByDurableBreaks(), state.source_table_id]),
+      { releaseParkedWhenManagerHeld: true }
+    );
     if (state.state === 'acknowledged') {
       if (this.receiptOwnsSource(state.source_table_id)) return;
       await this.finishAcknowledgedTournamentBreak(state);
@@ -4314,15 +4327,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     let visitedBreak = false;
     if (
       !(await this.visitTournamentBreakPage(async (state) => {
-        if (!visitedBreak) {
-          visitedBreak = true;
-          this.releaseGapFencesNotIn(this.tablesHeldByDurableBreaks(), {
-            releaseParkedWhenManagerHeld: true,
-          });
-        } else {
-          await this.serveParkedBoundaryBalanceWithinSweep();
-          if (!this.eliminationMutationAllowed()) return;
-        }
+        visitedBreak = true;
         await this.recoverTournamentBreak(state);
       }))
     )

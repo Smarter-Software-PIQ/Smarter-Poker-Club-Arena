@@ -15,7 +15,7 @@
 - `REFERENCE-INDEX.md` (`/Users/smarter.poker/Documents/AGENT-REFERENCE-INDEX.md`): `c418ca81f8af9ee867605c9ae9966f9a86fcad072e6a4fd79eeba9ee7bc7e4f0`
 - `agent-policy.mjs`: `d5e6189878846064ac60269a41dfc4e6d9a7bda54610110ddc5813230198f36e`
 - `agent-policy.test.mjs`: `6fa4010b3e02e35fca064cb6fb945861a69869a25fad32e4e773951431fc05ef`
-- `emittedAt`: `2026-12-19T14:16:02.363Z` (post-restart resumption read; earlier reads at `2026-12-19T03:56:57.303Z` and `2026-12-19T03:16:42.573Z`)
+- `emittedAt`: `2026-12-19T14:46:19.366Z` (post-compaction resumption read; earlier reads at `2026-12-19T14:16:02.363Z`, `2026-12-19T03:56:57.303Z`, and `2026-12-19T03:16:42.573Z`)
 
 ## Delivery Classification (`AGENT-OPERATING-LAW.md` Section 3)
 
