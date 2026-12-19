@@ -45,6 +45,10 @@ const OFFER_BROADCAST_CHANNEL = 'ca-waitlist-seat-offer-v1';
 const MAX_RETRIES = 5;
 const BACKOFF_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000]; // Exponential backoff, capped at 30s
 
+function isWaitlistDocumentVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
+}
+
 export default function GlobalWaitlistListener() {
   const { user } = useAuthUser();
   const activeUserIdRef = useRef(user?.id);
@@ -192,6 +196,10 @@ export default function GlobalWaitlistListener() {
    * leaves the answer correct whether or not the old row ever arrives.
    */
   const offeredHoldsRef = useRef<Map<string, string>>(new Map());
+  const refreshWatchedInFlightRef = useRef<Promise<void> | null>(null);
+  const activeRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
+  const pendingRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
+  const queuePositionInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
 
   /**
    * Re-read the authoritative FIFO position for ONE watched table and publish
@@ -202,22 +210,33 @@ export default function GlobalWaitlistListener() {
    * the banner while a hold is live.
    */
   const refreshQueuePosition = useCallback(async (tableId?: string | number | null) => {
-    if (!tableId || cleanedUpRef.current) return;
+    if (!tableId || cleanedUpRef.current || !isWaitlistDocumentVisible()) return;
     const id = String(tableId);
     if (!watchedTableIdsRef.current.includes(id)) return;
-    try {
-      const { waitlistService } = await import('../../services/WaitlistService');
-      const pos = await waitlistService.getPosition(id);
-      if (pos && pos.status === 'waiting' && pos.position > 0) {
-        masterBus.emit('WAITLIST_POSITION_CHANGED', {
-          tableId: id,
-          position: pos.position,
-          tableName: 'Unknown',
-        });
-      }
-    } catch (err) {
-      reportError(err, 'GlobalWaitlistListener.Error_checking_waitlist_position');
+    const existing = queuePositionInFlightRef.current.get(id);
+    if (existing) {
+      await existing;
+      return;
     }
+    const task = (async () => {
+      try {
+        const { waitlistService } = await import('../../services/WaitlistService');
+        const pos = await waitlistService.getPosition(id);
+        if (pos && pos.status === 'waiting' && pos.position > 0) {
+          masterBus.emit('WAITLIST_POSITION_CHANGED', {
+            tableId: id,
+            position: pos.position,
+            tableName: 'Unknown',
+          });
+        }
+      } catch (err) {
+        reportError(err, 'GlobalWaitlistListener.Error_checking_waitlist_position');
+      } finally {
+        queuePositionInFlightRef.current.delete(id);
+      }
+    })();
+    queuePositionInFlightRef.current.set(id, task);
+    await task;
   }, []);
 
   // ─── Core subscription logic (extracted for reuse on reconnect) ───
@@ -304,7 +323,7 @@ export default function GlobalWaitlistListener() {
            behaviour a future carrier has to drive, and it is now correct for
            one. The live position signal comes from table_waitlist changes. */
         const watchedNow = [...watchedTableIdsRef.current];
-        if (watchedNow.length === 0) return;
+        if (watchedNow.length === 0 || !isWaitlistDocumentVisible()) return;
 
         /* Dan 2026-08-26 waitlist fix — this used to AUTO-NAVIGATE whoever
            read `position === 1` off their own row. That column is NOT NULL
@@ -314,21 +333,7 @@ export default function GlobalWaitlistListener() {
            engine's authoritative claim — the row flipping to 'notified',
            handled on the watch channel below. This handler only refreshes
            the queue-position badge, from a real FIFO count. */
-        try {
-          const { waitlistService } = await import('../../services/WaitlistService');
-          for (const tableId of watchedNow) {
-            const pos = await waitlistService.getPosition(tableId);
-            if (pos && pos.status === 'waiting' && pos.position > 0) {
-              masterBus.emit('WAITLIST_POSITION_CHANGED', {
-                tableId,
-                position: pos.position,
-                tableName: 'Unknown',
-              });
-            }
-          }
-        } catch (err) {
-          reportError(err, 'GlobalWaitlistListener.Error_checking_waitlist_position');
-        }
+        await Promise.all(watchedNow.map((tableId) => refreshQueuePosition(tableId)));
       }
     );
 
@@ -445,94 +450,126 @@ export default function GlobalWaitlistListener() {
   const refreshWatchedTables = useCallback(
     async (deliverySource: CashSeatOfferDeliverySource = 'sync') => {
       if (!user?.id || cleanedUpRef.current) return;
-      try {
-        // ACTIVE rows only (2026-08-26): left/seated/cleared/expired rows kept
-        // dead tables in the watched set — and kept "You Are Waitlisted" alive
-        // for queues the player was no longer in.
-        const { data, error } = await supabase
-          .from('table_waitlist')
-          .select('id, table_id, status, hold_expires_at, notified_at')
-          .eq('user_id', user.id)
-          .in('status', ['waiting', 'notified']);
-        if (error) {
-          reportError(error, 'GlobalWaitlistListener.refreshWatchedTables');
-          return;
+      if (deliverySource !== 'notification' && !isWaitlistDocumentVisible()) return;
+      if (refreshWatchedInFlightRef.current) {
+        if (deliverySource !== activeRefreshSourceRef.current) {
+          pendingRefreshSourceRef.current = deliverySource;
         }
-        if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
-        type WatchedRow = {
-          id: string;
-          table_id: string;
-          status?: string | null;
-          hold_expires_at?: string | null;
-          notified_at?: string | null;
-        };
-        const rows = (data || []) as WatchedRow[];
-        let hasActiveWaiting = rows.some((r) => r.status === 'waiting');
-        if (!hasActiveWaiting) {
-          try {
-            const cgQuery = supabase
-              .from('cash_game_waitlist')
-              .select('id')
-              .eq('user_id', user.id)
-              .eq('status', 'waiting');
-            const { data: cgRows } =
-              typeof (cgQuery as { limit?: unknown }).limit === 'function'
-                ? await cgQuery.limit(1)
-                : await cgQuery;
-            if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
-            if (Array.isArray(cgRows) && cgRows.length > 0) {
-              hasActiveWaiting = true;
-            }
-          } catch {
-            /* Fail-soft if cash_game_waitlist query is unavailable. */
-          }
-        }
-        hasActiveWaitingRef.current = hasActiveWaiting;
-
-        /* SEED THE OFFER MEMORY FROM THE AUTHORITATIVE READ.
-         Two things depend on this. A player who reloads mid-hold gets the
-         banner back with the real remaining time, instead of nothing until the
-         next UPDATE happens to arrive. And a hold we have already recorded will
-         not toast again when the thaw moves its deadline: the handler re-emits
-         for the banner and stays quiet, which is what the 2026-09-01 thaw fix
-         intended before old.status silently disabled it. */
-        for (const row of rows) {
-          if (!row.table_id || row.status !== 'notified') continue;
-          const tableId = String(row.table_id);
-          const deadline = holdDeadline(row);
-          if (offeredHoldsRef.current.get(tableId) === (deadline ?? '')) continue;
-          offeredHoldsRef.current.set(tableId, deadline ?? '');
-          masterBus.emit('WAITLIST_SEAT_OFFERED', {
-            tableId,
-            tableName: '',
-            holdExpiresAt: deadline,
-          });
-          if (fallbackPollRef.current) {
-            fallbackPollRef.current.stop();
-            fallbackPollRef.current = null;
-            fallbackUntilRef.current = 0;
-          }
-          openOfferedSeat(row, deliverySource);
-        }
-        /* A row that is no longer notified must forget its offer, or a genuine
-         later re-offer on the same table would be deduped into silence. */
-        const stillNotified = new Set(
-          rows.filter((r) => r.status === 'notified').map((r) => String(r.table_id))
-        );
-        for (const tableId of [...offeredHoldsRef.current.keys()]) {
-          if (!stillNotified.has(tableId)) offeredHoldsRef.current.delete(tableId);
-        }
-
-        const next = Array.from(new Set(rows.map((r) => r.table_id).filter(Boolean))).sort();
-        const prev = watchedTableIdsRef.current;
-        const changed = next.length !== prev.length || next.some((id, i) => id !== prev[i]);
-        if (!changed) return;
-        watchedTableIdsRef.current = next;
-        retryCountRef.current = 0;
-        setupChannel();
-      } catch (err) {
-        reportError(err, 'GlobalWaitlistListener.refreshWatchedTables');
+        await refreshWatchedInFlightRef.current;
+        return;
       }
+
+      activeRefreshSourceRef.current = deliverySource;
+      const runSingleRefresh = async (source: CashSeatOfferDeliverySource) => {
+        if (!user?.id || cleanedUpRef.current) return;
+        if (source !== 'notification' && !isWaitlistDocumentVisible()) return;
+        try {
+          // ACTIVE rows only (2026-08-26): left/seated/cleared/expired rows kept
+          // dead tables in the watched set — and kept "You Are Waitlisted" alive
+          // for queues the player was no longer in.
+          const { data, error } = await supabase
+            .from('table_waitlist')
+            .select('id, table_id, status, hold_expires_at, notified_at')
+            .eq('user_id', user.id)
+            .in('status', ['waiting', 'notified']);
+          if (error) {
+            reportError(error, 'GlobalWaitlistListener.refreshWatchedTables');
+            return;
+          }
+          if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
+          type WatchedRow = {
+            id: string;
+            table_id: string;
+            status?: string | null;
+            hold_expires_at?: string | null;
+            notified_at?: string | null;
+          };
+          const rows = (data || []) as WatchedRow[];
+          let hasActiveWaiting = rows.some((r) => r.status === 'waiting');
+          if (!hasActiveWaiting) {
+            try {
+              const cgQuery = supabase
+                .from('cash_game_waitlist')
+                .select('id')
+                .eq('user_id', user.id)
+                .eq('status', 'waiting');
+              const { data: cgRows } =
+                typeof (cgQuery as { limit?: unknown }).limit === 'function'
+                  ? await cgQuery.limit(1)
+                  : await cgQuery;
+              if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
+              if (Array.isArray(cgRows) && cgRows.length > 0) {
+                hasActiveWaiting = true;
+              }
+            } catch {
+              /* Fail-soft if cash_game_waitlist query is unavailable. */
+            }
+          }
+          hasActiveWaitingRef.current = hasActiveWaiting;
+
+          /* SEED THE OFFER MEMORY FROM THE AUTHORITATIVE READ.
+           Two things depend on this. A player who reloads mid-hold gets the
+           banner back with the real remaining time, instead of nothing until the
+           next UPDATE happens to arrive. And a hold we have already recorded will
+           not toast again when the thaw moves its deadline: the handler re-emits
+           for the banner and stays quiet, which is what the 2026-09-01 thaw fix
+           intended before old.status silently disabled it. */
+          for (const row of rows) {
+            if (!row.table_id || row.status !== 'notified') continue;
+            const tableId = String(row.table_id);
+            const deadline = holdDeadline(row);
+            if (offeredHoldsRef.current.get(tableId) === (deadline ?? '')) continue;
+            offeredHoldsRef.current.set(tableId, deadline ?? '');
+            masterBus.emit('WAITLIST_SEAT_OFFERED', {
+              tableId,
+              tableName: '',
+              holdExpiresAt: deadline,
+            });
+            if (fallbackPollRef.current) {
+              fallbackPollRef.current.stop();
+              fallbackPollRef.current = null;
+              fallbackUntilRef.current = 0;
+            }
+            openOfferedSeat(row, source);
+          }
+          /* A row that is no longer notified must forget its offer, or a genuine
+           later re-offer on the same table would be deduped into silence. */
+          const stillNotified = new Set(
+            rows.filter((r) => r.status === 'notified').map((r) => String(r.table_id))
+          );
+          for (const tableId of [...offeredHoldsRef.current.keys()]) {
+            if (!stillNotified.has(tableId)) offeredHoldsRef.current.delete(tableId);
+          }
+
+          const next = Array.from(new Set(rows.map((r) => r.table_id).filter(Boolean))).sort();
+          const prev = watchedTableIdsRef.current;
+          const changed = next.length !== prev.length || next.some((id, i) => id !== prev[i]);
+          if (!changed) return;
+          watchedTableIdsRef.current = next;
+          retryCountRef.current = 0;
+          setupChannel();
+        } catch (err) {
+          reportError(err, 'GlobalWaitlistListener.refreshWatchedTables');
+        }
+      };
+
+      const task = (async () => {
+        try {
+          await runSingleRefresh(deliverySource);
+          while (pendingRefreshSourceRef.current && !cleanedUpRef.current) {
+            const nextSource = pendingRefreshSourceRef.current;
+            pendingRefreshSourceRef.current = null;
+            activeRefreshSourceRef.current = nextSource;
+            await runSingleRefresh(nextSource);
+          }
+        } finally {
+          refreshWatchedInFlightRef.current = null;
+          activeRefreshSourceRef.current = null;
+          pendingRefreshSourceRef.current = null;
+        }
+      })();
+      refreshWatchedInFlightRef.current = task;
+      await task;
     },
     [user?.id, setupChannel, openOfferedSeat]
   );
@@ -819,6 +856,7 @@ export default function GlobalWaitlistListener() {
     // `waiting` entry. Loaded lazily so it adds zero static imports to the entry
     // chunk and keeps raw intervals out of channel-owning listeners.
     let stopHeartbeat: (() => void) | null = null;
+    let heartbeatInFlight: Promise<unknown> | null = null;
     void import('../../lib/waitlistUx')
       .then(({ startWaitlistHeartbeat }) => {
         if (cleanedUpRef.current) return;
@@ -827,8 +865,17 @@ export default function GlobalWaitlistListener() {
             !cleanedUpRef.current &&
             Boolean(activeUserIdRef.current) &&
             hasActiveWaitingRef.current &&
+            isWaitlistDocumentVisible() &&
             typeof (supabase as { rpc?: unknown }).rpc === 'function',
-          () => supabase.rpc('fn_cash_waitlist_heartbeat'),
+          () => {
+            if (heartbeatInFlight) return heartbeatInFlight;
+            heartbeatInFlight = Promise.resolve(supabase.rpc('fn_cash_waitlist_heartbeat')).finally(
+              () => {
+                heartbeatInFlight = null;
+              }
+            );
+            return heartbeatInFlight;
+          },
           WAITLIST_HEARTBEAT_MS
         );
       })

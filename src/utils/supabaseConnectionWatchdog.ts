@@ -216,31 +216,46 @@ class SupabaseConnectionWatchdog {
   }
 
   /**
-   * Force Supabase realtime to reconnect all channels.
+   * Reconnect the underlying Supabase Realtime transport and rejoin any
+   * closed/errored channels WITHOUT calling `channel.subscribe(...)` with a
+   * replacement callback (which would overwrite the consumer's registered
+   * SUBSCRIBED / CHANNEL_ERROR status handler).
    */
   private reconnectRealtimeChannels(): void {
     try {
+      const rt = (
+        supabase as unknown as {
+          realtime?: {
+            isConnected?: () => boolean;
+            connect?: () => void;
+          };
+        }
+      ).realtime;
+      const transportWasDisconnected =
+        typeof rt?.isConnected === 'function' ? !rt.isConnected() : true;
+      if (transportWasDisconnected && typeof rt?.connect === 'function') {
+        rt.connect();
+      }
+
       const channels = supabase.getChannels();
       if (channels.length > 0) {
         console.debug(`[Watchdog] Reconnecting ${channels.length} realtime channels...`);
         channels.forEach((channel) => {
-          const state = (channel as any).state;
-          if (state === 'closed' || state === 'errored') {
+          const ch = channel as unknown as {
+            state?: string;
+            topic?: string;
+            rejoin?: () => void;
+            rejoinTimer?: { scheduleTimeout?: () => void };
+          };
+          if (ch.state === 'closed' || ch.state === 'errored') {
             try {
-              channel.subscribe((status: string, err?: Error) => {
-                if (status === 'CHANNEL_ERROR') {
-                  if (err)
-                    reportError(
-                      err?.message || err,
-                      'supabaseConnectionWatchdog._Channel_resubscribe_error'
-                    );
-                }
-                if (status === 'TIMED_OUT') {
-                  console.warn('[Watchdog] Channel re-subscribe timed out');
-                }
-              });
+              if (typeof ch.rejoin === 'function') {
+                ch.rejoin();
+              } else if (typeof ch.rejoinTimer?.scheduleTimeout === 'function') {
+                ch.rejoinTimer.scheduleTimeout();
+              }
             } catch (err: unknown) {
-              console.warn('[Watchdog] Channel re-subscribe failed:', err);
+              console.warn('[Watchdog] Channel rejoin failed:', err);
             }
           }
         });

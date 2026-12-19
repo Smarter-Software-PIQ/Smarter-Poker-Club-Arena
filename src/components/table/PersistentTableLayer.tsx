@@ -98,10 +98,11 @@ export default function PersistentTableLayer() {
         <BBJHitAnnouncer />
       </Suspense>
       <ErrorBoundary
+        resetKeys={[location.pathname, tableId ?? '', userId ?? '']}
         // A crash in the (hidden) table layer must never paint a full-screen
         // error over whatever page the player is actually browsing; on /table/*
-        // itself offer a one-tap Reload or Return To Lobby recovery surface.
-        fallback={
+        // itself offer a one-tap Try Again, Reload or Return To Lobby recovery surface.
+        fallback={({ resetErrorBoundary }) =>
           onTableRoute ? (
             <div
               role="alert"
@@ -130,6 +131,22 @@ export default function PersistentTableLayer() {
               <div
                 style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}
               >
+                <button
+                  type="button"
+                  onClick={resetErrorBoundary}
+                  style={{
+                    minHeight: '44px',
+                    padding: '0 20px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(96, 165, 250, 0.45)',
+                    background: 'rgba(37, 99, 235, 0.85)',
+                    color: '#fff',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Try Again
+                </button>
                 <button
                   type="button"
                   onClick={() => window.location.reload()}

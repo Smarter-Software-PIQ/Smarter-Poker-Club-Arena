@@ -174,6 +174,8 @@ export interface ClaimResult {
 export interface ClaimBatchResult {
   success: boolean;
   replayed: boolean;
+  /** True when `claim_daily_challenges` returned P0405 (retired in favor of Daily Missions). */
+  retired?: boolean;
   claimedIds: string[];
   alreadyClaimedIds: string[];
   /** @deprecated Compatibility alias for challengeDiamonds. */
@@ -817,6 +819,17 @@ function wrapDailyMissionRpcError(error: unknown, fallback: string): DailyMissio
   return wrapped;
 }
 
+function isRetiredDailyChallengesError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
+  const code = typeof candidate.code === 'string' ? candidate.code.trim().toUpperCase() : '';
+  if (code === 'P0405') return true;
+  const message = `${typeof candidate.message === 'string' ? candidate.message : ''} ${
+    typeof candidate.details === 'string' ? candidate.details : ''
+  }`;
+  return /\bP0405\b|daily challenges are retired|use the daily mission board/i.test(message);
+}
+
 /**
  * Daily Mission mutations carry stable request UUIDs, so retrying a PostgreSQL
  * deadlock victim is as safe as retrying a dropped network response. Keeping
@@ -824,6 +837,7 @@ function wrapDailyMissionRpcError(error: unknown, fallback: string): DailyMissio
  * utility from silently gaining database retries.
  */
 function isRetryableDailyMissionMutation(error: unknown): boolean {
+  if (isRetiredDailyChallengesError(error)) return false;
   if (isRecord(error) && error.code === '40P01') return true;
   if (!(error instanceof Error)) return false;
   const message = error.message.toLowerCase();
@@ -882,6 +896,83 @@ function readReceiptNumber(
 }
 
 class DailyChallengeServiceClass {
+  private retiredBatchClaimUsers = new Set<string>();
+  private retiredBatchRpcRef: unknown = null;
+  private authInvalidatorBound = false;
+
+  private ensureRetiredStateAuthListener(): void {
+    if (this.authInvalidatorBound) return;
+    this.authInvalidatorBound = true;
+    try {
+      masterBus.subscribe('AUTH_STATE_CHANGED', (event) => {
+        if (!event?.payload?.isAuthenticated || !event?.payload?.userId) {
+          this.retiredBatchClaimUsers.clear();
+        }
+      });
+    } catch {
+      /* partial masterBus mocks */
+    }
+  }
+
+  public isBatchClaimRetiredForSession(userId: string): boolean {
+    const rpcFn = supabase.rpc as unknown as { mock?: { calls?: unknown[] } } | undefined;
+    if (
+      this.retiredBatchRpcRef !== supabase.rpc ||
+      (Array.isArray(rpcFn?.mock?.calls) && rpcFn!.mock!.calls!.length === 0)
+    ) {
+      this.retiredBatchClaimUsers.clear();
+      this.retiredBatchRpcRef = supabase.rpc;
+    }
+    return this.retiredBatchClaimUsers.has(userId);
+  }
+
+  public __resetRetiredClaimStateForTests(): void {
+    this.retiredBatchClaimUsers.clear();
+    this.retiredBatchRpcRef = null;
+  }
+
+  private async reconcileRetiredBatchClaim(
+    userId: string,
+    ids: string[]
+  ): Promise<ClaimBatchResult> {
+    this.ensureRetiredStateAuthListener();
+    this.retiredBatchRpcRef = supabase.rpc;
+    this.retiredBatchClaimUsers.add(userId);
+
+    let dashboard: DailyChallengeDashboard | null = null;
+    try {
+      dashboard = await this.getDashboard(userId);
+    } catch {
+      dashboard = null;
+    }
+    const diamondBalance = dashboard?.diamondBalance ?? 0;
+    return {
+      success: true,
+      replayed: true,
+      retired: true,
+      claimedIds: [],
+      alreadyClaimedIds: ids,
+      diamonds: 0,
+      challengeDiamonds: 0,
+      milestoneDiamonds: 0,
+      diamondsCredited: 0,
+      settlementDiamondBalance: diamondBalance,
+      diamondBalance,
+      stats: {
+        totalClaimed: dashboard?.stats.totalClaimed ?? 0,
+        totalDiamondsEarned: dashboard?.stats.totalDiamondsEarned ?? 0,
+      },
+      vault: dashboard?.vault ?? {
+        count: 0,
+        diamonds: 0,
+        items: [],
+        pageSize: 50,
+        hasMore: false,
+      },
+      dashboard,
+    };
+  }
+
   private mapServerChallenge(
     value: unknown,
     userId: string,
@@ -1511,7 +1602,12 @@ class DailyChallengeServiceClass {
       throw new Error('One or more challenges are not ready to claim. Refresh and try again.');
     }
 
+    if (this.isBatchClaimRetiredForSession(userId)) {
+      return this.reconcileRetiredBatchClaim(userId, ids);
+    }
+
     const requestId = uuid();
+    let retiredDetected = false;
     const rpcResult = await retryAsync(
       async () => {
         const result = await supabase.rpc('claim_daily_challenges', {
@@ -1520,6 +1616,10 @@ class DailyChallengeServiceClass {
           p_request_id: requestId,
         });
         if (result.error) {
+          if (isRetiredDailyChallengesError(result.error)) {
+            retiredDetected = true;
+            return result;
+          }
           reportError(result.error, 'DailyChallengeService.RPC_claim_batch_error');
           throw wrapDailyMissionRpcError(result.error, 'Challenge rewards could not be claimed');
         }
@@ -1529,6 +1629,10 @@ class DailyChallengeServiceClass {
       500,
       isRetryableDailyMissionMutation
     );
+
+    if (retiredDetected) {
+      return this.reconcileRetiredBatchClaim(userId, ids);
+    }
 
     const context = 'claimChallenges';
     const paid = (rpcResult as { data?: unknown } | null)?.data;

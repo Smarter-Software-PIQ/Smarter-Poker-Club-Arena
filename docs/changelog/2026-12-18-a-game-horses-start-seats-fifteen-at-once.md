@@ -22,6 +22,6 @@ Three six-max tables of Horses took about an hour, which is why Lightning prime 
 
 The three doors are patched in place against production's bodies (md5-pinned) and rehearsed on a restore of production's schema: applied, probes passed, live proof true.
 
-Superseded for Horse-started games only: the one-at-a-time Lightning arrival (2026-11-11) and the 2-4 minute new-table spacing. The fleet still adds one Horse a cycle to a second table past its first two (2026-11-07), so fifteen arrive over a few minutes, not in one second.
+Superseded for Horse-started games only: the one-at-a-time Lightning arrival (2026-11-11) and the 2-4 minute new-table spacing. The engine half (`docs/changelog/2026-12-18-a-horse-started-game-fills-without-engine-pacing.md`) lifts the fleet's own paces for the same games, including the one Horse a cycle on a second table (2026-11-07), so the fifteen arrive in one seeding cycle.
 
 Law: `tests/a-game-horses-start-seats-fifteen-at-once.law.test.ts`.

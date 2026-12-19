@@ -45,6 +45,27 @@ export const OfflineQueueService = {
   _authUnsubscribe: null as (() => void) | null,
   _lastUserId: null as string | null,
   _isReplaying: false,
+  _listeners: new Set<() => void>(),
+
+  /**
+   * Subscribe to event-driven queue state changes (init, dispose, remove, update, clear, replay).
+   */
+  subscribe(listener: () => void): () => void {
+    this._listeners.add(listener);
+    return () => {
+      this._listeners.delete(listener);
+    };
+  },
+
+  _notifyListeners(): void {
+    for (const listener of [...this._listeners]) {
+      try {
+        listener();
+      } catch {
+        /* listener fault must not break queue lifecycle */
+      }
+    }
+  },
 
   /**
    * Initialize IndexedDB and set up online listener
@@ -104,6 +125,7 @@ export const OfflineQueueService = {
         void this.clearAll();
       }
     });
+    this._notifyListeners();
   },
 
   /**
@@ -123,6 +145,7 @@ export const OfflineQueueService = {
       this.db.close();
       this.db = null;
     }
+    this._notifyListeners();
   },
 
   /**
@@ -223,6 +246,7 @@ export const OfflineQueueService = {
       return { replayed, failed };
     } finally {
       this._isReplaying = false;
+      this._notifyListeners();
     }
   },
 
@@ -377,28 +401,36 @@ export const OfflineQueueService = {
 
   remove(id: string): Promise<void> {
     return new Promise((resolve) => {
-      if (!this.db) return resolve();
+      const finish = () => {
+        this._notifyListeners();
+        resolve();
+      };
+      if (!this.db) return finish();
       try {
         const tx = this.db.transaction(STORE_NAME, 'readwrite');
         tx.objectStore(STORE_NAME).delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
+        tx.oncomplete = finish;
+        tx.onerror = finish;
       } catch {
-        resolve();
+        finish();
       }
     });
   },
 
   update(mutation: QueuedMutation): Promise<void> {
     return new Promise((resolve) => {
-      if (!this.db) return resolve();
+      const finish = () => {
+        this._notifyListeners();
+        resolve();
+      };
+      if (!this.db) return finish();
       try {
         const tx = this.db.transaction(STORE_NAME, 'readwrite');
         tx.objectStore(STORE_NAME).put(mutation);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
+        tx.oncomplete = finish;
+        tx.onerror = finish;
       } catch {
-        resolve();
+        finish();
       }
     });
   },
@@ -408,14 +440,18 @@ export const OfflineQueueService = {
    */
   clearAll(): Promise<void> {
     return new Promise((resolve) => {
-      if (!this.db) return resolve();
+      const finish = () => {
+        this._notifyListeners();
+        resolve();
+      };
+      if (!this.db) return finish();
       try {
         const tx = this.db.transaction(STORE_NAME, 'readwrite');
         tx.objectStore(STORE_NAME).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
+        tx.oncomplete = finish;
+        tx.onerror = finish;
       } catch {
-        resolve();
+        finish();
       }
     });
   },

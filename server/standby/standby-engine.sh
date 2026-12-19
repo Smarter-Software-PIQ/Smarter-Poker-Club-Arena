@@ -481,6 +481,54 @@ cmd_restore() {
   fi
 }
 
+# A COPIED LIGHTNING GAME HAS NO POOL (2026-12-18, run 50398928236). The seed
+# carries a Lightning game and its horses' seats but not its pool: the pool is
+# in *_session tables, which seed-extract.py never copies, and its hands and
+# reservations stay in production. A game copied in 'lightning' therefore has
+# seats nobody entered: the engine deals no pool hand for them, and
+# check_lightning_eviction_invariants reads each one as stranded and refuses a
+# healthy build. Such a game starts the copy where production puts a game whose
+# pool has closed (fn_cash_cluster_commit_must_move): must_move, the next epoch,
+# and the halt Lightning placed on its tables lifted. The engine under test then
+# takes it to Lightning through its own conversion, which enters the pool.
+# A game that does have an open pool session is left exactly as copied.
+settle_copied_lightning_games() {
+  psql_db -XqAt <<'SQL_SETTLE_COPIED_LIGHTNING'
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $settle$
+DECLARE
+  g record;
+  v_games integer := 0;
+BEGIN
+  IF to_regclass('public.lightning_pool_session') IS NOT NULL THEN
+    PERFORM set_config('ca.epoch_reason', 'standby_copy_has_no_pool', true);
+    FOR g IN
+      SELECT c.id FROM public.cash_games c
+       WHERE c.cluster_mode = 'lightning'
+         AND NOT EXISTS (SELECT 1 FROM public.lightning_pool_session ps
+                          WHERE ps.cluster_id = c.id AND ps.exited_at IS NULL)
+       ORDER BY c.id
+    LOOP
+      UPDATE public.cash_games
+         SET cluster_mode = 'must_move', cluster_epoch = cluster_epoch + 1
+       WHERE id = g.id;
+      UPDATE public.tables
+         SET dealing_halted_at = NULL, dealing_halted_reason = NULL, dealing_halt_observed_at = NULL
+       WHERE cluster_id = g.id
+         AND dealing_halted_reason IN ('lightning', 'lightning_pending_on');
+      v_games := v_games + 1;
+    END LOOP;
+  END IF;
+  PERFORM set_config('standby.settled_lightning_games', v_games::text, true);
+END
+$settle$;
+SELECT current_setting('standby.settled_lightning_games');
+COMMIT;
+SQL_SETTLE_COPIED_LIGHTNING
+}
+
 cmd_seed() {
   local dir="$1"; [ -f "$dir/manifest.json" ] || die "missing seed bundle $dir"
   assert_isolated || return 1
@@ -567,6 +615,10 @@ SQL
                WHERE t.cluster_id IS NOT NULL AND c.id IS NULL)
     THEN RAISE EXCEPTION 'standby cash cluster parent missing'; END IF;
   END \$\$;" || return 1
+  local settled_lightning
+  settled_lightning=$(settle_copied_lightning_games) \
+    || { log "seed: copied Lightning games could not be settled"; return 1; }
+  log "seed: ${settled_lightning:-0} copied Lightning game(s) returned to must_move (their pool is not copied)"
   local tables horses seats
   tables=$(psql_db -Atc "select count(*) from public.tables") || return 1
   horses=$(psql_db -Atc "select count(*) from public.profiles where is_horse") || return 1

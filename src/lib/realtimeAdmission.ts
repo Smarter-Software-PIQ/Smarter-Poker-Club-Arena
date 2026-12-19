@@ -84,16 +84,33 @@ function createRefusedSocket(url: string | URL, error: Error): WebSocket {
   return facade as unknown as WebSocket;
 }
 
+/** Bounded cooldown before re-probing WebSocket construction after a refusal. */
+export const REALTIME_REFUSAL_COOLDOWN_MS = 15_000;
+
 export class RealtimeAdmission {
   readonly transport: typeof WebSocket;
   private socket: WebSocket | null = null;
   private observers = new Set<(error?: Error) => void>();
   private readinessObservers = new Set<() => void>();
   private refusalObservers = new Set<(error: Error) => void>();
+  private recoveryObservers = new Set<() => void>();
   private warnedRefusal = false;
   private refusedError: Error | null = null;
+  private refusedAt = 0;
 
   constructor(NativeSocket?: typeof WebSocket) {
+    // Recover automatically when connectivity or foreground visibility returns
+    // so a single offline/background `new WebSocket(...)` throw never bricks
+    // Realtime for the entire lifetime of the tab.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', () => this.clearRefusal());
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.clearRefusal();
+      });
+    }
+
     // The supported custom transport returns the native socket. Event listeners
     // observe it; the SDK still owns onopen/onclose and reconnect/heartbeat.
     // If the browser refuses `new WebSocket(...)` synchronously (restricted
@@ -101,6 +118,7 @@ export class RealtimeAdmission {
     // rather than crashing the calling React effect.
     const handleRefusal = (url: string | URL, err: Error): WebSocket => {
       this.refusedError = err;
+      this.refusedAt = Date.now();
       if (!this.warnedRefusal) {
         this.warnedRefusal = true;
         console.warn('[Realtime] WebSocket unavailable; degrading cleanly:', err.message);
@@ -121,10 +139,14 @@ export class RealtimeAdmission {
     };
 
     const createSocket = (url: string | URL, protocols?: string | string[]) => {
-      // Once the runtime has deterministically refused WebSocket construction,
-      // do not loop invoking the broken constructor again.
+      // Short-circuit immediate reconnect storms while keeping the latch
+      // recoverable after REALTIME_REFUSAL_COOLDOWN_MS (or online/visible wake).
       if (this.refusedError) {
-        return handleRefusal(url, this.refusedError);
+        if (this.refusedAt > 0 && Date.now() - this.refusedAt >= REALTIME_REFUSAL_COOLDOWN_MS) {
+          this.clearRefusal();
+        } else {
+          return handleRefusal(url, this.refusedError);
+        }
       }
       const Socket = NativeSocket ?? globalThis.WebSocket;
       let socket: WebSocket;
@@ -200,6 +222,29 @@ export class RealtimeAdmission {
 
   getRefusedError(): Error | null {
     return this.refusedError;
+  }
+
+  /** Clear a transient WebSocket constructor refusal latch so the next connect may probe again. */
+  clearRefusal(): void {
+    if (!this.refusedError) return;
+    this.refusedError = null;
+    this.refusedAt = 0;
+    this.warnedRefusal = false;
+    for (const listener of [...this.recoveryObservers]) {
+      try {
+        listener();
+      } catch {
+        /* ignore recovery observer errors */
+      }
+    }
+  }
+
+  /** Observe recovery from a previously latched WebSocket refusal. */
+  onRecovery(listener: () => void): () => void {
+    this.recoveryObservers.add(listener);
+    return () => {
+      this.recoveryObservers.delete(listener);
+    };
   }
 
   private notifyReadinessChange(): void {
