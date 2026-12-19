@@ -1,0 +1,3 @@
+# server/src/lightning/aLightningHorseTopsUpOnlyAtItsOwnBoundary.law.test.ts
+
+A Lightning horse is asked for a top-up only at a hand boundary that releases it (played the hand out, watched its fold out, or never folded), the same rule auto-rebuy and every person keep; one helper (releasedAtThisBoundary) builds both lists. Horses a fast or normal fold already released were listed before 2026-12-18, so their intents pended in their next hand and fn_lightning_player_legality held them TOP_UP_PENDING, unmatchable after their next fold until the hand they had left ended (NLH 1/2: 239 of 510 intents pending 5-90 s, idle_to_match p95 6.5-8.5 s).
