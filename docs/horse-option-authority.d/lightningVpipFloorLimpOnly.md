@@ -1,6 +1,6 @@
 # lightningVpipFloorLimpOnly: authority for the live switch
 
-Owner ruling of 2026-11-18 10:52 America/Chicago. Evidence: mechanism, scope, receipts, tests and off-identity MET; the declared evaluation ran on the human-seated fast-table hands of 2026-11-18 and is INSUFFICIENT by its sufficiency bar (audit archive `repairs/LIGHTNING/EVAL-RESULTS.md`); the line was redesigned on 2026-11-19 (below) after that replay.
+Owner ruling of 2026-11-18 10:52 America/Chicago and Prime-Time Lightning floor ruling of 2026-12-17 20:49 America/Chicago. Evidence MET (2026-12-19, serving engine >= `42b77b2d`): mechanism, scope, receipts, tests and off-identity MET (`HORSE-FLAG-OFF VERDICT=CLEAN`, `7,136 / 7,136` identical, `0` differences); PR `#13732` (`5534038b827`) steers Lightning Horses by `LightningPoolVpipJudge`'s 30-hand 25% pool window (`resolveLightningPoolVpipPolicy`) instead of the host table's 10-hand 40% Madness rule that caused the 2026-11-19/20 `-26%` to `-36%` PLO pace rollbacks, and PR `#13737` (`42b77b2d822`) anchors `LightningHorseVpipLedger` carry-over detection to process `startedAt` and adds `LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS = 3` on multi-orbit windows, cutting measured NLH (`36/100 -> 0/100`) and measured PLO4 (`45/100 -> 0/100`) pool VPIP evictions to `0/100` (`server/src/lightning/aLightningHorseHeldToThePoolFloorIsNeverEvicted.law.test.ts`).
 
 ## The owner's orders it rests on (verbatim)
 
@@ -93,6 +93,21 @@ Proposed pass bar for the next activation (the lead decides): (a) 0 refused deci
 - `2026-11-20T15:18:00Z` (audit `#159`, `HORSE SWITCH lane session_01TLQer7hwLjF5AX5cJ4iVM7`): `off -> on`. Rolled back at `2026-11-20T16:00:15Z` (audit `#160`, `on -> off`: `+40 day read: Lightning hands per player 13.0 (15:38-15:58Z) vs 16.0 the 20 min before (-19%) while yesterday same windows rose 15.5 -> 18.6 (+20%); vs yesterday same window 18.6 (-30%); hand length 23.7 s vs 18.1 s; trigger 25%`).
 - Current state (verified `2026-11-22T03:30Z`, serving `c2d6e45e3bcc`): `off` on `8/8` workers (`option_switch_lightningVpipFloorLimpOnly_off_seen = 8`).
 
+## 2026-12-18 / 2026-12-19 root-cause repairs enabling activation (`#13732` and `#13737`)
+
+On 2026-12-18, during the first Prime-Time evening (`17:00-23:00` America/Chicago), ~90% of Horse departures from the ruled `NLH 1/2 Lightning` and `PLO4 0.25/0.50 Lightning` pools were `vpip_below_floor` evictions by `LightningPoolVpipJudge` (median PLO4 Horse sitting lasted 11 minutes) because `lightningVpipFloorLimpOnly` was `off`. Re-examining the 2026-11-19/20 rollbacks uncovered three source defects, all fixed and merged before re-activation:
+
+1. **Wrong VPIP target window (`#13732`, `5534038b827`, `server/src/lightning/aLightningHorseIsSteeredByThePoolJudgesWindow.law.test.ts`)**: `LightningHandHost` passed the host table's 10-hand 40% Madness rule (`maintain_percent_min = 40`, `maintain_hands = 10`) to `LightningHorse`, forcing PLO4 Horses (natural ~25% VPIP) up to 43-44% VPIP and slowing pool hand rate by `-26%` to `-36%`. Meanwhile `#11766` had introduced `LightningPoolVpipJudge` judging Lightning pools over **30 hands at 25% minimum VPIP** (10-hand grace). `LightningHandHost` now passes `resolveLightningPoolVpipPolicy`'s 30-hand 25% policy directly to `LightningHorse`, so a 25% VPIP floor requires ~10/30 entered hands (~33% with cushion) instead of 43-44%, preserving fast-fold pace while preventing pool eviction.
+2. **Lazy `firstActivityAt` carry-over misclassification (`#13737`, `42b77b2d822`)**: `LightningHorseVpipLedger` initialized `firstActivityAt` on the first dealt Lightning hand rather than at engine process boot (`startedAt`), misclassifying 100% of opening Prime-Time Horses seated within 120 seconds of the first hand as restart carry-overs (`fromFirstHand = false`) and suppressing steering for 29 hands while `LightningPoolVpipJudge` warned at hand 10 and evicted at hand 20. `LightningHorseVpipLedger` now captures `startedAt = this.now()` in `constructor`.
+3. **Zero multi-orbit raised-pot cushion (`#13737`, `42b77b2d822`, `server/src/lightning/aLightningHorseHeldToThePoolFloorIsNeverEvicted.law.test.ts`)**: `HorseLogic.lightningVpipFloorLimpOnlyInputs` carried zero buffer (`8/30` at `25%`), so one raised pot when an entered hand rolled off dropped the Horse to `7/30`. Adding `LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS = 3` on multi-orbit windows (`window >= 20`, scaled via `Math.ceil` across `fromFirstHand` prefixes, matching `VPIP_LIMP_BUFFER_HANDS` on 30-hand table windows) reduced 100-sitting 150-hand evictions from `36/100` (`off`) to `0/100` (`on`) in NLH and from `45/100` (`off`) to `0/100` (`on`) in PLO4 (`docs/horse-root-causes.d/lightning-vpip-floor-boot-carryover-and-pool-cushion.md`).
+
+## Prior anchor
+
+- Baseline: none needed for opponent action frequencies; this option prices no opponent fold or bluff frequency and instead enforces the pool's public minimum-VPIP rule (`resolveLightningPoolVpipPolicy`, 25% over 30 hands) via `vpipFloorLimpOnlyStep` (limp or SB completion in an unraised pot for at most 1 bb).
+- Population weight: none; where `vpipFloorLimpOnlySelects` ranks candidate 1-bb limps one hand early on Hold'em and PLO4, it uses the existing `vpipFloorLimpEv` realization model with zero fitting to Horse pool VPIP or Horse fold rates.
+- Own record: the Horse reads only its own settled pool-sitting VPIP count from `LightningHorseVpipLedger` (and per-opponent open/raise reads in `vpipFloorLimpEv` where an opponent has a real sample).
+- No unshown cards: no unshown opponent hole card is read or used anywhere.
+
 ## What the activation row must contain
 
 `option = 'lightningVpipFloorLimpOnly'`, `state = 'on'`, note `authority: lightningVpipFloorLimpOnly docs/horse-option-authority.d/lightningVpipFloorLimpOnly.md sha256 <the sha256 of this file as merged>`, written by `fn_ca_horse_option_switch_set`, only after the serving engine build knows the option name and the switch-list migration that adds it is installed.
@@ -101,7 +116,12 @@ Proposed pass bar for the next activation (the lead decides): (a) 0 refused deci
 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
-- Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+- Graded-Code: sha256 f3cad0c7f0cf633380d4e6011868dd6fcd5f848ea711f8ce583eeccb796600b4; files server/src/engine/HorseLogic.ts, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts; graded 2026-12-19 on 8108eba96416
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3280; unjudged 0; set HVH48-A-plo5-lightning; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3280 of 3280
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3763; unjudged 0; set HVH48-B-plo45-table; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3763 of 3884
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D-holdem-cash; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 2734 of 3891
+
+What the rows mean (2026-12-19): replayed from stored public `hand_history` nodes against today's live switch set (`docs/horse-option-switch-state.json`), `0` of `9,777` audited decisions change (`0` newly wrong, `0` illegal, `0` refused). Stored public `hand_history` nodes do not carry the in-memory `LightningHorseVpipLedger` sitting counter (`gameState.lightningVpipFloor`), and sets B and D confirm zero leakage onto non-Lightning cash tables; the live Lightning sitting behaviour is proved by `server/src/lightning/aLightningHorseHeldToThePoolFloorIsNeverEvicted.law.test.ts` (`0/100` NLH and `0/100` PLO4 evictions across 100 150-hand sittings).
 
 ## Rollback
 
