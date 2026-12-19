@@ -403,7 +403,7 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
 
     const kingsGrid = ok(`
       SELECT count(*) FROM jsonb_array_elements(
-        public.ca_player_hand_grid_by_club('${BUTTER}', NULL, NULL, 30, 'chips', '${KINGS}')->'cells'
+        public.ca_player_hand_grid_by_club('${BUTTER}', NULL, NULL, NULL, 'chips', '${KINGS}')->'cells'
       );
     `);
     expect(kingsGrid).toBe('2'); // AA (Main 4 move) + KK (Main 1 multi-hop move)
