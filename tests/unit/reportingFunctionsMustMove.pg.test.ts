@@ -55,16 +55,45 @@ const scratchParent =
     : tmpdir());
 
 let scratch = '';
+let sockDir = '';
+let ownSockDir = '';
 let started = false;
+const MAX_UNIX_SOCKET_PATH = 100;
+const SOCKET_LOCK_PROBE = '.s.PGSQL.5432.lock';
 const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 for (const k of Object.keys(env)) if (k.startsWith('PG')) delete env[k];
+
+function resolveShortSocketDir(baseScratch: string): string {
+  const inlineSock = join(baseScratch, 's');
+  if (Buffer.byteLength(join(inlineSock, SOCKET_LOCK_PROBE)) <= MAX_UNIX_SOCKET_PATH) {
+    mkdirSync(inlineSock, { recursive: true });
+    return inlineSock;
+  }
+  const candidates = [
+    scratchParent,
+    '/Volumes/SmarterWork/agent-work/extreme-capacity',
+    tmpdir(),
+    join('/', 'tmp'),
+  ];
+  for (const base of candidates) {
+    if (
+      base &&
+      existsSync(base) &&
+      Buffer.byteLength(join(base, 'pgs-XXXXXX', SOCKET_LOCK_PROBE)) <= MAX_UNIX_SOCKET_PATH
+    ) {
+      ownSockDir = mkdtempSync(join(base, 'pgs-'));
+      return ownSockDir;
+    }
+  }
+  throw new Error('no temp directory short enough for a PostgreSQL Unix socket');
+}
 
 function psql(sql: string, extra: string[] = []) {
   const r = spawnSync(
     `${bin}/psql`,
     [
       '-h',
-      join(scratch, 's'),
+      sockDir,
       '-p',
       '5432',
       '-U',
@@ -96,26 +125,33 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
   beforeAll(() => {
     scratch = mkdtempSync(join(scratchParent, 'mms-'));
     const data = join(scratch, 'd');
-    const sock = join(scratch, 's');
-    mkdirSync(sock, { recursive: true });
+    const logFile = join(scratch, 'pg.log');
+    sockDir = resolveShortSocketDir(scratch);
     execFileSync(
       `${bin}/initdb`,
       ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync', '-E', 'UTF8'],
       { env, stdio: 'pipe' }
     );
-    execFileSync(
-      `${bin}/pg_ctl`,
-      [
-        '-D',
-        data,
-        '-l',
-        join(scratch, 'pg.log'),
-        '-o',
-        `-k ${sock} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`,
-        'start',
-      ],
-      { env, stdio: 'pipe' }
-    );
+    try {
+      execFileSync(
+        `${bin}/pg_ctl`,
+        [
+          '-D',
+          data,
+          '-l',
+          logFile,
+          '-o',
+          `-k ${sockDir} -h '' -p 5432 -c fsync=off -c synchronous_commit=off`,
+          'start',
+        ],
+        { env, stdio: 'pipe' }
+      );
+    } catch (err) {
+      const logTail = existsSync(logFile)
+        ? readFileSync(logFile, 'utf8').slice(-4000)
+        : '(no pg.log)';
+      throw new Error(`${String(err)}\n--- pg.log ---\n${logTail}`);
+    }
     started = true;
 
     ok(`
@@ -268,6 +304,7 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
         stdio: 'pipe',
       });
     }
+    if (ownSockDir) rmSync(ownSockDir, { recursive: true, force: true });
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   });
 
