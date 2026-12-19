@@ -64,6 +64,8 @@ describe('the main ruleset file', () => {
   });
 
   it('importing the file sends nothing', () => {
-    expect(SRC).toContain('if (import.meta.url === `file://${process.argv[1]}`) {');
+    expect(SRC).toContain(
+      'if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {'
+    );
   });
 });

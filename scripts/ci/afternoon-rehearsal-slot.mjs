@@ -11,6 +11,8 @@
  *   node scripts/ci/afternoon-rehearsal-slot.mjs '<github.event.schedule>' [<ISO now>]
  * prints {"run":bool,"backstop":bool,"day":"YYYY-MM-DD","day_start_utc":"...","since_utc":"...","until_utc":"...","why":"..."}
  */
+import { pathToFileURL } from 'node:url';
+
 export const SLOTS = {
   '17 21 * * *': { utcHour: 21, backstop: false },
   '47 21 * * *': { utcHour: 21, backstop: true },
@@ -56,7 +58,7 @@ export function slot(schedule, at = new Date()) {
   return { ...base, run: true, why: `3 PM Chicago slot (offset ${offset})` };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const at = process.argv[3] ? new Date(process.argv[3]) : new Date();
   console.log(JSON.stringify(slot(process.argv[2], at)));
 }

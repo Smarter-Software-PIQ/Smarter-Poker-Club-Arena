@@ -45,6 +45,8 @@
  * deliberate, and this script tells you plainly which of the two is missing.
  */
 
+import { pathToFileURL } from 'node:url';
+
 const OWNER = 'Smarter-Software-PIQ';
 const REPO = 'Smarter-Poker-Club-Arena';
 const NAME = 'main protection';
@@ -226,7 +228,7 @@ const run = async () => {
   process.exit(1);
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   run().catch((e) => {
     console.error(e?.message || e);
     process.exit(1);

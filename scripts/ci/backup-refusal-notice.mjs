@@ -24,6 +24,8 @@
  *
  * Runbook: docs/runbooks/lightning-prime-time.md#backup_certification
  */
+import { pathToFileURL } from 'node:url';
+
 export const CONTEXT = 'backup-engine/certified';
 export const COMMITS = 25;
 
@@ -105,7 +107,7 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => {
     console.error(e?.message || e);
     process.exit(1);
