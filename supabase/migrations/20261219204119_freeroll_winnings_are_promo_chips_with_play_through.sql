@@ -538,6 +538,21 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_promo_profit_realize_event(uuid,uuid,text,uuid)', '2769650a593fb7162ac28ae2082d6429'),
+    ('public.fn_ca_promo_custody_on_ledger()', 'caad24b95c2d7097d7b0e094a832dd34'),
+    ('public.fn_ca_promo_nonwallet_entry()', '6bea5d4c989b1546c85319a3dca73106')
+  ) AS t(sig, expected) LOOP
+    IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
+      RAISE EXCEPTION 'freeroll-promo-chips: post-image drift on % (got %, expected %)',
+        r.sig, md5(pg_get_functiondef(r.sig::regprocedure)), r.expected;
+    END IF;
+  END LOOP;
+END $postimage$;
+
 DO $postcheck$
 BEGIN
   IF position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_is_freeroll_tournament(uuid)'::regprocedure)) = 0
