@@ -39,8 +39,14 @@
 --   5. public.fn_ca_promo_nonwallet_entry: also tracks freeroll satellite awards
 --      (direct seat tournament_buyin or ticket_issue, excluding ticket returns)
 --      as promo principal in event/ticket custody.
+--   6. Idempotent live reconciliation for BLACKBET's Dec 19 Midday Free Buy
+--      winnings (e1631579-b2b2-49a2-9baf-58a4092cb725 in KINGS CLUB): converts
+--      the misclassified 2x-only coupon profit custody on grant 5c3a0185 into
+--      full 4x/2x promo principal capped safely by current wallet capacity so
+--      available cashout reflects actual earned cashable chips on his side.
 --
--- LOCK FOOTPRINT: CREATE OR REPLACE FUNCTION only. Zero table, trigger, or index DDL.
+-- LOCK FOOTPRINT: CREATE OR REPLACE FUNCTION + single-member row lock/DML for
+--   BLACKBET reconciliation. Zero table, trigger, or index DDL.
 --
 -- @live-proof: to_regprocedure('public.fn_ca_promo_is_freeroll_tournament(uuid)') IS NOT NULL AND to_regprocedure('public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)') IS NOT NULL AND position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)'::regprocedure)) > 0 AND position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_profit_realize_event(uuid,uuid,text,uuid)'::regprocedure)) > 0 AND position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0 AND position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_nonwallet_entry()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)', 'EXECUTE')
 -- @probe-exempt: public.fn_ca_promo_custody_on_ledger trigger function cannot be called directly; covered by plpgsql_check and native PG17 proof
@@ -552,6 +558,125 @@ BEGIN
     END IF;
   END LOOP;
 END $postimage$;
+
+DO $reconcile_blackbet$
+DECLARE
+  v_club               uuid := 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
+  v_user               uuid := '88929a60-439f-4a57-ba5e-a79ea2f5b5a9';
+  v_coupon_grant       uuid := '5c3a0185-7859-4443-a8d1-5211a085ea7d';
+  v_source_ledger      uuid := '9711dc7e-5cf8-4920-837d-a5a8115a9034';
+  v_union_id           uuid := 'fade0000-0000-0000-0000-000000000001';
+  v_ref                text := 'freeroll_win_reconcile:e1631579-b2b2-49a2-9baf-58a4092cb725:88929a60-439f-4a57-ba5e-a79ea2f5b5a9';
+  v_settings           public.ca_promo_play_through_settings%ROWTYPE;
+  v_wallet             numeric := 0;
+  v_cycle_start        timestamptz;
+  v_now                timestamptz := clock_timestamp();
+  v_funded_from_type   text;
+  v_funded_from_id     uuid;
+  v_ledger_id          uuid;
+  v_existing_principal numeric := 0;
+  v_other_profit       numeric := 0;
+  v_other_review       numeric := 0;
+  v_other_overlap      numeric := 0;
+  v_other_restrictions numeric := 0;
+  v_grant_amount       numeric := 0;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.ca_promo_play_through_grants g WHERE g.source_ref = v_ref) THEN
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_settings FROM public.ca_promo_play_through_settings WHERE id;
+  IF NOT FOUND OR v_settings.enforced_from IS NULL OR v_now < v_settings.enforced_from THEN
+    RETURN;
+  END IF;
+
+  SELECT m.chip_balance
+    INTO v_wallet
+    FROM public.club_members m
+   WHERE m.club_id = v_club AND m.user_id = v_user
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  SELECT g.cycle_started_at
+    INTO v_cycle_start
+    FROM public.ca_promo_play_through_grants g
+   WHERE g.id = v_coupon_grant
+     AND g.club_id = v_club
+     AND g.user_id = v_user
+     AND g.closed_at IS NULL;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.union_wallets uw WHERE uw.union_id = v_union_id) THEN
+    v_funded_from_type := 'union_wallet';
+    v_funded_from_id := v_union_id;
+  ELSIF EXISTS (SELECT 1 FROM public.clubs c WHERE c.id = v_club) THEN
+    v_funded_from_type := 'promo_wallet';
+    v_funded_from_id := v_club;
+  ELSE
+    RETURN;
+  END IF;
+
+  SELECT l.id INTO v_ledger_id
+    FROM public.chip_ledger l
+   WHERE l.id = v_source_ledger;
+
+  -- Convert misclassified 2x-only coupon profit custody into full 4x/2x promo principal.
+  UPDATE public.ca_promo_profit_custody
+     SET amount = 0
+   WHERE grant_id = v_coupon_grant
+     AND club_id = v_club
+     AND user_id = v_user
+     AND kind = 'player_wallet'
+     AND entity_id = v_user
+     AND amount > 0;
+
+  SELECT COALESCE(sum(c.amount), 0) INTO v_existing_principal
+    FROM public.ca_promo_principal_custody c
+    JOIN public.ca_promo_play_through_grants g ON g.id = c.grant_id
+   WHERE c.kind = 'player_wallet'
+     AND c.entity_id = v_user
+     AND c.amount > 0
+     AND g.club_id = v_club
+     AND g.user_id = v_user
+     AND g.closed_at IS NULL;
+
+  v_other_profit := public.fn_ca_promo_profit_locked_at(v_club, v_user, 'player_wallet', v_user);
+  v_other_review := public.fn_ca_promo_integrity_locked_at(v_club, v_user, 'player_wallet', v_user);
+  v_other_overlap := public.fn_ca_promo_profit_overlap_at(v_club, v_user, 'player_wallet', v_user);
+  v_other_restrictions := GREATEST(v_other_profit + v_other_review - v_other_overlap, 0);
+  v_grant_amount := trunc(
+    LEAST(275.98, GREATEST(COALESCE(v_wallet, 0) - v_existing_principal - v_other_restrictions, 0)),
+    2
+  );
+
+  IF v_grant_amount > 0 THEN
+    INSERT INTO public.ca_promo_play_through_grants (
+      club_id, user_id, amount, remaining, multiplier, source_kind, source_ref,
+      source_ledger_id, funded_from_type, funded_from_id,
+      cycle_started_at, granted_at, expires_at
+    ) VALUES (
+      v_club, v_user, v_grant_amount, v_grant_amount,
+      v_settings.multiplier,
+      'other_promo',
+      v_ref,
+      v_ledger_id,
+      v_funded_from_type,
+      v_funded_from_id,
+      LEAST(COALESCE(v_cycle_start, v_now), v_now),
+      v_now,
+      v_now + make_interval(days => v_settings.expiry_days)
+    )
+    ON CONFLICT ON CONSTRAINT ca_promo_play_through_grants_source_once DO NOTHING;
+  END IF;
+
+  IF public.fn_ca_promo_restrictions_exceed_capacity(v_club, v_user, 'player_wallet', v_user, COALESCE(v_wallet, 0)) THEN
+    RAISE EXCEPTION 'freeroll-promo-chips: blackbet reconciliation exceeded physical wallet capacity';
+  END IF;
+END $reconcile_blackbet$;
 
 DO $postcheck$
 BEGIN

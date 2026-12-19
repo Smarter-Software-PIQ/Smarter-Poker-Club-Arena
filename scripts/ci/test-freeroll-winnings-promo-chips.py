@@ -457,9 +457,40 @@ def main() -> int:
             "50",
         )
 
+        # Seed BLACKBET's exact live Dec 19 state BEFORE migration so we prove
+        # the in-migration reconciliation adjusts his cashable from 110.43 -> 0.00!
+        bb_club = "a41434bb-8d0c-400a-8f0d-e8b3d65afed4"
+        bb_user = "88929a60-439f-4a57-ba5e-a79ea2f5b5a9"
+        bb_union = "fade0000-0000-0000-0000-000000000001"
+        bb_grant = "5c3a0185-7859-4443-a8d1-5211a085ea7d"
+        bb_ledger = "9711dc7e-5cf8-4920-837d-a5a8115a9034"
+        bb_tourney = "e1631579-b2b2-49a2-9baf-58a4092cb725"
+        db.run(f"""
+        INSERT INTO public.union_wallets(union_id, promo_wallet) VALUES ('{bb_union}', 1000) ON CONFLICT (union_id) DO NOTHING;
+        INSERT INTO public.clubs(id, union_id, promo_balance) VALUES ('{bb_club}', '{bb_union}', 0) ON CONFLICT (id) DO NOTHING;
+        INSERT INTO public.profiles(id) VALUES ('{bb_user}') ON CONFLICT (id) DO NOTHING;
+        INSERT INTO public.club_members(club_id, user_id, chip_balance) VALUES ('{bb_club}', '{bb_user}', 276.98);
+        INSERT INTO public.tournaments(id, club_id, union_id, name, status, tournament_type, buy_in_amount, buy_in_fee, free_buy)
+        VALUES ('{bb_tourney}', '{bb_club}', '{bb_union}', 'Midday Free Buy (NLH)', 'COMPLETED', 'MTT', 0, 0, true);
+        INSERT INTO public.ca_promo_play_through_grants(
+          id, club_id, user_id, amount, remaining, multiplier, source_kind, source_ref,
+          funded_from_type, funded_from_id, cycle_started_at, granted_at, expires_at
+        ) VALUES (
+          '{bb_grant}', '{bb_club}', '{bb_user}', 1, 1, 4, 'promo_ticket_prize', 'free_buy_funding:bb-test',
+          'union_wallet', '{bb_union}', now() - interval '3 hours', now() - interval '3 hours', now() + interval '30 days'
+        );
+        INSERT INTO public.ca_promo_profit_custody(grant_id, club_id, user_id, kind, entity_id, amount)
+        VALUES ('{bb_grant}', '{bb_club}', '{bb_user}', 'player_wallet', '{bb_user}', 165.55);
+        """)
+        check(
+            "BEFORE FIX: BLACKBET live defect shows cashable=110.43, locked=1, profit_locked=165.55",
+            f"SELECT (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'cashable') || '|' || (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'locked') || '|' || (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'profit_locked')",
+            "110.43|1|165.55",
+        )
+
         # ------------------------------------------------------------------
         # 2. APPLY OUR REAL MIGRATION (verifies exact production pre-image MD5s,
-        #    probes, ACLs, and post-checks!)
+        #    probes, ACLs, BLACKBET live reconciliation, and post-checks!)
         # ------------------------------------------------------------------
         db.run(MIGRATION.read_text())
         check(
@@ -468,6 +499,20 @@ def main() -> int:
                   AND to_regprocedure('public.fn_ca_promo_record_freeroll_winnings_grant(uuid,text,uuid,uuid,uuid)') IS NOT NULL
                   AND position('FREEROLL_WINNINGS_ARE_PROMO_CHIPS_20261219' IN pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0""",
             "t",
+        )
+        check(
+            "AFTER FIX (BLACKBET): cashable adjusted to 0, locked=276.98, profit_locked=0, fee_target=1107.92",
+            f"SELECT (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'cashable') || '|' || (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'locked') || '|' || (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'profit_locked') || '|' || (public.fn_ca_promo_play_through_summary('{bb_club}', '{bb_user}')->>'fee_target')",
+            "0|276.98|0|1107.92",
+        )
+        expect_refused(
+            "AFTER FIX (BLACKBET): 110.00 cashout attempt is refused by play-through guard",
+            f"""BEGIN;
+                UPDATE public.club_members SET chip_balance = chip_balance - 110 WHERE club_id = '{bb_club}' AND user_id = '{bb_user}';
+                INSERT INTO public.chip_ledger(from_type, from_entity_id, to_type, to_entity_id, amount, category, club_id, status)
+                VALUES ('player_wallet', '{bb_user}', 'escrow', '{bb_club}', 110, 'escrow_hold', '{bb_club}', 'posted');
+                COMMIT;""",
+            "Promo Play Through",
         )
 
         # ------------------------------------------------------------------
