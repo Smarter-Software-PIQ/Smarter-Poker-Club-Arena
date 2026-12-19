@@ -59,7 +59,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-SET statement_timeout TO '25s'
+SET statement_timeout TO '10s'
 SET work_mem TO '64MB'
 AS $fn$
 DECLARE
@@ -214,7 +214,7 @@ RETURNS TABLE(
 LANGUAGE plpgsql
 STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-SET statement_timeout TO '25s'
+SET statement_timeout TO '10s'
 AS $fn$
 DECLARE
   v_run jsonb := public.detect_bot_timing_v2(p_since, p_until, p_max_hands);
