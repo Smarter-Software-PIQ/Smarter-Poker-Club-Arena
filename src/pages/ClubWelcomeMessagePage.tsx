@@ -17,8 +17,6 @@ import {
   readClubWelcomeSettings,
   saveClubWelcomeSettings,
   type ClubWelcomeSettings,
-  type ClubWelcomeKind,
-  clubWelcomeTemplate,
 } from '../services/ClubWelcomeMessageService';
 import './ClubWelcomeMessagePage.css';
 
@@ -40,7 +38,6 @@ export default function ClubWelcomeMessagePage() {
   currentScope.current = scope;
   const [clubs, setClubs] = useState<ClubWelcomeSettings[]>([]);
   const [selectedId, setSelectedId] = useState('');
-  const [messageKind, setMessageKind] = useState<ClubWelcomeKind>('downline');
   const [content, setContent] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -49,17 +46,14 @@ export default function ClubWelcomeMessagePage() {
   const [reload, setReload] = useState(0);
   const pending = useRef<{ signature: string; requestId: string } | null>(null);
   const selected = clubs.find((club) => club.club_id === selectedId);
-  const currentTemplate = selected ? clubWelcomeTemplate(selected, messageKind) : null;
   const hasWelcomeDraft = Boolean(
     saving ||
-    (currentTemplate &&
-      (content !== (currentTemplate.content || '') || enabled !== Boolean(currentTemplate.enabled)))
+    (selected && (content !== (selected.content || '') || enabled !== Boolean(selected.enabled)))
   );
   useEffect(() => (hasWelcomeDraft ? holdUnsavedWork() : undefined), [hasWelcomeDraft]);
   useEffect(() => {
     let live = true;
     const accountId = user?.id;
-    setMessageKind('downline');
     setClubs([]);
     setSelectedId('');
     setContent('');
@@ -101,7 +95,6 @@ export default function ClubWelcomeMessagePage() {
   const chooseClub = (id: string) => {
     if (saving) return;
     const choice = clubs.find((row) => row.club_id === id);
-    setMessageKind('downline');
     setSelectedId(choice?.club_id || '');
     setContent(choice?.content || '');
     setEnabled(choice?.enabled || false);
@@ -115,10 +108,10 @@ export default function ClubWelcomeMessagePage() {
     const selectedClub = selected.club_id;
     const input = {
       clubId: selectedClub,
-      messageKind,
+      messageKind: 'downline' as const,
       content,
       enabled,
-      revision: clubWelcomeTemplate(selected, messageKind).revision,
+      revision: selected.revision,
     };
     const signature = JSON.stringify(input);
     if (pending.current?.signature !== signature)
@@ -133,18 +126,7 @@ export default function ClubWelcomeMessagePage() {
       if (!mounted.current || currentScope.current !== capturedScope || actor.current !== accountId)
         return;
       setClubs((previous) =>
-        previous.map((row) =>
-          row.club_id === selectedClub
-            ? messageKind === 'club_owner'
-              ? {
-                  ...row,
-                  owner_content: receipt.content,
-                  owner_enabled: receipt.enabled,
-                  owner_revision: receipt.revision,
-                }
-              : { ...row, ...receipt }
-            : row
-        )
+        previous.map((row) => (row.club_id === selectedClub ? { ...row, ...receipt } : row))
       );
       setContent(receipt.content);
       setEnabled(receipt.enabled);
@@ -171,7 +153,7 @@ export default function ClubWelcomeMessagePage() {
         area="control"
         title="Custom Messages"
         context={selected ? titleCase(selected.club_name) : undefined}
-        summary="Players Receive Their Agent’s Welcome When Assigned. The Club Owner Welcome Is Due Ten Minutes After Joining."
+        summary="Your Welcome Message Is Sent Automatically When A Player Joins Your Downline."
       />
       <SpadeConsole
         arena
@@ -250,33 +232,7 @@ export default function ClubWelcomeMessagePage() {
                       </select>
                     </label>
                   )}
-                  {selected.role === 'owner' && (
-                    <label>
-                      Message Purpose
-                      <select
-                        aria-label="Message Purpose"
-                        value={messageKind}
-                        disabled={saving}
-                        onChange={(event) => {
-                          const kind = event.target.value as ClubWelcomeKind;
-                          const template = clubWelcomeTemplate(selected, kind);
-                          setMessageKind(kind);
-                          setContent(template.content);
-                          setEnabled(template.enabled);
-                          setError('');
-                          pending.current = null;
-                        }}
-                      >
-                        <option value="downline">Downline Welcome</option>
-                        <option value="club_owner">Club Welcome (10 Minutes)</option>
-                      </select>
-                    </label>
-                  )}
-                  <p>
-                    {messageKind === 'club_owner'
-                      ? 'Welcome Each New Member Ten Minutes After They Join Your Club, Even If Their Agent Has No Welcome Message.'
-                      : 'Your Welcome Is Sent When A Player Joins Your Downline.'}
-                  </p>
+                  <p>Your Welcome Is Sent When A Player Joins Your Downline.</p>
                   <label className="club-welcome-enabled">
                     <input
                       type="checkbox"
@@ -301,9 +257,8 @@ export default function ClubWelcomeMessagePage() {
                     {content.length.toLocaleString()} / 2,000 Characters
                   </p>
                   <p>
-                    Saving Applies To Future Joins And New Downline Assignments. Scheduled Welcomes
-                    Keep Their Original Text. Existing Members Are Not Sent A Bulk Message. Personal
-                    Blocks Are Respected.
+                    Saving Applies To Future Joins And New Downline Assignments. Existing Members
+                    Are Not Sent A Bulk Message. Personal Blocks Are Respected.
                   </p>
                 </>
               )}

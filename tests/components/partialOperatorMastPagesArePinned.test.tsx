@@ -122,22 +122,19 @@ describe('the welcome message page keeps every figure, word, region and control'
           "button|button|Reload|",
           "button|button|Save Message|",
           "input|checkbox||checked,value=on",
-          "select||Message Purpose|value=",
           "textarea||Custom Message|value=Welcome To The Club! Message Me Here.",
         ],
         "money": {
           "figures": [
-            "Club Welcome (10 Minutes)",
             "37",
             "/ 2,000 Characters",
           ],
           "hooks": [],
         },
         "regions": [
-          "select||Message Purpose",
           "textarea||Custom Message",
         ],
-        "text": "Kings Club | Custom Messages | Message Purpose | Downline Welcome | Club Welcome (10 Minutes) | Your Welcome Is Sent When A Player Joins Your Downline. | Automatically Send My Welcome Message | Custom Message | Welcome To The Club! Message Me Here. | 37 | / 2,000 Characters | Saving Applies To Future Joins And New Downline Assignments. Scheduled Welcomes Keep Their Original Text. Existing Members Are Not Sent A Bulk Message. Personal Blocks Are Respected.",
+        "text": "Kings Club | Custom Messages | Your Welcome Is Sent When A Player Joins Your Downline. | Automatically Send My Welcome Message | Custom Message | Welcome To The Club! Message Me Here. | 37 | / 2,000 Characters | Saving Applies To Future Joins And New Downline Assignments. Existing Members Are Not Sent A Bulk Message. Personal Blocks Are Respected.",
       }
     `);
   });
