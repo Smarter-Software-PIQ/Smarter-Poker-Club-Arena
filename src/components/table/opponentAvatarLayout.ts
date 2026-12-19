@@ -1232,6 +1232,12 @@ export function createOpponentAvatarLayout(
     !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
+  // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
+  const densePhoneSideRing = () =>
+    !isDesktopStage() &&
+    ['7', '8', '9', '10'].includes(page.dataset.seats ?? '') &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
   /* EVERY UPRIGHT DESKTOP RING STANDS ON ITS RAIL (2026-12-17). The desktop
      ring is placed whole by fitTableSeats, which reserves each pod. The
      per-character search below was written for phones: on a heads-up desktop
@@ -1626,10 +1632,11 @@ export function createOpponentAvatarLayout(
     // ring, cancelling the hero's gain on the actual painted character.
     // An empty bottom chair still has the seated table's full-size slot.
     // A side chair supplies the decoded artwork, never its compact diameter.
-    // Cash and tournament alike (2026-12-18): this asked for a tournament, so
-    // a watched cash table whose bottom chair opened matched the whole ring to
-    // a 52px side slot and painted 88.4px portraits against the 140px floor.
-    const observerReference = !anchor && fixedPhoneRail();
+    // Cash and tournament alike, across every dense portrait phone ring
+    // (7/8/9/10 seats, matching SeatSlot.css:5168): when the bottom chair is
+    // open, a 52px side chair supplies the decoded artwork, never its compact
+    // diameter.
+    const observerReference = !anchor && densePhoneSideRing();
     const referenceGain = observerReference
       ? Math.min(124, Math.max(50, scaler.clientWidth * 0.158)) /
         parseFloat(getComputedStyle(hero.closest('.seat__avatar')!).height)
