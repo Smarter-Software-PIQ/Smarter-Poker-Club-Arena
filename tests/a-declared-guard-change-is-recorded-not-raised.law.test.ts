@@ -143,7 +143,7 @@ const installedCertRetirementMintVelocityDeclaration: InstalledOmission = {
   original: '20261218144605_a_retired_certification_club_leaves_the_mint_ceiling.sql',
   originalSha256: 'e1434495a348970f7fcb875c69de21f298ae8c357f4912cce7aa80ed74a2778a',
   successor: '20261219040511_declare_installed_cert_retirement_mint_velocity_guard.sql',
-  successorSha256: '3a6e3902ef2ddad08e867b0152739c6d033622009bfd5a6676e770b3c6ac09d1',
+  successorSha256: 'e024549e8936eb52cf958551907cf3dcd9a29f2e482851b19c67bb9ae98766b1',
   guard: 'fn_ca_mint_velocity_watch',
 };
 const installedOmissions: InstalledOmission[] = [

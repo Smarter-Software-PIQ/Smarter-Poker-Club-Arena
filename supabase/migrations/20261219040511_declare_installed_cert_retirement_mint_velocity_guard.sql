@@ -22,6 +22,7 @@
 -- function hash, owner, and privileges. It carries no DDL and modifies no
 -- function body, grant, or incident row.
 --
+-- @rehearsal-schema-only-exempt: verifies immutable installed history in supabase_migrations.schema_migrations for 20261218144605, which is omitted from schema-only rehearsal dumps
 -- @live-proof: EXISTS (SELECT 1 FROM public.ca_guard_defs WHERE proname = 'fn_ca_mint_velocity_watch' AND declared_ref LIKE '%20261219040511%')
 
 BEGIN;
