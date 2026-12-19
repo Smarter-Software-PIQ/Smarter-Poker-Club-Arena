@@ -189,6 +189,9 @@ AS $function$
     jsonb_build_object('ruled', false, 'in_window', false, 'active', false,
                        'in_peak', false, 'tapering', false));
 $function$;
+-- Its grants are the ones it had (production: postgres, service_role).
+REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_state(uuid, timestamp with time zone) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_state(uuid, timestamp with time zone) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_target(p_game_id uuid, p_at timestamp with time zone DEFAULT clock_timestamp())
  RETURNS integer
@@ -203,6 +206,9 @@ AS $function$
               THEN (x.s ->> 'target_players')::integer ELSE 0 END
     FROM (SELECT public.fn_lightning_prime_time_state(p_game_id, p_at) AS s OFFSET 0) x;
 $function$;
+-- Its grants are the ones it had (production: postgres, service_role).
+REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_target(uuid, timestamp with time zone) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_target(uuid, timestamp with time zone) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_targets()
  RETURNS TABLE(game_id uuid, target_players integer, min_players integer)
@@ -222,6 +228,9 @@ AS $function$
      AND (coalesce((x.s ->> 'active')::boolean, false) OR coalesce((x.s ->> 'tapering')::boolean, false))
    ORDER BY r.game_id;
 $function$;
+-- Its grants are the ones it had (production: postgres, service_role).
+REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_targets() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_targets() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_table(p_table_id uuid)
  RETURNS boolean
@@ -239,6 +248,9 @@ AS $function$
                     WHERE t.id = p_table_id AND t.cluster_id IS NOT NULL
                       AND t.tournament_id IS NULL), false);
 $function$;
+-- Its grants are the ones it had (production: postgres, service_role).
+REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_table(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_table(uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_check()
  RETURNS jsonb
@@ -346,5 +358,55 @@ BEGIN
   RETURN v_out;
 END
 $function$;
+-- Its grants are the ones it had (production: postgres, service_role).
+REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_check() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_check() TO service_role;
+
+-- Every redefined function runs once before COMMIT, inside a subtransaction
+-- that is always undone (scripts/ci/templates/function-probe.sql). Fixed
+-- instants only; the check runs against whatever the database holds.
+-- @probe-for: public.fn_lightning_prime_time_state
+-- @probe-for: public.fn_lightning_prime_time_target
+-- @probe-for: public.fn_lightning_prime_time_targets
+-- @probe-for: public.fn_lightning_prime_time_table
+-- @probe-for: public.fn_lightning_prime_time_check
+DO $probe$
+DECLARE v_s jsonb;
+BEGIN
+  v_s := public.fn_lightning_prime_time_state(gen_random_uuid(), '2026-12-19 20:00:00-06');
+  IF (v_s ->> 'ruled')::boolean OR (v_s ->> 'active')::boolean OR (v_s ->> 'tapering')::boolean THEN
+    RAISE EXCEPTION 'probe_an_unruled_game_is_never_in_prime_time';
+  END IF;
+  IF public.fn_lightning_prime_time_target(gen_random_uuid(), '2026-12-19 23:10:00-06') <> 0 THEN
+    RAISE EXCEPTION 'probe_an_unruled_game_has_no_target';
+  END IF;
+  IF public.fn_lightning_prime_time_table(gen_random_uuid()) THEN
+    RAISE EXCEPTION 'probe_an_unknown_table_is_not_a_prime_time_table';
+  END IF;
+  -- On a database that holds the ruled rows (production): the evening's shape.
+  IF EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r
+              WHERE r.game_id = '563279fc-c09a-48a6-b487-c4f34f289095'::uuid AND r.enabled) THEN
+    v_s := public.fn_lightning_prime_time_state('563279fc-c09a-48a6-b487-c4f34f289095'::uuid, '2026-12-19 20:00:00-06');
+    IF v_s ->> 'phase' IS DISTINCT FROM 'peak' OR (v_s ->> 'target_players')::integer <> 22 THEN
+      RAISE EXCEPTION 'probe_the_peak_is_not_22_at_20_00: %', v_s;
+    END IF;
+    v_s := public.fn_lightning_prime_time_state('563279fc-c09a-48a6-b487-c4f34f289095'::uuid, '2026-12-19 23:10:00-06');
+    IF v_s ->> 'phase' IS DISTINCT FROM 'taper' OR (v_s ->> 'active')::boolean THEN
+      RAISE EXCEPTION 'probe_23_10_is_a_taper_and_not_active: %', v_s;
+    END IF;
+    IF public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095'::uuid, '2026-12-19 16:29:00-06') <> 0
+       OR public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095'::uuid, '2026-12-19 16:30:00-06') <> 18 THEN
+      RAISE EXCEPTION 'probe_the_ramp_does_not_open_at_16_30';
+    END IF;
+  END IF;
+  PERFORM count(*) FROM public.fn_lightning_prime_time_targets();
+  IF regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure), '--[^\n]*', '', 'g') ~ 'is_horse|horse_id' THEN
+    RAISE EXCEPTION 'probe_the_check_reads_the_horse_flag';
+  END IF;
+  PERFORM public.fn_lightning_prime_time_check();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

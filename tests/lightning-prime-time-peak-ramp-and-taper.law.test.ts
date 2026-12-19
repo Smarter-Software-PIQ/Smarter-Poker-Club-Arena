@@ -34,7 +34,8 @@ const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
 
 /** The body of the newest migration's definition of `fn` (comments removed). */
 function newestBody(fn: string): { name: string; body: string } {
-  const marker = `FUNCTION public.${fn}(`;
+  // a definition, not a grant line naming the function
+  const marker = `CREATE OR REPLACE FUNCTION public.${fn}(`;
   const all = migrationCorpus().filter((m) => m.sql.includes(marker));
   const m = all[all.length - 1];
   const start = m.sql.lastIndexOf(marker);
