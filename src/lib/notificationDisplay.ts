@@ -36,9 +36,25 @@ const SYSTEM_TYPES = new Set([
   'page_completion_nudge',
   'weekly_wire_published',
   'monthly_magazine_published',
+  'engine_break_failed',
+  'engine_break_recovered',
+  'estate_digest',
   'admin_test',
   'self_test',
   'diagnostic',
+]);
+
+const OPERATIONAL_TELEMETRY_TYPES = new Set([
+  ...SYSTEM_TYPES,
+  'financial_incident',
+  'financial_incident_resolved',
+  'financial_attestation',
+  'guarantee_bank_short',
+  'guarantee_bank_recovered',
+  'financial_digest',
+  'weekly_payout_report',
+  'weekly_horse_promo_report',
+  'weekly_settlement_summary',
 ]);
 
 export function isSystemAlertNotification(
@@ -47,9 +63,25 @@ export function isSystemAlertNotification(
 ): boolean {
   const t = (type || '').trim().toLowerCase();
   if (SYSTEM_TYPES.has(t)) return true;
-  if (data && typeof data.source === 'string' && data.source.trim() === 'owner-real-alert') {
+  if (
+    data &&
+    typeof data.source === 'string' &&
+    (data.source.trim() === 'owner-real-alert' ||
+      data.source.trim() === 'owner-route-reader-silence')
+  ) {
     return true;
   }
+  return false;
+}
+
+export function isOperationalTelemetryNotification(
+  type: string | null | undefined,
+  data?: Record<string, unknown> | null
+): boolean {
+  if (isSystemAlertNotification(type, data)) return true;
+  const t = (type || '').trim().toLowerCase();
+  if (OPERATIONAL_TELEMETRY_TYPES.has(t)) return true;
+  if (data && typeof data.alert === 'string' && data.alert.trim().length > 0) return true;
   return false;
 }
 
@@ -235,8 +267,14 @@ function humaniseSegment(segment: string): string {
 }
 
 function humaniseSnakeToken(token: string): string {
-  const parts = token.split('_').filter(Boolean);
-  if (parts.length < 2) return token;
+  const rawParts = token.split('_').filter(Boolean);
+  if (rawParts.length < 2) return token;
+  let parts = rawParts;
+  if (parts[0]?.toLowerCase() === 'fn' && parts.length >= 3) {
+    const second = parts[1]?.toLowerCase();
+    parts =
+      (second === 'ca' || second === 'sp') && parts.length >= 4 ? parts.slice(2) : parts.slice(1);
+  }
   if (parts[0]?.toLowerCase() === 'all' && parts[1]?.toLowerCase() === 'in') {
     const rest = parts.slice(2).map(humaniseSegment);
     return ['All-In', ...rest].join(' ');
@@ -246,9 +284,9 @@ function humaniseSnakeToken(token: string): string {
 
 /**
  * Formats raw telemetry snake_case tokens (`All_In_Showdown` -> `All-In Showdown`,
- * `Showdown_Checked_River` -> `Showdown Checked River`, `Cash_Bust` -> `Cash Bust`)
- * on system and operational alerts while preserving URLs, paths, and all player or
- * social notification copy verbatim.
+ * `ledger_imbalance` -> `Ledger Imbalance`, `fn_ca_hand_gap_watch` -> `Hand Gap Watch`)
+ * on system and operational alerts while preserving URLs, paths, internal-dot hostnames,
+ * trailing ellipses (`...`), and all player or social notification copy verbatim.
  */
 export function formatNotificationDisplayText(
   text: string | null | undefined,
@@ -256,17 +294,18 @@ export function formatNotificationDisplayText(
   data?: Record<string, unknown> | null
 ): string {
   if (typeof text !== 'string' || !text) return text ?? '';
-  if (!text.includes('_') || !isSystemAlertNotification(type, data)) return text;
+  if (!text.includes('_') || !isOperationalTelemetryNotification(type, data)) return text;
 
   return text.replace(/[^\s()[\]{}<>"',;:!?]+/g, (word) => {
     if (word.includes('/') || word.includes('://') || word.startsWith('@')) {
       return word;
     }
-    const trailingDot = word.endsWith('.') ? '.' : '';
-    const core = trailingDot ? word.slice(0, -1) : word;
+    const trailingDotsMatch = /\.+$/.exec(word);
+    const trailingDots = trailingDotsMatch ? trailingDotsMatch[0] : '';
+    const core = trailingDots ? word.slice(0, -trailingDots.length) : word;
     if (!/^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+$/.test(core)) {
       return word;
     }
-    return humaniseSnakeToken(core) + trailingDot;
+    return humaniseSnakeToken(core) + trailingDots;
   });
 }

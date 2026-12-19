@@ -21,6 +21,8 @@
  *      Title-Case normalization rendered with raw underscores (`All_In_Showdown`,
  *      `Showdown_Checked_River`, `Showdown_River_Chips`, `Cash_Bust`).
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +32,7 @@ const fixture = vi.hoisted(() => ({
   getSession: vi.fn(),
   fetch: vi.fn(),
   emit: vi.fn(),
+  supabaseFallbackRows: [] as unknown[],
 }));
 
 vi.mock('../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: fixture.user }) }));
@@ -63,7 +66,7 @@ vi.mock('../src/lib/supabase', () => ({
         eq: () => ({
           or: () => ({
             order: () => ({
-              limit: async () => ({ data: [], error: null }),
+              limit: async () => ({ data: fixture.supabaseFallbackRows, error: null }),
             }),
           }),
         }),
@@ -74,7 +77,10 @@ vi.mock('../src/lib/supabase', () => ({
 
 import NotificationsPage from '../src/pages/NotificationsPage';
 import NotificationDropdown from '../src/components/navigation/NotificationDropdown';
-import { NOTIFICATION_TYPE_CATALOG } from '../src/lib/notificationTypeMute';
+import {
+  NOTIFICATION_TYPE_CATALOG,
+  resolveNotificationMuteTarget,
+} from '../src/lib/notificationTypeMute';
 import {
   categoriseNotification,
   formatNotificationDisplayText,
@@ -125,6 +131,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   fixture.user = { id: 'owner-1' };
+  fixture.supabaseFallbackRows = [];
   fixture.getSession.mockResolvedValue({
     data: { session: { user: { id: 'owner-1' }, access_token: 'token-owner' } },
     error: null,
@@ -367,5 +374,157 @@ describe('system notifications never masquerade as seat calls', () => {
         'system'
       )
     ).toBe('All-In Showdown At https://smarter.poker/hub/club_arena/table_1 And /api/hand_gap');
+    expect(
+      formatNotificationDisplayText(
+        'Alert fn_ca_hand_gap_watch On accounts.hetzner.com Saw All_In_Showdown...',
+        'system'
+      )
+    ).toBe('Alert Hand Gap Watch On accounts.hetzner.com Saw All-In Showdown...');
+  });
+
+  it('covers every literal notifications.type emitted across the entire supabase/migrations SQL corpus without message-keyword hijack', () => {
+    const migrationsDir = path.join(process.cwd(), 'supabase', 'migrations');
+    const sqlTypes = new Set<string>([
+      'financial_incident',
+      'financial_incident_resolved',
+      'financial_attestation',
+      'engine_break_failed',
+      'engine_break_recovered',
+      'guarantee_bank_short',
+      'guarantee_bank_recovered',
+      'estate_digest',
+    ]);
+    const positionalRe = /fn_raise_notification\s*\(\s*[^,]+,\s*'([a-z0-9_]+)'/gi;
+    const namedRe = /p_type\s*(?::=|=>)\s*'([a-z0-9_]+)'/gi;
+    for (const file of fs.readdirSync(migrationsDir)) {
+      if (!file.endsWith('.sql')) continue;
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      for (const re of [positionalRe, namedRe]) {
+        re.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = re.exec(sql)) !== null) {
+          const t = match[1].toLowerCase();
+          if (!t.endsWith('_')) sqlTypes.add(t);
+        }
+      }
+    }
+
+    expect(sqlTypes.size).toBeGreaterThanOrEqual(40);
+    for (const type of sqlTypes) {
+      const cat = categoriseNotification(type, 'Seat Open At Tournament Rake Settlement');
+      expect(cat.matchedByType, `SQL-emitted notification type "${type}" must match by type`).toBe(
+        true
+      );
+      expect(
+        cat.dropdownIcon,
+        `SQL-emitted notification type "${type}" must not fall back to '○'`
+      ).not.toBe('○');
+    }
+
+    // `relaunch_chips_landed` mentioning "Tournament Arena Update" renders money ('◉'), never trophy ('T').
+    const relaunch = categoriseNotification(
+      'relaunch_chips_landed',
+      'Your 25 Chips From The Midway Union For The Tournament Arena Update Are In Your Wallet.'
+    );
+    expect(relaunch.glyph).toBe('money');
+    expect(relaunch.dropdownIcon).toBe('◉');
+  });
+
+  it('humanises operational financial_incident telemetry in rows and options-sheet headers while keeping World Hub cashier mute parity', async () => {
+    expect(resolveNotificationMuteTarget({ type: 'financial_incident' })?.key).toBe('cashier');
+    expect(resolveNotificationMuteTarget({ type: 'financial_attestation' })?.key).toBe('cashier');
+
+    feedRows = [
+      {
+        ...INCIDENT_ROW,
+        id: 'fin-incident-1',
+        type: 'financial_incident',
+        title: 'Financial Incident ledger_imbalance',
+        data: { kind: 'ledger_imbalance', severity: 'manual_needed' },
+        message: 'Detected ledger_imbalance (manual_needed) On Tournament Seat Escrow.',
+      },
+    ];
+
+    const { container } = render(
+      <MemoryRouter>
+        <NotificationsPage />
+      </MemoryRouter>
+    );
+    await flush();
+
+    const row = container.querySelector('article[data-notif-id="fin-incident-1"]') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect(row.querySelector('.ca-notif__systemTile svg path')?.getAttribute('d')).toBe(MONEY_PATH);
+    expect(row.textContent).toContain('Financial Incident Ledger Imbalance');
+    expect(row.textContent).toContain('Detected Ledger Imbalance (Manual Needed)');
+    expect(row.textContent).not.toContain('ledger_imbalance');
+    expect(row.textContent).not.toContain('manual_needed');
+
+    // Open the row options sheet and verify the sheet header also formats snake_case telemetry.
+    const moreBtn = row.querySelector(
+      'button[aria-label="Notification Options"]'
+    ) as HTMLButtonElement;
+    expect(moreBtn).not.toBeNull();
+    fireEvent.click(moreBtn);
+    await flush();
+
+    const sheetTitle = container.querySelector('.ca-notif__sheetTitle');
+    expect(sheetTitle?.textContent).toBe('Financial Incident Ledger Imbalance');
+  });
+
+  it('filters push-only types on the NotificationDropdown offline fallback and exposes keyboard/ARIA controls', async () => {
+    fixture.fetch.mockRejectedValueOnce(new Error('offline'));
+    fixture.supabaseFallbackRows = [
+      {
+        id: 'push-only-leak',
+        type: 'tournament_blinding_off',
+        title: 'Blinding Off',
+        message: 'Your Stack Is Blinding Off.',
+        data: {},
+        read: false,
+        is_read: false,
+        created_at: '2026-12-19T02:45:00.000Z',
+        action_url: '/tournaments/1',
+        link: '/tournaments/1',
+      },
+      {
+        id: 'real-fallback-row',
+        type: 'relaunch_chips_landed',
+        title: 'Chips Landed',
+        message: 'Your 25 Chips For The Tournament Arena Update Are In Your Wallet.',
+        data: {},
+        read: false,
+        is_read: false,
+        created_at: '2026-12-19T02:46:00.000Z',
+        action_url: '/wallet',
+        link: '/wallet',
+      },
+    ];
+
+    const onNavigate = vi.fn();
+    const { container } = render(<NotificationDropdown onNavigate={onNavigate} />);
+    await flush();
+
+    const trigger = screen.getByRole('button', { name: /Notifications \(1 Unread\)/i });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    expect(container.textContent).not.toContain('Blinding Off');
+    expect(container.textContent).toContain('Chips Landed');
+
+    const iconEl = container.querySelector('[class*="icon"]') as HTMLElement;
+    expect(iconEl?.getAttribute('aria-hidden')).toBe('true');
+    expect(iconEl?.textContent?.trim()).toBe('◉');
+
+    const markDot = screen.getByRole('button', { name: 'Mark As Read' });
+    expect(markDot).not.toBeNull();
+
+    const itemBtn = container.querySelector('[role="button"][tabindex="0"]') as HTMLElement;
+    expect(itemBtn).not.toBeNull();
+    fireEvent.keyDown(itemBtn, { key: 'Enter' });
+    await flush();
+    expect(onNavigate).toHaveBeenCalledWith('/wallet');
   });
 });
