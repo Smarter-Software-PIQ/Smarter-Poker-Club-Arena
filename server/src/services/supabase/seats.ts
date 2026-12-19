@@ -9,6 +9,7 @@
  * so no import anywhere else in the codebase changed.
  */
 
+import { noteCashSeatVacated } from '../../cluster/cashSeatCommittedSignal.js';
 import { supabase } from './client.js';
 import { pushFinancialUpdate } from '../financialPush.js';
 import { pushWaitlistSeatOpen } from '../waitlistSeatPush.js';
@@ -457,6 +458,8 @@ export async function atomicCashout(
     const receipt = confirmedCashout(data, { userId, tableId, seatNumber, occupancyId });
     clearCashoutDestinationMissingBackoff(occupancyId);
     void notifyWaitlistSeatOpen(tableId);
+    // A ruled Lightning pool refills on the departure, not the next cycle.
+    noteCashSeatVacated(tableId);
     pushFinancialUpdate(userId, {
       tableId,
       asset: receipt.asset,
