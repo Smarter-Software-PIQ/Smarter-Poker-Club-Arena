@@ -30,7 +30,11 @@ const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
  * reads in it; tests/lightning-prime-time-reaches-its-crowd.law.test.ts holds
  * that file to them.
  */
-const CARRIERS = new Set([NAME, '20261218142726_lightning_prime_time_reaches_its_crowd.sql']);
+const CARRIERS = new Set([
+  NAME,
+  '20261218142726_lightning_prime_time_reaches_its_crowd.sql',
+  '20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql',
+]);
 
 /** Newest migration that writes `marker` into `fn` (by CREATE or by patching its text). */
 function newestTouching(fn: string): { name: string; sql: string } {

@@ -1,0 +1,9 @@
+{
+  "id": "lightning-daily-half-one-ten-am-to-one-am",
+  "rule": "Daily .50/1.00 Hold'em and PLO4 Lightning (10:00 AM - 1:00 AM CST, 1:00-2:00 AM organic taper, never closes on humans)",
+  "words": "why are there now [no] lightning games going?! lightning games need to be running with 12-18 players in them from stakes .50/1.00 for both holdem and plo4. there should always be at least one table of each game running from 10am to 1am daily. make sure this is the case and there is always at least 1 lightning game running throughout the day every day of the week.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-19",
+  "dateSource": "stated in the law",
+  "law": "tests/lightning-daily-half-one-ten-am-to-one-am.law.test.ts"
+}
