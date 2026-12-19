@@ -272,6 +272,21 @@ BEGIN
       RAISE NOTICE 'pte|%|peak from %: pool target %', r.label, to_jsonb(r) ->> 'peak_starts_local', to_jsonb(r) ->> 'peak_target_players';
     END IF;
 
+    -- 5d. Overnight crossing (20261219193500): when ends_local < starts_local,
+    --     the game stays active and in_window after midnight until ends_local.
+    IF r.ends_local < r.starts_local THEN
+      v_where := r.label || ' at ' || (r.ends_local - interval '15 minutes')::text || ' (post-midnight in window)';
+      PERFORM pg_temp.pte_at(r.game_id, r.ends_local - interval '15 minutes');
+      v_state := public.fn_lightning_prime_time_state(r.game_id);
+      PERFORM pg_temp.pte_expect(v_where, 'prime time active', v_state ->> 'active', 'true');
+      PERFORM pg_temp.pte_expect(v_where, 'in window', v_state ->> 'in_window', 'true');
+      PERFORM pg_temp.pte_expect(v_where, 'pool target', public.fn_lightning_prime_time_target(r.game_id)::text, r.target_players::text);
+      v_chk := public.fn_lightning_prime_time_check();
+      SELECT e INTO v_entry FROM jsonb_array_elements(v_chk) e WHERE e ->> 'game_id' = r.game_id::text;
+      PERFORM pg_temp.pte_expect(v_where, 'floor check ok at floor', v_entry ->> 'ok', 'true');
+      RAISE NOTICE 'pte|%|post-midnight %: active, in_window, floor check ok', r.label, (r.ends_local - interval '15 minutes')::text;
+    END IF;
+
     -- 5c. The taper (20261219005135): taper_minutes after the window the game
     --     is no longer active (demand, ON line and floor check are back to
     --     normal) but is still listed for the fleet with a target stepping down
