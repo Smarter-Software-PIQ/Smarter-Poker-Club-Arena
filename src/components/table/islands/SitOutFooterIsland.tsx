@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { sitOutBadgeLabel, sitOutMsRemaining } from '../../../lib/sitOutDeadline';
 import { useSharedSecondTick } from '../../../hooks/useSharedSecondTick';
+import '../../../pages/TablePage.css';
 
 export interface SitOutFooterIslandProps {
   sitOutSince: number | null;
