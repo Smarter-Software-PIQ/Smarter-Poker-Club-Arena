@@ -60,9 +60,12 @@ BEGIN
 END $function$;
 
 -- @probe-for: public.fn_accounting_correction_is_unverified
--- Runs the new body on correction invoices of every shape and on ordinary
--- invoices (200 by id), and refuses the file if any answer differs from the old
--- SQL body.
+-- Runs the new body on every accounting-correction invoice (index on
+-- invoice_type) and on the 400 invoices last by id (primary key), and refuses
+-- the file if any answer differs from the old SQL body. Every read is an index
+-- lookup: the first version of this probe also searched every other invoice for
+-- a correction ledger row, which read 200k chip_ledger buffers and took 10.7 s,
+-- and the applier refused it at its statement timeout (2026-12-19 01:13 UTC).
 DO $probe$
 DECLARE
   v_checked int := 0;
@@ -70,16 +73,10 @@ DECLARE
 BEGIN
   WITH sample AS (
     (SELECT i.id FROM public.settlement_invoices i
-       JOIN public.chip_ledger l ON l.id = i.source_ledger_id
-      WHERE l.category = 'correction' AND i.invoice_type = 'accounting_correction'
+      WHERE i.invoice_type = 'accounting_correction'
       ORDER BY i.id LIMIT 100)
     UNION
-    (SELECT i.id FROM public.settlement_invoices i
-       JOIN public.chip_ledger l ON l.id = i.source_ledger_id
-      WHERE l.category = 'correction' AND i.invoice_type <> 'accounting_correction'
-      ORDER BY i.id LIMIT 100)
-    UNION
-    (SELECT i.id FROM public.settlement_invoices i ORDER BY i.id DESC LIMIT 200)
+    (SELECT i.id FROM public.settlement_invoices i ORDER BY i.id DESC LIMIT 400)
   ), answers AS (
     SELECT s.id,
            public.fn_accounting_correction_is_unverified(s.id) AS got,

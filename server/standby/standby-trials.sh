@@ -355,6 +355,60 @@ request_break() {  # a real recovery-window break, requested from inside the con
     .catch(e => { console.log("error", String(e)); process.exit(1); })'
 }
 
+# A REHEARSAL NEVER RUNS INTO THE ENGINE'S OWN ROUTINE BREAK (2026-12-18,
+# run 50415063175). The rehearsal engine runs on the Backup host with the real
+# clock, so it keeps production's routine schedule (three-hourly: last hand at
+# :58, break :00-:05 America/Chicago at 01, 04, ... 22). The forward swap of
+# 75d6c3a9eaf asked for its break at 01:00:00Z, exactly when the rehearsal
+# engine (7f6294f9) had called its own 7 PM CST last hand at 00:58Z: the seat
+# capture read that routine row (reason "Scheduled Engine Maintenance", phase
+# last_hand, no startedAt) instead of the trial's own "Deployment Recovery"
+# break and refused a healthy build with active_freeze_row_unavailable.
+# It was never production's row: the Backup host holds no production
+# credential. Before a trial asks for its break it now reads the engine's own
+# /health schedule; while a break is running, or the next routine announcement
+# falls inside the trial's budget, it waits until that break is over (bounded
+# by an absolute deadline). An unreadable schedule waits for nothing, exactly
+# as before. Nothing in the seat boundary is relaxed.
+ROUTINE_BREAK_SPAN_SECONDS=${ROUTINE_BREAK_SPAN_SECONDS:-600}  # 2 min last hand + 5 min break + resume
+routine_break_wait_seconds() { # health json, now (epoch s), budget s -> seconds to wait (0: go) or unknown
+  python3 - "$1" "$2" "$3" "$ROUTINE_BREAK_SPAN_SECONDS" <<'PY_ROUTINE_BREAK'
+import json, sys
+try: h = json.loads(sys.argv[1] or '{}')
+except ValueError: h = None
+now, budget, span = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+m = h.get('maintenance') if isinstance(h, dict) else None
+if not isinstance(m, dict) or type(m.get('active')) is not bool:
+    print('unknown'); sys.exit(0)
+if m['active']:
+    print(30); sys.exit(0)  # a break is running now: let it finish
+s = m.get('schedule')
+nxt = s.get('nextAnnouncementAt') if isinstance(s, dict) else None
+if type(nxt) is not int or nxt <= 0:
+    print('unknown'); sys.exit(0)
+start = nxt // 1000
+print(0 if start - now >= budget else max(1, start + span - now))
+PY_ROUTINE_BREAK
+}
+
+wait_clear_of_routine_break() { # budget seconds, absolute deadline; sets ROUTINE_BREAK_WAITED
+  local t0 w step; t0=$(date +%s)
+  ROUTINE_BREAK_WAITED=0
+  while :; do
+    w=$(routine_break_wait_seconds "$(health)" "$(date +%s)" "$1" 2>/dev/null) || w=unknown
+    [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -gt 0 ] || break
+    if [ "$(date +%s)" -ge "$2" ]; then
+      log "trial: the engine's routine break is still due inside this trial's budget at the wait deadline; going ahead"
+      break
+    fi
+    step=$(( w < 60 ? w : 60 ))
+    log "trial: the engine's own routine break is running or due within ${1}s; waiting ${step}s of ${w}s before asking for the trial's break"
+    sleep "$step"
+  done
+  ROUTINE_BREAK_WAITED=$(( $(date +%s) - t0 ))
+  return 0
+}
+
 trial_verdict() {  # name verdict json-fields...
   local name="$1" verdict="$2"; shift 2
   local line; line=$(printf '{"trial":"%s","verdict":"%s","at":"%s"%s}' "$name" "$verdict" "$(date -u +%FT%TZ)" "$*")
@@ -369,6 +423,10 @@ trial_break() {
   wait_live 600 >/dev/null || { trial_verdict break fail ',"reason":"never_live"'; return 1; }
   wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
   local seats_before
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
+  fi
   t0=$(date +%s)
   request_break >/dev/null || { trial_verdict break fail ',"reason":"break_request_refused"'; return 1; }
   # announcement, last hand, park, freeze
@@ -899,6 +957,11 @@ trial_swap() {
   build_t0=$(date +%s)
   cmd_build "$to" >/dev/null || { trial_verdict swap fail ',"reason":"to_build_failed"'; return 1; }
   build_end=$(date +%s)
+  # The witness and the break come next: neither may meet the routine break.
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$from" || { trial_verdict swap fail ',"reason":"from_never_dealt"'; return 1; }
+  fi
   witness_t0=$(date +%s)
   if [ -n "${witness_dir:-}" ]; then
     # The self-check repairs; it never refuses by itself. If its own question is
@@ -955,7 +1018,7 @@ except ValueError: print("null")' "$post_boot") || return 1
   post_deal_end=$(date +%s)
   frozen_seat_receipt "$seat_owner" "${to:0:8}" || reasons="$reasons,frozen_seat_receipt_failed"
   local v=pass; [ -z "$reasons" ] || v=fail
-  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsPretrial\":$(trial_elapsed "$pretrial_t0" "${pretrial_end:-}"),\"secondsBuildTo\":$(trial_elapsed "$build_t0" "${build_end:-}"),\"secondsWitnessStart\":$(trial_elapsed "$witness_t0" "${witness_end:-}"),\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"secondsPostThawDeal\":$(trial_elapsed "$post_deal_t0" "${post_deal_end:-}"),\"reasons\":\"${reasons#,}\""
+  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsPretrial\":$(trial_elapsed "$pretrial_t0" "${pretrial_end:-}"),\"secondsBuildTo\":$(trial_elapsed "$build_t0" "${build_end:-}"),\"secondsWitnessStart\":$(trial_elapsed "$witness_t0" "${witness_end:-}"),\"secondsRoutineBreakWait\":${ROUTINE_BREAK_WAITED:-0},\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"secondsPostThawDeal\":$(trial_elapsed "$post_deal_t0" "${post_deal_end:-}"),\"reasons\":\"${reasons#,}\""
 }
 
 trial_table_kill() {

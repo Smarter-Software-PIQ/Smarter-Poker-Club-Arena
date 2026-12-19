@@ -129,9 +129,13 @@ describe('lightningVpipFloorLimpOnlyInputs', () => {
     // a count that is not the window before this hand is refused (it would judge another sample)
     expect(at({ hands: 20, vpipHands: 4 })).toBeNull();
     expect(at({ hands: 400, vpipHands: 98 })).toBeNull();
-    // the game's own floor and window are read, never assumed
+    // the game's own floor and window are read, never assumed (multi-orbit window >= 20 adds the 3-hand raised-pot cushion, matching VPIP_LIMP_BUFFER_HANDS)
     expect(at({ hands: 29, vpipHands: 9 }, 30, 30)).toMatchObject({
-      needHands: 9,
+      needHands: 12,
+      shortfallHands: 3,
+    });
+    expect(at({ hands: 29, vpipHands: 12 }, 30, 30)).toMatchObject({
+      needHands: 12,
       shortfallHands: 0,
     });
     expect(at({ hands: 9, vpipHands: 3 }, 50, 10)).toMatchObject({

@@ -27,6 +27,7 @@ import {
   MuxTableSocket,
   isMuxEnabled,
   CLOSE_MUX_SUPERSEDED,
+  DELTA_RESUME_MAX_AGE_MS,
   engineSocketUrl,
   accessRefusalFromClose,
   isTournamentTablePausedClose,
@@ -502,7 +503,14 @@ export const RESTART_WINDOW_GRACE_MS = 90_000;
    time rather than at a call site anyone would suspect. A third module would
    be cleaner still and costs an entry-chunk slot that every player downloads
    before first paint for two constants. */
-export { PROTOCOL_VERSION, engineSocketUrl } from './EngineSocketMux';
+export {
+  PROTOCOL_VERSION,
+  DELTA_RESUME_MAX_AGE_MS,
+  engineSocketUrl,
+  prewarmEngineSocketMux,
+  getSharedEngineSocketMux,
+  type PrewarmEngineSocketMuxOptions,
+} from './EngineSocketMux';
 
 export type EngineConnectionStatus =
   | 'idle'
@@ -644,6 +652,11 @@ export class EngineStateClient {
 
   private snapshot: EngineSnapshot | null = null;
   private seq: number = 0;
+  /** Phase 2 Item #17: latest applied contiguous `seq` and local receipt timestamp for `<15s` delta resume. */
+  private lastSeenSeq = 0;
+  private lastSeenSeqAt = 0;
+  private resumeCandidateSnapshot: EngineSnapshot | null = null;
+  private resumeCandidateSeq = 0;
 
   // ─── Dan 2026-08-15 — INBOUND STALENESS WATCHDOG (item 6) ────────────────
   //
@@ -873,6 +886,10 @@ export class EngineStateClient {
     // Review fix 2026-08-25: no queued frame may fire onSnapshot/onEvent
     // against a page that has moved on (the CA-22 class).
     this.resetInbox();
+    this.lastSeenSeq = 0;
+    this.lastSeenSeqAt = 0;
+    this.resumeCandidateSnapshot = null;
+    this.resumeCandidateSeq = 0;
     if (this.onOnline !== null && typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
       this.onOnline = null;
@@ -926,6 +943,30 @@ export class EngineStateClient {
 
   getSeq(): number {
     return this.seq;
+  }
+
+  /** Latest contiguous `seq` applied by this client across reconnect blips. */
+  getLastSeenSeq(): number {
+    return this.lastSeenSeq;
+  }
+
+  /** Epoch ms when `getLastSeenSeq()` was applied, or 0 before any state frame. */
+  getLastSeenSeqAt(): number {
+    return this.lastSeenSeqAt;
+  }
+
+  /**
+   * Returns `lastSeenSeq` when this client holds a recent (`<15s`) applied
+   * snapshot for `this.opts.tableId` eligible for delta-resume reconnect, or
+   * `undefined` when full snapshot hydration is required.
+   */
+  getResumeLastSeenSeq(now = Date.now()): number | undefined {
+    if (this.lastSeenSeq <= 0 || this.lastSeenSeqAt <= 0) return undefined;
+    if (this.snapshot === null && this.resumeCandidateSnapshot === null) return undefined;
+    if (now < this.lastSeenSeqAt || now - this.lastSeenSeqAt >= DELTA_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return this.lastSeenSeq;
   }
 
   // ─── Internal ─────────────────────────────────────────────────────────────
@@ -989,10 +1030,28 @@ export class EngineStateClient {
     }
 
     // LIGHTNING PHASE 8: a Lightning room says which device this is (?p=).
-    const wsUrl = withLightningDevice(
+    const baseWsUrl = withLightningDevice(
       engineSocketUrl(this.opts.baseUrl, '/ws/table/' + this.opts.tableId),
       this.opts.tableId
     );
+    const resumeFromSeq = this.getResumeLastSeenSeq();
+    if (resumeFromSeq !== undefined) {
+      const candidateSnap = this.snapshot ?? this.resumeCandidateSnapshot;
+      if (candidateSnap) {
+        this.resumeCandidateSnapshot = candidateSnap;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
+    } else {
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+    }
+    const wsUrl =
+      resumeFromSeq !== undefined
+        ? `${baseWsUrl}${baseWsUrl.includes('?') ? '&' : '?'}lastSeenSeq=${resumeFromSeq}`
+        : baseWsUrl;
     // Subprotocol carries auth. Two entries: the literal "bearer", then the JWT.
     //
     // Roadmap batch 6 (2026-08-21), DEFAULT ON since 2026-08-24: all tables
@@ -1006,7 +1065,9 @@ export class EngineStateClient {
       ws = engineSocketMux.acquire(
         this.opts.baseUrl,
         this.opts.tableId,
-        token
+        token,
+        false,
+        resumeFromSeq
       ) as unknown as WebSocket;
     } else {
       try {
@@ -1057,10 +1118,24 @@ export class EngineStateClient {
       // because the hub sends a SNAPSHOT on subscribe, and a hub that ever
       // stopped would have frozen every reconnected table silently.
       const hadState = this.seq > 0;
+      const canResumeDelta =
+        resumeFromSeq !== undefined &&
+        ((this.snapshot !== null && this.seq === resumeFromSeq) ||
+          (this.resumeCandidateSnapshot !== null && this.resumeCandidateSeq === resumeFromSeq));
+      const preservedSnapshot = canResumeDelta
+        ? (this.snapshot ?? this.resumeCandidateSnapshot)
+        : null;
       // Review fix 2026-08-25: a fresh connection starts with an empty
       // inbound queue and a fresh event-seq epoch — the dead socket's
       // frames must not precede (or dedupe against) this connection's.
       this.resetInbox();
+      if (preservedSnapshot !== null && resumeFromSeq !== undefined) {
+        this.resumeCandidateSnapshot = preservedSnapshot;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
       this.retryCount = 0;
       this.rateLimitedBackoff = false;
       this.handshakeFailures = 0;
@@ -1569,6 +1644,10 @@ export class EngineStateClient {
       this.pendingTurnChange = null;
       this.seq = 0;
       this.snapshot = null;
+      this.lastSeenSeq = 0;
+      this.lastSeenSeqAt = 0;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.pendingSnapshotSince ??= Date.now();
       // Still surface it: TablePage can show its reconnect chrome rather than
       // a silently frozen table while the rebuilt engine publishes.
@@ -1754,6 +1833,12 @@ export class EngineStateClient {
       if (this.snapshot && typeof msg.seq === 'number' && msg.seq < this.seq) return;
       this.snapshot = msg.state;
       this.seq = msg.seq;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.pendingSnapshotSince = null;
       this.clearForegroundStateProbe();
       this.unansweredSnapshotResyncs = 0;
@@ -1762,9 +1847,65 @@ export class EngineStateClient {
       return;
     }
     if (msg.type !== 'DELTA') return;
-    // If we don't have a snapshot yet, we can't apply a patch — request one.
+    // Short `<15s` delta-resume promotion: when `resetInbox()` cleared `this.snapshot`
+    // on reconnect, a contiguous DELTA starting at `resumeCandidateSeq` proves the
+    // server is continuing the exact pre-blip sequence without a full snapshot snap.
     if (!this.snapshot) {
-      this.requestResync();
+      const now = Date.now();
+      if (
+        this.resumeCandidateSnapshot !== null &&
+        this.resumeCandidateSeq > 0 &&
+        this.lastSeenSeqAt > 0 &&
+        now >= this.lastSeenSeqAt &&
+        now - this.lastSeenSeqAt < DELTA_RESUME_MAX_AGE_MS &&
+        msg.prev === this.resumeCandidateSeq
+      ) {
+        if (
+          msg.seq === this.resumeCandidateSeq &&
+          Array.isArray(msg.patch) &&
+          msg.patch.length === 0
+        ) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.lastSeenSeq = this.seq;
+          this.lastSeenSeqAt = now;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+          this.opts.onSnapshot(this.snapshot, this.seq);
+          this.releaseRecoveredTurn();
+          return;
+        }
+        if (typeof msg.seq === 'number' && msg.seq > msg.prev) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+        } else {
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.requestResync();
+          return;
+        }
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+        this.requestResync();
+        return;
+      }
+    }
+    // Idempotently accept a 0-op quiet-blip confirmation DELTA at current seq.
+    if (
+      msg.prev === this.seq &&
+      msg.seq === this.seq &&
+      Array.isArray(msg.patch) &&
+      msg.patch.length === 0
+    ) {
       return;
     }
     // Gap detection: if msg.prev !== local seq, we're missing something.
@@ -1779,10 +1920,16 @@ export class EngineStateClient {
       applyPatch(next, msg.patch, /* validate */ false);
       this.snapshot = next;
       this.seq = msg.seq;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.opts.onSnapshot(this.snapshot, this.seq);
       this.releaseRecoveredTurn();
     } catch {
       // Patch failed — force a resync
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.requestResync();
     }
   }

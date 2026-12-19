@@ -134,6 +134,6 @@ describe('Data and accounting consoles never expose unlabeled painted plates', (
     expect(spadeFoot).toContain('spade-console-v2/bottom-foot.png');
     expect(spadeFoot).not.toContain('bottom-plates.png');
     expect(sharkFoot).toContain('shark-console-v2/bottom-plate.png');
-    expect(rivetedFoot).toContain('riveted-console-v2/bottom.png');
+    expect(rivetedFoot).toContain('riveted-console-v2/bottom-opt-v1.webp');
   });
 });

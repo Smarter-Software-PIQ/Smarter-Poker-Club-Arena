@@ -172,7 +172,7 @@ test('a failed ancestry count cannot qualify a PR snapshot as readable history',
   writeFileSync(
     shim,
     `#!${process.execPath}\n` +
-      `const {spawnSync}=require('node:child_process');\n` +
+      `const {spawnSync}=process.getBuiltinModule('node:child_process');\n` +
       `const args=process.argv.slice(2);\n` +
       `if(args[0]==='rev-list' && args[1]==='--count') process.exit(42);\n` +
       `const result=spawnSync(${JSON.stringify(realGit)},args,{stdio:'inherit'});\n` +
@@ -473,7 +473,7 @@ test('missing or incomplete history and failed counts cannot qualify a queued pu
   for (const fault of ['count', 'shallow', 'missing-main']) {
     writeFileSync(
       shim,
-      `#!${process.execPath}\nconst {spawnSync}=require('node:child_process');\n` +
+      `#!${process.execPath}\nconst {spawnSync}=process.getBuiltinModule('node:child_process');\n` +
         `const a=process.argv.slice(2), fault=${JSON.stringify(fault)};\n` +
         `if(fault==='count' && a[0]==='rev-list' && a[1]==='--count') process.exit(42);\n` +
         `if(fault==='shallow' && a[0]==='rev-parse' && a[1]==='--is-shallow-repository'){console.log('true');process.exit(0);}\n` +

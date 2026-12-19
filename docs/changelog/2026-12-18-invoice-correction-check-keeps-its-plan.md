@@ -24,8 +24,8 @@ signature, volatility, definer, search_path, owner and grants. Proved on
 production before the file: `fn_messenger_invoice_visible_to` over the 4,545
 invoices behind that inbox, 5,588 ms with the live helper and 384 ms with a
 PL/pgSQL copy, 0 differing answers. The migration's probe checks the new body
-against the old SQL body on every correction invoice and 200 ordinary invoices
-before it commits.
+against the old SQL body on every accounting-correction invoice and the 400
+invoices last by id before it commits.
 
 ## Why it broke, and the guard
 The helper was written as a one-line SQL function, which is the cheap shape for
@@ -36,3 +36,11 @@ same shape is the expensive one. Nothing measured the call in that context.
 or accounting-correction helper that reads a table, is called from PL/pgSQL, and
 is a SQL function Postgres cannot inline. Run against the snapshot without this
 fix, it names exactly this helper.
+
+## The first install was refused (2026-12-19 01:13 UTC)
+The merged file's probe also searched every ordinary invoice for a correction
+ledger row. That joined all 40k invoices to `chip_ledger` (200k buffers, 10.7 s
+cold) and the applier cancelled it at its statement timeout, so nothing
+installed. The probe now samples by index only (the `invoice_type` index and the
+primary key, 260 ms on production) and the law pins that its sample never reads
+`chip_ledger`. The function body and its post-image md5 are unchanged.

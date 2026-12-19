@@ -26,8 +26,8 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate.png') center /
-    contain no-repeat;
+  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
+    center / contain no-repeat;
   box-shadow: none;
   color: #e4e7ec;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);

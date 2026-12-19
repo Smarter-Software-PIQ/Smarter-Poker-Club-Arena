@@ -4259,6 +4259,41 @@ export abstract class ServerTableEngineBase {
   }
 
   /** This cash table is a Lightning anchor right now (hands are dealt in its pool). */
+  /**
+   * A SIT-BACK THE ROW REFUSED IS NOT A SIT-BACK (2026-12-18).
+   *
+   * sitOut(false) changes memory first and persists after. When the database
+   * refuses the I'm Back with a declared refusal (P2S01 responsible gaming or
+   * restriction, P2S02 SESSION_CHANGED), the row is still sitting out - but
+   * memory said playing, so the parked Lightning anchor's five-minute sit-out
+   * clock (standUpExpiredLightningSitOuts) never saw an expired sit-out and
+   * nothing ever stood the seat up. Horse be61d864 sat that way on NLH
+   * 1.00/2.00 Lightning from 4:14:51 PM to 5:02:00 PM Chicago, with no pool
+   * session: LIGHTNING_STRANDED_ANCHOR_SEAT, critical. Memory is put back to
+   * what the row says, so the ordinary clock runs and the seat is cashed out
+   * as any sat-out seat is. Only when the same occupancy is still here and
+   * nothing newer has changed this player's sit-out state.
+   */
+  protected restoreRefusedSitBack(
+    playerId: string,
+    occupancyId: string,
+    sittingOut: boolean,
+    state: object | null | undefined,
+    version: number,
+    err: unknown
+  ): boolean {
+    if (sittingOut) return false;
+    const code = (err as { code?: unknown } | null | undefined)?.code;
+    if (code !== 'P2S01' && code !== 'P2S02') return false;
+    const current = this.disconnectEngine.getState(this.tableId, playerId);
+    if (!current || current !== state || current.isSittingOut) return false;
+    if (this.seatSitOutVersions.get(current) !== version) return false;
+    if (!this.seatedPlayers.some((p) => p.user_id === playerId && p.occupancy_id === occupancyId))
+      return false;
+    this.disconnectEngine.sitOut(this.tableId, playerId, 'voluntary');
+    return true;
+  }
+
   protected isLightningAnchorNow(): boolean {
     return (
       !this.isTournamentTable() &&
@@ -4648,6 +4683,14 @@ export abstract class ServerTableEngineBase {
             );
           })
           .catch((err) => {
+            this.restoreRefusedSitBack(
+              event.playerId,
+              occupancyId,
+              sittingOut,
+              state,
+              version,
+              err
+            );
             reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_persist_threw');
           });
       }
