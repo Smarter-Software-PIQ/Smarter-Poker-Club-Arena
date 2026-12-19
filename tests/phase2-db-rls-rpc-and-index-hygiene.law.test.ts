@@ -36,8 +36,7 @@ import { undeclaredNotNullPredicates } from './a-partial-index-never-names-a-not
 const ROOT = resolve(__dirname, '..');
 const MIG_ORD_NAME =
   '20261219005924_phase2_rls_initplan_fk_indexes_pre_request_and_wakes_prune.sql';
-const MIG_WIN_NAME =
-  '20261219005925_phase2_drop_redundant_and_unused_indexes_in_maintenance_window.sql';
+const MIG_WIN_NAME = '20261219005925_phase2_drop_redundant_indexes_in_maintenance.sql';
 
 const MIG_ORD = readFileSync(resolve(ROOT, 'supabase/migrations', MIG_ORD_NAME), 'utf8');
 const MIG_WIN = readFileSync(resolve(ROOT, 'supabase/migrations', MIG_WIN_NAME), 'utf8');
