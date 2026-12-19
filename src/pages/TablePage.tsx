@@ -30718,6 +30718,13 @@ function LiveTablePage({
       (tableGameLightningState !== undefined && !isClassicLobbyState(tableGameLightningState)))
       ? tableState.clusterId
       : null;
+  /* A LIGHTNING GAME HAS NO BOMB POTS (Dan 2026-12-17 20:56: "ALSO LIGHTNING
+     GAMES DO NOT HAVE BOMB POTS, SO REMOVE THIS FROM THE TABLE AND FROM THE
+     GAME FUNCTIONALITY"). The database stamps bombs off for every Lightning
+     game and refuses the row otherwise (20261218031113, 20261218151736); the
+     felt does not draw a bomb clock, banner or wheel for one whatever a stale
+     or wrong snapshot says. See tests/a-lightning-table-never-shows-a-bomb-pot.law.test.ts. */
+  const bombPotsShown = lightningCapableClusterId === null;
 
   // A feeder can still deal ordinary hands while its Lightning switch is on.
   // Wait for a confirmed Classic answer before offering a table change.
@@ -33173,7 +33180,7 @@ function LiveTablePage({
                         .table-brand__meta, outside the branch above. The live
                         state is NOT here - it hangs off the board (see
                         .bomb-pot-live). */}
-                {bombPotBadge && bombPotBadge.state !== 'live' && (
+                {bombPotsShown && bombPotBadge && bombPotBadge.state !== 'live' && (
                   <span
                     className={`table-brand__line table-brand__line--bomb${
                       bombPotBadge.state === 'next' ? ' table-brand__line--bomb-next' : ''
@@ -33530,7 +33537,7 @@ function LiveTablePage({
                       the felt it sat inside the two- and three-board stack,
                       which is the only time this label is ever shown. An
                       anchor cannot go stale; a percentage can. */}
-              {bombPotBadge?.state === 'live' && (
+              {bombPotsShown && bombPotBadge?.state === 'live' && (
                 <div className="bomb-pot-live" aria-live="polite">
                   <span className="bomb-pot-live__dot" />
                   {bombPotBadge.text}
@@ -36241,7 +36248,7 @@ function LiveTablePage({
 
          Embedded instances now fill their slot instead of the viewport; the
          route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}${raisePanelOpen ? ' ca-raising' : ''}`}
       data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
       data-desktop-stage-compact={
         desktopFit.fit.active && desktopFit.fit.scale < 0.78 ? '1' : undefined
@@ -36525,7 +36532,7 @@ function LiveTablePage({
           z-index lower, so a real Spins draw always wins if the two coincide.
           `contained` for the reason SpinWheel takes it: a fixed overlay in the
           multi-table grid would dim four felts for one table's bomb. */}
-      {bombWheelHands !== null && (
+      {bombPotsShown && bombWheelHands !== null && (
         <Suspense fallback={null}>
           <BombPotWheel
             handsAway={bombWheelHands}

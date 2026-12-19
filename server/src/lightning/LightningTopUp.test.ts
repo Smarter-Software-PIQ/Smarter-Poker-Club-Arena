@@ -120,7 +120,7 @@ describe('Lightning original purchase receipts', () => {
 });
 
 describe('original horse intent host boundary wiring', () => {
-  it('retains an early-folded horse for top-up intent without adding it to cluster auto-rebuy', async () => {
+  it('asks an early-folded horse at its own next boundary, never at the hand it already left', async () => {
     const host: any = Object.create(LightningHandHost.prototype);
     const report = vi.fn();
     host.deps = { onHandSettled: report };
@@ -133,7 +133,9 @@ describe('original horse intent host boundary wiring', () => {
       { playerId: 'horse', foldType: 'fast', stackAfter: 20 },
       { playerId: 'human', stackAfter: 50 },
     ]);
-    expect(report.mock.calls[0][0].horsePlayers).toEqual([{ playerId: 'horse' }]);
+    // Replaced 2026-12-18: the early folder used to be listed here, and its
+    // intent pended in its next hand and blocked its next match.
+    expect(report.mock.calls[0][0].horsePlayers).toEqual([]);
     expect(report.mock.calls[0][0].players).toEqual([{ playerId: 'human', stackAfter: 50 }]);
   });
 });

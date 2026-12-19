@@ -65,3 +65,29 @@ export function wakeCashTable(tableId: string | null | undefined): void {
     /* Best-effort wake; the table engine's normal poll remains the backstop. */
   }
 }
+
+/**
+ * A CASH CHAIR WAS GIVEN UP (2026-12-18, Lightning prime time hand-off). Raised
+ * by atomicCashout once the database confirms the seat was vacated - every
+ * door, a person's or a Horse's, the VPIP floor's included. The fleet listens
+ * and, when the table belongs to a Lightning game in its prime-time window,
+ * runs its seeding pass at once instead of waiting for the thirty-second
+ * cycle (HorseFleetManager.seatVacated). One listener; a throw never reaches
+ * the cash-out.
+ */
+let vacatedListener: CashSeatCommittedListener | null = null;
+
+/** The fleet registers itself on start and clears itself on stop. */
+export function onCashSeatVacated(fn: CashSeatCommittedListener | null): void {
+  vacatedListener = fn;
+}
+
+/** A cash table's chair was just vacated (the cash-out is committed). */
+export function noteCashSeatVacated(tableId: string | null | undefined): void {
+  if (!tableId || !vacatedListener) return;
+  try {
+    vacatedListener(tableId);
+  } catch {
+    /* The cash-out never pays for the fleet's answer. */
+  }
+}

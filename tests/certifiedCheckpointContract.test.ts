@@ -16,7 +16,7 @@ it('proves certified publisher ownership, complete clock credit and terminal cle
 it('runs the real bounded legacy adapter allocation and transport checks', () => {
   const result = spawnSync(
     process.execPath,
-    ['--test', 'tests/operations/eed-checkpoint-helper-budget.test.mjs'],
+    ['--test', '--test-reporter=tap', 'tests/operations/eed-checkpoint-helper-budget.test.mjs'],
     {
       encoding: 'utf8',
       timeout: 30_000,

@@ -26,7 +26,11 @@ say() { echo "$*" | tee -a "$SUMMARY" >&2; echo "$*" >> "${GITHUB_STEP_SUMMARY:-
 
 say "### A Lightning prime-time evening on production's schema"
 say ""
-if touching="$(node "$TOOL" touches "$MIG_DIR" "$CHANGED")"; then
+if [ "${EVENING_ALWAYS_GATED:-0}" = 1 ]; then
+  # The afternoon rehearsal (schedule): tonight's build, so the evening is its own.
+  GATED=1
+  say "- the afternoon rehearsal of tonight's build: a failing evening fails this run and reaches the lightning alerts."
+elif touching="$(node "$TOOL" touches "$MIG_DIR" "$CHANGED")"; then
   GATED=1
   say "- this pull request changes what the evening reads: $(echo "$touching" | sed 's/^/`/;s/$/`/' | paste -sd, - | sed 's/,/, /g')"
 else

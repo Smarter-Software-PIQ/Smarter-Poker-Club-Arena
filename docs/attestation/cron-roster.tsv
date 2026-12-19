@@ -4,7 +4,7 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 200
+# active: 201
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -288,6 +288,12 @@
 #     2026-12-18 account suspension went 5.5 hours unexplained), and warns when
 #     the ops Mac's Hetzner reading goes silent. It repairs nothing. The
 #     argument is in that header.
+# 2026-12-18: 200 -> 201 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   lightning-prime-time-live-alert-5m  */5 21-23 * * *  scheduled by migration
+#     20261219003307 lightning_prime_time_calls_its_players: from 16:55 to
+#     17:30 Chicago (CST and CDT) calls each real player once a day when a
+#     ruled Lightning game is actually running (Dan 2026-12-17, 5-11 PM
+#     prime time); every other tick returns at once and writes nothing.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -427,6 +433,7 @@ invoice-unpaid-reminders-daily	0 15,16 * * *
 leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
 lightning-prime-time-check-5m	1-56/5 * * * *
+lightning-prime-time-live-alert-5m	*/5 21-23 * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *

@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import types
@@ -25,6 +26,16 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+for _git_hook_var in (
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_COMMON_DIR',
+    'GIT_PREFIX',
+):
+    os.environ.pop(_git_hook_var, None)
 
 
 def load(name, path):
@@ -38,8 +49,153 @@ im = load('installed', 'server/scripts/engine-release-installed-migrations.py')
 se = load('schema_evidence', 'server/standby/schema-evidence.py')
 sel = load('selector', 'scripts/ci/select-daily-engine.py')
 sel.installed = lambda: im
-_required, _windows = {}, {}
+_required, _windows, _superseded = {}, {}, {}
 _real_required_by, _real_window_versions = im.required_by, im.window_versions
+_real_superseded_versions, _real_git = im.superseded_versions, im.git
+_HEX40_RE = re.compile(r'^[0-9a-f]{40}$')
+_SINCE_HOURS_RE = re.compile(r'^--since=(\d+)\s+hours\s+ago$')
+_local_commits = {}
+_prefetched_migration_trees = set()
+
+
+def _is_root_repo(repo):
+    try:
+        return Path(repo).resolve() == ROOT
+    except OSError:
+        return False
+
+
+def _commit_present_locally(sha):
+    if sha in _local_commits:
+        return _local_commits[sha]
+    check = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '-e', f'{sha}^{{commit}}'],
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1'},
+    )
+    ok = check.returncode == 0
+    if ok:
+        _local_commits[sha] = True
+    return ok
+
+
+def _ensure_root_commit(sha, cmd_name):
+    # Synthetic non-existent SHAs (e.g. 'a' * 40 in negative tests) must fail
+    # closed locally in milliseconds rather than stalling 30s on a doomed
+    # partial-clone promisor fetch to origin.
+    if len(set(sha)) == 1:
+        raise RuntimeError('git ' + cmd_name + ' failed')
+    if _commit_present_locally(sha):
+        return
+    fetch = subprocess.run(
+        ['git', '-C', str(ROOT), 'fetch', '--quiet', '--depth=8', 'origin', sha],
+        capture_output=True,
+        timeout=60,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if fetch.returncode == 0 and _commit_present_locally(sha):
+        return
+    raise unittest.SkipTest(
+        f'historical commit {sha[:12]} is unavailable in this shallow/offline checkout'
+    )
+
+
+def _prefetch_root_migration_blobs(sha):
+    """On --filter=blob:none CI runners under 8-thread Vitest concurrency,
+    `git grep <sha> -- supabase/migrations/` faults missing historical blobs
+    one HTTPS connection at a time and can exceed a 30s subprocess timeout.
+    Prefetch any missing blobs for `<sha>:supabase/migrations/` in one single
+    batched `git cat-file --batch` pack request before running `git grep`."""
+    if sha in _prefetched_migration_trees:
+        return
+    ls_res = subprocess.run(
+        ['git', '-C', str(ROOT), 'ls-tree', '-r', sha, '--', im.MIGRATIONS],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if ls_res.returncode != 0:
+        return
+    blob_oids = []
+    seen = set()
+    for line in ls_res.stdout.splitlines():
+        meta, _, _path = line.partition('\t')
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == 'blob' and parts[2] not in seen:
+            seen.add(parts[2])
+            blob_oids.append(parts[2])
+    if not blob_oids:
+        _prefetched_migration_trees.add(sha)
+        return
+    chk = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '--batch-check=%(objectname) %(objecttype)'],
+        input=('\n'.join(blob_oids) + '\n').encode('ascii'),
+        capture_output=True,
+        timeout=30,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1'},
+    )
+    missing = []
+    if chk.returncode == 0:
+        for raw_line in chk.stdout.decode('ascii', errors='replace').splitlines():
+            oid, _, obj_type = raw_line.partition(' ')
+            if obj_type.strip() == 'missing' and _HEX40_RE.fullmatch(oid):
+                missing.append(oid)
+    if missing:
+        fetch_blobs = subprocess.run(
+            ['git', '-C', str(ROOT), 'cat-file', '--batch'],
+            input=('\n'.join(missing) + '\n').encode('ascii'),
+            capture_output=True,
+            timeout=90,
+            env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+        )
+        if fetch_blobs.returncode != 0:
+            raise unittest.SkipTest(
+                f'promisor blobs for {sha[:12]}:{im.MIGRATIONS} unavailable in offline partial clone'
+            )
+    _prefetched_migration_trees.add(sha)
+
+
+def _bounded_git(repo, *args, ok=(0,)):
+    cmd_args = list(args)
+    if cmd_args and _is_root_repo(repo):
+        cmd_name = cmd_args[0]
+        referenced_shas = []
+        for token in cmd_args[1:]:
+            candidate = token.split(':', 1)[0] if ':' in token else token
+            if _HEX40_RE.fullmatch(candidate):
+                referenced_shas.append(candidate)
+        for sha in dict.fromkeys(referenced_shas):
+            _ensure_root_commit(sha, cmd_name)
+        if cmd_name == 'grep' and im.MIGRATIONS in cmd_args:
+            for sha in dict.fromkeys(referenced_shas):
+                _prefetch_root_migration_blobs(sha)
+        elif (
+            cmd_name == 'log'
+            and '--first-parent' in cmd_args
+            and not any(a.startswith('--max-count') or a == '-n' for a in cmd_args)
+        ):
+            # Historical pinned-SHA tests pass a multi-year `--since=` horizon
+            # so fixed 2026-11-12 commits never age out by wall-clock date.
+            # Bound the first-parent migration-addition walk so `git log` does
+            # not diff all ~13,500 commits back to repository inception under
+            # 8-thread CI load while still covering the real BEFORE..MARKED
+            # supersession window (6 commits) with generous margin.
+            for token in cmd_args[1:]:
+                m = _SINCE_HOURS_RE.fullmatch(token)
+                if m and int(m.group(1)) > 1000:
+                    cmd_args.insert(1, '--max-count=32')
+                    break
+    result = subprocess.run(
+        ['git', '-C', repo, *cmd_args],
+        capture_output=True,
+        timeout=90,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if result.returncode not in ok:
+        raise RuntimeError('git ' + cmd_args[0] + ' failed')
+    return result.stdout.decode()
 
 
 def _cached_required_by(repo, serving, target, skip=frozenset()):
@@ -55,7 +211,16 @@ def _cached_window_versions(repo, sha):
     return _windows[(repo, sha)]
 
 
-im.required_by, im.window_versions = _cached_required_by, _cached_window_versions
+def _cached_superseded_versions(repo, sha):
+    if (repo, sha) not in _superseded:
+        _superseded[(repo, sha)] = _real_superseded_versions(repo, sha)
+    return _superseded[(repo, sha)]
+
+
+im.git = _bounded_git
+im.required_by = _cached_required_by
+im.window_versions = _cached_window_versions
+im.superseded_versions = _cached_superseded_versions
 HELPER = str(ROOT / 'server/scripts/engine-release-installed-migrations.py')
 
 FEEDER = '20261108193515'
@@ -407,11 +572,14 @@ class Selector(unittest.TestCase):
                                 '20c0ab1c93178c102a5b7353905fa1bee7b5ccb9',
                                 '20c0ab1c93178c102a5b7353905fa1bee7b5ccb9')
 
+    _owners_sha256 = None
+
     def certified(self, rows, functions=None, dump=DUMP, **db):
-        owners = subprocess.check_output(['git', '-C', str(ROOT), 'show',
-                                          self.CONTROL + ':server/standby/standby-owners.sql'])
+        if Selector._owners_sha256 is None:
+            owners = _bounded_git(str(ROOT), 'show', self.CONTROL + ':server/standby/standby-owners.sql').encode()
+            Selector._owners_sha256 = hashlib.sha256(owners).hexdigest()
         data = evidence(rows, functions, dump)
-        return {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest(), **db},
+        return {'database': {**database(data), 'ownersSha256': Selector._owners_sha256, **db},
                 'schemaEvidence': data}
 
     def judge(self, certified, prod):

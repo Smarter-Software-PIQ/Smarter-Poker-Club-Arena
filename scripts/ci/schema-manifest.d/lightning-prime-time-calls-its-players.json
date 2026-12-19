@@ -1,0 +1,18 @@
+{
+  "_owner": "agent/claude-lightning-live/lightning-live-notify. Migration 20261219003307_lightning_prime_time_calls_its_players: the 16:55 Chicago Lightning prime-time alert (once per real player per day, through the venue_alert notification pipe) and the lobby banner's server read; installed by apply-merged-migration after merge.",
+  "tables": [
+    "lightning_prime_time_alerts",
+    "lightning_prime_time_alert_prefs",
+    "lightning_prime_time_alert_runs"
+  ],
+  "functions": [
+    "fn_cash_prime_time_alert_candidates",
+    "fn_lightning_prime_time_alert_due",
+    "fn_lightning_prime_time_running_games",
+    "fn_lightning_prime_time_alert_recipients",
+    "fn_lightning_prime_time_alert_send",
+    "fn_lightning_prime_time_lobby_read",
+    "fn_lightning_prime_time_lobby",
+    "fn_set_lightning_prime_time_alerts"
+  ]
+}
