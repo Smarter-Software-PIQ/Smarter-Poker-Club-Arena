@@ -1,0 +1,11 @@
+{
+  "_owner": "agent/claude-lightning-tune2/prime-time-peak-ramp-and-taper",
+  "_comment": "Migration 20261219005135: the evening's peak, ramp and taper are read from the ruling's row by fn_lightning_prime_time_state; every reader reads that answer.",
+  "functions": [
+    "fn_lightning_prime_time_state",
+    "fn_lightning_prime_time_target",
+    "fn_lightning_prime_time_targets",
+    "fn_lightning_prime_time_table",
+    "fn_lightning_prime_time_check"
+  ]
+}
