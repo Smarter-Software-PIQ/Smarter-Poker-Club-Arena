@@ -1,0 +1,8 @@
+{
+  "branch": "fix/invoice-correction-probe-stays-bounded",
+  "feature": "correction check migration probe stays inside the install budget",
+  "holder": "thread-cmsg_01UAy3a5",
+  "claimedAt": "2026-12-19T01:19:28.738Z",
+  "renewedAt": "2026-12-19T01:19:28.738Z",
+  "expiresAt": "2026-12-19T05:19:28.738Z"
+}
