@@ -985,11 +985,13 @@ class EngineSocketMuxImpl {
       const facade = this.facades.get(tableId);
       const lastSeenSeq = facade?._lastSeenSeq;
       if (facade) facade._lastSeenSeq = undefined;
-      const frame: Record<string, unknown> = { type: 'SUBSCRIBE', tableId };
-      if (platform) frame.platform = platform;
-      if (typeof lastSeenSeq === 'number' && Number.isSafeInteger(lastSeenSeq) && lastSeenSeq > 0) {
-        frame.lastSeenSeq = lastSeenSeq;
-      }
+      const baseFrame = platform
+        ? { type: 'SUBSCRIBE', tableId, platform }
+        : { type: 'SUBSCRIBE', tableId };
+      const frame =
+        typeof lastSeenSeq === 'number' && Number.isSafeInteger(lastSeenSeq) && lastSeenSeq > 0
+          ? { ...baseFrame, lastSeenSeq }
+          : baseFrame;
       this.ws?.send(JSON.stringify(frame));
       this.sentFocusByTable.delete(tableId);
       if (facade && !facade.isWarmSubscription() && !this.isTableFocused(tableId)) {

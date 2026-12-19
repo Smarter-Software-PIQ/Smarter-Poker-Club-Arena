@@ -983,10 +983,9 @@ export class TableStateHub {
         }
         this.snapshotPayload(room);
         if (room.lastSnapshotTimePrefix !== null && room.lastSnapshotTimeSuffix !== null) {
-          const spliced = `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
           room.lastResyncSnapshotAtMs = now;
-          room.lastResyncSnapshotJson = spliced;
-          return spliced;
+          room.lastResyncSnapshotJson = `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
+          return `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
         }
         const fresh: SnapshotMessage = {
           type: 'SNAPSHOT',
@@ -1230,7 +1229,7 @@ export class TableStateHub {
     // SHOWDOWN POLISH 2026-08-25: stamp the per-table event sequence.
     const seq = (this.eventSeqs.get(tableId) ?? 0) + 1;
     this.eventSeqs.set(tableId, seq);
-    const eventMessage: EventMessage = { type: 'EVENT', tableId, seq, ts: now, payload };
+    const eventMessage: EventMessage = { type: 'EVENT', tableId, seq, ts: Date.now(), payload };
     // The delivered set records who actually got it live, so a later resync
     // from the SAME socket does not replay a beat it already animated.
     const publicWireJson = this.broadcast(
