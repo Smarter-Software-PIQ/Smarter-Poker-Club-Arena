@@ -904,6 +904,7 @@ export class TournamentManager extends TournamentManagerEliminations {
 
   /** Every remembered break is unacknowledged; acknowledged ones are forgotten above. */
   protected override tableBreakOwnsSource(tableId: string): boolean {
+    if (!this.durableTournamentBreaks) return false;
     for (const state of this.durableTournamentBreaks.values())
       if (state.source_table_id === tableId) return true;
     return false;
@@ -3501,6 +3502,7 @@ export class TournamentManager extends TournamentManagerEliminations {
    */
   private tablesHeldByDurableBreaks(recoveringBreakId?: string): Set<string> {
     const excluded = new Set<string>();
+    if (!this.durableTournamentBreaks) return excluded;
     for (const pending of this.durableTournamentBreaks.values()) {
       excluded.add(pending.source_table_id);
       if (pending.break_id !== recoveringBreakId) {
@@ -5341,9 +5343,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     needed: ReadonlySet<string>,
     options?: { releaseParkedWhenManagerHeld?: boolean }
   ): void {
+    if (!this.gapBalanceFencedSources?.size) return;
     if (
       this.seatMoveBatchesInFlight > 0 ||
-      this.pendingTournamentSeatMoveOutcomes.size > 0 ||
+      (this.pendingTournamentSeatMoveOutcomes?.size ?? 0) > 0 ||
       !!this.pendingTableBreakRetirement ||
       !this.tournamentBreakDiscoveryComplete ||
       this.mixedRecovery !== null ||
@@ -5356,28 +5359,26 @@ export class TournamentManager extends TournamentManagerEliminations {
     for (const tableId of [...this.gapBalanceFencedSources]) {
       if (needed.has(tableId)) continue;
       const engine = this.tableEngines.get(tableId);
-      const moveClaimBlocksRelease =
-        !!engine &&
-        (canReleaseParked
-          ? typeof engine.hasActiveOrForeignTournamentMoveClaim === 'function'
-            ? engine.hasActiveOrForeignTournamentMoveClaim(this.tournamentMoveBoundaryOwner)
-            : engine.hasClaimedTournamentMoveBoundary() &&
-              this.gapBalanceClaimedSources.get(tableId) !== engine
-          : engine.hasClaimedTournamentMoveBoundary());
       if (
         !engine ||
         !this.gameServer.ownsTournamentTableEngine(tableId, engine) ||
         (!canReleaseParked &&
-          (this.gapBalanceClaimedSources.has(tableId) || engine.awaitsTournamentMoveClaim())) ||
-        moveClaimBlocksRelease ||
+          (this.gapBalanceClaimedSources.has(tableId) ||
+            Boolean(engine.awaitsTournamentMoveClaim?.()))) ||
+        (canReleaseParked
+          ? typeof engine.hasActiveOrForeignTournamentMoveClaim === 'function'
+            ? engine.hasActiveOrForeignTournamentMoveClaim(this.tournamentMoveBoundaryOwner)
+            : Boolean(engine.hasClaimedTournamentMoveBoundary?.()) &&
+              this.gapBalanceClaimedSources.get(tableId) !== engine
+          : Boolean(engine.hasClaimedTournamentMoveBoundary?.())) ||
         this.tableBreakOwnsSource(tableId) ||
         this.retainsTournamentBreakSource(tableId, engine)
       )
         continue;
       const wasParked =
-        this.gapBalanceClaimedSources.has(tableId) || engine.awaitsTournamentMoveClaim();
+        this.gapBalanceClaimedSources.has(tableId) || Boolean(engine.awaitsTournamentMoveClaim?.());
       this.gapBalanceFencedSources.delete(tableId);
-      this.boundaryPlanAwaitingPark.delete(tableId);
+      this.boundaryPlanAwaitingPark?.delete(tableId);
       if (wasParked) {
         this.gapBalanceClaimedSources.delete(tableId);
         this.finishGapBalancePark(tableId, 'released');
