@@ -2701,6 +2701,59 @@ rehearse_once_more_with_a_new_witness() {  # direction, from, to, trial stdout f
   certified_player_swap "$from" "$to" >"$out"
 }
 
+# A REHEARSAL THAT MET THE ENGINE'S OWN ROUTINE BREAK IS NOT A FAILED BUILD
+# (2026-12-18, run 50415063175, 75d6c3a9eaf). The forward swap asked for its
+# "Deployment Recovery" break at 01:00:00Z while the rehearsal engine was in
+# its own routine 7 PM CST break (announced 00:58Z, phase last_hand), and the
+# seat capture refused on that routine row. standby-trials.sh now waits out a
+# routine break before asking (wait_clear_of_routine_break); if one is still
+# met, the trial names it exactly: the capture failed and the row it rejected
+# is the routine break ("Scheduled Engine Maintenance"), never the trial's own.
+# That direction is rehearsed ONE more time once the routine break is over.
+# Any other cause, a database connection breach, or a second failure of any
+# kind refuses the build exactly as before.
+rehearsal_collided_with_routine_break() {  # trial stdout
+  local detail
+  detail=$(rehearsal_failure_detail any "$1") || return 1
+  printf '%s' "$detail" | python3 -c 'import json,sys
+d = json.load(sys.stdin)
+o = d.get("rejectedSeatObservation")
+o = o.get("observation") if isinstance(o, dict) else None
+ok = (d.get("cause") == "frozen_seat_capture_failed" and isinstance(o, dict)
+      and o.get("reason") == "Scheduled Engine Maintenance"
+      and o.get("frozen") is True and o.get("evidenceKind") == "active"
+      and o.get("phase") in ("announced", "last_hand", "counting_down"))
+sys.exit(0 if ok else 1)' 2>/dev/null || return 1
+  if printf '%s' "${SWAP_PEAK_DB_CONNECTIONS:-null}" | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except ValueError: d=None
+sys.exit(0 if isinstance(d,dict) and d.get("status")=="fail" else 1)' 2>/dev/null; then
+    return 1
+  fi
+}
+rehearse_once_more_after_the_routine_break() {  # direction, from, to, trial stdout file
+  local direction="$1" from="$2" to="$3" out="$4"
+  log "certify: the $direction swap (${from:0:12} -> ${to:0:12}) met the rehearsal engine's own routine maintenance break, which is not evidence about the build; rehearsing the $direction once more after that break (the only extra attempt)"
+  log "certify: rejected observation of the $direction attempt: $(rehearsal_failure_detail "$direction" "$(cat "$out")")"
+  # The trial stopped before it stopped anything: $from still serves, inside
+  # the routine break. Let that break end, then stop $from the way a release
+  # stops it; certified_player_swap boots it again and picks a new witness.
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+  certified_player_swap "$from" "$to" >"$out"
+}
+# One extra attempt per direction at most, for whichever of the two causes
+# that say nothing about the build the first attempt names.
+rehearse_once_more() {  # direction, from, to, trial stdout file
+  if rehearsal_only_lost_its_witness "$(cat "$4")"; then
+    rehearse_once_more_with_a_new_witness "$@"
+  elif rehearsal_collided_with_routine_break "$(cat "$4")"; then
+    rehearse_once_more_after_the_routine_break "$@"
+  else
+    return 1
+  fi
+}
+
 # The engine still running after a failed swap is the one that hung: on
 # 2026-11-26 the serving build adopted the break and never thawed, and nothing
 # showed why. Its maintenance, leadership and thaw lines (and any fatal line)
@@ -3792,13 +3845,15 @@ cmd_certify() {
         local swap_out rb_t0 fw_t0; swap_out=$(mktemp) || return 1
         # A WITNESS WHOSE SEAT LEFT IS NOT A FAILED BUILD (2026-12-07): each
         # direction gets exactly one more rehearsal, and only for that cause
-        # (rehearse_once_more_with_a_new_witness). Everything below reads the
-        # attempt that passed.
+        # (rehearse_once_more_with_a_new_witness) or for a meeting with the
+        # rehearsal engine's own routine break (2026-12-18,
+        # rehearse_once_more_after_the_routine_break). Never both, never a
+        # loop. Everything below reads the attempt that passed.
         local rollback_ok=false forward_ok=false
         rb_t0=$(date +%s)
         if certified_player_swap "$sha" "$serving" >"$swap_out"; then
           rollback_ok=true
-        elif rehearse_once_more_with_a_new_witness rollback "$sha" "$serving" "$swap_out"; then
+        elif rehearse_once_more rollback "$sha" "$serving" "$swap_out"; then
           rollback_ok=true
         fi
         if [ "$rollback_ok" = true ]; then
@@ -3811,7 +3866,7 @@ cmd_certify() {
           fw_t0=$(date +%s)
           if certified_player_swap "$serving" "$sha" >"$swap_out"; then
             forward_ok=true
-          elif rehearse_once_more_with_a_new_witness forward "$serving" "$sha" "$swap_out"; then
+          elif rehearse_once_more forward "$serving" "$sha" "$swap_out"; then
             forward_ok=true
           fi
           if [ "$forward_ok" = true ]; then
