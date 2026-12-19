@@ -40,7 +40,7 @@
 -- and callers are unchanged. Native proof:
 -- scripts/ci/test-double-deal-detector-postgres.py
 -- Law: tests/a-double-deal-is-found-inside-lightning.law.test.ts
--- @live-proof: SELECT md5(pg_get_functiondef('public.fn_detect_double_dealing(integer)'::regprocedure)) = 'fb144396b128c5c865974899443bc2e4' AND NOT has_function_privilege('anon', 'public.fn_detect_double_dealing(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_detect_double_dealing(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_detect_double_dealing(integer)', 'EXECUTE');
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_detect_double_dealing(integer)'::regprocedure)) = 'fb144396b128c5c865974899443bc2e4' AND NOT has_function_privilege('anon', 'public.fn_detect_double_dealing(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_detect_double_dealing(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_detect_double_dealing(integer)', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -146,6 +146,9 @@ BEGIN
   -- One minute of hands: it proves the body plans and runs. What it finds is
   -- the sweep's to report, never a reason to refuse this file.
   PERFORM count(*) FROM public.fn_detect_double_dealing(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 DO $postimage$

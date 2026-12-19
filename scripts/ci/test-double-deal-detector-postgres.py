@@ -127,7 +127,7 @@ try:
     check([r[1:3] for r in classic_before] == [('1', '2'), ('1', '3'), ('2', '3')], 'the old function reports the three classic pairs')
 
     q(sql)
-    proof = re.search(r'^-- @live-proof: (.*);$', sql, re.M).group(1)
+    proof = re.search(r'^-- @live-proof: (.*)$', sql, re.M).group(1)
     check(q(proof + ';') == 't', 'the live proof is true after install')
     check(q(sql, ok=False).returncode != 0, 'a replay fails closed')
 
