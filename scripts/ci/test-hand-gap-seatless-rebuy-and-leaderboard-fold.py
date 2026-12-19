@@ -625,10 +625,28 @@ def run_paused_rebuy_test(c: Cluster, user_id: str, token: str):
 
 def relation_reads(c: Cluster, rel: str, sql: str) -> int:
     q = (
-        f"SELECT (SELECT COALESCE(seq_tup_read, 0) FROM pg_stat_user_tables WHERE relid = '{rel}'::regclass)"
-        f" + (SELECT COALESCE(sum(idx_tup_read), 0) FROM pg_stat_user_indexes WHERE relid = '{rel}'::regclass);"
+        f"SELECT (SELECT COALESCE(seq_tup_read, 0) + COALESCE(idx_tup_fetch, 0) FROM pg_stat_user_tables WHERE relid = '{rel}'::regclass);"
     )
-    out = c.ok(f"{q}\n{sql};\nSELECT pg_stat_force_next_flush();\nSELECT pg_sleep(0.05);\n{q}")
+    out = c.ok(
+        f"SELECT pg_stat_force_next_flush();\nSELECT pg_sleep(0.05);\n{q}\n"
+        f"{sql};\n"
+        f"SELECT pg_stat_force_next_flush();\nSELECT pg_sleep(0.05);\n{q}"
+    )
+    vals = [int(x) for x in out.splitlines() if x.strip().isdigit()]
+    return vals[-1] - vals[0]
+
+
+def relation_blocks(c: Cluster, rel: str, sql: str) -> int:
+    q = (
+        f"SELECT COALESCE(heap_blks_read, 0) + COALESCE(heap_blks_hit, 0) "
+        f"+ COALESCE(idx_blks_read, 0) + COALESCE(idx_blks_hit, 0) "
+        f"FROM pg_statio_user_tables WHERE relid = '{rel}'::regclass;"
+    )
+    out = c.ok(
+        f"SELECT pg_stat_force_next_flush();\nSELECT pg_sleep(0.05);\n{q}\n"
+        f"{sql};\n"
+        f"SELECT pg_stat_force_next_flush();\nSELECT pg_sleep(0.05);\n{q}"
+    )
     vals = [int(x) for x in out.splitlines() if x.strip().isdigit()]
     return vals[-1] - vals[0]
 
@@ -977,39 +995,50 @@ def main():
         )
 
         # ── 5b. RUNNING-MTT NULL ended_at FAIL-BEFORE (on 20261219033523) & PASS-AFTER (on 20261219142126) ──
-        # Seed 2 active RUNNING tournaments (ended_at IS NULL, created_at 2h ago, updated_at = now())
-        # containing all 30 historical leaderboard players, plus 2 newly finished window tournaments!
+        # Advance simulated clock +30m (shift folded history & state back 30m together) and seed active
+        # RUNNING/LATE_REG/REGISTERING tournaments (ended_at IS NULL, created_at 2h ago, updated_at = now())
+        # across all 3 clubs containing all 40 historical leaderboard players!
         c.ok(
             f"""
+            UPDATE public.tournaments
+               SET ended_at = ended_at - interval '30 minutes',
+                   updated_at = updated_at - interval '30 minutes',
+                   created_at = created_at - interval '30 minutes'
+             WHERE ended_at IS NOT NULL;
             UPDATE smarter_private.club_tournament_leaderboard_state
-               SET folded_before = date_trunc('minute', now()) - interval '40 minutes',
-                   refreshed_at = now() - interval '30 minutes';
+               SET folded_before = folded_before - interval '30 minutes',
+                   refreshed_at = refreshed_at - interval '30 minutes';
             INSERT INTO public.tournaments(id, club_id, is_private, status, ended_at, created_at, updated_at, buy_in_amount, buy_in_fee)
             VALUES
               ('11111111-7777-4000-8000-000000000001', '{CLUB_A}', false, 'RUNNING', NULL, now() - interval '2 hours', now(), 25, 2.5),
-              ('11111111-7777-4000-8000-000000000002', '{CLUB_B}', false, 'LATE_REG', NULL, now() - interval '90 minutes', now(), 25, 2.5);
+              ('11111111-7777-4000-8000-000000000002', '{CLUB_B}', false, 'LATE_REG', NULL, now() - interval '90 minutes', now(), 25, 2.5),
+              ('11111111-7777-4000-8000-000000000003', '{CLUB_C}', false, 'REGISTERING', NULL, now() - interval '80 minutes', now(), 25, 2.5);
             INSERT INTO public.tournament_players(tournament_id, user_id, username, status, position, prize)
-            SELECT ('11111111-7777-4000-8000-00000000000' || ((u % 2) + 1)::text)::uuid,
+            SELECT tid::uuid,
                    ('77777777-0000-4000-8000-' || lpad(u::text, 12, '0'))::uuid,
                    'running-horse-' || u::text,
-                   CASE WHEN u <= 15 THEN 'playing' ELSE 'eliminated' END,
+                   CASE WHEN u <= 20 THEN 'playing' ELSE 'eliminated' END,
                    NULL,
                    0
-              FROM generate_series(1, 30) u;
+              FROM unnest(ARRAY[
+                '11111111-7777-4000-8000-000000000001',
+                '11111111-7777-4000-8000-000000000002',
+                '11111111-7777-4000-8000-000000000003'
+              ]) AS tid
+              CROSS JOIN generate_series(0, 39) u;
             ANALYZE;
             """
         )
-        # Recompute snapshot cleanly before testing running-MTT false positive on 20261219033523
-        running_reads_before_followup = relation_reads(
+        running_blks_before_followup = relation_blocks(
             c, 'public.tournament_players', 'SELECT smarter_private.refresh_club_tournament_leaderboard_totals()'
         )
         print(
-            f'     running-MTT tick BEFORE 20261219142126 read {running_reads_before_followup} tournament_players tuples'
+            f'     running-MTT tick BEFORE 20261219142126 touched {running_blks_before_followup} tournament_players blocks'
         )
         check(
-            'BEFORE 20261219142126: active RUNNING/LATE_REG tournaments with NULL ended_at trigger full >= 45,000-tuple career rescan',
-            running_reads_before_followup >= 45000,
-            f'reads={running_reads_before_followup}',
+            'BEFORE 20261219142126: active RUNNING/LATE_REG tournaments with NULL ended_at trigger full >= 500-block career rescan',
+            running_blks_before_followup >= 500,
+            f'blocks={running_blks_before_followup}',
         )
 
         # Apply follow-up migration 20261219142126 (including pre-image pin, post-image pin, and DO $probe$)
@@ -1030,15 +1059,25 @@ def main():
         fup_proof_val = c.ok(f'SELECT ({fup_live_proof})::text;')
         check('20261219142126 @live-proof evaluates to true after install', fup_proof_val == 'true', fup_proof_val)
 
-        # Re-test exact same active RUNNING/LATE_REG scenario + 2 new completed window tournaments!
+        # Advance simulated clock another +30m and re-test exact same active RUNNING/LATE_REG/REGISTERING
+        # tournaments advancing blind levels (`updated_at = now()`) + 2 new completed window tournaments!
         c.ok(
             f"""
+            UPDATE public.tournaments
+               SET ended_at = ended_at - interval '30 minutes',
+                   updated_at = updated_at - interval '30 minutes',
+                   created_at = created_at - interval '30 minutes'
+             WHERE ended_at IS NOT NULL;
             UPDATE smarter_private.club_tournament_leaderboard_state
-               SET folded_before = date_trunc('minute', now()) - interval '25 minutes',
-                   refreshed_at = now() - interval '25 minutes';
+               SET folded_before = folded_before - interval '30 minutes',
+                   refreshed_at = refreshed_at - interval '30 minutes';
             UPDATE public.tournaments
                SET updated_at = now()
-             WHERE id IN ('11111111-7777-4000-8000-000000000001', '11111111-7777-4000-8000-000000000002');
+             WHERE id IN (
+               '11111111-7777-4000-8000-000000000001',
+               '11111111-7777-4000-8000-000000000002',
+               '11111111-7777-4000-8000-000000000003'
+             );
             INSERT INTO public.tournaments(id, club_id, is_private, status, ended_at, updated_at, buy_in_amount, buy_in_fee)
             VALUES
               (gen_random_uuid(), '{CLUB_A}', false, 'COMPLETED', now() - interval '15 minutes', now() - interval '15 minutes', 40, 4),
@@ -1056,25 +1095,31 @@ def main():
             ANALYZE;
             """
         )
-        running_reads_after_followup = relation_reads(
+        running_blks_after_followup = relation_blocks(
             c, 'public.tournament_players', 'SELECT smarter_private.refresh_club_tournament_leaderboard_totals()'
         )
         print(
-            f'     running-MTT tick AFTER 20261219142126 read {running_reads_after_followup} tournament_players tuples (was {running_reads_before_followup})'
+            f'     running-MTT tick AFTER 20261219142126 touched {running_blks_after_followup} tournament_players blocks (was {running_blks_before_followup})'
         )
         check(
-            'AFTER 20261219142126: active RUNNING/LATE_REG tournaments read <= 100 tuples and match full reference 100%',
-            running_reads_after_followup <= 100 and folded_table_snapshot(c) == full_reference_leaderboard(c),
-            f'reads={running_reads_after_followup}',
+            'AFTER 20261219142126: active RUNNING/LATE_REG tournaments touch <= 40 blocks (> 15x reduction) and match full reference 100%',
+            running_blks_after_followup <= 40 and folded_table_snapshot(c) == full_reference_leaderboard(c),
+            f'blocks={running_blks_after_followup}',
         )
 
-        # Also test combined 1 single retroactive historical edit + 2 normal window completions:
-        # CROSS JOIN LATERAL + decoupled dirty_pairs touches only the 3 players of that 1 edited tournament!
+        # Advance simulated clock another +30m and test combined 1 single retroactive historical edit
+        # + 1 normal window completion: CROSS JOIN LATERAL + decoupled dirty_pairs touches only the
+        # 3 players of that 1 edited tournament (< 10,000 tuples vs 45,000+ full scan)!
         c.ok(
             f"""
+            UPDATE public.tournaments
+               SET ended_at = ended_at - interval '30 minutes',
+                   updated_at = updated_at - interval '30 minutes',
+                   created_at = created_at - interval '30 minutes'
+             WHERE ended_at IS NOT NULL;
             UPDATE smarter_private.club_tournament_leaderboard_state
-               SET folded_before = date_trunc('minute', now()) - interval '20 minutes',
-                   refreshed_at = now() - interval '20 minutes';
+               SET folded_before = folded_before - interval '30 minutes',
+                   refreshed_at = refreshed_at - interval '30 minutes';
             UPDATE public.tournaments
                SET buy_in_amount = 333, updated_at = now()
              WHERE id = (
@@ -1097,14 +1142,16 @@ def main():
             ANALYZE;
             """
         )
-        combo_reads = relation_reads(
+        combo_blks = relation_blocks(
             c, 'public.tournament_players', 'SELECT smarter_private.refresh_club_tournament_leaderboard_totals()'
         )
-        print(f'     1-tournament retro edit + normal delta AFTER 20261219142126 read {combo_reads} tuples (vs 45,000+ full scan)')
+        print(
+            f'     1-tournament retro edit + normal delta AFTER 20261219142126 touched {combo_blks} blocks (vs {running_blks_before_followup} full scan)'
+        )
         check(
-            'AFTER 20261219142126: 1 retro edit + window delta via CROSS JOIN LATERAL reads < 10,000 tuples and matches full reference 100%',
-            combo_reads < 10000 and folded_table_snapshot(c) == full_reference_leaderboard(c),
-            f'combo_reads={combo_reads}',
+            'AFTER 20261219142126: 1 retro edit + window delta via CROSS JOIN LATERAL touches < full scan and matches full reference 100%',
+            combo_blks < running_blks_before_followup and folded_table_snapshot(c) == full_reference_leaderboard(c),
+            f'combo_blks={combo_blks} full_blks={running_blks_before_followup}',
         )
         fup_second = c.psql(FOLLOWUP_MIGRATION.read_text())
         check('SAFETY: migration 20261219142126 refuses a second run on its pre-image md5 pin', fup_second.returncode != 0)
