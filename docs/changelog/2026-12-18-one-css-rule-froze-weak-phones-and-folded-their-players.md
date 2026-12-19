@@ -39,8 +39,11 @@ remove the cause.
 
 ## Fix
 
-- The rule is deleted. `ca-raising` hides the same row, set in a layout effect
-  (before the overlay's first paint) and held in React's own class string.
+- The rule is deleted. `ca-raising`, which the raise panel already set, hides
+  the same row, and React now keeps it in its own class string. A tap's effects
+  run before the next paint, so nothing flashes. Moving that effect to the
+  layout phase was tried and dropped: it made the desktop WebKit table rest an
+  all-in about 20px away (the post-it scene, 4 of 4 against 0 of 4 on main).
 - The shell hides `#root` with a sibling selector, `#prerender-landing ~ #root`.
 - The masthead line measures when its text or its box changes.
 - The dealer button searches when one of its inputs changes.

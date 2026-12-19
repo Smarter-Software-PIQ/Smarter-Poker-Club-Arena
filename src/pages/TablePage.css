@@ -5406,8 +5406,9 @@ button.post-bb-overlay-button {
   }
 }
 
-/* Hide the tools in the same paint as the sizing overlay. ActionPanel reports
-   its mode in a layout effect, so this class is on the page before that paint.
+/* Hide the tools in the same paint as the sizing overlay. A tap or a hotkey
+   opens it, and React runs the effects of one before the browser paints, so
+   ActionPanel's class is on the page by then.
    Never a `:has()` on `.table-page`: the browser then restyles the whole page
    for every change under it, and on a weak phone that froze the table for
    seconds at a time and folded the player (2026-12-18, hand 62825620;

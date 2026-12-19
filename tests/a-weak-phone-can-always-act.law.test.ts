@@ -73,11 +73,9 @@ describe('a change on the felt does not restyle the whole page', () => {
     expect([...found].filter((rule) => !MEASURED.includes(rule))).toEqual([]);
   });
 
-  it('the raise overlay is announced before paint, and React keeps the class', () => {
+  it('the raise overlay hides the tools through a class React keeps', () => {
     const panel = readFileSync(resolve(ROOT, 'src/components/table/ActionPanel.tsx'), 'utf8');
-    expect(panel).toMatch(
-      /useLayoutEffect\(\(\) => \{\s*const host = panelRootRef\.current\?\.closest\('\.table-page'\)/
-    );
+    expect(panel).toContain("host.classList.toggle('ca-raising', isRaiseMode);");
     const page = readFileSync(resolve(ROOT, 'src/pages/TablePage.tsx'), 'utf8');
     expect(page).toContain("${raisePanelOpen ? ' ca-raising' : ''}");
     const css = strip(readFileSync(resolve(ROOT, 'src/pages/TablePage.css'), 'utf8'));
