@@ -29345,6 +29345,7 @@ export class HorseLogic {
           // the pool's window needs (forced when short; one hand early only when priced).
           const poolFloor = lightningVpipFloorLimpOnlyInputs(gs, opts, isTournamentMode(gs))!;
           const forced = poolFloor.shortfallHands > 0;
+          const beforePoolLimp = decision;
           const limpOnly =
             forced || poolFloor.preempt
               ? vpipFloorLimpOnlyStep(
@@ -29367,9 +29368,14 @@ export class HorseLogic {
           if (tele) {
             noteFire('lightning_vpip_floor_limp_only_seen');
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
-            if (limpOnly.receipt === 'vpip_floor_limp_only_limp')
+            if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
               noteFire('lightning_vpip_floor_limp_only_limp');
-            else if (limpOnly.receipt === 'vpip_floor_limp_only_fold_kept')
+              noteDecisionRuleReceipt(
+                'lightning_vpip_floor_limp_only_limp',
+                beforePoolLimp,
+                decision
+              );
+            } else if (limpOnly.receipt === 'vpip_floor_limp_only_fold_kept')
               noteFire('lightning_vpip_floor_limp_only_fold_kept');
             else if (limpOnly.receipt === 'vpip_floor_limp_only_priced_out')
               noteFire('lightning_vpip_floor_limp_only_priced_out');
