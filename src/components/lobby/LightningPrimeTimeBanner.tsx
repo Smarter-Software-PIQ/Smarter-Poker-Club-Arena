@@ -128,7 +128,7 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
         data-testid="lightning-prime-time-alerts"
         onClick={() => void toggleAlerts()}
       >
-        {state.alerts ? 'Daily 5 PM Alert: On' : 'Daily 5 PM Alert: Off'}
+        {state.alerts ? 'Daily Lightning Alert: On' : 'Daily Lightning Alert: Off'}
       </button>
     </section>
   );

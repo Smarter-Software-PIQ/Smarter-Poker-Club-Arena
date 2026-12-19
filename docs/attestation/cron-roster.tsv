@@ -302,6 +302,12 @@
 #     and wagered per minute for the nightly report, and warns when people are
 #     not served inside the 17:00-23:00 Chicago window. It repairs nothing
 #     and moves no money. The argument is in that header.
+# 2026-12-19: 202 active unchanged, schedule updated:
+#   lightning-prime-time-live-alert-5m  */5 21-23 * * * -> */5 14-17,21-23 * * *
+#     altered via cron.alter_job by migration
+#     20261219193500 lightning_daily_half_one_ten_am_to_one_am: reaches
+#     09:55-10:30 Chicago (CST and CDT) for the 10:00-01:00 daily Lightning
+#     window (Dan 2026-12-19 13:26 Chicago) while keeping 16:55-17:30 covered.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -442,7 +448,7 @@ leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
 lightning-experience-rollup-5m	3-58/5 * * * *
 lightning-prime-time-check-5m	1-56/5 * * * *
-lightning-prime-time-live-alert-5m	*/5 21-23 * * *
+lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *

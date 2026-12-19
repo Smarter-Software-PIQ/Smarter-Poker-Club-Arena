@@ -84,12 +84,17 @@ describe('the evening has one source of truth', () => {
     expect(table.body).toContain("(x.s ->> 'tapering')::boolean");
   });
 
-  it('the taper is not active: demand, the ON line and the floor check end at 23:00', () => {
+  it('the taper is not active: demand, the ON line and the floor check end at ends_local', () => {
     const state = newestBody('fn_lightning_prime_time_state');
+    // 20261219193500 generalizes the clock to modular seconds-since-start so
+    // overnight windows (10:00-01:00) work identically: active stops at
+    // win_sec (ends_local) and tapering begins at m.since_start >= m.win_sec.
     expect(state.body).toMatch(
-      /l\.t >= r\.starts_local - make_interval\(mins => r\.ramp_minutes\) AND l\.t < r\.ends_local AS active/
+      /m\.since_start < m\.win_sec\s+OR \(c\.ramp_sec > 0 AND \(86400\.0 - m\.since_start\) <= c\.ramp_sec\) AS active/
     );
-    expect(state.body).toMatch(/r\.taper_minutes > 0 AND l\.t >= r\.ends_local/);
+    expect(state.body).toMatch(
+      /r\.taper_minutes > 0\s+AND m\.since_start >= m\.win_sec\s+AND \(m\.since_start - m\.win_sec\) < c\.taper_sec AS tapering/
+    );
   });
 });
 
