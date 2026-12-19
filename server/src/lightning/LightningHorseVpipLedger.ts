@@ -124,24 +124,25 @@ interface Sitting {
 
 export class LightningHorseVpipLedger {
   private readonly sittings = new Map<string, Sitting>();
-  private firstActivityAt: number | null = null;
+  private readonly startedAt: number;
 
   constructor(
     private readonly maxSittings = LIGHTNING_HORSE_VPIP_LEDGER_MAX_SITTINGS,
     private readonly now: () => number = Date.now,
     private readonly carryoverMs = LIGHTNING_HORSE_VPIP_CARRYOVER_MS
-  ) {}
+  ) {
+    this.startedAt = this.now();
+  }
 
   private touch(poolSessionId: string): Sitting {
     const at = this.now();
-    if (this.firstActivityAt === null) this.firstActivityAt = at;
     let row = this.sittings.get(poolSessionId);
     if (!row) {
       row = {
         hands: 0,
         vpipHands: 0,
         recent: [],
-        fromFirstHand: at - this.firstActivityAt > this.carryoverMs,
+        fromFirstHand: at - this.startedAt > this.carryoverMs,
       };
     }
     // Re-insert so the Map's order is least recently used first.
