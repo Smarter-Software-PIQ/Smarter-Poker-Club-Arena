@@ -3793,13 +3793,52 @@ export abstract class ServerTableEngineBase {
   }
   /** Existing accepted settlement calls this with its exact committed hand UUID.
    * The SQL evidence check is authoritative; local completion is insufficient. */
-  async finishF06AcceptedHand(handNumber: string, evidenceId: string): Promise<void> {
+  async finishF06AcceptedHand(
+    handNumber: string,
+    evidenceId: string,
+    envelopeReceipt?: unknown
+  ): Promise<void> {
     const permit = this.f06CurrentPermit;
     if (!permit || permit.binding.hand_number !== handNumber)
       throw new Error('f06_hand_identity_mismatch');
-    await permit.finish('accepted', evidenceId);
+    // The envelope's own transaction read this permit back as accepted
+    // (acceptFinishReceipt checks every field finish() checks). Anything less
+    // sends fn_f06_finish_hand, the authoritative door, exactly as before.
+    if (envelopeReceipt === undefined || !permit.acceptFinishReceipt(envelopeReceipt, evidenceId))
+      await permit.finish('accepted', evidenceId);
     if (this.f06CurrentPermit !== permit) throw new Error('f06_permit_replaced');
     this.f06CurrentPermit = null;
+  }
+  /**
+   * What the settlement barrier asks the envelope to read back for the
+   * accepted finish of `handNumber`, or null when this engine holds no
+   * attempted permit for exactly that hand (then nothing extra is asked).
+   */
+  f06AcceptedFinishRequest(
+    handNumber: string
+  ): { tournamentId: string; leaseGeneration: string; permitId: string } | null {
+    // Asking for the read-back is never a reason the envelope is not sent:
+    // anything but this hand's own live permit asks for nothing.
+    const permit = this.f06CurrentPermit;
+    if (
+      !permit ||
+      permit.binding?.hand_number !== handNumber ||
+      typeof permit.acceptedFinishRequest !== 'function'
+    )
+      return null;
+    return permit.acceptedFinishRequest();
+  }
+  /**
+   * The envelope's extra arguments for hand `handNumber`: the F06 read-back
+   * when this engine holds that hand's attempted permit, otherwise none (the
+   * envelope is then asked exactly as before).
+   */
+  protected f06EnvelopeOptions(
+    handNumber: number
+  ): [] | [{ f06Finish: { tournamentId: string; leaseGeneration: string; permitId: string } }] {
+    if (!this.f06CurrentPermit || !Number.isSafeInteger(handNumber) || handNumber < 0) return [];
+    const f06Finish = this.f06AcceptedFinishRequest(String(handNumber));
+    return f06Finish ? [{ f06Finish }] : [];
   }
 
   private tournamentMovePauseExpiryTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();

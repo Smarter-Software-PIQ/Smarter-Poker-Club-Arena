@@ -101,6 +101,7 @@ const F06_LIFECYCLE_RPCS = new Set([
 ]);
 const HAND_COMMIT_RPCS = new Set([
   'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_process_hand_post_commit_obligations_with_f06_receipt',
   'record_hand_history',
   'insert_hole_cards',
   'save_hand_state_snapshot',

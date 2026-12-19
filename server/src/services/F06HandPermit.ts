@@ -339,6 +339,56 @@ export class F06HandPermit {
       throw new Error('f06_finish_unproven');
   }
   /**
+   * THE ACCEPTED FINISH RIDES THE ENVELOPE (2026-12-17, hand-boundary round
+   * trips). What the settlement barrier asks the post-commit envelope to read
+   * back, in the envelope's own transaction, so the accepted finish needs no
+   * round trip of its own. The SQL door
+   * (fn_ca_process_hand_post_commit_obligations_with_f06_receipt) reads this
+   * exact permit after the envelope committed it to `accepted` and reports it
+   * only when the writer generation's lease is current; this never writes.
+   */
+  acceptedFinishRequest(): {
+    tournamentId: string;
+    leaseGeneration: string;
+    permitId: string;
+  } | null {
+    if (this.phase !== 'attempted') return null;
+    return {
+      tournamentId: this.binding.tournament_id,
+      leaseGeneration: this.writerGeneration,
+      permitId: this.binding.permit_id,
+    };
+  }
+  /**
+   * The accepted finish proved by the envelope's receipt instead of a second
+   * call to fn_f06_finish_hand. Every check finish('accepted') makes on its
+   * answer is made here on the receipt, field for field, and the receipt must
+   * also say the writer's lease was current when it was read. False (never a
+   * throw) when the receipt is absent or proves less: the caller then sends
+   * fn_f06_finish_hand exactly as before, so any doubt takes the old door.
+   */
+  acceptFinishReceipt(receipt: unknown, evidenceId: string): boolean {
+    if (!uuid.test(evidenceId) || this.phase !== 'attempted' || !this.current()) return false;
+    const row = receipt as Record<string, unknown> | null;
+    const b = this.binding;
+    return Boolean(
+      row &&
+      typeof row === 'object' &&
+      row.ok === true &&
+      row.lease_current === true &&
+      row.lease_generation_checked === this.writerGeneration &&
+      row.tournament_id === b.tournament_id &&
+      row.generation === b.lease_generation &&
+      row.custody_id === b.custody_id &&
+      row.evidence_id === evidenceId &&
+      row.permit_id === b.permit_id &&
+      row.table_id === b.table_id &&
+      row.lifecycle === b.lifecycle &&
+      row.hand_number === b.hand_number &&
+      row.state === 'accepted'
+    );
+  }
+  /**
    * Called by the exact preparation's finally block after it relinquishes the
    * start boundary without attempting a controller. The irreversible local
    * fence precedes transport; only the exact durable receipt frees admission.

@@ -99,7 +99,11 @@ describe('an accepted hand cannot outrun its durable post-commit obligations', (
     // Only the drain loses the lease term. The reflection fence is untouched.
     expect(barrier).toContain('postCommitStateCanReflect = this.lifecycleCanMutate();');
 
-    expect(barrier).toContain('await processHandPostCommitObligations(v_handHistoryId)');
+    // The hand's own envelope; the F06 read-back arguments ride along when
+    // this engine holds the hand's permit (theHandBoundaryCountsItsRoundTrips).
+    expect(barrier).toMatch(
+      /await processHandPostCommitObligations\(\s*v_handHistoryId(,\s*\.\.\.this\.f06EnvelopeOptions\(snap\.handNumber\))?\s*\)/
+    );
     expect(barrier).toContain('if (!obligationsApplied)');
     expect(barrier).toContain('return;');
     expect(barrier).toContain('post_commit_stack_refresh_failed');

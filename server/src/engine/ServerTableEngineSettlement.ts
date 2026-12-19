@@ -3509,7 +3509,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       while (!obligationsApplied && mayStillDrain()) {
         attempt++;
         try {
-          const outcome = await processHandPostCommitObligations(v_handHistoryId);
+          /* THE ACCEPTED F06 FINISH RIDES THE ENVELOPE (2026-12-17). The
+             envelope's transaction already moves this hand's permit to
+             `accepted` (zzzz_f06_accepted_hand); asked here, it also reads
+             that permit back, so finishF06AcceptedHand below needs no second
+             round trip when the receipt proves it. One serial PostgREST trip
+             less on every tournament hand's settlement barrier. */
+          const outcome = await processHandPostCommitObligations(
+            v_handHistoryId,
+            ...this.f06EnvelopeOptions(snap.handNumber)
+          );
           if (outcome.ok !== true) {
             throw new Error(`post-commit obligations refused (${outcome.reason ?? 'unknown'})`);
           }
@@ -3519,7 +3528,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             if (!Number.isSafeInteger(snap.handNumber) || snap.handNumber < 0)
               throw new Error('f06_hand_number_precision');
             try {
-              await this.finishF06AcceptedHand(String(snap.handNumber), v_handHistoryId);
+              await this.finishF06AcceptedHand(
+                String(snap.handNumber),
+                v_handHistoryId,
+                outcome.f06_finish
+              );
             } catch (error) {
               // The completed-envelope transaction also accepts the exact F06
               // permit (f06_accept_hand). Losing local custody after its reply
