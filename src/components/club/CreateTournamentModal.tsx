@@ -33,6 +33,13 @@ import { MttCreatorReview } from '../tournament/MttCreatorReview';
 import { inspectSchedule, reviewSchedule } from '../../utils/mttScheduleReview';
 import { localStartProblem, registrationDeadlineProblem } from '../../lib/mttCreatorVersions';
 import DayScheduleEditor from '../tournament/DayScheduleEditor';
+import FlightScheduleEditor from '../tournament/FlightScheduleEditor';
+import {
+  buildFlightPlan,
+  defaultFlightPlanDraft,
+  MULTI_FLIGHT_CAPABILITY,
+  type SealedFlightPlanBody,
+} from '../../utils/multiFlightSchedule';
 import { usePlatformCapability } from '../../hooks/usePlatformCapability';
 import {
   buildStagePlan,
@@ -230,6 +237,11 @@ export default function CreateTournamentModal({
   }, [clubId, unionId]);
   const [multiDayMtt, setMultiDayMtt] = useState(false);
   const [stagePlan, setStagePlan] = useState(defaultStagePlanDraft);
+  // Day 1 flights (multi-flight-v1): offered only while its own capability is
+  // available, on top of multi-day.
+  const multiFlightGate = usePlatformCapability(isFixedCategory ? null : MULTI_FLIGHT_CAPABILITY);
+  const [dayOneFlights, setDayOneFlights] = useState(false);
+  const [flightPlan, setFlightPlan] = useState(defaultFlightPlanDraft);
   const fieldCap = isSngOrSpin ? fieldCapFor(maxPlayers) : null;
   const [blindSpeed, setBlindSpeed] = useState<'turbo' | 'regular' | 'deepStack' | 'custom'>(
     'turbo'
@@ -1296,8 +1308,30 @@ export default function CreateTournamentModal({
         tournamentConfig.mttEntryHash = await mttEntryHash(entryCode);
         if (!isCurrent()) return;
       }
-      let sealedPlan: SealedStagePlanBody | null = null;
-      if (multiDayMtt) {
+      let sealedPlan: SealedStagePlanBody | SealedFlightPlanBody | null = null;
+      if (multiDayMtt && dayOneFlights) {
+        if (isFixedCategory || multiDayGate !== 'available' || multiFlightGate !== 'available')
+          throw new Error('Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.');
+        if (
+          startTimeMode !== 'scheduled' ||
+          effectiveScheduleEnabled ||
+          restartMinutes !== null ||
+          generateSatellites
+        )
+          throw new Error(
+            'Schedule A Single Flight Event Without Recurrence, Restarts Or Automatic Satellites.'
+          );
+        const result = buildFlightPlan(flightPlan, {
+          day1StartUtc: startTime.toISOString(),
+          addOnOffered: effectiveAddOnAvailable,
+          entryLevels: Math.max(
+            tournamentConfig.lateRegistrationLevels || 0,
+            tournamentConfig.rebuyLevels || 0
+          ),
+        });
+        if (!result.ok) throw new Error(result.message);
+        sealedPlan = result.plan;
+      } else if (multiDayMtt) {
         if (isFixedCategory || multiDayGate !== 'available')
           throw new Error('Multi-Day Play Is Unavailable For This Event. Turn It Off To Continue.');
         if (
@@ -2760,12 +2794,33 @@ export default function CreateTournamentModal({
                         ? 'Multi-Day Availability Could Not Be Verified.'
                         : 'Multi-Day Play Is Unavailable For This Event.'}
                 </span>
-                {multiDayMtt && multiDayGate === 'available' && (
-                  <DayScheduleEditor
-                    value={stagePlan}
-                    onChange={setStagePlan}
+                {multiDayMtt && multiDayGate === 'available' && multiFlightGate === 'available' && (
+                  <>
+                    <Toggle
+                      label="Day 1 Flights"
+                      value={dayOneFlights}
+                      onChange={setDayOneFlights}
+                    />
+                    <span className={styles.helperText}>
+                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry; Re-Enter A Later Flight Only After Busting.
+                    </span>
+                  </>
+                )}
+                {multiDayMtt && multiDayGate === 'available' && dayOneFlights && multiFlightGate === 'available' ? (
+                  <FlightScheduleEditor
+                    value={flightPlan}
+                    onChange={setFlightPlan}
                     day1StartLocal={previewStart}
                   />
+                ) : (
+                  multiDayMtt &&
+                  multiDayGate === 'available' && (
+                    <DayScheduleEditor
+                      value={stagePlan}
+                      onChange={setStagePlan}
+                      day1StartLocal={previewStart}
+                    />
+                  )
                 )}
               </div>
             )}

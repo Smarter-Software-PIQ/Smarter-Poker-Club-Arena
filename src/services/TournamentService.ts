@@ -81,6 +81,7 @@ import { readCommittedTournamentBlinds } from '../utils/committedTournamentBlind
 import type { Tournament, TournamentPlayer } from '../types/database.types';
 import type { TournamentGameVariant } from '../config/tournamentVariants';
 import { reportError } from '../utils/errorReporter';
+import { FLIGHT_REFUSAL_MESSAGES, flightRefusalMessage } from '../utils/multiFlightSchedule';
 import { computePlacePrize } from '../lib/payoutMath';
 import {
   mysteryBountyCreationOptions,
@@ -248,6 +249,9 @@ const REGISTER_REASON_TEXT: Record<string, string> = {
   // Five Free Buy tickets a day (owner, 2026-11-06): the redeem refuses inside
   // the registration transaction, so nothing was charged and a retry cannot pass.
   ...FREE_BUY_TICKET_REFUSAL_TEXT,
+  // Multi-flight events (MULTI-DAY-DESIGN.md 12): tickets and add-ons are not
+  // offered, and one live entry per player.
+  ...FLIGHT_REFUSAL_MESSAGES,
 };
 
 /**
@@ -257,7 +261,11 @@ const REGISTER_REASON_TEXT: Record<string, string> = {
  * the PostgREST `error` renders "Insufficient chips" as a successful buy-in.
  */
 export function registerReasonText(reason: string | undefined): string {
-  return REGISTER_REASON_TEXT[reason ?? ''] ?? `Could not register (${reason ?? 'unknown'})`;
+  return (
+    REGISTER_REASON_TEXT[reason ?? ''] ??
+    flightRefusalMessage(reason) ??
+    `Could not register (${reason ?? 'unknown'})`
+  );
 }
 
 function unregisterReasonText(reason: string | undefined): string {
