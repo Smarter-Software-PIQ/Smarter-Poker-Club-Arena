@@ -21,9 +21,10 @@
  *     (#10796: 2.1 -> 1.7 for nine-seat) with no test reading them, and the
  *     browser checks asserted only "bigger than 1x".
  *  6. (2026-12-18) The full-ring art was matched to whoever sat in the bottom
- *     chair. With that chair open on a watched CASH table the match fell back
- *     to a side chair's compact 52px slot, so one player standing up shrank
- *     all eight portraits from 140 to 88.4. Only tournaments were handled.
+ *     chair. With that chair open on a watched CASH table (or any 7/8/10-seat
+ *     dense phone ring where SeatSlot.css also compacts side seats to 52px)
+ *     the match fell back to a side chair's compact 52px slot, so one player
+ *     standing up shrank all portraits from 140 to 88.4.
  *
  * The approved sizes live in src/components/table/mobileAvatarSize.ts. Making
  * one smaller means editing that file and this law in the same commit, on
@@ -149,9 +150,15 @@ describe('LAW: phone avatars never ratchet smaller', () => {
     expect(fixedRailBustLimit(narrow, 60, viewport, board, 2, Infinity)).toBeGreaterThan(1);
   });
 
-  it.each(['', ' table-page--tournament'])(
-    'an open bottom chair never shrinks the full ring (page class "table-page%s")',
-    async (format) => {
+  it.each([
+    ['7', ''],
+    ['8', ''],
+    ['9', ''],
+    ['9', ' table-page--tournament'],
+    ['10', ''],
+  ])(
+    'an open bottom chair never shrinks a %s-seat dense phone ring (page class "table-page%s")',
+    async (seats, format) => {
       vi.stubGlobal('matchMedia', () => ({
         matches: true,
         addEventListener: () => {},
@@ -165,10 +172,11 @@ describe('LAW: phone avatars never ratchet smaller', () => {
           }) as unknown as CanvasRenderingContext2D
       );
       // The slots SeatSlot.css declares on a 528px felt: the bottom chair is
-      // 0.158 of the felt (a third larger again in a tournament, which the
-      // match divides back out), every other chair its compact 52px.
+      // 0.158 of the felt (a third larger again on a 9-seat tournament, which
+      // nineSeatHeroArtRatio divides back out), every other chair on 7..10-seat
+      // portrait phones its compact 52px.
       const FELT = 528;
-      const bottomSlot = FELT * 0.158 * (format ? 4 / 3 : 1);
+      const bottomSlot = FELT * 0.158 * (format && seats === '9' ? 4 / 3 : 1);
       const scales = async (bottomSeated: boolean) => {
         const chair = (bottom: boolean, n: number) =>
           `<div class="seat-wrapper${bottom ? ' seat-wrapper--hero' : ''}">` +
@@ -178,7 +186,7 @@ describe('LAW: phone avatars never ratchet smaller', () => {
           '</div>';
         const page = document.createElement('div');
         page.className = `table-page${format}`;
-        page.dataset.seats = '9';
+        page.dataset.seats = seats;
         page.dataset.hero = 'false';
         page.innerHTML = `<div class="table-scaler">${[0, 1, 2].map((n) => chair(n === 0, n)).join('')}</div>`;
         document.body.append(page);

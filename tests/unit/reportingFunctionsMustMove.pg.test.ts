@@ -401,6 +401,12 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
     const FEEDER = 'f0000000-0000-4000-8000-000000000001';
     const MAIN_4 = 'f0000000-0000-4000-8000-000000000004';
     const MAIN_1 = 'f0000000-0000-4000-8000-000000000005';
+    // Relative UTC fixture day (2 days ago) so the 30-day lookback window in
+    // ca_player_hand_grid_by_club(..., 30, ...) never ages out on future dates.
+    const fixtureDate = new Date(Date.now() - 2 * 86_400_000);
+    const nextDate = new Date(fixtureDate.getTime() + 86_400_000);
+    const FIXTURE_DAY = fixtureDate.toISOString().slice(0, 10);
+    const NEXT_DAY = nextDate.toISOString().slice(0, 10);
 
     ok(`
       INSERT INTO public.tables (id, club_id, union_id, tournament_id) VALUES
