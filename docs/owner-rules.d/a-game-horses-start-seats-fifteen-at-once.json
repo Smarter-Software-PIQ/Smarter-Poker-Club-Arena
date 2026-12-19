@@ -5,5 +5,6 @@
   "wordsKind": "verbatim",
   "date": "2026-12-18",
   "dateSource": "stated in the law",
-  "law": "tests/a-game-horses-start-seats-fifteen-at-once.law.test.ts"
+  "law": "tests/a-game-horses-start-seats-fifteen-at-once.law.test.ts",
+  "alsoCitedBy": ["server/src/services/aHorseStartedGameFillsWithoutEnginePacing.law.test.ts"]
 }
