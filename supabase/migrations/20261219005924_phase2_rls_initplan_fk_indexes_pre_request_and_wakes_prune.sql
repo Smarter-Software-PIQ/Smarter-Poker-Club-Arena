@@ -385,4 +385,13 @@ END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_prune_tournament_manager_wakes(interval, integer) FROM PUBLIC, anon, authenticated, service_role;
 
+-- @probe-for: public.fn_ca_prune_tournament_manager_wakes
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_prune_tournament_manager_wakes(interval '3650 days', 1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
