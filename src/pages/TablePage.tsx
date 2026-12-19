@@ -34230,6 +34230,15 @@ function LiveTablePage({
                       : null
                   }
                   isTournament={tableState.isTournament}
+                  isTopTenPercentStack={
+                    tableState.isTournament &&
+                    tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
+                    tournamentDockSnapshot?.topTenPercentStackCutoff != null &&
+                    tournamentDockSnapshot.topTenPercentStackCutoff > 0 &&
+                    !!displayPlayer &&
+                    !displayPlayer.stackPending &&
+                    displayPlayer.stack >= tournamentDockSnapshot.topTenPercentStackCutoff
+                  }
                   bountyValue={seatBounty.value}
                   bountyIsMystery={seatBounty.mystery}
                   /* THE GRID THIS TABLE PAYS ON (2026-09-20). `arenaAsset` has
