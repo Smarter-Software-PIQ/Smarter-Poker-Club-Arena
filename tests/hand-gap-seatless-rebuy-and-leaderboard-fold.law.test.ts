@@ -135,7 +135,7 @@ describe('tournament hand-gap seatless rebuy lock, incremental fold, and F06 rec
         'AFTER: incremental monoid window delta matches full-history reference query 100%'
       );
       expect(harness).toContain(
-        'AFTER 20261219142126: active RUNNING/LATE_REG tournaments read <= 100 tuples and match full reference 100%'
+        'AFTER 20261219142126: active RUNNING/LATE_REG tournaments touch <= 40 blocks (> 15x reduction) and match full reference 100%'
       );
       return;
     }
