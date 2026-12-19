@@ -2446,6 +2446,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       balanceStage: {
         if (this.eliminationSweepCursor.nextStage > 5) break balanceStage;
+        if (!addOnStageServedParked && !isMaintenanceFrozen()) {
+          await this.serveParkedBoundaryBalanceWithinSweep();
+          if (sweepStopped()) return;
+        }
         // A tournament break freezes seat movement as well as dealing. A
         // balance operation closes one live seat and opens another, so it may
         // only run after the same maintenance predicate used by the table
@@ -2458,10 +2462,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         const redrivesBeforeBalance = this.urgentRedrivesRequested;
         this.noteEliminationSweepStep('checkTableBalance');
         if (!isMaintenanceFrozen()) {
-          if (!addOnStageServedParked) {
-            await this.serveParkedBoundaryBalanceWithinSweep();
-            if (sweepStopped()) return;
-          }
           let progress: TournamentBalanceProgress | void;
           let balancePass = 0;
           do {
