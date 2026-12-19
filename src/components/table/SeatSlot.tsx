@@ -319,6 +319,8 @@ export interface SeatSlotProps {
   actionClock?: ActionClockStore;
   bigBlind?: number;
   isTournament?: boolean;
+  /** True only in tournaments when this seat's stack is in the top 10% of active players. */
+  isTopTenPercentStack?: boolean;
   bountyValue?: number;
   /**
    * THE GRID THE BOUNTY IS PAID ON (2026-09-20).
@@ -951,6 +953,7 @@ export const SeatSlot = memo(
       // removing it from every call site is a bigger change than it is worth.
       sitOutAt,
       entryWait = null,
+      isTopTenPercentStack = false,
       bountyValue,
       bountyUnitCents,
       bountyIsMystery,
@@ -3808,7 +3811,7 @@ export const SeatSlot = memo(
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
-            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={player.stackPending}
             text={
               player.stackPending
@@ -4316,6 +4319,7 @@ export const SeatSlot = memo(
     if (prev.position !== next.position) return false;
     if (prev.killMarker !== next.killMarker) return false;
     if (prev.isTournament !== next.isTournament) return false;
+    if (prev.isTopTenPercentStack !== next.isTopTenPercentStack) return false;
     if (prev.foldCommitted !== next.foldCommitted) return false;
     if (prev.bigBlind !== next.bigBlind) return false;
     if (prev.bountyValue !== next.bountyValue) return false;
