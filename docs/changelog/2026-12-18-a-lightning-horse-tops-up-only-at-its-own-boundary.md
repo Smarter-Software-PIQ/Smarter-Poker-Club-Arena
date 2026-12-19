@@ -21,3 +21,11 @@ One helper, `releasedAtThisBoundary`, decides who a settlement releases, and bot
 `server/src/lightning/aLightningHorseTopsUpOnlyAtItsOwnBoundary.law.test.ts` fails on the old code (3 of 3) and pins that the boundary report reads the helper and never the participants map. The October test that pinned the old listing (`LightningTopUp.test.ts`) now pins the new rule.
 
 Engine change: rides the next certified three-hourly engine cutover after merge.
+
+## Second fix on this branch: a Lightning horse is steered by the window it is judged by
+
+Measured by the refill lane (read-only, 2026-12-18 4:10-6:25 PM CST): about 90% of pool departures are the pool VPIP judge's evictions (PLO4 140 of 153 closed sessions, NLH 62 of 71); median PLO sitting 11 minutes. That is both the pool losing players mid-evening and an unrealistic session length.
+
+Why it broke: `LightningHorseVpipLedger` (2026-11-18/19) was written while no pool judge existed and said that when one was built the Horse's line "must then follow the judge's mode". The judge arrived four days later (#11766: 25% over a rolling 30 eligible hands, 10 grace) and the Horse's floor input kept the table's ten-hand window (`vpip_window` 10 on both ruled games). A Horse steered over ten hands is evicted over thirty.
+
+Now: `LightningHandHost.horseVpipFloorFor` passes the judge's own policy (`resolveLightningPoolVpipPolicy`, the reader `evaluatePoolVpipFloor` uses) to `lightningHorseVpipFloorInput`; with the judge switched off for a pool the table window stands. Held by `aLightningHorseIsSteeredByThePoolJudgesWindow.law.test.ts` (3 of 5 fail on the old code; the other two pin the judge's contract). The steering itself (`lightningVpipFloorLimpOnly`) is a Horse option registered on_shadow and not in the active runtime settings on production (read 2026-12-18): switching it on belongs to the Horse option owners, one option at a time, and is requested in the coordination inbox. Until then this change is inert in production and corrects the window the moment the option is on.

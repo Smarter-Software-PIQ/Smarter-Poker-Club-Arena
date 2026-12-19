@@ -223,6 +223,7 @@ import {
 } from './LightningHorseVpipLedger.js';
 import {
   classifyLightningPreflopParticipation,
+  isLightningPoolVpipJudgeEnabled,
   lightningPoolVpipJudge,
   resolveLightningPoolVpipPolicy,
   type LightningPoolVpipJudge,
@@ -3778,7 +3779,18 @@ export class LightningHandHost {
     try {
       const ledger = this.deps.horseVpipLedger ?? lightningHorseVpipLedger;
       const sitting = this.participants.get(userId)?.poolSessionId;
-      return lightningHorseVpipFloorInput(this.rules, (hands) => ledger.readWindow(sitting, hands));
+      // Steered by the contract it is judged by: the pool judge's floor and
+      // window when the judge runs this pool (evaluatePoolVpipFloor reads the
+      // same resolveLightningPoolVpipPolicy), else the table's own.
+      const judged =
+        this.deps.vpipJudge === null || !isLightningPoolVpipJudgeEnabled()
+          ? null
+          : resolveLightningPoolVpipPolicy(this.rules);
+      return lightningHorseVpipFloorInput(
+        this.rules,
+        (hands) => ledger.readWindow(sitting, hands),
+        judged
+      );
     } catch {
       return null;
     }
