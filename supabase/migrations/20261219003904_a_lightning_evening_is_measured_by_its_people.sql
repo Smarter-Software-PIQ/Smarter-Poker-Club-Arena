@@ -138,7 +138,7 @@ ALTER TABLE public.cash_lightning_person_session ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cash_lightning_game_minute ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cash_lightning_person_hand, public.cash_lightning_person_session,
               public.cash_lightning_game_minute, public.cash_lightning_experience_state
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.cash_lightning_person_hand, public.cash_lightning_person_session,
                 public.cash_lightning_game_minute, public.cash_lightning_experience_state TO service_role;
 

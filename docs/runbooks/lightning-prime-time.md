@@ -248,7 +248,7 @@ rehearsal by hand: `g workflow run lightning-afternoon-rehearsal.yml --ref main`
 candidate cannot serve the next engine cycle, so the cycle keeps the current
 engine. Critical. Raised within minutes of the refusal by
 `.github/workflows/backup-certification-refusal-reaches-the-alerts.yml`
-(on every completed Backup Engine run, plus a 15-minute backstop) through
+(on every completed Backup Engine run) through
 `fn_lightning_ops_notice('backup_certification', <sha>, 'failed', <reason>)`;
 the run also fails with the reason as its error annotation. A later certified
 candidate closes every open refusal.
