@@ -169,8 +169,13 @@ GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_table_admissions() TO service_ro
 -- @probe-for: public.fn_cash_horse_start_unpaced_tables
 -- @probe-for: public.fn_cash_hourly_table_admissions
 -- Bounded by the open floor; production holds over a million tournament tables.
+-- The whole-floor answer is read ONCE and every table is compared with it. Read
+-- inside the loop it was one pass per open table: 45 ms each on production for
+-- 113 tables at 19:40 CST on 2026-12-18, 5 to 8 s of this file's 8 s limit.
 DO $probe$
-DECLARE r record;
+DECLARE
+  r record;
+  v_floor uuid[] := ARRAY(SELECT u.table_id FROM public.fn_cash_horse_start_unpaced_tables() u);
 BEGIN
   IF public.fn_cash_horse_start_unpaced(gen_random_uuid()) OR public.fn_cash_horse_start_unpaced(NULL) THEN
     RAISE EXCEPTION 'probe_unknown_table_is_never_unpaced';
@@ -183,7 +188,7 @@ BEGIN
               AND NOT coalesce(t.is_deleted, false) AND coalesce(t.lifecycle, '') <> 'closed'
               AND t.status IN ('waiting', 'running', 'active') LOOP
     IF public.fn_cash_horse_start_unpaced(r.id)
-       IS DISTINCT FROM EXISTS (SELECT 1 FROM public.fn_cash_horse_start_unpaced_tables() u WHERE u.table_id = r.id) THEN
+       IS DISTINCT FROM (r.id = ANY (v_floor)) THEN
       RAISE EXCEPTION 'probe_table_and_floor_answers_differ:%', r.id;
     END IF;
   END LOOP;
