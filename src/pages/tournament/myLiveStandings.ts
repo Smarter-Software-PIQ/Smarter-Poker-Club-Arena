@@ -22,31 +22,44 @@ export async function readMyLiveStandings(owner: string, ids: string[], signal: 
     let total: number | null = null;
     let loaded = 0;
     for (let page = 0; page < 10 && !signal.aborted; page++) {
+      // Fetch page 0 without `{ count: 'exact' }` so single-page (< 1000 row)
+      // personal tournament batches execute `tournament_players_public` once
+      // instead of twice; request exact count only when pagination spills past
+      // page 0 to verify cross-page field stability.
       const { data, error, count } = await supabase
         .from('tournament_players_public')
-        .select('tournament_id, user_id, chips', { count: 'exact' })
+        .select('tournament_id, user_id, chips', page > 0 ? { count: 'exact' } : undefined)
         .in('tournament_id', batch)
         .in('status', ['registered', 'playing'])
         .order('id', { ascending: true })
         .range(loaded, loaded + 999)
         .abortSignal(signal);
-      if (error || !data) throw error || new Error('Standings unavailable');
-      if (
-        count === null ||
-        !Number.isSafeInteger(count) ||
-        count < 0 ||
-        count > 10000 ||
-        (total !== null && total !== count)
-      )
-        break;
-      total = count;
+      if (error || !Array.isArray(data)) throw error || new Error('Standings unavailable');
+      if (page > 0) {
+        if (
+          count === null ||
+          count === undefined ||
+          !Number.isSafeInteger(count) ||
+          count < loaded ||
+          count > 10000 ||
+          (total !== null && total !== count)
+        ) {
+          total = null;
+          break;
+        }
+        total = count;
+      }
       for (const row of data) {
         const field = fields.get(row.tournament_id) ?? [];
         field.push(row);
         fields.set(row.tournament_id, field);
       }
       loaded += data.length;
-      if (loaded >= count || !data.length) break;
+      if (page === 0 && data.length < 1000) {
+        total = loaded;
+        break;
+      }
+      if (data.length < 1000 || (total !== null && loaded >= total)) break;
     }
     if (signal.aborted || loaded !== total) continue;
     for (const id of batch) {
@@ -124,15 +137,23 @@ export async function readPublicWinners(
   for (let offset = 0; offset < ids.length; offset += 50) {
     if (signal.aborted) return new Map<string, string[]>();
     const batch = ids.slice(offset, offset + 50);
-    const { data, error, count } = await supabase
+    const { data, error } = await supabase
       .from('tournament_players_public')
-      .select('tournament_id, username', { count: 'exact' })
+      .select('tournament_id, username')
       .in('tournament_id', batch)
       .eq('position', 1)
       .limit(1000)
       .abortSignal(signal);
-    if (error || !data) throw error || new Error('Tournament winners unavailable');
-    if (data.length !== count) continue;
+    if (error || !Array.isArray(data)) throw error || new Error('Tournament winners unavailable');
+    if (data.length >= 1000) {
+      const headRes = await supabase
+        .from('tournament_players_public')
+        .select('id', { count: 'exact', head: true })
+        .in('tournament_id', batch)
+        .eq('position', 1)
+        .abortSignal(signal);
+      if (headRes.error || headRes.count !== data.length) continue;
+    }
     for (const row of data) {
       if (
         !batch.includes(row.tournament_id) ||

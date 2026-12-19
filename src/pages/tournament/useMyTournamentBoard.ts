@@ -206,13 +206,30 @@ export function useMyTournamentBoard(
   }, [owner, ticketKey, revision, ticketRevision]);
 
   const [winners, setWinners] = useState(new Map<string, string[]>());
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+  const completedWinnersKey = events
+    .filter((t) => t.status === 'COMPLETED')
+    .map((t) => {
+      const row = t as TicketEvent & {
+        is_private?: boolean | null;
+        format_contract?: unknown;
+        variant?: string;
+        tournamentType?: string;
+        satellite_target_id?: string | null;
+        satellite_target?: string | null;
+      };
+      return `${row.id}:${String(row.is_private ?? '')}:${String(row.format_contract ?? '')}:${row.variant ?? ''}:${row.tournamentType ?? ''}:${row.satellite_target_id ?? ''}:${row.satellite_target ?? ''}`;
+    })
+    .join('|');
   useEffect(() => {
-    if (!events.some((t) => t.status === 'COMPLETED')) {
+    if (!completedWinnersKey) {
       setWinners((previous) => (previous.size ? new Map() : previous));
       return;
     }
+    const snapshot = eventsRef.current;
     const controller = new AbortController();
-    void runWithRequestDeadline((signal) => readPublicWinners(events, signal), {
+    void runWithRequestDeadline((signal) => readPublicWinners(snapshot, signal), {
       signal: controller.signal,
     }).then(
       (rows) => {
@@ -226,7 +243,7 @@ export function useMyTournamentBoard(
       }
     );
     return () => controller.abort();
-  }, [events, revision]);
+  }, [completedWinnersKey, revision]);
 
   const [standings, setStandings] = useState<Awaited<ReturnType<typeof readMyLiveStandings>>>(
     new Map()

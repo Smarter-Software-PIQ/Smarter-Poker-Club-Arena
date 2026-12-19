@@ -29,8 +29,9 @@ export {
 };
 
 export interface ReadTournamentStandingsOptions {
-  /** Only request PostgREST's extra COUNT(*) query when explicitly needed; full
-   * keyset pagination already yields the exact row count in `rows.length`. */
+  /** Only request PostgREST's extra head COUNT(*) query on multi-page fields
+   * when explicitly needed; single-page (< pageSize) reads already yield the
+   * exact single-snapshot row count in `rows.length`. */
   includeExactCount?: boolean;
   /** Optional override for transient statement-timeout retry backoff (tests). */
   retryDelayMs?: number;
@@ -40,18 +41,26 @@ export interface ReadTournamentStandingsOptions {
    * `0` preserves uncached reads for event-driven reloads and unit fixtures.
    */
   maxAgeMs?: number;
+  /** Optional per-page row limit (1..1000, default 1000). */
+  pageSize?: number;
+  /** Optional upper bound on fetched pages; when hit at full pageSize, resolves
+   * total count via lightweight `head: true` count and sets `truncated`. */
+  maxPages?: number;
 }
 
 type StandingsReadResult = {
   data: Record<string, unknown>[] | null;
   error: unknown;
   count: number | null;
+  truncated?: boolean;
 };
 
 interface InFlightStandingsEntry {
   tournamentId: string;
   activeOnly: boolean;
   includeExactCount: boolean;
+  pageSize: number;
+  maxPages: number;
   columns: ReadonlySet<string>;
   promise: Promise<StandingsReadResult>;
   controller: AbortController;
@@ -68,12 +77,16 @@ function findReusableInFlight(
   requestedCols: ReadonlySet<string>,
   activeOnly: boolean,
   includeExactCount: boolean,
+  pageSize: number,
+  maxPages: number,
   now: number
 ): InFlightStandingsEntry | null {
+  if (Number.isFinite(maxPages) || pageSize !== 1000) return null;
   for (const entry of inFlightStandings.values()) {
     if (entry.tournamentId !== tournamentId) continue;
     if (entry.controller.signal.aborted) continue;
     if (now - entry.createdAt >= IN_FLIGHT_DEDUP_TTL_MS) continue;
+    if (Number.isFinite(entry.maxPages) || entry.pageSize !== 1000) continue;
     if (includeExactCount && !entry.includeExactCount) continue;
     // A full-field (activeOnly=false) read can serve an activeOnly=true caller
     // when it includes `status` so we can filter active rows locally.
@@ -124,20 +137,26 @@ async function fetchTournamentStandingsPages(
   projection: string,
   activeOnly: boolean,
   includeExactCount: boolean,
+  pageSize: number,
+  maxPages: number,
   signal: AbortSignal,
   options?: ReadTournamentStandingsOptions
-): Promise<StandingsReadResult> {
+): Promise<{ result: StandingsReadResult; singlePageSnapshot: boolean }> {
   const rows: Record<string, unknown>[] = [];
-  const pageSize = 1000;
   let count: number | null = null;
   let cursor: string | null = null;
+  let pagesFetched = 0;
+  // Never attach `{ count: 'exact' }` to row-fetching `.select(projection)`
+  // queries on `tournament_players_public`: PostgREST (`Prefer: count=exact`)
+  // executes the view twice even when page 0 returns `< pageSize` rows (>99.5%
+  // of tournaments), where `rows.length` is already the exact atomic count.
   const buildPageQuery = () => {
     // The public view, not the table: it answers a closed person's username
     // with the scrubbed profile's label, and the table hides those rows from
     // ordinary readers, so standings read here keep every placement.
     let query = supabase
       .from('tournament_players_public')
-      .select(projection, cursor === null && includeExactCount ? { count: 'exact' } : undefined)
+      .select(projection)
       .eq('tournament_id', tournamentId)
       .order('id', { ascending: true })
       .limit(pageSize);
@@ -145,6 +164,51 @@ async function fetchTournamentStandingsPages(
     if (activeOnly) query = query.in('status', ['playing', 'registered']);
     return query;
   };
+  const fetchHeadExactCount = async (): Promise<{ count: number | null; error: unknown }> => {
+    let headResult;
+    for (let retryIdx = 0; retryIdx < 2; retryIdx += 1) {
+      try {
+        let countQuery = supabase
+          .from('tournament_players_public')
+          .select('id', { count: 'exact', head: true })
+          .eq('tournament_id', tournamentId);
+        if (activeOnly) countQuery = countQuery.in('status', ['playing', 'registered']);
+        headResult = await runWithRequestDeadline(
+          (requestSignal) => countQuery.abortSignal(requestSignal),
+          { signal }
+        );
+      } catch (error) {
+        return {
+          count: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+      if (headResult.error && retryIdx === 0 && isServerTerminatedRosterTimeout(headResult.error)) {
+        const delayMs =
+          typeof options?.retryDelayMs === 'number'
+            ? options.retryDelayMs
+            : computeRosterRetryDelay(0, 350, 1_500);
+        try {
+          await waitForTransientReadRetry(delayMs, signal);
+        } catch (abortErr) {
+          return {
+            count: null,
+            error: abortErr instanceof Error ? abortErr : new Error(String(abortErr)),
+          };
+        }
+        continue;
+      }
+      break;
+    }
+    if (!headResult || headResult.error || typeof headResult.count !== 'number') {
+      return {
+        count: null,
+        error: headResult?.error ?? new Error('Tournament standings count unavailable'),
+      };
+    }
+    return { count: headResult.count, error: null };
+  };
+
   for (;;) {
     let result;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -155,9 +219,12 @@ async function fetchTournamentStandingsPages(
         });
       } catch (error) {
         return {
-          data: null,
-          error: error instanceof Error ? error : new Error(String(error)),
-          count: null,
+          result: {
+            data: null,
+            error: error instanceof Error ? error : new Error(String(error)),
+            count: null,
+          },
+          singlePageSnapshot: false,
         };
       }
       if (result.error && attempt === 0 && isServerTerminatedRosterTimeout(result.error)) {
@@ -169,9 +236,12 @@ async function fetchTournamentStandingsPages(
           await waitForTransientReadRetry(delayMs, signal);
         } catch (abortErr) {
           return {
-            data: null,
-            error: abortErr instanceof Error ? abortErr : new Error(String(abortErr)),
-            count: null,
+            result: {
+              data: null,
+              error: abortErr instanceof Error ? abortErr : new Error(String(abortErr)),
+              count: null,
+            },
+            singlePageSnapshot: false,
           };
         }
         continue;
@@ -180,27 +250,72 @@ async function fetchTournamentStandingsPages(
     }
     if (!result || result.error) {
       return {
-        data: null,
-        error: result?.error ?? new Error('Tournament standings unavailable'),
-        count: null,
+        result: {
+          data: null,
+          error: result?.error ?? new Error('Tournament standings unavailable'),
+          count: null,
+        },
+        singlePageSnapshot: false,
       };
     }
-    if (!Array.isArray(result.data))
-      return { data: null, error: new Error('Tournament standings unavailable'), count: null };
-    // A cursor-filtered count is only the remaining suffix, not field size.
-    if (cursor === null) count = result.count;
+    if (!Array.isArray(result.data)) {
+      return {
+        result: { data: null, error: new Error('Tournament standings unavailable'), count: null },
+        singlePageSnapshot: false,
+      };
+    }
+    pagesFetched += 1;
     const page = result.data as unknown as Record<string, unknown>[];
     rows.push(...page);
     if (page.length < pageSize) {
-      return { data: rows, error: null, count: count ?? rows.length };
+      return {
+        result: {
+          data: rows,
+          error: null,
+          count: count ?? rows.length,
+          truncated: false,
+        },
+        singlePageSnapshot: pagesFetched === 1,
+      };
+    }
+    if (pagesFetched >= maxPages) {
+      const headRes = await fetchHeadExactCount();
+      if (headRes.error || headRes.count === null) {
+        return {
+          result: { data: null, error: headRes.error, count: null },
+          singlePageSnapshot: false,
+        };
+      }
+      return {
+        result: {
+          data: rows,
+          error: null,
+          count: headRes.count,
+          truncated: headRes.count > rows.length,
+        },
+        singlePageSnapshot: false,
+      };
     }
     const lastId = page[page.length - 1]?.id;
     if (typeof lastId !== 'string' || !lastId || (cursor !== null && lastId <= cursor)) {
       return {
-        data: null,
-        error: new Error('Tournament standings cursor unavailable'),
-        count: null,
+        result: {
+          data: null,
+          error: new Error('Tournament standings cursor unavailable'),
+          count: null,
+        },
+        singlePageSnapshot: false,
       };
+    }
+    if (includeExactCount && count === null) {
+      const headRes = await fetchHeadExactCount();
+      if (headRes.error || headRes.count === null) {
+        return {
+          result: { data: null, error: headRes.error, count: null },
+          singlePageSnapshot: false,
+        };
+      }
+      count = headRes.count;
     }
     cursor = lastId;
   }
@@ -226,12 +341,25 @@ export async function readTournamentStandings(
     };
   }
   const includeExactCount = options?.includeExactCount === true;
+  const effectivePageSize =
+    typeof options?.pageSize === 'number' && Number.isFinite(options.pageSize)
+      ? Math.max(1, Math.min(1000, Math.trunc(options.pageSize)))
+      : 1000;
+  const effectiveMaxPages =
+    typeof options?.maxPages === 'number' &&
+    Number.isFinite(options.maxPages) &&
+    options.maxPages > 0
+      ? Math.max(1, Math.trunc(options.maxPages))
+      : Number.POSITIVE_INFINITY;
+  const isUnboundedDefaultPage = effectivePageSize === 1000 && !Number.isFinite(effectiveMaxPages);
   const maxAgeMs =
-    typeof options?.maxAgeMs === 'number' && Number.isFinite(options.maxAgeMs)
+    isUnboundedDefaultPage &&
+    typeof options?.maxAgeMs === 'number' &&
+    Number.isFinite(options.maxAgeMs)
       ? Math.max(0, options.maxAgeMs)
       : 0;
   const requestedCols = parseStandingsProjectionColumns(projection);
-  const dedupKey = `${tournamentId}\0${activeOnly ? '1' : '0'}\0${includeExactCount ? '1' : '0'}\0${projection}`;
+  const dedupKey = `${tournamentId}\0${activeOnly ? '1' : '0'}\0${includeExactCount ? '1' : '0'}\0${effectivePageSize}\0${Number.isFinite(effectiveMaxPages) ? effectiveMaxPages : 'all'}\0${projection}`;
   const now = Date.now();
   const cached = readReusableStandingsTtlCache(
     tournamentId,
@@ -250,8 +378,15 @@ export async function readTournamentStandings(
     now - entry.createdAt >= IN_FLIGHT_DEDUP_TTL_MS
   ) {
     entry =
-      findReusableInFlight(tournamentId, requestedCols, activeOnly, includeExactCount, now) ??
-      undefined;
+      findReusableInFlight(
+        tournamentId,
+        requestedCols,
+        activeOnly,
+        includeExactCount,
+        effectivePageSize,
+        effectiveMaxPages,
+        now
+      ) ?? undefined;
   }
   let entryKey = dedupKey;
   if (!entry) {
@@ -260,6 +395,8 @@ export async function readTournamentStandings(
       tournamentId,
       activeOnly,
       includeExactCount,
+      pageSize: effectivePageSize,
+      maxPages: effectiveMaxPages,
       columns: requestedCols,
       controller,
       refCount: 0,
@@ -269,18 +406,23 @@ export async function readTournamentStandings(
         projection,
         activeOnly,
         includeExactCount,
+        effectivePageSize,
+        effectiveMaxPages,
         controller.signal,
         options
       )
-        .then((res) => {
-          writeStandingsTtlCacheEntry(
-            dedupKey,
-            tournamentId,
-            activeOnly,
-            includeExactCount,
-            requestedCols,
-            res
-          );
+        .then(({ result: res, singlePageSnapshot }) => {
+          if (isUnboundedDefaultPage) {
+            writeStandingsTtlCacheEntry(
+              dedupKey,
+              tournamentId,
+              activeOnly,
+              includeExactCount,
+              requestedCols,
+              res,
+              includeExactCount || singlePageSnapshot
+            );
+          }
           return res;
         })
         .catch((error) => ({
