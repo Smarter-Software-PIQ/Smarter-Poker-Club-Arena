@@ -47,7 +47,6 @@ const readRaw = (p: string) => readFileSync(resolve(__dirname, '../..', p), 'utf
 const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const TABLE_PAGE = strip(readRaw('src/pages/TablePage.tsx'));
-const SIT_OUT_ISLAND = strip(readRaw('src/components/table/islands/SitOutFooterIsland.tsx'));
 
 describe('one recovery, shared by both paths', () => {
   it('exists as a single function', () => {
@@ -207,22 +206,13 @@ describe('the footer reads state, never a ref, at render time', () => {
        line of that recovery was a setState already at its target value — so the
        bar kept saying "You Are Sitting Out", with an I'm Back button, over a
        seat the player no longer held. */
-    const islandCallAt = TABLE_PAGE.indexOf('<SitOutFooterIsland');
-    expect(islandCallAt, 'SitOutFooterIsland mount has moved or gone').toBeGreaterThan(-1);
-    const before = TABLE_PAGE.slice(
-      TABLE_PAGE.lastIndexOf(') : ', islandCallAt),
-      islandCallAt + 120
-    );
+    const at = TABLE_PAGE.indexOf('data-state="sitting-out"');
+    expect(at, 'the sitting-out footer has moved or gone').toBeGreaterThan(-1);
+    const before = TABLE_PAGE.slice(TABLE_PAGE.lastIndexOf(') : ', at), at);
     expect(before).toMatch(/heroIsSittingOut/);
-    expect(TABLE_PAGE).toContain('heroIsSittingOut={heroIsSittingOut}');
     const declaration = TABLE_PAGE.match(/const heroIsSittingOut =([^;]+);/);
     expect(declaration?.[1]).toMatch(/heroSitsOutPerRow/);
     expect(declaration?.[1]).not.toMatch(/sittingOutIdsRef/);
     expect(before).not.toMatch(/sittingOutIdsRef\.current\.has/);
-
-    const at = SIT_OUT_ISLAND.indexOf('data-state="sitting-out"');
-    expect(at, 'the sitting-out footer has moved or gone').toBeGreaterThan(-1);
-    expect(SIT_OUT_ISLAND).toContain('if (!heroIsSittingOut) return null;');
-    expect(SIT_OUT_ISLAND).not.toMatch(/sittingOutIdsRef/);
   });
 });

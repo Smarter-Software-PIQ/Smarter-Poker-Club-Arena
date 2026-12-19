@@ -197,6 +197,11 @@ import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
 import '../styles/reducedFx.css';
 import { shouldSkipIdleModalPrefetch, useReducedFxSync } from '../utils/reducedFxSync';
+import {
+  clearCachedLobbyTablePreviews,
+  readLobbyTablePreview,
+  rememberLobbyTablePreviews,
+} from '../utils/lobbyTablePreviewCache';
 import { readCachedSettings } from '../hooks/useUserTableSettings';
 import { useBackgroundMemoryShedder } from '../hooks/useBackgroundMemoryShedder';
 import { engineSocketMux, isMuxEnabled } from '../services/EngineSocketMux';
@@ -274,8 +279,8 @@ import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 const ShareInviteSheet = lazyWithRetry(() => import('../components/club/ShareInviteSheet'));
+import GameLobbyPanel from '../components/lobby/GameLobbyPanel';
 // ── Phase 2: React.lazy secondary modal & drawer code-splitting ──────────────
-const GameLobbyPanel = lazy(() => import('../components/lobby/GameLobbyPanel'));
 const BBJInfoModal = lazy(() => import('../components/bbj/BBJInfoModal'));
 const CreatePrivateMatchModal = lazy(() =>
   import('../components/lobby/CreatePrivateMatchModal').then((m) => ({
@@ -851,24 +856,6 @@ const ClubHomePage = memo(function ClubHomePage({
 });
 
 export default ClubHomePage;
-
-function buildLobbyTablePreviewFromSource(
-  source: { tables: TableData[]; club: ClubData | null },
-  targetTableId: string
-) {
-  const row = source.tables.find((t) => t.id === targetTableId);
-  if (!row) return undefined;
-  return {
-    tableId: row.id,
-    name: row.name || source.club?.name || 'Loading...',
-    smallBlind: row.small_blind,
-    bigBlind: row.big_blind,
-    maxPlayers: row.max_players || 6,
-    gameVariant: row.game_variant || 'NLH',
-    minBuyIn: row.min_buy_in ?? 0,
-    maxBuyIn: row.max_buy_in ?? 0,
-  };
-}
 
 const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
@@ -5021,7 +5008,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         return;
       }
       const warmLobbyModals = () => {
-        if (!cancelled) void import('../components/lobby/GameLobbyPanel');
+        if (!cancelled) void import('../components/bbj/BBJInfoModal');
       };
       if (typeof window.requestIdleCallback === 'function') {
         idleHandle = window.requestIdleCallback(warmLobbyModals, { timeout: 2000 });
@@ -5039,6 +5026,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   }, [isVisible]);
 
   useBackgroundMemoryShedder(() => {
+    clearCachedLobbyTablePreviews();
     setShowBBJInfo(false);
     setFiltersOpen(false);
     setShowShareSheet(false);
@@ -5053,10 +5041,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     }
   });
 
-  const lobbyPreviewSourceRef = useRef({ tables, club });
-  lobbyPreviewSourceRef.current = { tables, club };
-  const clubIdOverrideRef = useRef(clubIdOverride);
-  clubIdOverrideRef.current = clubIdOverride;
+  useEffect(() => {
+    rememberLobbyTablePreviews(tables, club?.name);
+  }, [tables, club?.name]);
 
   const handleViewCashTable = useCallback(
     async (tableId: string) => {
@@ -5074,10 +5061,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           // Routed lobbies unmount on entry; closing them first can race their
           // game-query sync against the table navigation.
           if (clubIdOverride) setPanelOpen(false);
-          const tablePreview = buildLobbyTablePreviewFromSource(
-            lobbyPreviewSourceRef.current,
-            tableId
-          );
+          const tablePreview = readLobbyTablePreview(tableId);
           navigate(`/table/${tableId}`, tablePreview ? { state: { tablePreview } } : undefined);
         }
       } catch (error) {
@@ -5112,7 +5096,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          player's pool session or takes them through the Cluster's join. */
       if (row?.cluster_id && isLightningMode(row.cluster_mode)) {
         // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
-        if (clubIdOverrideRef.current) setPanelOpen(false);
+        if (clubIdOverride) setPanelOpen(false);
         navigate(lightningJoinRoute(row.cluster_id));
         return;
       }
@@ -5148,27 +5132,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               const waitDest = r.table_id || tableId;
               warmTable(waitDest);
               setPanelOpen(false);
-              const waitPreview = buildLobbyTablePreviewFromSource(
-                lobbyPreviewSourceRef.current,
-                waitDest
-              );
-              navigate(
-                `/table/${waitDest}`,
-                waitPreview ? { state: { tablePreview: waitPreview } } : undefined
-              );
+              navigate(`/table/${waitDest}`);
               return;
             }
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            const destPreview = buildLobbyTablePreviewFromSource(
-              lobbyPreviewSourceRef.current,
-              dest
-            );
-            navigate(
-              `/table/${dest}`,
-              destPreview ? { state: { tablePreview: destPreview } } : undefined
-            );
+            navigate(`/table/${dest}`);
           } catch (err) {
             if (!gameEntryScope.active) return;
             reportError(err, 'ClubHomePage.joinCashGame', { gameId });
@@ -5190,7 +5160,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         const entry = tablesRef.current.find((t) => t.id === tableId);
         navigate(`/table/${tableId}`, {
           state: {
-            tablePreview: buildLobbyTablePreviewFromSource(lobbyPreviewSourceRef.current, tableId),
             initialTableState: entry
               ? {
                   tableId: entry.id,
@@ -7346,72 +7315,70 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           selected game; closes on Escape, backdrop, or the X)
       ═══════════════════════════════════════════════════════════════════ */}
       {panelOpen && selectedEntry && clubId && (
-        <Suspense fallback={null}>
-          <GameLobbyPanel
-            embedded={Boolean(clubIdOverride)}
-            entry={selectedEntry}
-            clubId={clubId}
-            inviteCode={clubInviteCode}
-            currentUserId={currentUserId}
-            waitlisted={
-              waitlistedTableIds.has(selectedEntry.id) ||
-              Boolean(selectedEntry.game && waitlistedTableIds.has(selectedEntry.game.id))
-            }
-            seated={
-              seatedTableIds.has(selectedEntry.id) ||
-              Boolean(selectedEntry.game && seatedTableIds.has(selectedEntry.game.id))
-            }
-            registered={registeredTournamentIds.has(selectedEntry.id)}
-            /* `deletingTableId` was set in three places and read in none, so a
-               table delete showed no busy state anywhere; `isRegisteringMtt`
-               came out of useTournamentRegistration and was likewise never
-               used, so the Register CTA had no pending state of its own. Both
-               feed the panel's busy flag now, which is the control that was
-               built for exactly this. */
-            busy={
-              actionBusy ||
-              preparingCashTable ||
-              waitlistActionBusy ||
-              isRegisteringMtt ||
-              deletingTableId !== null
-            }
-            onClose={() => {
-              gameEntryScope.preparation?.abort();
-              setPanelOpen(false);
-            }}
-            onJoinTable={handleJoinTable}
-            onViewCashTable={handleViewCashTable}
-            seatsClosedLabel={arenaSeatsClosedLabel}
-            registrationClosedLabel={arenaRegistrationClosedLabel}
-            onWaitlistToggle={handleLobbyWaitlistToggle}
-            onRegister={handleRegister}
-            onUnregister={handleUnregister}
-            onSpinJoin={(t, variant) => {
-              setPanelOpen(false);
-              spinQuickJoin({ id: t.id, name: t.name, buy_in_amount: t.buy_in_amount }, variant);
-            }}
-            /* THE TICK FOR STAFF (Dan 2026-09-05): a club's staff read the
-               controller's last tick on a must-move game's lobby panel. Same
-               test as the notice board's editability. */
-            staff={isOwner || isClubStaff(userRole)}
-            canDelete={
-              (isOwner || userRole === 'admin' || userRole === 'co_owner') &&
-              selectedEntry.players === 0 &&
-              /* resolvedClubId, not clubId (2026-08-28 audit). On a `/clubs/:slug`
-                 route `clubId` is the SLUG while `raw.club_id` is a UUID, so this
-                 comparison was always false and the owner's table-close button
-                 was silently absent from the panel for every game that carries a
-                 club_id — which is all of them. The resolved UUID is in scope and
-                 is what every other comparison in this file uses. */
-              (!(selectedEntry.raw as any).club_id ||
-                (selectedEntry.raw as any).club_id === resolvedClubId)
-            }
-            onDeleteTable={(id) => {
-              setPanelOpen(false);
-              setDeleteTableConfirm({ show: true, tableId: id, tableName: selectedEntry.name });
-            }}
-          />
-        </Suspense>
+        <GameLobbyPanel
+          embedded={Boolean(clubIdOverride)}
+          entry={selectedEntry}
+          clubId={clubId}
+          inviteCode={clubInviteCode}
+          currentUserId={currentUserId}
+          waitlisted={
+            waitlistedTableIds.has(selectedEntry.id) ||
+            Boolean(selectedEntry.game && waitlistedTableIds.has(selectedEntry.game.id))
+          }
+          seated={
+            seatedTableIds.has(selectedEntry.id) ||
+            Boolean(selectedEntry.game && seatedTableIds.has(selectedEntry.game.id))
+          }
+          registered={registeredTournamentIds.has(selectedEntry.id)}
+          /* `deletingTableId` was set in three places and read in none, so a
+             table delete showed no busy state anywhere; `isRegisteringMtt`
+             came out of useTournamentRegistration and was likewise never
+             used, so the Register CTA had no pending state of its own. Both
+             feed the panel's busy flag now, which is the control that was
+             built for exactly this. */
+          busy={
+            actionBusy ||
+            preparingCashTable ||
+            waitlistActionBusy ||
+            isRegisteringMtt ||
+            deletingTableId !== null
+          }
+          onClose={() => {
+            gameEntryScope.preparation?.abort();
+            setPanelOpen(false);
+          }}
+          onJoinTable={handleJoinTable}
+          onViewCashTable={handleViewCashTable}
+          seatsClosedLabel={arenaSeatsClosedLabel}
+          registrationClosedLabel={arenaRegistrationClosedLabel}
+          onWaitlistToggle={handleLobbyWaitlistToggle}
+          onRegister={handleRegister}
+          onUnregister={handleUnregister}
+          onSpinJoin={(t, variant) => {
+            setPanelOpen(false);
+            spinQuickJoin({ id: t.id, name: t.name, buy_in_amount: t.buy_in_amount }, variant);
+          }}
+          /* THE TICK FOR STAFF (Dan 2026-09-05): a club's staff read the
+             controller's last tick on a must-move game's lobby panel. Same
+             test as the notice board's editability. */
+          staff={isOwner || isClubStaff(userRole)}
+          canDelete={
+            (isOwner || userRole === 'admin' || userRole === 'co_owner') &&
+            selectedEntry.players === 0 &&
+            /* resolvedClubId, not clubId (2026-08-28 audit). On a `/clubs/:slug`
+               route `clubId` is the SLUG while `raw.club_id` is a UUID, so this
+               comparison was always false and the owner's table-close button
+               was silently absent from the panel for every game that carries a
+               club_id — which is all of them. The resolved UUID is in scope and
+               is what every other comparison in this file uses. */
+            (!(selectedEntry.raw as any).club_id ||
+              (selectedEntry.raw as any).club_id === resolvedClubId)
+          }
+          onDeleteTable={(id) => {
+            setPanelOpen(false);
+            setDeleteTableConfirm({ show: true, tableId: id, tableName: selectedEntry.name });
+          }}
+        />
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════

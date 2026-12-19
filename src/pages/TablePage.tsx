@@ -831,6 +831,7 @@ import './TablePage.css';
 import '../styles/reducedFx.css';
 import '../components/tournament/TournamentHUD.css';
 import { shouldSkipIdleModalPrefetch, useReducedFxSync } from '../utils/reducedFxSync';
+import { readLobbyTablePreview } from '../utils/lobbyTablePreviewCache';
 import { useBackgroundMemoryShedder } from '../hooks/useBackgroundMemoryShedder';
 import { withNetworkBlipRetry, isNetworkBlipError } from '../utils/networkBlipRetry';
 import { SitOutFooterIsland } from '../components/table/islands/SitOutFooterIsland';
@@ -3193,10 +3194,7 @@ function LiveTablePage({
     const rawInit = location.state?.initialTableState;
     const init = rawInit && (!rawInit.tableId || rawInit.tableId === tableId) ? rawInit : undefined;
     const rawPreview = location.state?.tablePreview;
-    const preview =
-      rawPreview && (!rawPreview.tableId || rawPreview.tableId === tableId)
-        ? rawPreview
-        : undefined;
+    const preview = readLobbyTablePreview(tableId, rawPreview);
     const maxP = preview?.maxPlayers || init?.maxPlayers || 6;
     let b = '?/?';
     if (preview && Number(preview.smallBlind) > 0 && Number(preview.bigBlind) > 0) {
@@ -35489,24 +35487,32 @@ function LiveTablePage({
         heroIsSittingOut ? (
           /* SIT-OUT VISIBILITY 2026-08-21: whether the hero sat out from the
              settings panel or was force-sat-out after 3 straight timeouts,
-             the footer says so plainly and offers the way back. Carved into
-             SitOutFooterIsland so 1 Hz ticks never re-render TablePage. */
-          <SitOutFooterIsland
-            heroIsSittingOut={heroIsSittingOut}
-            sitOutSince={sitOutSince}
-            isTournament={tableState.isTournament}
-            isVisible={Boolean(isVisible)}
-            blindOff={Boolean(lightningSitOut.blindOff)}
-            subject={
-              disconnectStates[userId ?? '']?.sitOutReason === 'forced'
-                ? 'You Timed Out Two Times, So You Are Sitting Out'
-                : 'You Are Sitting Out'
-            }
-            ctaLabel={
-              disconnectStates[userId ?? '']?.sitOutReason === 'forced' ? 'Resume Play' : "I'm Back"
-            }
-            onSitBackIn={handleSitBackIn}
-          />
+             the footer says so plainly and offers the way back. The 1 Hz
+             countdown label is isolated inside SitOutFooterIsland so ticks
+             never re-render TablePage. */
+          <div className="spectator-footer-bar" data-state="sitting-out">
+            <SitOutFooterIsland
+              heroIsSittingOut={heroIsSittingOut}
+              sitOutSince={sitOutSince}
+              isTournament={tableState.isTournament}
+              isVisible={Boolean(isVisible)}
+              blindOff={Boolean(lightningSitOut.blindOff)}
+              subject={
+                disconnectStates[userId ?? '']?.sitOutReason === 'forced'
+                  ? 'You Timed Out Two Times, So You Are Sitting Out'
+                  : 'You Are Sitting Out'
+              }
+            />
+            <button
+              type="button"
+              className="spectator-footer-bar__cta"
+              onClick={() => void handleSitBackIn()}
+            >
+              {disconnectStates[userId ?? '']?.sitOutReason === 'forced'
+                ? 'Resume Play'
+                : "I'm Back"}
+            </button>
+          </div>
         ) : !tableState.isHandInProgress &&
           !isRabbitAvailable ? null : tableState.isHandInProgress &&
           (getPlayerAtSeat(tableState.heroSeat)?.status === 'folded' ||

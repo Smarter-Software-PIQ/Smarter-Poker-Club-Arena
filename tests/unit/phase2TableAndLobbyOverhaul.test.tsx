@@ -58,17 +58,20 @@ describe('Phase 2 Wave D Behavioral Suite: Islands, Shared 1Hz Clock, Online Ret
 
     function ParentHost() {
       parentRenders += 1;
-      const [label] = useState('You Are Sitting Out');
+      const [label] = useState<'You Are Sitting Out'>('You Are Sitting Out');
       return (
-        <SitOutFooterIsland
-          sitOutSince={sitOutSince}
-          isTournament={false}
-          isVisible={true}
-          blindOff={false}
-          subject={label}
-          ctaLabel="I'm Back"
-          onSitBackIn={onSitBackIn}
-        />
+        <div className="spectator-footer-bar" data-state="sitting-out">
+          <SitOutFooterIsland
+            sitOutSince={sitOutSince}
+            isTournament={false}
+            isVisible={true}
+            blindOff={false}
+            subject={label}
+          />
+          <button type="button" className="spectator-footer-bar__cta" onClick={onSitBackIn}>
+            I&apos;m Back
+          </button>
+        </div>
       );
     }
 

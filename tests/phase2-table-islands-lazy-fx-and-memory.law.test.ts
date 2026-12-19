@@ -24,6 +24,11 @@ import {
   recordTableReconnectDuration,
 } from '../src/utils/firstPartyPerfTelemetry';
 import { resolveReducedFxState, syncReducedFxAttribute } from '../src/utils/reducedFxSync';
+import {
+  clearCachedLobbyTablePreviews,
+  readLobbyTablePreview,
+  rememberLobbyTablePreviews,
+} from '../src/utils/lobbyTablePreviewCache';
 
 const ROOT = resolve(__dirname, '..');
 const readRepo = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -84,7 +89,6 @@ describe('Phase 2 Wave D Law: TablePage islands, React.lazy splitting, data-redu
     }
 
     for (const name of [
-      'GameLobbyPanel',
       'BBJInfoModal',
       'CreatePrivateMatchModal',
       'ConfirmModal',
@@ -186,9 +190,44 @@ describe('Phase 2 Wave D Law: TablePage islands, React.lazy splitting, data-redu
     expect(clubHome).toContain('engineSocketMux.prewarm(engineBaseUrl, token)');
     expect(clubHome).toContain("preloadRoute('/table/lobby-idle-prewarm')");
     expect(clubHome).toContain('tablePreview');
+    expect(clubHome).toContain('rememberLobbyTablePreviews(tables, club?.name)');
     expect(tablePage).toContain('location.state?.tablePreview');
+    expect(tablePage).toContain('readLobbyTablePreview(tableId, rawPreview)');
     expect(tablePage).toContain('withNetworkBlipRetry(readHoleCardsRow');
     expect(autoSeat).toContain('withNetworkBlipRetry(');
+
+    clearCachedLobbyTablePreviews();
+    rememberLobbyTablePreviews(
+      [
+        {
+          id: 'tbl-fast-1',
+          name: 'Main 1',
+          small_blind: 1,
+          big_blind: 2,
+          max_players: 6,
+          game_variant: 'PLO',
+          min_buy_in: 40,
+          max_buy_in: 200,
+        },
+      ],
+      'Shark Club'
+    );
+    expect(readLobbyTablePreview('tbl-fast-1')).toMatchObject({
+      tableId: 'tbl-fast-1',
+      name: 'Main 1',
+      smallBlind: 1,
+      bigBlind: 2,
+      maxPlayers: 6,
+      gameVariant: 'PLO',
+      minBuyIn: 40,
+      maxBuyIn: 200,
+    });
+    // Rejects mismatched navigation state tableId and falls back to cached table row
+    expect(
+      readLobbyTablePreview('tbl-fast-1', { tableId: 'other-table', name: 'Wrong Table' })?.name
+    ).toBe('Main 1');
+    clearCachedLobbyTablePreviews();
+    expect(readLobbyTablePreview('tbl-fast-1')).toBeUndefined();
 
     expect(isNetworkBlipError(new TypeError('Failed to fetch'))).toBe(true);
     expect(isNetworkBlipError(new TypeError('Load failed'))).toBe(true);
