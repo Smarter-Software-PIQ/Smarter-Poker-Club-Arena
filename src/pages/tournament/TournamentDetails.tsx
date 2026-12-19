@@ -2437,6 +2437,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         data-lobby-tab={inLobbyTab}
       >
         {recoveryNotice}
+        {closeButton}
         {privateInvite.element}
         {sitAndGoHold.element}
         {goneTournamentId && (
@@ -2522,7 +2523,6 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             </>
           }
           onInvite={() => void inviteToGame()}
-          close={closeButton}
           actions={tournamentAction('header')}
         />
 

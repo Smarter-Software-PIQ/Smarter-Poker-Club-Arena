@@ -156,6 +156,12 @@ const ALIASES: Record<string, string> = {
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
 
+export const NOTIFICATION_TYPE_CATALOG: readonly string[] = Object.freeze([
+  ...Object.keys(LABELS),
+  ...Object.keys(ALIASES),
+  ...UNGATED,
+]);
+
 export function listMutedNotificationTargets(
   mutedKeys: Iterable<string> | null | undefined
 ): NotificationMuteTarget[] {

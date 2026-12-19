@@ -34,6 +34,10 @@ import {
   setNotificationTypeEnabled,
   type NotificationMuteTarget,
 } from '../../lib/notificationTypeMute';
+import {
+  categoriseNotification,
+  formatNotificationDisplayText,
+} from '../../lib/notificationDisplay';
 
 interface Notification {
   id: string;
@@ -719,26 +723,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     setIsOpen(false);
   };
 
-  const getIcon = (type: string): string => {
-    switch (type) {
-      case 'achievement':
-        return '★';
-      case 'friend_request':
-        return '●';
-      case 'message':
-        return '◈';
-      case 'tournament':
-        return 'T';
-      case 'table_invite':
-        return '♠';
-      case 'payment':
-        return '◉';
-      case 'club':
-        return '♛';
-      default:
-        return '○';
-    }
-  };
+  const getIcon = (type: string, message?: string, data?: Record<string, unknown> | null): string =>
+    categoriseNotification(type, message, data).dropdownIcon;
 
   return (
     <div className={styles.container} ref={dropdownRef}>
@@ -914,10 +900,14 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                         transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
                       }}
                     >
-                      <span className={styles.icon}>{getIcon(n.type)}</span>
+                      <span className={styles.icon}>{getIcon(n.type, n.message, n.data)}</span>
                       <div className={styles.content}>
-                        <span className={styles.title}>{n.title}</span>
-                        <span className={styles.message}>{n.message}</span>
+                        <span className={styles.title}>
+                          {formatNotificationDisplayText(n.title, n.type, n.data)}
+                        </span>
+                        <span className={styles.message}>
+                          {formatNotificationDisplayText(n.message, n.type, n.data)}
+                        </span>
                         {isMuted && <span className={styles.mutedPill}>Muted</span>}
                       </div>
                       <div className={styles.meta}>
