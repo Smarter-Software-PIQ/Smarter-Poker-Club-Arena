@@ -439,19 +439,39 @@ $probe$;
 
 -- @probe-for: public.fn_lightning_prime_time_alert_send
 DO $probe$
-DECLARE r jsonb;
+DECLARE r jsonb; v_due timestamptz; v_quiet timestamptz;
 BEGIN
-  -- A fixed 16:55 Chicago reaches the send path (no_game_running on a copy
-  -- with no running game, the ledger and notification insert where one runs).
-  -- Everything it writes is undone with this subtransaction, so nothing is
-  -- ever committed, mirrored or dispatched from here.
-  r := public.fn_lightning_prime_time_alert_send(timestamp '2026-12-18 16:55' AT TIME ZONE 'America/Chicago');
-  IF r ->> 'outcome' NOT IN ('sent', 'no_game_running', 'busy') THEN
-    RAISE EXCEPTION 'probe: 16:55 Chicago was not a due run: %', r USING ERRCODE = 'P0003';
-  END IF;
-  r := public.fn_lightning_prime_time_alert_send(timestamp '2026-12-18 03:00' AT TIME ZONE 'America/Chicago');
-  IF r ->> 'outcome' <> 'not_due' THEN
-    RAISE EXCEPTION 'probe: 03:00 Chicago was due: %', r USING ERRCODE = 'P0003';
+  -- Five minutes before the earliest enabled rule's start, on a fixed day,
+  -- reaches the send path (no_game_running where no ruled game runs, the
+  -- ledger and notification insert where one does). A copy with no enabled
+  -- rule has nothing to be due for, and must answer not_due. Everything this
+  -- writes is undone with this subtransaction: nothing is ever committed,
+  -- mirrored or dispatched from here.
+  SELECT (date '2026-12-18' + r0.starts_local - interval '5 minutes') AT TIME ZONE r0.tz,
+         (date '2026-12-18' + r0.starts_local - interval '6 hours') AT TIME ZONE r0.tz
+    INTO v_due, v_quiet
+    FROM public.cash_lightning_prime_time r0
+   WHERE r0.enabled
+   ORDER BY r0.starts_local
+   LIMIT 1;
+  IF v_due IS NULL THEN
+    r := public.fn_lightning_prime_time_alert_send(timestamp '2026-12-18 16:55' AT TIME ZONE 'America/Chicago');
+    IF r ->> 'outcome' <> 'not_due' THEN
+      RAISE EXCEPTION 'probe: with no enabled rule a run was due: %', r USING ERRCODE = 'P0003';
+    END IF;
+  ELSE
+    r := public.fn_lightning_prime_time_alert_send(v_due);
+    IF r ->> 'outcome' NOT IN ('sent', 'no_game_running', 'busy') THEN
+      RAISE EXCEPTION 'probe: five minutes before the window was not a due run: %', r USING ERRCODE = 'P0003';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time o
+                    WHERE o.enabled AND (v_quiet AT TIME ZONE o.tz)::time
+                          BETWEEN o.starts_local - interval '5 minutes' AND o.starts_local + interval '30 minutes') THEN
+      r := public.fn_lightning_prime_time_alert_send(v_quiet);
+      IF r ->> 'outcome' <> 'not_due' THEN
+        RAISE EXCEPTION 'probe: six hours before the window was due: %', r USING ERRCODE = 'P0003';
+      END IF;
+    END IF;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
