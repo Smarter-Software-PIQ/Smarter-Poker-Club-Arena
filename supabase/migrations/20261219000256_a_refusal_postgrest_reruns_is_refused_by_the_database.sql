@@ -70,6 +70,18 @@ BEGIN
   END LOOP;
 END $install$;
 
+-- The reviewed hand settlement function is named below and not touched here:
+-- its one-write collapse (#12687) must still be in the installed body.
+DO $untouched$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc
+     WHERE oid = 'public.fn_ca_settle_hand_stacks_absolute(uuid,bigint,jsonb,numeric,numeric,text,numeric)'::regprocedure
+       AND position('app.ca_settlement_one_write' IN prosrc) > 0) THEN
+    RAISE EXCEPTION 'RERUN_REFUSAL_SETTLEMENT_LOST_ITS_ONE_WRITE';
+  END IF;
+END $untouched$;
+
 CREATE FUNCTION smarter_private.fn_ca_raises_rerun_code(p_body text)
 RETURNS boolean LANGUAGE sql IMMUTABLE
 SET search_path TO 'pg_catalog'
