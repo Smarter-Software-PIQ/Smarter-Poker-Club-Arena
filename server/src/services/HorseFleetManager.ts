@@ -133,9 +133,11 @@ import {
 import { lineOnArrival, type LineContext } from './HorseLineOnArrival.js';
 import {
   onCashSeatCommitted,
+  onCashSeatVacated,
   onLoneHumanSeated,
   wakeCashTable,
 } from '../cluster/cashSeatCommittedSignal.js';
+import { lightningPrimeTargetsOf, parseLightningPrimeRules } from './HorseLightningHandoff.js';
 import { availableNow, regularSeatWeight } from './HorseRegulars.js';
 import {
   onDuty,
@@ -760,6 +762,63 @@ export class HorseFleetManager {
     targets: new Map(),
   };
 
+  /**
+   * A RULED LIGHTNING POOL REFILLS ON THE DEPARTURE (2026-12-18). Measured
+   * 2026-12-18 16:30-18:20 CST: PLO4 .25/.50 lost 8-16 pool players every ten
+   * minutes and its pool touched 10-13 in eight of twelve buckets while each
+   * replacement waited for the next thirty-second cycle (median 31 s, p90
+   * 84 s, worst 17 min). Every committed cash-out now reports its table
+   * (cluster/cashSeatCommittedSignal.noteCashSeatVacated); a table of a game
+   * in its prime-time window (this cycle's fn_lightning_prime_time_targets)
+   * starts a seeding pass LIGHTNING_REFILL_DEBOUNCE_MS later, or right after
+   * the pass already running. Every admission rule, pace and budget of the
+   * pass is unchanged: this only moves WHEN the pass runs.
+   */
+  private lightningPrimeTables = new Map<string, string>();
+  private lightningRefillTimer: ReturnType<typeof setTimeout> | null = null;
+  private lightningRefillOwed = false;
+  private lightningRefillsAsked = 0;
+  static readonly LIGHTNING_REFILL_DEBOUNCE_MS = 1_500;
+  /** A refill pass never starts sooner than this after the last pass started. */
+  static readonly LIGHTNING_REFILL_MIN_GAP_MS = 8_000;
+  private lastSeedStartedAt = 0;
+
+  /** Departures from a ruled pool that asked for a pass since this process started. */
+  get lightningRefillCount(): number {
+    return this.lightningRefillsAsked;
+  }
+
+  /** A cash chair was vacated (cash-out committed). See lightningPrimeTables. */
+  seatVacated(tableId: string): void {
+    if (!this.isRunning || isMaintenanceFrozen()) return;
+    if (!this.lightningPrimeTables.has(tableId)) return;
+    this.lightningRefillsAsked++;
+    if (this.seeding) {
+      this.lightningRefillOwed = true;
+      return;
+    }
+    this.scheduleLightningRefill();
+  }
+
+  private scheduleLightningRefill(): void {
+    if (this.lightningRefillTimer || !this.isRunning) return;
+    const generation = this.lifecycleGeneration;
+    const delay = Math.max(
+      HorseFleetManager.LIGHTNING_REFILL_DEBOUNCE_MS,
+      HorseFleetManager.LIGHTNING_REFILL_MIN_GAP_MS - (Date.now() - this.lastSeedStartedAt)
+    );
+    this.lightningRefillTimer = setTimeout(() => {
+      this.lightningRefillTimer = null;
+      if (!this.lifecycleIsCurrent(generation) || isMaintenanceFrozen()) return;
+      if (this.seeding) {
+        this.lightningRefillOwed = true;
+        return;
+      }
+      this.launchSeedCycle(generation, 'HorseFleet.Lightning_refill_error');
+    }, delay);
+    (this.lightningRefillTimer as { unref?: () => void }).unref?.();
+  }
+
   private async lightningPrimeTargets(): Promise<LightningPrimeTargets> {
     const now = Date.now();
     if (now - this.lightningPrimeRead.at < 60_000) return this.lightningPrimeRead.targets;
@@ -775,13 +834,8 @@ export class HorseFleetManager {
     try {
       const { data, error } = await supabase.rpc('fn_lightning_prime_time_targets');
       if (error) return keepOrDrop();
-      const targets = new Map<string, number>();
-      for (const row of (data ?? []) as Array<{ game_id?: unknown; target_players?: unknown }>) {
-        const target = Number(row.target_players);
-        if (typeof row.game_id === 'string' && Number.isFinite(target) && target > 0) {
-          targets.set(row.game_id, Math.floor(target));
-        }
-      }
+      /* One parser for the fleet and the rotator's hand-off (HorseLightningHandoff). */
+      const targets = lightningPrimeTargetsOf(parseLightningPrimeRules(data ?? []));
       this.lightningPrimeRead = { at: now, okAt: now, targets };
       return targets;
     } catch {
@@ -1304,6 +1358,7 @@ export class HorseFleetManager {
     this.isRunning = true;
     /* A GAME THAT FILLS ASKS FOR ITS LINE WHEN IT FILLS (HorseLineOnArrival). */
     onCashSeatCommitted((tableId) => this.lineOnSeatCommitted(tableId));
+    onCashSeatVacated((tableId) => this.seatVacated(tableId));
     onLoneHumanSeated((tableId) => this.rescueLoneHumanOnArrival(tableId));
     const generation = ++this.lifecycleGeneration;
     console.log('[HorseFleet] Starting fleet manager...');
@@ -1350,6 +1405,10 @@ export class HorseFleetManager {
     // This is the synchronous ownership fence. No await may precede it.
     this.isRunning = false;
     onCashSeatCommitted(null);
+    onCashSeatVacated(null);
+    if (this.lightningRefillTimer) clearTimeout(this.lightningRefillTimer);
+    this.lightningRefillTimer = null;
+    this.lightningRefillOwed = false;
     onLoneHumanSeated(null);
     for (const timer of this.loneHumanRescueTimers.values()) clearTimeout(timer);
     this.loneHumanRescueTimers.clear();
@@ -2414,6 +2473,7 @@ export class HorseFleetManager {
     if (this.seeding) return; // Prevent concurrent seeding
     this.seeding = true;
     const cycleStartedAt = Date.now();
+    this.lastSeedStartedAt = cycleStartedAt;
     /* THE PULSE (Phase 3). Filled in as the cycle learns things and published
        once, in `finally`, so that EVERY exit path beats - the early returns
        above all the way down to the catch. Starts as "we got nowhere", which
@@ -2551,6 +2611,15 @@ export class HorseFleetManager {
       const cashPlanLightningGames = await this.lightningClusterIds();
       /* Lightning prime time (Dan 2026-12-17): the ruled games' pool targets. */
       const lightningPrimeTargets = await this.lightningPrimeTargets();
+      /* The tables whose departures start a pass at once (seatVacated). */
+      {
+        const primeTables = new Map<string, string>();
+        for (const t of tables) {
+          const gameId = t.cluster_id ? String(t.cluster_id) : '';
+          if (gameId && lightningPrimeTargets.has(gameId)) primeTables.set(String(t.id), gameId);
+        }
+        this.lightningPrimeTables = primeTables;
+      }
 
       /* ── THE DIAMOND ARENA (Dan 2026-10-06) ─────────────────────────────
          Deep Stack Society's horses play the arena's cash games too, through
@@ -6839,6 +6908,11 @@ export class HorseFleetManager {
           this.cycleGameLoad = null;
           this.overrunTicks = 0;
           this.seeding = false;
+          /* A ruled pool lost a player while this pass ran: pass again now. */
+          if (this.lightningRefillOwed) {
+            this.lightningRefillOwed = false;
+            this.scheduleLightningRefill();
+          }
         }
       }
     }
