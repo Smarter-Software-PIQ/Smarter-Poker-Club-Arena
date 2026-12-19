@@ -11,6 +11,45 @@ import unittest
 STANDBY_DIR = Path(__file__).resolve().parent
 TRIALS = STANDBY_DIR / 'standby-trials.sh'
 ENGINE = STANDBY_DIR / 'standby-engine.sh'
+MAX_UNIX_SOCKET_PATH = 100
+SOCKET_PROBE_NAME = '.s.PGSQL.54320.lock'
+
+
+def _pg_env() -> dict[str, str]:
+    """Deterministic C locale so Homebrew PostgreSQL 17 starts even when LC_ALL/LANG are unset."""
+    return {**os.environ, 'LC_ALL': 'C', 'LANG': 'C'}
+
+
+def _short_pg_socket_dir() -> Path:
+    """Return a private socket directory short enough for macOS 104-byte AF_UNIX sun_path."""
+    candidates: list[str] = []
+    for raw in (os.environ.get('TMPDIR'), tempfile.gettempdir(), '/tmp'):
+        if raw and raw not in candidates:
+            candidates.append(raw)
+    for base in candidates:
+        probe = os.path.join(base, 'pgs-XXXXXX', SOCKET_PROBE_NAME)
+        if len(probe.encode('utf-8')) <= MAX_UNIX_SOCKET_PATH and os.path.isdir(base):
+            sockdir = Path(tempfile.mkdtemp(prefix='pgs-', dir=base))
+            if hasattr(os, 'geteuid') and os.geteuid() == 0:
+                sockdir.chmod(0o777)
+            return sockdir
+    raise RuntimeError('no temp directory short enough for a PostgreSQL Unix socket')
+
+
+def _start_pg_or_raise_with_log(pg_bin: Path, data_dir: Path, log_file: Path, sockdir: Path, port: str) -> None:
+    proc = subprocess.run(
+        [
+            str(pg_bin / 'pg_ctl'), '-D', str(data_dir), '-l', str(log_file),
+            '-o', f"-k {sockdir} -p {port} -c listen_addresses='' -c shared_memory_type=mmap",
+            '-w', 'start',
+        ],
+        capture_output=True, text=True, check=False, env=_pg_env(),
+    )
+    if proc.returncode != 0:
+        log_tail = log_file.read_text(encoding='utf-8', errors='replace')[-4000:] if log_file.exists() else '(no pg.log)'
+        raise RuntimeError(
+            f'pg_ctl start failed (rc={proc.returncode}): {proc.stdout}\n{proc.stderr}\n--- pg.log ---\n{log_tail}'
+        )
 
 
 def find_pg_bin() -> Path | None:
@@ -352,24 +391,19 @@ class LightningEvictionInvariantsPg17Tests(unittest.TestCase):
         fn = fn[:fn.index('\n}\n') + 3]
         base = os.environ.get('TMPDIR') or tempfile.gettempdir()
         workdir = Path(tempfile.mkdtemp(prefix='sb-st-', dir=base))
-        port = str(36000 + (os.getpid() % 10000))
+        sockdir = _short_pg_socket_dir()
+        pg_env = _pg_env()
+        port = '5432'
         user = os.environ.get('USER') or 'postgres'
         started = False
         try:
             subprocess.run(
                 [str(pg_bin / 'initdb'), '-D', str(workdir / 'data'), '-A', 'trust', '--no-locale', '-U', user],
-                check=True, capture_output=True, text=True,
+                check=True, capture_output=True, text=True, env=pg_env,
             )
-            subprocess.run(
-                [
-                    str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'), '-l', str(workdir / 'pg.log'),
-                    '-o', f"-k {workdir} -p {port} -c listen_addresses='' -c shared_memory_type=mmap",
-                    '-w', 'start',
-                ],
-                check=True, capture_output=True, text=True,
-            )
+            _start_pg_or_raise_with_log(pg_bin, workdir / 'data', workdir / 'pg.log', sockdir, port)
             started = True
-            psql = [str(pg_bin / 'psql'), '-h', str(workdir), '-p', port, '-U', user, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
+            psql = [str(pg_bin / 'psql'), '-h', str(sockdir), '-p', port, '-U', user, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
 
             def shell(call: str) -> subprocess.CompletedProcess:
                 script = f"""
@@ -378,14 +412,14 @@ export LIGHTNING_INVARIANT_RECHECK_SECONDS=0
 source {json.dumps(str(TRIALS))}
 {fn}
 psql_db() {{
-  {json.dumps(str(pg_bin / 'psql'))} -h {json.dumps(str(workdir))} -p {json.dumps(port)} -U {json.dumps(user)} -d postgres -v ON_ERROR_STOP=1 "$@"
+  {json.dumps(str(pg_bin / 'psql'))} -h {json.dumps(str(sockdir))} -p {json.dumps(port)} -U {json.dumps(user)} -d postgres -v ON_ERROR_STOP=1 "$@"
 }}
 {call}
 """
-                return subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=False)
+                return subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=False, env=pg_env)
 
             def rows(sql: str) -> list[str]:
-                out = subprocess.run([*psql, '-XqAt', '-c', sql], check=True, capture_output=True, text=True).stdout
+                out = subprocess.run([*psql, '-XqAt', '-c', sql], check=True, capture_output=True, text=True, env=pg_env).stdout
                 return out.split()
 
             # A copy whose schema predates Lightning settles nothing.
@@ -472,8 +506,9 @@ INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joine
             if started:
                 subprocess.run(
                     [str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'), '-m', 'immediate', '-w', 'stop'],
-                    capture_output=True, text=True, check=False,
+                    capture_output=True, text=True, check=False, env=pg_env,
                 )
+            shutil.rmtree(sockdir, ignore_errors=True)
             shutil.rmtree(workdir, ignore_errors=True)
 
     def test_real_sql_against_throwaway_postgres_17(self):
@@ -483,25 +518,19 @@ INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joine
 
         base = os.environ.get('TMPDIR') or tempfile.gettempdir()
         workdir = Path(tempfile.mkdtemp(prefix='sb-lg-', dir=base))
-        port = str(46000 + (os.getpid() % 10000))
+        sockdir = _short_pg_socket_dir()
+        pg_env = _pg_env()
+        port = '5432'
         user = os.environ.get('USER') or 'postgres'
         started = False
         try:
             subprocess.run(
                 [str(pg_bin / 'initdb'), '-D', str(workdir / 'data'), '-A', 'trust', '--no-locale', '-U', user],
-                check=True, capture_output=True, text=True,
+                check=True, capture_output=True, text=True, env=pg_env,
             )
-            subprocess.run(
-                [
-                    str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'),
-                    '-l', str(workdir / 'pg.log'),
-                    '-o', f"-k {workdir} -p {port} -c listen_addresses='' -c shared_memory_type=mmap",
-                    '-w', 'start',
-                ],
-                check=True, capture_output=True, text=True,
-            )
+            _start_pg_or_raise_with_log(pg_bin, workdir / 'data', workdir / 'pg.log', sockdir, port)
             started = True
-            psql_base = [str(pg_bin / 'psql'), '-h', str(workdir), '-p', port, '-U', user, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
+            psql_base = [str(pg_bin / 'psql'), '-h', str(sockdir), '-p', port, '-U', user, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
 
             def run_check(recheck_seconds: int = 0) -> subprocess.CompletedProcess:
                 script = f"""
@@ -509,11 +538,11 @@ set -Eeuo pipefail
 export LIGHTNING_INVARIANT_RECHECK_SECONDS={recheck_seconds}
 source {json.dumps(str(TRIALS))}
 psql_db() {{
-  {json.dumps(str(pg_bin / 'psql'))} -h {json.dumps(str(workdir))} -p {json.dumps(port)} -U {json.dumps(user)} -d postgres -v ON_ERROR_STOP=1 "$@"
+  {json.dumps(str(pg_bin / 'psql'))} -h {json.dumps(str(sockdir))} -p {json.dumps(port)} -U {json.dumps(user)} -d postgres -v ON_ERROR_STOP=1 "$@"
 }}
 check_lightning_eviction_invariants
 """
-                return subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=False)
+                return subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=False, env=pg_env)
 
             # 1. Empty database without Lightning tables -> not_armed (exit 0).
             r0 = run_check()
@@ -850,8 +879,9 @@ DELETE FROM public.seat_departure_requests WHERE occupancy_id = '41000000-0000-4
             if started:
                 subprocess.run(
                     [str(pg_bin / 'pg_ctl'), '-D', str(workdir / 'data'), '-m', 'immediate', '-w', 'stop'],
-                    capture_output=True, text=True, check=False,
+                    capture_output=True, text=True, check=False, env=pg_env,
                 )
+            shutil.rmtree(sockdir, ignore_errors=True)
             shutil.rmtree(workdir, ignore_errors=True)
 
 
