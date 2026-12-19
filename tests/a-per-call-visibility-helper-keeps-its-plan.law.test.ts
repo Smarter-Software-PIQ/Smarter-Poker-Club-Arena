@@ -108,6 +108,18 @@ describe('a per-call visibility helper keeps its plan', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('the rewrite proves itself with index reads only', () => {
+    // The first probe searched every invoice for a correction ledger row: 200k
+    // chip_ledger buffers, 10.7 s, refused at the applier's statement timeout
+    // (2026-12-19 01:13 UTC). The sample must come from indexed reads alone.
+    const file = readdirSync(DIR).find((f) => f.startsWith('20261218141053_'))!;
+    const sql = readFileSync(join(DIR, file), 'utf8');
+    const sample = sql.slice(sql.indexOf('WITH sample AS'), sql.indexOf('), answers AS'));
+    expect(sample).not.toMatch(/chip_ledger/i);
+    expect(sample).toMatch(/LIMIT 100/);
+    expect(sample).toMatch(/ORDER BY i\.id DESC LIMIT 400/);
+  });
+
   it('the detector sees the shape that broke', () => {
     const broken = definitionsIn(
       'x.sql',
