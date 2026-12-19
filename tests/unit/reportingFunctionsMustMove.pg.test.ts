@@ -341,15 +341,20 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
       `)
     ).toBe('false|false|false|false|true|true');
 
-    // 3. Seed realistic must-move scenario:
-    //    - Butter buys into Feeder under Kings Club at 2026-11-19 07:00 UTC (01:00 CST)
-    //    - Must-moves Feeder -> Main 4 (union table) at 07:10 UTC
-    //    - Plays hand 1 on Main 4 at 07:15 UTC (+12.50 net, 12.5 BB, no rake_attributions)
-    //    - Must-moves Main 4 -> Main 1 (union table) at 07:30 UTC (multi-hop)
-    //    - Plays hand 2 on Main 1 at 07:35 UTC (-4.00 net, -4 BB, no rake_attributions)
-    //    - Later directly buys into Main 4 under Club B at 08:00 UTC
-    //    - Plays hand 3 on Main 4 at 08:05 UTC (+20.00 net, 20 BB, no rake_attributions)
+    // 3. Seed realistic must-move scenario anchored to a recent UTC/Chicago day
+    //    (7 days ago so fixed-date RPCs AND relative `p_days => 30` RPCs stay
+    //    inside their window permanently, never expiring after 30 calendar days):
+    //    - Butter buys into Feeder under Kings Club at DAY 07:00 UTC (01:00 CST)
+    //    - Must-moves Feeder -> Main 4 (union table) at DAY 07:10 UTC
+    //    - Plays hand 1 on Main 4 at DAY 07:15 UTC (+12.50 net, 12.5 BB, no rake_attributions)
+    //    - Must-moves Main 4 -> Main 1 (union table) at DAY 07:30 UTC (multi-hop)
+    //    - Plays hand 2 on Main 1 at DAY 07:35 UTC (-4.00 net, -4 BB, no rake_attributions)
+    //    - Later directly buys into Main 4 under Club B at DAY 08:00 UTC
+    //    - Plays hand 3 on Main 4 at DAY 08:05 UTC (+20.00 net, 20 BB, no rake_attributions)
     //    - Also seed rake_records for hand 1 (07:15) and hand 3 (08:05) on Main 4 with no rake_attributions
+    const dayDate = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    const DAY = dayDate.toISOString().slice(0, 10);
+    const NEXT_DAY = new Date(dayDate.getTime() + 24 * 3600 * 1000).toISOString().slice(0, 10);
     const BUTTER = 'fa407ee1-5473-42ec-a9ac-a1eee50983fe';
     const KINGS = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
     const CLUB_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -367,33 +372,33 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
 
       INSERT INTO public.cash_participant_funding_receipts
         (id, table_id, account_entity_id, operation_kind, funding_club_id, seat_joined_at, recorded_at) VALUES
-        ('00000000-0000-4000-8000-000000000001', '${FEEDER}', '${BUTTER}', 'buyin', '${KINGS}', '2026-11-19 07:00:00+00', '2026-11-19 07:00:01+00'),
-        ('00000000-0000-4000-8000-000000000002', '${MAIN_4}', '${BUTTER}', 'buyin', '${CLUB_B}', '2026-11-19 08:00:00+00', '2026-11-19 08:00:01+00');
+        ('00000000-0000-4000-8000-000000000001', '${FEEDER}', '${BUTTER}', 'buyin', '${KINGS}', '${DAY} 07:00:00+00', '${DAY} 07:00:01+00'),
+        ('00000000-0000-4000-8000-000000000002', '${MAIN_4}', '${BUTTER}', 'buyin', '${CLUB_B}', '${DAY} 08:00:00+00', '${DAY} 08:00:01+00');
 
       INSERT INTO public.cash_seat_move_receipts
         (move_id, player_id, game_id, club_id, from_table_id, from_seat_number, source_occupancy_id, to_table_id, to_seat_number, destination_occupancy_id, amount, created_at) VALUES
-        ('10000000-0000-4000-8000-000000000001', '${BUTTER}', '${MAIN_4}', '${KINGS}', '${FEEDER}', 1, '20000000-0000-4000-8000-000000000001', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', 100, '2026-11-19 07:10:00+00'),
-        ('10000000-0000-4000-8000-000000000002', '${BUTTER}', '${MAIN_1}', '${KINGS}', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', '${MAIN_1}', 3, '20000000-0000-4000-8000-000000000003', 112.5, '2026-11-19 07:30:00+00');
+        ('10000000-0000-4000-8000-000000000001', '${BUTTER}', '${MAIN_4}', '${KINGS}', '${FEEDER}', 1, '20000000-0000-4000-8000-000000000001', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', 100, '${DAY} 07:10:00+00'),
+        ('10000000-0000-4000-8000-000000000002', '${BUTTER}', '${MAIN_1}', '${KINGS}', '${MAIN_4}', 2, '20000000-0000-4000-8000-000000000002', '${MAIN_1}', 3, '20000000-0000-4000-8000-000000000003', 112.5, '${DAY} 07:30:00+00');
 
       INSERT INTO public.ca_hand_facts
         (hand_id, user_id, club_id, table_id, tournament_id, played_at, net, net_bb, ev_net_bb, hand_class) VALUES
-        ('30000000-0000-4000-8000-000000000001', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '2026-11-19 07:15:00+00', 12.50, 12.5, 12.5, 'AA'),
-        ('30000000-0000-4000-8000-000000000002', '${BUTTER}', '${UNION_CLUB}', '${MAIN_1}', NULL, '2026-11-19 07:35:00+00', -4.00, -4.0, -4.0, 'KK'),
-        ('30000000-0000-4000-8000-000000000003', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '2026-11-19 08:05:00+00', 20.00, 20.0, 20.0, 'QQ');
+        ('30000000-0000-4000-8000-000000000001', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '${DAY} 07:15:00+00', 12.50, 12.5, 12.5, 'AA'),
+        ('30000000-0000-4000-8000-000000000002', '${BUTTER}', '${UNION_CLUB}', '${MAIN_1}', NULL, '${DAY} 07:35:00+00', -4.00, -4.0, -4.0, 'KK'),
+        ('30000000-0000-4000-8000-000000000003', '${BUTTER}', '${UNION_CLUB}', '${MAIN_4}', NULL, '${DAY} 08:05:00+00', 20.00, 20.0, 20.0, 'QQ');
 
       INSERT INTO public.rake_records
         (id, table_id, club_id, created_at, rake_amount, bbj_contribution, pot_size, player_contributions, is_tournament) VALUES
-        ('40000000-0000-4000-8000-000000000001', '${MAIN_4}', '${UNION_CLUB}', '2026-11-19 07:15:00+00', 3.00, 0, 60, jsonb_build_object('${BUTTER}', 30), false),
-        ('40000000-0000-4000-8000-000000000002', '${MAIN_4}', '${UNION_CLUB}', '2026-11-19 08:05:00+00', 5.00, 0, 100, jsonb_build_object('${BUTTER}', 50), false);
+        ('40000000-0000-4000-8000-000000000001', '${MAIN_4}', '${UNION_CLUB}', '${DAY} 07:15:00+00', 3.00, 0, 60, jsonb_build_object('${BUTTER}', 30), false),
+        ('40000000-0000-4000-8000-000000000002', '${MAIN_4}', '${UNION_CLUB}', '${DAY} 08:05:00+00', 5.00, 0, 100, jsonb_build_object('${BUTTER}', 50), false);
     `);
 
     // Group A proof: Player Stats RPCs
     const kingsPulse = ok(
-      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${KINGS}')->>'newest_hand_at')::timestamptz = '2026-11-19 07:35:00+00'::timestamptz;`
+      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${KINGS}')->>'newest_hand_at')::timestamptz = '${DAY} 07:35:00+00'::timestamptz;`
     );
     expect(kingsPulse).toBe('t');
     const clubBPulse = ok(
-      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${CLUB_B}')->>'newest_hand_at')::timestamptz = '2026-11-19 08:05:00+00'::timestamptz;`
+      `SELECT (public.ca_player_stats_pulse_by_club('${BUTTER}', 'chips', '${CLUB_B}')->>'newest_hand_at')::timestamptz = '${DAY} 08:05:00+00'::timestamptz;`
     );
     expect(clubBPulse).toBe('t');
     const unionPulse = ok(
@@ -411,25 +416,25 @@ describe.skipIf(!bin)('all 22 reporting functions resolve must-move receipts (PG
     // Group B proof: Club Data / rake daily compute
     const rakeRows = ok(`
       SELECT club_id || ':' || hands || ':' || round(rake, 2)
-      FROM public.fn_ca_club_rake_daily_compute('2026-11-19 00:00:00+00', '2026-11-20 00:00:00+00', NULL)
+      FROM public.fn_ca_club_rake_daily_compute('${DAY} 00:00:00+00', '${NEXT_DAY} 00:00:00+00', NULL)
       WHERE hands > 0
       ORDER BY club_id;
     `);
     expect(rakeRows.split('\n')).toEqual([`${KINGS}:1:3.00`, `${CLUB_B}:1:5.00`]);
 
-    // Group C proof: Roster cash window (2026-11-19 Chicago day -> 2026-11-19..2026-11-20)
+    // Group C proof: Roster cash window (DAY Chicago day -> DAY..NEXT_DAY)
     const kingsWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${KINGS}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${KINGS}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(kingsWindow).toBe('8.50'); // +12.50 (Main 4 move) - 4.00 (Main 1 multi-hop move)
 
     const clubBWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${CLUB_B}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${CLUB_B}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(clubBWindow).toBe('20.00'); // +20.00 (later direct Main 4 re-entry)
 
     const unionWindow = ok(`
-      SELECT cash_net FROM public.ca_club_members_cash_window('${UNION_CLUB}', ARRAY['${BUTTER}'::uuid], '2026-11-19'::date, '2026-11-20'::date);
+      SELECT cash_net FROM public.ca_club_members_cash_window('${UNION_CLUB}', ARRAY['${BUTTER}'::uuid], '${DAY}'::date, '${NEXT_DAY}'::date);
     `);
     expect(unionWindow).toBe('0'); // Zero drift to union table club!
   }, 120_000);
