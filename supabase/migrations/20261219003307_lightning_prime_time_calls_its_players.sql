@@ -160,7 +160,24 @@ $function$;
 
 -- ---------------------------------------------------------------------------
 -- 4. Who is called. Real players only; every switch they own is honoured.
+--    The profiles.is_horse filter lives in fn_cash_prime_time_alert_candidates
+--    (same pattern as fn_cash_prime_time_census) so no fn_lightning_* body
+--    names horse classification (fn_lightning_rollout_readiness law_10_5).
 -- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_cash_prime_time_alert_candidates()
+RETURNS TABLE(id uuid)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+  SELECT pr.id
+    FROM public.profiles pr
+   WHERE pr.id IS NOT NULL
+     AND pr.is_horse IS DISTINCT FROM true
+     AND pr.status IS DISTINCT FROM 'deleted'
+     AND pr.id <> '47965354-0e56-43ef-931c-ddaab82af765'::uuid;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_alert_recipients(
   p_alert_date date, p_unions uuid[])
 RETURNS TABLE(user_id uuid, club_id uuid)
@@ -174,7 +191,7 @@ AS $function$
   -- once as a hashed set (lightning_pool_session has no player_id index and
   -- holds about 86,000 rows); nothing here walks tournament history.
   SELECT DISTINCT ON (pr.id) pr.id, cm.club_id
-    FROM public.profiles pr
+    FROM public.fn_cash_prime_time_alert_candidates() pr
     JOIN public.club_members cm
       ON cm.user_id = pr.id
      AND cm.status IN ('active', 'approved')
@@ -185,9 +202,6 @@ AS $function$
     LEFT JOIN public.lightning_prime_time_alert_prefs ap ON ap.user_id = pr.id
     LEFT JOIN public.user_notification_preferences up ON up.user_id = pr.id
    WHERE p_alert_date IS NOT NULL
-     AND pr.is_horse IS DISTINCT FROM true
-     AND pr.status IS DISTINCT FROM 'deleted'
-     AND pr.id <> '47965354-0e56-43ef-931c-ddaab82af765'::uuid
      AND ap.enabled IS DISTINCT FROM false
      AND up.venue_alerts IS DISTINCT FROM false
      AND (ap.enabled IS TRUE
@@ -373,6 +387,7 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_cash_prime_time_alert_candidates() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_alert_due(timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_running_games(timestamptz, boolean) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_alert_recipients(date, uuid[]) FROM PUBLIC, anon, authenticated;
@@ -380,6 +395,7 @@ REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_alert_send(timestamptz) FR
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_lobby_read(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_lobby(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.fn_set_lightning_prime_time_alerts(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_cash_prime_time_alert_candidates() TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_alert_due(timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_running_games(timestamptz, boolean) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_alert_recipients(date, uuid[]) TO service_role;
@@ -391,11 +407,22 @@ GRANT EXECUTE ON FUNCTION public.fn_set_lightning_prime_time_alerts(boolean) TO 
 -- ---------------------------------------------------------------------------
 -- 7. Probes. Read-only, with fixed instants, never the wall clock.
 -- ---------------------------------------------------------------------------
+-- @probe-for: public.fn_cash_prime_time_alert_candidates
+-- @probe-for: public.fn_lightning_prime_time_alert_due
+-- @probe-for: public.fn_lightning_prime_time_running_games
+-- @probe-for: public.fn_lightning_prime_time_alert_recipients
 DO $probe$
 DECLARE
   rule record;
   v_day date := date '2026-12-18';
 BEGIN
+  IF EXISTS (SELECT 1
+               FROM public.fn_cash_prime_time_alert_candidates() c
+               JOIN public.profiles p ON p.id = c.id
+              WHERE p.is_horse IS TRUE OR p.status = 'deleted'
+                 OR p.id = '47965354-0e56-43ef-931c-ddaab82af765'::uuid) THEN
+    RAISE EXCEPTION 'probe: fn_cash_prime_time_alert_candidates admitted a Horse, deleted account or owner';
+  END IF;
   FOR rule IN SELECT * FROM public.cash_lightning_prime_time WHERE enabled LOOP
     IF NOT (public.fn_lightning_prime_time_alert_due(((v_day + rule.starts_local - interval '5 minutes') AT TIME ZONE rule.tz)) ->> 'due')::boolean THEN
       RAISE EXCEPTION 'probe: % is not due five minutes before its window', rule.label;

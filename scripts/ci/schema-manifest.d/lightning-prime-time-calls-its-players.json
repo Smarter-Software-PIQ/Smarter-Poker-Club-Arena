@@ -6,6 +6,7 @@
     "lightning_prime_time_alert_runs"
   ],
   "functions": [
+    "fn_cash_prime_time_alert_candidates",
     "fn_lightning_prime_time_alert_due",
     "fn_lightning_prime_time_running_games",
     "fn_lightning_prime_time_alert_recipients",
