@@ -125,7 +125,9 @@ jobs:
             scripts/ci/test-promo-sweep-idle-and-lateral-clock.py
             tests/fixtures/promo-obligation-earning-matrix/**
             scripts/ci/test-hot-path-no-history-scans.py
+            scripts/ci/test-freeroll-winnings-promo-chips.py
             tests/hot-path-never-scans-promo-history.law.test.ts
+            tests/freeroll-winnings-are-promo-chips.law.test.ts
             tests/promo-play-through-is-a-required-proof.law.test.ts
         shell: bash
         run: |
@@ -292,6 +294,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-hot-path-no-history-scans.py --pg-bin /usr/lib/postgresql/17/bin --output artifacts/hot-path-no-history-scans
+      - name: Freeroll winnings are tracked as promo chips with 2x/4x play-through
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-freeroll-winnings-promo-chips.py --output artifacts/freeroll-winnings-promo-chips
       - name: Promo fee sweep skips idle accounts and short-circuits hand_atomic_commits (6efe4260)
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -357,6 +365,7 @@ jobs:
             artifacts/promo-integrity/review-race-*.log
             artifacts/promo-integrity-accepted-hand/RESULTS.json
             artifacts/hot-path-no-history-scans/RESULTS.json
+            artifacts/freeroll-winnings-promo-chips/RESULTS.json
             artifacts/bounty-proof-unit-once/RESULTS.json
           retention-days: 7
           if-no-files-found: warn
