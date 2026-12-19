@@ -527,6 +527,8 @@ jobs:
           # The road to the inbox, and the last recovery audit (2026-12-18).
           query 'smarter_poker_web_health_collect_ok'
           query 'smarter_poker_monitoring_host_egress_ok'
+          query 'smarter_poker_monitoring_host_dns_ok'
+          query 'ALERTS{alertname=~"WorldHubUnreachableFromMonitoring|RoadProbeMetricsStale|RecoveryStackDegraded"}'
           query 'time() - smarter_poker_web_health_collected_timestamp_seconds'
           query 'club_arena_recovery_stack_failures'
           query 'time() - club_arena_recovery_stack_last_verified_timestamp_seconds'
