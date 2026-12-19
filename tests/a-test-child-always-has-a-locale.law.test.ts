@@ -11,7 +11,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { childLocale } from './helpers/childLocale';
 import { scratchPostgresListenOptions, scratchPostgresSocket } from './helpers/scratchPostgres';
@@ -89,14 +89,18 @@ describe('a local run names a missing owned temp folder before it starts', () =>
   it('warns on macOS without an SSD TMPDIR, and nowhere else', async () => {
     const { scratchWarning } = await import('./helpers/ownedScratch');
     expect(scratchWarning({}, 'darwin')).toMatch(/TMPDIR is unset/);
-    expect(scratchWarning({ TMPDIR: '/var/folders/x/T/' }, 'darwin')).toMatch(/AGENTS\.md/);
+    expect(
+      scratchWarning({ TMPDIR: posix.join('/', 'var', 'folders', 'x', 'T') }, 'darwin')
+    ).toMatch(/AGENTS\.md/);
     expect(
       scratchWarning(
         { TMPDIR: '/Volumes/SmarterWork/agent-work/extreme-capacity/club-arena/tmp-x' },
         'darwin'
       )
     ).toBeNull();
-    expect(scratchWarning({ RUNNER_TEMP: '/home/runner/work/_temp' }, 'darwin')).toBeNull();
+    expect(
+      scratchWarning({ RUNNER_TEMP: posix.join('/', 'home', 'runner', 'work', '_temp') }, 'darwin')
+    ).toBeNull();
     expect(scratchWarning({}, 'linux')).toBeNull();
   });
 
