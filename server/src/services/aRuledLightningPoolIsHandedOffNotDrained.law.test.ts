@@ -34,6 +34,7 @@ const strip = (s: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/[^\n]*/g, '')
     .replace(/\s+/g, ' ');
+/* A door's success block: from the leaveTable call to its own catch. */
 const ROTATOR = strip(read('server/src/services/HorseSessionRotator.ts'));
 const FLEET = strip(read('server/src/services/HorseFleetManager.ts'));
 const SEATS = strip(read('server/src/services/supabase/seats.ts'));
@@ -59,7 +60,7 @@ describe('a ruled Lightning pool is handed off, never drained', () => {
     expect(door).toBeGreaterThan(ask);
     /* Nothing between the ask and the door may leave first. */
     expect(ROTATOR.slice(ask, door)).not.toContain('leaveTable(');
-    expect(ROTATOR.slice(door, door + 600)).toContain(
+    expect(ROTATOR.slice(door, ROTATOR.indexOf('} catch (err)', door))).toContain(
       'handoff.noteLeft(t?.cluster_id ?? null, !handoffHard)'
     );
   });
@@ -71,7 +72,7 @@ describe('a ruled Lightning pool is handed off, never drained', () => {
     const door = ROTATOR.indexOf('await engine.leaveTable(best.seat.user_id)', ask);
     expect(door).toBeGreaterThan(ask);
     expect(door - ask).toBeLessThan(200);
-    expect(ROTATOR.slice(door, door + 400)).toContain(
+    expect(ROTATOR.slice(door, ROTATOR.indexOf('} catch (err)', door))).toContain(
       'handoff.noteLeft(tableRow?.cluster_id ?? null, !certainDeparture)'
     );
   });
