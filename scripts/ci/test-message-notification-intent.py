@@ -34,8 +34,13 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # PL/pgSQL with the same body (a SECURITY DEFINER SQL function re-planned its
 # join on every invoice visibility call); it installs over the captured helper
 # and every invoice visibility check here must still pass.
+# 20261219192232 adds partial B-tree index idx_social_messages_conv_live_newest
+# on public.social_messages (conversation_id, created_at DESC, id DESC) WHERE
+# COALESCE(is_deleted, false) = false; it installs over social_messages and
+# leaves all message notification and claim semantics unchanged.
 SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
-              "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql"]
+              "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql",
+              "20261219192232_social_messages_conv_live_newest_index.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
