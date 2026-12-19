@@ -71,7 +71,6 @@ COMMENT ON TABLE public.lightning_prime_time_alerts IS
   'One row per player per Chicago day called by the Lightning prime-time alert (20261219003307). The primary key is the once-a-day guarantee.';
 ALTER TABLE public.lightning_prime_time_alerts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lightning_prime_time_alerts FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON public.lightning_prime_time_alerts TO service_role;
 
 CREATE TABLE IF NOT EXISTS public.lightning_prime_time_alert_prefs (
   user_id    uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -82,7 +81,6 @@ COMMENT ON TABLE public.lightning_prime_time_alert_prefs IS
   'A player''s own Lightning prime-time alert switch (20261219003307). No row: on if the player has played Lightning. false: never. true: on.';
 ALTER TABLE public.lightning_prime_time_alert_prefs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lightning_prime_time_alert_prefs FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON public.lightning_prime_time_alert_prefs TO service_role;
 
 CREATE TABLE IF NOT EXISTS public.lightning_prime_time_alert_runs (
   id         bigserial PRIMARY KEY,
@@ -97,7 +95,6 @@ COMMENT ON TABLE public.lightning_prime_time_alert_runs IS
 ALTER TABLE public.lightning_prime_time_alert_runs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lightning_prime_time_alert_runs FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON SEQUENCE public.lightning_prime_time_alert_runs_id_seq FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON public.lightning_prime_time_alert_runs TO service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2. The window gate: due from five minutes before the earliest ruled start
