@@ -915,6 +915,74 @@ DELETE FROM public.seat_departure_requests WHERE occupancy_id = '41000000-0000-4
             r_missing_sdr = run_check(recheck_seconds=0)
             self.assertEqual(r_missing_sdr.returncode, 1)
             self.assertEqual(json.loads(r_missing_sdr.stdout)['stuckLeavePendingSeats'], 1)
+
+            # 11. Unsettled Lightning pools (2026-12-19 hardening after #13728):
+            #     Close the 10f stuck seat first so only the settlement invariant is under test.
+            subprocess.run(
+                psql_base,
+                input="""
+UPDATE public.table_seats SET left_at = clock_timestamp() WHERE occupancy_id = '41000000-0000-4000-8000-000000000010';
+-- 11a: 6 aged hands, 0 settled (pre-#13728 0-of-206 blackout) -> MUST FAIL!
+INSERT INTO public.lightning_hand (hand_id, cluster_id, cluster_epoch, formed_at, settled_at)
+SELECT gen_random_uuid(), '70000000-0000-4000-8000-000000000020', 1, clock_timestamp() - interval '10 minutes', NULL
+FROM generate_series(1, 6);
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_blackout = run_check(recheck_seconds=0)
+            self.assertEqual(r_blackout.returncode, 1, r_blackout.stderr)
+            out_blackout = json.loads(r_blackout.stdout)
+            self.assertEqual(out_blackout['status'], 'fail')
+            self.assertEqual(out_blackout['unsettledLightningPools'], 1)
+            self.assertEqual(out_blackout['unsettledLightningSamples'][0]['formed_aged'], 6)
+            self.assertEqual(out_blackout['unsettledLightningSamples'][0]['settled_aged'], 0)
+            self.assertIn('unsettledLightningPools=1', r_blackout.stderr)
+
+            # 11b: Settle all 6 hands -> MUST PASS!
+            subprocess.run(
+                psql_base,
+                input="UPDATE public.lightning_hand SET settled_at = formed_at + interval '30 seconds' WHERE cluster_id = '70000000-0000-4000-8000-000000000020';",
+                check=True, capture_output=True, text=True,
+            )
+            r_settled = run_check(recheck_seconds=0)
+            self.assertEqual(r_settled.returncode, 0, r_settled.stderr)
+            self.assertEqual(json.loads(r_settled.stdout)['unsettledLightningPools'], 0)
+
+            # 11c: 10 aged hands with only 4 settled (>50% unsettled) -> MUST FAIL!
+            subprocess.run(
+                psql_base,
+                input="""
+INSERT INTO public.lightning_hand (hand_id, cluster_id, cluster_epoch, formed_at, settled_at)
+SELECT gen_random_uuid(), '70000000-0000-4000-8000-000000000021', 1,
+       clock_timestamp() - interval '10 minutes',
+       CASE WHEN g <= 4 THEN clock_timestamp() - interval '9 minutes' ELSE NULL END
+FROM generate_series(1, 10) g;
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_majority_fail = run_check(recheck_seconds=0)
+            self.assertEqual(r_majority_fail.returncode, 1, r_majority_fail.stderr)
+            self.assertEqual(json.loads(r_majority_fail.stdout)['unsettledLightningPools'], 1)
+
+            # 11d: Settle 2 more (6/10 settled) + add 5 fresh in-flight hands (<1m old, settled_at NULL) -> MUST PASS!
+            subprocess.run(
+                psql_base,
+                input="""
+UPDATE public.lightning_hand SET settled_at = formed_at + interval '30 seconds'
+WHERE hand_id IN (
+  SELECT hand_id FROM public.lightning_hand
+  WHERE cluster_id = '70000000-0000-4000-8000-000000000021' AND settled_at IS NULL
+  LIMIT 2
+);
+INSERT INTO public.lightning_hand (hand_id, cluster_id, cluster_epoch, formed_at, settled_at)
+SELECT gen_random_uuid(), '70000000-0000-4000-8000-000000000021', 1, clock_timestamp() - interval '30 seconds', NULL
+FROM generate_series(1, 5);
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_inflight_ok = run_check(recheck_seconds=0)
+            self.assertEqual(r_inflight_ok.returncode, 0, r_inflight_ok.stderr)
+            self.assertEqual(json.loads(r_inflight_ok.stdout)['unsettledLightningPools'], 0)
         finally:
             if started:
                 subprocess.run(
