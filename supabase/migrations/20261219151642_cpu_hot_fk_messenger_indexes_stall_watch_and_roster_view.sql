@@ -7,7 +7,7 @@
 -- @replaces-md5: public.sp_ca_promo_profit_hourly_sweep(integer)=6a84a40026700d792f2bec9ba41970cd
 -- @replaces-md5: public.fn_messenger_accounting_threads(uuid,uuid[])=3ecdd8b48da59dcdd0f552e5276acb21
 -- @replaces-md5: public.is_club_admin(uuid)=54ee7a793d84f9053477e5aa694908ae
--- @live-proof: COALESCE((SELECT (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_accounting_conversations_sender_conv','idx_accounting_conversations_recipient_conv','idx_social_messages_conv_live_newest','idx_union_clubs_club_id','idx_clubs_live_non_retired','idx_operational_alert_events_source_alert_last_received','idx_cash_games_lightning_cluster','idx_rake_records_tournament_id_fk','idx_tournaments_restart_source_id_fk','idx_tables_tournament_id_fk','idx_tournament_refund_entitlements_source_sat_fk','idx_chip_transactions_to_user_id_fk','idx_chip_transactions_from_user_id_fk','idx_action_audit_logs_target_user_id_fk')) = 14 AND (CASE WHEN to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)') IS NULL THEN false ELSE position('CREATE TEMP TABLE' IN pg_get_functiondef(to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)'))) = 0 AND position('v_stalled_rows' IN pg_get_functiondef(to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)'))) > 0 END) AND (CASE WHEN to_regprocedure('public.sp_ca_promo_profit_hourly_sweep(integer)') IS NULL THEN false ELSE position('sig_stale' IN pg_get_functiondef(to_regprocedure('public.sp_ca_promo_profit_hourly_sweep(integer)'))) > 0 END) AND (CASE WHEN to_regprocedure('public.fn_messenger_accounting_threads(uuid,uuid[])') IS NULL THEN false ELSE position('v_msg.invoice_id IS NOT NULL' IN pg_get_functiondef(to_regprocedure('public.fn_messenger_accounting_threads(uuid,uuid[])'))) > 0 END) AND COALESCE((SELECT provolatile = 's' FROM pg_proc WHERE oid = to_regprocedure('public.is_club_admin(uuid)')), false) AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND (p.tablename, p.policyname) IN (('ca_stats_workspace_collection_hands','ca_stats_workspace_collection_hands_own'),('player_hud_funnel_events','player_hud_funnel_events_insert_own')) AND (COALESCE(p.qual, '') NOT ILIKE '%SELECT auth.uid()%' AND COALESCE(p.with_check, '') NOT ILIKE '%SELECT auth.uid()%')) AND COALESCE((SELECT COALESCE(c.reloptions, ARRAY[]::text[]) @> ARRAY['fillfactor=80'] FROM pg_class c WHERE c.oid = to_regclass('public.member_record_daily_facts')), false) AND COALESCE((SELECT COALESCE(c.reloptions, ARRAY[]::text[]) @> ARRAY['autovacuum_vacuum_insert_threshold=50000'] FROM pg_class c WHERE c.oid = to_regclass('public.ca_hand_facts')), false)), false)
+-- @live-proof: COALESCE((SELECT (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_accounting_conversations_sender_conv','idx_accounting_conversations_recipient_conv','idx_union_clubs_club_id','idx_clubs_live_non_retired','idx_operational_alert_events_source_alert_last_received','idx_cash_games_lightning_cluster','idx_rake_records_tournament_id_fk','idx_tournaments_restart_source_id_fk','idx_tables_tournament_id_fk','idx_tournament_refund_entitlements_source_sat_fk','idx_chip_transactions_to_user_id_fk','idx_chip_transactions_from_user_id_fk','idx_action_audit_logs_target_user_id_fk')) = 13 AND (CASE WHEN to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)') IS NULL THEN false ELSE position('CREATE TEMP TABLE' IN pg_get_functiondef(to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)'))) = 0 AND position('v_stalled_rows' IN pg_get_functiondef(to_regprocedure('public.fn_ca_table_stall_watch_ingest(text,timestamp with time zone,bigint)'))) > 0 END) AND (CASE WHEN to_regprocedure('public.sp_ca_promo_profit_hourly_sweep(integer)') IS NULL THEN false ELSE position('sig_stale' IN pg_get_functiondef(to_regprocedure('public.sp_ca_promo_profit_hourly_sweep(integer)'))) > 0 END) AND (CASE WHEN to_regprocedure('public.fn_messenger_accounting_threads(uuid,uuid[])') IS NULL THEN false ELSE position('v_msg.invoice_id IS NOT NULL' IN pg_get_functiondef(to_regprocedure('public.fn_messenger_accounting_threads(uuid,uuid[])'))) > 0 END) AND COALESCE((SELECT provolatile = 's' FROM pg_proc WHERE oid = to_regprocedure('public.is_club_admin(uuid)')), false) AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND (p.tablename, p.policyname) IN (('ca_stats_workspace_collection_hands','ca_stats_workspace_collection_hands_own'),('player_hud_funnel_events','player_hud_funnel_events_insert_own')) AND (COALESCE(p.qual, '') NOT ILIKE '%SELECT auth.uid()%' AND COALESCE(p.with_check, '') NOT ILIKE '%SELECT auth.uid()%')) AND COALESCE((SELECT COALESCE(c.reloptions, ARRAY[]::text[]) @> ARRAY['fillfactor=80'] FROM pg_class c WHERE c.oid = to_regclass('public.member_record_daily_facts')), false) AND COALESCE((SELECT COALESCE(c.reloptions, ARRAY[]::text[]) @> ARRAY['autovacuum_vacuum_insert_threshold=50000'] FROM pg_class c WHERE c.oid = to_regclass('public.ca_hand_facts')), false)), false)
 --
 -- SUPABASE CPU REDUCTION - ORDINARY ZERO-DOWNTIME WAVE (2026-12-19)
 --
@@ -71,10 +71,6 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_accounting_conversations_recipient_c
   ON public.accounting_conversations (recipient_id, conversation_id)
   INCLUDE (scope_id, sender_id, last_discussion_at);
 
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_social_messages_conv_live_newest
-  ON public.social_messages (conversation_id, created_at DESC, id DESC)
-  WHERE COALESCE(is_deleted, false) = false;
-
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_union_clubs_club_id
   ON public.union_clubs (club_id)
   INCLUDE (union_id);
@@ -117,7 +113,8 @@ SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
 -- ---------------------------------------------------------------------------
--- PART 1: Verify all 14 concurrent indexes are valid, ready, and live
+-- PART 1: Verify all 13 concurrent indexes in this file are valid, ready, and live
+--         (idx_social_messages_conv_live_newest lives in companion 20261219192232)
 -- ---------------------------------------------------------------------------
 DO $verify_cpu_indexes$
 DECLARE
@@ -126,7 +123,6 @@ DECLARE
   v_indexes text[] := ARRAY[
     'idx_accounting_conversations_sender_conv',
     'idx_accounting_conversations_recipient_conv',
-    'idx_social_messages_conv_live_newest',
     'idx_union_clubs_club_id',
     'idx_clubs_live_non_retired',
     'idx_operational_alert_events_source_alert_last_received',

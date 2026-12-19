@@ -66,6 +66,7 @@ const ENFORCE_FROM = '20261219151642';
 
 const MIG_5A_FILE = '20261219151642_cpu_hot_fk_messenger_indexes_stall_watch_and_roster_view.sql';
 const MIG_5B_FILE = '20261219152450_cpu_drop_redundant_indexes_and_lz4_toast_in_maintenance.sql';
+const MIG_5C_FILE = '20261219192232_social_messages_conv_live_newest_index.sql';
 
 function stripSqlLineAndBlockComments(sql: string): string {
   return sql
@@ -171,6 +172,7 @@ export function findUnindexedHotParentFkViolations(sql: string): string[] {
 describe('LAW: Supabase CPU, catalog, RLS InitPlan, FK index, and TOAST hygiene', () => {
   const sql5a = readFileSync(join(MIG_DIR, MIG_5A_FILE), 'utf8');
   const sql5b = readFileSync(join(MIG_DIR, MIG_5B_FILE), 'utf8');
+  const sql5c = readFileSync(join(MIG_DIR, MIG_5C_FILE), 'utf8');
 
   it('detector helpers reject pre-fix anti-patterns and accept hardened replacements', () => {
     expect(
@@ -259,6 +261,17 @@ describe('LAW: Supabase CPU, catalog, RLS InitPlan, FK index, and TOAST hygiene'
     expect(lintMigration(sql5b, MIG_5B_FILE)).toEqual([]);
     expect(findBannedDashLines(sql5b)).toEqual([]);
     const proofs = declaredProofs(sql5b);
+    expect(proofs).toHaveLength(1);
+    expect(proofs.every(proofIsRunnable)).toBe(true);
+  });
+
+  it('Migration 5C (20261219192232) passes all static shape, lock, probe, security, and live-proof gates', () => {
+    expect(migrationTransactionShape(MIG_5C_FILE, sql5c)).toMatchObject({ ok: true });
+    expect(migrationCostRisks(MIG_5C_FILE, sql5c)).toEqual([]);
+    expect(missingProbes(MIG_5C_FILE, sql5c)).toEqual([]);
+    expect(lintMigration(sql5c, MIG_5C_FILE)).toEqual([]);
+    expect(findBannedDashLines(sql5c)).toEqual([]);
+    const proofs = declaredProofs(sql5c);
     expect(proofs).toHaveLength(1);
     expect(proofs.every(proofIsRunnable)).toBe(true);
   });

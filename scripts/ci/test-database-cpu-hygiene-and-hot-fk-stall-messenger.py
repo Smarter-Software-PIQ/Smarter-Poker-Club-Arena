@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIG_5A = ROOT / "supabase/migrations/20261219151642_cpu_hot_fk_messenger_indexes_stall_watch_and_roster_view.sql"
 MIG_5B = ROOT / "supabase/migrations/20261219152450_cpu_drop_redundant_indexes_and_lz4_toast_in_maintenance.sql"
+MIG_5C = ROOT / "supabase/migrations/20261219192232_social_messages_conv_live_newest_index.sql"
 
 
 def find_pg_bin() -> Path:
@@ -572,11 +573,14 @@ def main() -> int:
         # ---------------- FAILS-BEFORE ASSERTIONS ----------------
         proof_5a = extract_live_proof(MIG_5A.read_text(encoding="utf-8"))
         proof_5b = extract_live_proof(MIG_5B.read_text(encoding="utf-8"))
+        proof_5c = extract_live_proof(MIG_5C.read_text(encoding="utf-8"))
 
         val_5a_pre = psql(f"SELECT ({proof_5a})::text;")
         val_5b_pre = psql(f"SELECT ({proof_5b})::text;")
+        val_5c_pre = psql(f"SELECT ({proof_5c})::text;")
         assert val_5a_pre == "false", f"5A @live-proof must FAIL before migration, got {val_5a_pre!r}"
         assert val_5b_pre == "false", f"5B @live-proof must FAIL before migration, got {val_5b_pre!r}"
+        assert val_5c_pre == "false", f"5C @live-proof must FAIL before migration, got {val_5c_pre!r}"
         assert psql("SELECT provolatile FROM pg_proc WHERE oid = 'public.is_club_admin(uuid)'::regprocedure;") == "v"
 
         pre_temp_res = psql(
@@ -593,15 +597,18 @@ def main() -> int:
         pre_sig_calls = int(psql("SELECT calls FROM public.sig_counter;"))
         assert pre_sig_calls == 2, f"Expected pre-fix double signature evaluation (2), got {pre_sig_calls}"
 
-        # ---------------- APPLY MIGRATIONS 5A & 5B ----------------
+        # ---------------- APPLY MIGRATIONS 5A, 5B & 5C ----------------
         psql_file(MIG_5A)
         psql_file(MIG_5B)
+        psql_file(MIG_5C)
 
         # ---------------- PASSES-AFTER ASSERTIONS ----------------
         val_5a_post = psql(f"SELECT ({proof_5a})::text;")
         val_5b_post = psql(f"SELECT ({proof_5b})::text;")
+        val_5c_post = psql(f"SELECT ({proof_5c})::text;")
         assert val_5a_post == "true", f"5A @live-proof must PASS after migration, got {val_5a_post!r}"
         assert val_5b_post == "true", f"5B @live-proof must PASS after migration, got {val_5b_post!r}"
+        assert val_5c_post == "true", f"5C @live-proof must PASS after migration, got {val_5c_post!r}"
         assert psql("SELECT provolatile FROM pg_proc WHERE oid = 'public.is_club_admin(uuid)'::regprocedure;") == "s"
 
         # 1. Promo sweep calls signature ONCE (not twice!) when cache row is valid, and ZERO times when cache row is expired
