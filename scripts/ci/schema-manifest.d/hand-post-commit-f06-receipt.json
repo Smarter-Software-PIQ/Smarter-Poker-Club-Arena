@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/agy-handgap/fix/db-hand-gap-locks-and-leaderboard",
+  "functions": ["fn_ca_hand_post_commit_with_f06_receipt"]
+}
