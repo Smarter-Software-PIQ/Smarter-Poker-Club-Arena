@@ -426,6 +426,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   // lobby quick links) and redirect; only show the empty state if they
   // genuinely have no club.
   const [hasNoClubs, setHasNoClubs] = useState(false);
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(null);
   useEffect(() => {
     if (clubId || !user?.id) return;
     let live = true;
@@ -804,6 +805,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       if (isAgentRole(role) && floatResult?.data?.status && floatResult.data.status !== 'active')
         role = 'player';
       setUserRole(role);
+      setResolvedClubId(resolvedId || null);
       setClubName(clubResult?.data?.name || '');
       setContextError(null);
       // A row that does not exist is a float of zero. A row we could not READ
@@ -2638,13 +2640,15 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             </div>
           )}
 
-          {/* Agent Promo Panel — visible to agents only */}
+          {/* Agent Promo Panel — visible to agents only; receives resolved UUID
+              so opening /clubs/:slug/cashier by club name never sends a slug to
+              agents.club_id, club_members.club_id, or fn_promo_wallet_send(uuid). */}
           {(userRole === 'agent' || userRole === 'super_agent' || userRole === 'sub_agent') &&
-            clubId &&
+            resolvedClubId &&
             user?.id && (
               <AgentPromoPanel
                 actionClassName={styles.wordAction}
-                clubId={clubId}
+                clubId={resolvedClubId}
                 userId={user.id}
                 role={userRole}
                 onDistribute={() => loadBalances(user.id)}
