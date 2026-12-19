@@ -94,13 +94,22 @@ describe('the evening has one source of truth', () => {
 });
 
 describe('the ramp alert follows the ramp', () => {
-  it('the newest check derives the ramp alert from ramp_minutes, never a fixed offset', () => {
-    const check = newestBody('fn_lightning_prime_time_check');
-    expect(check.body).toContain(
+  it('patches fn_lightning_prime_time_check in place to derive the ramp alert from ramp_minutes while preserving bomb-pot checks', () => {
+    const patchStart = MIGRATION.indexOf('DO $check_ramp$');
+    expect(patchStart).toBeGreaterThan(-1);
+    const patch = MIGRATION.slice(patchStart, MIGRATION.indexOf('END $check_ramp$;', patchStart));
+    const replacement = patch.slice(patch.indexOf('n constant text := $n$'));
+    expect(replacement).toContain(
       "v_local < r.starts_local - make_interval(mins => r.ramp_minutes) + interval '15 minutes'"
     );
     // The regression: a second constant beside the row's ramp.
-    expect(check.body).not.toMatch(/r\.starts_local - interval '\d+ minutes'/);
+    expect(replacement.replace(/--[^\n]*/g, '')).not.toMatch(
+      /r\.starts_local - interval '\d+ minutes'/
+    );
+    expect(patch).toContain(
+      "position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 0"
+    );
+    const check = newestBody('fn_lightning_prime_time_check');
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_ramp'");
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_floor'");
     expect(check.body).toContain("public.fn_lightning_alert_raise('prime_time_config'");
@@ -117,6 +126,7 @@ describe('the ramp alert follows the ramp', () => {
     ]) {
       expect(newestBody(fn).body, fn).not.toMatch(/is_horse|horse_id/);
     }
+    expect(MIGRATION.replace(/--[^\n]*/g, '')).not.toMatch(/is_horse|horse_id/);
   });
 });
 
@@ -129,7 +139,7 @@ describe('the file installs as the law requires', () => {
       '81f7ac126e8a1892e518d5ccd61c6a74',
       'c047c8e26992b6a407e73931cdf0c1ec',
       'f68a0076a961eb602699bf71ffa68746',
-      '94771d9ee0867e9c6d0c447517554636',
+      '51e5ebccd6a71c7921d85b384df7e300',
     ]) {
       expect(MIGRATION).toContain(`IS DISTINCT FROM '${md5}'`);
     }

@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e240f1b799c08d11dc645d601f9348bf' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_target(uuid,timestamp with time zone)'::regprocedure)) = 'c36e7aed072b4e475e04fdc97bad43ce' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_targets()'::regprocedure)) = 'f44f8b22dc6a8b0ccf0865c083e7c90b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_table(uuid)'::regprocedure)) = 'b63ea8194e5faff8c4e6e0c22b7c5053' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 'd9ff595771025fb9aff7d07d57a679f4' AND (SELECT count(*) FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.ramp_minutes = 30 AND r.taper_minutes = 30 AND r.peak_target_players = 22 AND r.peak_starts_local = '19:00' AND r.peak_ends_local = '22:00') = 2 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:29:00-06') = 0 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:30:00-06') = 18 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 20:00:00-06') = 22 AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') = 16 AND NOT public.fn_lightning_prime_time_active('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:30:00-06') = 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e240f1b799c08d11dc645d601f9348bf' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_target(uuid,timestamp with time zone)'::regprocedure)) = 'c36e7aed072b4e475e04fdc97bad43ce' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_targets()'::regprocedure)) = 'f44f8b22dc6a8b0ccf0865c083e7c90b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_table(uuid)'::regprocedure)) = 'b63ea8194e5faff8c4e6e0c22b7c5053' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = '4ffb9694ee76e089f92be2d21c415629' AND position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (SELECT count(*) FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.ramp_minutes = 30 AND r.taper_minutes = 30 AND r.peak_target_players = 22 AND r.peak_starts_local = '19:00' AND r.peak_ends_local = '22:00') = 2 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:29:00-06') = 0 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 16:30:00-06') = 18 AND public.fn_lightning_prime_time_target('563279fc-c09a-48a6-b487-c4f34f289095', '2026-12-19 20:00:00-06') = 22 AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') = 16 AND NOT public.fn_lightning_prime_time_active('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:10:00-06') AND public.fn_lightning_prime_time_target('705270cd-03c2-40d9-8749-038f741a295c', '2026-12-19 23:30:00-06') = 0
 -- 20261219005135_lightning_prime_time_peak_ramp_and_taper.sql
 --
 -- OWNER RULING THIS FILE SERVES (Dan 2026-12-17 20:49 Chicago): "LIGHTNING
@@ -79,7 +79,7 @@ BEGIN
     RAISE EXCEPTION 'lightning_prime_time_peak_predecessor_changed:fn_lightning_prime_time_table';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure))
-       IS DISTINCT FROM '94771d9ee0867e9c6d0c447517554636' THEN
+       IS DISTINCT FROM '51e5ebccd6a71c7921d85b384df7e300' THEN
     RAISE EXCEPTION 'lightning_prime_time_peak_predecessor_changed:fn_lightning_prime_time_check';
   END IF;
 END
@@ -252,69 +252,17 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_table(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_table(uuid) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_check()
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $function$
--- LIGHTNING PRIME TIME (20261218031113, widened 20261218142726, ramp read
--- from the row 20261219005135).
---   prime_time_config  every run, any hour: the ruling can be met at all.
---   prime_time_ramp    from 15 minutes into the ramp (ramp_minutes before the
---                      window; 16:45 for a 30-minute ramp): two rings are
---                      seated on two live tables.
---   prime_time_floor   from 15 minutes into the window: min_players or more on
---                      two or more live tables.
--- The taper after the window is not checked: the pool is meant to come down.
--- One critical lightning alert per game and check (fn_lightning_alert_raise
--- deduplicates on the key); a healthy read closes it, so the next failure
--- pages again instead of hiding behind yesterday's open alert.
+-- Patched in place on top of 20261218151736 (51e5ebccd6a71c7921d85b384df7e300)
+-- so the Lightning bomb-pot table check added by 20261218151736 stays intact.
+DO $check_ramp$
 DECLARE
-  r record; g record; v_state jsonb; v_players integer; v_people integer; v_tables integer;
-  v_ok boolean; v_ramp_ok boolean; v_out jsonb := '[]'::jsonb; v_key text; v_th jsonb;
-  v_fault text; v_local time; v_in_window boolean;
-BEGIN
-  FOR r IN SELECT * FROM public.cash_lightning_prime_time WHERE enabled ORDER BY game_id LOOP
-    -- (a) Can the ruling be met? Read whatever the hour.
-    v_fault := NULL;
-    SELECT cg.id, cg.enabled, cg.lightning_enabled, cg.handedness, cg.cluster_mode, cg.ruleset_snapshot
-      INTO g FROM public.cash_games cg WHERE cg.id = r.game_id;
-    IF NOT FOUND THEN
-      v_fault := 'the game no longer exists';
-    ELSIF NOT coalesce(g.enabled, false) THEN
-      v_fault := 'the game is switched off';
-    ELSIF NOT coalesce(g.lightning_enabled, false) THEN
-      v_fault := 'Lightning is switched off for the game';
-    ELSE
-      v_th := public.fn_cash_cluster_lightning_thresholds_probe(g.ruleset_snapshot -> 'lightning', g.handedness);
-      IF (v_th ->> 'off')::integer >= r.min_players THEN
-        v_fault := format('its Lightning OFF line (%s) is at or above the ruled floor (%s), so it would stand down at the floor',
-                          v_th ->> 'off', r.min_players);
-      ELSIF least((v_th ->> 'on')::integer, r.min_players) > r.target_players THEN
-        v_fault := format('it converts at %s but its pool is filled only to %s',
-                          least((v_th ->> 'on')::integer, r.min_players), r.target_players);
-      END IF;
-    END IF;
-    v_key := 'lightning_prime_time_config:' || r.game_id;
-    IF v_fault IS NOT NULL THEN
-      PERFORM public.fn_lightning_alert_raise('prime_time_config', r.game_id, v_key, 'critical',
-        format('%s cannot meet its prime-time ruling: %s', r.label, v_fault),
-        jsonb_build_object('fault', v_fault, 'min_players', r.min_players,
-                           'target_players', r.target_players, 'thresholds', v_th));
-    ELSE
-      PERFORM public.fn_lightning_alert_close(v_key);
-    END IF;
-
-    -- (b) and (c): only inside the window and its ramp.
-    v_state := public.fn_lightning_prime_time_state(r.game_id);
-    IF NOT coalesce((v_state ->> 'active')::boolean, false) THEN CONTINUE; END IF;
-    v_in_window := (v_state ->> 'in_window')::boolean;
-    v_local := (clock_timestamp() AT TIME ZONE r.tz)::time;
-    SELECT c.players, c.people, c.live_tables INTO v_players, v_people, v_tables
-      FROM public.fn_cash_prime_time_census(r.game_id) c;
-    v_ok := NOT v_in_window OR (v_players >= r.min_players AND v_tables >= 2);
-    -- Two rings on two tables fifteen minutes into the ramp, or the floor will
+  s text := pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure);
+  o constant text := $o$    -- Two rings on two tables half an hour before the window, or the floor
+    -- will not be there when it opens.
+    v_ramp_ok := v_in_window OR v_local < r.starts_local - interval '30 minutes'
+                 OR (v_players >= least(r.min_players, 2 * greatest(2, coalesce(g.handedness, 6)))
+                     AND v_tables >= 2);$o$;
+  n constant text := $n$    -- Two rings on two tables fifteen minutes into the ramp, or the floor will
     -- not be there when the window opens. The ramp's start is the row's
     -- (ramp_minutes), never a second constant: a ramp moved on the row moves
     -- this check with it (20261219005135; it was "30 minutes before the
@@ -322,45 +270,16 @@ BEGIN
     v_ramp_ok := v_in_window
                  OR v_local < r.starts_local - make_interval(mins => r.ramp_minutes) + interval '15 minutes'
                  OR (v_players >= least(r.min_players, 2 * greatest(2, coalesce(g.handedness, 6)))
-                     AND v_tables >= 2);
-    INSERT INTO public.cash_lightning_prime_time_checks
-      (game_id, in_window, cluster_mode, players, people, live_tables, min_players, ok)
-    VALUES (r.game_id, v_in_window, g.cluster_mode, v_players, v_people, v_tables,
-            r.min_players, v_ok AND v_ramp_ok AND v_fault IS NULL);
-
-    v_key := 'lightning_prime_time_ramp:' || r.game_id;
-    IF NOT v_ramp_ok THEN
-      PERFORM public.fn_lightning_alert_raise('prime_time_ramp', r.game_id, v_key, 'critical',
-        format('%s is behind its prime-time ramp: %s players on %s live tables with the window opening at %s',
-               r.label, v_players, v_tables, to_char(r.starts_local, 'HH24:MI')),
-        jsonb_build_object('players', v_players, 'people', v_people, 'live_tables', v_tables,
-                           'cluster_mode', g.cluster_mode, 'min_players', r.min_players));
-    ELSE
-      PERFORM public.fn_lightning_alert_close(v_key);
-    END IF;
-
-    v_key := 'lightning_prime_time_floor:' || r.game_id;
-    IF NOT v_ok AND v_local >= r.starts_local + interval '15 minutes' THEN
-      PERFORM public.fn_lightning_alert_raise('prime_time_floor', r.game_id, v_key, 'critical',
-        format('%s is below its prime-time floor: %s players on %s live tables (needs %s+ on 2+ tables)',
-               r.label, v_players, v_tables, r.min_players),
-        jsonb_build_object('players', v_players, 'people', v_people, 'live_tables', v_tables,
-                           'cluster_mode', g.cluster_mode, 'min_players', r.min_players));
-    ELSIF v_ok AND v_in_window THEN
-      PERFORM public.fn_lightning_alert_close(v_key);
-    END IF;
-    v_out := v_out || jsonb_build_object('game_id', r.game_id, 'players', v_players, 'people', v_people,
-                                         'live_tables', v_tables, 'mode', g.cluster_mode,
-                                         'ok', v_ok AND v_ramp_ok AND v_fault IS NULL);
-  END LOOP;
-  DELETE FROM public.cash_lightning_prime_time_checks
-   WHERE checked_at < clock_timestamp() - interval '60 days';
-  RETURN v_out;
-END
-$function$;
--- Its grants are the ones it had (production: postgres, service_role).
-REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_check() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_check() TO service_role;
+                     AND v_tables >= 2);$n$;
+BEGIN
+  IF (length(s) - length(replace(s, o, ''))) / length(o) <> 1 THEN
+    RAISE EXCEPTION 'fn_lightning_prime_time_check: the ramp anchor was not found exactly once';
+  END IF;
+  EXECUTE replace(s, o, n);
+  IF position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'fn_lightning_prime_time_check lost its Lightning bomb-pot check';
+  END IF;
+END $check_ramp$;
 
 -- Every redefined function runs once before COMMIT, inside a subtransaction
 -- that is always undone (scripts/ci/templates/function-probe.sql). Fixed
