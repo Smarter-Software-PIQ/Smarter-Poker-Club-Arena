@@ -40,6 +40,7 @@ afterEach(() => {
 
 const read = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
 const MODAL_CSS = read('src/components/table/TournamentLobbyModal.css');
+const PAGE_CSS = read('src/pages/tournament/TournamentDetails.css');
 const CHASSIS_CSS = read('src/styles/metallic-popups.css');
 const PAGE = read('src/pages/tournament/TournamentDetails.tsx');
 
@@ -125,6 +126,17 @@ describe('the page inside the popup', () => {
     // loading, failed to load, a shared link's club join (2026-11-22), and not found
     expect(loading.match(/\{closeButton\}/g)?.length).toBe(4);
     expect(PAGE).toContain('aria-label="Close Tournament Lobby"');
+  });
+
+  it('pins the X close button to the top-right corner of the shell, outside the scrollable header', () => {
+    const ready = PAGE.slice(PAGE.indexOf('className="tournament-details console-lobby'));
+    expect(ready).toContain('{closeButton}');
+    expect(ready).not.toContain('close={closeButton}');
+    const cornerRule = sliceCssRule(PAGE_CSS, '.tournament-details > .details-close');
+    expect(cornerRule).toMatch(/position:\s*absolute/);
+    expect(cornerRule).toMatch(/top:/);
+    expect(cornerRule).toMatch(/right:/);
+    expect(cornerRule).toMatch(/z-index:/);
   });
 
   it('offers the way back, not a link to the table the player is already at', () => {
