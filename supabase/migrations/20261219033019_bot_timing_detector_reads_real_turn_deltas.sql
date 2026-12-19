@@ -13,7 +13,7 @@
 --      which a player acted once (preflop fold or uncalled raise), included
 --      forced non-decisions (sb, bb, ante, uncalled bet returns), and measured
 --      the elapsed time between a player's preflop action and that same player's
---      flop/turn/river action — which is the SUM of all 2-8 other seats' random
+--      flop/turn/river action - which is the SUM of all 2-8 other seats' random
 --      thinking times and street dealing pauses, never the actor's own turn
 --      reaction latency. Even a deterministic 240 ms bot had stddev_pop > 5,000 ms
 --      whenever opponents had human variance.
