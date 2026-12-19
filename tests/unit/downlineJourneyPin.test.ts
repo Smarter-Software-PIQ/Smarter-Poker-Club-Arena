@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -30,7 +31,8 @@ const controls = [
   'scripts/ci/publisher-job-identity.mjs',
 ];
 function fixture(inheritedEnv = process.env) {
-  const root = mkdtempSync(join(tmpdir(), 'downline-journey-'));
+  // Git reports the resolved path; macOS /tmp and /var/folders are symlinks.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'downline-journey-')));
   const env = {
     ...Object.fromEntries(Object.entries(inheritedEnv).filter(([key]) => !key.startsWith('GIT_'))),
     GIT_CONFIG_GLOBAL: '/dev/null',

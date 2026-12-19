@@ -1,0 +1,3 @@
+# tests/phase2-engine-delta-serialize-and-ci.law.test.ts
+
+`TableStateHub` pre-serializes shared public frames once per broadcast pass across spectators while isolating per-player private hole cards and bespoke payloads, replays `<15s` contiguous reconnect deltas from a bounded 32-entry ring buffer that fails safe to full `SNAPSHOT` hydration on gaps, staleness, overflow, or private-deal boundaries and clears on `evictRoom`, `EngineStateClient` and `EngineSocketMux` resume `<15s` blips via backward-compatible `lastSeenSeq` and expose idempotent `prewarmEngineSocketMux`, `check-no-orphaned-work.mjs` deepens shallow checkouts at most once per run, and `backup-installed-migrations.test.py` batch-prefetches partial-clone migration blobs and bounds historical log walks.

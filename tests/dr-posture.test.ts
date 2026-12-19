@@ -204,7 +204,12 @@ describe('the Backup Engine refuses partial restores and proves automatic recove
     const result = spawnSync(
       'python3',
       ['-B', '-m', 'unittest', '-v', 'server/standby/test_lightning_eviction_invariants.py'],
-      { cwd: root('.'), encoding: 'utf8', timeout: 60000 }
+      {
+        cwd: root('.'),
+        encoding: 'utf8',
+        timeout: 60000,
+        env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
+      }
     );
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
   }, 65000);

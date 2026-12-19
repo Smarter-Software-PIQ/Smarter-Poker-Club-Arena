@@ -233,6 +233,7 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
+import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
@@ -6401,6 +6402,19 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             counts and working Join buttons for a platform that is
             deliberately standing still. Renders nothing outside a break. */}
           <MaintenanceBreakBanner />
+          {/* LIGHTNING PRIME TIME (Dan 2026-12-17, 5 PM-11 PM Chicago): the
+            server names the running Lightning games and their live counts;
+            one tap opens the same door a Lightning card opens. Renders
+            nothing outside the window or when no game is running. */}
+          <LightningPrimeTimeBanner
+            clubId={clubId}
+            onJoin={(gameId) => {
+              haptic.medium();
+              // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
+              if (clubIdOverride) setPanelOpen(false);
+              navigate(lightningJoinRoute(gameId));
+            }}
+          />
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner
