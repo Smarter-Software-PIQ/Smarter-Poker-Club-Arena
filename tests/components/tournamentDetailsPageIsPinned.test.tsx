@@ -1225,8 +1225,8 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
-          "button|Invite",
           "button|Close Tournament Lobby",
+          "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "button|Details [selected=true]",
           "button|Satellites [selected=false]",
@@ -1288,9 +1288,9 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
-          "button||Close Tournament Lobby|||",
           "div|tablist|Tournament Sections|||",
           "button|tab||||",
           "button|tab||||",
