@@ -1,0 +1,329 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# THE AFTERNOON REHEARSAL OF TONIGHT'S LIGHTNING BUILD (2026-12-18)
+#
+# Dan 2026-12-17 20:49 Central: Lightning NLH and PLO run with 15+ players
+# from 5:00 to 11:00 PM every day. Until today the Lightning prime-time
+# evening (scripts/ci/rehearse-lightning-prime-time-evening.sh, #13689 and
+# #13699) ran only on pull requests, and on main it was only a warning, so
+# nothing tested tonight's build before tonight; on 2026-12-18 the 7:00 PM
+# engine cycle was lost to a refusal found after the fact.
+#
+# Every day at 3:17 PM Central (cron 21:17 UTC in CST, 20:17 UTC in CDT;
+# scripts/ci/afternoon-rehearsal-slot.mjs keeps the one that is 3 PM there,
+# and :47 is the backstop when GitHub delivers the first late or not at all)
+# this restores production's schema, installs main's queued ordinary
+# migrations (main's head IS tonight's database: ordinary migrations install
+# on merge) and plays the prime-time evening for every production row of
+# cash_lightning_prime_time, charged to this run. The notice job tells the
+# lightning alerts through public.fn_lightning_ops_notice('evening_rehearsal'):
+# a failure is one critical alert naming the run, an hour and three quarters
+# before the window; the next pass closes it.
+#
+# Same trust shape as window-migrations-install-before-merge.yml, whose jobs
+# this copies: only `capture` and `notice` hold the ci-main environment, both
+# run default-branch code only, and the rehearsal itself has no secret. There
+# is no pull request here: nothing but main is read. It repairs and installs
+# nothing in production. Runbook: docs/runbooks/lightning-prime-time.md#evening_rehearsal
+# ─────────────────────────────────────────────────────────────────────────────
+name: Lightning Afternoon Rehearsal Of Tonight's Build
+
+on:
+  schedule:
+    - cron: '17 21 * * *'
+    - cron: '47 21 * * *'
+    - cron: '17 20 * * *'
+    - cron: '47 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lightning-afternoon-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  scope:
+    name: Is it 3 PM in Chicago, and main's head
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rehearse: ${{ steps.slot.outputs.rehearse }}
+      head_sha: ${{ steps.slot.outputs.head_sha }}
+      day: ${{ steps.slot.outputs.day }}
+    steps:
+      - name: Checkout the default branch (the slot reader only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/afternoon-rehearsal-slot.mjs
+          sparse-checkout-cone-mode: false
+      - name: Decide the slot
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # A person (or an agent) re-runs it by hand: no slot, today.
+            node scripts/ci/afternoon-rehearsal-slot.mjs '17 21 * * *' > slot.json
+            jq '.run = true | .backstop = false | .why = "dispatched by hand"' slot.json > s.json && mv s.json slot.json
+          else
+            node scripts/ci/afternoon-rehearsal-slot.mjs "$SCHEDULE" > slot.json
+          fi
+          cat slot.json
+          if [ "$(jq -r .run slot.json)" != true ]; then
+            echo "rehearse=false" >> "$GITHUB_OUTPUT"
+            echo "Afternoon rehearsal: $(jq -r .why slot.json)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          DAY=$(jq -r .day slot.json)
+          if [ "$(jq -r .backstop slot.json)" = true ]; then
+            # The :47 backstop stands down when a rehearsal created 3:00-4:00 PM
+            # Chicago today already passed (a slot that stood down at 2 or 4 PM
+            # also ends success, so only that hour counts).
+            SINCE=$(jq -r .since_utc slot.json | cut -c1-19)Z
+            UNTIL=$(jq -r .until_utc slot.json | cut -c1-19)Z
+            passed=$(gh api "repos/$REPO/actions/workflows/lightning-afternoon-rehearsal.yml/runs?status=success&created=>=$SINCE&per_page=20" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .created_at < \"$UNTIL\")] | length" 2>/dev/null || echo 0)
+            if [ "${passed:-0}" -gt 0 ]; then
+              echo "rehearse=false" >> "$GITHUB_OUTPUT"
+              echo "Afternoon rehearsal of $DAY already passed; the backstop stands down." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          HEAD_SHA=$(gh api "repos/$REPO/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::main's head could not be read."; exit 1; }
+          : > changed.txt
+          {
+            echo "rehearse=true"
+            echo "head_sha=$HEAD_SHA"
+            echo "day=$DAY"
+          } >> "$GITHUB_OUTPUT"
+          echo "Afternoon rehearsal of $DAY on main $HEAD_SHA (tonight's database)" >> "$GITHUB_STEP_SUMMARY"
+      # Nothing is changed on top of main: the rehearsal's changed list is empty.
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: steps.slot.outputs.rehearse == 'true'
+        with:
+          name: window-rehearsal-changed
+          path: changed.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  capture:
+    name: Capture production's schema (read-only)
+    needs: scope
+    if: needs.scope.outputs.rehearse == 'true'
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 25
+    steps:
+      - name: Checkout the default branch (never the pull request head)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/pgdg
+            .github/actions/install-postgres-17
+            scripts/ci/build_pg17_isolationtester.py
+            scripts/dr
+            scripts/ci/ubuntu-apt.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+            scripts/verification-harness/leaderboard-native-function-batch.mjs
+            scripts/ci/rehearsal-reference-rows.json
+            scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/lightning-prime-time-rows.sql
+          sparse-checkout-cone-mode: false
+      - name: Build the Backup engine's batched read-only export client
+        run: |
+          set -euo pipefail
+          PG_PACKAGES="postgresql-17 postgresql-client-17 libzstd-dev zstd pkg-config" \
+            bash .github/actions/install-postgres-17/install.sh
+          python3 scripts/dr/build-native-export-client.py --scratch "$RUNNER_TEMP" --pg-bin /usr/lib/postgresql/17/bin > client.log 2>&1 || true
+          PG_DUMP=$(find "$RUNNER_TEMP" -path '*src/bin/pg_dump/pg_dump' -type f -perm -u+x | head -1)
+          [ -n "$PG_DUMP" ] || { tail -40 client.log; exit 1; }
+          echo "PG_DUMP=$PG_DUMP" >> "$GITHUB_ENV"
+          echo "PG_LIB=$(dirname "$(dirname "$(dirname "$PG_DUMP")")")/interfaces/libpq" >> "$GITHUB_ENV"
+      - name: Export the schema and the installed versions (read-only, short reads)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c 'select version from supabase_migrations.schema_migrations order by 1' > "$RUNNER_TEMP/out/installed.txt"
+          [ "$(grep -cE '^[0-9]{14}$' "$RUNNER_TEMP/out/installed.txt")" -gt 100 ]
+          # Non-sensitive table cardinality metadata (zero player data) so the
+          # throwaway rehearsal planner sees production row scale.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.schemaname, t.relname), '[]'::json) FROM (SELECT s.schemaname, s.relname, GREATEST(COALESCE(c.reltuples, 0)::bigint, s.n_live_tup)::bigint AS est_rows, pg_relation_size(s.relid)::bigint AS rel_bytes, GREATEST(COALESCE(c.relpages, 0), 0)::bigint AS rel_pages FROM pg_stat_user_tables s JOIN pg_catalog.pg_class c ON c.oid = s.relid WHERE s.schemaname IN ('public', 'smarter_private')) t" \
+            > "$RUNNER_TEMP/out/table-stats.json"
+          [ -s "$RUNNER_TEMP/out/table-stats.json" ]
+          # The few code-pinning rows a migration's own guard reads (function
+          # signatures and md5s only; scripts/ci/rehearsal-reference-rows.json).
+          PSQL=/usr/lib/postgresql/17/bin/psql python3 scripts/ci/rehearsal_reference_rows.py capture "$RUNNER_TEMP/out/reference-rows.json"
+          # The Lightning prime-time rows and their games' configuration (no
+          # creator, no player, no balance) the ordinary job's evening plays.
+          # Unreadable is an empty list: the evening reports it UNKNOWN; the
+          # window rehearsal does not depend on it.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq -v ON_ERROR_STOP=1 \
+            -f scripts/ci/sql/lightning-prime-time-rows.sql > "$RUNNER_TEMP/out/lightning-prime-time-rows.json" \
+            || { echo '::warning::the Lightning prime-time rows could not be read'; echo '{"prime_time":[],"games":[]}' > "$RUNNER_TEMP/out/lightning-prime-time-rows.json"; }
+          # Same flags and bound as the Backup engine's nightly export.
+          PGOPTIONS='-c default_transaction_read_only=on' LD_LIBRARY_PATH="$PG_LIB" timeout 270 "$PG_DUMP" "$DATABASE_URL" \
+            --schema-only --no-owner --lock-wait-timeout=2000 -Fc \
+            -n public -n ca_archive -n discovery_private -n operational_source_intake -n ops -n ops_rollback -n smarter_private -n zz_archive \
+            -f "$RUNNER_TEMP/out/schema.dump"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: window-rehearsal-schema
+          path: |
+            ${{ runner.temp }}/out/schema.dump
+            ${{ runner.temp }}/out/installed.txt
+            ${{ runner.temp }}/out/table-stats.json
+            ${{ runner.temp }}/out/reference-rows.json
+            ${{ runner.temp }}/out/lightning-prime-time-rows.json
+          if-no-files-found: error
+          retention-days: 1
+
+
+  ordinary:
+    name: Tonight's build plays a Lightning prime-time evening on production's schema
+    needs: [scope, capture]
+    if: always() && needs.scope.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Nothing to prove
+        if: needs.scope.outputs.rehearse != 'true'
+        run: echo "This pull request adds or changes no migration; nothing to apply or prove."
+      - name: The capture must have succeeded
+        if: needs.scope.outputs.rehearse == 'true' && needs.capture.result != 'success'
+        run: |
+          echo "::error::Production's schema could not be captured (${{ needs.capture.result }}); the proof is UNKNOWN, not passed. Re-run this workflow."
+          exit 1
+      - name: Checkout the default branch (rehearsal tooling only)
+        if: needs.scope.outputs.rehearse == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # By exact name: window-rehearsal-* also matches the evidence artifact,
+      # which holds SQL from the pull request.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.scope.outputs.rehearse == 'true'
+        with:
+          name: window-rehearsal-schema
+          path: ${{ runner.temp }}/in
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.scope.outputs.rehearse == 'true'
+        with:
+          name: window-rehearsal-changed
+          path: ${{ runner.temp }}/in
+      - name: Overlay the pull request's migration files (data only)
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || needs.scope.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mig"
+          cp supabase/migrations/*.sql "$RUNNER_TEMP/mig/"
+          while IFS= read -r path; do
+            [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
+          done < "$RUNNER_TEMP/in/changed.txt"
+      - name: Which migrations reached main recently
+        if: needs.scope.outputs.rehearse == 'true'
+        run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
+      - name: Restore production's schema into a throwaway database
+        if: needs.scope.outputs.rehearse == 'true'
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" ordinary-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
+      - name: Main's queue, then this pull request's ordinary migrations, each proven
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+          # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only ordinary-rehearsal-db psql -U supabase_admin -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
+          INSTALL_WINDOW_QUEUE_FOR_EVENING: '1'
+          EVIDENCE: ${{ runner.temp }}/ordinary-evidence
+        run: bash scripts/ci/rehearse-ordinary-migrations.sh
+      - name: A Lightning prime-time evening, for every ruled game
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only ordinary-rehearsal-db psql -U supabase_admin -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          ROWS: ${{ runner.temp }}/in/lightning-prime-time-rows.json
+          EVIDENCE: ${{ runner.temp }}/ordinary-evidence/prime-time-evening
+          # Tonight's build: a failing evening fails this run.
+          EVENING_ALWAYS_GATED: '1'
+        run: bash scripts/ci/rehearse-lightning-prime-time-evening.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && needs.scope.outputs.rehearse == 'true'
+        with:
+          name: afternoon-rehearsal-evidence
+          path: ${{ runner.temp }}/ordinary-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+
+  notice:
+    name: The afternoon rehearsal reaches the lightning alerts
+    needs: [scope, capture, ordinary]
+    if: always() && needs.scope.outputs.rehearse == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: ci-main
+    permissions: {}
+    steps:
+      - name: Tell the lightning alerts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DAY: ${{ needs.scope.outputs.day }}
+          HEAD_SHA: ${{ needs.scope.outputs.head_sha }}
+          CAPTURE: ${{ needs.capture.result }}
+          ORDINARY: ${{ needs.ordinary.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$CAPTURE" = success ] && [ "$ORDINARY" = success ]; then state=passed; else state=failed; fi
+          detail="main ${HEAD_SHA:0:12}: capture $CAPTURE, queue + evening $ORDINARY. Run $RUN_URL"
+          jq -n --arg d "$DAY" --arg s "$state" --arg t "$detail" \
+            '{p_kind: "evening_rehearsal", p_ref: $d, p_state: $s, p_detail: $t}' > notice.json
+          ok=false
+          for _ in 1 2 3; do
+            if curl -fsS --max-time 20 -X POST "$SUPABASE_URL/rest/v1/rpc/fn_lightning_ops_notice" \
+                 -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+                 -H 'Content-Type: application/json' --data @notice.json; then ok=true; break; fi
+          done
+          echo
+          [ "$ok" = true ] || echo "::error title=Afternoon rehearsal notice::the lightning alerts could not be told ($state)."
+          if [ "$state" = failed ]; then
+            echo "::error title=Afternoon Lightning rehearsal FAILED::$detail"
+            exit 1
+          fi
+          [ "$ok" = true ]

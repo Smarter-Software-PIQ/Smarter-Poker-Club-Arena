@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# A BACKUP CERTIFICATION REFUSAL REACHES THE ALERTS (2026-12-18)
+#
+# 4:58 PM CST 2026-12-18: Backup certification refused the 7:00 PM engine
+# candidate (check_lightning_eviction_invariants) and the refusal sat on a
+# commit status nobody read; the cycle was lost. This reads
+# `backup-engine/certified` on main's newest commits whenever a Backup Engine
+# run completes (the run that writes the status; no timer of its own, CLAUDE.md
+# 10.85, tests/no-workflow-gains-a-new-timer.law.test.ts) and puts every refusal newer than the newest certified
+# candidate into the lightning alerts through public.fn_lightning_ops_notice,
+# one critical alert per candidate naming the status description and its run;
+# a later certified candidate closes them. It repairs, dispatches and
+# certifies nothing. Runbook: docs/runbooks/lightning-prime-time.md#backup_certification
+# ─────────────────────────────────────────────────────────────────────────────
+name: Backup Certification Refusal Reaches The Alerts
+
+on:
+  workflow_run:
+    workflows: ['Backup Engine (Clone, Stage, Certify)']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: read
+
+concurrency:
+  group: backup-certification-refusal-reaches-the-alerts
+  cancel-in-progress: false
+
+jobs:
+  notice:
+    name: Read backup-engine/certified and tell the lightning alerts
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ci-main
+    steps:
+      - name: Checkout the default branch (the notice script only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/backup-refusal-notice.mjs
+          sparse-checkout-cone-mode: false
+      - name: Raise every refusal, close them once a later candidate is certified
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/ci/backup-refusal-notice.mjs
