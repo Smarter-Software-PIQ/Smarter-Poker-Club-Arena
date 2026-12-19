@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { provideGnuDate } from './helpers/gnuDate';
 
 const ROOT = resolve(__dirname, '..');
 const workflow = parse(
@@ -80,18 +81,8 @@ esac
 `
     );
     chmodSync(join(dir, 'gh'), 0o755);
-    // The step runs on Ubuntu, where `date -d` reads a timestamp. macOS has no
-    // such flag: every run then looked brand new and this law failed on a Mac.
-    if (process.platform === 'darwin') {
-      writeFileSync(
-        join(dir, 'date'),
-        `#!/usr/bin/env bash
-[ "$1" = -d ] || exec /bin/date "$@"
-exec node -p 'Math.floor(Date.parse(process.argv[1]) / 1000)' "$2"
-`
-      );
-      chmodSync(join(dir, 'date'), 0o755);
-    }
+    // The loop is Ubuntu bash: `date -d` must be GNU date here too.
+    provideGnuDate(dir);
     writeFileSync(join(dir, 'decide.sh'), 'set -uo pipefail\n' + queueDecision());
     const out = spawnSync('bash', [join(dir, 'decide.sh')], {
       encoding: 'utf8',
