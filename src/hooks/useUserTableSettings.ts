@@ -523,8 +523,14 @@ export function readCachedSettings(userId: string | null | undefined): UserTable
  * is never served a stale row. There is no TTL to tune and no invalidation to
  * forget, because nothing is retained.
  */
+export const USER_TABLE_SETTINGS_COLUMNS =
+  'highlight_active_players, show_avatars, show_badges, cards_pre_sort, gestures_enabled, card_slide, card_squeeze, show_stack_in_bb, auto_time_bank, enhanced_view, voice_message, text_message, emoji_enabled, blue_buttons_enabled, skip_animations, use_alias, table_alias, multi_auto_switch, multi_action_queue, multi_desktop_alerts, multi_shared_socket, rabbit_hunt_button, auto_rabbit_hunt, all_in_squeeze, settings_touched';
+
 const settingsRowQuery = (userId: string, signal?: AbortSignal) => {
-  const base = supabase.from('user_table_settings').select('*').eq('user_id', userId);
+  const base = supabase
+    .from('user_table_settings')
+    .select(USER_TABLE_SETTINGS_COLUMNS)
+    .eq('user_id', userId);
   const withSignal =
     signal && typeof (base as { abortSignal?: unknown }).abortSignal === 'function'
       ? (base as unknown as { abortSignal: (s: AbortSignal) => typeof base }).abortSignal(signal)
@@ -904,9 +910,11 @@ export function useUserTableSettings(userId: string | null | undefined) {
           activeUserIdRef.current === userId
         ) {
           const row = (data ?? {}) as Record<string, any>;
-          const touchedColumns: string[] | null = Array.isArray(row.touched_columns)
-            ? (row.touched_columns as string[])
-            : null;
+          const touchedColumns: string[] | null = Array.isArray(row.settings_touched)
+            ? (row.settings_touched as string[])
+            : Array.isArray(row.touched_columns)
+              ? (row.touched_columns as string[])
+              : null;
           const rowHasExplicitEnhancedView =
             row.enhanced_view === false ||
             (row.enhanced_view === true &&
