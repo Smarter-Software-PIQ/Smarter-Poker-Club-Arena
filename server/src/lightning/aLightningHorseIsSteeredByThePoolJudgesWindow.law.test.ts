@@ -109,8 +109,11 @@ describe('a Lightning Horse is steered by the window it is judged by', () => {
       src.indexOf('private horseVpipFloorFor('),
       src.indexOf('private recordVpipHand(')
     );
-    const judge = src.slice(src.indexOf('private async evaluatePoolVpipFloor('));
+    const judge = src.slice(
+      src.indexOf('private async evaluatePoolVpipFloor('),
+      src.indexOf('private releaseAtHandEnd(')
+    );
     expect(steer).toContain('resolveLightningPoolVpipPolicy(this.rules)');
-    expect(judge.slice(0, 800)).toContain('resolveLightningPoolVpipPolicy(this.rules)');
+    expect(judge).toContain('resolveLightningPoolVpipPolicy(this.rules)');
   });
 });
