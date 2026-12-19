@@ -1,24 +1,24 @@
 /**
- * LEAD CAPTURE (2026-12-18)
+ * LEAD CAPTURE (2026-12-18; extended 2026-12-19)
  *
- * The one door into the marketing list for Smarter.Poker's Facebook lead-ad
- * watcher, which runs on the owner's Mac Studio. It adds each real lead to
- * public.newsletter_subscribers (and the full contact to
- * smarter_private.lead_contacts), unsubscribes anyone who replied STOP, and
- * reads totals for the watcher's morning report.
+ * The one door into the marketing list & lead CRM for Smarter.Poker's Facebook
+ * lead-ad watcher on the owner's Mac Studio. It adds each real lead to
+ * public.newsletter_subscribers + smarter_private.lead_contacts +
+ * public.meta_lead_ads_intake, unsubscribes STOP replies, suppresses hard
+ * bounces, atomically claims welcome/follow-up sends, checks live account & VIP
+ * conversion status for End-of-Day summaries, and reads totals.
  *
  * WHY AN EDGE FUNCTION. scripts/ci/check-definer-authorization.mjs (rule 5)
  * refuses any SECURITY DEFINER writer a browser role can execute, and the
- * project's rule is never to copy a service key onto a machine. So the three
- * database functions live in smarter_private with EXECUTE revoked from PUBLIC,
- * anon and authenticated, and this function calls them over the database
+ * project's rule is never to copy a service key onto a machine. So all
+ * fn_lead_capture_* functions live in smarter_private with EXECUTE revoked from
+ * PUBLIC, anon and authenticated, and this function calls them over the database
  * connection the Edge runtime itself provides (SUPABASE_DB_URL). No key leaves
  * Supabase.
  *
  * AUTHORISATION happens in the database, not here: the caller's x-lead-key is
  * passed through and every function compares its SHA-256 with
- * smarter_private.lead_capture_keys (revocable row by row). This function only
- * refuses obviously malformed requests before opening a connection.
+ * smarter_private.lead_capture_keys (revocable row by row).
  *
  * Deployed with verify_jwt false because the caller is a machine with no
  * Supabase session; the key is its credential. Source of truth is this file.
@@ -26,8 +26,18 @@
  */
 import postgres from 'npm:postgres@3.4.5';
 
-const ACTIONS = new Set(['upsert', 'unsubscribe', 'stats']);
-const MAX_BODY = 8192;
+const ACTIONS = new Set([
+  'upsert',
+  'unsubscribe',
+  'stats',
+  'welcome_claim',
+  'bounce',
+  'day_status',
+  'followup_due',
+  'followup_mark',
+  'record_reply',
+]);
+const MAX_BODY = 32768;
 
 let sql: ReturnType<typeof postgres> | null = null;
 function db() {
@@ -71,6 +81,33 @@ Deno.serve(async (req: Request) => {
     } else if (action === 'unsubscribe') {
       const rows =
         await s`select smarter_private.fn_lead_capture_unsubscribe(${key}, ${text(body.email, 320)}) as r`;
+      result = rows[0].r;
+    } else if (action === 'welcome_claim') {
+      const rows =
+        await s`select smarter_private.fn_lead_capture_welcome_claim(${key}, ${text(body.lead_id, 40)}, ${text(body.source, 32)}) as r`;
+      result = rows[0].r;
+    } else if (action === 'bounce') {
+      const rows =
+        await s`select smarter_private.fn_lead_capture_bounce(${key}, ${text(body.email, 320)}) as r`;
+      result = rows[0].r;
+    } else if (action === 'day_status') {
+      const rawIds = Array.isArray(body.lead_ids) ? body.lead_ids : [];
+      const leadIds = rawIds
+        .filter((x): x is string => typeof x === 'string' && /^[0-9]{5,30}$/.test(x))
+        .slice(0, 500);
+      const rows =
+        await s`select smarter_private.fn_lead_capture_day_status(${key}, ${leadIds}::text[]) as r`;
+      result = rows[0].r;
+    } else if (action === 'followup_due') {
+      const rows = await s`select smarter_private.fn_lead_capture_followup_due(${key}) as r`;
+      result = rows[0].r;
+    } else if (action === 'followup_mark') {
+      const rows =
+        await s`select smarter_private.fn_lead_capture_followup_mark(${key}, ${text(body.lead_id, 40)}, ${text(body.stage, 16)}) as r`;
+      result = rows[0].r;
+    } else if (action === 'record_reply') {
+      const rows =
+        await s`select smarter_private.fn_lead_capture_record_reply(${key}, ${text(body.email, 320)}) as r`;
       result = rows[0].r;
     } else {
       const rows = await s`select smarter_private.fn_lead_capture_stats(${key}) as r`;
