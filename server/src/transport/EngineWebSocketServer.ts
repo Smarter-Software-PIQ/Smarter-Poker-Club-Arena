@@ -287,15 +287,19 @@ export function extractClientIp(
 }
 
 /**
- * Loopback and the 'unknown' placeholder are what we see when the proxy did not
- * forward a real client address. Two players must never be treated as sharing a
- * connection just because we failed to learn either of their addresses.
+ * Loopback, the trusted proxy gateway itself, and the 'unknown' placeholder
+ * are what we see when the proxy did not forward a real client address. Two
+ * players must never be treated as sharing a connection just because we failed
+ * to learn either of their addresses.
  */
-export function isUsableClientIp(ip: string | null | undefined): ip is string {
+export function isUsableClientIp(
+  ip: string | null | undefined,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): ip is string {
   if (typeof ip !== 'string') return false;
   const trimmed = ip.trim().toLowerCase();
   if (!trimmed || trimmed === 'unknown') return false;
-  return !isLoopbackAddress(trimmed);
+  return !isLoopbackAddress(trimmed) && !isTrustedPeer(trimmed);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────

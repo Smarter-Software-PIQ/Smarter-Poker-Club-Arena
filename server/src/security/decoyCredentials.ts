@@ -23,6 +23,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { extractClientIp, isTrustedProxyPeer } from '../transport/trustedProxyPeer.js';
 
 export const FINGERPRINT_TTL_MS = 5 * 60_000;
 export const REPORT_THROTTLE_MS = 10_000;
@@ -142,10 +143,14 @@ export function noteRefusedCredential(value: unknown, ctx: DecoyContext, deps?: 
   void isDecoyCredential(value, ctx, deps).catch(() => undefined);
 }
 
-/** The caller's address behind Caddy (first x-forwarded-for hop), else the socket. */
-export function requestAddress(req: IncomingMessage): string | null {
-  const fwd = req.headers['x-forwarded-for'];
-  const first = Array.isArray(fwd) ? fwd[0] : fwd;
-  if (typeof first === 'string' && first.length > 0) return first.split(',')[0]?.trim() || null;
-  return (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress ?? null;
+/**
+ * The caller's real address behind Caddy / Docker gateway (delegates to
+ * extractClientIp so spoofed leftmost X-Forwarded-For hops from untrusted peers
+ * and bare proxy addresses like ::ffff:172.17.0.1 are never recorded).
+ */
+export function requestAddress(
+  req: IncomingMessage,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): string | null {
+  return extractClientIp(req, isTrustedPeer);
 }
