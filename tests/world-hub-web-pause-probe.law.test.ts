@@ -207,6 +207,17 @@ describe('World Hub Vercel pause probe and PagerDeliveryFailing diagnostics', ()
     expect(source).toContain('|| WEB_HEALTH_RENDERED=""');
   });
 
+  it('lets an agent read every side of the road live, without a deploy', () => {
+    const workflow = readFileSync(join(ROOT, '.github/workflows/deploy-monitoring.yml'), 'utf8');
+    for (const metric of [
+      'web_health_collect_ok',
+      'monitoring_host_egress_ok',
+      'monitoring_host_dns_ok',
+    ]) {
+      expect(workflow).toContain(`query 'smarter_poker_${metric}'`);
+    }
+  });
+
   it('says so when the probe itself stops reporting', () => {
     const block = /- alert: RoadProbeMetricsStale\n([\s\S]*?)runbook:/.exec(RULES)?.[1] ?? '';
     expect(block).toContain('time() - smarter_poker_web_health_collected_timestamp_seconds > 600');
