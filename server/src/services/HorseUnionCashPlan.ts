@@ -61,6 +61,32 @@ export const LIGHTNING_SEEDED_POOL_PLAYERS = 12;
 /** @deprecated the one-ring target before 2026-11-17; now the pool target. */
 export const LIGHTNING_STARTER_PLAYERS = LIGHTNING_SEEDED_POOL_PLAYERS;
 /**
+ * LIGHTNING PRIME TIME FILLS TO THE RULED POOL (Dan 2026-12-17 20:49 Chicago).
+ *
+ * "LIGHTNING GAMES FOR HOLDEM AND PLO NEED TO BE RUNNING WITH 15+ PLAYERS FROM
+ * 5PM CST UNTIL 11PM CST EVERY SINGLE DAY ... WITH MULTIPLE TABLES RUNNING FOR
+ * BOTH GAMES."
+ *
+ * The database holds the ruling (public.cash_lightning_prime_time) and, since
+ * 20261218031113, lets a ruled game take Horses up to its target (18) inside
+ * its window and ramp. This fleet still stopped a seeded game at two rings
+ * (LIGHTNING_SEEDED_POOL_PLAYERS): past twelve only a table's own vibe target
+ * asked for anyone, so a ruled game was allowed eighteen and given twelve.
+ * While the database says a game is in prime time, its pool target here is
+ * the database's (fn_lightning_prime_time_targets), never below two rings.
+ * Game id -> target, only for games active now; an unread map changes nothing.
+ */
+export type LightningPrimeTargets = ReadonlyMap<string, number>;
+export function lightningPoolTargetFor(
+  gameId: string,
+  primeTargets?: LightningPrimeTargets | null
+): number {
+  const prime = Number(primeTargets?.get(gameId));
+  return Number.isFinite(prime) && prime > LIGHTNING_SEEDED_POOL_PLAYERS
+    ? Math.floor(prime)
+    : LIGHTNING_SEEDED_POOL_PLAYERS;
+}
+/**
  * The seat target of a seeded Lightning game's starter table: as many of the
  * game's missing players as its free chairs hold. Only ever raises a target;
  * how fast those chairs fill is still the arrival pace's decision.
@@ -68,17 +94,19 @@ export const LIGHTNING_STARTER_PLAYERS = LIGHTNING_SEEDED_POOL_PLAYERS;
 export function lightningStarterSeatTarget(
   currentCount: number,
   maxPlayers: number,
-  gameTotal: number
+  gameTotal: number,
+  poolTarget: number = LIGHTNING_SEEDED_POOL_PLAYERS
 ): number {
-  const missing = Math.max(0, LIGHTNING_SEEDED_POOL_PLAYERS - Math.max(0, gameTotal));
+  const missing = Math.max(0, poolTarget - Math.max(0, gameTotal));
   return Math.max(0, Math.min(maxPlayers, currentCount + missing));
 }
 export function lightningStarterTables(
   tables: ReadonlyArray<CashPlanTable>,
   seatedAt: (tableId: string) => number,
-  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED
+  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED,
+  primeTargets?: LightningPrimeTargets | null
 ): ReadonlySet<string> {
-  return new Set(lightningStarterGameSeats(tables, seatedAt, seeded).keys());
+  return new Set(lightningStarterGameSeats(tables, seatedAt, seeded, primeTargets).keys());
 }
 
 /**
@@ -109,7 +137,8 @@ export function compareLightningStarters(
 export function lightningStarterGameSeats(
   tables: ReadonlyArray<CashPlanTable>,
   seatedAt: (tableId: string) => number,
-  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED
+  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED,
+  primeTargets?: LightningPrimeTargets | null
 ): ReadonlyMap<string, number> {
   const count = (t: CashPlanTable): number => {
     const n = seatedAt(String(t.id ?? ''));
@@ -132,9 +161,9 @@ export function lightningStarterGameSeats(
     return !(Number.isFinite(max) && max > 0) || count(t) < max;
   };
   const out = new Map<string, number>();
-  for (const list of byGame.values()) {
+  for (const [gameId, list] of byGame) {
     const total = list.reduce((sum, t) => sum + count(t), 0);
-    if (total >= LIGHTNING_SEEDED_POOL_PLAYERS) continue;
+    if (total >= lightningPoolTargetFor(gameId, primeTargets)) continue;
     const first = list
       .filter(hasRoom)
       .sort(

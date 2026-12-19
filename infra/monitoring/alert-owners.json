@@ -945,6 +945,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "RoadProbeMetricsStale": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/operational-alert-intake.md"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "monitoring_pipeline"
+    },
     "VercelDeploymentFailed": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-World-Hub",
       "sourcePaths": [
@@ -1015,6 +1025,17 @@
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/services/HorseDecisionRecords.ts",
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "horse_brain"
+    },
+    "HorseBrainDecisionRecordsDropped": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/HorseDecisionRecords.ts",
+        "server/src/services/HorseDecisionRecordsSpill.ts",
         "server/src/observability/engineInstruments.ts",
         "infra/monitoring/alert-rules.yml"
       ],

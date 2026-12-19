@@ -19,6 +19,10 @@ import { reportError } from '../utils/errorReporter';
 import { serverRefusalMessage } from '../utils/safeErrorMessage';
 import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
 import { ClubCardGenerator } from './ClubCardGenerator';
+import {
+  CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  compressImageForUpload,
+} from '../utils/compressImageForUpload';
 import { captureCashoutAccountGuard } from './CashoutService';
 import {
   prepareCashoutOperation,
@@ -195,10 +199,13 @@ export async function createClub(clubData: CreateClubData): Promise<Club> {
     try {
       const logoResponse = await fetch(clubData.logoPreview);
       if (!logoResponse.ok) throw new Error('The selected logo could not be read.');
-      const logoBlob = await logoResponse.blob();
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(logoBlob.type)) {
+      const rawLogoBlob = await logoResponse.blob();
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(rawLogoBlob.type)) {
         throw new Error('Club logos must be PNG, JPG, or WEBP images.');
       }
+      const logoBlob = await compressImageForUpload(rawLogoBlob, {
+        maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+      });
       if (logoBlob.size > 2 * 1024 * 1024) {
         throw new Error('The optimized club logo must be 2MB or smaller.');
       }
@@ -1246,12 +1253,24 @@ export async function uploadClubLogo(clubId: string, file: File): Promise<string
     throw new Error('File too large. Maximum size is 2MB');
   }
 
+  const prepared = await compressImageForUpload(file, {
+    maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  });
+
   // Generate unique filename
-  const fileExt = file.name.split('.').pop();
+  const fileExt =
+    prepared.type === 'image/webp'
+      ? 'webp'
+      : prepared.type === 'image/png'
+        ? 'png'
+        : prepared.type === 'image/gif'
+          ? 'gif'
+          : prepared.name.split('.').pop() || 'jpg';
   const fileName = `${clubId}/logo-${Date.now()}.${fileExt}`;
 
   // Upload to Supabase Storage
-  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, file, {
+  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, prepared, {
+    contentType: prepared.type || file.type,
     cacheControl: '3600',
     upsert: true,
   });
@@ -1299,12 +1318,22 @@ export async function uploadClubBanner(clubId: string, file: File): Promise<stri
     throw new Error('File too large. Maximum size is 5MB');
   }
 
+  const prepared = await compressImageForUpload(file, {
+    maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  });
+
   // Generate unique filename
-  const fileExt = file.name.split('.').pop();
+  const fileExt =
+    prepared.type === 'image/webp'
+      ? 'webp'
+      : prepared.type === 'image/png'
+        ? 'png'
+        : prepared.name.split('.').pop() || 'jpg';
   const fileName = `${clubId}/banner-${Date.now()}.${fileExt}`;
 
   // Upload to Supabase Storage
-  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, file, {
+  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, prepared, {
+    contentType: prepared.type || file.type,
     cacheControl: '3600',
     upsert: true,
   });

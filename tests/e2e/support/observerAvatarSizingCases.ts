@@ -98,7 +98,7 @@ export function registerObserverAvatarSizingCases(
       topRail
         ? `every top chair stands on the rail: ${topRail.seats}-max ${topRail.spectator === 'true' ? 'spectator' : 'seated'}${topRail.tournament === 'true' ? ' tournament' : ''} at ${topRail.width}x${topRail.height}`
         : mobileArtwork
-          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}`
+          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}${'emptyBottom' in mobileArtwork ? ' with an empty bottom chair' : ''}`
           : `spectators match avatar artwork and retain fixed chairs at ${width}px${emptyBottom ? ' with an empty bottom chair' : ''}`,
       async ({ page, browser }, testInfo) => {
         test.setTimeout(60_000);

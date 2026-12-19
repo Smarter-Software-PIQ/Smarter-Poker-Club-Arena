@@ -2208,6 +2208,53 @@ export function opponentRecordSnapshotField(
   }
 }
 
+/**
+ * RECORD ONLY (harden23, 2026-12-18): for a decision whose snapshot carries an opponent HUD packet, when this engine
+ * process last read or wrote each live opponent's stored profile (OpponentHudStore.profileReadInstants), as
+ * [seat, epoch ms] pairs in seat order. Keyed by SEAT, never by a person's id: the Horse decision record holds no
+ * person id (HorseDecisionRecord.ts). The caller keeps the result BESIDE the snapshot, in the engine process, and
+ * hands it to the decision's record after the action was accepted. It is never put in the snapshot, the worker
+ * request or the decision key, and nothing reads it to decide
+ * (theHudProfileReadInstantIsInTheDecisionRecord.law.test.ts). Undefined when no packet was attached, when no
+ * instant is known, or on any failure. Never throws.
+ */
+export function opponentHudReadInstantsBySeat(
+  gs: {
+    gameVariant?: unknown;
+    players?: readonly { user_id?: string; seat?: unknown; is_folded?: boolean }[];
+  },
+  heroId: string,
+  packetAttached: boolean
+): Array<[number, number]> | undefined {
+  try {
+    if (!packetAttached || !shared) return undefined;
+    const family = familyOf(gs.gameVariant);
+    if (!family) return undefined;
+    const live = (gs.players ?? []).filter(
+      (p) =>
+        p &&
+        p.is_folded !== true &&
+        typeof p.user_id === 'string' &&
+        p.user_id !== heroId &&
+        typeof p.seat === 'number' &&
+        Number.isInteger(p.seat)
+    );
+    const instants = shared.profileReadInstants(
+      family,
+      live.map((p) => p.user_id as string)
+    );
+    const out: Array<[number, number]> = [];
+    for (const p of live) {
+      const at = instants[p.user_id as string];
+      if (Number.isSafeInteger(at)) out.push([p.seat as number, at]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The decision snapshot field (ServerTableEngineTurns, LightningHorse): `{ opponentHud }` while armed for an active
  *  Omaha consumer on PLO4/PLO5 cash, an active NLH cash consumer (heads-up flop/turn/river or preflop + multiway
  *  flop/turn/river when an NLH preflop/adaptation consumer is active), or an active NLH tournament consumer on

@@ -1,0 +1,3 @@
+# tests/a-lightning-game-never-carries-a-bomb-pot.law.test.ts
+
+Dan 2026-12-17 20:56 Chicago ("ALSO LIGHTNING GAMES DO NOT HAVE BOMB POTS, SO REMOVE THIS FROM THE TABLE AND FROM THE GAME FUNCTIONALITY"): public.cash_games refuses an enabled bomb pot on a lightning_enabled game (CHECK cash_games_lightning_has_no_bomb_pots, validated, never dropped), every rewrite of fn_cash_game_floor_from_template since 20261218031113 still turns bombs off for Lightning, fn_lightning_prime_time_check pages (critical lightning_bomb_pot, at any hour, closed when clean) on any open table of a Lightning game with bomb_pot_enabled, and the engine deals a bomb pot only from that table row.

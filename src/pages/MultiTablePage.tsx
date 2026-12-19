@@ -17,6 +17,7 @@ import {
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { sessionStatsService } from '../services/SessionStatsService';
 import { warmTable } from '../services/tableWarmup';
+import { engineSocketMux } from '../services/EngineSocketMux';
 import { setVisiblePokerTable } from '../lib/visiblePokerTable';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 /**
@@ -2884,6 +2885,28 @@ export default function MultiTablePage() {
     setVisiblePokerTable(visiblePokerTableId);
     return () => setVisiblePokerTable(null);
   }, [visiblePokerTableId]);
+
+  const muxFocusedTableKey = useMemo(() => {
+    if (hidden) return '';
+    if (isTileView) {
+      return tables
+        .filter((tab) => isTableTab(tab))
+        .map((tab) => tab.id)
+        .join(',');
+    }
+    return visiblePokerTableId ?? '';
+  }, [hidden, isTileView, tables, visiblePokerTableId]);
+
+  useEffect(() => {
+    const focusedSet = new Set(muxFocusedTableKey ? muxFocusedTableKey.split(',') : []);
+    engineSocketMux.syncFocusedTables(focusedSet);
+  }, [muxFocusedTableKey]);
+
+  useEffect(() => {
+    return () => {
+      engineSocketMux.syncFocusedTables(null);
+    };
+  }, []);
   // A Lightning room is keyed by pool session. Its game lobby belongs to the cluster.
   const activeLightningRoom = useLightningPoolSession(activeTableId);
   const activeClusterId = activeLightningRoom?.clusterId ?? tables[activeIndex]?.clusterId;

@@ -161,6 +161,22 @@ export default function AgentManagementPage() {
     accessRevoked.current = false;
     resolvedClubUuidRef.current = null;
   }
+  /* THE ROUTE NAMES A CLUB BY SLUG; THE DATABASE KEYS IT BY UUID (2026-12-18).
+     AgentAssignmentPanel and PlayerSearch send their clubId straight to a uuid
+     argument or column, so a club opened by name got Postgres 22P02 from both.
+     They render once this holds the id, and never with the previous club's. */
+  const [resolvedClub, setResolvedClub] = useState<{ route: string; id: string } | null>(null);
+  const resolvedClubId = resolvedClub && resolvedClub.route === clubId ? resolvedClub.id : null;
+  useEffect(() => {
+    if (!clubId) return undefined;
+    let current = true;
+    void resolveClubUUID(clubId).then((id) => {
+      if (current) setResolvedClub({ route: clubId, id });
+    });
+    return () => {
+      current = false;
+    };
+  }, [clubId]);
   const captureScope = useCallback(
     () => ({ key: scopeKeyRef.current, generation: scopeGeneration.current }),
     []
@@ -1351,24 +1367,26 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'players' && (
           <div className={styles.playersSection}>
-            <PlayerSearch
-              /* Scopes the search to THIS club. The prop was declared on
-                 PlayerSearch all along and never passed, so a staff member on
-                 one club's Players tab searched every profile on the platform,
-                 email included. */
-              clubId={clubId}
-              onPlayerSelect={(player) => {
-                toast.info(`Selected: ${player.username}`);
-              }}
-              onBanPlayer={(playerId) => {
-                setBanReason('');
-                setBanDays('');
-                setBanTarget(playerId);
-              }}
-              onViewProfile={(playerId) => {
-                navigate(`/profile/${playerId}`);
-              }}
-            />
+            {resolvedClubId && (
+              <PlayerSearch
+                /* Scopes the search to THIS club. The prop was declared on
+                   PlayerSearch all along and never passed, so a staff member on
+                   one club's Players tab searched every profile on the platform,
+                   email included. */
+                clubId={resolvedClubId}
+                onPlayerSelect={(player) => {
+                  toast.info(`Selected: ${player.username}`);
+                }}
+                onBanPlayer={(playerId) => {
+                  setBanReason('');
+                  setBanDays('');
+                  setBanTarget(playerId);
+                }}
+                onViewProfile={(playerId) => {
+                  navigate(`/profile/${playerId}`);
+                }}
+              />
+            )}
 
             {/* Sends this agent can still take back. The window, the amount
                 already claimed back and the seconds left are all the
@@ -1494,9 +1512,9 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {/* HIERARCHY TAB - Visual Tree View */}
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'hierarchy' && clubId && (
+        {activeTab === 'hierarchy' && resolvedClubId && (
           <div className={styles.assignment}>
-            <AgentAssignmentPanel clubId={clubId} />
+            <AgentAssignmentPanel clubId={resolvedClubId} />
           </div>
         )}
 
