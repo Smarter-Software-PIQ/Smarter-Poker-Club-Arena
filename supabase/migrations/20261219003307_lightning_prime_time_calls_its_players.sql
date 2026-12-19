@@ -514,6 +514,7 @@ END $probe$;
 -- ---------------------------------------------------------------------------
 -- 8. The timer. 21:00-23:55 UTC covers 16:55-17:30 Chicago in CST and CDT.
 -- ---------------------------------------------------------------------------
+-- periodic-work: the 16:55 Chicago call is the product itself, a daily invitation timed to the owner's 17:00 prime-time window (Dan 2026-12-17); it compensates for nothing upstream, and every tick outside 16:55-17:30 returns without writing.
 SELECT cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'lightning-prime-time-live-alert-5m';
 SELECT cron.schedule('lightning-prime-time-live-alert-5m', '*/5 21-23 * * *',
                      $cron$SELECT public.fn_lightning_prime_time_alert_send()$cron$);
