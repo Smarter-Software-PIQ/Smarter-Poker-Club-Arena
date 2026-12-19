@@ -15,6 +15,7 @@
  * host itself: another container has its own address and is not trusted.
  */
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { isLoopbackAddress, normalizeAddress } from './connectionFloodGuard.js';
 
 const ROUTE_TABLE = '/proc/net/route';
@@ -57,4 +58,36 @@ export function isTrustedProxyPeer(
 ): boolean {
   if (isLoopbackAddress(peer)) return true;
   return gateway !== null && normalizeAddress(peer) === gateway;
+}
+
+/**
+ * Extract the real client IP behind Caddy / Docker bridge gateway.
+ * Only trusts X-Forwarded-For when the direct TCP peer satisfies isTrustedPeer
+ * (loopback or the container's default gateway), reads the RIGHTMOST hop added
+ * by the trusted proxy rather than the attacker-controllable leftmost hop, and
+ * returns null (never the proxy's own address) when a trusted proxy omits the
+ * header.
+ */
+export function extractClientIp(
+  req: IncomingMessage,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): string | null {
+  const sockAddr =
+    (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress?.trim() ||
+    null;
+  if (sockAddr && isTrustedPeer(sockAddr)) {
+    const fwd = req.headers['x-forwarded-for'];
+    const rawChain = typeof fwd === 'string' ? fwd : Array.isArray(fwd) ? fwd.join(',') : '';
+    if (rawChain.length > 0) {
+      const parts = rawChain
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (parts.length > 0) {
+        return parts[parts.length - 1]!;
+      }
+    }
+    return null;
+  }
+  return sockAddr;
 }
