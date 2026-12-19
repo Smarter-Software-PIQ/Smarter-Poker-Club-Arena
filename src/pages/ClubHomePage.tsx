@@ -197,6 +197,7 @@ import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
+import '../components/lobby/TriviaLiveBanner.css';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
