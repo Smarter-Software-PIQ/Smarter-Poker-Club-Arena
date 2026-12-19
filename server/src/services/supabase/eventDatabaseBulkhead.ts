@@ -563,6 +563,7 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'insert_hole_cards',
   // Post-commit obligations on the live hand boundary
   'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_hand_post_commit_with_f06_receipt',
   // Atomic tournament seat move (unparks fenced gap-balance source tables)
   'fn_move_tournament_player',
   // Immediate rebuy decline (unblocks player elimination without queueing behind rebuy storms)

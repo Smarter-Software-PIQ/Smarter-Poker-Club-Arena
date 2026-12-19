@@ -2404,10 +2404,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (completedStage(4)) return;
       }
 
+      let addOnStageServedParked = false;
       addOnStage: {
         if (this.eliminationSweepCursor.nextStage > 4) break addOnStage;
         await this.serveParkedBoundaryBalanceWithinSweep();
         if (sweepStopped()) return;
+        addOnStageServedParked = true;
         // ADD-ONS MUST ALWAYS LAND 2026-08-20. Dan: an add-on must always
         // award its chips to the stack when purchased.
         //
@@ -2435,6 +2437,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             this.lastAddOnOfferAt = nowMs;
             this.noteEliminationSweepStep('tryTournamentAddOns');
             await this.tryTournamentAddOns();
+            addOnStageServedParked = false;
             if (sweepStopped()) return;
           }
           this.scheduleAddOnRetry();
@@ -2444,6 +2447,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       balanceStage: {
         if (this.eliminationSweepCursor.nextStage > 5) break balanceStage;
+        if (!addOnStageServedParked && !isMaintenanceFrozen()) {
+          await this.serveParkedBoundaryBalanceWithinSweep();
+          if (sweepStopped()) return;
+        }
         // A tournament break freezes seat movement as well as dealing. A
         // balance operation closes one live seat and opens another, so it may
         // only run after the same maintenance predicate used by the table
@@ -2457,7 +2464,13 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         this.noteEliminationSweepStep('checkTableBalance');
         if (!isMaintenanceFrozen()) {
           let progress: TournamentBalanceProgress | void;
+          let balancePass = 0;
           do {
+            if (balancePass > 0) {
+              await this.serveParkedBoundaryBalanceWithinSweep();
+              if (sweepStopped()) return;
+            }
+            balancePass++;
             progress = await this.checkTableBalance();
             if (sweepStopped()) return;
             // A slow move/read retains its physical operation, not exclusive use of the sweep cursor.

@@ -51,7 +51,10 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(elim).toContain('Math.max(observedAt, lastBustProgressAt)');
 
     const mgr = read('server/src/tournament/TournamentManager.ts');
-    const serveBlock = sliceMethod(mgr, 'serveParkedBoundaryBalanceWithinSweep(');
+    const serveBlock = sliceMethod(
+      mgr,
+      'protected override async serveParkedBoundaryBalanceWithinSweep('
+    );
     expect(serveBlock).toContain("this.noteEliminationSweepStep('boundary_balance')");
   });
 
