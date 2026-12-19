@@ -1083,9 +1083,12 @@
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
 }
 
-/* Tournament top 10% chip stack highlight (cash games never set this class) */
+/* Tournament top 10% chip stack highlight (cash games never set this class).
+   Suppresses stackCriticalPulse so late-stage turbo chip leaders under 10 BB
+   stay crisp and steady instead of pulsing as critical. */
 .seat__stack--top-ten {
   color: var(--stack-top-ten, #60a5fa);
+  animation: none;
 }
 
 @keyframes stackCriticalPulse {

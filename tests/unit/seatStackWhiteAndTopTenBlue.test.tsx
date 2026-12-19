@@ -5,6 +5,7 @@ import {
   computeTopTenPercentStackCutoffFromStacks,
   computeTopTenPercentStackCutoffFromSummary,
 } from '../../src/components/tournament/TournamentHUD';
+import { extractTournamentEngineHudSnapshot } from '../../src/services/EngineStateClient';
 
 function makePlayer(overrides: Partial<SeatPlayer> = {}): SeatPlayer {
   return {
@@ -113,5 +114,46 @@ describe('player chip count color: white globally, blue for tournament top 10%',
       />
     );
     expect(pendingContainer.querySelector('.seat__stack--top-ten')).toBeNull();
+  });
+
+  it('prefers authoritative top_10_pct_cutoff from summary for 500+ player MTTs and parses engine WS cutoff', () => {
+    // 600-player MTT: server scalar top_10_pct_cutoff takes precedence over top_players
+    expect(
+      computeTopTenPercentStackCutoffFromSummary({
+        active_count: 600,
+        largest_stack: 500000,
+        smallest_stack: 2000,
+        top_10_pct_cutoff: 145000,
+        top_players: [{ chips: 500000 }],
+      })
+    ).toBe(145000);
+
+    // Engine WebSocket snapshot parses both camelCase and snake_case cutoffs and rejects non-positive values
+    expect(
+      extractTournamentEngineHudSnapshot({
+        tournament_hud_snapshot: {
+          players_remaining: 42,
+          top_ten_percent_stack_cutoff: 64250,
+        },
+      })?.topTenPercentStackCutoff
+    ).toBe(64250);
+
+    expect(
+      extractTournamentEngineHudSnapshot({
+        tournament_hud_snapshot: {
+          playersRemaining: 42,
+          topTenPercentStackCutoff: null,
+        },
+      })?.topTenPercentStackCutoff
+    ).toBeNull();
+
+    expect(
+      extractTournamentEngineHudSnapshot({
+        tournament_hud_snapshot: {
+          playersRemaining: 42,
+          topTenPercentStackCutoff: 0,
+        },
+      })?.topTenPercentStackCutoff
+    ).toBeUndefined();
   });
 });
