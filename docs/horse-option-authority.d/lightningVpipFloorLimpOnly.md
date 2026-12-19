@@ -116,6 +116,7 @@ On 2026-12-18, during the first Prime-Time evening (`17:00-23:00` America/Chicag
 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
+- Graded-Code: sha256 f3cad0c7f0cf633380d4e6011868dd6fcd5f848ea711f8ce583eeccb796600b4; files server/src/engine/HorseLogic.ts, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts; graded 2026-12-19 on 8108eba96416
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3280; unjudged 0; set HVH48-A-plo5-lightning; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3280 of 3280
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3763; unjudged 0; set HVH48-B-plo45-table; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3763 of 3884
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D-holdem-cash; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 2734 of 3891
