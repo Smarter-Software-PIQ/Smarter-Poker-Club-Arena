@@ -139,6 +139,11 @@ describe('Phase 2 Wave D Law: TablePage islands, React.lazy splitting, data-redu
     expect(css).toContain("html[data-reduced-fx='true']");
     expect(css).toContain('backdrop-filter: none !important;');
     expect(css).toContain('-webkit-backdrop-filter: none !important;');
+    // Must never target .action-panel / .seat__card / .table-page * wildcards
+    // that shift Blink subpixel composited-layer geometry on scaled felt.
+    expect(css).not.toMatch(/html\[data-reduced-fx='true'\]\s+\[class\*='panel'\]/i);
+    expect(css).not.toMatch(/html\[data-reduced-fx='true'\]\s+\[class\*='card'\]/i);
+    expect(css).not.toMatch(/html\[data-reduced-fx='true'\]\s+\.table-page\s+\*/);
 
     expect(readRepo('src/pages/TablePage.tsx')).toContain(
       'useReducedFxSync(v8Settings.enhanced_view)'

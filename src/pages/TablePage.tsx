@@ -35492,6 +35492,7 @@ function LiveTablePage({
              the footer says so plainly and offers the way back. Carved into
              SitOutFooterIsland so 1 Hz ticks never re-render TablePage. */
           <SitOutFooterIsland
+            heroIsSittingOut={heroIsSittingOut}
             sitOutSince={sitOutSince}
             isTournament={tableState.isTournament}
             isVisible={Boolean(isVisible)}

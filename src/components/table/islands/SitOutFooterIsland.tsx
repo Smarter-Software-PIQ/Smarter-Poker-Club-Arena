@@ -4,6 +4,7 @@ import { useSharedSecondTick } from '../../../hooks/useSharedSecondTick';
 import '../../../pages/TablePage.css';
 
 export interface SitOutFooterIslandProps {
+  heroIsSittingOut?: boolean;
   sitOutSince: number | null;
   isTournament: boolean;
   isVisible: boolean;
@@ -27,6 +28,7 @@ export interface SitOutFooterIslandProps {
  * reaches 0:00.
  */
 export const SitOutFooterIsland = memo(function SitOutFooterIsland({
+  heroIsSittingOut = true,
   sitOutSince,
   isTournament,
   isVisible,
@@ -46,7 +48,12 @@ export const SitOutFooterIsland = memo(function SitOutFooterIsland({
     isTournament,
   });
   const shouldTick =
-    isVisible && !blindOff && !expired && initialRemaining !== null && initialRemaining > 0;
+    heroIsSittingOut &&
+    isVisible &&
+    !blindOff &&
+    !expired &&
+    initialRemaining !== null &&
+    initialRemaining > 0;
   const now = useSharedSecondTick(shouldTick);
 
   const remainingMs = blindOff
@@ -62,6 +69,8 @@ export const SitOutFooterIsland = memo(function SitOutFooterIsland({
       setExpired(true);
     }
   }, [expired, remainingMs]);
+
+  if (!heroIsSittingOut) return null;
 
   const label = blindOff
     ? 'Posting Blinds Until Your Hand Count Ends'

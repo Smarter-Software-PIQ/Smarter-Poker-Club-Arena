@@ -852,6 +852,24 @@ const ClubHomePage = memo(function ClubHomePage({
 
 export default ClubHomePage;
 
+function buildLobbyTablePreviewFromSource(
+  source: { tables: TableData[]; club: ClubData | null },
+  targetTableId: string
+) {
+  const row = source.tables.find((t) => t.id === targetTableId);
+  if (!row) return undefined;
+  return {
+    tableId: row.id,
+    name: row.name || source.club?.name || 'Loading...',
+    smallBlind: row.small_blind,
+    bigBlind: row.big_blind,
+    maxPlayers: row.max_players || 6,
+    gameVariant: row.game_variant || 'NLH',
+    minBuyIn: row.min_buy_in ?? 0,
+    maxBuyIn: row.max_buy_in ?? 0,
+  };
+}
+
 const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
   initialGameType,
@@ -5035,20 +5053,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     }
   });
 
-  const buildLobbyTablePreview = useCallback((targetTableId: string) => {
-    const row = tablesRef.current.find((t) => t.id === targetTableId);
-    if (!row) return undefined;
-    return {
-      tableId: row.id,
-      name: row.name || 'Loading...',
-      smallBlind: row.small_blind,
-      bigBlind: row.big_blind,
-      maxPlayers: row.max_players || 6,
-      gameVariant: row.game_variant || 'NLH',
-      minBuyIn: row.min_buy_in ?? 0,
-      maxBuyIn: row.max_buy_in ?? 0,
-    };
-  }, []);
+  const lobbyPreviewSourceRef = useRef({ tables, club });
+  lobbyPreviewSourceRef.current = { tables, club };
+  const clubIdOverrideRef = useRef(clubIdOverride);
+  clubIdOverrideRef.current = clubIdOverride;
 
   const handleViewCashTable = useCallback(
     async (tableId: string) => {
@@ -5066,7 +5074,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           // Routed lobbies unmount on entry; closing them first can race their
           // game-query sync against the table navigation.
           if (clubIdOverride) setPanelOpen(false);
-          const tablePreview = buildLobbyTablePreview(tableId);
+          const tablePreview = buildLobbyTablePreviewFromSource(
+            lobbyPreviewSourceRef.current,
+            tableId
+          );
           navigate(`/table/${tableId}`, tablePreview ? { state: { tablePreview } } : undefined);
         }
       } catch (error) {
@@ -5080,7 +5091,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         setPreparingCashScope((scope) => (scope === gameEntryScope ? null : scope));
       }
     },
-    [currentUserId, gameEntryScope, navigate, toast, clubIdOverride, buildLobbyTablePreview]
+    [currentUserId, gameEntryScope, navigate, toast, clubIdOverride]
   );
 
   const handleJoinTable = useCallback(
@@ -5101,7 +5112,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          player's pool session or takes them through the Cluster's join. */
       if (row?.cluster_id && isLightningMode(row.cluster_mode)) {
         // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
-        if (clubIdOverride) setPanelOpen(false);
+        if (clubIdOverrideRef.current) setPanelOpen(false);
         navigate(lightningJoinRoute(row.cluster_id));
         return;
       }
@@ -5137,7 +5148,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               const waitDest = r.table_id || tableId;
               warmTable(waitDest);
               setPanelOpen(false);
-              const waitPreview = buildLobbyTablePreview(waitDest);
+              const waitPreview = buildLobbyTablePreviewFromSource(
+                lobbyPreviewSourceRef.current,
+                waitDest
+              );
               navigate(
                 `/table/${waitDest}`,
                 waitPreview ? { state: { tablePreview: waitPreview } } : undefined
@@ -5147,7 +5161,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            const destPreview = buildLobbyTablePreview(dest);
+            const destPreview = buildLobbyTablePreviewFromSource(
+              lobbyPreviewSourceRef.current,
+              dest
+            );
             navigate(
               `/table/${dest}`,
               destPreview ? { state: { tablePreview: destPreview } } : undefined
@@ -5173,7 +5190,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         const entry = tablesRef.current.find((t) => t.id === tableId);
         navigate(`/table/${tableId}`, {
           state: {
-            tablePreview: buildLobbyTablePreview(tableId),
+            tablePreview: buildLobbyTablePreviewFromSource(lobbyPreviewSourceRef.current, tableId),
             initialTableState: entry
               ? {
                   tableId: entry.id,
@@ -5189,7 +5206,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         });
       }, 0);
     },
-    [navigate, toast, gameEntryScope, clubMemberBalance, clubIdOverride, buildLobbyTablePreview]
+    [navigate, toast, gameEntryScope, clubMemberBalance]
   );
 
   const handleLobbyWaitlistToggle = useCallback(
