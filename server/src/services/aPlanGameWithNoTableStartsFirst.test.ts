@@ -530,7 +530,13 @@ describe('the three doors a start is taken through all ask the one rule', () => 
 
   it('the hourly cap is still asked for every table and still admits one start a cycle', () => {
     expect(fleet).toContain('const hourlyAdmissions = await readHourlyCashAdmissions();');
-    expect(fleet).toContain('if (!hourly || (hourly.startsGame && hourlyAutonomousStarted)) {');
+    /* One start a cycle for a game a person is at; a game Horses start is
+       neither held by nor counted toward it (Dan 2026-12-18 11:01 Chicago,
+       aHorseStartedGameFillsWithoutEnginePacing.law.test.ts). */
+    expect(fleet).toContain(
+      'if (!hourly || (hourly.startsGame && hourlyAutonomousStarted && !horseStarted)) {'
+    );
+    expect(fleet).toContain('if (!horseStarted) hourlyAutonomousStarted = true;');
     expect(fleet).toContain('cleared.splice(hourly.maxHorses)');
   });
 });

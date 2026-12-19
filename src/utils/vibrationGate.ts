@@ -33,6 +33,90 @@ import { IS_NATIVE_BUILD, isNativePlatform } from '../lib/appBase';
 const SETTINGS_KEY = 'vibrationsEnabled'; // Settings / HamburgerMenu
 const IN_TABLE_KEY = 'ca_vibration_enabled'; // in-table toggle (useTableSound)
 
+let cachedVibrationPreferred: boolean | null = null;
+const STORAGE_INVALIDATORS_KEY = Symbol.for('ca.localStorageMutationInvalidators');
+
+function registerVibrationStorageInvalidator(
+  invalidate: (changedKey: string | null) => void
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ls = window.localStorage;
+    const target =
+      ls && Object.prototype.hasOwnProperty.call(ls, 'setItem')
+        ? ls
+        : (ls && Object.getPrototypeOf(ls)) ||
+          (typeof Storage !== 'undefined' ? Storage.prototype : null);
+    if (!target) return;
+    const host = target as Record<symbol, Set<(changedKey: string | null) => void> | undefined> &
+      Storage;
+    let listeners = host[STORAGE_INVALIDATORS_KEY];
+    if (!listeners) {
+      listeners = new Set<(changedKey: string | null) => void>();
+      host[STORAGE_INVALIDATORS_KEY] = listeners;
+      const notify = (changedKey: string | null) => {
+        for (const fn of listeners!) {
+          try {
+            fn(changedKey);
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+      const origSetItem = target.setItem;
+      const origRemoveItem = target.removeItem;
+      const origClear = target.clear;
+      if (typeof origSetItem === 'function') {
+        target.setItem = function (this: Storage, key: string, value: string): void {
+          try {
+            return origSetItem.call(this, key, value);
+          } finally {
+            notify(String(key));
+          }
+        };
+      }
+      if (typeof origRemoveItem === 'function') {
+        target.removeItem = function (this: Storage, key: string): void {
+          try {
+            return origRemoveItem.call(this, key);
+          } finally {
+            notify(String(key));
+          }
+        };
+      }
+      if (typeof origClear === 'function') {
+        target.clear = function (this: Storage): void {
+          try {
+            return origClear.call(this);
+          } finally {
+            notify(null);
+          }
+        };
+      }
+    }
+    listeners.add(invalidate);
+  } catch {
+    /* private mode / restricted prototype */
+  }
+}
+
+if (typeof window !== 'undefined') {
+  registerVibrationStorageInvalidator((changedKey) => {
+    if (changedKey === null || changedKey === IN_TABLE_KEY || changedKey === SETTINGS_KEY) {
+      cachedVibrationPreferred = null;
+    }
+  });
+  try {
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key === null || event.key === IN_TABLE_KEY || event.key === SETTINGS_KEY) {
+        cachedVibrationPreferred = null;
+      }
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * CAN THIS DEVICE PRODUCE A HAPTIC AT ALL - preference not consulted.
  *
@@ -54,16 +138,7 @@ export function isVibrationCapable(): boolean {
 /** True when the device can vibrate AND the player has not switched it off. */
 export function isVibrationAllowed(): boolean {
   if (!isVibrationCapable()) return false;
-  try {
-    // EITHER switch being off wins. Absent means "not configured" -> allowed.
-    if (localStorage.getItem(IN_TABLE_KEY) === 'false') return false;
-    if (localStorage.getItem(SETTINGS_KEY) === 'false') return false;
-    return true;
-  } catch {
-    // localStorage unavailable (private mode, embedded webview): the player has
-    // expressed no preference we can read, so fall back to allowing it.
-    return true;
-  }
+  return isVibrationPreferred();
 }
 
 /**
@@ -78,12 +153,20 @@ export function isVibrationAllowed(): boolean {
  * Same two keys, same fail-closed rule: either being off means off.
  */
 export function isVibrationPreferred(): boolean {
+  if (cachedVibrationPreferred !== null) {
+    return cachedVibrationPreferred;
+  }
   try {
-    if (localStorage.getItem(IN_TABLE_KEY) === 'false') return false;
-    if (localStorage.getItem(SETTINGS_KEY) === 'false') return false;
-    return true;
+    // EITHER switch being off wins. Absent means "not configured" -> allowed.
+    const inTable = localStorage.getItem(IN_TABLE_KEY);
+    const settings = localStorage.getItem(SETTINGS_KEY);
+    const preferred = inTable !== 'false' && settings !== 'false';
+    cachedVibrationPreferred = preferred;
+    return preferred;
   } catch {
-    return true; // no readable preference is not a preference to be silent
+    // localStorage unavailable (private mode, embedded webview): the player has
+    // expressed no preference we can read, so fall back to allowing it.
+    return true;
   }
 }
 
@@ -104,6 +187,7 @@ export function setVibrationAllowed(allowed: boolean): void {
     /* private mode: the buzz still follows the in-memory decision this call
        came from; only the memory of it across a reload is lost. */
   }
+  cachedVibrationPreferred = allowed;
   try {
     window.dispatchEvent(new Event(VIBRATION_PREFERENCE_EVENT));
   } catch {
@@ -440,12 +524,18 @@ export function fireTestVibration(pattern: number | number[]): boolean {
   }
 }
 
-/** Test-only: forget the coalescing window between cases. */
+/** Test-only: forget the coalescing window and cached preference between cases. */
 export function __resetVibrationCoalescing(): void {
   lastFireAt = 0;
   lastWeight = 0;
   lastSwitchTapAt = 0;
   iosTrigger = null;
+  cachedVibrationPreferred = null;
+}
+
+/** Test-only: clear the in-memory vibration preference cache. */
+export function __resetVibrationGateCacheForTests(): void {
+  cachedVibrationPreferred = null;
 }
 
 /** Cancel any in-flight vibration. Not gated — stopping is always allowed. */

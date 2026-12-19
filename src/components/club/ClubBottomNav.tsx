@@ -263,7 +263,7 @@ export default function ClubBottomNav({ clubId }: ClubBottomNavProps) {
           )}
           <div className={styles.diamondArtwork} aria-hidden="true">
             <img
-              src={`${import.meta.env.BASE_URL}images/club-footer/diamond-spins-footer-art.png`}
+              src={`${import.meta.env.BASE_URL}images/club-footer/diamond-spins-footer-art-opt-v1.webp`}
               alt=""
               draggable={false}
               decoding="async"
