@@ -60,6 +60,7 @@ export interface UseTableAnimationsReturn {
   handleThrowableSelect: (throwable: Throwable, requestId?: string) => void;
   handleThrowComplete: (eventId: string) => void;
   receiveThrow: (fromSeat: number, toSeat: number, throwableId: string, eventId?: string) => void;
+  clearActiveThrows: () => void;
   // Chip animations
   chipAnimations: ChipAnimationEvent[];
   setChipAnimations: React.Dispatch<React.SetStateAction<ChipAnimationEvent[]>>;
@@ -189,6 +190,17 @@ export function useTableAnimations(
     [playbackScope]
   );
 
+  const clearActiveThrows = useCallback(() => {
+    setThrowPlayback((prev) => {
+      if (prev.events.length === 0 && prev.pending.length === 0) return prev;
+      return {
+        ...prev,
+        events: [],
+        pending: [],
+      };
+    });
+  }, []);
+
   /* `getSeatPositions` is GONE (2026-08-28). It was deprecated on 2026-08-15
      — it invented an 800x500 landscape ellipse corresponding to nothing on
      screen — and has had zero callers since throwables moved to the real
@@ -204,6 +216,7 @@ export function useTableAnimations(
     handleThrowableSelect,
     handleThrowComplete,
     receiveThrow,
+    clearActiveThrows,
     chipAnimations,
     setChipAnimations,
     showConfetti,

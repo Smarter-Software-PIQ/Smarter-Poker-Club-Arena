@@ -1,0 +1,57 @@
+/**
+ * Global GPU Blur Disabler (`html[data-reduced-fx="true"]`)
+ *
+ * Activated automatically whenever `!enhancedView` (including constrained mobile
+ * hardware and `prefers-reduced-motion: reduce` defaults via `reducedFxSync.ts`).
+ *
+ * Eliminates expensive multi-pass offscreen GPU `backdrop-filter` /
+ * `-webkit-backdrop-filter` compositing passes across modals, drawers, sheets,
+ * HUD plates, sticky headers, toast overlays, side panels, and lobby surfaces.
+ *
+ * Deliberately excludes broad `[class*='panel']`, `[class*='card']`, and
+ * `.table-page *` wildcards so `.action-panel`, `.seat--hero .seat__info`, and
+ * `.seat__card` preserve their exact Blink composited-layer subpixel geometry
+ * under `.table-scaler`.
+ */
+
+html[data-reduced-fx='true'] [role='dialog'],
+html[data-reduced-fx='true'] [role='dialog'] *,
+html[data-reduced-fx='true'] [aria-modal='true'],
+html[data-reduced-fx='true'] [aria-modal='true'] *,
+html[data-reduced-fx='true'] [class*='modal'],
+html[data-reduced-fx='true'] [class*='Modal'],
+html[data-reduced-fx='true'] [class*='drawer'],
+html[data-reduced-fx='true'] [class*='Drawer'],
+html[data-reduced-fx='true'] [class*='overlay'],
+html[data-reduced-fx='true'] [class*='Overlay'],
+html[data-reduced-fx='true'] [class*='backdrop'],
+html[data-reduced-fx='true'] [class*='Backdrop'],
+html[data-reduced-fx='true'] [class*='sheet'],
+html[data-reduced-fx='true'] [class*='Sheet'],
+html[data-reduced-fx='true'] [class*='hud'],
+html[data-reduced-fx='true'] [class*='Hud'],
+html[data-reduced-fx='true'] [class*='HUD'],
+html[data-reduced-fx='true'] [class*='glass'],
+html[data-reduced-fx='true'] [class*='banner'],
+html[data-reduced-fx='true'] [class*='toast'],
+html[data-reduced-fx='true'] [class*='menu'],
+html[data-reduced-fx='true'] [class*='dock'],
+html[data-reduced-fx='true'] [class*='pill'],
+html[data-reduced-fx='true'] .side-panel,
+html[data-reduced-fx='true'] .chat-panel,
+html[data-reduced-fx='true'] .stats-panel,
+html[data-reduced-fx='true'] .settings-panel,
+html[data-reduced-fx='true'] .club-home * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Crisp opaque fallback for translucent glass modal backdrops when blur is off */
+html[data-reduced-fx='true'] .modal-backdrop,
+html[data-reduced-fx='true'] .modal-overlay,
+html[data-reduced-fx='true'] .hand-replay-overlay,
+html[data-reduced-fx='true'] .throwable-selector-overlay,
+html[data-reduced-fx='true'] .post-or-wait__backdrop,
+html[data-reduced-fx='true'] .seat-buyin-confirm__backdrop {
+  background-color: rgba(4, 7, 13, 0.86);
+}

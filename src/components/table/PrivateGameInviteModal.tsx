@@ -23,6 +23,7 @@
  * taken.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSharedSecondTick } from '../../hooks/useSharedSecondTick';
 import {
   copyText,
   gameInviteText,
@@ -99,7 +100,9 @@ export function PrivateGameInviteModal({
   const [copied, setCopied] = useState(false);
   const [fallbackUrl, setFallbackUrl] = useState('');
   const [showFriendPicker, setShowFriendPicker] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  // The countdown the player reads. Display only: the database owns the end.
+  // Driven by the shared 1 Hz visibility-aware clock instead of a per-modal setInterval.
+  const now = useSharedSecondTick(isOpen && (step === 'held' || step === 'invitee'));
   /* How many friends a Sit & Go holds for. Starts at one; never above what
      the field can hold. The database bounds it again under its lock. */
   const most = Math.max(1, Math.floor(maxHoldable) || 1);
@@ -115,14 +118,6 @@ export function PrivateGameInviteModal({
     setCopied(false);
     setFallbackUrl('');
   }, [inviteUrl, step]);
-
-  // The countdown the player reads. Display only: the database owns the end.
-  useEffect(() => {
-    if (!isOpen || (step !== 'held' && step !== 'invitee')) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [isOpen, step]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

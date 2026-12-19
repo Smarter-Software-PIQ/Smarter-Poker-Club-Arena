@@ -71,8 +71,8 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     why: 'one-second clock and the quick-join spin read; tables and tournaments are not published (the active-turn clock moved to src/lib/multiTableClock.ts)',
   },
   'src/pages/TablePage.tsx': {
-    count: 14,
-    why: 'chest offer retry (bounded), heartbeat write, sit-out, seat-fill, run-it-twice, buy-in and time bank clocks, winner label watchdog, hero card recovery while blind, bounty heads, tournament follow and engine reconnect nudges, and two table_seats reads (table_seats is not published)',
+    count: 12,
+    why: 'chest offer retry (bounded), heartbeat write, seat-fill, buy-in and time bank clocks, winner label watchdog, hero card recovery while blind, bounty heads, tournament follow and engine reconnect nudges, and two table_seats reads (table_seats is not published; sit-out and run-it-twice clocks moved to SitOutFooterIsland / RitCountdownIsland on useSharedSecondTick)',
   },
   'src/pages/TournamentPage.tsx': {
     count: 4,

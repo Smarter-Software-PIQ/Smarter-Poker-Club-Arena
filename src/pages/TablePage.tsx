@@ -74,8 +74,6 @@ import {
 } from '../utils/seatFirstPartnerHold';
 import { isUUID } from '../utils/clubIdResolver';
 import { readLocalSession } from '../lib/authUtils';
-import { TableLoadFailureOverlay } from '../components/table/TableLoadFailureOverlay';
-import { InviteLandedLateOverlay } from '../components/table/InviteLandedLateOverlay';
 /* #ClubArenaConsole: the felt's own dialogs print into Dan's approved master
    rather than drawing a card in CSS. See .claude/skills/club-arena-console. */
 import { SpadeConsole } from '../components/console/SpadeConsole';
@@ -105,7 +103,6 @@ import {
   parseHeadsUpInviteToken,
   toHeadsUpWaitModeDb,
 } from '../utils/headsUpWaitMode';
-import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
 import { useSenderInviteCode } from '../hooks/useSenderInviteCode';
 import {
   evaluateMustMoveRoutingTrigger,
@@ -191,6 +188,7 @@ import {
  */
 
 import {
+  lazy,
   memo,
   Suspense,
   useState,
@@ -212,7 +210,7 @@ import {
   canRestoreFinishedTournamentReport,
 } from '../services/tournamentResult';
 import { usePlayerNoteDialogStore } from '../stores/usePlayerNoteDialogStore';
-import { sitOutMsRemaining, sitOutBadgeLabel } from '../lib/sitOutDeadline';
+import { sitOutMsRemaining } from '../lib/sitOutDeadline';
 import {
   knownTableIsTournament,
   knownTableTournamentId,
@@ -417,8 +415,6 @@ import {
 } from '../lib/preActionPanelGate';
 import { seatTapTarget } from '../lib/heroSeatTap';
 import { usePlayerNoteMarkers } from '../hooks/usePlayerNoteMarkers';
-import { DecisionNoteStrip } from '../components/table/notes/DecisionNoteStrip';
-import { SeatNotePreview } from '../components/table/notes/SeatNotePreview';
 import { facedAggressorSeat } from '../components/table/notes/seatNoteLogic';
 import { useNotedPlayerSatDown } from '../components/table/notes/useNotedPlayerSatDown';
 import { useSeatNotePreview } from '../components/table/notes/useSeatNotePreview';
@@ -495,7 +491,6 @@ import {
   subscribeDesktopPreferences,
   updateDesktopPreferences,
 } from '../lib/desktopPreferences';
-import DesktopLeftDock from '../components/table/DesktopLeftDock';
 import {
   landscapeSeatLayoutFor,
   shouldShowDesktopLeftDock,
@@ -597,7 +592,6 @@ import LightningEndingNotice, {
 import LightningStartingNotice from '../components/table/LightningStartingNotice';
 import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
-import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -783,7 +777,6 @@ import { useUserThemeSettings } from '../hooks/useUserThemeSettings';
 import { loadTableImage, useTableArt } from '../hooks/useTableArt';
 import { useDeckImages } from '../hooks/useDeckImages';
 import { useProtectedCardLayout } from '../hooks/useProtectedCardLayout';
-import PineappleDiscard from '../components/table/PineappleDiscard';
 import GameServerAPI, {
   ACTION_NOT_DELIVERED_MESSAGE,
   isTimeBankTurnGone,
@@ -835,6 +828,14 @@ import {
 import '../components/table/ControlThemeTokens.css';
 import '../styles/table-design-tokens.css';
 import './TablePage.css';
+import '../styles/reducedFx.css';
+import '../components/tournament/TournamentHUD.css';
+import { shouldSkipIdleModalPrefetch, useReducedFxSync } from '../utils/reducedFxSync';
+import { readLobbyTablePreview } from '../utils/lobbyTablePreviewCache';
+import { useBackgroundMemoryShedder } from '../hooks/useBackgroundMemoryShedder';
+import { withNetworkBlipRetry, isNetworkBlipError } from '../utils/networkBlipRetry';
+import { SitOutFooterIsland } from '../components/table/islands/SitOutFooterIsland';
+import { releaseThrowableCutouts } from '../services/ThrowableCutout';
 import { TableErrorBoundary } from '../components/common/TableErrorBoundary';
 // Phase 8-9 Premium Components
 import { TableReactions } from '../components/table/TableReactions';
@@ -883,7 +884,7 @@ import {
   fetchMyHandsOwed,
   noteHandsOwedAt,
 } from '../lib/hitAndRun';
-import { TournamentHUD, type TournamentHudSnapshot } from '../components/tournament/TournamentHUD';
+import type { TournamentHudSnapshot } from '../components/tournament/TournamentHUD';
 import {
   boostTournamentCobaltArtPriority,
   preloadTournamentCobaltArt,
@@ -961,6 +962,19 @@ const TablePerfMonitor = lazyWithRetry(() =>
   }))
 );
 const HeroHubPanel = lazyWithRetry(() => import('../components/table/HeroHubPanel'));
+
+// ── Phase 2: React.lazy secondary modal & overlay code-splitting ──────────────
+const TournamentHUD = lazy(() => import('../components/tournament/TournamentHUD'));
+const PineappleDiscard = lazy(() => import('../components/table/PineappleDiscard'));
+const DesktopLeftDock = lazy(() => import('../components/table/DesktopLeftDock'));
+const SeatNotePreview = lazy(() => import('../components/table/notes/SeatNotePreview'));
+const DecisionNoteStrip = lazy(() => import('../components/table/notes/DecisionNoteStrip'));
+const ShareLinkFallback = lazy(() =>
+  import('../components/common/ShareLinkFallback').then((m) => ({ default: m.ShareLinkFallback }))
+);
+const TableLoadFailureOverlay = lazy(() => import('../components/table/TableLoadFailureOverlay'));
+const InviteLandedLateOverlay = lazy(() => import('../components/table/InviteLandedLateOverlay'));
+const LightningEndedNotice = lazy(() => import('../components/table/LightningEndedNotice'));
 
 // ── Wave 7A: Frozen empty singletons for zero-allocation HAND_STARTED resets ──
 type WinnerInfoState = {
@@ -3179,9 +3193,13 @@ function LiveTablePage({
      */
     const rawInit = location.state?.initialTableState;
     const init = rawInit && (!rawInit.tableId || rawInit.tableId === tableId) ? rawInit : undefined;
-    const maxP = init?.maxPlayers || 6;
+    const rawPreview = location.state?.tablePreview;
+    const preview = readLobbyTablePreview(tableId, rawPreview);
+    const maxP = preview?.maxPlayers || init?.maxPlayers || 6;
     let b = '?/?';
-    if (init?.buyInAmount) {
+    if (preview && Number(preview.smallBlind) > 0 && Number(preview.bigBlind) > 0) {
+      b = formatBlindPair(preview.smallBlind, preview.bigBlind);
+    } else if (init?.buyInAmount) {
       b = `${init.buyInAmount}/${init.buyInFee || 0}`;
     }
     /* SEED FROM THE WARM-UP (Dan 2026-09-03). If this table was warmed from
@@ -3203,11 +3221,11 @@ function LiveTablePage({
     }
     return {
       tableId: tableId || '',
-      tableName: init?.tableName || 'Loading...',
-      gameType: init?.gameType || '',
+      tableName: preview?.name || init?.tableName || 'Loading...',
+      gameType: preview?.gameVariant || init?.gameType || '',
       blinds: b,
-      minBuyIn: init?.minBuyIn || 0,
-      maxBuyIn: init?.maxBuyIn || 0,
+      minBuyIn: preview?.minBuyIn ?? init?.minBuyIn ?? 0,
+      maxBuyIn: preview?.maxBuyIn ?? init?.maxBuyIn ?? 0,
       maxPlayers: warmed ? Math.max(maxP, warmed.length) : maxP,
       pot: 0,
       sidePots: [],
@@ -6022,11 +6040,9 @@ function LiveTablePage({
    * not sitting out, when the start time is unknown, or on a tournament, spin
    * table, where a player may sit out as long as they want.
    *
-   * `Date.now()` is re-read each tick rather than the value being decremented,
-   * so a backgrounded tab — where browsers throttle timers to once a minute —
-   * shows the true remaining time the instant it is looked at again.
+   * `Date.now()` is re-read each tick inside `SitOutFooterIsland` rather than
+   * re-rendering all of `TablePage` every second.
    */
-  const [sitOutTick, setSitOutTick] = useState(() => Date.now());
   // SIT-OUT REVIEW FIX 2026-08-21: authoritative set of seated user ids whose
   // table_seats row says is_sitting_out. The engine snapshot's per-hand flag
   // is (correctly) always false — a sat-out tournament player is a full hand
@@ -6216,39 +6232,6 @@ function LiveTablePage({
       return sitOutStamps.get(String(userId ?? '')) ?? Date.now();
     });
   }, [heroIsSittingOut, userId, sitOutStamps, lightningRoom, lightningSitOut.since]);
-
-  /* Drive the footer countdown. Starts only when there is genuinely a deadline
-     to count — see the note on sitOutTick — and stops the moment there is not,
-     so a tournament sit-out and an ordinary seated player both run no timer. */
-  const sitOutRemainingMs = sitOutMsRemaining({
-    sitOutSince,
-    isTournament: tableState.isTournament,
-  });
-  const sitOutDeadlineIsLive = sitOutRemainingMs !== null && sitOutRemainingMs > 0;
-  useEffect(() => {
-    if (!sitOutDeadlineIsLive || !isVisible) return;
-    setSitOutTick(Date.now());
-    const id = setInterval(() => {
-      if (!isVisibleRef.current) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      setSitOutTick(Date.now());
-      /* STOP AT ZERO. `sitOutMsRemaining` floors at 0 rather than returning
-         null, so `sitOutDeadlineIsLive` stays true forever once expired — this
-         interval used to keep re-rendering the whole of TablePage once a second
-         for however long the eviction sweep took to land. Past 0:00 the label
-         reads "Your Seat May Be Taken At Any Moment" and cannot get any more
-         urgent, so there is nothing left to tick towards. */
-      if (
-        sitOutMsRemaining({
-          sitOutSince,
-          isTournament: tableState.isTournament,
-        }) === 0
-      ) {
-        clearInterval(id);
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [sitOutDeadlineIsLive, sitOutSince, tableState.isTournament, isVisible]);
 
   // showSessionSummary REMOVED (Phase 2 2026-08-22): it was never set true —
   // the Session Complete card is published to SessionSummaryHost at the app
@@ -8514,19 +8497,12 @@ function LiveTablePage({
        A hand-boundary reset that leaves a clock running is not a reset. */
     setDecisionDeadline((prev) => (prev?.kind === 'rit' ? null : prev));
   }, []);
-  // One shared countdown, ticking against the engine's wall-clock deadline.
+  // Initial RIT countdown seed on open; live 1 Hz ticks run inside RitCountdownIsland
+  // in TableModalsLayer so TablePage never re-renders on per-second RIT ticks.
   useEffect(() => {
-    if (!showRIT || !isVisible) return;
-    const tick = () => {
-      if (!isVisibleRef.current) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const left = Math.max(0, Math.ceil((ritDeadlineRef.current - Date.now()) / 1000));
-      setRitTimer(left);
-    };
-    tick();
-    const iv = window.setInterval(tick, 1000);
-    return () => window.clearInterval(iv);
-  }, [showRIT, isVisible]);
+    if (!showRIT) return;
+    setRitTimer(Math.max(0, Math.ceil((ritDeadlineRef.current - Date.now()) / 1000)));
+  }, [showRIT]);
 
   // Winner state — tracks winning players, hand names, amounts for highlighting + hand history
   const [winnerInfo, setWinnerInfo] = useState<WinnerInfoState>(EMPTY_WINNER_INFO);
@@ -9727,6 +9703,7 @@ function LiveTablePage({
     handleThrowableSelect,
     handleThrowComplete,
     receiveThrow,
+    clearActiveThrows,
     chipAnimations,
     setChipAnimations,
     showConfetti,
@@ -15323,20 +15300,48 @@ function LiveTablePage({
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
     const fetchExistingHand = async () => {
       if (cancelled || isLightningObserverSnapshot(engineSnapshotRef.current)) return;
       /* Ask only when the answer can be painted: the updater below applies a
          row only to a listed hero holding no cards (heroCardRecoveryRead.ts). */
       if (!heroCardRecoveryReadCanApply(tableStateRef.current.players, userId)) return;
-      const { data, error: holeCardsErr } = await supabase
-        .from('table_hole_cards')
-        .select('cards, hand_number')
-        .eq('table_id', tableId)
-        .eq('user_id', userId)
-        .order('hand_number', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const readHoleCardsRow = async () => {
+        const res = await supabase
+          .from('table_hole_cards')
+          .select('cards, hand_number')
+          .eq('table_id', tableId)
+          .eq('user_id', userId)
+          .order('hand_number', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (
+          res.error &&
+          typeof isNetworkBlipError === 'function' &&
+          isNetworkBlipError(res.error)
+        ) {
+          throw res.error;
+        }
+        return res;
+      };
+      let data: { cards?: unknown; hand_number: number } | null = null;
+      let holeCardsErr: unknown = null;
+      try {
+        const res =
+          typeof withNetworkBlipRetry === 'function'
+            ? await withNetworkBlipRetry(readHoleCardsRow, {
+                retries: 2,
+                baseDelayMs: 250,
+                signal: abortController?.signal,
+              })
+            : await readHoleCardsRow();
+        data = res.data as { cards?: unknown; hand_number: number } | null;
+        holeCardsErr = res.error;
+      } catch (retryErr) {
+        if (cancelled || abortController?.signal.aborted) return;
+        holeCardsErr = retryErr;
+      }
 
       // ROUND 9 (2026-08-29): this is the mid-hand reload recovery for the
       // hero's OWN cards. A failed read looked exactly like "no hand yet",
@@ -15581,6 +15586,7 @@ function LiveTablePage({
     };
     return () => {
       cancelled = true;
+      abortController?.abort();
       heroCardFetchRef.current = null;
       if (retryTimer) clearTimeout(retryTimer);
       if (pollTimer) clearInterval(pollTimer);
@@ -17024,6 +17030,129 @@ function LiveTablePage({
   useEffect(() => {
     onTableInfoUpdate?.({ standUpNextBB });
   }, [standUpNextBB, onTableInfoUpdate]);
+
+  // ── Phase 2: Global reduced-FX sync, background memory shedding, idle modal
+  //    prefetch, and first-party INP / WS reconnect threshold telemetry ────────
+  useReducedFxSync(v8Settings.enhanced_view);
+
+  useEffect(() => {
+    if (tableState.isTournament) {
+      void import('../components/tournament/TournamentHUD');
+    }
+  }, [tableState.isTournament]);
+
+  useEffect(() => {
+    if (!isVisible || shouldSkipIdleModalPrefetch()) {
+      return;
+    }
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+        return;
+      }
+      const warmSecondaryModals = () => {
+        if (cancelled) return;
+        void import('../components/table/SettingsPanel');
+        void import('../components/table/HandHistoryPanel');
+        void import('../components/table/GameRulesModal');
+        void import('../components/table/RealTimeResultPanel');
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        idleHandle = window.requestIdleCallback(warmSecondaryModals, { timeout: 2000 });
+      } else {
+        warmSecondaryModals();
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+    };
+  }, [isVisible]);
+
+  useBackgroundMemoryShedder(() => {
+    // Close non-critical read-only secondary drawers/modals only — NEVER close
+    // active buy-in, bust-rebuy, tournament rebuy/add-on, cashier, insurance, or RIT!
+    setShowSettings(false);
+    setShowGameRules(false);
+    setShowLeaderboard(false);
+    setShowSessionStats(false);
+    setShowSessionHUD(false);
+    setShowHandHistory(false);
+    setShowHandDetail(false);
+    setShowHandReplay(false);
+    setShowShareHand(false);
+    setShowPlayerNotes(false);
+    setShowThrowableSelector(false);
+    setShowHeroHub(false);
+    setShowTournamentInfo(false);
+    setShowMustMoveLobby(false);
+    setShowDesktopShortcutSheet(false);
+    setShowProfileModal(false);
+    setShowFriendInvitePicker(false);
+    setIsReactionPickerOpen(false);
+    // Purge transient animation & cutout blob buffers to avoid iOS Jetsam kills.
+    clearActiveThrows();
+    setChipAnimations((prev) => (prev.length > 0 ? [] : prev));
+    setPotWinFloats((prev) => (prev.length > 0 ? [] : prev));
+    setShowConfetti(false);
+    setWinnerParticle((prev) => (prev.active ? INITIAL_WINNER_PARTICLE : prev));
+    releaseThrowableCutouts();
+  });
+
+  const wsDisconnectedAtMsRef = useRef<number | null>(null);
+  const wsEverConnectedRef = useRef(false);
+  useEffect(() => {
+    if (engineWsStatus === 'connected') {
+      if (wsEverConnectedRef.current && wsDisconnectedAtMsRef.current !== null) {
+        const elapsedMs = Date.now() - wsDisconnectedAtMsRef.current;
+        wsDisconnectedAtMsRef.current = null;
+        const currentTableId = tableId;
+        void import('../utils/firstPartyPerfTelemetry')
+          .then((m) => {
+            m.recordTableReconnectDuration(elapsedMs, { tableId: currentTableId });
+          })
+          .catch(() => {
+            /* telemetry chunk load failure is non-fatal */
+          });
+      } else {
+        wsDisconnectedAtMsRef.current = null;
+      }
+      wsEverConnectedRef.current = true;
+    } else if (
+      wsEverConnectedRef.current &&
+      wsDisconnectedAtMsRef.current === null &&
+      (engineWsStatus === 'reconnecting' ||
+        engineWsStatus === 'failed' ||
+        engineWsStatus === 'connecting')
+    ) {
+      wsDisconnectedAtMsRef.current = Date.now();
+    }
+  }, [engineWsStatus, tableId]);
+
+  useEffect(() => {
+    if (!isVisible || !tableId) return;
+    let stopObserver: (() => void) | null = null;
+    let disposed = false;
+    void import('../utils/firstPartyPerfTelemetry')
+      .then((m) => {
+        if (disposed) return;
+        stopObserver = m.observeTableActionInp({
+          tableId,
+          isSeated: () => heroSeatRef.current > 0 || tableStateRef.current.heroSeat > 0,
+        });
+      })
+      .catch(() => {
+        /* telemetry chunk load failure is non-fatal */
+      });
+    return () => {
+      disposed = true;
+      stopObserver?.();
+    };
+  }, [isVisible, tableId]);
 
   const [sharedHandData, setSharedHandData] = useState<any>(null);
   /* SHARE AS VIDEO (Phase 9.1): the hand_history id behind sharedHandData
@@ -21117,14 +21246,16 @@ function LiveTablePage({
   // The server auto-fold timer handles sendAction() broadcast,
   // error handling, and playFold() sound. This duplicate was removed.
 
-  // ── Time Bank countdown interval — decrement timeBankTimeRemaining when active ──
+  // ── Time Bank countdown ref sync — keeps bootstrap ref current without 1 Hz TablePage re-renders ──
   useEffect(() => {
     if (!timeBankActive) return;
     const interval = setInterval(() => {
-      setTimeBankTimeRemaining((prev) => {
-        if (prev <= 1) return 0;
-        return prev - 1;
-      });
+      if (timeBankTimeRemainingRef.current > 0) {
+        timeBankTimeRemainingRef.current = Math.max(0, timeBankTimeRemainingRef.current - 1);
+      }
+      if (timeBankTimeRemainingRef.current <= 0) {
+        clearInterval(interval);
+      }
     }, 1000);
     return () => clearInterval(interval);
   }, [timeBankActive]);
@@ -34600,26 +34731,28 @@ function LiveTablePage({
             and the player's own way back to their seat. The player moves
             themselves, by the button (CLAUDE.md 10.6). */}
         {lightningRoom && lightningReversion.seatTableId ? (
-          <LightningEndedNotice
-            session={
-              tableId
-                ? {
-                    poolSessionId: tableId,
-                    clusterId: lightningRoom.clusterId,
-                    name: lightningRoom.meta?.name ?? null,
-                  }
-                : null
-            }
-            onViewGame={() => {
-              const seatTable = lightningReversion.seatTableId;
-              if (!seatTable) return;
-              if (embeddedTableId) {
-                onTableInfoUpdate?.({ movedToTableId: seatTable });
-                return;
+          <Suspense fallback={null}>
+            <LightningEndedNotice
+              session={
+                tableId
+                  ? {
+                      poolSessionId: tableId,
+                      clusterId: lightningRoom.clusterId,
+                      name: lightningRoom.meta?.name ?? null,
+                    }
+                  : null
               }
-              navigate(lightningReturnPath(seatTable), { replace: true });
-            }}
-          />
+              onViewGame={() => {
+                const seatTable = lightningReversion.seatTableId;
+                if (!seatTable) return;
+                if (embeddedTableId) {
+                  onTableInfoUpdate?.({ movedToTableId: seatTable });
+                  return;
+                }
+                navigate(lightningReturnPath(seatTable), { replace: true });
+              }}
+            />
+          </Suspense>
         ) : null}
         {/* LIGHTNING PHASE 9: the session ended while the player was away
             (the disconnect reaper timed it out, or a queued leave
@@ -34628,31 +34761,33 @@ function LiveTablePage({
             summary, and VIEW GAME to the seat that remains, or to the
             Cluster's entry. The player moves themselves (CLAUDE.md 10.6). */}
         {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
-          <LightningEndedNotice
-            eyebrow="Lightning"
-            text={lightningSessionEndText(lightningSessionEnd.ended)}
-            session={
-              tableId
-                ? {
-                    poolSessionId: tableId,
-                    clusterId: lightningRoom.clusterId,
-                    name: lightningRoom.meta?.name ?? null,
+          <Suspense fallback={null}>
+            <LightningEndedNotice
+              eyebrow="Lightning"
+              text={lightningSessionEndText(lightningSessionEnd.ended)}
+              session={
+                tableId
+                  ? {
+                      poolSessionId: tableId,
+                      clusterId: lightningRoom.clusterId,
+                      name: lightningRoom.meta?.name ?? null,
+                    }
+                  : null
+              }
+              onViewGame={() => {
+                const seatTable = lightningSessionEnd.ended?.seatTableId ?? null;
+                if (seatTable) {
+                  if (embeddedTableId) {
+                    onTableInfoUpdate?.({ movedToTableId: seatTable });
+                    return;
                   }
-                : null
-            }
-            onViewGame={() => {
-              const seatTable = lightningSessionEnd.ended?.seatTableId ?? null;
-              if (seatTable) {
-                if (embeddedTableId) {
-                  onTableInfoUpdate?.({ movedToTableId: seatTable });
+                  navigate(lightningReturnPath(seatTable), { replace: true });
                   return;
                 }
-                navigate(lightningReturnPath(seatTable), { replace: true });
-                return;
-              }
-              navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
-            }}
-          />
+                navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
+              }}
+            />
+          </Suspense>
         ) : null}
       </div>
       {/* ═══════════════════════════════════════════════════════════════════════
@@ -34935,7 +35070,9 @@ function LiveTablePage({
       )}
       {tableInviteFallbackUrl && (
         <div className="table-invite-fallback" role="region" aria-label="Game Invite Link">
-          <ShareLinkFallback url={tableInviteFallbackUrl} label="Game Invite Link" />
+          <Suspense fallback={null}>
+            <ShareLinkFallback url={tableInviteFallbackUrl} label="Game Invite Link" />
+          </Suspense>
           <button
             type="button"
             className="table-invite-fallback__close"
@@ -34961,17 +35098,19 @@ function LiveTablePage({
           three). Never render it on the felt again. */}
       {tableState.isTournament && tableState.tournamentId && (
         <TableErrorBoundary componentName="TournamentHUD" subPanel>
-          <TournamentHUD
-            tournamentId={tableState.tournamentId}
-            spinPrizePool={tournamentFormat === 'spin' ? tableState.spinPrizePool : undefined}
-            hidden={!isVisible}
-            collapsed={tournamentDockCollapsed}
-            closed={tournamentDockClosed}
-            onToggleCollapsed={toggleTournamentDock}
-            onClose={handleCloseTournamentDock}
-            onSnapshot={setTournamentDockSnapshot}
-            dockOptions={tournamentDockOptions}
-          />
+          <Suspense fallback={null}>
+            <TournamentHUD
+              tournamentId={tableState.tournamentId}
+              spinPrizePool={tournamentFormat === 'spin' ? tableState.spinPrizePool : undefined}
+              hidden={!isVisible}
+              collapsed={tournamentDockCollapsed}
+              closed={tournamentDockClosed}
+              onToggleCollapsed={toggleTournamentDock}
+              onClose={handleCloseTournamentDock}
+              onSnapshot={setTournamentDockSnapshot}
+              dockOptions={tournamentDockOptions}
+            />
+          </Suspense>
         </TableErrorBoundary>
       )}
       <div className="action-panel-wrapper">
@@ -35364,51 +35503,22 @@ function LiveTablePage({
         heroIsSittingOut ? (
           /* SIT-OUT VISIBILITY 2026-08-21: whether the hero sat out from the
              settings panel or was force-sat-out after 3 straight timeouts,
-             the footer says so plainly and offers the way back. In
-             tournaments the seat keeps posting blinds while sat out (Dan:
-             "they just get blinded out") — all the more reason the CTA must
-             be impossible to miss. */
+             the footer says so plainly and offers the way back. The 1 Hz
+             countdown label is isolated inside SitOutFooterIsland so ticks
+             never re-render TablePage. */
           <div className="spectator-footer-bar" data-state="sitting-out">
-            {/* THE DEADLINE, on the bar the player is actually looking at.
-                Dan 2026-08-28: a cash player has five minutes. Until 2026-08-29
-                this said "You Are Sitting Out" and nothing else, on a seat that
-                was going to be taken from them — the countdown existed only in
-                the engine. Worded as an upper bound because the rule is "2
-                orbits or 5 minutes, whichever comes first" and the orbit half is
-                engine state no client can see. Tournaments get the plain label:
-                they sit out as long as they like. */}
-            {/* ANNOUNCED. Dan's own screen reads a bomb-pot flavour banner
-                aloud (aria-live, further down this file) and said nothing at
-                all about a seat thirty seconds from being cashed out.
-
-                ONE live region, here, on the hero's own bar — not on the seat
-                badges too, or a table with three sat-out players would read the
-                same sentence three times a second. `polite` so it waits for a
-                gap rather than interrupting an action announcement; the label
-                only changes once a second and the wording carries its own
-                urgency. */}
-            <span
-              className="spectator-footer-bar__label"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {lightningSitOut.blindOff
-                ? 'Posting Blinds Until Your Hand Count Ends'
-                : sitOutBadgeLabel(
-                    sitOutMsRemaining({
-                      sitOutSince,
-                      isTournament: tableState.isTournament,
-                      now: sitOutTick,
-                    }),
-                    /* 2026-09-04 (audit item 3): the engine says whether this
-                   sit-out was forced (two timeouts) or chosen, and the bar
-                   says so too. Same I'm Back either way. */
-                    disconnectStates[userId ?? '']?.sitOutReason === 'forced'
-                      ? 'You Timed Out Two Times, So You Are Sitting Out'
-                      : 'You Are Sitting Out'
-                  )}
-            </span>
+            <SitOutFooterIsland
+              heroIsSittingOut={heroIsSittingOut}
+              sitOutSince={sitOutSince}
+              isTournament={tableState.isTournament}
+              isVisible={Boolean(isVisible)}
+              blindOff={Boolean(lightningSitOut.blindOff)}
+              subject={
+                disconnectStates[userId ?? '']?.sitOutReason === 'forced'
+                  ? 'You Timed Out Two Times, So You Are Sitting Out'
+                  : 'You Are Sitting Out'
+              }
+            />
             <button
               type="button"
               className="spectator-footer-bar__cta"
@@ -35458,13 +35568,15 @@ function LiveTablePage({
               <LightningJoining onCancel={lightningHandoff.cancel} />
             ) : null}
             {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
-              <LightningEndedNotice
-                eyebrow="Lightning Games"
-                title="Lightning Live"
-                pill="Ready"
-                text="Your Game Is Now Lightning. Your Seat Is Ready."
-                onViewGame={lightningHandoff.viewReady}
-              />
+              <Suspense fallback={null}>
+                <LightningEndedNotice
+                  eyebrow="Lightning Games"
+                  title="Lightning Live"
+                  pill="Ready"
+                  text="Your Game Is Now Lightning. Your Seat Is Ready."
+                  onViewGame={lightningHandoff.viewReady}
+                />
+              </Suspense>
             ) : null}
 
             {/* ─── ACTION PANEL — Premium 3-button layout ─── */}
@@ -35600,12 +35712,14 @@ function LiveTablePage({
                           while the raise panel is open, which grows up
                           through the band it stands in. */}
                       {facedNotedOpponent && !raisePanelOpen && (
-                        <DecisionNoteStrip
-                          viewerId={userId}
-                          opponentId={facedNotedOpponent.id}
-                          opponentName={facedNotedOpponent.name}
-                          color={notedPlayerIds.get(facedNotedOpponent.id)}
-                        />
+                        <Suspense fallback={null}>
+                          <DecisionNoteStrip
+                            viewerId={userId}
+                            opponentId={facedNotedOpponent.id}
+                            opponentName={facedNotedOpponent.name}
+                            color={notedPlayerIds.get(facedNotedOpponent.id)}
+                          />
+                        </Suspense>
                       )}
                       <ActionPanel
                         controllerSettings={memoizedControllerSettings}
@@ -36339,31 +36453,36 @@ function LiveTablePage({
       {tableLoadFailure && !lightningRoom && (
         <>
           {!mustMoveRoutingPending && (
-            <TableLoadFailureOverlay
-              tableLoadFailure={tableLoadFailure}
-              exitDestination={exitDestination}
-              inviteCode={incomingTableInvite.inviteCode}
-              returnPath={incomingTableInvite.returnPath}
-            />
+            <Suspense fallback={null}>
+              <TableLoadFailureOverlay
+                tableLoadFailure={tableLoadFailure}
+                exitDestination={exitDestination}
+                inviteCode={incomingTableInvite.inviteCode}
+                returnPath={incomingTableInvite.returnPath}
+              />
+            </Suspense>
           )}
         </>
       )}
       {/* An invite link opened after its game filled: say so and offer the
           open game (2026-11-22). Asked of the game row and the viewer's own
           entry, so a player who is in this game never sees it. */}
-      {tableId && !tableLoadFailure && !lightningRoom && (
-        <InviteLandedLateOverlay
-          active={
-            isVisible &&
-            Boolean(incomingTableInvite.inviteCode || incomingTableInvite.inviteToken) &&
-            tableState.isTournament &&
-            !heroSeatedOnTable
-          }
-          tableId={tableId}
-          tournamentId={tableState.tournamentId}
-          userId={userId}
-        />
-      )}
+      {tableId &&
+        !tableLoadFailure &&
+        !lightningRoom &&
+        isVisible &&
+        Boolean(incomingTableInvite.inviteCode || incomingTableInvite.inviteToken) &&
+        tableState.isTournament &&
+        !heroSeatedOnTable && (
+          <Suspense fallback={null}>
+            <InviteLandedLateOverlay
+              active={true}
+              tableId={tableId}
+              tournamentId={tableState.tournamentId}
+              userId={userId}
+            />
+          </Suspense>
+        )}
       {/* Phase 1.2 PR-F: hero disconnect banner. Only renders when the
           engine FSM reports MISSING or DISCONNECTED for this user. */}
       {/* ── Bounty knockout ────────────────────────────────────────────────
@@ -36569,31 +36688,35 @@ function LiveTablePage({
           </button>
         </div>
       )}
-      <DesktopLeftDock
-        isOpen={showDesktopLeftDock}
-        tableId={tableId}
-        onClose={() => updateDesktopPreferences({ leftDockOpen: false }, desktopPrefUserId)}
-        tableName={tableState.tableName || ''}
-        isTournament={!!tableState.isTournament}
-        blindsLabel={tableState.blinds || ''}
-        ante={Number(tableState.ante) || 0}
-        bigBlind={safeBB(tableState.blinds)}
-        smallBlind={desktopSmallBlind}
-        heroStack={desktopHeroStack}
-        effectiveStack={desktopEffectiveStack}
-        seatedCount={tableState.players.filter(Boolean).length}
-        maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
-        pot={Number(tableState.pot) || 0}
-        handNumber={Number(tableState.handNumber) || 0}
-        hasBbjBanner={hasBbjBanner}
-        tournamentSnapshot={tableState.isTournament ? tournamentDockSnapshot : null}
-        sessionStats={tableId ? sessionStatsService.getStats(tableId) : null}
-        onOpenTournamentLobby={
-          tableState.isTournament && tableState.tournamentId
-            ? () => masterBus.emit('OPEN_TOURNAMENT_LOBBY', { tableId: tableId || '' })
-            : undefined
-        }
-      />
+      {showDesktopLeftDock && (
+        <Suspense fallback={null}>
+          <DesktopLeftDock
+            isOpen={showDesktopLeftDock}
+            tableId={tableId}
+            onClose={() => updateDesktopPreferences({ leftDockOpen: false }, desktopPrefUserId)}
+            tableName={tableState.tableName || ''}
+            isTournament={!!tableState.isTournament}
+            blindsLabel={tableState.blinds || ''}
+            ante={Number(tableState.ante) || 0}
+            bigBlind={safeBB(tableState.blinds)}
+            smallBlind={desktopSmallBlind}
+            heroStack={desktopHeroStack}
+            effectiveStack={desktopEffectiveStack}
+            seatedCount={tableState.players.filter(Boolean).length}
+            maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
+            pot={Number(tableState.pot) || 0}
+            handNumber={Number(tableState.handNumber) || 0}
+            hasBbjBanner={hasBbjBanner}
+            tournamentSnapshot={tableState.isTournament ? tournamentDockSnapshot : null}
+            sessionStats={tableId ? sessionStatsService.getStats(tableId) : null}
+            onOpenTournamentLobby={
+              tableState.isTournament && tableState.tournamentId
+                ? () => masterBus.emit('OPEN_TOURNAMENT_LOBBY', { tableId: tableId || '' })
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
       {showDesktopShortcutSheet && (
         <Suspense fallback={null}>
           <DesktopShortcutSheet
@@ -36614,22 +36737,26 @@ function LiveTablePage({
           Confetti, Leave Notice, Cashier, Buy-In, Rabbit Hunt,
           Leaderboard, Session Summary, Tournament Screens — all modals/overlays.
           Extracted to TableModalsLayer to keep TablePage under control. */}
-      <PineappleDiscard
-        /* `isActive` is the gate: see heroPineappleCards. A background table
-           alarms through the tab strip instead of painting a dead, unclickable
-           panel across the table you are actually playing. */
-        isOpen={isActive && !leaveAttentionSuppressed && !!heroPineappleCards}
-        /* The discard is a decision, so it can buy time like any other. The
-           same endpoint and the same bank; the engine routes a press made
-           during the round to this seat's own deadline. */
-        timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
-        onTimeBank={handleActivateTimeBank}
-        cards={heroPineappleCards ?? []}
-        onDiscard={handlePineappleDiscard}
-        deadline={pineappleDeadline}
-        durationMs={tableState.discardDurationMs}
-        deckStyle={activeDeckStyle}
-      />
+      {isActive && !leaveAttentionSuppressed && !!heroPineappleCards && (
+        <Suspense fallback={null}>
+          <PineappleDiscard
+            /* `isActive` is the gate: see heroPineappleCards. A background table
+               alarms through the tab strip instead of painting a dead, unclickable
+               panel across the table you are actually playing. */
+            isOpen={isActive && !leaveAttentionSuppressed && !!heroPineappleCards}
+            /* The discard is a decision, so it can buy time like any other. The
+               same endpoint and the same bank; the engine routes a press made
+               during the round to this seat's own deadline. */
+            timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
+            onTimeBank={handleActivateTimeBank}
+            cards={heroPineappleCards ?? []}
+            onDiscard={handlePineappleDiscard}
+            deadline={pineappleDeadline}
+            durationMs={tableState.discardDurationMs}
+            deckStyle={activeDeckStyle}
+          />
+        </Suspense>
+      )}
       {/* Dan 2026-08-21: PokerBros-style hand breakdown. Replay + Share are
           buttons in its header, driving the existing HandReplayPlayer and
           ShareHand modals. */}
@@ -36856,12 +36983,14 @@ function LiveTablePage({
           table turns out to be anonymous: the map is then empty). */}
       {seatNotePreview.target && notedPlayerIds.has(seatNotePreview.target.playerId) && (
         <TableErrorBoundary componentName="SeatNotePreview">
-          <SeatNotePreview
-            viewerId={userId}
-            target={seatNotePreview.target}
-            color={notedPlayerIds.get(seatNotePreview.target.playerId)}
-            onClose={seatNotePreview.close}
-          />
+          <Suspense fallback={null}>
+            <SeatNotePreview
+              viewerId={userId}
+              target={seatNotePreview.target}
+              color={notedPlayerIds.get(seatNotePreview.target.playerId)}
+              onClose={seatNotePreview.close}
+            />
+          </Suspense>
         </TableErrorBoundary>
       )}
       <TableModalsLayer
@@ -37072,6 +37201,7 @@ function LiveTablePage({
         ritIsChooser={ritIsChooser}
         ritOpponent={ritOpponent}
         ritTimer={ritTimer}
+        ritDeadlineAtMs={showRIT ? ritDeadlineRef.current : null}
         ritChosenRuns={ritChosenRuns}
         ritMaxRuns={ritMaxRuns}
         ritPlayerCount={ritPlayerCount}
