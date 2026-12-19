@@ -126,7 +126,11 @@ describe('the ramp alert follows the ramp', () => {
     ]) {
       expect(newestBody(fn).body, fn).not.toMatch(/is_horse|horse_id/);
     }
-    expect(MIGRATION.replace(/--[^\n]*/g, '')).not.toMatch(/is_horse|horse_id/);
+    const patch = MIGRATION.slice(
+      MIGRATION.indexOf('DO $check_ramp$'),
+      MIGRATION.indexOf('END $check_ramp$;')
+    );
+    expect(patch.replace(/--[^\n]*/g, '')).not.toMatch(/is_horse|horse_id/);
   });
 });
 

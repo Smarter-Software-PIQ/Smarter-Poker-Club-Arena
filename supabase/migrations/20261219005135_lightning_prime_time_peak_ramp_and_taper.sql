@@ -319,7 +319,8 @@ BEGIN
     END IF;
   END IF;
   PERFORM count(*) FROM public.fn_lightning_prime_time_targets();
-  IF regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure), '--[^\n]*', '', 'g') ~ 'is_horse|horse_id' THEN
+  IF position('is_horse' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0
+     OR position('horse_id' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 THEN
     RAISE EXCEPTION 'probe_the_check_reads_the_horse_flag';
   END IF;
   PERFORM public.fn_lightning_prime_time_check();
