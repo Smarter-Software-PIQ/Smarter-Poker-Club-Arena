@@ -1,4 +1,4 @@
--- @live-proof: to_regclass('public.cash_lightning_person_hand') IS NOT NULL AND to_regclass('public.cash_lightning_person_session') IS NOT NULL AND to_regclass('public.cash_lightning_game_minute') IS NOT NULL AND to_regclass('public.cash_lightning_experience_state') IS NOT NULL AND to_regprocedure('public.fn_cash_lightning_experience_rollup(integer)') IS NOT NULL AND to_regprocedure('public.fn_lightning_prime_time_evening_report(date)') IS NOT NULL AND to_regprocedure('public.fn_lightning_ops_notice(text,text,text,text)') IS NOT NULL AND position('docs/runbooks/lightning-prime-time.md#' IN pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) > 0 AND position('person_experience' IN pg_get_functiondef('public.fn_cash_lightning_experience_rollup(integer)'::regprocedure)) > 0 AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_ops_notice(text,text,text,text)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_evening_report(date)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_evening_report(date)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_lightning_ops_notice(text,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_ops_notice(text,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_cash_lightning_experience_rollup(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_lightning_experience_rollup(integer)', 'EXECUTE') AND EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'lightning-experience-rollup-5m' AND j.schedule = '3-58/5 * * * *' AND j.active)
+-- @live-proof: to_regclass('public.cash_lightning_person_hand') IS NOT NULL AND to_regclass('public.cash_lightning_person_session') IS NOT NULL AND to_regclass('public.cash_lightning_game_minute') IS NOT NULL AND to_regclass('public.cash_lightning_experience_state') IS NOT NULL AND to_regprocedure('public.fn_cash_lightning_experience_rollup(integer)') IS NOT NULL AND to_regprocedure('public.fn_lightning_prime_time_evening_report(date)') IS NOT NULL AND to_regprocedure('public.fn_lightning_ops_notice(text,text,text,text)') IS NOT NULL AND position('docs/runbooks/lightning-prime-time.md#' IN pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) > 0 AND md5(pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) = '6f40b72a1f0ee0a87c2a2d1831e82335' AND position('person_experience' IN pg_get_functiondef('public.fn_cash_lightning_experience_rollup(integer)'::regprocedure)) > 0 AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_ops_notice(text,text,text,text)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_evening_report(date)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_evening_report(date)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_lightning_ops_notice(text,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_ops_notice(text,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_cash_lightning_experience_rollup(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_lightning_experience_rollup(integer)', 'EXECUTE') AND EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'lightning-experience-rollup-5m' AND j.schedule = '3-58/5 * * * *' AND j.active)
 -- 20261219003904_a_lightning_evening_is_measured_by_its_people.sql
 --
 -- OWNER RULINGS (Dan, Chicago):
@@ -640,7 +640,7 @@ END $probe$;
 -- @probe-for: public.fn_lightning_ops_notice
 -- @probe-for: public.fn_lightning_alert_raise
 DO $probe$
-DECLARE v jsonb; v_sha text := repeat('ab', 20); a record;
+DECLARE v jsonb; v_raise text; v_sha text := repeat('ab', 20); a record;
 BEGIN
   BEGIN
     PERFORM public.fn_lightning_ops_notice('drop_everything', 'x', 'failed', NULL);
@@ -668,9 +668,9 @@ BEGIN
   IF (v ->> 'closed')::integer < 1 THEN
     RAISE EXCEPTION 'probe_a_certified_candidate_did_not_close_the_refusal:%', v;
   END IF;
-  v := public.fn_lightning_alert_raise('evening_rehearsal', NULL, 'lightning_ops:probe_raise', 'warning', 'probe direct raise', '{}'::jsonb);
-  IF coalesce(v ->> 'dedupe_key', '') = '' AND NOT (v ? 'alert_id' OR v ? 'id' OR jsonb_typeof(v) = 'object') THEN
-    RAISE EXCEPTION 'probe_direct_raise_unexpected:%', v;
+  v_raise := public.fn_lightning_alert_raise('evening_rehearsal', NULL, 'lightning_ops:probe_raise', 'warning', 'probe direct raise', '{}'::jsonb);
+  IF v_raise NOT IN ('raised', 'open', 'rate_limited') THEN
+    RAISE EXCEPTION 'probe_direct_raise_unexpected:%', v_raise;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
