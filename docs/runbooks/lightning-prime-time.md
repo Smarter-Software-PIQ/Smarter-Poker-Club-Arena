@@ -20,16 +20,16 @@ the 3-hourly cycle (merge 10-27 minutes after 1:10, 4:10, 7:10, 10:10).
 
 ## The evening at a glance
 
-| Time (Central)        | What runs                                                                                      | Where it reports                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| every 5 min, any hour | `fn_lightning_prime_time_check` (cron `lightning-prime-time-check-5m`)                         | `prime_time_config`                               |
-| 9:30 AM               | Ramp starts (window minus `ramp_minutes`, 30)                                                  | `prime_time_ramp` from 9:45 AM                    |
-| 10:00 AM              | Window opens (runs overnight until 1:00 AM next day; taper 1:00–1:30 AM)                       | `prime_time_floor` from 10:15 AM through 1:00 AM  |
-| 3:17 PM               | Afternoon rehearsal of tonight's build (`lightning-afternoon-rehearsal.yml`; 3:47 PM backstop) | `evening_rehearsal`                               |
-| every 5 min           | `fn_cash_lightning_experience_rollup` (cron `lightning-experience-rollup-5m`)                  | `person_experience`                               |
-| every minute          | `fn_lightning_alert_sweep`                                                                     | `latency_regression`, `stranded_anchor_seat`, ... |
-| any time              | Backup certification of an engine candidate                                                    | `backup_certification`                            |
-| 1:15 AM               | Daily report: `SELECT public.fn_lightning_prime_time_evening_report(current_date - 1);`        | the report                                        |
+| Time (Central)        | What runs                                                                                                   | Where it reports                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| every 5 min, any hour | `fn_lightning_prime_time_check` (cron `lightning-prime-time-check-5m`)                                      | `prime_time_config`                               |
+| 9:30 AM               | Ramp starts (window minus `ramp_minutes`, 30)                                                               | `prime_time_ramp` from 9:45 AM                    |
+| 10:00 AM              | Window opens (runs overnight until 1:00 AM next day; organic taper 1:00–2:00 AM; stays open if humans play) | `prime_time_floor` from 10:15 AM through 1:00 AM  |
+| 3:17 PM               | Afternoon rehearsal of tonight's build (`lightning-afternoon-rehearsal.yml`; 3:47 PM backstop)              | `evening_rehearsal`                               |
+| every 5 min           | `fn_cash_lightning_experience_rollup` (cron `lightning-experience-rollup-5m`)                               | `person_experience`                               |
+| every minute          | `fn_lightning_alert_sweep`                                                                                  | `latency_regression`, `stranded_anchor_seat`, ... |
+| any time              | Backup certification of an engine candidate                                                                 | `backup_certification`                            |
+| 1:15 AM               | Daily report: `SELECT public.fn_lightning_prime_time_evening_report(current_date - 1);`                     | the report                                        |
 
 Everything open right now:
 

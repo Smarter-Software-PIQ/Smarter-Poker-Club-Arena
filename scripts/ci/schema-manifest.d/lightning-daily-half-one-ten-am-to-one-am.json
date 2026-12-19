@@ -1,10 +1,12 @@
 {
   "_owner": "agent/lightning-daily-half-one/ten-am-to-one-am",
-  "_comment": "Migration 20261219193500: NLH .50/1 and PLO4 .50/1 Lightning run daily 10:00-01:00 America/Chicago with 12-18 players (floor 14, target 18), with overnight-safe state clock, check, running_games, and report.",
+  "_comment": "Migration 20261219193500: NLH .50/1 and PLO4 .50/1 Lightning run daily 10:00-01:00 America/Chicago with 12-18 players (floor 14, target 18), 01:00-02:00 organic taper (never shutting down while humans play), and overnight-safe readers.",
   "functions": [
     "fn_lightning_prime_time_state",
     "fn_lightning_prime_time_check",
     "fn_lightning_prime_time_running_games",
-    "fn_lightning_prime_time_evening_report"
+    "fn_lightning_prime_time_evening_report",
+    "fn_cash_cluster_human_demand",
+    "fn_ca_horse_lightning_pool_full"
   ]
 }
