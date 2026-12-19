@@ -4606,6 +4606,11 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
 
     if (breakSources.length > 0) {
+      // Breaking a table dissolves its seats across the board, invalidating
+      // earlier gap-1 fences on non-breaking tables. Release non-breaking
+      // fenced/parked gap sources immediately so they never sit frozen through
+      // multi-second break recovery up to TOURNAMENT_MOVE_UNCLAIMED_PARK_MS (15 s).
+      this.releaseGapFencesNotIn(new Set(breakSources), { releaseParkedWhenManagerHeld: true });
       const requestedBreaks: TournamentTableBreakState[] = [];
       for (const tableId of breakSources) {
         if (requestedBreaks.length > 0 && this.eliminationWorkBudgetExpired()) break;
@@ -4649,6 +4654,10 @@ export class TournamentManager extends TournamentManagerEliminations {
       let everyBreakRetired = requestedBreaks.length === breakSources.length;
       let retiredTableId: string | null = null;
       for (const [index, requested] of requestedBreaks.entries()) {
+        if (index > 0) {
+          await this.serveParkedBoundaryBalanceWithinSweep();
+          if (!this.eliminationMutationAllowed()) return;
+        }
         // A source left unworked is parked and fenced; its park edge and the
         // redrive below claim it in the next admission.
         if (index > 0 && this.eliminationWorkBudgetExpired()) {
@@ -5311,7 +5320,10 @@ export class TournamentManager extends TournamentManagerEliminations {
    * recovery, a freeze, the tournament break and a refused mutation all keep
    * the fence exactly as before.
    */
-  private releaseGapFencesNotIn(needed: ReadonlySet<string>): void {
+  private releaseGapFencesNotIn(
+    needed: ReadonlySet<string>,
+    options?: { releaseParkedWhenManagerHeld?: boolean }
+  ): void {
     if (
       this.seatMoveBatchesInFlight > 0 ||
       this.pendingTournamentSeatMoveOutcomes.size > 0 ||
@@ -5321,20 +5333,29 @@ export class TournamentManager extends TournamentManagerEliminations {
       !this.boundaryPlanLifecycleAllowed()
     )
       return;
+    const canReleaseParked =
+      options?.releaseParkedWhenManagerHeld === true &&
+      (this.isProcessingEliminations || this.boundaryBalanceInFlight);
     for (const tableId of [...this.gapBalanceFencedSources]) {
       if (needed.has(tableId)) continue;
       const engine = this.tableEngines.get(tableId);
       if (
         !engine ||
         !this.gameServer.ownsTournamentTableEngine(tableId, engine) ||
-        this.gapBalanceClaimedSources.has(tableId) ||
-        engine.awaitsTournamentMoveClaim() ||
+        (!canReleaseParked &&
+          (this.gapBalanceClaimedSources.has(tableId) || engine.awaitsTournamentMoveClaim())) ||
         engine.hasClaimedTournamentMoveBoundary() ||
         this.retainsTournamentBreakSource(tableId, engine)
       )
         continue;
+      const wasParked =
+        this.gapBalanceClaimedSources.has(tableId) || engine.awaitsTournamentMoveClaim();
       this.gapBalanceFencedSources.delete(tableId);
       this.boundaryPlanAwaitingPark.delete(tableId);
+      if (wasParked) {
+        this.gapBalanceClaimedSources.delete(tableId);
+        this.finishGapBalancePark(tableId, 'released');
+      }
       engine.releaseTournamentMovePause(this.tournamentMoveBoundaryOwner);
     }
   }

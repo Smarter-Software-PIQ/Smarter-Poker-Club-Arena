@@ -2404,10 +2404,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (completedStage(4)) return;
       }
 
+      let addOnStageServedParked = false;
       addOnStage: {
         if (this.eliminationSweepCursor.nextStage > 4) break addOnStage;
         await this.serveParkedBoundaryBalanceWithinSweep();
         if (sweepStopped()) return;
+        addOnStageServedParked = true;
         // ADD-ONS MUST ALWAYS LAND 2026-08-20. Dan: an add-on must always
         // award its chips to the stack when purchased.
         //
@@ -2456,8 +2458,18 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         const redrivesBeforeBalance = this.urgentRedrivesRequested;
         this.noteEliminationSweepStep('checkTableBalance');
         if (!isMaintenanceFrozen()) {
+          if (!addOnStageServedParked) {
+            await this.serveParkedBoundaryBalanceWithinSweep();
+            if (sweepStopped()) return;
+          }
           let progress: TournamentBalanceProgress | void;
+          let balancePass = 0;
           do {
+            if (balancePass > 0) {
+              await this.serveParkedBoundaryBalanceWithinSweep();
+              if (sweepStopped()) return;
+            }
+            balancePass++;
             progress = await this.checkTableBalance();
             if (sweepStopped()) return;
             // A slow move/read retains its physical operation, not exclusive use of the sweep cursor.

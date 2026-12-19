@@ -43,6 +43,7 @@ import {
 } from './HandContinuationLane.js';
 import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
 import { retainHandContinuation } from '../services/supabase/handContinuation.js';
+import { stagePostCommitF06PermitHint } from '../services/supabase/postCommitF06Hint.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { CooperativeHandPause } from './CooperativeHandPause.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
@@ -3790,6 +3791,35 @@ export abstract class ServerTableEngineBase {
     await permit.finishNeverStartedWithCustody(expected, claim);
     if (this.f06CurrentPermit !== permit) throw new Error('f06_permit_replaced');
     this.f06CurrentPermit = null;
+  }
+  /** Stage the active F06 permit binding so processHandPostCommitObligations can
+   * fetch the SQL-verified accepted F06 receipt in the same round trip.
+   * Never throws: if the permit is synthetic or its F06 lease already lapsed,
+   * obligations must still run via fn_ca_process_hand_post_commit_obligations. */
+  prepareCombinedPostCommitF06Context(handNumber: string, evidenceId: string): void {
+    try {
+      const permit = this.f06CurrentPermit;
+      if (
+        !permit ||
+        typeof permit.recoveryState !== 'function' ||
+        typeof permit.writerGenerationForAcceptedFinish !== 'function' ||
+        typeof permit.stageCombinedAcceptedReceipt !== 'function' ||
+        !permit.binding ||
+        permit.recoveryState() !== 'attempted' ||
+        permit.binding.hand_number !== handNumber
+      ) {
+        stagePostCommitF06PermitHint(evidenceId, null);
+        return;
+      }
+      stagePostCommitF06PermitHint(evidenceId, {
+        tournamentId: permit.binding.tournament_id,
+        leaseGeneration: permit.writerGenerationForAcceptedFinish(),
+        permitId: permit.binding.permit_id,
+        onReceipt: (receipt) => permit.stageCombinedAcceptedReceipt(evidenceId, receipt),
+      });
+    } catch {
+      stagePostCommitF06PermitHint(evidenceId, null);
+    }
   }
   /** Existing accepted settlement calls this with its exact committed hand UUID.
    * The SQL evidence check is authoritative; local completion is insufficient. */

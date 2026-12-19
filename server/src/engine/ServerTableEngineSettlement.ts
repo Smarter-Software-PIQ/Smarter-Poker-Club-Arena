@@ -3491,12 +3491,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
          one full serial PostgREST RTT on every tournament hand (1e532243). */
       const stacksReadBesideEnvelope =
         this.envelopeChainApplied === true &&
-        (this.isTournamentTable() ||
-          // Chip cash only: a Diamond top-up door writes the seat on its own.
-          (!isDiamondCash &&
-            // A Lightning hand settles its own envelopes on its anchor tables.
-            !this.dealingHaltLock &&
-            (!this.tableInfo?.cluster_id || this.clusterLightningEnabled === false))) &&
+        !this.isTournamentTable() &&
+        // Chip cash only: a Diamond top-up door writes the seat on its own.
+        !isDiamondCash &&
+        // A Lightning hand settles its own envelopes on its anchor tables.
+        !this.dealingHaltLock &&
+        (!this.tableInfo?.cluster_id || this.clusterLightningEnabled === false) &&
         seatCreditsInFlightAtRead === 0 &&
         this.lifecycleCanMutate()
           ? readCommittedStacks().then(
@@ -3509,6 +3509,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       while (!obligationsApplied && mayStillDrain()) {
         attempt++;
         try {
+          this.prepareCombinedPostCommitF06Context?.(String(snap.handNumber), v_handHistoryId);
           const outcome = await processHandPostCommitObligations(v_handHistoryId);
           if (outcome.ok !== true) {
             throw new Error(`post-commit obligations refused (${outcome.reason ?? 'unknown'})`);
@@ -3664,15 +3665,17 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         let persistedSeats: Awaited<ReturnType<typeof readCommittedSeatStacks>> = null;
         let persistedSeatError: unknown = null;
         const finishRefreshTiming = stageTiming.start('committed_seat_refresh', 'barrier');
+        const tournamentNeedsNoEnvelopeStackRefresh =
+          this.isTournamentTable() && (resolvedAddOnCount ?? 0) === 0;
         try {
           const beside = stacksReadBesideEnvelope ? await stacksReadBesideEnvelope : null;
-          persistedSeats =
-            beside?.ok === true &&
-            beside.rows !== null &&
-            (resolvedAddOnCount === 0 ||
-              (this.isTournamentTable() && resolvedAddOnCount === undefined)) &&
-            (this.directSeatCreditsInFlight ?? 0) === 0 &&
-            (this.directSeatCreditEpoch ?? 0) === seatCreditEpochAtRead
+          persistedSeats = tournamentNeedsNoEnvelopeStackRefresh
+            ? null
+            : beside?.ok === true &&
+                beside.rows !== null &&
+                resolvedAddOnCount === 0 &&
+                (this.directSeatCreditsInFlight ?? 0) === 0 &&
+                (this.directSeatCreditEpoch ?? 0) === seatCreditEpochAtRead
               ? beside.rows
               : await readCommittedStacks();
           finishRefreshTiming('returned');
