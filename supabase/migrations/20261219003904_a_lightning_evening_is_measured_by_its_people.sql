@@ -668,6 +668,10 @@ BEGIN
   IF (v ->> 'closed')::integer < 1 THEN
     RAISE EXCEPTION 'probe_a_certified_candidate_did_not_close_the_refusal:%', v;
   END IF;
+  v := public.fn_lightning_alert_raise('evening_rehearsal', NULL, 'lightning_ops:probe_raise', 'warning', 'probe direct raise', '{}'::jsonb);
+  IF coalesce(v ->> 'dedupe_key', '') = '' AND NOT (v ? 'alert_id' OR v ? 'id' OR jsonb_typeof(v) = 'object') THEN
+    RAISE EXCEPTION 'probe_direct_raise_unexpected:%', v;
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
