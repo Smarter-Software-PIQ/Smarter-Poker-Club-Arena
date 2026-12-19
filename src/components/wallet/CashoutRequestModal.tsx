@@ -133,6 +133,7 @@ interface CashoutRequestModalProps {
   playerId: string;
   clubId: string;
   currentBalance: number | null;
+  minCashout?: number | null;
   onComplete?: () => void;
 }
 
@@ -148,6 +149,7 @@ function CashoutRequestContent({
   playerId,
   clubId,
   currentBalance,
+  minCashout,
   onComplete,
 }: CashoutRequestModalProps) {
   const toast = useOptionalToast();
@@ -494,6 +496,14 @@ function CashoutRequestContent({
      what the master's gold ink is for. Only rows this scope has verified
      count; a stale scope's rows are not shown and not counted. */
   const heldCount = visiblePendingCashouts.length;
+  const effectiveMinCashout =
+    typeof minCashout === 'number' && Number.isFinite(minCashout) && minCashout > 0
+      ? minCashout
+      : null;
+  const belowMinHint =
+    effectiveMinCashout !== null && preparedAmount.ok && preparedAmount.amount < effectiveMinCashout
+      ? `Minimum Cash Out Is ${formatWalletChips(effectiveMinCashout)} Chips.`
+      : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
   const canRequest = !isSubmitting && !!requests.get('request', 'cashout_request');
 
@@ -573,6 +583,15 @@ function CashoutRequestContent({
               {balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}
             </strong>
           </div>
+
+          {effectiveMinCashout !== null && (
+            <div className="cro-row" data-testid="cashout-min-row">
+              <span className="sc-label sc-ink--blue">Minimum Cash Out</span>
+              <strong className="cro-value sc-ink--silver">
+                {formatWalletChips(effectiveMinCashout)} Chips
+              </strong>
+            </div>
+          )}
 
           {/* LOADING STATE. `loadingPending` was declared, set true, set false,
               and never read once - so on a slow connection the sheet showed a
@@ -656,6 +675,14 @@ function CashoutRequestContent({
                 </div>
                 {/* Dan 2026-10-23: no suggested amounts. The player types the
                     figure into the framed field; nothing is prefilled for them. */}
+                {belowMinHint && (
+                  <p
+                    className="sc-copy sc-copy--center sc-ink--red cro-note"
+                    data-testid="cashout-below-min-hint"
+                  >
+                    {belowMinHint}
+                  </p>
+                )}
               </div>
 
               <div className="cro-field">
