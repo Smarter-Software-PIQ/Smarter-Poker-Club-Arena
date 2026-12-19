@@ -197,6 +197,7 @@ import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
+import '../components/lobby/TriviaLiveBanner.css';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -234,6 +235,8 @@ import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
 import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';
+import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
+import { buildClubTriviaFreerollHref } from '../trivia/triviaLiveBannerModel';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
@@ -6356,6 +6359,44 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               message={club.lobby_message}
               canEdit={noticeEditable}
             />
+            {!isAutomaticArena &&
+              (() => {
+                const clubTriviaHref = buildClubTriviaFreerollHref(club.id);
+                if (!clubTriviaHref) return null;
+                return (
+                  <a
+                    href={clubTriviaHref}
+                    className="lobby-club-trivia-pill"
+                    data-testid="club-lobby-trivia-pill"
+                    onClick={() => haptic.light()}
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.3 1-1.3 1.9" />
+                      <circle cx="12" cy="16.8" r="0.7" fill="currentColor" />
+                    </svg>
+                    <span className="lobby-club-trivia-pill__copy">
+                      <span className="lobby-club-trivia-pill__label">Club Trivia</span>
+                      <span className="lobby-club-trivia-pill__sub">
+                        Private 5-Min Club Freerolls
+                      </span>
+                    </span>
+                    <span className="lobby-club-trivia-pill__cta" aria-hidden="true">
+                      Open
+                    </span>
+                  </a>
+                );
+              })()}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
@@ -6415,6 +6456,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               navigate(lightningJoinRoute(gameId));
             }}
           />
+          <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

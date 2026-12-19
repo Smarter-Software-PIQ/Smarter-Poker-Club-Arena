@@ -1436,7 +1436,13 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             >
               <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
                 <div className="ca-notif__sheetTitle">
-                  {actionSheetNotif.actor_name || actionSheetNotif.title || 'Notification'}
+                  {actionSheetNotif.actor_name ||
+                    formatNotificationDisplayText(
+                      actionSheetNotif.title,
+                      actionSheetNotif.type,
+                      actionSheetNotif.data
+                    ) ||
+                    'Notification'}
                 </div>
 
                 {actionError && (

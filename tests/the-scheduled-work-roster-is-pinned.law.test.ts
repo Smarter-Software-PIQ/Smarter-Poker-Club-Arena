@@ -178,7 +178,9 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261218173638 (a Hetzner suspension is paged in two minutes), listed in the roster header and body.
 // 2026-12-18: 200 -> 201 active: lightning-prime-time-live-alert-5m, scheduled by migration
 // 20261219003307 (Lightning prime time calls its players), listed in the roster header and body.
-const ACTIVE_JOBS = 201;
+// 2026-12-19: 201 -> 202 active: lightning-experience-rollup-5m, scheduled by migration
+// 20261219003904 (a Lightning evening is measured by its people), listed in the roster header and body.
+const ACTIVE_JOBS = 202;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -222,8 +224,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('203 total is 201 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(203);
+  it('204 total is 202 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(204);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

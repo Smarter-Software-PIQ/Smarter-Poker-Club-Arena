@@ -15,7 +15,9 @@ import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../scripts/ci/migration-function-probes.mjs';
 
 const FILE = '20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql';
+const FOLLOWUP_FILE = '20261219142126_leaderboard_fold_ignores_running_null_ended_at.sql';
 const MIGRATION_PATH = join(__dirname, '..', 'supabase', 'migrations', FILE);
+const FOLLOWUP_MIGRATION_PATH = join(__dirname, '..', 'supabase', 'migrations', FOLLOWUP_FILE);
 const FIXTURE_PATH = join(
   __dirname,
   '..',
@@ -42,6 +44,7 @@ const MANIFEST_FRAGMENT_PATH = join(
 );
 
 const sql = readFileSync(MIGRATION_PATH, 'utf8');
+const followupSql = readFileSync(FOLLOWUP_MIGRATION_PATH, 'utf8');
 const fixtures: {
   functions: Array<{ signature: string; md5: string; definition: string }>;
 } = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
@@ -74,6 +77,22 @@ describe('tournament hand-gap seatless rebuy lock, incremental fold, and F06 rec
     const proofs = declaredProofs(sql);
     expect(proofs.length).toBe(1);
     expect(proofIsRunnable(proofs[0])).toBe(true);
+
+    expect(followupSql.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(followupSql.trimEnd().endsWith('COMMIT;')).toBe(true);
+    expect(followupSql).toContain("SET LOCAL lock_timeout = '3s';");
+    expect(followupSql).toContain("SET LOCAL statement_timeout = '8s';");
+    expect(followupSql).not.toMatch(
+      /@install-window|LOCK TABLE|ALTER TABLE|CREATE INDEX|CREATE TABLE/
+    );
+    expect(migrationCostRisks(FOLLOWUP_FILE, followupSql)).toEqual([]);
+    expect(
+      findTournamentHotRowLockViolations(followupSql, `supabase/migrations/${FOLLOWUP_FILE}`)
+    ).toEqual([]);
+    expect(missingProbes(followupSql)).toEqual([]);
+    const followupProofs = declaredProofs(followupSql);
+    expect(followupProofs.length).toBe(1);
+    expect(proofIsRunnable(followupProofs[0])).toBe(true);
 
     const fragment = JSON.parse(readFileSync(MANIFEST_FRAGMENT_PATH, 'utf8'));
     expect(fragment.functions).toContain('fn_ca_hand_post_commit_with_f06_receipt');
@@ -114,6 +133,9 @@ describe('tournament hand-gap seatless rebuy lock, incremental fold, and F06 rec
       );
       expect(harness).toContain(
         'AFTER: incremental monoid window delta matches full-history reference query 100%'
+      );
+      expect(harness).toContain(
+        'AFTER 20261219142126: active RUNNING/LATE_REG tournaments touch <= 40 blocks (> 15x reduction) and match full reference 100%'
       );
       return;
     }

@@ -70,6 +70,7 @@ export class F06HandPermit {
   private originalRetentionAwaitingStart = false;
   private drainedWithoutStart = false;
   private durableCustodyEvidence: string | null = null;
+  private stagedAcceptedReceipt: { evidenceId: string; row: Record<string, unknown> } | null = null;
   private readonly writerGeneration: string;
   constructor(
     input: F06HandIdentity,
@@ -92,6 +93,16 @@ export class F06HandPermit {
   }
   recoveryState(): string {
     return this.phase;
+  }
+  writerGenerationForAcceptedFinish(): string {
+    return this.writerGeneration;
+  }
+  stageCombinedAcceptedReceipt(evidenceId: string, row: unknown): void {
+    if (!uuid.test(evidenceId) || !row || typeof row !== 'object' || Array.isArray(row)) {
+      this.stagedAcceptedReceipt = null;
+      return;
+    }
+    this.stagedAcceptedReceipt = { evidenceId, row: row as Record<string, unknown> };
   }
   private reserveInFlight = false;
   async reserve(): Promise<void> {
@@ -312,6 +323,26 @@ export class F06HandPermit {
       throw new Error('f06_termination_evidence_missing');
     if (!this.current()) throw new Error('f06_owner_changed');
     const b = this.binding;
+    const isVerifiedAcceptedRow = (row: Record<string, unknown> | null): boolean =>
+      !!row &&
+      row.ok === true &&
+      row.tournament_id === b.tournament_id &&
+      row.generation === b.lease_generation &&
+      row.custody_id === b.custody_id &&
+      row.evidence_id === evidenceId &&
+      row.permit_id === b.permit_id &&
+      row.table_id === b.table_id &&
+      row.lifecycle === b.lifecycle &&
+      row.hand_number === b.hand_number &&
+      row.state === outcome;
+    if (outcome === 'accepted' && this.stagedAcceptedReceipt?.evidenceId === evidenceId) {
+      const staged = this.stagedAcceptedReceipt.row;
+      this.stagedAcceptedReceipt = null;
+      if (this.current() && isVerifiedAcceptedRow(staged)) {
+        return;
+      }
+    }
+    this.stagedAcceptedReceipt = null;
     // SQL must verify the evidence row, not trust the local phase or signature.
     const result = await this.rpc('fn_f06_finish_hand', {
       p_tournament_id: b.tournament_id,
@@ -322,21 +353,7 @@ export class F06HandPermit {
     });
     if (!this.current()) throw new Error('f06_owner_changed');
     const row = result.data as Record<string, unknown> | null;
-    if (
-      result.error ||
-      !row ||
-      row.ok !== true ||
-      row.tournament_id !== b.tournament_id ||
-      row.generation !== b.lease_generation ||
-      row.custody_id !== b.custody_id ||
-      row.evidence_id !== evidenceId ||
-      row.permit_id !== b.permit_id ||
-      row.table_id !== b.table_id ||
-      row.lifecycle !== b.lifecycle ||
-      row.hand_number !== b.hand_number ||
-      row.state !== outcome
-    )
-      throw new Error('f06_finish_unproven');
+    if (result.error || !isVerifiedAcceptedRow(row)) throw new Error('f06_finish_unproven');
   }
   /**
    * Called by the exact preparation's finally block after it relinquishes the
