@@ -28,7 +28,10 @@
  */
 
 import { AsyncResource } from 'node:async_hooks';
-import { currentTournamentDataAuthority } from './dataActorContext.js';
+import {
+  currentTournamentDataAuthority,
+  runWithTournamentDataAuthority,
+} from './dataActorContext.js';
 import { runWithEventDbPriority } from './eventDatabaseBulkhead.js';
 import { supabase } from './client.js';
 import { reportError, describeError } from '../errorReporter.js';
@@ -301,7 +304,15 @@ async function applyHandPostCommitObligations(
   const remainingMs = () =>
     options.waitAtMostMs === undefined ? undefined : options.waitAtMostMs - (Date.now() - started);
   const apply = async (id: string): Promise<HandPostCommitResult> => {
-    const f06Hint = id === handId ? peekStagedPostCommitF06Hint(id) : undefined;
+    const candidateHint = id === handId ? peekStagedPostCommitF06Hint(id) : undefined;
+    const ambientAuthority = candidateHint ? currentTournamentDataAuthority() : null;
+    const f06Hint =
+      candidateHint &&
+      (!ambientAuthority ||
+        (ambientAuthority.tournamentId === candidateHint.tournamentId.trim().toLowerCase() &&
+          ambientAuthority.leaseGeneration === candidateHint.leaseGeneration.trim().toLowerCase()))
+        ? candidateHint
+        : undefined;
     const callPostCommitObligationsOnly = (targetId: string) =>
       speakPostCommitContract(
         supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: targetId })
@@ -309,13 +320,20 @@ async function applyHandPostCommitObligations(
     // Contract 2 (20261118073646): this engine reads table_busy and
     // obligation_lock_busy, so it asks for them.
     let rpcResponse = f06Hint
-      ? await speakPostCommitContract(
-          supabase.rpc('fn_ca_hand_post_commit_with_f06_receipt', {
-            p_hand_id: id,
-            p_tournament_id: f06Hint.tournamentId,
-            p_lease_generation: f06Hint.leaseGeneration,
-            p_permit_id: f06Hint.permitId,
-          })
+      ? await runWithTournamentDataAuthority(
+          {
+            tournamentId: f06Hint.tournamentId,
+            leaseGeneration: f06Hint.leaseGeneration,
+          },
+          () =>
+            speakPostCommitContract(
+              supabase.rpc('fn_ca_hand_post_commit_with_f06_receipt', {
+                p_hand_id: id,
+                p_tournament_id: f06Hint.tournamentId,
+                p_lease_generation: f06Hint.leaseGeneration,
+                p_permit_id: f06Hint.permitId,
+              })
+            )
         )
       : await callPostCommitObligationsOnly(id);
     if (f06Hint && rpcResponse.error && isMissingCombinedPostCommitRpcError(rpcResponse.error)) {

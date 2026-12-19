@@ -2437,6 +2437,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             this.lastAddOnOfferAt = nowMs;
             this.noteEliminationSweepStep('tryTournamentAddOns');
             await this.tryTournamentAddOns();
+            addOnStageServedParked = false;
             if (sweepStopped()) return;
           }
           this.scheduleAddOnRetry();

@@ -3486,9 +3486,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
          envelopeChainApplied is set, and an applied envelope proves every
          earlier one at the table applied (the function refuses otherwise).
          Tournaments never credit cash add-ons (pending_addons is always null)
-         and commit final stacks in fn_ca_commit_hand_submission, so overlapping
-         readCommittedStacks() beside processHandPostCommitObligations removes
-         one full serial PostgREST RTT on every tournament hand (1e532243). */
+         and commit final stacks in fn_ca_commit_hand_submission, so tournament
+         hands skip readCommittedStacks() both here and after the post-commit
+         barrier, avoiding any redundant table_seats PostgREST query. */
       const stacksReadBesideEnvelope =
         this.envelopeChainApplied === true &&
         !this.isTournamentTable() &&

@@ -13,7 +13,13 @@ export interface PostCommitF06PermitHint {
   readonly onReceipt: (receipt: unknown) => void;
 }
 
-const stagedPostCommitF06Hints = new Map<string, PostCommitF06PermitHint>();
+const STAGED_POST_COMMIT_F06_HINT_TTL_MS = 30_000;
+const STAGED_POST_COMMIT_F06_HINT_CAP = 256;
+
+const stagedPostCommitF06Hints = new Map<
+  string,
+  { readonly hint: PostCommitF06PermitHint; readonly expiresAt: number }
+>();
 let combinedPostCommitF06RpcAvailable = true;
 
 export function stagePostCommitF06PermitHint(
@@ -25,12 +31,31 @@ export function stagePostCommitF06PermitHint(
     stagedPostCommitF06Hints.delete(handId);
     return;
   }
-  stagedPostCommitF06Hints.set(handId, hint);
+  const now = Date.now();
+  if (stagedPostCommitF06Hints.size >= STAGED_POST_COMMIT_F06_HINT_CAP) {
+    for (const [id, entry] of stagedPostCommitF06Hints) {
+      if (entry.expiresAt <= now) stagedPostCommitF06Hints.delete(id);
+    }
+    if (stagedPostCommitF06Hints.size >= STAGED_POST_COMMIT_F06_HINT_CAP) {
+      const oldest = stagedPostCommitF06Hints.keys().next().value;
+      if (oldest !== undefined) stagedPostCommitF06Hints.delete(oldest);
+    }
+  }
+  stagedPostCommitF06Hints.set(handId, {
+    hint,
+    expiresAt: now + STAGED_POST_COMMIT_F06_HINT_TTL_MS,
+  });
 }
 
 export function peekStagedPostCommitF06Hint(handId: string): PostCommitF06PermitHint | undefined {
   if (!handId || !combinedPostCommitF06RpcAvailable) return undefined;
-  return stagedPostCommitF06Hints.get(handId);
+  const entry = stagedPostCommitF06Hints.get(handId);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    stagedPostCommitF06Hints.delete(handId);
+    return undefined;
+  }
+  return entry.hint;
 }
 
 export function clearStagedPostCommitF06Hint(handId: string): void {

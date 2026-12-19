@@ -4314,7 +4314,15 @@ export class TournamentManager extends TournamentManagerEliminations {
     let visitedBreak = false;
     if (
       !(await this.visitTournamentBreakPage(async (state) => {
-        visitedBreak = true;
+        if (!visitedBreak) {
+          visitedBreak = true;
+          this.releaseGapFencesNotIn(this.tablesHeldByDurableBreaks(), {
+            releaseParkedWhenManagerHeld: true,
+          });
+        } else {
+          await this.serveParkedBoundaryBalanceWithinSweep();
+          if (!this.eliminationMutationAllowed()) return;
+        }
         await this.recoverTournamentBreak(state);
       }))
     )
@@ -4406,6 +4414,7 @@ export class TournamentManager extends TournamentManagerEliminations {
       return;
     }
     if (liveTableIds.length <= 1) {
+      this.releaseGapFencesNotIn(new Set(), { releaseParkedWhenManagerHeld: true });
       // Final Table is a durable MTT lifecycle transition, never a visual label
       // inferred from player count or a single-table fixed-format event.
       if (
@@ -4970,7 +4979,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     // A table that became a durable break source after it was fenced belongs
     // to the sweep's break step, so its park edge wakes the sweep at once.
     const engine = this.tableEngines.get(tableId);
-    if (engine && this.retainsTournamentBreakSource(tableId, engine)) {
+    if (
+      this.tableBreakOwnsSource(tableId) ||
+      (engine && this.retainsTournamentBreakSource(tableId, engine))
+    ) {
       this.gapBalanceFencedSources.delete(tableId);
       this.gapBalanceClaimedSources.delete(tableId);
       this.finishGapBalancePark(tableId, null);
@@ -5339,12 +5351,21 @@ export class TournamentManager extends TournamentManagerEliminations {
     for (const tableId of [...this.gapBalanceFencedSources]) {
       if (needed.has(tableId)) continue;
       const engine = this.tableEngines.get(tableId);
+      const moveClaimBlocksRelease =
+        !!engine &&
+        (canReleaseParked
+          ? typeof engine.hasActiveOrForeignTournamentMoveClaim === 'function'
+            ? engine.hasActiveOrForeignTournamentMoveClaim(this.tournamentMoveBoundaryOwner)
+            : engine.hasClaimedTournamentMoveBoundary() &&
+              this.gapBalanceClaimedSources.get(tableId) !== engine
+          : engine.hasClaimedTournamentMoveBoundary());
       if (
         !engine ||
         !this.gameServer.ownsTournamentTableEngine(tableId, engine) ||
         (!canReleaseParked &&
           (this.gapBalanceClaimedSources.has(tableId) || engine.awaitsTournamentMoveClaim())) ||
-        engine.hasClaimedTournamentMoveBoundary() ||
+        moveClaimBlocksRelease ||
+        this.tableBreakOwnsSource(tableId) ||
         this.retainsTournamentBreakSource(tableId, engine)
       )
         continue;
@@ -5522,7 +5543,11 @@ export class TournamentManager extends TournamentManagerEliminations {
       this.gapBalanceClaimedSources.delete(tableId);
       this.finishGapBalancePark(tableId, outcome);
       const engine = parked.get(tableId);
-      if (engine && !this.retainsTournamentBreakSource(tableId, engine))
+      if (
+        engine &&
+        !this.tableBreakOwnsSource(tableId) &&
+        !this.retainsTournamentBreakSource(tableId, engine)
+      )
         engine.releaseTournamentMovePause(this.tournamentMoveBoundaryOwner);
     };
     const releaseAll = (outcome: GapBalanceParkOutcome = 'released'): void => {

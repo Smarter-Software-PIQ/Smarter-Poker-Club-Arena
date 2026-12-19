@@ -15,18 +15,21 @@
 - `REFERENCE-INDEX.md` (`/Users/smarter.poker/Documents/AGENT-REFERENCE-INDEX.md`): `c418ca81f8af9ee867605c9ae9966f9a86fcad072e6a4fd79eeba9ee7bc7e4f0`
 - `agent-policy.mjs`: `d5e6189878846064ac60269a41dfc4e6d9a7bda54610110ddc5813230198f36e`
 - `agent-policy.test.mjs`: `6fa4010b3e02e35fca064cb6fb945861a69869a25fad32e4e773951431fc05ef`
-- `emittedAt`: `2026-12-19T03:56:57.303Z` (resumption read; initial task-start read at `2026-12-19T03:16:42.573Z`)
+- `emittedAt`: `2026-12-19T14:16:02.363Z` (post-restart resumption read; earlier reads at `2026-12-19T03:56:57.303Z` and `2026-12-19T03:16:42.573Z`)
 
 ## Delivery Classification (`AGENT-OPERATING-LAW.md` Section 3)
 
-1. **PR 1 - Club Arena Client (`Lane: club-arena-client`, PR `#13733`, head `37e51a8bcf578fddde338e18eb0f499ecb06dc32`)**: Branch `agent/agy-handgap/fix/client-system-notification-classification`
+1. **PR 1 - Club Arena Client (`Lane: club-arena-client`, PR `#13733`, MERGED `faf98928b3797c7b1385d8fd848c32f1e5f5e8e0`, LIVE `ca_sha = 4fade4e16d807bf22a75eb05d46cacf53183f81a` via `publish-club-arena.yml` run `50448501794`)**: Branch `agent/agy-handgap/fix/client-system-notification-classification`
    - Owns deterministic notification type/category classification (`src/lib/notificationDisplay.ts`, `src/lib/notificationTypeMute.ts`) and display humanisation across `src/pages/NotificationsPage.tsx` and `src/components/navigation/NotificationDropdown.tsx`.
-   - Independent client delivery: merges and publishes immediately via `publish-club-arena.yml` to `https://ca-static.smarter.poker/build-info.json` and `https://smarter.poker/hub/club-arena/build-info.json`.
-2. **PR 2 - Database (`Lane: table-engine`, PR `#13736`, head `e6d7c783b4b56f3de12882bb8d81019477e3dd34`)**: Branch `agent/agy-handgap/fix/db-hand-gap-locks-and-leaderboard`
-   - Owns migration `supabase/migrations/20261219033523_hand_gap_seatless_rebuy_lock_incremental_fold_and_f06_receipt.sql` (`process_tournament_rebuy`, `fn_ca_choose_tournament_seat_locked`, `smarter_private.refresh_club_tournament_leaderboard_totals`, and `fn_ca_hand_post_commit_with_f06_receipt`).
-   - Installs via protected merge -> `Apply Merged Migration` in an ordinary migration window, verified by live `pg_get_functiondef` MD5 and ACL readback.
-3. **PR 3 - Engine Runtime & Close-Out Ledger (`Lane: table-engine`)**: Branch `agent/agy-handgap/fix/engine-table-break-park-and-post-commit`
-   - Owns `TournamentManager.ts` STEP 1 table-break parked gap-source release, `TournamentManagerEliminations.ts` stage-5 resumed-cursor boundary-park drain, `ServerTableEngineSettlement.ts` tournament post-commit redundant `table_seats` stack-refresh elimination, and single-round-trip `fn_ca_hand_post_commit_with_f06_receipt` wiring with automatic N-1 fallback.
+   - Verified live on both `https://ca-static.smarter.poker/build-info.json` and `https://smarter.poker/hub/club-arena/build-info.json` (`ahead_by: 4, behind_by: 0`).
+2. **PR 2 - Database (`Lane: table-engine`, PR `#13736`, MERGED `ca45a4ce8696002a402abb7c96ed448e16b83350`, LIVE via `Apply Merged Migration` run `50475236049`)**: Branch `agent/agy-handgap/fix/db-hand-gap-locks-and-leaderboard`
+   - Owns migration `supabase/migrations/20261219033523_hand_gap_seatless_rebuy_leaderboard_fold_f06_receipt.sql` (`process_tournament_rebuy` MD5 `4fb1efabc14c8cefd9030ddf044a3e1e`, `fn_ca_choose_tournament_seat_locked` MD5 `738403620c07d658bbc6b669c4e15cd1`, `smarter_private.refresh_club_tournament_leaderboard_totals` MD5 `14cb0bc6eae4a8a764b3f96b4d4341c8`, and `fn_ca_hand_post_commit_with_f06_receipt` MD5 `8144148fc0e6f4ffd1dc2bd87e109574`).
+   - All 4 compiled MD5s and `service_role`-only ACLs verified live on `kuklfnapbkmacvwxktbh`; live `cron.job_run_details` confirmed steady-state 30-min leaderboard ticks dropped from `99.5 s` to `83.4-153.9 ms` (`11:42Z-13:12Z`).
+3. **PR 3 - Engine Runtime, Sibling Hardening & Close-Out Ledger (`Lane: table-engine`, PR `#13742`)**: Branch `agent/agy-handgap/fix/engine-table-break-park-and-post-commit`
+   - Owns `TournamentManager.ts` STEP 1 table-break, `visitTournamentBreakPage` multi-pass break recovery, and `liveTableIds.length <= 1` single-table consolidation parked gap-source release (including real `ServerTableEngine` instances with self-claimed `claimedTournamentMovePauseOwners` via `hasActiveOrForeignTournamentMoveClaim` while protecting `tableBreakOwnsSource` / `breakHeldTournamentMovePauseOwners`), `TournamentManagerEliminations.ts` stage-5 resumed-cursor and post-`tryTournamentAddOns` boundary-park drain, `ServerTableEngineSettlement.ts` tournament post-commit redundant `table_seats` stack-refresh elimination, single-round-trip `fn_ca_hand_post_commit_with_f06_receipt` wiring with explicit Protocol-2 `runWithTournamentDataAuthority` binding + `HAND_COMMIT_RPCS` observability + N-1 fallback.
+4. **PR 4A & PR 4B - Sibling Sweep Follow-Ups**:
+   - **PR 4A (`Lane: club-arena-client`)**: Extends `notificationDisplay.ts`, `notificationTypeMute.ts`, `NotificationsPage.tsx`, `NotificationDropdown.tsx`, and `NotificationService.ts` across all 8 `fn_is_owner_operational_notification` alert types (`financial_incident`, `engine_break_failed`, etc.), all remaining SQL-produced `notifications.type` values (`relaunch_chips_landed`, `union_invoice`, etc.), ellipsis/SQL-identifier humanisation, push-only fallback filtering, keyboard/ARIA dropdown accessibility, and a permanent SQL-migration `notifications.type` corpus law test.
+   - **PR 4B (`Lane: table-engine`)**: Migration `supabase/migrations/20261219142126_leaderboard_fold_ignores_running_null_ended_at.sql` eliminates the live-observed `13:42Z` running-MTT `ended_at IS NULL` false positive on `v_has_retro`, decouples `dirty_pairs` from normal window completions, and uses `CROSS JOIN LATERAL` (`idx_tourn_players_user` + `tournaments_pkey`) so active prime-time running tournaments never trigger career rescans.
 
 ---
 

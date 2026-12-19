@@ -268,6 +268,16 @@ describe('a table break or post-commit barrier never strands tournament hands', 
       expect(f06Rpc).not.toHaveBeenCalled();
       expect(engine.f06CurrentPermit).toBeNull();
 
+      // Verify Protocol-2 tournament-manager authority is stamped inside the combined RPC
+      // even when invoked from process root, and HAND_COMMIT_RPCS includes the combined RPC.
+      const instrumentsSrc = readFileSync(
+        new URL('../observability/engineInstruments.ts', import.meta.url),
+        'utf8'
+      );
+      expect(instrumentsSrc).toMatch(
+        /const HAND_COMMIT_RPCS = new Set\(\[[\s\S]*?'fn_ca_hand_post_commit_with_f06_receipt'/
+      );
+
       // N-1 fallback: if fn_ca_hand_post_commit_with_f06_receipt is absent (PGRST202),
       // falls back seamlessly to fn_ca_process_hand_post_commit_obligations + fn_f06_finish_hand!
       const handId2 = id(702);
@@ -343,5 +353,81 @@ describe('a table break or post-commit barrier never strands tournament hands', 
     expect(settlementSrc).toContain(
       'const tournamentNeedsNoEnvelopeStackRefresh =\n          this.isTournamentTable() && (resolvedAddOnCount ?? 0) === 0;'
     );
+  });
+
+  it('releases a real ServerTableEngine whose gap-balance pause was already claimed (hasClaimedTournamentMoveBoundary === true) during break recovery and single-table consolidation, while protecting break-held sources', async () => {
+    const fullA = table(1, 9);
+    const medB = table(2, 6);
+    const shortC = table(3, 2);
+    const { m, setBoard } = buildManager([fullA, medB, shortC]);
+
+    const realA = new ServerTableEngine(fullA.tableId) as any;
+    const realC = new ServerTableEngine(shortC.tableId) as any;
+    try {
+      realA.running = true;
+      realA.handForHandResolve = () => {};
+      realC.running = true;
+      realC.handForHandResolve = () => {};
+      m.tableEngines.set(fullA.tableId, realA);
+      m.tableEngines.set(shortC.tableId, realC);
+
+      // Simulate fullA already parked at its between-hands gate when fenced for gap rebalance:
+      // parkForTournamentMove resolves true and populates claimedTournamentMovePauseOwners!
+      const parkedImmediately = await realA.parkForTournamentMove(m.tournamentMoveBoundaryOwner, 0);
+      expect(parkedImmediately).toBe(true);
+      expect(realA.hasClaimedTournamentMoveBoundary()).toBe(true);
+      m.gapBalanceFencedSources.add(fullA.tableId);
+      m.gapBalanceClaimedSources.set(fullA.tableId, realA);
+
+      // Meanwhile shortC is break-held (`heldByDurableBreak = true`) and remembered in durableTournamentBreaks:
+      await realC.parkForTournamentMove(m.tournamentMoveBoundaryOwner, 0, true);
+      m.durableTournamentBreaks.set(id(9050), {
+        ok: true,
+        break_id: id(9050),
+        source_table_id: shortC.tableId,
+        state: 'park_requested',
+        members: [],
+      });
+      m.gapBalanceFencedSources.add(shortC.tableId);
+
+      // 1) Multi-pass visitTournamentBreakPage recovery runs BEFORE prepareFreshTableBalance:
+      m.isProcessingEliminations = true;
+      let realAReleasedBeforeBreakRecover = false;
+      m.visitTournamentBreakPage = vi.fn(async (visit: (s: any) => Promise<void>) => {
+        await visit({
+          ok: true,
+          break_id: id(9050),
+          source_table_id: shortC.tableId,
+          state: 'park_requested',
+          members: [],
+        });
+        return true;
+      });
+      m.recoverTournamentBreak = vi.fn(async () => {
+        realAReleasedBeforeBreakRecover = !realA.hasTournamentMovePauseOwner(
+          m.tournamentMoveBoundaryOwner
+        );
+      });
+      setBoard([fullA, table(2, 8)]);
+      await m.checkTableBalance();
+
+      expect(realAReleasedBeforeBreakRecover).toBe(true);
+      expect(realA.hasClaimedTournamentMoveBoundary()).toBe(false);
+      // Break-held shortC was NEVER stripped of its break-held pause!
+      expect(realC.hasTournamentMovePauseOwner(m.tournamentMoveBoundaryOwner)).toBe(true);
+
+      // 2) Single-table / final-table consolidation (`liveTableIds.length <= 1`) also releases a parked survivor:
+      m.durableTournamentBreaks.clear();
+      await realA.parkForTournamentMove(m.tournamentMoveBoundaryOwner, 0);
+      m.gapBalanceFencedSources.add(fullA.tableId);
+      m.gapBalanceClaimedSources.set(fullA.tableId, realA);
+      setBoard([fullA]);
+      await m.checkTableBalance();
+      expect(realA.hasTournamentMovePauseOwner(m.tournamentMoveBoundaryOwner)).toBe(false);
+      expect(m.gapBalanceFencedSources.has(fullA.tableId)).toBe(false);
+    } finally {
+      realA.preciseTimer.dispose();
+      realC.preciseTimer.dispose();
+    }
   });
 });

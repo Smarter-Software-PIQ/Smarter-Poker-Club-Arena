@@ -10685,6 +10685,22 @@ export abstract class ServerTableEngineBase {
     return this.claimedTournamentMovePauseOwners.size > 0 || this.tournamentMoveOperations.size > 0;
   }
 
+  /**
+   * True when an active move RPC is in flight, another owner holds a claimed
+   * boundary, or `ownerId` itself was armed with `heldByDurableBreak = true`.
+   * Allows the owning manager to release its own gap-balance claim when no move
+   * operation is running.
+   */
+  hasActiveOrForeignTournamentMoveClaim(ownerId: string): boolean {
+    if (this.tournamentMoveOperations.size > 0 || this.tournamentMoveOperationByOwner.size > 0)
+      return true;
+    if (this.breakHeldTournamentMovePauseOwners.has(ownerId)) return true;
+    for (const claimed of this.claimedTournamentMovePauseOwners) {
+      if (claimed !== ownerId) return true;
+    }
+    return false;
+  }
+
   /** True while this exact owner holds a tournament-move pause on this engine. */
   hasTournamentMovePauseOwner(ownerId: string): boolean {
     return this.tournamentMovePauseOwners.has(ownerId);
