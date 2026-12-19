@@ -91,7 +91,7 @@ Proposed pass bar for the next activation (the lead decides): (a) 0 refused deci
 
 - `2026-11-20T09:06:01Z` (audit `#157`, `HORSE SWITCH lane session_01TLQer7hwLjF5AX5cJ4iVM7`): `off -> on`. Rolled back at `2026-11-20T14:09:51Z` (audit `#158`, `on -> off`: Lightning dealt `0` hands since 04:58 Chicago; `HorseFleet: no available horses`, candidates `0`; hourly hands `174` at 03, `105` at 04, `0` at 05-08 vs `375-542` the night before with the option off).
 - `2026-11-20T15:18:00Z` (audit `#159`, `HORSE SWITCH lane session_01TLQer7hwLjF5AX5cJ4iVM7`): `off -> on`. Rolled back at `2026-11-20T16:00:15Z` (audit `#160`, `on -> off`: `+40 day read: Lightning hands per player 13.0 (15:38-15:58Z) vs 16.0 the 20 min before (-19%) while yesterday same windows rose 15.5 -> 18.6 (+20%); vs yesterday same window 18.6 (-30%); hand length 23.7 s vs 18.1 s; trigger 25%`).
-- Current state (verified `2026-11-22T03:30Z`, serving `c2d6e45e3bcc`): `off` on `8/8` workers (`option_switch_lightningVpipFloorLimpOnly_off_seen = 8`).
+- Live activation (`2026-12-19T15:13:12Z`, audit `#296`, serving `42b77b2d8228`): `off -> on` verified on `4/4` serving decision workers (`option_switch_lightningVpipFloorLimpOnly_on_seen = 4`, `0` config alarms, evidence row `id = 112`, `sha256: 8cd08005d514418e60bfcf28ebcc0dd2ce6732d455da86ef829d261074c36f45`).
 
 ## 2026-12-18 / 2026-12-19 root-cause repairs enabling activation (`#13732` and `#13737`)
 
@@ -116,7 +116,7 @@ On 2026-12-18, during the first Prime-Time evening (`17:00-23:00` America/Chicag
 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
-- Graded-Code: sha256 f3cad0c7f0cf633380d4e6011868dd6fcd5f848ea711f8ce583eeccb796600b4; files server/src/engine/HorseLogic.ts, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts; graded 2026-12-19 on 8108eba96416
+- Graded-Code: sha256 64e6d3767083b9ae9d1d8d5758faab56a9916d799395d5aa997076b31db45138; files server/src/engine/HorseLogic.ts, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts; graded 2026-12-19 on 616ecb8a78c6
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3280; unjudged 0; set HVH48-A-plo5-lightning; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3280 of 3280
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3763; unjudged 0; set HVH48-B-plo45-table; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3763 of 3884
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D-holdem-cash; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 2734 of 3891

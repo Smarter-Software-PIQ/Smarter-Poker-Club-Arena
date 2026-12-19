@@ -11,7 +11,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lightningVpipFloorLimpOnlyInputs, type HorseDecideOpts } from './HorseLogic.js';
 import { LightningHorseVpipLedger } from '../lightning/LightningHorseVpipLedger.js';
-import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import {
+  disarmBrainTelemetryForTest,
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
 import {
   validatedHorsePolicySamplingKey,
   buildHorseDecisionKey,
@@ -476,5 +482,27 @@ describe('lightningVpipFloorLimpOnly on', () => {
       expect(core(both)).toEqual(core(one));
       expect(both.next).toBe(one.next);
     }
+  });
+
+  it('records a per-hand fold -> call option receipt when turning an unraised fold into a limp', () => {
+    let limps = 0;
+    for (const [i, hole] of HANDS.entries()) {
+      const seed = 9700 + i;
+      const base = decideLightning(SPOTS.utgFirstIn, hole, BASE, seed, UNDER);
+      const scoped = withDecisionFireScope(() =>
+        decideLightning(SPOTS.utgFirstIn, hole, { ...ON, telemetry: true }, seed, UNDER)
+      );
+      const receipts = handOptionReceiptsOf(scoped.ruleReceipts) ?? [];
+      const mine = receipts.filter((r) => r.option === 'lightningVpipFloorLimpOnly');
+      if (base.decision.action === 'fold') {
+        expect(mine).toEqual([
+          { option: 'lightningVpipFloorLimpOnly', before: 'fold', after: 'call' },
+        ]);
+        limps++;
+      } else {
+        expect(mine).toEqual([]);
+      }
+    }
+    expect(limps).toBeGreaterThan(0);
   });
 });
