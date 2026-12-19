@@ -31,7 +31,10 @@ concurrency:
 jobs:
   notice:
     name: Read backup-engine/certified and tell the lightning alerts
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_run'
+    # A job-token dispatch or re-run is refused; a workflow_run is bound to
+    # this repository's own Backup Engine file and its non-pull-request runs.
+    if: >-
+      !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule", "workflow_dispatch", "repository_dispatch"]'), github.event.workflow_run.event)) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: ci-main

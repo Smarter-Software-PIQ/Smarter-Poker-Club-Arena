@@ -124,7 +124,7 @@ jobs:
   capture:
     name: Capture production's schema (read-only)
     needs: scope
-    if: needs.scope.outputs.rehearse == 'true'
+    if: ${{ !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && needs.scope.outputs.rehearse == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 25
@@ -293,7 +293,7 @@ jobs:
   notice:
     name: The afternoon rehearsal reaches the lightning alerts
     needs: [scope, capture, ordinary]
-    if: always() && needs.scope.outputs.rehearse == 'true'
+    if: always() && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && needs.scope.outputs.rehearse == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: ci-main

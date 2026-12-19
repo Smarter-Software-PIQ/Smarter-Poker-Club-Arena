@@ -149,7 +149,8 @@ describe("the afternoon rehearsal runs on tonight's build at 3 PM Chicago and re
   it('tells the lightning alerts failed or passed', () => {
     const job = wf.jobs.notice;
     expect(job.needs).toEqual(['scope', 'capture', 'ordinary']);
-    expect(job.if).toBe("always() && needs.scope.outputs.rehearse == 'true'");
+    expect(job.if).toContain("always() && !((github.event_name == 'workflow_dispatch'");
+    expect(job.if).toContain("needs.scope.outputs.rehearse == 'true'");
     expect(job.permissions).toEqual({});
     expect(JSON.stringify(job)).not.toContain('actions/checkout');
     expect(job.steps[0].run).toContain('/rest/v1/rpc/fn_lightning_ops_notice');
