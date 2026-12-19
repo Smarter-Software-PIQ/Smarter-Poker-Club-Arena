@@ -795,7 +795,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
     owner.inFlight = run();
     return owner.inFlight;
-  }, [userId, applyRows]);
+  }, [userId, applyRows, applySwitches]);
 
   useEffect(() => {
     void refresh();
