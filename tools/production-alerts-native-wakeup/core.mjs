@@ -20,7 +20,11 @@ export function validateState(value) {
     !['submitting', 'queued', 'uncertain'].includes(value.phase) ||
     (value.phase === 'queued' && !UUID.test(value.messageId)) ||
     (value.wake !== undefined &&
-      (value.phase !== 'queued' || !['attempting', 'requested', 'uncertain'].includes(value.wake)))
+      (value.phase !== 'queued' ||
+        !['attempting', 'requested', 'uncertain'].includes(value.wake))) ||
+    (value.rewake !== undefined &&
+      (value.wake !== 'requested' ||
+        !['attempting', 'requested', 'uncertain'].includes(value.rewake)))
   )
     throw new Error('invalid native wake state');
   return value;
@@ -48,6 +52,7 @@ export function createIntake({
   queue,
   wake,
   nativeTurnEnded,
+  nativeQueueStranded,
   id = randomUUID,
 }) {
   let active;
@@ -56,6 +61,7 @@ export function createIntake({
   let requested = false;
   let lastError = null;
   let haltedReleases = 0;
+  let strandedRewakes = 0;
   const wakeAccepted = async () => {
     if (active?.phase !== 'queued' || active.wake !== undefined) return;
     // Queue acceptance persists input only. Wake that exact existing queue,
@@ -99,6 +105,31 @@ export function createIntake({
         typeof nativeTurnEnded === 'function' &&
         (await nativeTurnEnded(active)) === true;
       if (!halted) {
+        // The requested wake was absorbed by a turn that has since ended while
+        // the exact queued message is still waiting: wake that same queue once
+        // more. No new message is created; the attempt is recorded before the
+        // desktop call and is never repeated for this operation.
+        const stranded =
+          active.phase === 'queued' &&
+          active.wake === 'requested' &&
+          active.rewake === undefined &&
+          typeof nativeQueueStranded === 'function' &&
+          (await nativeQueueStranded(active)) === true;
+        if (stranded) {
+          active = { ...active, rewake: 'attempting' };
+          await save(active);
+          try {
+            await wake(wakeArguments());
+            active = { ...active, rewake: 'requested' };
+            await save(active);
+          } catch {
+            active = { ...active, rewake: 'uncertain' };
+            await save(active);
+            throw new Error('native re-wake outcome uncertain; retain accepted queue operation');
+          }
+          strandedRewakes++;
+          return;
+        }
         await wakeAccepted();
         return;
       }
@@ -153,7 +184,7 @@ export function createIntake({
       return running;
     },
     status() {
-      return { target: TARGET, active: active ?? null, lastError, haltedReleases };
+      return { target: TARGET, active: active ?? null, lastError, haltedReleases, strandedRewakes };
     },
     async settled() {
       await running?.catch(() => {});

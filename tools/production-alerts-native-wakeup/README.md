@@ -43,6 +43,21 @@ oldest-first in pending and are queued once as a new operation. Any doubt,
 an `uncertain` wake or queue, or an unreadable store keeps the operation
 retained. Status reports `haltedReleases`. No timer is added.
 
+## Stranded queued message
+
+A wake can also land while the canonical chat is still inside an earlier turn.
+On 2026-12-03 message `01a23c94-366a-78d0` was queued at 15:44:35Z and woken;
+the running turn ended `turn_aborted` at 15:45:08Z and the queued item never
+started. The queue was not empty, so the halted-turn release correctly did not
+apply, and intake stayed retained for six days. On the next explicit event, a
+`queued`/`requested` operation is now woken once more when read-only native
+state proves it stranded: `~/.codex/queue_1.sqlite` holds exactly that message
+id for the canonical thread, and the rollout's last record is a `task_complete`
+or `turn_aborted` written after the message was queued. The attempt is recorded
+(`rewake`) before the desktop call, creates no message, and is never repeated
+for the operation; an uncertain re-wake stays retained. Status reports
+`strandedRewakes`. No timer is added.
+
 ## Installation and proof
 
 Merge through protected main first. Install a pinned protected checkout with its
