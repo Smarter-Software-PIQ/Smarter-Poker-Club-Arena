@@ -14,44 +14,33 @@ import { diamondMiniPlateAmount, type DiamondJackpotSnapshot } from '../../lib/d
 
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useEffectiveRake } from '../../hooks/useEffectiveRake';
-import SitOutModal from './SitOutModal';
-import WaitListModal from './WaitListModal';
 import { waitlistService } from '../../services/WaitlistService';
-import InsuranceModal, { type InsuranceOffer } from './InsuranceModal';
+import type { InsuranceOffer } from './InsuranceModal';
 import {
   RunItTwicePrompt,
   type RitResultData,
   type RitPanelPlayer,
   type Card as RitPanelCard,
 } from './RunItTwice';
+import { RitCountdownIsland } from './islands/RitCountdownIsland';
 import BadBeatJackpot from './BadBeatJackpot';
 import { getBBJQualifyingInfo, getBBJPayoutPercentForBB } from '../../config/RakeConfig';
 import { getBBJMiniQualifyingInfo } from '../../config/bbjMini';
 import { isBbjPlateShown, isBbjCelebrationEligible } from './bbjPlateVisibility';
 import { miniPlateAmount, miniTierForBB, type BbjMiniSnapshot } from '../../lib/bbjMiniFeed';
 import type { ThrowEvent } from '../../services/ThrowableService';
-import CashierModal from './CashierModal';
 import BuyInModal, { type BuyInConfirmation } from './BuyInModal';
 import { SecondsUntil } from './SecondsUntil';
 
-import LeaderboardPanel from './LeaderboardPanel';
-import LeaveTableConfirm from './LeaveTableConfirm';
-import { SessionHUD } from './SessionHUD';
-import RealTimeResultPanel from './RealTimeResultPanel';
 import { sessionStatsService } from '../../services/SessionStatsService';
-import AddOnModal from './AddOnModal';
-import RebuyModal from './RebuyModal';
 import { useTournamentAddOnBreak } from '../../hooks/useTournamentAddOnBreak';
 import TournamentAnnouncementOverlay from './TournamentAnnouncementOverlay';
 import type { HandRecord, HandHistoryLoadState } from './HandHistoryPanel';
 import { ConfettiCanvas } from './ConfettiCanvas';
 import { ParticleSystem } from './ParticleSystem';
 // ChipAnimationManager is inline in TablePage — imported via parent
-import { HandReveal } from './HandReveal';
 import { BombPotOverlay } from './BombPotOverlay';
-import { FinalTableOverlay } from '../tournament/FinalTableOverlay';
 import { arenaAssetUnitCentsIfRead } from '../../lib/arenaUnitCents';
-import { HeadsUpOverlay } from '../tournament/HeadsUpOverlay';
 import { TableErrorBoundary } from '../common/TableErrorBoundary';
 /* `setSitOut` is no longer imported here: this component reports the intent and
    TablePage owns the request. See `onReturn` below. */
@@ -91,6 +80,23 @@ const ShareHand = lazyWithRetry(() => import('./ShareHand'));
 const TournamentBreakScreen = lazyWithRetry(() => import('./TournamentBreakScreen'));
 const TournamentWinnerOverlay = lazyWithRetry(() => import('./TournamentWinnerOverlay'));
 const HandHistoryPanel = lazyWithRetry(() => import('./HandHistoryPanel'));
+
+// ─── Phase 2 Secondary Modal Code-Splitting (React.lazy, gated on open flags) ─
+const InsuranceModal = React.lazy(() => import('./InsuranceModal'));
+const SitOutModal = React.lazy(() => import('./SitOutModal'));
+const WaitListModal = React.lazy(() => import('./WaitListModal'));
+const CashierModal = React.lazy(() => import('./CashierModal'));
+const LeaderboardPanel = React.lazy(() => import('./LeaderboardPanel'));
+const LeaveTableConfirm = React.lazy(() => import('./LeaveTableConfirm'));
+const SessionHUD = React.lazy(() => import('./SessionHUD'));
+const RealTimeResultPanel = React.lazy(() => import('./RealTimeResultPanel'));
+const AddOnModal = React.lazy(() => import('./AddOnModal'));
+const RebuyModal = React.lazy(() => import('./RebuyModal'));
+const HandReveal = React.lazy(() => import('./HandReveal'));
+const FinalTableOverlay = React.lazy(() => import('../tournament/FinalTableOverlay'));
+const HeadsUpOverlay = React.lazy(() =>
+  import('../tournament/HeadsUpOverlay').then((m) => ({ default: m.HeadsUpOverlay }))
+);
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -261,6 +267,8 @@ export interface TableModalsLayerProps {
   ritIsChooser: boolean;
   ritOpponent: string;
   ritTimer: number;
+  /** Server/local epoch-ms deadline for isolated 1 Hz RitCountdownIsland ticking. */
+  ritDeadlineAtMs?: number | null;
   /** undefined until the chooser answers — that is the state that draws the
    *  Run Once / Twice / 3 Times buttons. Never default it to a number. */
   ritChosenRuns: 2 | 3 | undefined;
@@ -1064,83 +1072,93 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Note: TablePage renders ChipAnimationManager directly before this layer */}
 
       {/* Sit Out Modal */}
-      <SitOutModal
-        isOpen={showSitOut}
-        onClose={onCloseSitOut}
-        /* The modal no longer offers "I'm Back" (Dan 2026-09-04: one button,
-           on the footer bar - TablePage's `handleSitBackIn`). */
-        /**
-         * 2026-08-20: was `() => navigate('/')`. "Leave Table" navigated away
-         * without ever leaving the table — no cash-out, no seat release. The
-         * player's chips stayed locked in a seat they had walked away from, and
-         * the blinds kept coming. `onConfirmLeaveTable` is the real path, and it
-         * was already being passed into this component for the other exit.
-         */
-        onLeaveTable={onConfirmLeaveTable}
-        sitOutSince={sitOutSince}
-        /* The countdown applies to CASH only. Dan 2026-08-28: a tournament
-           player (a spin is one) may sit out "as long as they want" and is
-           blinded off instead, so they must see no clock rather than one that
-           never fires. Heads-up cash is NOT exempt on either side of the wire —
-           see src/lib/sitOutDeadline.ts. */
-        isTournament={isTournament}
-      />
+      {showSitOut && (
+        <Suspense fallback={null}>
+          <SitOutModal
+            isOpen={showSitOut}
+            onClose={onCloseSitOut}
+            /* The modal no longer offers "I'm Back" (Dan 2026-09-04: one button,
+               on the footer bar - TablePage's `handleSitBackIn`). */
+            /**
+             * 2026-08-20: was `() => navigate('/')`. "Leave Table" navigated away
+             * without ever leaving the table — no cash-out, no seat release. The
+             * player's chips stayed locked in a seat they had walked away from, and
+             * the blinds kept coming. `onConfirmLeaveTable` is the real path, and it
+             * was already being passed into this component for the other exit.
+             */
+            onLeaveTable={onConfirmLeaveTable}
+            sitOutSince={sitOutSince}
+            /* The countdown applies to CASH only. Dan 2026-08-28: a tournament
+               player (a spin is one) may sit out "as long as they want" and is
+               blinded off instead, so they must see no clock rather than one that
+               never fires. Heads-up cash is NOT exempt on either side of the wire —
+               see src/lib/sitOutDeadline.ts. */
+            isTournament={isTournament}
+          />
+        </Suspense>
+      )}
 
       {/* Wait List Modal */}
-      <WaitListModal
-        isOpen={showWaitList}
-        onClose={onCloseWaitList}
-        onJoinWaitList={onJoinWaitList}
-        tableName={tableName}
-        blinds={blinds}
-        players={waitListPlayers}
-        myPlayerId={userId}
-        /**
-         * 2026-08-20: this was `onCloseWaitList` — the confirm button and the
-         * cancel button did exactly the same thing. A player who confirmed
-         * "leave the wait list" stayed queued and could be called to a table
-         * they had walked away from. `waitlistService.leaveWaitlist` existed
-         * the whole time with zero callers in the table UI.
-         */
-        onLeaveWaitList={() => {
-          if (!tableId) {
-            onCloseWaitList();
-            return;
-          }
-          // `leaveWaitlist` never throws — it reports its own Supabase error and
-          // resolves. The old `.catch(...).finally(close)` was therefore dead
-          // code wrapped around an unconditional close: the modal shut as though
-          // the player had left the queue whether or not the row was cancelled.
-          void waitlistService.leaveWaitlist(tableId).then((res) => {
-            if (res?.success) {
-              onCloseWaitList();
-              return;
-            }
-            reportError(
-              new Error(res?.error || 'leaveWaitlist failed'),
-              'TableModalsLayer.Leave_waitlist_failed'
-            );
-            // Stay open. Closing here is what put players back in a queue they
-            // believed they had left.
-            onWaitListError?.(
-              res?.error || 'Could not leave the wait list - you are still queued.'
-            );
-          });
-        }}
-      />
+      {showWaitList && (
+        <Suspense fallback={null}>
+          <WaitListModal
+            isOpen={showWaitList}
+            onClose={onCloseWaitList}
+            onJoinWaitList={onJoinWaitList}
+            tableName={tableName}
+            blinds={blinds}
+            players={waitListPlayers}
+            myPlayerId={userId}
+            /**
+             * 2026-08-20: this was `onCloseWaitList` — the confirm button and the
+             * cancel button did exactly the same thing. A player who confirmed
+             * "leave the wait list" stayed queued and could be called to a table
+             * they had walked away from. `waitlistService.leaveWaitlist` existed
+             * the whole time with zero callers in the table UI.
+             */
+            onLeaveWaitList={() => {
+              if (!tableId) {
+                onCloseWaitList();
+                return;
+              }
+              // `leaveWaitlist` never throws — it reports its own Supabase error and
+              // resolves. The old `.catch(...).finally(close)` was therefore dead
+              // code wrapped around an unconditional close: the modal shut as though
+              // the player had left the queue whether or not the row was cancelled.
+              void waitlistService.leaveWaitlist(tableId).then((res) => {
+                if (res?.success) {
+                  onCloseWaitList();
+                  return;
+                }
+                reportError(
+                  new Error(res?.error || 'leaveWaitlist failed'),
+                  'TableModalsLayer.Leave_waitlist_failed'
+                );
+                // Stay open. Closing here is what put players back in a queue they
+                // believed they had left.
+                onWaitListError?.(
+                  res?.error || 'Could not leave the wait list - you are still queued.'
+                );
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Insurance Modal */}
       {insuranceOffer && (
-        <InsuranceModal
-          isOpen={showInsurance}
-          onClose={onInsuranceDecline}
-          onAccept={onInsuranceAccept}
-          onDecline={onInsuranceDecline}
-          onDeclineForHand={onInsuranceDeclineForHand}
-          onEvCashout={onInsuranceEvCashout}
-          offer={insuranceOffer}
-          timeRemaining={15}
-        />
+        <Suspense fallback={null}>
+          <InsuranceModal
+            isOpen={showInsurance}
+            onClose={onInsuranceDecline}
+            onAccept={onInsuranceAccept}
+            onDecline={onInsuranceDecline}
+            onDeclineForHand={onInsuranceDeclineForHand}
+            onEvCashout={onInsuranceEvCashout}
+            offer={insuranceOffer}
+            timeRemaining={15}
+          />
+        </Suspense>
       )}
 
       {/* Bible V8 §4.19: Show/Muck prompt when hero wins without showdown.
@@ -1151,45 +1169,56 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           the same refusal; this is the render site, so a tournament cannot
           show this modal no matter which path set the flag. */}
       {showHandRevealModal && tableId && !isTournament && (
-        <HandReveal
-          isOpen={showHandRevealModal}
-          isWinner={handRevealWinnerId === userId}
-          winnerId={handRevealWinnerId}
-          winnerName={handRevealWinnerName}
-          revealedCards={handRevealCards as any}
-          tableId={tableId}
-          handId={handRevealHandId}
-          autoMuckTimer={6}
-          onShow={() => {
-            if (tableId && userId) {
-              roomService.sendChat(tableId, userId, '[SHOW_CARDS]');
-            }
-            onHandRevealShow();
-          }}
-          onMuck={onHandRevealMuck}
-          onClose={onHandRevealClose}
-        />
+        <Suspense fallback={null}>
+          <HandReveal
+            isOpen={showHandRevealModal}
+            isWinner={handRevealWinnerId === userId}
+            winnerId={handRevealWinnerId}
+            winnerName={handRevealWinnerName}
+            revealedCards={handRevealCards as any}
+            tableId={tableId}
+            handId={handRevealHandId}
+            autoMuckTimer={6}
+            onShow={() => {
+              if (tableId && userId) {
+                roomService.sendChat(tableId, userId, '[SHOW_CARDS]');
+              }
+              onHandRevealShow();
+            }}
+            onMuck={onHandRevealMuck}
+            onClose={onHandRevealClose}
+          />
+        </Suspense>
       )}
 
       {/* Run It Twice Prompt */}
-      <RunItTwicePrompt
+      <RitCountdownIsland
         isOpen={showRIT}
-        isChooser={ritIsChooser}
-        onChooserDecide={onRITChooserDecide}
-        onAccept={onRITAccept}
-        onDecline={onRITDecline}
-        timeRemaining={ritTimer}
-        chosenRuns={ritChosenRuns}
-        maxRuns={ritMaxRuns}
-        playerCount={ritPlayerCount}
-        opponentName={_ritOpponent}
-        boardCards={ritBoardCards}
-        players={ritPanelPlayers}
-        potAmount={ritPotAmount ?? undefined}
-        totalSeconds={ritTotalSeconds}
-        heroAccepted={ritHeroAccepted}
-        currency={ritCurrency}
-      />
+        isVisible={tableVisibleProp ?? isActive}
+        deadlineAtMs={props.ritDeadlineAtMs}
+        fallbackTimeRemaining={ritTimer}
+      >
+        {(liveRitTimer) => (
+          <RunItTwicePrompt
+            isOpen={showRIT}
+            isChooser={ritIsChooser}
+            onChooserDecide={onRITChooserDecide}
+            onAccept={onRITAccept}
+            onDecline={onRITDecline}
+            timeRemaining={liveRitTimer}
+            chosenRuns={ritChosenRuns}
+            maxRuns={ritMaxRuns}
+            playerCount={ritPlayerCount}
+            opponentName={_ritOpponent}
+            boardCards={ritBoardCards}
+            players={ritPanelPlayers}
+            potAmount={ritPotAmount ?? undefined}
+            totalSeconds={ritTotalSeconds}
+            heroAccepted={ritHeroAccepted}
+            currency={ritCurrency}
+          />
+        )}
+      </RitCountdownIsland>
 
       {/* Jackpot readouts stay in the lobby; eligible hit animations still play. */}
       {isBbjCelebrationEligible({ gameType, isTournament, tournamentId, maxPlayers }) &&
@@ -1281,21 +1310,25 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
 
       {/* Final Table Overlay (tournament only) */}
       {tableId && isTournament && tournamentId && (
-        <FinalTableOverlay
-          active={isActive}
-          tournamentId={tournamentId}
-          tournamentName={tableName || 'Tournament'}
-          unitCents={tournamentPrizeUnitCents}
-        />
+        <Suspense fallback={null}>
+          <FinalTableOverlay
+            active={isActive}
+            tournamentId={tournamentId}
+            tournamentName={tableName || 'Tournament'}
+            unitCents={tournamentPrizeUnitCents}
+          />
+        </Suspense>
       )}
 
       {/* Heads-Up Overlay (tournament only) */}
       {tableId && isTournament && tournamentId && (
-        <HeadsUpOverlay
-          active={isActive}
-          tournamentId={tournamentId}
-          tournamentName={tableName || 'Tournament'}
-        />
+        <Suspense fallback={null}>
+          <HeadsUpOverlay
+            active={isActive}
+            tournamentId={tournamentId}
+            tournamentName={tableName || 'Tournament'}
+          />
+        </Suspense>
       )}
 
       {/* Throwable Selector */}
@@ -1368,32 +1401,37 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Bust Rebuy Modal */}
 
       {/* Cashier Modal */}
-      <CashierModal
-        /* Diamond seats top up through the same cashier. The door underneath is
-           not the same one: a Diamond amount is reserved into the seat's own
-           custody row by fn_poker_diamond_top_up, which is why every number
-           this modal offers there is whole. */
-        isOpen={
-          showCashier && (arenaAsset === 'chips' || (arenaAsset === 'diamonds' && !isTournament))
-        }
-        wholeUnits={arenaAsset === 'diamonds'}
-        currency={arenaAsset === 'diamonds' ? 'Diamonds' : undefined}
-        onClose={onCloseCashier}
-        // Passed straight through. Wrapping these in `async (a) => { await f(a) }`
-        // is what threw the success flag away originally.
-        onAddChips={onAddChips}
-        minBuyIn={minBuyIn}
-        currentStack={heroStack}
-        currentStackPending={heroStackPending}
-        accountBalance={accountBalance}
-        /* The in-table Retry for an unread balance (cashier launch B-1). The
-           buy-in sheet already had it; without it here the top-up sheet sat on
-           "Balance Unavailable" with no way forward but closing. */
-        onRetryBalance={onRetryAccountBalance}
-        maxBuyIn={maxBuyIn}
-        maxStack={maxBuyIn}
-        unlimitedStack={!isTournament && isFixedLimitVariant(gameType)}
-      />
+      {showCashier && (arenaAsset === 'chips' || (arenaAsset === 'diamonds' && !isTournament)) && (
+        <Suspense fallback={null}>
+          <CashierModal
+            /* Diamond seats top up through the same cashier. The door underneath is
+               not the same one: a Diamond amount is reserved into the seat's own
+               custody row by fn_poker_diamond_top_up, which is why every number
+               this modal offers there is whole. */
+            isOpen={
+              showCashier &&
+              (arenaAsset === 'chips' || (arenaAsset === 'diamonds' && !isTournament))
+            }
+            wholeUnits={arenaAsset === 'diamonds'}
+            currency={arenaAsset === 'diamonds' ? 'Diamonds' : undefined}
+            onClose={onCloseCashier}
+            // Passed straight through. Wrapping these in `async (a) => { await f(a) }`
+            // is what threw the success flag away originally.
+            onAddChips={onAddChips}
+            minBuyIn={minBuyIn}
+            currentStack={heroStack}
+            currentStackPending={heroStackPending}
+            accountBalance={accountBalance}
+            /* The in-table Retry for an unread balance (cashier launch B-1). The
+               buy-in sheet already had it; without it here the top-up sheet sat on
+               "Balance Unavailable" with no way forward but closing. */
+            onRetryBalance={onRetryAccountBalance}
+            maxBuyIn={maxBuyIn}
+            maxStack={maxBuyIn}
+            unlimitedStack={!isTournament && isFixedLimitVariant(gameType)}
+          />
+        </Suspense>
+      )}
       <SecondsUntil localDeadlineMs={bustRebuyDeadlineAt}>
         {(bustRebuySecondsLeft) => (
           <BuyInModal
@@ -1460,31 +1498,39 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       />
 
       {/* Leaderboard Panel */}
-      <LeaderboardPanel
-        isOpen={showLeaderboard}
-        onClose={onCloseLeaderboard}
-        title="Session Leaderboard"
-        players={leaderboardPlayers}
-        period={leaderboardPeriod}
-        onPeriodChange={onLeaderboardPeriodChange}
-        isLoading={leaderboardDiamondState === 'loading'}
-        unavailable={leaderboardDiamondState === 'failed'}
-        currency={leaderboardDiamondState ? 'Diamonds' : undefined}
-      />
+      {showLeaderboard && (
+        <Suspense fallback={null}>
+          <LeaderboardPanel
+            isOpen={showLeaderboard}
+            onClose={onCloseLeaderboard}
+            title="Session Leaderboard"
+            players={leaderboardPlayers}
+            period={leaderboardPeriod}
+            onPeriodChange={onLeaderboardPeriodChange}
+            isLoading={leaderboardDiamondState === 'loading'}
+            unavailable={leaderboardDiamondState === 'failed'}
+            currency={leaderboardDiamondState ? 'Diamonds' : undefined}
+          />
+        </Suspense>
+      )}
 
       {/* Leave Table Confirmation */}
-      <LeaveTableConfirm
-        isOpen={showLeaveConfirm}
-        currentStack={heroStack}
-        currentStackPending={heroStackPending}
-        tableName={tableName || 'this table'}
-        isTournament={isTournament}
-        onConfirm={() => {
-          onCloseLeaveConfirm();
-          onConfirmLeaveTable();
-        }}
-        onCancel={onCloseLeaveConfirm}
-      />
+      {showLeaveConfirm && (
+        <Suspense fallback={null}>
+          <LeaveTableConfirm
+            isOpen={showLeaveConfirm}
+            currentStack={heroStack}
+            currentStackPending={heroStackPending}
+            tableName={tableName || 'this table'}
+            isTournament={isTournament}
+            onConfirm={() => {
+              onCloseLeaveConfirm();
+              onConfirmLeaveTable();
+            }}
+            onCancel={onCloseLeaveConfirm}
+          />
+        </Suspense>
+      )}
 
       {/* ── In-game stats card ──
           Dan 2026-08-20, with a reference: "the stats card when you click the
@@ -1496,20 +1542,22 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     minBuyIn,
     maxBuyIn, what they have in, what they are up or down. Same props, so it
           is a drop-in. */}
-      {tableId && userId !== 'guest' && (
-        <RealTimeResultPanel
-          arenaAsset={arenaAsset}
-          isOpen={showSessionStats}
-          refreshRevision={sessionStatsRevision}
-          onClose={onCloseSessionStats}
-          tableId={tableId}
-          userId={userId}
-          initialStack={heroStack}
-          bigBlind={safeBB(blinds)}
-          onOpenDetailed={
-            arenaAsset === 'diamonds' ? undefined : () => setShowDetailedAnalytics(true)
-          }
-        />
+      {showSessionStats && tableId && userId !== 'guest' && (
+        <Suspense fallback={null}>
+          <RealTimeResultPanel
+            arenaAsset={arenaAsset}
+            isOpen={showSessionStats}
+            refreshRevision={sessionStatsRevision}
+            onClose={onCloseSessionStats}
+            tableId={tableId}
+            userId={userId}
+            initialStack={heroStack}
+            bigBlind={safeBB(blinds)}
+            onOpenDetailed={
+              arenaAsset === 'diamonds' ? undefined : () => setShowDetailedAnalytics(true)
+            }
+          />
+        </Suspense>
       )}
 
       {/* Detailed Analytics — the four-tab panel behind the button above. */}
@@ -1593,40 +1641,44 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
 
       {/* Tournament Add-On Modal */}
       {isTournament && addOnPeriod.active && (
-        <AddOnModal
-          arenaAsset={arenaAsset}
-          isVisible={addOnPeriod.active}
-          addOnCost={addOnPeriod.addOnCost}
-          addOnFee={addOnPeriod.addOnFee ?? 0}
-          addOnChips={addOnPeriod.addOnChips}
-          walletBalance={addOnPeriod.walletBalance}
-          endsAtMs={addOnPeriod.endsAtMs}
-          timeRemaining={addOnPeriod.timeRemaining}
-          onAccept={onAddOnAccept}
-          onDecline={onAddOnDecline}
-          diamondGamesClubId={diamondGamesClubId}
-          onPlayDiamonds={onPlayDiamonds}
-          onTopUpAccount={onTopUpAccount}
-          tournamentId={tournamentId ?? null}
-        />
+        <Suspense fallback={null}>
+          <AddOnModal
+            arenaAsset={arenaAsset}
+            isVisible={addOnPeriod.active}
+            addOnCost={addOnPeriod.addOnCost}
+            addOnFee={addOnPeriod.addOnFee ?? 0}
+            addOnChips={addOnPeriod.addOnChips}
+            walletBalance={addOnPeriod.walletBalance}
+            endsAtMs={addOnPeriod.endsAtMs}
+            timeRemaining={addOnPeriod.timeRemaining}
+            onAccept={onAddOnAccept}
+            onDecline={onAddOnDecline}
+            diamondGamesClubId={diamondGamesClubId}
+            onPlayDiamonds={onPlayDiamonds}
+            onTopUpAccount={onTopUpAccount}
+            tournamentId={tournamentId ?? null}
+          />
+        </Suspense>
       )}
 
       {/* Tournament Rebuy Modal */}
-      {rebuyData && (
-        <RebuyModal
-          arenaAsset={arenaAsset}
-          isOpen={showRebuyModal}
-          rebuyCost={rebuyData.cost}
-          rebuyFee={rebuyData.fee ?? 0}
-          rebuyChips={rebuyData.chips}
-          walletBalance={accountBalance}
-          onConfirm={onConfirmRebuy}
-          onClose={onCloseRebuyModal}
-          isProcessing={rebuyProcessing}
-          purchaseUnconfirmed={rebuyUnconfirmed}
-          diamondGamesClubId={diamondGamesClubId}
-          onPlayDiamonds={onPlayDiamonds}
-        />
+      {rebuyData && showRebuyModal && (
+        <Suspense fallback={null}>
+          <RebuyModal
+            arenaAsset={arenaAsset}
+            isOpen={showRebuyModal}
+            rebuyCost={rebuyData.cost}
+            rebuyFee={rebuyData.fee ?? 0}
+            rebuyChips={rebuyData.chips}
+            walletBalance={accountBalance}
+            onConfirm={onConfirmRebuy}
+            onClose={onCloseRebuyModal}
+            isProcessing={rebuyProcessing}
+            purchaseUnconfirmed={rebuyUnconfirmed}
+            diamondGamesClubId={diamondGamesClubId}
+            onPlayDiamonds={onPlayDiamonds}
+          />
+        </Suspense>
       )}
 
       {/* Tournament Break Screen. The screen reads the level, the pool, the
@@ -1744,17 +1796,19 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           fed by services/pendingSessionSummary — see that file's header. */}
 
       {/* Session HUD Modal (Cash Games Only) */}
-      {!isTournament && tableId && userId !== 'guest' && (
+      {showSessionHUD && !isTournament && tableId && userId !== 'guest' && (
         <TableErrorBoundary componentName="SessionHUD">
-          <SessionHUD
-            arenaAsset={arenaAsset}
-            isOpen={showSessionHUD}
-            onClose={onCloseSessionHUD}
-            tableId={tableId}
-            userId={userId}
-            initialStack={heroStack}
-            bigBlind={safeBB(blinds)}
-          />
+          <Suspense fallback={null}>
+            <SessionHUD
+              arenaAsset={arenaAsset}
+              isOpen={showSessionHUD}
+              onClose={onCloseSessionHUD}
+              tableId={tableId}
+              userId={userId}
+              initialStack={heroStack}
+              bigBlind={safeBB(blinds)}
+            />
+          </Suspense>
         </TableErrorBoundary>
       )}
 

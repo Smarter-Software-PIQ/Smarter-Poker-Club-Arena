@@ -33,6 +33,7 @@ const readRaw = (p: string) => readFileSync(resolve(__dirname, '../..', p), 'utf
 const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const TABLE_PAGE = strip(readRaw('src/pages/TablePage.tsx'));
+const SITOUT_FOOTER_ISLAND = strip(readRaw('src/components/table/islands/SitOutFooterIsland.tsx'));
 const SEAT_SLOT = strip(readRaw('src/components/table/SeatSlot.tsx'));
 const BADGE = strip(readRaw('src/components/table/SitOutBadge.tsx'));
 const MODAL_CSS = readRaw('src/components/table/SitOutModal.css');
@@ -142,7 +143,9 @@ describe('the deadline is visible where the player is looking', () => {
        an interval that keeps firing is a once-a-second re-render, per sat-out
        seat, for as long as the eviction sweep takes to land. */
     expect(BADGE).toMatch(/if \(next !== null && next <= 0\) clearInterval\(id\)/);
-    expect(TABLE_PAGE).toMatch(/\) === 0\s*\)\s*\{\s*clearInterval\(id\);/);
+    expect(SITOUT_FOOTER_ISLAND).toMatch(
+      /remainingMs !== null && remainingMs <= 0[\s\S]*?setExpired\(true\)/
+    );
     /* The modal too. An earlier version of this case was titled "every
        countdown" and pinned only two of the three. */
     const modal = strip(readRaw('src/components/table/SitOutModal.tsx'));
@@ -300,7 +303,9 @@ describe('one request at a time, and one wording', () => {
        on the output of the one function that exists so two surfaces cannot word
        the same rule differently. */
     expect(TABLE_PAGE).not.toMatch(/\.replace\('Sitting Out'/);
-    expect(TABLE_PAGE).toMatch(/'You Are Sitting Out'\s*\)/);
+    expect(SITOUT_FOOTER_ISLAND).not.toMatch(/\.replace\('Sitting Out'/);
+    expect(TABLE_PAGE).toMatch(/'You Are Sitting Out'/);
+    expect(SITOUT_FOOTER_ISLAND).toMatch(/sitOutBadgeLabel\(/);
   });
 
   it('the read that owns the eviction clock reports its failures', () => {
@@ -311,7 +316,7 @@ describe('one request at a time, and one wording', () => {
     /* The same file gives a bomb-pot flavour banner an aria-live and said
        nothing at all about a seat thirty seconds from being cashed out. ONE
        live region — three would read the same sentence three times a second. */
-    expect(TABLE_PAGE).toMatch(/spectator-footer-bar__label"\s*\n?\s*role="status"/);
+    expect(SITOUT_FOOTER_ISLAND).toMatch(/spectator-footer-bar__label"\s*\n?\s*role="status"/);
     const regions = (TABLE_PAGE.match(/seat__sitout-badge[\s\S]{0,200}aria-live/g) || []).length;
     expect(regions, 'the seat badges must NOT each be a live region').toBe(0);
   });

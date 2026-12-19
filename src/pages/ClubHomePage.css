@@ -3450,3 +3450,11 @@
   outline: 2px solid #87d9ff;
   outline-offset: 2px;
 }
+
+/* Phase 2: CSS scroll virtualization for offscreen mobile/tablet lobby cards */
+@media (max-width: 900px) {
+  .club-home .lobby-table .lt-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 88px;
+  }
+}

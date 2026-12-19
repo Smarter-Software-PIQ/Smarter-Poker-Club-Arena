@@ -68,6 +68,7 @@ import {
  */
 
 import {
+  lazy,
   memo,
   Suspense,
   useState,
@@ -130,8 +131,6 @@ import LobbyTable, {
   type LobbyRowContext,
 } from '../components/lobby/LobbyTable';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
-import GameLobbyPanel from '../components/lobby/GameLobbyPanel';
-import { CreatePrivateMatchModal } from '../components/lobby/CreatePrivateMatchModal';
 import {
   PrivateMatchTopBar,
   type ActivePrivateMatchRow,
@@ -187,7 +186,6 @@ import {
   type TournamentLobbyChange,
 } from '../utils/tournamentLobbyRead';
 import { waitlistService } from '../services/WaitlistService';
-import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
 import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersLobbyFilter';
@@ -197,6 +195,12 @@ import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
+import '../styles/reducedFx.css';
+import { shouldSkipIdleModalPrefetch, useReducedFxSync } from '../utils/reducedFxSync';
+import { readCachedSettings } from '../hooks/useUserTableSettings';
+import { useBackgroundMemoryShedder } from '../hooks/useBackgroundMemoryShedder';
+import { engineSocketMux, isMuxEnabled } from '../services/EngineSocketMux';
+import { getFreshAccessToken } from '../lib/authToken';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -204,7 +208,6 @@ import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
-import BBJInfoModal from '../components/bbj/BBJInfoModal';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
@@ -264,7 +267,6 @@ import { IconShareLink } from '../components/icons/LobbyIcons';
 import { CLUB_HOME_CACHE_PREFIX } from '../utils/clearUserCaches';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../hooks/useTournamentStartHold';
-import MidwayMttServerUpdateModal from '../components/tournament/MidwayMttServerUpdateModal';
 import { preloadRoute } from '../utils/ChunkPreloader';
 import { prepareTableForEntry, warmTable } from '../services/tableWarmup';
 import { gameManagementService } from '../services/GameManagementService';
@@ -272,6 +274,18 @@ import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 const ShareInviteSheet = lazyWithRetry(() => import('../components/club/ShareInviteSheet'));
+// ── Phase 2: React.lazy secondary modal & drawer code-splitting ──────────────
+const GameLobbyPanel = lazy(() => import('../components/lobby/GameLobbyPanel'));
+const BBJInfoModal = lazy(() => import('../components/bbj/BBJInfoModal'));
+const CreatePrivateMatchModal = lazy(() =>
+  import('../components/lobby/CreatePrivateMatchModal').then((m) => ({
+    default: m.CreatePrivateMatchModal,
+  }))
+);
+const ConfirmModal = lazy(() => import('../components/common/ConfirmModal'));
+const MidwayMttServerUpdateModal = lazy(
+  () => import('../components/tournament/MidwayMttServerUpdateModal')
+);
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
   ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
@@ -4920,6 +4934,122 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     };
   }, [gameEntryScope]);
 
+  // ── Phase 2: Global reduced-FX sync, background memory shedding, and <16 ms
+  //    authenticated idle /ws/multi + TablePage route chunk prewarm ─────────────
+  const [enhancedViewPref, setEnhancedViewPref] = useState<boolean>(
+    () => readCachedSettings(currentUserId).enhanced_view
+  );
+  useEffect(() => {
+    setEnhancedViewPref(readCachedSettings(currentUserId).enhanced_view);
+    return masterBus.subscribe('SETTINGS_CHANGED', (event) => {
+      const payload = event.payload as { setting?: string; value?: unknown } | undefined;
+      if (payload?.setting === 'enhanced_view' && typeof payload.value === 'boolean') {
+        setEnhancedViewPref(payload.value);
+      } else {
+        setEnhancedViewPref(readCachedSettings(currentUserId).enhanced_view);
+      }
+    });
+  }, [currentUserId]);
+  useReducedFxSync(enhancedViewPref);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+        return;
+      }
+      if (typeof preloadRoute === 'function') {
+        preloadRoute('/table/lobby-idle-prewarm');
+      }
+      if (currentUserId && typeof isMuxEnabled === 'function' && isMuxEnabled()) {
+        const env = (
+          import.meta as unknown as { env?: Record<string, string | boolean | undefined> }
+        ).env;
+        if (env?.MODE !== 'test' || Boolean(env?.VITE_GAME_SERVER_URL)) {
+          const engineBaseUrl =
+            (typeof env?.VITE_GAME_SERVER_URL === 'string' && env.VITE_GAME_SERVER_URL) ||
+            (env?.PROD ? 'https://engine.smarter.poker' : 'http://localhost:8080');
+          void getFreshAccessToken()
+            .then((token) => {
+              if (
+                !cancelled &&
+                token &&
+                typeof isMuxEnabled === 'function' &&
+                isMuxEnabled() &&
+                typeof engineSocketMux?.prewarm === 'function'
+              ) {
+                engineSocketMux.prewarm(engineBaseUrl, token);
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [currentUserId, isVisible]);
+
+  useEffect(() => {
+    if (!isVisible || shouldSkipIdleModalPrefetch()) {
+      return;
+    }
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+        return;
+      }
+      const warmLobbyModals = () => {
+        if (!cancelled) void import('../components/lobby/GameLobbyPanel');
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        idleHandle = window.requestIdleCallback(warmLobbyModals, { timeout: 2000 });
+      } else {
+        warmLobbyModals();
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+    };
+  }, [isVisible]);
+
+  useBackgroundMemoryShedder(() => {
+    setShowBBJInfo(false);
+    setFiltersOpen(false);
+    setShowShareSheet(false);
+    if (
+      !actionBusy &&
+      !preparingCashTable &&
+      !waitlistActionBusy &&
+      !isRegisteringMtt &&
+      deletingTableId === null
+    ) {
+      setPanelOpen(false);
+    }
+  });
+
+  const buildLobbyTablePreview = useCallback((targetTableId: string) => {
+    const row = tablesRef.current.find((t) => t.id === targetTableId);
+    if (!row) return undefined;
+    return {
+      tableId: row.id,
+      name: row.name || 'Loading...',
+      smallBlind: row.small_blind,
+      bigBlind: row.big_blind,
+      maxPlayers: row.max_players || 6,
+      gameVariant: row.game_variant || 'NLH',
+      minBuyIn: row.min_buy_in ?? 0,
+      maxBuyIn: row.max_buy_in ?? 0,
+    };
+  }, []);
+
   const handleViewCashTable = useCallback(
     async (tableId: string) => {
       if (!gameEntryScope.active || gameEntryScope.busy) return;
@@ -4936,7 +5066,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           // Routed lobbies unmount on entry; closing them first can race their
           // game-query sync against the table navigation.
           if (clubIdOverride) setPanelOpen(false);
-          navigate(`/table/${tableId}`);
+          const tablePreview = buildLobbyTablePreview(tableId);
+          navigate(`/table/${tableId}`, tablePreview ? { state: { tablePreview } } : undefined);
         }
       } catch (error) {
         if (gameEntryScope.active && !preparation.signal.aborted) {
@@ -4949,7 +5080,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         setPreparingCashScope((scope) => (scope === gameEntryScope ? null : scope));
       }
     },
-    [currentUserId, gameEntryScope, navigate, toast, clubIdOverride]
+    [currentUserId, gameEntryScope, navigate, toast, clubIdOverride, buildLobbyTablePreview]
   );
 
   const handleJoinTable = useCallback(
@@ -5006,13 +5137,21 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               const waitDest = r.table_id || tableId;
               warmTable(waitDest);
               setPanelOpen(false);
-              navigate(`/table/${waitDest}`);
+              const waitPreview = buildLobbyTablePreview(waitDest);
+              navigate(
+                `/table/${waitDest}`,
+                waitPreview ? { state: { tablePreview: waitPreview } } : undefined
+              );
               return;
             }
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            navigate(`/table/${dest}`);
+            const destPreview = buildLobbyTablePreview(dest);
+            navigate(
+              `/table/${dest}`,
+              destPreview ? { state: { tablePreview: destPreview } } : undefined
+            );
           } catch (err) {
             if (!gameEntryScope.active) return;
             reportError(err, 'ClubHomePage.joinCashGame', { gameId });
@@ -5034,6 +5173,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         const entry = tablesRef.current.find((t) => t.id === tableId);
         navigate(`/table/${tableId}`, {
           state: {
+            tablePreview: buildLobbyTablePreview(tableId),
             initialTableState: entry
               ? {
                   tableId: entry.id,
@@ -5049,7 +5189,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         });
       }, 0);
     },
-    [navigate, toast, gameEntryScope, clubMemberBalance]
+    [navigate, toast, gameEntryScope, clubMemberBalance, clubIdOverride, buildLobbyTablePreview]
   );
 
   const handleLobbyWaitlistToggle = useCallback(
@@ -6374,19 +6514,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             comment - would defeat the check. */}
         </header>
 
-        <BBJInfoModal
-          clubId={club.id}
-          unionId={unionIdForCreate ?? club.union_id}
-          isOpen={showBBJInfo}
-          onClose={() => setShowBBJInfo(false)}
-          poolId={bbjPoolId}
-          asset={isAutomaticArena ? 'diamonds' : 'chips'}
-          diamond={diamondJackpot}
-          diamondUnavailable={diamondJackpotUnavailable}
-          mini={lobbyMini}
-          poolAmount={jackpotAmount}
-          currentUserId={currentUserId}
-        />
+        {showBBJInfo && (
+          <Suspense fallback={null}>
+            <BBJInfoModal
+              clubId={club.id}
+              unionId={unionIdForCreate ?? club.union_id}
+              isOpen={showBBJInfo}
+              onClose={() => setShowBBJInfo(false)}
+              poolId={bbjPoolId}
+              asset={isAutomaticArena ? 'diamonds' : 'chips'}
+              diamond={diamondJackpot}
+              diamondUnavailable={diamondJackpotUnavailable}
+              mini={lobbyMini}
+              poolAmount={jackpotAmount}
+              currentUserId={currentUserId}
+            />
+          </Suspense>
+        )}
 
         {/* ═══════════════════════════════════════════════════════════════════
           GAME ACTION BAR — every game type, flat, plus explicit sorting
@@ -7185,70 +7329,72 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           selected game; closes on Escape, backdrop, or the X)
       ═══════════════════════════════════════════════════════════════════ */}
       {panelOpen && selectedEntry && clubId && (
-        <GameLobbyPanel
-          embedded={Boolean(clubIdOverride)}
-          entry={selectedEntry}
-          clubId={clubId}
-          inviteCode={clubInviteCode}
-          currentUserId={currentUserId}
-          waitlisted={
-            waitlistedTableIds.has(selectedEntry.id) ||
-            Boolean(selectedEntry.game && waitlistedTableIds.has(selectedEntry.game.id))
-          }
-          seated={
-            seatedTableIds.has(selectedEntry.id) ||
-            Boolean(selectedEntry.game && seatedTableIds.has(selectedEntry.game.id))
-          }
-          registered={registeredTournamentIds.has(selectedEntry.id)}
-          /* `deletingTableId` was set in three places and read in none, so a
-             table delete showed no busy state anywhere; `isRegisteringMtt`
-             came out of useTournamentRegistration and was likewise never
-             used, so the Register CTA had no pending state of its own. Both
-             feed the panel's busy flag now, which is the control that was
-             built for exactly this. */
-          busy={
-            actionBusy ||
-            preparingCashTable ||
-            waitlistActionBusy ||
-            isRegisteringMtt ||
-            deletingTableId !== null
-          }
-          onClose={() => {
-            gameEntryScope.preparation?.abort();
-            setPanelOpen(false);
-          }}
-          onJoinTable={handleJoinTable}
-          onViewCashTable={handleViewCashTable}
-          seatsClosedLabel={arenaSeatsClosedLabel}
-          registrationClosedLabel={arenaRegistrationClosedLabel}
-          onWaitlistToggle={handleLobbyWaitlistToggle}
-          onRegister={handleRegister}
-          onUnregister={handleUnregister}
-          onSpinJoin={(t, variant) => {
-            setPanelOpen(false);
-            spinQuickJoin({ id: t.id, name: t.name, buy_in_amount: t.buy_in_amount }, variant);
-          }}
-          /* THE TICK FOR STAFF (Dan 2026-09-05): a club's staff read the
-             controller's last tick on a must-move game's lobby panel. Same
-             test as the notice board's editability. */
-          staff={isOwner || isClubStaff(userRole)}
-          canDelete={
-            (isOwner || userRole === 'admin' || userRole === 'co_owner') &&
-            selectedEntry.players === 0 &&
-            /* resolvedClubId, not clubId (2026-08-28 audit). On a `/clubs/:slug`
-               route `clubId` is the SLUG while `raw.club_id` is a UUID, so this
-               comparison was always false and the owner's table-close button
-               was silently absent from the panel for every game that carries a
-               club_id — which is all of them. The resolved UUID is in scope and
-               is what every other comparison in this file uses. */
-            (!(selectedEntry.raw as any).club_id ||
-              (selectedEntry.raw as any).club_id === resolvedClubId)
-          }
-          onDeleteTable={(id) => {
-            setPanelOpen(false);
-            setDeleteTableConfirm({ show: true, tableId: id, tableName: selectedEntry.name });
-          }}
-        />
+        <Suspense fallback={null}>
+          <GameLobbyPanel
+            embedded={Boolean(clubIdOverride)}
+            entry={selectedEntry}
+            clubId={clubId}
+            inviteCode={clubInviteCode}
+            currentUserId={currentUserId}
+            waitlisted={
+              waitlistedTableIds.has(selectedEntry.id) ||
+              Boolean(selectedEntry.game && waitlistedTableIds.has(selectedEntry.game.id))
+            }
+            seated={
+              seatedTableIds.has(selectedEntry.id) ||
+              Boolean(selectedEntry.game && seatedTableIds.has(selectedEntry.game.id))
+            }
+            registered={registeredTournamentIds.has(selectedEntry.id)}
+            /* `deletingTableId` was set in three places and read in none, so a
+               table delete showed no busy state anywhere; `isRegisteringMtt`
+               came out of useTournamentRegistration and was likewise never
+               used, so the Register CTA had no pending state of its own. Both
+               feed the panel's busy flag now, which is the control that was
+               built for exactly this. */
+            busy={
+              actionBusy ||
+              preparingCashTable ||
+              waitlistActionBusy ||
+              isRegisteringMtt ||
+              deletingTableId !== null
+            }
+            onClose={() => {
+              gameEntryScope.preparation?.abort();
+              setPanelOpen(false);
+            }}
+            onJoinTable={handleJoinTable}
+            onViewCashTable={handleViewCashTable}
+            seatsClosedLabel={arenaSeatsClosedLabel}
+            registrationClosedLabel={arenaRegistrationClosedLabel}
+            onWaitlistToggle={handleLobbyWaitlistToggle}
+            onRegister={handleRegister}
+            onUnregister={handleUnregister}
+            onSpinJoin={(t, variant) => {
+              setPanelOpen(false);
+              spinQuickJoin({ id: t.id, name: t.name, buy_in_amount: t.buy_in_amount }, variant);
+            }}
+            /* THE TICK FOR STAFF (Dan 2026-09-05): a club's staff read the
+               controller's last tick on a must-move game's lobby panel. Same
+               test as the notice board's editability. */
+            staff={isOwner || isClubStaff(userRole)}
+            canDelete={
+              (isOwner || userRole === 'admin' || userRole === 'co_owner') &&
+              selectedEntry.players === 0 &&
+              /* resolvedClubId, not clubId (2026-08-28 audit). On a `/clubs/:slug`
+                 route `clubId` is the SLUG while `raw.club_id` is a UUID, so this
+                 comparison was always false and the owner's table-close button
+                 was silently absent from the panel for every game that carries a
+                 club_id — which is all of them. The resolved UUID is in scope and
+                 is what every other comparison in this file uses. */
+              (!(selectedEntry.raw as any).club_id ||
+                (selectedEntry.raw as any).club_id === resolvedClubId)
+            }
+            onDeleteTable={(id) => {
+              setPanelOpen(false);
+              setDeleteTableConfirm({ show: true, tableId: id, tableName: selectedEntry.name });
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════
@@ -7280,57 +7426,67 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       )}
 
       {createPrivateFormat && (
-        <CreatePrivateMatchModal
-          isOpen
-          format={createPrivateFormat}
-          templates={
-            createPrivateFormat === 'spin'
-              ? offeredPrivateSpinTemplates
-              : offeredPrivateHeadsUpTemplates
-          }
-          onClose={() => setCreatePrivateFormat(null)}
-          onCreated={(hold) => {
-            setCreatePrivateFormat(null);
-            setPrivateLobbyTick((n) => n + 1);
-            toast.success('Private Match Created, Your Seat Is Bought');
-            if (hold.tableId) {
-              navigate(withClubContext(`/table/${hold.tableId}?held=1`, clubId));
+        <Suspense fallback={null}>
+          <CreatePrivateMatchModal
+            isOpen
+            format={createPrivateFormat}
+            templates={
+              createPrivateFormat === 'spin'
+                ? offeredPrivateSpinTemplates
+                : offeredPrivateHeadsUpTemplates
             }
-          }}
-        />
+            onClose={() => setCreatePrivateFormat(null)}
+            onCreated={(hold) => {
+              setCreatePrivateFormat(null);
+              setPrivateLobbyTick((n) => n + 1);
+              toast.success('Private Match Created, Your Seat Is Bought');
+              if (hold.tableId) {
+                navigate(withClubContext(`/table/${hold.tableId}?held=1`, clubId));
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Confirm Modal for Table Closure */}
-      <ConfirmModal
-        isOpen={deleteTableConfirm.show}
-        title="Close Table"
-        message={`Close table "${deleteTableConfirm.tableName || ''}"? It can only close after every player has left.`}
-        variant="danger"
-        confirmText="Close Table"
-        onConfirm={async () => {
-          if (deleteTableConfirm.tableId) {
-            const id = deleteTableConfirm.tableId;
-            setDeleteTableConfirm({ show: false, tableId: null, tableName: null });
-            setDeletingTableId(id);
-            try {
-              await gameManagementService.close('table', id);
-              setTables((prev) => prev.filter((t) => t.id !== id));
-              toast.success('Table Closed');
-            } catch (err) {
-              reportError(err, 'ClubHomePage.Failed_to_close_table');
-              toast.error(err instanceof Error ? err.message : 'Failed To Close Table');
-            } finally {
-              setDeletingTableId(null);
-            }
-          }
-        }}
-        onCancel={() => setDeleteTableConfirm({ show: false, tableId: null, tableName: null })}
-      />
-      <MidwayMttServerUpdateModal
-        isOpen={showMttUpdateModal && mttStartHold.blocked}
-        message={mttStartHold.popupMessage}
-        onClose={() => setShowMttUpdateModal(false)}
-      />
+      {deleteTableConfirm.show && (
+        <Suspense fallback={null}>
+          <ConfirmModal
+            isOpen={deleteTableConfirm.show}
+            title="Close Table"
+            message={`Close table "${deleteTableConfirm.tableName || ''}"? It can only close after every player has left.`}
+            variant="danger"
+            confirmText="Close Table"
+            onConfirm={async () => {
+              if (deleteTableConfirm.tableId) {
+                const id = deleteTableConfirm.tableId;
+                setDeleteTableConfirm({ show: false, tableId: null, tableName: null });
+                setDeletingTableId(id);
+                try {
+                  await gameManagementService.close('table', id);
+                  setTables((prev) => prev.filter((t) => t.id !== id));
+                  toast.success('Table Closed');
+                } catch (err) {
+                  reportError(err, 'ClubHomePage.Failed_to_close_table');
+                  toast.error(err instanceof Error ? err.message : 'Failed To Close Table');
+                } finally {
+                  setDeletingTableId(null);
+                }
+              }
+            }}
+            onCancel={() => setDeleteTableConfirm({ show: false, tableId: null, tableName: null })}
+          />
+        </Suspense>
+      )}
+      {showMttUpdateModal && mttStartHold.blocked && (
+        <Suspense fallback={null}>
+          <MidwayMttServerUpdateModal
+            isOpen={showMttUpdateModal && mttStartHold.blocked}
+            message={mttStartHold.popupMessage}
+            onClose={() => setShowMttUpdateModal(false)}
+          />
+        </Suspense>
+      )}
 
       <Suspense fallback={null}>
         {showShareSheet && (

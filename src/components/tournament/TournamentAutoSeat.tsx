@@ -37,6 +37,7 @@ import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { reportError } from '../../utils/errorReporter';
+import { withNetworkBlipRetry, isNetworkBlipError } from '../../utils/networkBlipRetry';
 import { isBaggedStatus } from '../../utils/multiDaySchedule';
 import { readTournamentStageView } from '../../services/TournamentStageService';
 import {
@@ -152,6 +153,7 @@ export default function TournamentAutoSeat() {
     tournamentId: string;
   } | null>(null);
   const checkEpochRef = useRef(0);
+  const checkAbortRef = useRef<AbortController | null>(null);
   const pendingRef = useRef<Map<string, string>>(new Map()); // tableId -> tournament name
   const enteredRef = useRef(new Set<string>());
 
@@ -167,6 +169,9 @@ export default function TournamentAutoSeat() {
   const check = useCallback(async () => {
     if (!user?.id || document.visibilityState !== 'visible') return;
     const epoch = ++checkEpochRef.current;
+    checkAbortRef.current?.abort();
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    checkAbortRef.current = abortController;
     try {
       /**
        * One query serves both jobs. The auto-seat half only cares about FRESH
@@ -176,14 +181,27 @@ export default function TournamentAutoSeat() {
        * so the `joined_at` floor moved out of the query and into the auto-seat
        * branch that actually needs it.
        */
-      const { data, error } = await supabase
-        .from('table_seats')
-        .select(
-          'table_id, joined_at, stack, is_sitting_out, is_away, tables:table_id (id, name, tournament_id, status)'
-        )
-        .eq('user_id', user.id)
-        .is('left_at', null)
-        .limit(12);
+      const { data, error } = await withNetworkBlipRetry(
+        async () => {
+          const res = await supabase
+            .from('table_seats')
+            .select(
+              'table_id, joined_at, stack, is_sitting_out, is_away, tables:table_id (id, name, tournament_id, status)'
+            )
+            .eq('user_id', user.id)
+            .is('left_at', null)
+            .limit(12);
+          if (res.error && isNetworkBlipError(res.error)) {
+            throw res.error;
+          }
+          return res;
+        },
+        {
+          retries: 2,
+          baseDelayMs: 250,
+          signal: abortController?.signal,
+        }
+      );
       if (epoch !== checkEpochRef.current) return;
       if (error) throw error;
 
@@ -304,6 +322,7 @@ export default function TournamentAutoSeat() {
       }
       if (!visibleSeatAway) setBlindingOff(null);
     } catch (e) {
+      if (abortController?.signal.aborted || epoch !== checkEpochRef.current) return;
       reportError(e, 'TournamentAutoSeat.check');
     }
   }, [user?.id, visibleTableId, navigate]);
@@ -328,6 +347,7 @@ export default function TournamentAutoSeat() {
 
     const onVis = () => {
       if (document.hidden) {
+        checkAbortRef.current?.abort();
         stopPoll();
       } else {
         void check();
@@ -342,6 +362,7 @@ export default function TournamentAutoSeat() {
     document.addEventListener('visibilitychange', onVis);
     return () => {
       checkEpochRef.current += 1;
+      checkAbortRef.current?.abort();
       stopPoll();
       document.removeEventListener('visibilitychange', onVis);
     };

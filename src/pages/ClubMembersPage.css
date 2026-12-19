@@ -434,6 +434,8 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.075),
     inset 0 -1px 0 rgba(0, 0, 0, 0.65);
   contain: layout paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 116px;
 }
 
 .member-row__open {
