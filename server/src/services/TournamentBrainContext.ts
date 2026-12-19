@@ -2,6 +2,7 @@ import {
   committedPrizePoolCents,
   type CommittedPoolCounts,
 } from '../engine/HorseTournamentCommittedPool.js';
+import { finalPoolCentsPerChip } from '../engine/HorseHoldemTournamentExactHead.js';
 import {
   dueAddOnPricingPoolCents,
   dueAddOns,
@@ -152,6 +153,11 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   dueAddOnPricingPoolCents: number | null;
   /** The chips of those due add-ons (null with the figure above). Same reader, same rule. */
   dueAddOnChips: number | null;
+  /** The regular prize pool per final chip, cents (HorseHoldemTournamentExactHead.finalPoolCentsPerChip): the committed
+   *  pool at the purchases taken, the add-on count raised to the measured final share while the add-on is offered and
+   *  not over, over the chips those purchases put in play. A DERIVED PRICING FIGURE: never credited, never paid. Null:
+   *  unreadable, or a Spin. Read only by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF). */
+  finalPoolCentsPerChip: number | null;
   /** Entry/recovery terms. These are observations only; the brain moves no money. */
   buyInCents: number | null;
   startingStackChips: number | null;
@@ -1316,6 +1322,31 @@ export function deriveContext(
       },
       format
     ),
+    finalPoolCentsPerChip: finalPoolPerChipOfRow(
+      row,
+      {
+        entries: entrants,
+        recoveries: Object.values(playerOptions.reloadsByUser ?? {}).reduce(
+          (sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)),
+          0
+        ),
+        addOns: Object.values(playerOptions.addOnTakenByUser ?? {}).filter(
+          (taken) => taken === true
+        ).length,
+      },
+      {
+        seatedWithoutAddOn: Object.entries(playerOptions.stackByUser ?? {}).filter(
+          ([user, chips]) =>
+            Number.isFinite(chips) && chips > 0 && playerOptions.addOnTakenByUser?.[user] !== true
+        ).length,
+        addOnOver:
+          prizePoolFinalized ||
+          (row.addon_period_triggered === true &&
+            Number.isFinite(addOnEndsMs) &&
+            nowMs >= addOnEndsMs),
+      },
+      format
+    ),
     buyInCents:
       row.buy_in_amount != null && Number.isFinite(Number(row.buy_in_amount))
         ? Math.round(
@@ -1762,6 +1793,54 @@ export function dueAddOnPricingOfRow(
   );
   if (pool === null || due === null) return { dueAddOnPricingPoolCents: null, dueAddOnChips: null };
   return { dueAddOnPricingPoolCents: pool, dueAddOnChips: due.chips };
+}
+
+/**
+ * The regular prize pool per final chip of the event (HorseHoldemTournamentExactHead.finalPoolCentsPerChip), from the
+ * event row and the purchases taken: the same terms and quote as dueAddOnPricingOfRow (a free-buy rebuy takes no fee
+ * where the database takes none). Counting only: read by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole
+ * (default OFF) and by nothing else; never credited, never paid.
+ */
+export function finalPoolPerChipOfRow(
+  row: TournamentRowLite,
+  counts: CommittedPoolCounts,
+  seated: { seatedWithoutAddOn: number; addOnOver: boolean },
+  format?: string | null
+): number | null {
+  const quote = tournamentPurchaseQuote(row, { freeBuyTakesNoFeeWhereTheDatabaseTakesNone: true });
+  const cents = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+  };
+  const chipsOf = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || !(n > 0) ? null : n;
+  };
+  return finalPoolCentsPerChip(
+    {
+      format: format ?? null,
+      freeBuy: row.free_buy === true,
+      isPko: row.is_pko === true,
+      isBounty: row.is_bounty === true,
+      isMysteryBounty: row.is_mystery_bounty === true,
+      buyInCents: cents(row.buy_in_amount),
+      bountyHeadCents: cents(row.bounty_amount) ?? 0,
+      recoveryCostCents: quote.recoveryCostCents,
+      recoveryPrizeContributionCents: quote.recoveryPrizeContributionCents,
+      addOnCostCents: quote.addOnCostCents,
+      guaranteeCents: cents(row.guaranteed_prize) ?? 0,
+      creditedPrizePoolCents: cents(row.prize_pool) ?? 0,
+      finalized: row.prize_pool_finalized === true,
+    },
+    counts,
+    {
+      addOnAvailable: row.add_on_available === true,
+      addOnOver: seated.addOnOver,
+      startingChips: chipsOf(row.starting_chips),
+      recoveryChips: quote.recoveryChips ?? chipsOf(row.rebuy_chips),
+      addOnChips: quote.addOnChips ?? chipsOf(row.addon_chips),
+    }
+  );
 }
 
 /** Mirror the canonical RPC's whole-unit price, fee and bounty split. `freeBuyTakesNoFeeWhereTheDatabaseTakesNone`

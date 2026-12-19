@@ -39,6 +39,7 @@ import type {
 } from './LightningPresenceReporter.js';
 import { isUuid } from './LightningRpc.js';
 import { LightningSeatProxy } from './LightningSeatProxy.js';
+import { LightningAnchorOnlyClock } from './LightningAnchorOnlyClock.js';
 import {
   LightningHandHost,
   LightningTimeBankLedger,
@@ -173,8 +174,18 @@ export interface LightningRegistryDeps {
    * a heartbeating horse at 20:08:17). The same rule as matching and the boot
    * pass: connected anywhere wins, unknown is never proof of presence. Null
    * (the default) keeps the room as the only witness.
+   *
+   * BOUNDED SINCE 2026-12-18: an anchor socket that is NOT the device playing
+   * the Lightning seat (a person's anchor-table socket) keeps the reaper's
+   * clock off only for the anchor-only grace (LightningAnchorOnlyClock); after
+   * that the player is reported disconnected like any other absence.
    */
   anchorPresence?: PresenceSource | null;
+  /**
+   * The anchor-only grace clock (one is made when absent; tests inject one
+   * with their own grace and clock). In memory, per process, never persisted.
+   */
+  anchorOnlyClock?: LightningAnchorOnlyClock;
   /** Engine clock (injected for tests). */
   now?: () => number;
   /** LIGHTNING PHASE 12: where hand_to_first_render goes (the process metrics otherwise). */
@@ -307,6 +318,8 @@ export class LightningRegistry {
     clusterId: string,
     playerIds?: string[]
   ) => Promise<Map<string, string>>;
+  /** How long each player has been connected only at their anchor (2026-12-18). */
+  private readonly anchorOnlyClock: LightningAnchorOnlyClock;
 
   constructor(deps: LightningRegistryDeps = {}) {
     this.viewAccess = deps.viewAccess ?? lightningHandViewAccess;
@@ -319,6 +332,8 @@ export class LightningRegistry {
     this.metrics = deps.metrics ?? lightningMetrics;
     this.vpipJudge = deps.vpipJudge ?? lightningPoolVpipJudge;
     this.readUnstampedSessions = deps.readUnstampedSessions ?? lightningUnstampedPoolSessions;
+    this.anchorOnlyClock =
+      deps.anchorOnlyClock ?? new LightningAnchorOnlyClock(undefined, () => this.clock());
     this.presenceReport?.setOnReported?.((outcome) => this.notePresenceReportOutcome(outcome));
   }
 
@@ -847,6 +862,10 @@ export class LightningRegistry {
    * any live non-away socket on another Lightning room in `clusterId` (or with
    * an unknown clusterId), or a live anchor engine connection (fail-closed on
    * anchor presence read failure).
+   *
+   * The anchor connection holds a departing room's disconnect off only for
+   * the anchor-only grace when it is not the seat's device (2026-12-18, see
+   * `isPlayerAnchorOnly`): the parked anchor pass then reports it.
    */
   private hasOtherActivePresence(
     clusterId: string,
@@ -892,6 +911,9 @@ export class LightningRegistry {
       const cached = this.unstampedCache.get(clusterId);
       for (const playerId of disconnectedPlayerIds) {
         if (!isUuid(playerId)) continue;
+        // The database holds the stamp: an anchor-only report that was heard
+        // is never repeated for the same stretch (LightningAnchorOnlyClock).
+        this.anchorOnlyClock.confirm(clusterId, playerId);
         // Skip stamping in memory if the player has already reconnected/resumed
         // anywhere in this Cluster while the RPC was in flight.
         if (this.isPlayerConnectedAnywhere(clusterId, playerId)) continue;
@@ -907,6 +929,13 @@ export class LightningRegistry {
       const clusterStamped = this.stampedDisconnected.get(clusterId);
       for (const playerId of reconnectedPlayerIds) {
         clusterStamped?.delete(playerId);
+        // DECISION (2026-12-18): the database just UN-stamped this player. If
+        // they are still connected only at their anchor (a room socket that
+        // came and went between two looks), a spent anchor-only stretch would
+        // leave them unbounded again. So the stretch is forgotten here and
+        // the next anchor-only observation starts a full new grace from that
+        // moment: more time for the player, never a silent no-limit.
+        if (isUuid(playerId)) this.anchorOnlyClock.clear(clusterId, playerId);
       }
       if (clusterStamped && clusterStamped.size === 0) {
         this.stampedDisconnected.delete(clusterId);
@@ -1053,6 +1082,11 @@ export class LightningRegistry {
    * or an id is invalid, so an unreadable presence source never stamps anyone
    * disconnected. Used by parked anchors so active room/anchor players never
    * trigger an unstamped-session database read (2026-12-12).
+   *
+   * "Connected anywhere" is not "present where the hand is played": a player
+   * for whom this is true only through an anchor socket that is not their
+   * seat's device is timed by the anchor-only clock (2026-12-18) and reported
+   * after its grace, so this answer no longer holds the reaper off for ever.
    */
   isPlayerConnectedAnywhere(clusterId: string, playerId: string): boolean {
     if (!isUuid(clusterId) || !isUuid(playerId)) return true;
@@ -1090,13 +1124,126 @@ export class LightningRegistry {
    *
    * Symmetric with `engineInputDeviceLive`: refuses (false) whenever the player
    * holds a live room socket OR any anchor engine here reports them connected
-   * (or anchor presence fails to read — fail-closed). Otherwise reports
+   * (or anchor presence fails to read - fail-closed). Otherwise reports
    * `disconnected` through the SAME presence reporter a closing room socket uses.
+   *
+   * A player this refuses because an anchor engine still sees them connected
+   * is not left without a limit: when that anchor socket is not their seat's
+   * device, `reportAnchorOnlyPlayerOverdue` reports them once the anchor-only
+   * grace has run (2026-12-18).
    */
   engineAnchorPlayerAbsent(clusterId: string, playerId: string): boolean {
     if (!isUuid(clusterId) || !isUuid(playerId)) return false;
     if (this.isPlayerConnectedAnywhere(clusterId, playerId)) return false;
     this.reportPresence('disconnected', clusterId, playerId);
+    return true;
+  }
+
+  /** A live, non-away socket of this player in a Lightning room of this Cluster (or one not yet attributed). */
+  private hasLiveRoomSocket(clusterId: string, playerId: string): boolean {
+    for (const info of this.rooms.values()) {
+      if (
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        info.away !== true &&
+        (info.clusterId === clusterId || info.clusterId === null)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  CONNECTED ONLY AT THE ANCHOR IS BOUNDED BY THE FIVE-MINUTE RULE (2026-12-18)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * The door above (`hasOtherActivePresence`, `isPlayerConnectedAnywhere`,
+   * `engineAnchorPlayerAbsent`, `connectedAtAnchor`) never reports a player
+   * disconnected while an anchor engine sees them connected. For a person
+   * whose anchor socket is NOT the device that plays their Lightning seat that
+   * had no limit: withheld from every deal by matching, and never put on the
+   * reaper's clock (46 minutes and 0 hands on 2026-12-17). These four methods
+   * are the bound. The parked anchor pass drives them
+   * (ServerTableEngineDealing.reportLightningPlayersConnectedOnlyAtTheirAnchor).
+   *
+   * Is this player, right now, positively seen connected ONLY away from the
+   * device that plays their Lightning seat: named in the anchor engines'
+   * `anchorOnly` (a connected non-input-device observation, the seat's own
+   * device not connected, not quarantined) AND holding no live room socket
+   * here. One rule for every player (CLAUDE.md 10.5): no identity is read; a
+   * player whose input device is the anchor engine is connected on their own
+   * device and is never in `anchorOnly`. Fails closed (false): no anchor
+   * source, a bad id, or a presence read that throws starts nobody's clock
+   * and stamps nobody. A player nobody observes is unknown, never anchor-only.
+   */
+  isPlayerAnchorOnly(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId) || !this.anchorPresence) return false;
+    if (this.hasLiveRoomSocket(clusterId, playerId)) return false;
+    try {
+      return this.anchorPresence.snapshot(clusterId).anchorOnly.includes(playerId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * One look at a seated player by the parked anchor pass. Anchor-only: the
+   * stretch starts or continues, and the answer says whether its report is
+   * due. Anything else: the stretch is over, so the clock always measures one
+   * continuous stretch.
+   */
+  observeAnchorOnlyPlayer(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (!this.isPlayerAnchorOnly(clusterId, playerId)) {
+      this.anchorOnlyClock.clear(clusterId, playerId);
+      return false;
+    }
+    return this.anchorOnlyClock.observe(clusterId, playerId);
+  }
+
+  /**
+   * The stretch is over for a reason the registry cannot see (the seat is on
+   * another clock, the Cluster is not Lightning at that anchor). With
+   * `onlyIfNoLongerAnchorOnly`, an anchor that does not itself see the player
+   * connected ends the stretch only when no other anchor does either.
+   */
+  clearAnchorOnlyPlayer(
+    clusterId: string,
+    playerId: string,
+    onlyIfNoLongerAnchorOnly = false
+  ): void {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return;
+    if (onlyIfNoLongerAnchorOnly && this.isPlayerAnchorOnly(clusterId, playerId)) return;
+    this.anchorOnlyClock.clear(clusterId, playerId);
+  }
+
+  /**
+   * A platform freeze was observed (CLAUDE.md 13 rules 4 and 5): every
+   * anchor-only clock starts over. A deadline is thawed, not burned.
+   */
+  restartAnchorOnlyClocks(): void {
+    this.anchorOnlyClock.restart();
+  }
+
+  /**
+   * The parked anchor read an open, UNSTAMPED pool session for a player whose
+   * anchor-only stretch is due. Re-checked here at report time, then reported
+   * `disconnected` through the SAME presence reporter a closing room socket
+   * uses, once per stretch. The database reaper applies its ordinary timeout
+   * from the stamp; a room socket that arrives reports `reconnected` exactly
+   * as it always has. Answers whether a report was made.
+   */
+  reportAnchorOnlyPlayerOverdue(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (!this.isPlayerAnchorOnly(clusterId, playerId)) {
+      this.anchorOnlyClock.clear(clusterId, playerId);
+      return false;
+    }
+    if (!this.anchorOnlyClock.due(clusterId, playerId)) return false;
+    this.anchorOnlyClock.markReported(clusterId, playerId);
+    this.reportPresence('disconnected', clusterId, playerId, true);
     return true;
   }
 
@@ -1115,8 +1262,14 @@ export class LightningRegistry {
   private reportPresence(
     kind: 'disconnected' | 'reconnected',
     clusterId: string,
-    userId: string
+    userId: string,
+    fromAnchorOnlyClock = false
   ): void {
+    // Any other transition is a newer fact than an anchor-only stretch: a
+    // reconnect un-stamps the player, and a disconnect from another witness
+    // means they are no longer "connected only at the anchor". Either way the
+    // stretch is over and the next anchor-only observation starts a new one.
+    if (!fromAnchorOnlyClock) this.anchorOnlyClock.clear(clusterId, userId);
     try {
       if (kind === 'disconnected') this.presenceReport?.disconnected(clusterId, userId);
       else this.presenceReport?.reconnected(clusterId, userId);
@@ -1273,6 +1426,7 @@ export class LightningRegistry {
     const run = (async () => {
       const now = this.clock();
       this.pruneStampedDisconnected(now);
+      this.anchorOnlyClock.prune();
       for (const [cid, entry] of [...this.unstampedCache]) {
         if (now - entry.atMs >= LIGHTNING_UNSTAMPED_COALESCE_TTL_MS) {
           this.unstampedCache.delete(cid);

@@ -5786,6 +5786,18 @@ export class GameServer {
           this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
         unstampedPoolSessions: (clusterId, playerIds) =>
           this.lightningRooms.unstampedPoolSessions(clusterId, playerIds),
+        // 2026-12-18: a player connected ONLY at their anchor (their client
+        // never opened the Lightning room) is on the five-minute away clock:
+        // after the anchor-only grace the parked anchor reports them
+        // disconnected through the same reporter, and the reaper's ordinary
+        // timeout does the rest. The registry keeps the clock.
+        observeAnchorOnly: (clusterId, playerId) =>
+          this.lightningRooms.observeAnchorOnlyPlayer(clusterId, playerId),
+        clearAnchorOnly: (clusterId, playerId, onlyIfNoLongerAnchorOnly) =>
+          this.lightningRooms.clearAnchorOnlyPlayer(clusterId, playerId, onlyIfNoLongerAnchorOnly),
+        restartAnchorOnlyClocks: () => this.lightningRooms.restartAnchorOnlyClocks(),
+        reportAnchorOnlyOverdue: (clusterId, playerId) =>
+          this.lightningRooms.reportAnchorOnlyPlayerOverdue(clusterId, playerId),
       });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)

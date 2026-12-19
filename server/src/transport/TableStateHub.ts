@@ -118,6 +118,7 @@ export interface TableStateHubMemoryStats {
   observedActive: number;
   observedFinished: number;
   pendingRailbirdFlushes: number;
+  pendingBackgroundFlushes?: number;
   aliasBooks: number;
 }
 
@@ -131,6 +132,14 @@ export interface HubSubscriber {
   readonly readyState: number; // ws.OPEN === 1
   /** 2026-09-04: who is behind this socket, so sendToUser can find them. */
   readonly userId?: string;
+  /**
+   * Optional mux foreground focus hint (`SET_TABLE_FOCUS`). Undefined/true means
+   * foreground (`0ms` delivery). When `false`, non-critical villain-vs-villain
+   * DELTAs coalesce up to `BACKGROUND_TABLE_COALESCE_MS` and flush as a cached
+   * SNAPSHOT; Hero turns, prompts, showdowns, and `SET_TABLE_FOCUS(true)` always
+   * flush immediately at `0ms`.
+   */
+  focused?: boolean;
   /**
    * B12: bytes queued in the socket's send buffer but not yet flushed to the
    * network. `ws.WebSocket` exposes this natively; it is optional here so test
@@ -178,6 +187,13 @@ const HUB_SOFT_BACKPRESSURE_BYTES = 256 * 1024;
  * never observe a DELTA seq gap or trigger RESYNC storms.
  */
 export const RAILBIRD_COALESCE_MS = 500;
+
+/**
+ * Coalescing interval for seated `/ws/multi` subscribers on backgrounded tabs
+ * (`sub.focused === false`) while action is NOT on Hero and stage is non-critical.
+ * Flushes the pre-serialized cached SNAPSHOT so no DELTA seq gap ever occurs.
+ */
+export const BACKGROUND_TABLE_COALESCE_MS = 350;
 
 /**
  * D3 (2026-08-25) — REVEAL RETENTION. A tiny, self-expiring hold for the
@@ -296,6 +312,14 @@ interface TableRoom {
   lastRailbirdFlushAt: number | null;
   /** Single per-room coalescing timer for unseated railbirds. */
   railbirdTimer: ReturnType<typeof setTimeout> | null;
+  /** True when at least one backgrounded seated subscriber awaits a SNAPSHOT flush. */
+  backgroundDirty: boolean;
+  /** Backgrounded seated subscribers that skipped at least one non-Hero DELTA. */
+  coalescedBackgroundSubs: Set<HubSubscriber>;
+  /** Epoch ms of the last background-subscriber flush, or null before first flush. */
+  lastBackgroundFlushAt: number | null;
+  /** Single per-room coalescing timer for backgrounded seated mux subscribers. */
+  backgroundTimer: ReturnType<typeof setTimeout> | null;
 }
 
 function extractSeatedUserIds(state: GameStateSnapshot): Set<string> | null {
@@ -320,6 +344,44 @@ function seatSetsEqual(a: Set<string> | null, b: Set<string>): boolean {
 function isCriticalRailbirdStage(state: GameStateSnapshot): boolean {
   const stage = (state as { stage?: unknown }).stage;
   return stage === 'showdown' || stage === 'complete' || stage === 'idle' || stage === 'waiting';
+}
+
+function extractCurrentPlayerId(state: GameStateSnapshot | null): string | null {
+  if (!state) return null;
+  const cp = (state as { current_player?: unknown }).current_player;
+  return typeof cp === 'string' && cp.length > 0 ? cp : null;
+}
+
+/**
+ * True whenever `state` requires immediate `0ms` visibility for `userId` even on
+ * a backgrounded multi-table tab: Hero is on turn, Hero just acted (`prevCurrentPlayer`),
+ * or a Pineapple discard round is active for the table or Hero.
+ */
+function isHeroActionState(
+  state: GameStateSnapshot | null,
+  prevCurrentPlayer: string | null,
+  userId: string | undefined
+): boolean {
+  if (!state || typeof userId !== 'string' || userId.length === 0) return false;
+  if (extractCurrentPlayerId(state) === userId) return true;
+  if (prevCurrentPlayer === userId) return true;
+  const typed = state as {
+    stage?: unknown;
+    discard_deadline_ms?: unknown;
+    discard_deadlines?: unknown;
+  };
+  if (typed.stage === 'pineapple_discard') return true;
+  if (typeof typed.discard_deadline_ms === 'number' && Number.isFinite(typed.discard_deadline_ms)) {
+    return true;
+  }
+  if (
+    typed.discard_deadlines &&
+    typeof typed.discard_deadlines === 'object' &&
+    Object.prototype.hasOwnProperty.call(typed.discard_deadlines, userId)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -638,12 +700,13 @@ export class TableStateHub {
       message = { type: 'DELTA', tableId, seq: next, prev, patch };
     }
 
+    const prevCurrentPlayer = extractCurrentPlayerId(room.lastSnapshot);
     room.lastSnapshot = wireState;
     this.invalidateSnapshotCache(room);
     room.lastSeq = next;
     room.lastPublishedAt = Date.now();
 
-    this.broadcastState(room, message, seatSetChanged);
+    this.broadcastState(room, message, seatSetChanged, prevCurrentPlayer);
     return next;
   }
 
@@ -782,6 +845,29 @@ export class TableStateHub {
   }
 
   /**
+   * Toggle foreground/background focus for an existing room subscriber (`SET_TABLE_FOCUS`).
+   * Returning to `focused = true` immediately flushes a fresh `resyncSnapshotPayload`
+   * if any intermediate DELTAs were coalesced or soft-dropped while backgrounded.
+   */
+  setSubscriberFocus(tableId: string, sub: HubSubscriber, focused: boolean): boolean {
+    sub.focused = focused;
+    const room = this.rooms.get(tableId);
+    if (!room || !room.subscribers.has(sub)) return false;
+    if (!focused) {
+      if (room.lastSnapshot !== null && room.railbirdInitialized.has(sub)) {
+        room.lastBackgroundFlushAt ??= Date.now();
+      }
+      return false;
+    }
+    const wasCoalesced = room.coalescedBackgroundSubs.has(sub) || room.coalescedRailbirds.has(sub);
+    this.cleanupBackgroundSubscriber(room, sub);
+    if (!wasCoalesced && !room.missingState.has(sub)) return false;
+    const snapshot = this.materializeLazySnapshot(room);
+    if (!snapshot) return false;
+    return this.sendSnapshot(room, sub, this.resyncSnapshotPayload(room));
+  }
+
+  /**
    * Remove a subscriber from a table. Safe to call with unknown ids.
    */
   unsubscribe(tableId: string, sub: HubSubscriber): void {
@@ -789,6 +875,7 @@ export class TableStateHub {
     if (!room) return;
     this.removeRoomSubscriber(tableId, room, sub);
     this.cleanupRailbirdSubscriber(room, sub);
+    this.cleanupBackgroundSubscriber(room, sub);
     this.observedHands.leave(sub, tableId);
     this.pruneEmptyResetRoom(tableId, room);
   }
@@ -806,6 +893,7 @@ export class TableStateHub {
         if (!room) continue;
         if (room.subscribers.delete(sub)) {
           this.cleanupRailbirdSubscriber(room, sub);
+          this.cleanupBackgroundSubscriber(room, sub);
           this.pruneEmptyResetRoom(tableId, room);
         }
       }
@@ -822,6 +910,9 @@ export class TableStateHub {
       this.clearRailbirdTimer(room);
       room.railbirdDirty = false;
       room.coalescedRailbirds.clear();
+      this.clearBackgroundTimer(room);
+      room.backgroundDirty = false;
+      room.coalescedBackgroundSubs.clear();
       this.observedHands.clear(tableId);
       this.rooms.delete(tableId);
       this.eventSeqs.delete(tableId);
@@ -999,6 +1090,7 @@ export class TableStateHub {
     book?.clearCache();
     const room = this.rooms.get(tableId);
     if (!room) {
+      this.eventSeqs.delete(tableId);
       if (book) {
         book.declared = false;
         this.dropInferredAliases(tableId);
@@ -1008,9 +1100,20 @@ export class TableStateHub {
     this.clearRailbirdTimer(room);
     room.railbirdDirty = false;
     room.coalescedRailbirds.clear();
+    this.clearBackgroundTimer(room);
+    room.backgroundDirty = false;
+    room.coalescedBackgroundSubs.clear();
     room.seatedUserIds = null;
     room.lastRailbirdFlushAt = null;
+    room.lastBackgroundFlushAt = null;
     room.railbirdInitialized = new WeakSet();
+    // Prune closed or hard-evicted adapters before deciding whether live
+    // subscribers remain, so dead sockets never pin empty zombie rooms or eventSeqs.
+    for (const sub of Array.from(room.subscribers)) {
+      if (this.hardEvicted.has(sub) || sub.readyState !== 1 /* ws.OPEN */) {
+        this.removeRoomSubscriber(tableId, room, sub);
+      }
+    }
     if (room.subscribers.size === 0) {
       this.rooms.delete(tableId);
       // Review fix 2026-08-25: the event-seq counter goes with the room, or
@@ -1081,6 +1184,7 @@ export class TableStateHub {
     this.pruneRetained(Date.now());
     let emptyZombieRooms = 0;
     let pendingRailbirdFlushes = 0;
+    let pendingBackgroundFlushes = 0;
     for (const room of this.rooms.values()) {
       if (
         room.subscribers.size === 0 &&
@@ -1091,6 +1195,9 @@ export class TableStateHub {
       }
       if (room.railbirdTimer !== null) {
         pendingRailbirdFlushes++;
+      }
+      if (room.backgroundTimer !== null) {
+        pendingBackgroundFlushes++;
       }
     }
     const observed = this.observedHands.stats();
@@ -1103,6 +1210,7 @@ export class TableStateHub {
       observedActive: observed.active,
       observedFinished: observed.finished,
       pendingRailbirdFlushes,
+      pendingBackgroundFlushes,
       aliasBooks: this.aliasBooks.size,
     };
   }
@@ -1208,6 +1316,10 @@ export class TableStateHub {
         railbirdInitialized: new WeakSet(),
         lastRailbirdFlushAt: null,
         railbirdTimer: null,
+        backgroundDirty: false,
+        coalescedBackgroundSubs: new Set(),
+        lastBackgroundFlushAt: null,
+        backgroundTimer: null,
       };
       this.rooms.set(tableId, room);
     }
@@ -1296,6 +1408,21 @@ export class TableStateHub {
     }
   }
 
+  private clearBackgroundTimer(room: TableRoom): void {
+    if (room.backgroundTimer !== null) {
+      clearTimeout(room.backgroundTimer);
+      room.backgroundTimer = null;
+    }
+  }
+
+  private cleanupBackgroundSubscriber(room: TableRoom, sub: HubSubscriber): void {
+    room.coalescedBackgroundSubs.delete(sub);
+    if (room.subscribers.size === 0 || room.coalescedBackgroundSubs.size === 0) {
+      this.clearBackgroundTimer(room);
+      room.backgroundDirty = false;
+    }
+  }
+
   private isUnseatedRailbird(room: TableRoom, sub: HubSubscriber): boolean {
     if (room.seatedUserIds === null) return false;
     if (typeof sub.userId !== 'string' || sub.userId.length === 0) return false;
@@ -1305,7 +1432,8 @@ export class TableStateHub {
   private broadcastState(
     room: TableRoom,
     message: SnapshotMessage | DeltaMessage,
-    seatSetChanged: boolean
+    seatSetChanged: boolean,
+    prevCurrentPlayer: string | null = null
   ): void {
     if (room.subscribers.size === 0) return;
 
@@ -1316,33 +1444,57 @@ export class TableStateHub {
     }
 
     const now = Date.now();
+    const criticalStage = room.lastSnapshot !== null && isCriticalRailbirdStage(room.lastSnapshot);
     const flushRailbirdsNow =
       message.type === 'SNAPSHOT' ||
       seatSetChanged ||
-      (room.lastSnapshot !== null && isCriticalRailbirdStage(room.lastSnapshot)) ||
+      criticalStage ||
       room.lastRailbirdFlushAt === null ||
       now - room.lastRailbirdFlushAt >= RAILBIRD_COALESCE_MS;
+    const flushAllBackgroundNow =
+      message.type === 'SNAPSHOT' ||
+      seatSetChanged ||
+      criticalStage ||
+      room.lastBackgroundFlushAt === null ||
+      now - room.lastBackgroundFlushAt >= BACKGROUND_TABLE_COALESCE_MS;
 
     const droppable = message.type !== 'SNAPSHOT';
     let wirePayload: string | undefined;
     let snapPayload: string | undefined;
     let anyRailbirdDelivered = false;
     let anyRailbirdCoalesced = false;
+    let anyBackgroundDelivered = false;
+    let anyBackgroundCoalesced = false;
 
     for (const sub of room.subscribers) {
       const railbird = this.isUnseatedRailbird(room, sub);
-      const needsFirstFrame = railbird && !room.railbirdInitialized.has(sub);
+      const needsFirstFrame = !room.railbirdInitialized.has(sub);
       if (railbird && !flushRailbirdsNow && !needsFirstFrame) {
         room.coalescedRailbirds.add(sub);
         room.railbirdDirty = true;
         anyRailbirdCoalesced = true;
         continue;
       }
+      if (!railbird && sub.focused === false) {
+        const heroAction = isHeroActionState(room.lastSnapshot, prevCurrentPlayer, sub.userId);
+        if (!flushAllBackgroundNow && !needsFirstFrame && !heroAction) {
+          room.coalescedBackgroundSubs.add(sub);
+          room.backgroundDirty = true;
+          anyBackgroundCoalesced = true;
+          continue;
+        }
+      }
 
-      if (message.type === 'DELTA' && room.coalescedRailbirds.has(sub)) {
+      if (
+        message.type === 'DELTA' &&
+        (room.coalescedRailbirds.has(sub) || room.coalescedBackgroundSubs.has(sub))
+      ) {
         snapPayload ??= this.snapshotPayload(room);
         const sent = this.sendSnapshot(room, sub, snapPayload);
-        if (sent && railbird) anyRailbirdDelivered = true;
+        if (sent) {
+          if (railbird) anyRailbirdDelivered = true;
+          else if (sub.focused === false) anyBackgroundDelivered = true;
+        }
         continue;
       }
 
@@ -1356,6 +1508,7 @@ export class TableStateHub {
         if (sent) {
           room.missingState.delete(sub);
           room.coalescedRailbirds.delete(sub);
+          room.coalescedBackgroundSubs.delete(sub);
         } else {
           room.missingState.add(sub);
         }
@@ -1367,6 +1520,7 @@ export class TableStateHub {
       } else {
         room.railbirdInitialized.add(sub);
         if (railbird) anyRailbirdDelivered = true;
+        else if (sub.focused === false) anyBackgroundDelivered = true;
       }
     }
 
@@ -1383,6 +1537,29 @@ export class TableStateHub {
       const delay = Math.max(0, RAILBIRD_COALESCE_MS - elapsed);
       room.railbirdTimer = setTimeout(() => this.flushRailbirds(room), delay);
       room.railbirdTimer.unref?.();
+    }
+
+    if (flushAllBackgroundNow) {
+      this.clearBackgroundTimer(room);
+      room.backgroundDirty = false;
+      room.coalescedBackgroundSubs.clear();
+      if (anyBackgroundDelivered) {
+        room.lastBackgroundFlushAt = now;
+      }
+    } else {
+      if (anyBackgroundDelivered && room.lastBackgroundFlushAt === null) {
+        room.lastBackgroundFlushAt = now;
+      }
+      if (room.coalescedBackgroundSubs.size === 0) {
+        this.clearBackgroundTimer(room);
+        room.backgroundDirty = false;
+      } else if (anyBackgroundCoalesced && room.backgroundTimer === null) {
+        const elapsed =
+          room.lastBackgroundFlushAt === null ? 0 : Math.max(0, now - room.lastBackgroundFlushAt);
+        const delay = Math.max(0, BACKGROUND_TABLE_COALESCE_MS - elapsed);
+        room.backgroundTimer = setTimeout(() => this.flushBackgroundSubs(room), delay);
+        room.backgroundTimer.unref?.();
+      }
     }
   }
 
@@ -1404,12 +1581,35 @@ export class TableStateHub {
     }
   }
 
+  private flushBackgroundSubs(room: TableRoom): void {
+    room.backgroundTimer = null;
+    if (!room.backgroundDirty || room.coalescedBackgroundSubs.size === 0 || !room.lastSnapshot) {
+      room.backgroundDirty = false;
+      room.coalescedBackgroundSubs.clear();
+      return;
+    }
+    const payload = this.snapshotPayload(room);
+    const targets = Array.from(room.coalescedBackgroundSubs);
+    room.coalescedBackgroundSubs.clear();
+    room.backgroundDirty = false;
+    room.lastBackgroundFlushAt = Date.now();
+    for (const sub of targets) {
+      if (!room.subscribers.has(sub)) continue;
+      this.sendSnapshot(room, sub, payload);
+    }
+  }
+
   private sendSnapshot(room: TableRoom, sub: HubSubscriber, payload: string): boolean {
     const sent = this.safeSend(room.tableId, sub, payload);
     if (!sent) this.observedHands.missed(room.tableId, sub);
     if (sent) {
       room.missingState.delete(sub);
       room.coalescedRailbirds.delete(sub);
+      room.coalescedBackgroundSubs.delete(sub);
+      if (room.coalescedBackgroundSubs.size === 0) {
+        this.clearBackgroundTimer(room);
+        room.backgroundDirty = false;
+      }
       room.railbirdInitialized.add(sub);
     } else {
       room.missingState.add(sub);
@@ -1452,6 +1652,7 @@ export class TableStateHub {
       if (room) {
         this.removeRoomSubscriber(tableId, room, sub);
         this.cleanupRailbirdSubscriber(room, sub);
+        this.cleanupBackgroundSubscriber(room, sub);
         this.pruneEmptyResetRoom(tableId, room);
       }
       return false;
@@ -1464,6 +1665,7 @@ export class TableStateHub {
       if (room) {
         this.removeRoomSubscriber(tableId, room, sub);
         this.cleanupRailbirdSubscriber(room, sub);
+        this.cleanupBackgroundSubscriber(room, sub);
         this.pruneEmptyResetRoom(tableId, room);
       }
       try {

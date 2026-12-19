@@ -327,12 +327,14 @@ export function runReauthSweep<W, C extends ReauthableConnection>(
 
 /**
  * Bounded permessage-deflate options shared by EngineWebSocketServer and
- * ChannelWebSocketServer: skips small frames (<512 B such as PING/PONG and
- * tiny DELTAs) and disables context takeover so zlib windows are not retained
- * per socket (~0 per-connection native heap growth).
+ * ChannelWebSocketServer: skips small frames (<1024 B such as PING/PONG,
+ * SUBSCRIBED, and typical single-action DELTAs) to avoid synchronous zlib
+ * deflate CPU overhead per subscriber while compressing multi-KB SNAPSHOTs, and
+ * disables context takeover so zlib windows are not retained per socket (~0
+ * per-connection native heap growth).
  */
 export const WS_PER_MESSAGE_DEFLATE = {
-  threshold: 512,
+  threshold: 1024,
   serverNoContextTakeover: true,
   clientNoContextTakeover: true,
 } as const;

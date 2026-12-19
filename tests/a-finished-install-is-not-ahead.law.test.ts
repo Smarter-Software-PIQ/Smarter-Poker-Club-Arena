@@ -80,6 +80,18 @@ esac
 `
     );
     chmodSync(join(dir, 'gh'), 0o755);
+    // The step runs on Ubuntu, where `date -d` reads a timestamp. macOS has no
+    // such flag: every run then looked brand new and this law failed on a Mac.
+    if (process.platform === 'darwin') {
+      writeFileSync(
+        join(dir, 'date'),
+        `#!/usr/bin/env bash
+[ "$1" = -d ] || exec /bin/date "$@"
+exec node -p 'Math.floor(Date.parse(process.argv[1]) / 1000)' "$2"
+`
+      );
+      chmodSync(join(dir, 'date'), 0o755);
+    }
     writeFileSync(join(dir, 'decide.sh'), 'set -uo pipefail\n' + queueDecision());
     const out = spawnSync('bash', [join(dir, 'decide.sh')], {
       encoding: 'utf8',

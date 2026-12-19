@@ -274,8 +274,12 @@ export function composeDocument({ shell, page, css, fonts = null }) {
     // late: a stylesheet can hold that script while the browser fetches the
     // landing's console artwork. Keep it inert until this route opts in.
     // Crawlers without JavaScript still receive the exact rendered content.
+    // A SIBLING RULE, NEVER `body:has()` (2026-12-18). This shell is served to
+    // every route, tables included, and a `:has()` on body makes the browser
+    // restyle the whole page for changes on the felt: 110 times in eight turns,
+    // 2 without it. The block is always placed before #root, so `~` is exact.
     const landing =
-      `<style data-prerender="landing">body:has(#prerender-landing) #root{display:none}</style>` +
+      `<style data-prerender="landing">#prerender-landing ~ #root{display:none}</style>` +
       `<template id="prerender-landing-template">${body}</template>` +
       `<script>${PRERENDER_LANDING_SCRIPT}</script>` +
       `<noscript><div id="prerender-landing" data-prerender="landing">${body}</div></noscript>` +
@@ -323,11 +327,7 @@ const PRERENDER_MIME_BY_EXT = {
  * hashed filename (or a base64 data URI when the client build inlined it).
  * Fails the build if any asset URL referenced by prerendered CSS would 404.
  */
-export function resolvePrerenderCssAssets(
-  css,
-  distDir = DIST,
-  prerenderOutDir = PRERENDER_OUT
-) {
+export function resolvePrerenderCssAssets(css, distDir = DIST, prerenderOutDir = PRERENDER_OUT) {
   if (!css) return '';
   const distAssetsDir = path.join(distDir, 'assets');
   const prerenderAssetsDir = path.join(prerenderOutDir, 'assets');

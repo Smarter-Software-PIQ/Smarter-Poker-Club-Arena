@@ -37,6 +37,10 @@ import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useIsMounted } from '../hooks/useIsMounted';
+import {
+  CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  compressImageForUpload,
+} from '../utils/compressImageForUpload';
 import '../components/common/ButtonSpinner.css';
 import './ClubSettingsPage.css';
 
@@ -1006,17 +1010,20 @@ export default function ClubSettingsPage() {
       let newLogoUrl: string | null = null;
       if (logoToUpload) {
         const resolvedId = ownerClubUUID;
-        const ext = logoToUpload.file.type.includes('png')
+        const preparedLogo = await compressImageForUpload(logoToUpload.file, {
+          maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+        });
+        const ext = preparedLogo.type.includes('png')
           ? 'png'
-          : logoToUpload.file.type.includes('webp')
+          : preparedLogo.type.includes('webp')
             ? 'webp'
-            : logoToUpload.file.type.includes('gif')
+            : preparedLogo.type.includes('gif')
               ? 'gif'
               : 'jpg';
         const path = `club-logos/${resolvedId}-${Date.now()}.${ext}`;
         const { error: uploadErr } = await supabase.storage
           .from('club-assets')
-          .upload(path, logoToUpload.file, { contentType: logoToUpload.file.type });
+          .upload(path, preparedLogo, { contentType: preparedLogo.type || logoToUpload.file.type });
         if (uploadErr) throw uploadErr;
         uploadedPath = path;
         newLogoUrl =

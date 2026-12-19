@@ -3,8 +3,8 @@
 .action-controller-allin-paint {
   position: absolute;
   inset: 0;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center / 100% 100%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center / 100%
+    100% no-repeat;
   pointer-events: none;
 }
 .action-controller-paint {
@@ -177,7 +177,7 @@
   height: clamp(116px, 14vh, 160px);
   display: block;
   pointer-events: auto;
-  background: url('/assets/club-buttons/action-controller-v1/slider.webp') center / 100% 100%
+  background: url('/assets/club-buttons/action-controller-v1/slider-opt-v1.webp') center / 100% 100%
     no-repeat;
   filter: var(--controller-filter, none);
 }
@@ -339,8 +339,8 @@
   content: '';
   position: absolute;
   inset: -45% 0 0;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center / 100% 100%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center / 100%
+    100% no-repeat;
   clip-path: inset(64% 0 0);
 }
 .action-panel[data-controller-color] .raise-main--no-presets .action-controller-allin-paint {
@@ -367,8 +367,8 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') 5.06% 49.92% / 680.7%
-    397.7% no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') 5.06% 49.92% /
+    680.7% 397.7% no-repeat;
   clip-path: polygon(
     10.5% 0%,
     89.5% 0%,
@@ -419,14 +419,16 @@
   width: 38px;
   height: 38px;
   border: 0;
-  background: url('/assets/club-buttons/action-controller-v1/thumb.webp') center / contain no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/thumb-opt-v1.webp') center / contain
+    no-repeat;
   box-shadow: none;
 }
 .action-panel[data-controller-color] .raise-slider::-moz-range-thumb {
   width: 38px;
   height: 38px;
   border: 0;
-  background: url('/assets/club-buttons/action-controller-v1/thumb.webp') center / contain no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/thumb-opt-v1.webp') center / contain
+    no-repeat;
   box-shadow: none;
 }
 
@@ -483,8 +485,8 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center 90% / 106% 357%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center 90% / 106%
+    357% no-repeat;
   filter: hue-rotate(130deg);
 }
 

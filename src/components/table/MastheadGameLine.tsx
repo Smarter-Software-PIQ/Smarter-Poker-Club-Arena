@@ -77,14 +77,18 @@ export function MastheadGameLine({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
+  const fitRef = useRef<(() => void) | null>(null);
+  const fittedText = useRef<string | null>(null);
 
+  // One observer for the life of the line, not one per render.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const zone = el.parentElement;
-    if (!zone) return;
+    const zone = el?.parentElement;
+    if (!el || !zone) return;
+    let active = true;
 
     const fit = () => {
+      if (!active) return;
       /* Measure at the designed size, unwrapped, apply, then measure once
          more at the size just applied and correct. */
       el.style.setProperty('--fit', '1');
@@ -100,16 +104,33 @@ export function MastheadGameLine({
       }
       if (wrap) el.setAttribute('data-wrap', 'true');
     };
+    fitRef.current = fit;
 
-    fit();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(fit);
-    observer.observe(zone);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    observer?.observe(zone);
     if (typeof document !== 'undefined' && 'fonts' in document) {
       document.fonts.ready.then(fit).catch(() => undefined);
     }
-    return () => observer.disconnect();
-  }, [children]);
+    return () => {
+      active = false;
+      fitRef.current = null;
+      fittedText.current = null;
+      observer?.disconnect();
+    };
+  }, []);
+
+  /* MEASURED WHEN THE WORDS CHANGE, NOT WHEN THE TABLE RENDERS (2026-12-18).
+     `children` is a fresh array on every TablePage render, so an effect keyed
+     on it re-measured a line that had not changed on every action, timer tick
+     and chip. Each measurement forces the browser to restyle and lay out the
+     page on the spot: 42% of all main-thread work on a weak phone. Reading the
+     text costs neither. */
+  useLayoutEffect(() => {
+    const text = ref.current?.textContent ?? '';
+    if (text === fittedText.current) return;
+    fittedText.current = text;
+    fitRef.current?.();
+  });
 
   return (
     <span ref={ref} className={className}>

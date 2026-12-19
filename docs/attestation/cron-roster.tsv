@@ -4,7 +4,7 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 199
+# active: 200
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -280,6 +280,14 @@
 #     ruled Lightning game inside its 17:00-23:00 Chicago window (Dan
 #     2026-12-17) and pages when one is below 15 players or 2 tables. It
 #     repairs nothing. The argument is in that header.
+# 2026-12-18: 199 -> 200 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   ca-hetzner-network-watch-1m  * * * * *  scheduled by migration
+#     20261218173638 a_hetzner_suspension_is_paged_in_two_minutes: pages
+#     EngineUnreachableFromOutside after 2 minutes of failed outside health
+#     probes, naming whether Hetzner has blocked the servers' public IPs (the
+#     2026-12-18 account suspension went 5.5 hours unexplained), and warns when
+#     the ops Mac's Hetzner reading goes silent. It repairs nothing. The
+#     argument is in that header.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -329,6 +337,7 @@ ca-guard-defs-hourly	25 * * * *
 ca-guard-integrity-daily	15 * * * *
 ca-hand-fact-projection-receipts-retention	1-56/5 * * * *
 ca-hand-facts-prune-daily	40 5 * * *
+ca-hetzner-network-watch-1m	* * * * *
 ca-horse-claim-due-minute	1-59/2 * * * *
 ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *

@@ -6,9 +6,20 @@ import {
   reportExhaustedChunkLoad,
 } from '../../utils/lazyWithRetry';
 
+export interface ErrorBoundaryFallbackProps {
+  resetErrorBoundary: () => void;
+}
+
 interface Props {
   children: ReactNode;
-  fallback?: ReactNode;
+  fallback?: ReactNode | ((props: ErrorBoundaryFallbackProps) => ReactNode);
+  /**
+   * When any entry changes (compared via `Object.is`), a tripped boundary
+   * resets automatically so a transient crash on one route/table never bricks
+   * sibling routes or multi-table navigation for the rest of the session.
+   */
+  resetKeys?: ReadonlyArray<unknown>;
+  onReset?: () => void;
 }
 
 interface State {
@@ -46,6 +57,24 @@ class ErrorBoundary extends Component<Props, State> {
     reportError(error, 'ErrorBoundary', { componentStack: errorInfo.componentStack });
   }
 
+  componentDidUpdate(prevProps: Props) {
+    if (!this.state.hasError) return;
+    const prevKeys = prevProps.resetKeys;
+    const nextKeys = this.props.resetKeys;
+    if (!prevKeys || !nextKeys) return;
+    const keysChanged =
+      prevKeys.length !== nextKeys.length ||
+      nextKeys.some((key, index) => !Object.is(key, prevKeys[index]));
+    if (keysChanged) {
+      this.resetErrorBoundary();
+    }
+  }
+
+  resetErrorBoundary = () => {
+    this.props.onReset?.();
+    this.setState({ hasError: false, chunkRecovering: false });
+  };
+
   handleReload = () => {
     void hardReload(undefined, { force: true });
   };
@@ -53,6 +82,9 @@ class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       if (this.state.chunkRecovering) return null;
+      if (typeof this.props.fallback === 'function') {
+        return this.props.fallback({ resetErrorBoundary: this.resetErrorBoundary });
+      }
       // Custom fallback UI
       return (
         this.props.fallback || (
@@ -118,6 +150,24 @@ class ErrorBoundary extends Component<Props, State> {
                 }}
               >
                 <button
+                  type="button"
+                  onClick={this.resetErrorBoundary}
+                  style={{
+                    padding: '0.75rem 1.5rem',
+                    background: 'rgba(37, 99, 235, 0.85)',
+                    color: '#fff',
+                    border: '1px solid rgba(96, 165, 250, 0.45)',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    fontWeight: '500',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  Try Again
+                </button>
+                <button
+                  type="button"
                   onClick={this.handleReload}
                   style={{
                     padding: '0.75rem 1.5rem',

@@ -125,6 +125,10 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "reason": "a single follow-up recorded once on 2026-11-02 (issue #9413); no producer records it again, and the Z2 migration resolved that row after checking the live fn_ca_engine_release_stall_check declares v_open uuid"
     },
+    "hetzner-network-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_hetzner_network_report", "fn_ca_hetzner_network_watch"]
+    },
     "migration-install-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
