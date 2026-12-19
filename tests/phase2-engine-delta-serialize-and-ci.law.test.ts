@@ -23,6 +23,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -178,7 +179,7 @@ describe('LAW: Phase 2 Wave B — shared public frame pre-serialization, 32-even
 
       // Create a shallow clone (depth 1) and fetch 3 historical commit objects into .git/objects
       // while keeping the repository shallow and their ancestry cut by the shallow boundary.
-      execFileSync('git', ['clone', '-q', '--depth=1', `file://${originDir}`, shallowDir], {
+      execFileSync('git', ['clone', '-q', '--depth=1', pathToFileURL(originDir).href, shallowDir], {
         env: gitEnv,
       });
       for (const sha of historicalShas.slice(0, 3)) {
