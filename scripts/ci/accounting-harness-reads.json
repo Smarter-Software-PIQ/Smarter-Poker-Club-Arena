@@ -2078,6 +2078,7 @@
     "supabase/migrations/20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql",
     "supabase/migrations/20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql",
     "supabase/migrations/20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql",
+    "supabase/migrations/20261219192232_social_messages_conv_live_newest_index.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

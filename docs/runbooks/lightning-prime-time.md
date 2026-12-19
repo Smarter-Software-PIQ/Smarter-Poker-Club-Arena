@@ -1,8 +1,9 @@
 # Lightning Prime Time Runbook
 
-Owner ruling (Dan, 2026-12-17 20:49 Central): NLH 1/2 Lightning and PLO4 .25/.50
-Lightning run with **15+ players on 2+ tables, 5:00 PM to 11:00 PM Central,
-every day**. This runbook covers every alert that guards that window. Each
+Owner ruling (Dan, 2026-12-19 13:26 Central, superseding 2026-12-17 20:49):
+NLH .50/1.00 Lightning and PLO4 .50/1.00 Lightning run with **12–18 players
+(floor 14, target 18) on 2–3 six-max tables, 10:00 AM to 1:00 AM Central,
+every day of the week**. This runbook covers every alert that guards that window. Each
 Lightning alert names its section here in `financial_alerts.context.runbook`
 (`docs/runbooks/lightning-prime-time.md#<check>`, attached by
 `fn_lightning_alert_raise` since `20261219003904`).
@@ -12,23 +13,23 @@ every query below is a bounded read for `execute_sql`. Fixes go through a
 migration (`node scripts/new-migration.mjs "<what>"`) or an engine change and
 the 3-hourly cycle (merge 10-27 minutes after 1:10, 4:10, 7:10, 10:10).
 
-| Game                                  | `cash_games.id` (cluster)              |
-| ------------------------------------- | -------------------------------------- |
-| NLH 1/2 Lightning (Midway Union)      | `563279fc-c09a-48a6-b487-c4f34f289095` |
-| PLO4 .25/.50 Lightning (Midway Union) | `705270cd-03c2-40d9-8749-038f741a295c` |
+| Game                                | `cash_games.id` (cluster)              |
+| ----------------------------------- | -------------------------------------- |
+| NLH .50/1 Lightning (Midway Union)  | `57ca90e4-815e-4081-a5d2-1f10522d95c7` |
+| PLO4 .50/1 Lightning (Midway Union) | `f26f6efa-2470-49e7-8e96-6128f4d0cdb5` |
 
 ## The evening at a glance
 
-| Time (Central)        | What runs                                                                                      | Where it reports                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| every 5 min, any hour | `fn_lightning_prime_time_check` (cron `lightning-prime-time-check-5m`)                         | `prime_time_config`                               |
-| 3:17 PM               | Afternoon rehearsal of tonight's build (`lightning-afternoon-rehearsal.yml`; 3:47 PM backstop) | `evening_rehearsal`                               |
-| 3:30 PM               | Ramp starts (window minus `ramp_minutes`, 90)                                                  | `prime_time_ramp` from 4:30 PM                    |
-| 5:00 PM               | Window opens                                                                                   | `prime_time_floor` from 5:15 PM                   |
-| every 5 min           | `fn_cash_lightning_experience_rollup` (cron `lightning-experience-rollup-5m`)                  | `person_experience`                               |
-| every minute          | `fn_lightning_alert_sweep`                                                                     | `latency_regression`, `stranded_anchor_seat`, ... |
-| any time              | Backup certification of an engine candidate                                                    | `backup_certification`                            |
-| 11:15 PM              | Nightly report: `SELECT public.fn_lightning_prime_time_evening_report(NULL);`                  | the report                                        |
+| Time (Central)        | What runs                                                                                                   | Where it reports                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| every 5 min, any hour | `fn_lightning_prime_time_check` (cron `lightning-prime-time-check-5m`)                                      | `prime_time_config`                               |
+| 9:30 AM               | Ramp starts (window minus `ramp_minutes`, 30)                                                               | `prime_time_ramp` from 9:45 AM                    |
+| 10:00 AM              | Window opens (runs overnight until 1:00 AM next day; organic taper 1:00–2:00 AM; stays open if humans play) | `prime_time_floor` from 10:15 AM through 1:00 AM  |
+| 3:17 PM               | Afternoon rehearsal of tonight's build (`lightning-afternoon-rehearsal.yml`; 3:47 PM backstop)              | `evening_rehearsal`                               |
+| every 5 min           | `fn_cash_lightning_experience_rollup` (cron `lightning-experience-rollup-5m`)                               | `person_experience`                               |
+| every minute          | `fn_lightning_alert_sweep`                                                                                  | `latency_regression`, `stranded_anchor_seat`, ... |
+| any time              | Backup certification of an engine candidate                                                                 | `backup_certification`                            |
+| 1:15 AM               | Daily report: `SELECT public.fn_lightning_prime_time_evening_report(current_date - 1);`                     | the report                                        |
 
 Everything open right now:
 

@@ -1,0 +1,103 @@
+SMARTER POKER LEAD WATCHER: WHAT TO DO WHEN
+============================================
+Everything lives in this folder on the Mac Studio:  ~/.smarter-poker/lead-watcher
+One command fixes or restarts almost everything (safe to run any time):
+
+    bash ~/.smarter-poker/lead-watcher/install.sh
+
+WHAT IT DOES
+  Every 2.5 minutes it reads EVERY lead form on the Facebook Page (new forms are picked up by themselves). Each new lead is texted to 708-886-3172 (including a personal encrypted ?p= signup prefill link) and shown as
+  a banner on the Mac, once (no per-lead alert emails). Once a day after midnight (12:05 AM Central), it sends ONE End-of-Day Lead Verification Summary email to Daniel@Bekavactrading.com
+  with live Smarter.Poker signup/VIP conversion status, Meta daily ad spend (CPL/CPS), Meta-vs-Watcher reconciliation, tappable phone/SMS links, a CSV attachment, watcher health, and a Sunday weekly rollup.
+  If welcome emails are on, each real lead gets one welcome email (atomically deduplicated with World Hub and gated by a live signup-link health check), plus optional 24h & 72h follow-ups strictly for non-converters.
+  Each real lead is also added to the Smarter.Poker email list and mirrored to Meta CAPI CRM intake. Anyone who replies STOP or hard-bounces is permanently suppressed automatically; real human replies from known leads text you immediately.
+
+THE TEXTS YOU MAY GET AND WHAT THEY MEAN
+  New Smarter Poker lead ........ A real player filled in the form. Name, phone, email, time, ad.
+     "Check: ..." line .......... Something looks off (short phone, throwaway email). Still a real lead.
+     "Note: same email ..." ..... This person already submitted once. No second welcome email is sent.
+  TEST LEAD, NOT A REAL PLAYER .. The monthly self-test, or someone used Meta's test tool. Ignore.
+  Lead watcher daily report ..... Every morning after 8. If it does NOT arrive, the Mac is off or asleep.
+  LEAD WATCHER IS BLIND ......... Meta refused access. The text gives the reason. Usually the token:
+                                  generate a new System User token in Meta Business Settings (system user
+                                  "LeadAlerts", app "Smarter Poker Lead Alerts", never expires, six
+                                  permissions), open .env in this folder, delete the META_TOKEN line,
+                                  then run the installer and paste the new token ONCE.
+                                  EXCEPTION: "API access blocked" means Meta blocked the whole app. A new
+                                  token does NOT help. Sign in at developers.facebook.com as Daniel. If it says
+                                  "Account confirmation needed", click Confirm Account and enter the code
+                                  emailed to you (this fixed it in minutes on Dec 18, 2026). Otherwise open
+                                  Required Actions there and do what it asks.
+                                  Leads keep collecting at Meta and alert by themselves once it is lifted.
+  LEAD WATCHER CAN SEE AGAIN .... Fixed. Leads that arrived while blind are alerting now.
+  LEAD WATCHER HAS STOPPED ...... No checks for 15+ minutes. Run the installer.
+  LEAD WATCHER PROGRAM ERRORS ... A bug. Run the installer; if it repeats, ask Claude and mention errors.log.
+  LEAD WATCHER WAS OFF FOR A WHILE  The Mac slept or was off. It tells you the window it missed.
+  Lead watcher self-test PASSED/FAILED  Monthly proof that a lead still alerts exactly once.
+  Test welcome email sent/FAILED  Result of a requested test email.
+  LEAD WATCHER REPAIRED ITSELF .. The program file was damaged or a new version crashed. The watchdog put
+                                  the last good version back. Alerts continue. Tell Claude when convenient.
+  LEAD WATCHER PROGRAM IS DAMAGED The file is damaged and there was no good copy. Leads are NOT alerting.
+  LEAD WATCHER REPAIRED ITS SEEN LIST  Its memory of who was already alerted was damaged and was restored.
+                                  You may see a few repeats, marked as such. Nobody is emailed twice.
+  LEAD ALERTS ARE NOT GETTING THROUGH  Texts (or another route) failed 3 checks running. Open Messages on
+                                  the Mac and check it is signed in. Leads are saved and re-sent after.
+  WELCOME EMAILS ARE FAILING .... The mailbox refused to send, usually a changed password. Delete the
+                                  SMTP_PASSWORD line in .env and run the installer. Leads wait up to 3 days.
+  LEADS ARE NOT REACHING THE MARKETING LIST  The database refused or was unreachable. Leads wait on the
+                                  Mac and are added automatically once it works. Ask Claude if it lasts.
+  A LEAD FORM CANNOT BE READ .... One form (or the list of forms) was refused 3 checks running. Other forms
+                                  still alert. Check Leads Center in Meta Business Suite; ask Claude if it lasts.
+  STOP REPLIES ARE NOT BEING PROCESSED  The Support inbox could not be read (usually a changed mailbox
+                                  password). Until fixed, check the inbox by hand for people saying STOP.
+  WELCOME EMAIL BLOCKED ......... The email failed its own quality check (missing logo, link, lower-case
+                                  word...). It goes to nobody until fixed. Ask Claude.
+
+USEFUL COMMANDS (Terminal)
+  Health check ............ python3 ~/.smarter-poker/lead-watcher/lead_watcher.py doctor
+  What has happened ....... python3 ~/.smarter-poker/lead-watcher/lead_watcher.py show
+  Run the self-test now ... python3 ~/.smarter-poker/lead-watcher/lead_watcher.py selftest
+  Preview end-of-day email  python3 ~/.smarter-poker/lead-watcher/lead_watcher.py eod --dry-run
+  Send yourself the welcome email:
+      echo you@example.com > ~/.smarter-poker/lead-watcher/send_test_email
+  Stop everything:
+      launchctl bootout gui/$(id -u)/poker.smarter.leadwatcher
+      launchctl bootout gui/$(id -u)/poker.smarter.leadwatchdog
+
+SETTINGS (the file .env in this folder; one NAME=value per line)
+  WELCOME_EMAIL=on or off ...... automatic welcome email to new leads
+  CHANNELS=mac,imessage ........ add ",email" for a backup copy of each alert by email
+  ALERT_EMAIL_TO=you@... ....... where that backup copy goes
+  EOD_SUMMARY_EMAIL_TO=you@... . destination for the once-a-day end-of-day lead verification summary email (defaults to NOTICE_EMAIL_TO)
+  EOD_SUMMARY_HOUR=0 ........... 0 = 12:05 AM Central for the completed day; 1-23 = same-day hour; 24 = off
+  EOD_INCLUDE_AD_SPEND=on ...... include read-only Meta daily ad spend (CPL & Cost-Per-Signup) in EOD/weekly emails
+  DAILY_REPORT_EMAIL=off ....... keeps EOD as strictly the one daily email (errors/outages still email immediately)
+  PREFILL_LINK_API=https://... . World Hub endpoint that mints zero-PII encrypted ?p= signup links for leads
+  FOLLOWUP_EMAILS=on or off .... automatic 24h & 72h follow-up emails strictly for leads who have not signed up yet
+  REPLY_ALERTS=on or off ....... instant text alert when a known lead sends a real human reply to Support@Smarter.Poker
+  IMESSAGE_TO=+17088863172 ..... the phone that gets the texts
+  POSTAL_ADDRESS=... ........... shown at the bottom of the welcome email
+  LIST_SYNC=on, auto or off .... adding leads to the email list and processing STOP replies
+                                 (auto: waits quietly until the list answers, then acts like on)
+  LEAD_SYNC_KEY ................ secret that lets this Mac use ONLY the three lead-list functions in the
+                                 database. Never share it. To cut it off, Claude revokes it in the database.
+  Change the mailbox password: delete the SMTP_PASSWORD line, run the installer.
+
+RULE FOR ANYONE CHANGING THIS PROGRAM (including Claude)
+  1. Run the test suite first:  python3 test_run.py   All groups must pass.
+  2. Copy the new lead_watcher.py in. Do not touch lead_watcher.good.py; the program updates it itself
+     only after a clean run, and the watchdog uses it to undo a bad version.
+  3. Read checks.log after the next check and confirm an "ok" line and an empty errors.log.
+
+WHAT IS STORED
+  In the database: each real lead's name, email, phone, ad and time (private table, not readable from the
+  website), and their email on the email list. Phones are NOT added to any text-message list: the form
+  does not ask permission to text them, and texting people marketing without that permission is unlawful.
+  seen.db ...... lead IDs, times, ad names, a scrambled fingerprint of each email. No names/emails/phones.
+  alerts.log ... the alert text. Deleted automatically after 30 days.
+  backups/ ..... daily copy of seen.db, last 7 kept.
+  .env ......... the Meta token and mailbox password. Never share or paste this file anywhere.
+
+KEEP IT ALIVE
+  The Mac must be on, awake and logged in. Set it to never sleep (System Settings > Energy).
+  Nothing on the Mac can warn you if the Mac itself loses power; the missing morning report is the sign.

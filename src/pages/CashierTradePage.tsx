@@ -98,6 +98,7 @@ import {
  */
 
 import { useRecentRecipients } from '../hooks/useRecentRecipients';
+import { readClubMinCashoutSetting } from '../lib/clubMinCashout';
 import CashoutRequestModal from '../components/wallet/CashoutRequestModal';
 import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
@@ -1699,6 +1700,7 @@ function CashierTradeWorkspace() {
     setAmount('');
     setActiveCashier(null);
     setShowCashoutRequest(false);
+    setClubMinCashout(null);
     setCashierPreset(null);
     setTransferFailures([]);
     setTransferRecovery(null);
@@ -2725,6 +2727,17 @@ function CashierTradeWorkspace() {
 
   const { addRecipient } = useRecentRecipients(user?.id, clubUuid, 'cashier');
   const [showCashoutRequest, setShowCashoutRequest] = useState(false);
+  const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
+  useEffect(() => {
+    if (!showCashoutRequest || !clubUuid || !user?.id) return;
+    let alive = true;
+    void readClubMinCashoutSetting(clubUuid).then((setting) => {
+      if (alive) setClubMinCashout(setting ? setting.minCashout : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [showCashoutRequest, clubUuid, user?.id]);
 
   const rosterById = useMemo(() => new Map(downline.map((row) => [row.userId, row])), [downline]);
 
@@ -7316,6 +7329,7 @@ function CashierTradeWorkspace() {
           playerId={user.id}
           clubId={clubUuid}
           currentBalance={loading ? null : myBalance}
+          minCashout={clubMinCashout}
           onComplete={() => void loadClub(true)}
         />
       )}

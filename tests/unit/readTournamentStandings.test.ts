@@ -14,9 +14,11 @@ vi.mock('../../src/lib/supabase', () => ({
       let offset = 0;
       let cursor: string | null = null;
       let limit = 1000;
+      let head = false;
       const q: any = {
-        select: (_projection: string, opts?: unknown) => {
+        select: (_projection: string, opts?: { count?: string; head?: boolean }) => {
           fx.selectOptions.push(opts);
+          head = opts?.head === true;
           return q;
         },
         abortSignal: (signal: AbortSignal) => {
@@ -39,6 +41,11 @@ vi.mock('../../src/lib/supabase', () => ({
           return q;
         },
         then: (resolve: any) => {
+          if (head) {
+            return Promise.resolve({ data: null, error: null, count: fx.rows.length }).then(
+              resolve
+            );
+          }
           if (cursor !== null) offset = fx.rows.findIndex((row) => row.id > cursor);
           if (offset < 0) offset = fx.rows.length;
           fx.requests.push(offset);
@@ -145,17 +152,31 @@ it('aborts a retired archive page without returning its partial standings', asyn
 });
 
 describe('standings query cost (2026-12-14)', () => {
-  it('omits extra exact-count PostgREST work by default and opts in only when requested', async () => {
+  it('omits extra exact-count PostgREST work on < pageSize fields and uses head:true only when saturated', async () => {
     fx.rows = [{ id: '00000001', chips: 500 }];
     const defaultResult = await readTournamentStandings('mtt', 'id, chips', true);
     expect(defaultResult.count).toBe(1);
+    expect(defaultResult.truncated).toBe(false);
     expect(fx.selectOptions[0]).toBeUndefined();
 
     const exactResult = await readTournamentStandings('mtt', 'id, chips', true, undefined, {
       includeExactCount: true,
     });
     expect(exactResult.count).toBe(1);
-    expect(fx.selectOptions[1]).toEqual({ count: 'exact' });
+    expect(exactResult.truncated).toBe(false);
+    expect(fx.selectOptions[1]).toBeUndefined();
+
+    fx.selectOptions = [];
+    fx.rows = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i).padStart(8, '0'),
+      chips: i,
+    }));
+    const multiExact = await readTournamentStandings('mtt-big', 'id, chips', true, undefined, {
+      includeExactCount: true,
+    });
+    expect(multiExact.count).toBe(1001);
+    expect(multiExact.truncated).toBe(false);
+    expect(fx.selectOptions).toEqual([undefined, { count: 'exact', head: true }, undefined]);
   });
 
   it('deduplicates concurrent identical in-flight reads while isolating per-caller AbortSignals', async () => {
