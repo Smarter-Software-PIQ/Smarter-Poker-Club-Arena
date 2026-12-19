@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude-doubledeal/fix/double-deal-detector-reads-lightning",
+  "feature": "fn_detect_double_dealing reads Lightning by instance",
+  "holder": "claude-doubledeal-20261218",
+  "claimedAt": "2026-12-19T00:42:22.410Z",
+  "renewedAt": "2026-12-19T00:42:22.410Z",
+  "expiresAt": "2026-12-19T04:42:22.410Z"
+}
