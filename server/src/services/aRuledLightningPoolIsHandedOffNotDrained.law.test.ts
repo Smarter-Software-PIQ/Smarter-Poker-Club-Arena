@@ -123,7 +123,7 @@ describe('the fleet refills a ruled pool on the departure', () => {
   };
 
   it('a vacate at a ruled table starts a pass within seconds, not the next cycle', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-18T23:00:00Z') });
     const { self, launched } = fakeFleet();
     self.seatVacated('anchor-1');
     self.seatVacated('anchor-1');
@@ -133,7 +133,7 @@ describe('the fleet refills a ruled pool on the departure', () => {
   });
 
   it('a vacate at any other table changes nothing', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-18T23:00:00Z') });
     const { self, launched } = fakeFleet();
     self.seatVacated('some-classic-table');
     vi.advanceTimersByTime(60_000);
@@ -141,7 +141,7 @@ describe('the fleet refills a ruled pool on the departure', () => {
   });
 
   it('a vacate during a running pass is owed to the end of that pass', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-18T23:00:00Z') });
     const { self, launched } = fakeFleet({ seeding: true });
     self.seatVacated('anchor-1');
     vi.advanceTimersByTime(60_000);
@@ -153,7 +153,7 @@ describe('the fleet refills a ruled pool on the departure', () => {
   });
 
   it('a pass is never started sooner than the minimum gap after the last one', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-18T23:00:00Z') });
     const { self, launched } = fakeFleet({ lastSeedStartedAt: Date.now() });
     self.seatVacated('anchor-1');
     vi.advanceTimersByTime(HorseFleetManager.LIGHTNING_REFILL_MIN_GAP_MS - 1);
