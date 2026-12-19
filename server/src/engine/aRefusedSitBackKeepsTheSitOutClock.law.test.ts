@@ -16,7 +16,7 @@
  *      runs and cashes the seat out;
  *   2. the database no longer refuses that I'm Back: a sitting-out anchor with
  *      no pool session is entered through fn_lightning_pool_enter
- *      (20261219002107), and only a refusal of that door raises.
+ *      (20261219020347), and only a refusal of that door raises.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -152,16 +152,18 @@ describe('a sit-back the database refused leaves the seat on the sit-out clock',
   });
 });
 
-describe('20261219002107: I am back on a Lightning anchor with no pool enters the pool', () => {
+describe('20261219020347: a sitting-out Lightning anchor rejoins the pool on I am back', () => {
   const dir = resolve(__dirname, '../../../supabase/migrations');
   const file = readdirSync(dir).find((f) =>
-    f.startsWith('20261219002107_im_back_on_a_lightning_anchor_with_no_pool_enters_the_pool')
+    f.startsWith('20261219020347_a_sitting_out_lightning_anchor_rejoins_the_pool_on_im_back')
   );
   const sql = file ? readFileSync(resolve(dir, file), 'utf8') : '';
 
   it('exists, proves itself on line 1, and pins its pre-image and the door it calls', () => {
     expect(file).toBeTruthy();
     expect(sql.split('\n')[0]).toMatch(/^-- @live-proof: /);
+    // Production records 20261219002107 as "scheduled_job_watch": never that version.
+    expect(dir && readdirSync(dir).some((f) => f.startsWith('20261219002107_'))).toBe(false);
     expect(sql).toContain("old_hash constant text := 'd95782478bbc68e0ddbe7bef14202714'");
     expect(sql).toContain("door_hash constant text := '06e7a46998d41e36792f61bcf4b5066a'");
     expect(sql).toContain('sitback_pool_postimage_changed');

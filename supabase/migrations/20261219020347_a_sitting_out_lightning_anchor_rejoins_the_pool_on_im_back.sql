@@ -1,5 +1,9 @@
 -- @live-proof: strpos(pg_get_functiondef('public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure), 'pool_id := public.fn_lightning_pool_enter(seat.id);') > 0 AND strpos(pg_get_functiondef('public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure), E'IF pool_id IS NULL THEN RAISE EXCEPTION ''SESSION_CHANGED'' USING ERRCODE=''P2S02''; END IF;\n    IF (public.fn_rg_require_not_excluded') = 0
--- 20261219002107_im_back_on_a_lightning_anchor_with_no_pool_enters_the_pool
+-- 20261219020347_a_sitting_out_lightning_anchor_rejoins_the_pool_on_im_back
+--
+-- (First reserved as 20261219002107; production already records that version
+-- as "scheduled_job_watch", installed outside the repo in the same second, so
+-- the installer would have skipped this file as ALREADY-APPLIED. Moved here.)
 --
 -- I'M BACK ON A LIGHTNING ANCHOR WITH NO POOL SESSION ENTERS THE POOL
 -- (2026-12-18).
@@ -60,7 +64,7 @@ DECLARE
   -- md5(pg_get_functiondef) as production holds it (2026-12-18, read-only).
   old_hash constant text := 'd95782478bbc68e0ddbe7bef14202714';
   -- md5(pg_get_functiondef) after this file, measured on the schema-only copy.
-  new_hash constant text := '584313fb336d8653569393ecbd4b7a3f';
+  new_hash constant text := 'f2f73b973249e0b1d5744cf71086f8c6';
   -- fn_lightning_pool_enter, the door this now calls, as production holds it.
   door_hash constant text := '06e7a46998d41e36792f61bcf4b5066a';
 
@@ -69,7 +73,7 @@ DECLARE
     || E'    IF pool_id IS NULL THEN RAISE EXCEPTION ''SESSION_CHANGED'' USING ERRCODE=''P2S02''; END IF;\n';
   a_new constant text :=
        E'  IF cluster IS NOT NULL AND NOT p_sitting_out THEN\n'
-    || E'    -- 20261219002107: a sitting-out anchor with no open pool session (it sat\n'
+    || E'    -- 20261219020347: a sitting-out anchor with no open pool session (it sat\n'
     || E'    -- out before the conversion, which enters only seats that are playing)\n'
     || E'    -- is entered below through fn_lightning_pool_enter. Refused as before:\n'
     || E'    -- a seat that is not sitting out, or one barred from this game.\n'
@@ -100,7 +104,7 @@ DECLARE
        E'    SELECT ps.id INTO pool_id FROM public.lightning_pool_session ps\n'
     || E'      WHERE ps.cluster_id=cluster AND ps.anchor_seat_id=seat.id AND ps.player_id=p_user_id\n'
     || E'        AND ps.exited_at IS NULL;\n'
-    || E'    -- 20261219002107: I''m Back with no open pool session enters the pool here,\n'
+    || E'    -- 20261219020347: I''m Back with no open pool session enters the pool here,\n'
     || E'    -- through the pool door and its every gate. Refused: SESSION_CHANGED, and\n'
     || E'    -- the sit-back above rolls back with it (never playing without a pool).\n'
     || E'    IF NOT p_sitting_out AND pool_id IS NULL THEN\n'

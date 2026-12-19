@@ -25,7 +25,7 @@ was never part of that refusal, and the check is unchanged.
 
 **Fix, held two ways.**
 
-1. `20261219002107`: I'm Back on a Lightning anchor that is sitting out with no
+1. `20261219020347`: I'm Back on a Lightning anchor that is sitting out with no
    open pool session clears the sit-out and enters the pool through
    `fn_lightning_pool_enter` (every gate: responsible gaming, restrictions,
    closed joins, the open cash session, live eligibility) in the same
@@ -43,3 +43,14 @@ was never part of that refusal, and the check is unchanged.
 
 Law: `server/src/engine/aRefusedSitBackKeepsTheSitOutClock.law.test.ts` (fails
 on the old engine; pins the migration's shape).
+
+**A version production already held.** The fix was first reserved as
+`20261219002107`, the same second another lane installed `scheduled_job_watch`
+straight into production under that version (no file in the repo). The installer
+answers "already installed?" by version, so the fix would have merged and been
+skipped as ALREADY-APPLIED, and the window rehearsal skipped it for the same
+reason. It moved to `20261219020347`, and
+`scripts/ci/check-migration-version-free-in-production.mjs` now refuses, in the
+window rehearsal's ordinary job before merge, any migration whose version
+production records under another name (law:
+`tests/a-migration-version-production-holds-for-another-is-not-free.law.test.ts`).
