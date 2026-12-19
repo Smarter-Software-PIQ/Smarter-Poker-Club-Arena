@@ -20,6 +20,10 @@
  *  5. The CSS base sizes were lowered as side effects of other fixes
  *     (#10796: 2.1 -> 1.7 for nine-seat) with no test reading them, and the
  *     browser checks asserted only "bigger than 1x".
+ *  6. (2026-12-18) The full-ring art was matched to whoever sat in the bottom
+ *     chair. With that chair open on a watched CASH table the match fell back
+ *     to a side chair's compact 52px slot, so one player standing up shrank
+ *     all eight portraits from 140 to 88.4. Only tournaments were handled.
  *
  * The approved sizes live in src/components/table/mobileAvatarSize.ts. Making
  * one smaller means editing that file and this law in the same commit, on
@@ -35,7 +39,10 @@ import {
   SIX_SEAT_PHONE_BUST_SCALE,
   SIX_SEAT_SPECTATOR_PHONE_BUST_SCALE,
 } from '../src/components/table/mobileAvatarSize';
-import { fixedRailBustLimit } from '../src/components/table/opponentAvatarLayout';
+import {
+  createOpponentAvatarLayout,
+  fixedRailBustLimit,
+} from '../src/components/table/opponentAvatarLayout';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -141,6 +148,88 @@ describe('LAW: phone avatars never ratchet smaller', () => {
     expect(fixedRailBustLimit(narrow, 60, viewport, board, 2)).toBe(1);
     expect(fixedRailBustLimit(narrow, 60, viewport, board, 2, Infinity)).toBeGreaterThan(1);
   });
+
+  it.each(['', ' table-page--tournament'])(
+    'an open bottom chair never shrinks the full ring (page class "table-page%s")',
+    async (format) => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+        () =>
+          ({
+            drawImage: () => {},
+            getImageData: () => ({ data: new Uint8ClampedArray(50 * 50 * 4).fill(255) }),
+          }) as unknown as CanvasRenderingContext2D
+      );
+      // The slots SeatSlot.css declares on a 528px felt: the bottom chair is
+      // 0.158 of the felt (a third larger again in a tournament, which the
+      // match divides back out), every other chair its compact 52px.
+      const FELT = 528;
+      const bottomSlot = FELT * 0.158 * (format ? 4 / 3 : 1);
+      const scales = async (bottomSeated: boolean) => {
+        const chair = (bottom: boolean, n: number) =>
+          `<div class="seat-wrapper${bottom ? ' seat-wrapper--hero' : ''}">` +
+          (bottom && !bottomSeated
+            ? '<div class="seat seat--empty"></div>'
+            : `<div class="seat" data-player-id="p${n}"><div class="seat__avatar seat__avatar--bust" style="height:${bottom ? bottomSlot : 52}px"><img class="seat__avatar-img" /></div></div>`) +
+          '</div>';
+        const page = document.createElement('div');
+        page.className = `table-page${format}`;
+        page.dataset.seats = '9';
+        page.dataset.hero = 'false';
+        page.innerHTML = `<div class="table-scaler">${[0, 1, 2].map((n) => chair(n === 0, n)).join('')}</div>`;
+        document.body.append(page);
+        const scaler = page.querySelector<HTMLElement>('.table-scaler')!;
+        Object.defineProperty(scaler, 'clientWidth', { configurable: true, value: FELT });
+        for (const image of page.querySelectorAll<HTMLImageElement>('img')) {
+          const slot = parseFloat(image.closest<HTMLElement>('.seat__avatar')!.style.height);
+          image.src = 'https://example.invalid/open-bottom-chair.webp';
+          for (const [name, value] of Object.entries({
+            complete: true,
+            naturalWidth: 50,
+            naturalHeight: 50,
+            offsetWidth: slot,
+            offsetHeight: slot,
+          }))
+            Object.defineProperty(image, name, { configurable: true, value });
+        }
+        const layout = createOpponentAvatarLayout(
+          scaler,
+          page,
+          { key: '', shifts: new WeakMap() },
+          vi.fn()
+        );
+        try {
+          layout.prepare();
+          await Promise.resolve();
+          await Promise.resolve();
+          layout.prepare();
+          return Array.from(
+            page.querySelectorAll<HTMLElement>(
+              '.seat-wrapper:not(.seat-wrapper--hero) .seat__avatar'
+            )
+          ).map((avatar) => Number(avatar.style.getPropertyValue('--sp-opponent-art-scale')));
+        } finally {
+          layout.stop();
+          page.remove();
+        }
+      };
+      try {
+        const open = await scales(false);
+        expect(open).toHaveLength(2);
+        for (const scale of open) expect(scale).toBeCloseTo((FELT * 0.158) / 52, 4);
+        expect(open, 'the same size whether or not the bottom chair is taken').toEqual(
+          await scales(true)
+        );
+      } finally {
+        canvas.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 
   it('the locked size is chosen from permanent geometry, never from a moment of play', () => {
     const source = read(ENLARGE);

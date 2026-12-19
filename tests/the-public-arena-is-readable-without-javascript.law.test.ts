@@ -124,7 +124,10 @@ describe('the public arena is readable without JavaScript', () => {
     });
     // The landing is a sibling BEFORE #root, with #root hidden while it exists.
     expect(landing).toContain('<div id="prerender-landing" data-prerender="landing">');
-    expect(landing).toMatch(/body:has\(#prerender-landing\) #root\{display:none\}/);
+    expect(landing).toContain('#prerender-landing ~ #root{display:none}');
+    // The shell serves every table: a page-level :has() there restyles the whole
+    // page on every change (tests/a-weak-phone-can-always-act.law.test.ts).
+    expect(landing).not.toContain(':has(');
     expect(landing.indexOf('id="prerender-landing"')).toBeLessThan(
       landing.indexOf('<div id="root"></div>')
     );

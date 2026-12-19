@@ -3125,19 +3125,26 @@ groups:
       # deliveries fail. This says why, from the same host, using the probe
       # collect-monitoring-health.sh already runs every minute.
       #
-      # TWO RULES, ONE NAME (2026-12-18, incidents e2e05fc7 and e3a900aa). The
+      # THREE RULES, ONE NAME (2026-12-18, incidents e2e05fc7 and e3a900aa). The
       # probe has two ends. When the hosting provider cut engine-01 off for an
       # unpaid invoice, this alert told the owner smarter.poker was down while
       # it was serving players. The first rule covers a host that still reaches
-      # the rest of the internet; the second covers a host that reaches nothing.
-      # They cannot fire together, and a missing control reading keeps the
-      # first rule, so an unknown never silences the alarm. The shared name
-      # keeps one route, one owner and one incident class.
+      # and resolves the rest of the internet; the second a host that reaches
+      # nothing; the third a host whose name lookups are broken. They cannot
+      # fire together, and a missing control reading keeps the first rule, so
+      # an unknown never silences the alarm. The shared name keeps one route,
+      # one owner and one incident class.
+      #
+      # THE FIVE MINUTES ARE COUNTED ON EACH READING, NOT ON THE COMBINATION.
+      # With `for: 5m` on the combination, a connection that came back for one
+      # minute in five moved the alarm between rules and restarted both holds,
+      # so a smarter.poker that never answered raised nothing at all.
       - alert: WorldHubUnreachableFromMonitoring
         expr: |
-          smarter_poker_web_health_collect_ok == 0
-          unless smarter_poker_monitoring_host_egress_ok == 0
-        for: 5m
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+        for: 1m
         labels:
           severity: critical
           component: web
@@ -3163,9 +3170,9 @@ groups:
 
       - alert: WorldHubUnreachableFromMonitoring
         expr: |
-          smarter_poker_web_health_collect_ok == 0
-          and smarter_poker_monitoring_host_egress_ok == 0
-        for: 5m
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
         labels:
           severity: critical
           component: web
@@ -3186,6 +3193,50 @@ groups:
             automatically within 30 minutes of payment. Do not reboot, rebuild
             or change the address of a server for that. If only engine-01 is
             dark, it is that server's network or firewall.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_dns
+        annotations:
+          summary: 'The game server (engine-01) has internet but cannot look up any website name, so no alert can reach the inbox. This does not mean smarter.poker is down.'
+          description: |
+            For at least 5 minutes engine-01 resolved neither smarter.poker nor
+            dns.google (smarter_poker_monitoring_host_dns_ok 0) while the
+            address 1.1.1.1 still answered it. The fault is engine-01's name
+            server configuration or its provider's resolvers, not Vercel and
+            not the smarter.poker registration. The engine reaches its database
+            by name too, so check /health next. Read the resolver state on the
+            host with `resolvectl status` (read-only).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # A PROBE THAT STOPS IS NOT A PROBE THAT PASSES (2026-12-18). Every rule
+      # above reads the last value written. If the collector stops writing it,
+      # that value stays on the board and all of them go quiet or stay lit.
+      - alert: RoadProbeMetricsStale
+        expr: |
+          time() - smarter_poker_web_health_collected_timestamp_seconds > 600
+          or absent(smarter_poker_web_health_collected_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: 'The check that tells whether alerts can reach the inbox has not reported for over ten minutes'
+          description: |
+            collect-monitoring-health.sh writes
+            smarter_poker_web_health.prom every minute on engine-01, before it
+            reads anything else. While it is stale, VercelDeploymentFailed and
+            WorldHubUnreachableFromMonitoring are judging an old reading. Check
+            club-arena-money-health.timer, free space under
+            /var/lib/node-exporter-textfile, and that service's journal.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
   - name: monitoring-canary

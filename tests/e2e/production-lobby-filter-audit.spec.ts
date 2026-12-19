@@ -959,10 +959,11 @@ async function assertLobbyControlsInsidePaint(page: Page) {
               );
               const art = getComputedStyle(button, '::before');
               const wrongFrame = family
-                ? !art.borderImageSource.includes('chrome-arena-controls-v1/filter-plate.png') ||
-                  art.borderImageSlice !== '0 330 fill'
+                ? !art.borderImageSource.includes(
+                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
+                  ) || art.borderImageSlice !== '0 330 fill'
                 : !getComputedStyle(button).backgroundImage.includes(
-                    'chrome-arena-controls-v1/filter-plate.png'
+                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
                   );
               const scaleY = parseFloat(art.height) / 724;
               const widths = art.borderImageWidth
@@ -2940,10 +2941,7 @@ test('sticky lobby controls and cross-tab sorting remain accessible and durable'
   expect(allBaseline.length).toBeGreaterThan(0);
   const quick = page.locator('.lobby-refinements');
   await selectLobbyStatus(quick, 'Running');
-  await expect(lobbyStatusOption(quick, 'Running')).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
+  await expect(lobbyStatusOption(quick, 'Running')).toHaveAttribute('aria-pressed', 'true');
   const expectedRunning = allBaseline.filter((id) =>
     ['RUNNING', 'IN_PROGRESS'].includes(text(h.rawRows.get(id)?.status).toUpperCase())
   );

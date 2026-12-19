@@ -78,8 +78,13 @@ describe('a feeder the hourly cap would refuse is not opened', () => {
   });
 
   it('the admission the helper mirrors still asks the same new-table question', () => {
+    // Only a migration that writes the body counts: a GRANT, REVOKE or COMMENT
+    // ON FUNCTION (20261218212220 re-states the grants after an in-place patch)
+    // defines nothing, and picking it made this law read a file with no body.
     const defs = migrationCorpus().filter((m) =>
-      /FUNCTION\s+public\.fn_cash_hourly_table_admissions\s*\(/i.test(m.sql)
+      /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+public\.fn_cash_hourly_table_admissions\s*\(/i.test(
+        m.sql
+      )
     );
     const latest = defs.at(-1);
     expect(latest, 'fn_cash_hourly_table_admissions has a defining migration').toBeTruthy();

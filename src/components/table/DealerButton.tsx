@@ -582,6 +582,8 @@ export function DealerButton({
     return () => clearTimeout(t);
   }, [dealerVisualIndex, isVisible, playSounds]);
 
+  const placementCache = useRef<{ key: string; at: Pos } | null>(null);
+
   if (!isVisible || dealerVisualIndex < 0 || dealerVisualIndex >= seatPositions.length) {
     return null;
   }
@@ -613,24 +615,45 @@ export function DealerButton({
     stageWidth ?? (typeof window === 'undefined' ? undefined : window.innerWidth);
   const dealerIsHeroOccupant =
     heroVisualIndex !== undefined ? dealerVisualIndex === heroVisualIndex : isHeroSeat(pos);
-  const { x: btnX, y: btnY } = dealerButtonPositionClearOfSeat(
-    pos,
-    scalerSize ?? undefined,
-    effectiveStageW === undefined
-      ? undefined
-      : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
-          seats: seatPositions.length,
-          canvasHeightPx: scalerSize?.h,
-          tournament,
-          portraitViewport: scalerSize?.portraitViewport,
-          landscape: scalerSize?.landscape,
-        }),
-    // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
-    // position that reads as another player's button. This component is
-    // already handed every seat; the constraint just needed to be given them.
-    seatPositions,
-    { tournament, stageWidth: effectiveStageW, heroVisualIndex }
-  );
+  /* SEARCHED WHEN AN INPUT CHANGES, NOT ON EVERY RENDER (2026-12-18). The
+     search walks up to ten thousand felt points, and the table renders for
+     every action, timer tick and chip while the button stands still. On a weak
+     phone that repeated search was 15% of all main-thread work. The key is
+     every value the pure function reads, so a hit is the same answer. */
+  const viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+  const placementKey = JSON.stringify([
+    dealerVisualIndex,
+    seatPositions.map(({ x, y }) => [x, y]),
+    scalerSize,
+    effectiveStageW,
+    viewportWidth,
+    heroVisualIndex,
+    tournament,
+  ]);
+  if (placementCache.current?.key !== placementKey) {
+    placementCache.current = {
+      key: placementKey,
+      at: dealerButtonPositionClearOfSeat(
+        pos,
+        scalerSize ?? undefined,
+        effectiveStageW === undefined
+          ? undefined
+          : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
+              seats: seatPositions.length,
+              canvasHeightPx: scalerSize?.h,
+              tournament,
+              portraitViewport: scalerSize?.portraitViewport,
+              landscape: scalerSize?.landscape,
+            }),
+        // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
+        // position that reads as another player's button. This component is
+        // already handed every seat; the constraint just needed to be given them.
+        seatPositions,
+        { tournament, stageWidth: effectiveStageW, heroVisualIndex }
+      ),
+    };
+  }
+  const { x: btnX, y: btnY } = placementCache.current.at;
 
   // Only position is inlined — every other visual property lives on the
   // `.dealer-button` CSS class so theme tokens, drop-in animation, and the

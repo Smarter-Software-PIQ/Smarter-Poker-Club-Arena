@@ -1626,8 +1626,10 @@ export function createOpponentAvatarLayout(
     // ring, cancelling the hero's gain on the actual painted character.
     // An empty bottom chair still has the seated table's full-size slot.
     // A side chair supplies the decoded artwork, never its compact diameter.
-    const observerReference =
-      !anchor && fixedPhoneRail() && page.classList.contains('table-page--tournament');
+    // Cash and tournament alike (2026-12-18): this asked for a tournament, so
+    // a watched cash table whose bottom chair opened matched the whole ring to
+    // a 52px side slot and painted 88.4px portraits against the 140px floor.
+    const observerReference = !anchor && fixedPhoneRail();
     const referenceGain = observerReference
       ? Math.min(124, Math.max(50, scaler.clientWidth * 0.158)) /
         parseFloat(getComputedStyle(hero.closest('.seat__avatar')!).height)

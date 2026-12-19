@@ -127,6 +127,12 @@ const promoLightningStep = {
   'working-directory': '.',
   run: 'python3 -B scripts/ci/test-a-promo-player-lightning-hand-settles-postgres.py',
 };
+const doubleDealStep = {
+  name: 'A double deal is found inside Lightning and an ordinary evening is silent',
+  if: 'matrix.shard == 2',
+  'working-directory': '.',
+  run: 'python3 -B scripts/ci/test-double-deal-detector-postgres.py',
+};
 const exactServerBuildStep = {
   name: 'Build the exact server tree (as engine prequalification does)',
   if: 'matrix.shard == 2',
@@ -180,10 +186,14 @@ const normalizeHourlyCashAddition = (job: { steps: Array<Record<string, unknown>
   // (20261124162105): pinned exactly, then removed with the other four.
   expect(job.steps[index + 4]).toStrictEqual(promoLightningStep);
   expect(job.steps.filter((step) => step.name === promoLightningStep.name)).toHaveLength(1);
-  expect(job.steps[index + 5]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
-  // Pin these exact added proofs; remove hourly/called/demand-hold/owed/promo and exactServerBuildStep
-  // while preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
-  job.steps.splice(index, 5);
+  // The double deal detector proof rides directly behind it (20261219003146): pinned
+  // exactly, then removed with the others.
+  expect(job.steps[index + 5]).toStrictEqual(doubleDealStep);
+  expect(job.steps.filter((step) => step.name === doubleDealStep.name)).toHaveLength(1);
+  expect(job.steps[index + 6]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
+  // Pin these exact added proofs; remove hourly/called/demand-hold/owed/promo/double-deal and
+  // exactServerBuildStep while preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
+  job.steps.splice(index, 6);
   job.steps.splice(index - 2, 1);
 };
 

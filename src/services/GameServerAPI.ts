@@ -34,6 +34,8 @@ const GAME_SERVER_URL =
 
 /** An outage must not leave an HTTP action waiting forever before fetch starts. */
 const ENGINE_AUTH_WAIT_MS = 15_000;
+/** Validity a stored token must have left to go straight on a request (as lib/supabase). */
+const STORED_TOKEN_MARGIN_MS = 90_000;
 async function waitForEngineAuth<T>(work: (stillWaiting: () => boolean) => Promise<T>): Promise<T> {
   let waiting = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +88,22 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     }
   };
   assertOwner();
+  /* A VALID SIGN-IN NEVER WAITS (2026-12-18, hand 62825620). The path below
+     crosses a dynamic import, and a browser delivers even a loaded module on
+     its own task. On a phone whose main thread was saturated that task queued
+     behind the table's rendering until the 15 s deadline won, so fourteen
+     taps, time banks, pre-actions and heartbeats from a seated player were
+     abandoned before any request was sent, and the engine folded him as
+     disconnected. A stored token with real validity left is all a request
+     needs; only a missing or nearly expired one takes the refreshing path. */
+  const stored = readLocalSession();
+  if (stored?.expiresAt && stored.expiresAt - Date.now() > STORED_TOKEN_MARGIN_MS) {
+    assertOwner(stored.accessToken);
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${stored.accessToken}`,
+    };
+  }
   return waitForEngineAuth<Record<string, string>>(
     async (stillWaiting): Promise<Record<string, string>> => {
       try {
