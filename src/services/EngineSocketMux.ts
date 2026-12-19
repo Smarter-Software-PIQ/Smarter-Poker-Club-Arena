@@ -67,6 +67,14 @@ const WATCHDOG_TICK_MS = 10_000;
  */
 const WAKE_GRACE_MS = STALE_HARD_MS - WATCHDOG_TICK_MS;
 const WARM_STATE_PROBE_MS = 5_000;
+/**
+ * Phase 2 Item #17: Maximum reconnect age (`<15s`) within which a client
+ * sends `lastSeenSeq` on `SUBSCRIBE` / reconnect `RESYNC` so the engine can
+ * replay contiguous DELTAs from its 32-entry ring buffer instead of forcing
+ * full-snapshot hydration.
+ */
+export const DELTA_RESUME_MAX_AGE_MS = 15_000;
+const MAX_TRACKED_MUX_SEQ_TABLES = 16;
 interface MuxStateProbe {
   startedAt: number;
   deadline: number;
@@ -204,6 +212,8 @@ export class MuxTableSocket {
   onclose: ((ev: { code?: number; reason?: string }) => void) | null = null;
   /** 0 CONNECTING, 1 OPEN, 3 CLOSED — same values as WebSocket. */
   readyState = 0;
+  /** @internal Optional `<15s` reconnect `lastSeenSeq` carried on initial `SUBSCRIBE`. */
+  _lastSeenSeq?: number;
 
   constructor(
     private readonly mux: EngineSocketMuxImpl,
@@ -476,6 +486,8 @@ class EngineSocketMuxImpl {
   private focusedTables: Set<string> | null = null;
   /** Last `SET_TABLE_FOCUS` boolean sent on the active physical socket per tableId. */
   private sentFocusByTable = new Map<string, boolean>();
+  /** Bounded `<15s` record of latest observed state `seq` per tableId on this mux session. */
+  private lastSeenSeqByTable = new Map<string, { seq: number; receivedAtMs: number }>();
   private readonly onOffline = () => this.closeOfflineTransport();
   private readonly onWake = (event?: Event) => {
     const nativeResume = event?.type === NATIVE_RESUME_EVENT && isNativeAppActive();
@@ -504,7 +516,13 @@ class EngineSocketMuxImpl {
    * A fresh facade is returned on every call — matching `new WebSocket()`
    * semantics so EngineStateClient's reconnect flow needs no special cases.
    */
-  acquire(baseUrl: string, tableId: string, token: string, speculative = false): MuxTableSocket {
+  acquire(
+    baseUrl: string,
+    tableId: string,
+    token: string,
+    speculative = false,
+    lastSeenSeq?: number
+  ): MuxTableSocket {
     // Speculation must never consume one of the four slots a real table needs.
     if (!speculative) {
       for (const [id, other] of this.facades) {
@@ -600,6 +618,14 @@ class EngineSocketMuxImpl {
     // closes this new facade before its caller can attach onclose, leaving
     // the table stranded on a CLOSED facade with no reconnect scheduled.
     const facade = new MuxTableSocket(this, tableId);
+    if (
+      !speculative &&
+      typeof lastSeenSeq === 'number' &&
+      Number.isSafeInteger(lastSeenSeq) &&
+      lastSeenSeq > 0
+    ) {
+      facade._lastSeenSeq = lastSeenSeq;
+    }
     this.facades.set(tableId, facade);
     if (speculative) facade.retainWarmState();
     this.ensureSocket();
@@ -731,6 +757,7 @@ class EngineSocketMuxImpl {
     }
     this.baseUrl = baseUrl;
     this.token = token;
+    this.lastSeenSeqByTable.clear();
     // Retire the old transport and its facades before checking adoption or
     // registering the new caller. Otherwise SUBSCRIBE still runs under the
     // old handshake and cached-state isolation alone does not isolate users.
@@ -798,7 +825,11 @@ class EngineSocketMuxImpl {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     let out = data;
     try {
-      const msg = JSON.parse(data) as { type?: string; visibilitySeq?: unknown };
+      const msg = JSON.parse(data) as {
+        type?: string;
+        visibilitySeq?: unknown;
+        lastSeenSeq?: unknown;
+      };
       if (msg?.type === 'RESYNC') {
         const visibilitySeq =
           typeof msg.visibilitySeq === 'number' &&
@@ -806,11 +837,16 @@ class EngineSocketMuxImpl {
           msg.visibilitySeq > 0
             ? msg.visibilitySeq
             : undefined;
-        out = JSON.stringify(
-          visibilitySeq !== undefined
-            ? { type: 'RESYNC', tableId, visibilitySeq }
-            : { type: 'RESYNC', tableId }
-        );
+        const lastSeenSeq =
+          typeof msg.lastSeenSeq === 'number' &&
+          Number.isSafeInteger(msg.lastSeenSeq) &&
+          msg.lastSeenSeq > 0
+            ? msg.lastSeenSeq
+            : undefined;
+        const rewritten: Record<string, unknown> = { type: 'RESYNC', tableId };
+        if (visibilitySeq !== undefined) rewritten.visibilitySeq = visibilitySeq;
+        if (lastSeenSeq !== undefined) rewritten.lastSeenSeq = lastSeenSeq;
+        out = JSON.stringify(rewritten);
       }
       // The physical socket already answered this PING (see onmessage); a
       // facade's PONG is a duplicate.
@@ -917,17 +953,47 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /**
+   * Latest state `seq` observed on `/ws/multi` for `tableId` if received within
+   * `DELTA_RESUME_MAX_AGE_MS` (`<15s`), else `undefined`.
+   */
+  getLastSeenSeq(tableId: string, now = Date.now()): number | undefined {
+    const entry = this.lastSeenSeqByTable.get(tableId);
+    if (!entry) return undefined;
+    if (now < entry.receivedAtMs || now - entry.receivedAtMs >= DELTA_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return entry.seq;
+  }
+
+  private noteTableSeq(tableId: string, seq: number): void {
+    if (!tableId || !Number.isSafeInteger(seq) || seq <= 0) return;
+    if (
+      !this.lastSeenSeqByTable.has(tableId) &&
+      this.lastSeenSeqByTable.size >= MAX_TRACKED_MUX_SEQ_TABLES
+    ) {
+      const oldest = this.lastSeenSeqByTable.keys().next().value;
+      if (oldest !== undefined) this.lastSeenSeqByTable.delete(oldest);
+    }
+    this.lastSeenSeqByTable.set(tableId, { seq, receivedAtMs: Date.now() });
+  }
+
   private subscribe(tableId: string): void {
     try {
       // LIGHTNING PHASE 8: a Lightning room's SUBSCRIBE says which device this is.
       const platform = lightningDeviceFor(tableId);
-      this.ws?.send(
-        JSON.stringify(
-          platform ? { type: 'SUBSCRIBE', tableId, platform } : { type: 'SUBSCRIBE', tableId }
-        )
-      );
-      this.sentFocusByTable.delete(tableId);
       const facade = this.facades.get(tableId);
+      const lastSeenSeq = facade?._lastSeenSeq;
+      if (facade) facade._lastSeenSeq = undefined;
+      const baseFrame = platform
+        ? { type: 'SUBSCRIBE', tableId, platform }
+        : { type: 'SUBSCRIBE', tableId };
+      const frame =
+        typeof lastSeenSeq === 'number' && Number.isSafeInteger(lastSeenSeq) && lastSeenSeq > 0
+          ? { ...baseFrame, lastSeenSeq }
+          : baseFrame;
+      this.ws?.send(JSON.stringify(frame));
+      this.sentFocusByTable.delete(tableId);
       if (facade && !facade.isWarmSubscription() && !this.isTableFocused(tableId)) {
         this.dispatchTableFocus(tableId, false);
       }
@@ -1036,6 +1102,9 @@ class EngineSocketMuxImpl {
       if (msg.type === 'EVENT') {
         const payload = (msg as { payload?: { type?: string; resume_expected_at?: number } })
           .payload;
+        if (payload?.type === 'engine_restarting' && msg.tableId) {
+          this.lastSeenSeqByTable.delete(msg.tableId);
+        }
         const resumeAt = payload?.resume_expected_at;
         if (
           payload?.type === 'maintenance_break' &&
@@ -1113,6 +1182,12 @@ class EngineSocketMuxImpl {
         return;
       }
       if (msg.tableId) {
+        if (msg.type === 'SNAPSHOT' || msg.type === 'DELTA') {
+          const seq = (msg as { seq?: unknown }).seq;
+          if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0) {
+            this.noteTableSeq(msg.tableId, seq);
+          }
+        }
         this.facades.get(msg.tableId)?._message(raw);
       }
     };
@@ -1147,3 +1222,73 @@ class EngineSocketMuxImpl {
 }
 
 export const engineSocketMux = new EngineSocketMuxImpl();
+
+export interface PrewarmEngineSocketMuxOptions {
+  baseUrl?: string;
+  token?: string | null;
+  getToken?: () => Promise<string | null> | string | null;
+}
+
+function defaultEngineBaseUrl(): string {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  return (
+    env?.VITE_GAME_SERVER_URL ||
+    (env?.PROD ? 'https://engine.smarter.poker' : 'http://localhost:8080')
+  );
+}
+
+/** Shared singleton accessor for `/ws/multi` transport multiplexor. */
+export function getSharedEngineSocketMux(): EngineSocketMuxImpl {
+  return engineSocketMux;
+}
+
+let prewarmInFlight: Promise<boolean> | null = null;
+
+/**
+ * Clean, idempotent helper to pre-warm the shared `/ws/multi` physical socket
+ * ahead of table entry. Safe and non-throwing when unauthenticated, offline,
+ * or when `ca_ws_mux` is disabled. Dynamically resolves `authToken` when no
+ * token is passed so `authToken` never enters the first-paint entry chunk.
+ */
+export function prewarmEngineSocketMux(opts?: PrewarmEngineSocketMuxOptions): Promise<boolean> {
+  if (!isMuxEnabled()) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.resolve(false);
+  }
+  const baseUrl = (opts?.baseUrl ?? defaultEngineBaseUrl()).trim();
+  if (!baseUrl) return Promise.resolve(false);
+
+  if (typeof opts?.token === 'string') {
+    const trimmed = opts.token.trim();
+    if (!trimmed) return Promise.resolve(false);
+    try {
+      engineSocketMux.prewarm(baseUrl, trimmed);
+      return Promise.resolve(true);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+  if (opts && 'token' in opts && opts.token == null && !opts.getToken) {
+    return Promise.resolve(false);
+  }
+  if (!opts?.getToken && prewarmInFlight) return prewarmInFlight;
+
+  const resolveToken = opts?.getToken
+    ? Promise.resolve().then(() => opts.getToken!())
+    : import('../lib/authToken').then((m) => m.getFreshAccessToken());
+
+  const task = resolveToken
+    .then((resolved) => {
+      const tok = typeof resolved === 'string' ? resolved.trim() : '';
+      if (!tok || !isMuxEnabled()) return false;
+      engineSocketMux.prewarm(baseUrl, tok);
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => {
+      if (prewarmInFlight === task) prewarmInFlight = null;
+    });
+
+  if (!opts?.getToken) prewarmInFlight = task;
+  return task;
+}
