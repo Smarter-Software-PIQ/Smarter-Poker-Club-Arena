@@ -529,6 +529,47 @@ COMMIT;
 SQL_SETTLE_COPIED_LIGHTNING
 }
 
+# A COPIED TABLE WAS NEVER OBSERVED (2026-12-18). Production records each table's
+# club, union and privacy the moment the row is written
+# (union_pnl_original_inventory on public.tables), and Lightning settlement reads
+# that record, never today's row, to prove which books a hand belongs to
+# (fn_lightning_original_pnl_proof). The seed loads tables with their triggers
+# suspended and never copies the record itself, so every Lightning hand dealt on
+# the copy was refused with original_lightning_game_scope_unproven and voided.
+# Each copied cash table gets the 'baseline' observation the record already
+# defines for a row that existed before it was watched, built by the same
+# projection the trigger uses. Later changes are recorded by the trigger itself.
+observe_copied_cash_tables() {
+  psql_db -XqAt <<'SQL_OBSERVE_COPIED_TABLES'
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $observe$
+DECLARE
+  v_tables integer := 0;
+BEGIN
+  IF to_regclass('public.union_pnl_inventory_events') IS NOT NULL THEN
+    WITH frame AS MATERIALIZED (
+      SELECT f.observed_at, f.transaction_id FROM public.fn_union_pnl_original_frame() f
+    )
+    INSERT INTO public.union_pnl_inventory_events
+      (source_name, row_id, observed_at, transaction_id, operation, before_row, after_row)
+    SELECT 'tables', t.id, frame.observed_at, frame.transaction_id, 'baseline', NULL,
+           public.fn_union_pnl_inventory_project('tables', to_jsonb(t))
+      FROM public.tables t CROSS JOIN frame
+     WHERE t.tournament_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.union_pnl_inventory_events e
+                        WHERE e.source_name = 'tables' AND e.row_id = t.id);
+    GET DIAGNOSTICS v_tables = ROW_COUNT;
+  END IF;
+  PERFORM set_config('standby.observed_cash_tables', v_tables::text, true);
+END
+$observe$;
+SELECT current_setting('standby.observed_cash_tables');
+COMMIT;
+SQL_OBSERVE_COPIED_TABLES
+}
+
 cmd_seed() {
   local dir="$1"; [ -f "$dir/manifest.json" ] || die "missing seed bundle $dir"
   assert_isolated || return 1
@@ -615,6 +656,10 @@ SQL
                WHERE t.cluster_id IS NOT NULL AND c.id IS NULL)
     THEN RAISE EXCEPTION 'standby cash cluster parent missing'; END IF;
   END \$\$;" || return 1
+  local observed_tables
+  observed_tables=$(observe_copied_cash_tables) \
+    || { log "seed: copied cash tables could not be observed"; return 1; }
+  log "seed: ${observed_tables:-0} copied cash table(s) given their baseline observation"
   local settled_lightning
   settled_lightning=$(settle_copied_lightning_games) \
     || { log "seed: copied Lightning games could not be settled"; return 1; }

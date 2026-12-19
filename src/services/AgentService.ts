@@ -248,6 +248,9 @@ export interface Agent {
   lastActiveAt?: string;
 }
 
+export const AGENT_SELECT_COLUMNS =
+  'id, user_id, club_id, membership_id, role, status, parent_agent_id, commission_rate, player_rakeback_rate, credit_limit, credit_used, is_prepaid, business_balance, player_balance, promo_balance, total_players, active_player_count, sub_agent_count, weekly_rake_generated, lifetime_earnings, joined_at, last_active_at';
+
 function parseAgentRow(value: unknown, expectedClubId?: string, expectedAgentId?: string): Agent {
   const row = recordValue(value, 'agent');
   const id = uuidValue(row.id, 'agent.id');
@@ -405,7 +408,7 @@ class AgentServiceClass {
     const resolvedId = uuidValue(await resolveClubUUID(clubId), 'scope.club_id');
     const { data, error } = await supabase
       .from('agents')
-      .select('*')
+      .select(AGENT_SELECT_COLUMNS)
       .eq('club_id', resolvedId)
       .order('joined_at', { ascending: false })
       // Read one sentinel row beyond the display/export bound. Returning an
@@ -513,7 +516,7 @@ class AgentServiceClass {
       : undefined;
     const { data, error } = await supabase
       .from('agents')
-      .select('*')
+      .select(AGENT_SELECT_COLUMNS)
       .eq('id', verifiedAgentId)
       .maybeSingle();
 

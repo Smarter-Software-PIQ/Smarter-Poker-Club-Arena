@@ -50,7 +50,7 @@ const FEATURE_ACRONYMS: Record<string, string> = {
   vip: 'VIP',
 };
 
-const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1.png`;
+const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp`;
 
 const formatFeatureName = (feature: string) =>
   feature

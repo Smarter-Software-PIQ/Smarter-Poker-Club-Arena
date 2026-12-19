@@ -195,6 +195,13 @@ jobs:
             /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
             -c 'select version from supabase_migrations.schema_migrations order by 1' > "$RUNNER_TEMP/out/installed.txt"
           [ "$(grep -cE '^[0-9]{14}$' "$RUNNER_TEMP/out/installed.txt")" -gt 100 ]
+          # The same rows with their names (2026-12-18): a version production
+          # holds for ANOTHER migration is not free for this pull request's file
+          # (scripts/ci/check-migration-version-free-in-production.mjs).
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c "select version || '|' || coalesce(name, '') from supabase_migrations.schema_migrations order by 1" > "$RUNNER_TEMP/out/installed-rows.txt"
+          [ "$(grep -cE '^[0-9]{14}[|]' "$RUNNER_TEMP/out/installed-rows.txt")" -gt 100 ]
           # Non-sensitive table cardinality metadata (zero player data) so the
           # throwaway rehearsal planner sees production row scale.
           PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
@@ -224,6 +231,7 @@ jobs:
           path: |
             ${{ runner.temp }}/out/schema.dump
             ${{ runner.temp }}/out/installed.txt
+            ${{ runner.temp }}/out/installed-rows.txt
             ${{ runner.temp }}/out/table-stats.json
             ${{ runner.temp }}/out/reference-rows.json
             ${{ runner.temp }}/out/lightning-prime-time-rows.json
@@ -448,6 +456,17 @@ jobs:
             [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
             gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
           done < "$RUNNER_TEMP/in/changed.txt"
+      # 2026-12-18: production recorded 20261219002107 "scheduled_job_watch"
+      # (installed outside the repo) in the same second PR #13716 reserved
+      # 20261219002107 for its fix. The installer answers by version, so that
+      # file would have merged and been skipped as ALREADY-APPLIED. A version
+      # production holds for another migration is refused here, before merge.
+      - name: No migration here takes a version production holds for another
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          INSTALLED_ROWS: ${{ runner.temp }}/in/installed-rows.txt
+        run: node scripts/ci/check-migration-version-free-in-production.mjs
       - name: Which migrations reached main recently
         if: needs.scope.outputs.rehearse == 'true'
         run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"

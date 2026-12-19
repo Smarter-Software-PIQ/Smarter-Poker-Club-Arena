@@ -1,0 +1,5 @@
+{
+  "_owner": "perf/the-horse-start-reads-the-open-floor-once",
+  "_comment": "Migration 20261218212220: the fifteen-Horse start rule for the whole open floor in one pass.",
+  "functions": ["fn_cash_horse_start_unpaced_tables"]
+}

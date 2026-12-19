@@ -552,7 +552,7 @@ describe('closed remaining filter proof', () => {
     expect(() =>
       assertPins(finishPin(), finishPin(), { ...cleanup, verified: false }, FILTER_FINISH_ACTION)
     ).toThrow();
-    expect(FILTER_FINISH_COMPONENT_PATHS).toHaveLength(77);
+    expect(FILTER_FINISH_COMPONENT_PATHS).toHaveLength(99);
     for (const path of [
       'src/throwables/AtlasSprite.tsx',
       'src/throwables/atlasUrl.ts',

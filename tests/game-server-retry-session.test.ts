@@ -11,6 +11,13 @@ import { AUTH_STORAGE_KEY } from '../src/lib/authUtils';
 function jwt(sub = 'player-a', session_id = 'login-a', revision = 1) {
   return `e30.${btoa(JSON.stringify({ sub, session_id, revision, exp: 4102444800 }))}.signature`;
 }
+/** Player A's stored sign-in seconds from expiry: the request has to refresh it.
+    A stored token with real validity left goes straight on the request
+    (2026-12-18), so only this one reaches the token lookup these cases pin. */
+function loginExpiring() {
+  const exp = Math.floor(Date.now() / 1000) + 30;
+  login(`e30.${btoa(JSON.stringify({ sub: 'player-a', session_id: 'login-a', exp }))}.signature`);
+}
 function login(token: string) {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ access_token: token }));
 }
@@ -137,6 +144,7 @@ describe('engine HTTP authentication has a deadline', () => {
   it.each([null, jwt()])(
     'does not send a late action when a timed-out token read returns %s',
     async (lateToken) => {
+      loginExpiring();
       const pending = deferred<string | null>();
       mocks.token.mockReturnValueOnce(pending.promise);
       let finished = false;
@@ -158,6 +166,7 @@ describe('engine HTTP authentication has a deadline', () => {
   );
 
   it('bounds the fallback refresh before sending a request', async () => {
+    loginExpiring();
     mocks.token.mockResolvedValueOnce(null);
     mocks.refresh.mockReturnValueOnce(new Promise(() => {}));
     const result = act();
@@ -192,6 +201,33 @@ describe('engine HTTP authentication has a deadline', () => {
 });
 
 describe('the initial HTTP request belongs to the initiating login', () => {
+  beforeEach(() => {
+    mocks.token.mockReset().mockResolvedValue(jwt());
+    loginExpiring();
+  });
+
+  it.each([
+    ['another account', jwt('player-b', 'login-b')],
+    ['a new login for the same account', jwt('player-a', 'login-new')],
+    ['logout', null],
+  ])('a valid stored token is not sent after %s', async (_label, replacement) => {
+    login(jwt());
+    const result = act();
+    if (replacement) login(replacement);
+    else localStorage.removeItem(AUTH_STORAGE_KEY);
+    expect((await result).success).toBe(false);
+    expect(mocks.token).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a valid stored token is sent without any token lookup', async () => {
+    login(jwt());
+    fetchMock.mockResolvedValueOnce(accepted());
+    expect((await act()).success).toBe(true);
+    expect(mocks.token).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${jwt()}`);
+  });
+
   it.each([
     ['another account', jwt('player-b', 'login-b')],
     ['a new login for the same account', jwt('player-a', 'login-new')],

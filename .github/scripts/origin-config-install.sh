@@ -66,9 +66,12 @@ SUPERSEDED=(
 #                origin by the publish of 3ff0fcc899 on 2026-12-10.
 #   93b3a31f...  the 2026-12-10 gateway Caddyfile (HSTS, nosniff, Referrer-Policy
 #                only), superseded on 2026-12-12 by the full 8-header policy.
+#   79c44ff0...  the 2026-12-12 8-header gateway Caddyfile, superseded on
+#                2026-12-19 to add `precompressed br gzip` on `/assets/*` pool.
 SUPERSEDED_BY_SUCCESSOR=(
   e0193cd9856ad1cd925959343ff0309cb31ffc073c394b0406a3bd175c851d70
   93b3a31fb5eae7a99c3ab4f2d1557d55e17b1b4159c7466cfe8b01529fbcca70
+  79c44ff03495ed655c0eeb237b78cc10d06e912305e0ebe349b26b12a4ad1556
 )
 
 verdict() { echo "ORIGIN_CONFIG=$1"; }

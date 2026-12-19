@@ -42,6 +42,19 @@ export const FIXED_MOBILE_ARTWORK_CASES = [
   },
   { seats: '9', spectator: 'true', cards: '2', occupiedSeats: '' },
   { seats: '9', spectator: 'false', cards: '2', occupiedSeats: '' },
+  // 2026-12-18: a watched cash table whose bottom chair is open. Every other
+  // case seats that chair, so nothing here saw the whole ring drop to 88.4
+  // against the 140 floor (Post-Deploy E2E 50219165871 and 50188670004).
+  { seats: '9', spectator: 'true', cards: '2', occupiedSeats: '', emptyBottom: 'true' },
+  {
+    seats: '9',
+    spectator: 'true',
+    cards: '2',
+    occupiedSeats: '',
+    emptyBottom: 'true',
+    shortPhone: true,
+    screenMode: 'reference',
+  },
   { seats: '6', spectator: 'false', cards: '4', occupiedSeats: '0,4' },
   { seats: '6', spectator: 'false', cards: '4', occupiedSeats: '' },
   // Dan, 2026-11-12: six-card tables were the whole point; they grow too.
