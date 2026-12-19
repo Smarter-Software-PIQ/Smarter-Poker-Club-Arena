@@ -36,11 +36,15 @@ let engine: any;
 let answer: { code?: string; message: string } | null;
 let calls: boolean[];
 
+// One fixed instant: the sit-out clock is judged against it, never the wall clock.
+const NOW = Date.UTC(2026, 11, 18, 22, 16, 0);
+
 const flush = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
   answer = null;
   calls = [];
   vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
@@ -112,7 +116,7 @@ describe('a sit-back the database refused leaves the seat on the sit-out clock',
     expect(calls.slice(-2)).toEqual([false, true]);
     expect(state().isSittingOut).toBe(true);
     // ... and the parked anchor's five-minute clock can now expire it.
-    state().sitOutSince = Date.now() - DisconnectEngine.SITOUT_MAX_MS - 1_000;
+    state().sitOutSince = NOW - DisconnectEngine.SITOUT_MAX_MS - 1_000;
     expect(
       engine.disconnectEngine.tickSitOutsAndCollectEvictions(TABLE, [HORSE], { countOrbit: false })
     ).toContain(HORSE);
