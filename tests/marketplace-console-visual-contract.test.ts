@@ -91,7 +91,7 @@ describe('Marketplace Console Visual Contract', () => {
     const source = text('src/pages/marketplace/ItemArt.tsx');
 
     expect(digest).toBe('2abc1609b1e6b68118e0d8a6df255867d6866fce4a7efe48a4416a144722edc8');
-    expect(source).toContain('images/marketplace/throwables/all-throwables-access-v1.png');
+    expect(source).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(source).toContain('isThrowableIdentity(identity)');
     expect(source).toContain("normalizedArtKey(value).includes('throw')");
   });
@@ -112,7 +112,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(grid).not.toMatch(/[◆◷▦◈]/u);
     expect(grid).not.toContain('currentTier');
     expect(perkData).not.toMatch(/icon:\s*['"]\\u25/i);
-    expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1.png');
+    expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(page).toContain('artworkSrc: ALL_THROWABLES_ART');
     expect(page).toContain('<VIPPerksGrid perks={membershipPerks} />');
     expect(gridCss).toContain('wallet-row-shell.png');

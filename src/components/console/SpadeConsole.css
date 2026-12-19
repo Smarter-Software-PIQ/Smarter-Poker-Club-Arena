@@ -67,8 +67,8 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1000 / 348;
-  background: url('/assets/club-buttons/console/spade-console-v2/top.png') top center / 100% auto
-    no-repeat;
+  background: url('/assets/club-buttons/console/spade-console-v2/top-opt-v1.webp') top center / 100%
+    auto no-repeat;
 }
 
 /* THE DRESS VARIES, THE STRUCTURE DOES NOT. Each of these is its own painted
@@ -76,19 +76,19 @@
    with the rails re-mitred into it. No two share a housing. Same box, same
    ratio, same zones; only the picture changes. */
 .sc--crest-flat .sc__head {
-  background-image: url('/assets/club-buttons/console/spade-console-v2/top-flat.png');
+  background-image: url('/assets/club-buttons/console/spade-console-v2/top-flat-opt-v1.webp');
 }
 
 .sc--crest-diamond .sc__head {
-  background-image: url('/assets/club-buttons/console/spade-console-v2/top-diamond.png');
+  background-image: url('/assets/club-buttons/console/spade-console-v2/top-diamond-opt-v1.webp');
 }
 
 .sc--crest-club .sc__head {
-  background-image: url('/assets/club-buttons/console/spade-console-v2/top-club.png');
+  background-image: url('/assets/club-buttons/console/spade-console-v2/top-club-opt-v1.webp');
 }
 
 .sc--crest-vip .sc__head {
-  background-image: url('/assets/club-buttons/console/spade-console-v2/top-vip-v2.png');
+  background-image: url('/assets/club-buttons/console/spade-console-v2/top-vip-v2-opt-v1.webp');
 }
 
 /* Between the rails: inside x 85-915 of the master, with a little air.
@@ -239,7 +239,7 @@
 .sc--family-riveted .sc__foot,
 .sc--family-riveted.sc--plates .sc__foot {
   aspect-ratio: 729 / 333;
-  background-image: url('/assets/club-buttons/console/riveted-console-v2/bottom.png');
+  background-image: url('/assets/club-buttons/console/riveted-console-v2/bottom-opt-v1.webp');
 }
 
 /* The riveted plates carry a rivet in each inner corner (x 82 and 305 of

@@ -3010,7 +3010,7 @@ class TournamentService {
   async createFinalTable(tournamentId: string): Promise<{ finalTableId: string | null }> {
     const { count, error: playingCountErr } = await supabase
       .from('tournament_players')
-      .select('*', { count: 'exact' })
+      .select('*', { count: 'exact', head: true })
       .eq('tournament_id', tournamentId)
       .eq('status', 'playing');
 

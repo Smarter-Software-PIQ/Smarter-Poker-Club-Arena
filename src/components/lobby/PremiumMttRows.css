@@ -57,7 +57,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
   background-size: 100.814% auto;
   background-repeat: no-repeat;
 }
@@ -94,7 +94,7 @@
   filter: grayscale(1) brightness(1.3);
 }
 .has-premium-chassis tbody tr.is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tbody tr.is-featured::after {
   display: none !important;
@@ -193,28 +193,28 @@
   width: 7.5%;
   height: 7.5cqw;
   margin: 0;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/standard.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/standard-opt-v1.webp');
   background-size: contain;
   background-repeat: no-repeat;
   background-position: center;
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='bounty'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/bounty.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/bounty-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='freezeout'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freezeout.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freezeout-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='satellite'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/satellite.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/satellite-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='freeroll'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freeroll.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freeroll-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] .lt-lightning-icon,
 .has-premium-chassis [data-game-heading] [data-tournament-icon='lightning'],
 .has-premium-chassis [data-game-heading] [data-tournament-icon='hyper'],
 .has-premium-chassis [data-game-heading] [data-tournament-icon='turbo'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/lightning-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] .lt-tournament-icon svg,
 .has-premium-chassis [data-game-heading] .lt-lightning-icon svg {
@@ -542,7 +542,7 @@
   min-height: 0 !important;
   margin-block: 1.5cqw 0.5cqw;
   border: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider.png') center
+  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider-opt-v1.webp') center
     calc(50% - 0.625cqw) / 100% auto no-repeat !important;
   box-shadow: none !important;
 }
@@ -732,10 +732,10 @@
 }
 
 .has-premium-chassis [data-game-heading] [data-tournament-icon='deepstack'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/deepstack.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/deepstack-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='rebuy'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/rebuy.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/rebuy-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading][data-kind='spin'] [data-tournament-icon] {
   background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/spin-rotor.png');
@@ -979,18 +979,18 @@
    a longer title increases the heading's height. */
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::before,
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
 }
 .has-premium-chassis
   tbody
   tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin']).is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='standard'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='bounty'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/bounty.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/bounty-opt-v1.webp');
   /* Keep the approved standalone emblem centered in its bay, but make its
      bag silhouette and silver currency mark legible at phone scale. */
   top: 2.2cqw;
@@ -1000,23 +1000,23 @@
   filter: brightness(1.35);
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='freezeout'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freezeout.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freezeout-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='satellite'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/satellite.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/satellite-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='freeroll'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='deepstack'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/deepstack.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/deepstack-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='rebuy'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/rebuy.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/rebuy-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='turbo'],
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='hyper'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning-opt-v1.webp');
 }
 
 /* Reuse the original 202px square chip crop from the 1983x793 master.
@@ -1036,7 +1036,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
   background-size: 981.683168% auto;
   background-position: 7.074677% 31.472081%;
   background-repeat: no-repeat;
@@ -1129,7 +1129,7 @@
   left: 7.65%;
   width: 7.5%;
   height: 7.5cqw;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning-opt-v1.webp');
 }
 .lt-format-badge {
   display: block;
@@ -1178,23 +1178,23 @@
 /* Complete chips sit on the blank emblem master, so symbol and ring share one centre. */
 .has-premium-chassis tbody tr[data-kind='cash']::before,
 .has-premium-chassis tbody tr[data-kind='cash']::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
 }
 .has-premium-chassis tbody tr[data-kind='cash'].is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tr[data-game-heading][data-kind='cash'] .lt-tournament-icon {
   top: calc((var(--cash-heading-height, 14.34cqw) - 14.34cqw) / 2);
   left: 3.9%;
   width: 15%;
   height: 15cqw;
-  background-image: url('/game-card-icons/classic-spade-chip-v1.png');
+  background-image: url('/game-card-icons/classic-spade-chip-v1-opt-v1.webp');
   filter: grayscale(1);
 }
 .has-premium-chassis
   tr[data-game-heading][data-kind='cash'][data-lightning-format='true']
   .lt-tournament-icon {
-  background-image: url('/game-card-icons/lightning-chip-v1.png');
+  background-image: url('/game-card-icons/lightning-chip-v1-opt-v1.webp');
   filter: none;
 }
 /* Owner ruling, November 14, 2026: "ALL LIMIT GAMES SHOULD HAVE THERE 'OWN
@@ -1203,7 +1203,7 @@
 .has-premium-chassis
   tr[data-game-heading][data-kind='cash'][data-limit-format='true']
   .lt-tournament-icon {
-  background-image: url('/game-card-icons/fixed-limit-chip-v1.png');
+  background-image: url('/game-card-icons/fixed-limit-chip-v1-opt-v1.webp');
   filter: grayscale(1);
 }
 
