@@ -1,0 +1,3 @@
+# tests/the-main-ruleset-file-never-drops-a-live-check.law.test.ts
+
+scripts/ci/apply-main-ruleset.mjs lists every required check of live ruleset 21163380 ("main protection") with the same integration, read 2026-12-18 6:40 PM CST (13 checks, including "Ordinary migrations apply, probe and prove on production's schema" and the three that had been added live by hand: "Promo play-through lock ledger and fee meter", "Incident class proofs", "Migration merge window"), and it refuses an update that would remove a live required check it does not list unless each one is named with --allow-drop. Importing it sends nothing.
