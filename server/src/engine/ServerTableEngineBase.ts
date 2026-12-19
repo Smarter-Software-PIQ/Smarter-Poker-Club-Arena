@@ -43,6 +43,7 @@ import {
 } from './HandContinuationLane.js';
 import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
 import { retainHandContinuation } from '../services/supabase/handContinuation.js';
+import { stagePostCommitF06PermitHint } from '../services/supabase/postCommitF06Hint.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { CooperativeHandPause } from './CooperativeHandPause.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
@@ -3791,6 +3792,35 @@ export abstract class ServerTableEngineBase {
     if (this.f06CurrentPermit !== permit) throw new Error('f06_permit_replaced');
     this.f06CurrentPermit = null;
   }
+  /** Stage the active F06 permit binding so processHandPostCommitObligations can
+   * fetch the SQL-verified accepted F06 receipt in the same round trip.
+   * Never throws: if the permit is synthetic or its F06 lease already lapsed,
+   * obligations must still run via fn_ca_process_hand_post_commit_obligations. */
+  prepareCombinedPostCommitF06Context(handNumber: string, evidenceId: string): void {
+    try {
+      const permit = this.f06CurrentPermit;
+      if (
+        !permit ||
+        typeof permit.recoveryState !== 'function' ||
+        typeof permit.writerGenerationForAcceptedFinish !== 'function' ||
+        typeof permit.stageCombinedAcceptedReceipt !== 'function' ||
+        !permit.binding ||
+        permit.recoveryState() !== 'attempted' ||
+        permit.binding.hand_number !== handNumber
+      ) {
+        stagePostCommitF06PermitHint(evidenceId, null);
+        return;
+      }
+      stagePostCommitF06PermitHint(evidenceId, {
+        tournamentId: permit.binding.tournament_id,
+        leaseGeneration: permit.writerGenerationForAcceptedFinish(),
+        permitId: permit.binding.permit_id,
+        onReceipt: (receipt) => permit.stageCombinedAcceptedReceipt(evidenceId, receipt),
+      });
+    } catch {
+      stagePostCommitF06PermitHint(evidenceId, null);
+    }
+  }
   /** Existing accepted settlement calls this with its exact committed hand UUID.
    * The SQL evidence check is authoritative; local completion is insufficient. */
   async finishF06AcceptedHand(handNumber: string, evidenceId: string): Promise<void> {
@@ -4229,6 +4259,41 @@ export abstract class ServerTableEngineBase {
   }
 
   /** This cash table is a Lightning anchor right now (hands are dealt in its pool). */
+  /**
+   * A SIT-BACK THE ROW REFUSED IS NOT A SIT-BACK (2026-12-18).
+   *
+   * sitOut(false) changes memory first and persists after. When the database
+   * refuses the I'm Back with a declared refusal (P2S01 responsible gaming or
+   * restriction, P2S02 SESSION_CHANGED), the row is still sitting out - but
+   * memory said playing, so the parked Lightning anchor's five-minute sit-out
+   * clock (standUpExpiredLightningSitOuts) never saw an expired sit-out and
+   * nothing ever stood the seat up. Horse be61d864 sat that way on NLH
+   * 1.00/2.00 Lightning from 4:14:51 PM to 5:02:00 PM Chicago, with no pool
+   * session: LIGHTNING_STRANDED_ANCHOR_SEAT, critical. Memory is put back to
+   * what the row says, so the ordinary clock runs and the seat is cashed out
+   * as any sat-out seat is. Only when the same occupancy is still here and
+   * nothing newer has changed this player's sit-out state.
+   */
+  protected restoreRefusedSitBack(
+    playerId: string,
+    occupancyId: string,
+    sittingOut: boolean,
+    state: object | null | undefined,
+    version: number,
+    err: unknown
+  ): boolean {
+    if (sittingOut) return false;
+    const code = (err as { code?: unknown } | null | undefined)?.code;
+    if (code !== 'P2S01' && code !== 'P2S02') return false;
+    const current = this.disconnectEngine.getState(this.tableId, playerId);
+    if (!current || current !== state || current.isSittingOut) return false;
+    if (this.seatSitOutVersions.get(current) !== version) return false;
+    if (!this.seatedPlayers.some((p) => p.user_id === playerId && p.occupancy_id === occupancyId))
+      return false;
+    this.disconnectEngine.sitOut(this.tableId, playerId, 'voluntary');
+    return true;
+  }
+
   protected isLightningAnchorNow(): boolean {
     return (
       !this.isTournamentTable() &&
@@ -4618,6 +4683,14 @@ export abstract class ServerTableEngineBase {
             );
           })
           .catch((err) => {
+            this.restoreRefusedSitBack(
+              event.playerId,
+              occupancyId,
+              sittingOut,
+              state,
+              version,
+              err
+            );
             reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_persist_threw');
           });
       }
@@ -10610,6 +10683,22 @@ export abstract class ServerTableEngineBase {
   /** A replacement dealer may not cross an unresolved move outcome. */
   hasClaimedTournamentMoveBoundary(): boolean {
     return this.claimedTournamentMovePauseOwners.size > 0 || this.tournamentMoveOperations.size > 0;
+  }
+
+  /**
+   * True when an active move RPC is in flight, another owner holds a claimed
+   * boundary, or `ownerId` itself was armed with `heldByDurableBreak = true`.
+   * Allows the owning manager to release its own gap-balance claim when no move
+   * operation is running.
+   */
+  hasActiveOrForeignTournamentMoveClaim(ownerId: string): boolean {
+    if (this.tournamentMoveOperations.size > 0 || this.tournamentMoveOperationByOwner.size > 0)
+      return true;
+    if (this.breakHeldTournamentMovePauseOwners.has(ownerId)) return true;
+    for (const claimed of this.claimedTournamentMovePauseOwners) {
+      if (claimed !== ownerId) return true;
+    }
+    return false;
   }
 
   /** True while this exact owner holds a tournament-move pause on this engine. */

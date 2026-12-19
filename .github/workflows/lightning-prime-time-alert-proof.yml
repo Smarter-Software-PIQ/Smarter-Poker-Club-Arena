@@ -1,0 +1,49 @@
+name: Lightning prime time alert proof
+# The Lightning prime-time alert's window gate, eligibility (never a Horse,
+# never the owner, every opt-out honoured), once-a-day ledger and lobby read
+# are SQL. scripts/ci/test-lightning-prime-time-alert.sh proves them by
+# execution on a throwaway PostgreSQL 17; this runs it on every pull request
+# that touches the rule, its fixtures or the migration that defines it.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ci/test-lightning-prime-time-alert.sh'
+      - 'scripts/ci/sql/lightning-prime-time-alert/**'
+      - 'supabase/migrations/20261219003307_lightning_prime_time_calls_its_players.sql'
+      - '.github/actions/install-postgres-17/**'
+      - '.github/workflows/lightning-prime-time-alert-proof.yml'
+# A newer push to the same pull request fully supersedes this pure check, and
+# the job mutates nothing outside its runner.
+concurrency:
+  group: lightning-prime-time-alert-proof-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: Prove the Lightning prime-time alert by execution
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          mkdir -p artifacts/lightning-prime-time-alert
+          bash scripts/ci/test-lightning-prime-time-alert.sh | tee artifacts/lightning-prime-time-alert/proof.log
+          # The script exits 0 with SKIPPED when it finds no postgres. Here
+          # that is a failure: a proof that did not run is not a pass.
+          if grep -q '^SKIPPED' artifacts/lightning-prime-time-alert/proof.log; then
+            echo '::error::The Lightning prime-time alert proof did not run.'; exit 1
+          fi
+          grep -q '^PASS  every Lightning prime-time alert assertion held$' artifacts/lightning-prime-time-alert/proof.log
+      - name: Retain the proof log
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: lightning-prime-time-alert-proof
+          path: artifacts/lightning-prime-time-alert/
+          if-no-files-found: error

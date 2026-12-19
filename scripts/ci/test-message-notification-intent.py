@@ -34,6 +34,10 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # than dropping it, because fn_send_message_once reads its row back; here it
 # must leave every message send intact, including to a recipient who turned
 # New Messages off.
+# 20261218141053 rewrites fn_accounting_correction_is_unverified from SQL to
+# PL/pgSQL with the same body (a SECURITY DEFINER SQL function re-planned its
+# join on every invoice visibility call); it installs over the captured helper
+# and every invoice visibility check here must still pass.
 SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
               "20261218015640_turned_off_notification_types_stop_arriving.sql",
               # 20261218044832 keeps the bell switch and the legacy category columns
@@ -42,7 +46,8 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               "20261218044832_one_notification_switch_per_type.sql",
               "20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql",
               # 20261218140843 stamps _push on turned-off and bell-only rows so they never reach push_outbox.
-              "20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql"]
+              "20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql",
+              "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",

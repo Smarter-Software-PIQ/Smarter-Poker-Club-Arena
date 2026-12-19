@@ -124,7 +124,8 @@ describe('the pool count through the real host', () => {
     for (const snap of first.scripted.calls)
       expect(gs(snap).lightningVpipFloor).toMatchObject({
         floor: 40,
-        windowHands: 10,
+        // the pool judge's window (aLightningHorseIsSteeredByThePoolJudgesWindow), 2026-12-18
+        windowHands: 30,
         own: { hands: 0, vpipHands: 0, leavingEntered: false, fromFirstHand: false },
       });
     for (const p of first.participants) expect(ledger.read(p.poolSessionId).hands).toBe(1);
@@ -140,7 +141,8 @@ describe('the pool count through the real host', () => {
     for (const snap of second.scripted.calls)
       expect(gs(snap).lightningVpipFloor).toMatchObject({
         floor: 40,
-        windowHands: 10,
+        // the pool judge's window (aLightningHorseIsSteeredByThePoolJudgesWindow), 2026-12-18
+        windowHands: 30,
         own: { hands: 1, fromFirstHand: false },
       });
     for (const p of second.participants) {
@@ -161,7 +163,8 @@ describe('the pool count through the real host', () => {
     for (const snap of fresh.scripted.calls)
       expect(gs(snap).lightningVpipFloor).toMatchObject({
         floor: 40,
-        windowHands: 10,
+        // the pool judge's window (aLightningHorseIsSteeredByThePoolJudgesWindow), 2026-12-18
+        windowHands: 30,
         own: { hands: 0, vpipHands: 0, leavingEntered: false, fromFirstHand: true },
       });
   });

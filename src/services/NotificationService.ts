@@ -7,6 +7,7 @@
 
 import { TURNED_OFF_EXCLUSION_OR } from '../lib/notificationTypeMute';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
+import { formatNotificationDisplayText } from '../lib/notificationDisplay';
 import { supabase } from '../lib/supabase';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
@@ -800,11 +801,26 @@ class NotificationServiceClass {
     // Never call Notification.requestPermission() outside an explicit user gesture;
     // FirstRunPushPrompt / PushEnableBanner own permission enrollment.
     if (Notification.permission === 'granted') {
-      new Notification(arenaDisplayText(notification.title), {
-        body: arenaDisplayText(notification.message),
-        icon: '/favicon.ico',
-        tag: notification.id,
-      });
+      new Notification(
+        arenaDisplayText(
+          formatNotificationDisplayText(
+            notification.title,
+            notification.type,
+            notification.metadata
+          )
+        ),
+        {
+          body: arenaDisplayText(
+            formatNotificationDisplayText(
+              notification.message,
+              notification.type,
+              notification.metadata
+            )
+          ),
+          icon: '/favicon.ico',
+          tag: notification.id,
+        }
+      );
     }
   }
 

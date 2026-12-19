@@ -14,9 +14,10 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "{{ $value }} recovery-stack assertion(s) failing"
+          summary: '{{ $value }} recovery-stack assertion(s) failing'
           description: >-
-            The daily read-only verification found a deterministic recovery
+            The read-only verification runs daily and, while it fails, again
+            every ten minutes, so this is the current reading. It found a deterministic recovery
             contract missing or misconfigured: Docker restart policy, the
             autoheal health owner, the sealed release identity, causal
             ExecStopPost restoration, or monitoring delivery. Run the active
@@ -31,7 +32,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Recovery stack has not been verified in over 48h"
+          summary: 'Recovery stack has not been verified in over 48h'
           description: >-
             club-arena-verify.timer runs the read-only audit daily. Either it
             stopped or the textfile collector is no longer publishing. The

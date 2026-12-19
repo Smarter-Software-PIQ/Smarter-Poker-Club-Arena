@@ -47,12 +47,6 @@ const DECLARED_HAND_RULE_RECEIPTS: Readonly<Record<string, string>> = Object.fre
     )
   )
 );
-// a new option joins the list; an amendment's rule receipts map to its existing option, already listed
-const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze(
-  HORSE_OPTION_DECLARATIONS.filter((d) => d.kind === 'option' && d.handReceipts !== undefined).map(
-    (d) => d.name
-  )
-);
 
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
@@ -211,6 +205,23 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
   ...DECLARED_HAND_RULE_RECEIPTS,
 } as const;
+
+/** Frozen legacy options that already carried per-hand receipts before registry-split (2026-12-10). */
+export const LEGACY_HAND_RECEIPT_OPTION_SET: ReadonlySet<string> = new Set([
+  'holdemTournamentAllInCallIsPriced',
+  'cashDefenceTrimColdCalls',
+  ...Object.entries(HAND_OPTION_RULE_RECEIPTS)
+    .filter(([k]) => !Object.hasOwn(DECLARED_HAND_RULE_RECEIPTS, k))
+    .map(([, opt]) => opt),
+]);
+// A new option joins the list, and an amendment that adds handReceipts to an unlisted legacy option joins it once.
+const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze([
+  ...new Set(
+    HORSE_OPTION_DECLARATIONS.filter(
+      (d) => d.handReceipts !== undefined && !LEGACY_HAND_RECEIPT_OPTION_SET.has(d.name)
+    ).map((d) => d.name)
+  ),
+]);
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAllInCallIsPriced',

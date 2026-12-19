@@ -116,6 +116,8 @@ import {
 import { horseSitOutPlan } from './HorseSitOutChoice.js';
 import { holdemPersonaFor, ploPersonaFor } from '../engine/HorsePersona.js';
 import { varietyDrainingTables } from './HorseVarietyFirst.js';
+import { LightningPoolHandoff, seatedByRuledGame } from './HorseLightningHandoff.js';
+import { lightningPrimeRuleRead } from './HorseLightningPrimeRead.js';
 
 const CYCLE_MS = 90_000; // examine the floor every 90s
 const GLOBAL_DEPARTURES_PER_CYCLE = 4;
@@ -251,6 +253,17 @@ export class HorseSessionRotator {
    * zero; this is the same courtesy here.
    */
   private leaveHeld = new Map<string, number>();
+  /**
+   * A RULED LIGHTNING POOL IS HANDED OFF, NEVER DRAINED (2026-12-18). The last
+   * discretionary Horse exit per ruled game (HorseLightningHandoff), and the
+   * once-a-minute read of fn_lightning_prime_time_targets it is judged by.
+   */
+  private lightningLastExitAt = new Map<string, number>();
+  private lastLightningHolds = { floor: 0, spacing: 0 };
+  /** Discretionary exits held for a ruled Lightning pool last cycle. */
+  get lightningHandoffHolds(): { floor: number; spacing: number } {
+    return { ...this.lastLightningHolds };
+  }
   /** `${tableId}:${horseId}` -> when an off-duty horse first waited for a
    *  person's sake (HorseWorkSchedule.offDutyExitNow's grace). Pruned each
    *  cycle to the seats that still exist. */
@@ -1265,6 +1278,14 @@ export class HorseSessionRotator {
        (fails open, as the fleet's own read does). */
     const disabledGameIds = await this.readDisabledGameIds(byTable);
     const lightningGameIds = await this.readLightningGameIds(byTable);
+    /* Ruled Lightning pools in their window: a shift ends one Horse at a time,
+       and never below the floor (HorseLightningHandoff). Seats only. */
+    const primeRules = await lightningPrimeRuleRead.read();
+    const handoff = new LightningPoolHandoff(
+      primeRules,
+      seatedByRuledGame(byTable as any, primeRules, (x) => HorseSessionRotator.isLeaving(x)),
+      this.lightningLastExitAt
+    );
     if (!this.lifecycleIsCurrent(generation)) return;
     let rosterLeaves = 0;
     /* TWO CASH TABLES, AND A CASH SEAT GIVEN UP FOR A SHORT GUARANTEE (owner
@@ -1455,11 +1476,20 @@ export class HorseSessionRotator {
           recordOffDutyDeferred();
           continue;
         }
+        /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): the end of a shift
+           or a rest day waits for the pool's floor and the one-at-a-time
+           spacing; the daily cap and the overlay / two-table call do not. */
+        const handoffHard = !onlyOffDuty || dutyReason === 'daily_cap' || forEvents;
+        if (!handoff.mayLeave(t?.cluster_id ?? null, handoffHard)) {
+          recordOffDutyDeferred();
+          continue;
+        }
         try {
           const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, uid, result);
           if (result.success) {
+            handoff.noteLeft(t?.cluster_id ?? null, !handoffHard);
             rosterLeaves++;
             if (dutyReason !== null) {
               offDutyLeaves++;
@@ -2102,11 +2132,16 @@ export class HorseSessionRotator {
         if (!best || p > best.p) best = { seat, p };
       }
 
+      /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): an ordinary session
+         end or table change waits for the floor and the spacing; a certain
+         departure (stop-loss, a person waiting, the open-chair quota) does not. */
+      const certainDeparture = best?.p === Number.POSITIVE_INFINITY;
       if (
         best &&
         Math.random() < best.p &&
         !this.owesHands(tableId, best.seat.user_id, engine) &&
-        !this.owesBigPotOrbit(best.seat.user_id, engine)
+        !this.owesBigPotOrbit(best.seat.user_id, engine) &&
+        handoff.mayLeave(tableRow?.cluster_id ?? null, certainDeparture)
       ) {
         try {
           const result = await runOutsideBackgroundDbLane(
@@ -2115,6 +2150,7 @@ export class HorseSessionRotator {
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, best.seat.user_id, result);
           if (result.success) {
+            handoff.noteLeft(tableRow?.cluster_id ?? null, !certainDeparture);
             departures++;
             if (windingDown) ploDepartureThisCycle = true;
             departedThisCycle.add(`${tableId}:${best.seat.user_id}`);
@@ -2176,6 +2212,8 @@ export class HorseSessionRotator {
         }
       }
     }
+
+    this.lastLightningHolds = handoff.heldCounts();
 
     // THE SEAT CHANGE, last, because it needs to know who is already leaving.
     await this.considerSeatChanges(

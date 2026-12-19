@@ -1,0 +1,3 @@
+# tests/lightning-prime-time-peak-ramp-and-taper.law.test.ts
+
+A ruled Lightning game's evening is read from one row (public.cash_lightning_prime_time) by one function (fn_lightning_prime_time_state), and the fleet's list, the seat doors' target, the Horse-only cap exemption and the five-minute check all read that answer: ramp from 16:30 (ramp_minutes 30), pool target 18 in the window and 22 from 19:00 to 22:00 (never above the matcher's 24-player thin-pool line), and a 30-minute taper after 23:00 in which the game is listed with a target stepping down to two rings, its tables stay off the cap and it is not active. The ramp alert fires from 15 minutes into the row's ramp, derived from ramp_minutes, never a fixed offset. No prime-time function reads a Horse flag.

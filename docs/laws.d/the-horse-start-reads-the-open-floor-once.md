@@ -1,0 +1,3 @@
+# tests/the-horse-start-reads-the-open-floor-once.law.test.ts
+
+The fifteen-Horse start rule (Dan 2026-12-18 11:01 Chicago) is read for the whole open floor in one pass: fn_cash_hourly_table_admissions joins fn_cash_horse_start_unpaced_tables() and never asks fn_cash_horse_start_unpaced per table; the rule reads a game's departure dwell from its open tables, not every table it ever had (no fn_cash_cluster_human_demand); a probe proves the one-table and whole-floor answers agree on every open cash table; and no probe walks tournament history (over a million rows on production) or aborts on wall-clock time. Measured on production 2026-12-18: per-table form about +550 ms on a 588 ms read; one pass 46 ms.

@@ -11166,6 +11166,12 @@ function ppnrNashPushFires(
  * returns null until the count holds window - 1 hands, so at most nine hands
  * in a ten-hand game are played unfloored, the bound on the restart.
  */
+/** Three-hand unraised-pot cushion on multi-orbit Lightning pool VPIP windows
+ *  (window >= 20, matching VPIP_LIMP_BUFFER_HANDS on 30-hand table windows), so a
+ *  tight Horse that never calls raises (owner 2026-11-17) is not pushed into the
+ *  10-hand eviction grace by raised-pot clusters as entered hands roll off. */
+export const LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS = 3;
+
 export function lightningVpipFloorLimpOnlyInputs(
   gs: {
     gameMode?: string;
@@ -11201,15 +11207,17 @@ export function lightningVpipFloorLimpOnlyInputs(
   if (!Number.isInteger(window) || !(window > 0)) return null;
   if (!Number.isInteger(hands) || !Number.isInteger(entered)) return null;
   if (entered < 0 || entered > hands) return null;
+  const cushion = window >= 20 ? LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS : 0;
   let needHands: number;
   if (hands === window - 1) {
-    // the window that ends with this hand
-    needHands = Math.ceil((floor * window) / 100 - 1e-9);
+    // the window that ends with this hand, plus the multi-orbit raised-pot cushion
+    needHands = Math.min(window, Math.ceil((floor * window) / 100 - 1e-9) + cushion);
   } else if (hands < window - 1 && f.own.fromFirstHand === true) {
     // a new sitting whose whole history is on the count: every prefix at the floor, so a tight
     // Horse is never short at its first full window (hands 1, 3, 6 and 8 of ten at 40%), with
-    // slack for a raised pot on the way
-    needHands = Math.ceil((floor * (hands + 1)) / 100 - 1e-9);
+    // proportional cushion on multi-orbit pool windows for raised pots on the way
+    const prefixCushion = Math.ceil((cushion * (hands + 1)) / window);
+    needHands = Math.min(hands + 1, Math.ceil((floor * (hands + 1)) / 100 - 1e-9) + prefixCushion);
   } else {
     // a count carried over a restart, younger than the window: no action until it holds it
     return null;
@@ -29337,6 +29345,7 @@ export class HorseLogic {
           // the pool's window needs (forced when short; one hand early only when priced).
           const poolFloor = lightningVpipFloorLimpOnlyInputs(gs, opts, isTournamentMode(gs))!;
           const forced = poolFloor.shortfallHands > 0;
+          const beforePoolLimp = decision;
           const limpOnly =
             forced || poolFloor.preempt
               ? vpipFloorLimpOnlyStep(
@@ -29359,9 +29368,14 @@ export class HorseLogic {
           if (tele) {
             noteFire('lightning_vpip_floor_limp_only_seen');
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
-            if (limpOnly.receipt === 'vpip_floor_limp_only_limp')
+            if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
               noteFire('lightning_vpip_floor_limp_only_limp');
-            else if (limpOnly.receipt === 'vpip_floor_limp_only_fold_kept')
+              noteDecisionRuleReceipt(
+                'lightning_vpip_floor_limp_only_limp',
+                beforePoolLimp,
+                decision
+              );
+            } else if (limpOnly.receipt === 'vpip_floor_limp_only_fold_kept')
               noteFire('lightning_vpip_floor_limp_only_fold_kept');
             else if (limpOnly.receipt === 'vpip_floor_limp_only_priced_out')
               noteFire('lightning_vpip_floor_limp_only_priced_out');

@@ -266,7 +266,7 @@ describe('the tournament balancer does not move players during the break', () =>
     const balanceBlock = sliceEnclosingBlock(src, 'await this.checkTableBalance();', 0, 2);
     const expansionBlock = sliceEnclosingBlock(src, expansionCall, 0, 1);
     expect(balanceBlock, 'the balance call is not inside an isMaintenanceFrozen() guard').toMatch(
-      /^\{\s*let progress: TournamentBalanceProgress \| void;\s*do \{\s*progress = await this\.checkTableBalance\(\);/
+      /^\{\s*let progress: TournamentBalanceProgress \| void;(?:\s*let balancePass = 0;)?\s*do \{(?:\s*if \(balancePass > 0\) \{\s*await this\.serveParkedBoundaryBalanceWithinSweep\(\);\s*if \(sweepStopped\(\)\) return;\s*\}\s*balancePass\+\+;)?\s*progress = await this\.checkTableBalance\(\);/
     );
     expect(balanceBlock, 'continuation must re-check the freeze before another plan').toContain(
       "} while (progress?.kind === 'table-retired' && !isMaintenanceFrozen());"

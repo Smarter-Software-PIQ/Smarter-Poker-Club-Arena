@@ -736,8 +736,10 @@ export default function ClubFinancialsPage() {
       )}
 
       {/* Monthly P&L: the statement sent to owners and admins on the 1st. The
-          server decides who may read it and the section hides for anyone else. */}
-      {clubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={clubId} />}
+          server decides who may read it and the section hides for anyone else.
+          fn_club_monthly_pnl takes a uuid and the route may name the club by
+          slug or code, so this waits for the resolved id. */}
+      {resolvedClubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={resolvedClubId} />}
 
       {/* Where the rake came from */}
       {data && data.by_table.length > 0 && (

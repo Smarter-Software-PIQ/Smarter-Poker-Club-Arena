@@ -16,7 +16,9 @@ report=importlib.util.module_from_spec(spec);spec.loader.exec_module(report)
 
 class ReportIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
+        # Resolved: macOS /tmp and /var/folders are symlinks, and the appendix
+        # refuses a review folder reached through one (real_private_directory_required).
+        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name).resolve()
         self.source=self.root/'raw';self.source.mkdir()
         (self.source/'exclusions.json').write_text('[]')
         self.output=self.root/'report';self.output.mkdir()

@@ -80,6 +80,11 @@ import {
   type NotificationSwitches,
 } from '../lib/notificationTypeMute';
 import { flattenRepeats } from '../lib/notificationRepeats';
+import {
+  categoriseNotification,
+  formatNotificationDisplayText,
+  type NotificationGlyph,
+} from '../lib/notificationDisplay';
 import '../components/ops/ArenaOps.css';
 import './NotificationsPage.css';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
@@ -164,7 +169,7 @@ function isFeedNotification(value: unknown): value is FeedNotification {
    section 5.3 — they break the SWC compiler).
    ═══════════════════════════════════════════════════════════════════════ */
 
-type Glyph = 'bell' | 'seat' | 'money' | 'trophy' | 'chat' | 'person' | 'star' | 'megaphone';
+type Glyph = NotificationGlyph;
 
 const GLYPH_PATHS: Record<Glyph, string> = {
   bell: 'M12 2a6 6 0 0 0-6 6c0 4-1.5 5-2 6h16c-.5-1-2-2-2-6a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0',
@@ -187,50 +192,13 @@ interface Category {
  * where a tap goes, so it cannot drift into a second routing table the way
  * the icon map and the routing switch on the old page did.
  */
-function categorise(type: string | null | undefined, message: string | null | undefined): Category {
-  const t = (type || '').toLowerCase();
-  const msg = (message || '').toLowerCase();
-
-  /* #SmarterCasinoRealism palette: seat calls are the one red light on the
-     desk, money is green felt, tournaments and distinctions are violet,
-     conversation and people are broadcast blue, the house is steel. The old
-     map used Instagram pink, Facebook blue and a YouTube-ish yellow, and the
-     first rewrite still lit tournaments in brass, which is gold: Dan's rule
-     (2026-12-17) is no yellow or gold anywhere on smarter.poker. */
-  const SEAT = '#c6303f';
-  const MONEY = '#1f8f55';
-  const VIOLET = '#6d4fc4';
-  const BLUE = '#1e7fd0';
-  const STEEL = '#4c5f6d';
-
-  if (t.startsWith('waitlist') || t === 'seat_ready' || t === 'called_for_seat')
-    return { glyph: 'seat', bg: SEAT };
-  if (t === 'table_invite' || t === 'live' || t === 'live_game') return { glyph: 'seat', bg: SEAT };
-  if (
-    t === 'settlement' ||
-    t === 'weekly_settlement' ||
-    t === 'settlement_hold' ||
-    t === 'payout' ||
-    t === 'refund' ||
-    t === 'bonus' ||
-    t.startsWith('rakeback')
-  )
-    return { glyph: 'money', bg: MONEY };
-  if (t.startsWith('tournament')) return { glyph: 'trophy', bg: VIOLET };
-  if (t === 'achievement' || t === 'level_up' || t.startsWith('streak'))
-    return { glyph: 'star', bg: VIOLET };
-  if (t === 'message' || t === 'messenger_message' || t === 'comment' || t === 'mention')
-    return { glyph: 'chat', bg: BLUE };
-  if (t.startsWith('friend') || t === 'member_joined' || t === 'new_follow' || t === 'follow')
-    return { glyph: 'person', bg: BLUE };
-  if (t.endsWith('announcement') || t === 'club_updates') return { glyph: 'megaphone', bg: VIOLET };
-
-  // Content fallback, for types that have not been enumerated yet.
-  if (msg.includes('seat')) return { glyph: 'seat', bg: SEAT };
-  if (msg.includes('rake') || msg.includes('settlement')) return { glyph: 'money', bg: MONEY };
-  if (msg.includes('tournament')) return { glyph: 'trophy', bg: VIOLET };
-
-  return { glyph: 'bell', bg: STEEL };
+function categorise(
+  type: string | null | undefined,
+  message: string | null | undefined,
+  data?: Record<string, unknown> | null
+): Category {
+  const { glyph, bg } = categoriseNotification(type, message, data);
+  return { glyph, bg };
 }
 
 function CategoryIcon({ glyph, size = 13 }: { glyph: Glyph; size?: number }) {
@@ -1349,7 +1317,9 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
             const joinNotice = readJoinNotice(n.joinNotice);
-            const { glyph, bg } = categorise(n.type, n.message);
+            const { glyph, bg } = categorise(n.type, n.message, n.data);
+            const displayTitle = formatNotificationDisplayText(n.title, n.type, n.data);
+            const displayMessage = formatNotificationDisplayText(n.message, n.type, n.data);
             const rowClass = [
               'ca-notif__row arena-ledger-row',
               unread ? 'ca-notif__row--unread' : '',
@@ -1417,7 +1387,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     disabled={!clickable}
                     aria-label={
                       clickable
-                        ? `${n.actor_name || n.title || 'Notification'} ${n.message || ''}. ${timeAgo(n.created_at)}`
+                        ? `${n.actor_name || displayTitle || 'Notification'} ${displayMessage || ''}. ${timeAgo(n.created_at)}`
                         : undefined
                     }
                   >
@@ -1478,8 +1448,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
 
                     <div className="ca-notif__body">
                       <div className="ca-notif__text">
-                        <span className="ca-notif__actor">{n.actor_name || n.title}</span>{' '}
-                        {n.message}
+                        <span className="ca-notif__actor">{n.actor_name || displayTitle}</span>{' '}
+                        {displayMessage}
                       </div>
                       <div className="ca-notif__timeRow">
                         <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
@@ -1513,7 +1483,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     type="button"
                     className="ca-notif__delete"
                     title="Dismiss"
-                    aria-label={`Dismiss ${n.title || n.message || 'Notification'}`}
+                    aria-label={`Dismiss ${displayTitle || displayMessage || 'Notification'}`}
                     disabled={deletingIds.has(n.id)}
                     onClick={() => handleDelete(n.id)}
                   >
@@ -1565,7 +1535,13 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             >
               <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
                 <div className="ca-notif__sheetTitle">
-                  {actionSheetNotif.actor_name || actionSheetNotif.title || 'Notification'}
+                  {actionSheetNotif.actor_name ||
+                    formatNotificationDisplayText(
+                      actionSheetNotif.title,
+                      actionSheetNotif.type,
+                      actionSheetNotif.data
+                    ) ||
+                    'Notification'}
                 </div>
 
                 {actionError && (

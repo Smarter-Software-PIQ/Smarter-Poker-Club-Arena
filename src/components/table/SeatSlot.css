@@ -1038,7 +1038,7 @@
 .seat__stack {
   font-size: 1rem;
   font-weight: 700;
-  color: var(--stack-healthy, #f3f4f6);
+  color: var(--stack-healthy, #ffffff);
   font-family: var(--sp-amount-font);
   font-variant-numeric: tabular-nums;
   display: block;
@@ -1065,22 +1065,27 @@
   overflow-wrap: normal;
 }
 
-/* Stack depth color coding — BB-based thresholds */
+/* Stack depth classes — all white globally (owner direction 2026-12-18) */
 .seat__stack--normal {
-  color: var(--stack-normal, #3fb950);
+  color: var(--stack-normal, #ffffff);
 }
 
 .seat__stack--warning {
-  color: var(--stack-warning, #f59e0b);
+  color: var(--stack-warning, #ffffff);
 }
 
 .seat__stack--danger {
-  color: var(--stack-danger, #f97316);
+  color: var(--stack-danger, #ffffff);
 }
 
 .seat__stack--critical {
-  color: var(--stack-critical, #ef4444);
+  color: var(--stack-critical, #ffffff);
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
+}
+
+/* Tournament top 10% chip stack highlight (cash games never set this class) */
+.seat__stack--top-ten {
+  color: var(--stack-top-ten, #60a5fa);
 }
 
 @keyframes stackCriticalPulse {
@@ -1847,7 +1852,7 @@
 }
 
 .seat--all_in .seat__stack {
-  color: #f87171;
+  color: var(--stack-healthy, #ffffff);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════

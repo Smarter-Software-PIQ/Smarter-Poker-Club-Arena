@@ -28,7 +28,10 @@
  */
 
 import { AsyncResource } from 'node:async_hooks';
-import { currentTournamentDataAuthority } from './dataActorContext.js';
+import {
+  currentTournamentDataAuthority,
+  runWithTournamentDataAuthority,
+} from './dataActorContext.js';
 import { runWithEventDbPriority } from './eventDatabaseBulkhead.js';
 import { supabase } from './client.js';
 import { reportError, describeError } from '../errorReporter.js';
@@ -256,6 +259,28 @@ export function localPostCommitEnvelopeClaims(): number {
   return localEnvelopeClaims.size;
 }
 
+import {
+  clearStagedPostCommitF06Hint,
+  markCombinedPostCommitF06RpcUnavailable,
+  peekStagedPostCommitF06Hint,
+  resetCombinedPostCommitF06SupportForTest,
+  stagePostCommitF06PermitHint,
+  type PostCommitF06PermitHint,
+} from './postCommitF06Hint.js';
+export {
+  resetCombinedPostCommitF06SupportForTest,
+  stagePostCommitF06PermitHint,
+  type PostCommitF06PermitHint,
+};
+
+function isMissingCombinedPostCommitRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code ?? '');
+  const message = String((error as { message?: unknown }).message ?? '');
+  if (code === 'PGRST202' || code === '42883') return true;
+  return /fn_ca_hand_post_commit_with_f06_receipt.*(?:not find|does not exist)/i.test(message);
+}
+
 export async function processHandPostCommitObligations(
   handId: string,
   options: HandPostCommitOptions = {}
@@ -266,6 +291,7 @@ export async function processHandPostCommitObligations(
   try {
     return await applyHandPostCommitObligations(handId, options);
   } finally {
+    clearStagedPostCommitF06Hint(handId);
     releaseLocalPostCommitEnvelope(handId);
   }
 }
@@ -278,11 +304,56 @@ async function applyHandPostCommitObligations(
   const remainingMs = () =>
     options.waitAtMostMs === undefined ? undefined : options.waitAtMostMs - (Date.now() - started);
   const apply = async (id: string): Promise<HandPostCommitResult> => {
+    const candidateHint = id === handId ? peekStagedPostCommitF06Hint(id) : undefined;
+    const ambientAuthority = candidateHint ? currentTournamentDataAuthority() : null;
+    const f06Hint =
+      candidateHint &&
+      (!ambientAuthority ||
+        (ambientAuthority.tournamentId === candidateHint.tournamentId.trim().toLowerCase() &&
+          ambientAuthority.leaseGeneration === candidateHint.leaseGeneration.trim().toLowerCase()))
+        ? candidateHint
+        : undefined;
+    const callPostCommitObligationsOnly = (targetId: string) =>
+      speakPostCommitContract(
+        supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: targetId })
+      );
     // Contract 2 (20261118073646): this engine reads table_busy and
     // obligation_lock_busy, so it asks for them.
-    const { data, error } = await speakPostCommitContract(
-      supabase.rpc('fn_ca_process_hand_post_commit_obligations', { p_hand_id: id })
-    );
+    let rpcResponse = f06Hint
+      ? await runWithTournamentDataAuthority(
+          {
+            tournamentId: f06Hint.tournamentId,
+            leaseGeneration: f06Hint.leaseGeneration,
+          },
+          () =>
+            speakPostCommitContract(
+              supabase.rpc('fn_ca_hand_post_commit_with_f06_receipt', {
+                p_hand_id: id,
+                p_tournament_id: f06Hint.tournamentId,
+                p_lease_generation: f06Hint.leaseGeneration,
+                p_permit_id: f06Hint.permitId,
+              })
+            )
+        )
+      : await callPostCommitObligationsOnly(id);
+    if (f06Hint && rpcResponse.error && isMissingCombinedPostCommitRpcError(rpcResponse.error)) {
+      markCombinedPostCommitF06RpcUnavailable();
+      rpcResponse = await callPostCommitObligationsOnly(id);
+    }
+    let data = rpcResponse.data;
+    const error = rpcResponse.error;
+    if (f06Hint && !error && data && typeof data === 'object' && !Array.isArray(data)) {
+      const raw = data as Record<string, unknown>;
+      if (raw.f06_receipt !== undefined) {
+        f06Hint.onReceipt(raw.f06_receipt);
+      }
+      if (raw.f06_receipt !== undefined || raw.f06_error !== undefined) {
+        const rest = { ...raw };
+        delete rest.f06_receipt;
+        delete rest.f06_error;
+        data = rest;
+      }
+    }
     // A PostgrestError is a plain object, not an Error. Rethrowing it as-is
     // made every caller that serialised it with String(err) record
     // "[object Object]" - see describeError. Carry the detail in a real Error

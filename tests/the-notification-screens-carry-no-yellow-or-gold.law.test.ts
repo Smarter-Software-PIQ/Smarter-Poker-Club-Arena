@@ -20,12 +20,26 @@
  * light) and every other hue stay allowed.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 
-const FILES = [
+/** Every source file whose name says it is about notifications, so a new
+ *  module (like the shared palette that copied brass back in on 2026-12-18)
+ *  is covered the day it lands, plus the screens that are not named that way. */
+function notificationFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(resolve(ROOT, dir))) {
+    const rel = `${dir}/${name}`;
+    if (statSync(resolve(ROOT, rel)).isDirectory()) out.push(...notificationFiles(rel));
+    else if (/notif/i.test(name) && /\.(tsx?|css)$/.test(name) && !/\.test\./.test(name))
+      out.push(rel);
+  }
+  return out;
+}
+
+const NAMED = [
   'src/pages/NotificationsPage.tsx',
   'src/pages/NotificationsPage.css',
   'src/components/notifications/InAppAlerts.css',
@@ -34,7 +48,13 @@ const FILES = [
   'src/components/notifications/NotificationItem.css',
   'src/components/notifications/FirstRunPushPrompt.css',
   'src/components/notifications/PushEnableBanner.css',
+  'src/lib/notificationDisplay.ts',
 ];
+/** Table celebrations that only share the word, not the notification screens. */
+const NOT_NOTIFICATION_SCREENS = ['src/components/bbj/BBJHitNotification.css'];
+const FILES = [...new Set([...NAMED, ...notificationFiles('src')])]
+  .filter((f) => !NOT_NOTIFICATION_SCREENS.includes(f))
+  .sort();
 
 /** Comments explain the old colours; the guard reads code, not prose. */
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -81,6 +101,11 @@ const isYellowOrGold = ({ r, g, b }: { r: number; g: number; b: number }) => {
 };
 
 describe('the notification screens carry no yellow or gold', () => {
+  it('covers the shared notification palette and every notification-named file', () => {
+    expect(FILES).toContain('src/lib/notificationDisplay.ts');
+    expect(FILES.length).toBeGreaterThan(NAMED.length);
+  });
+
   it('the hue check itself catches the colours that were removed', () => {
     for (const [r, g, b] of [
       [0xb8, 0x90, 0x2f],

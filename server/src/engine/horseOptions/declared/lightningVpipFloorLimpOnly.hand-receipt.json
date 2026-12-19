@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "lightningVpipFloorLimpOnly",
+  "ledger": {
+    "receipts": []
+  },
+  "handReceipts": {
+    "ruleReceipts": ["lightning_vpip_floor_limp_only_limp"]
+  }
+}

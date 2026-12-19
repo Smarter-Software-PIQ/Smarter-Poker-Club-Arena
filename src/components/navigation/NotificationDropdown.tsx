@@ -36,6 +36,10 @@ import {
   setNotificationTypeEnabled,
   type NotificationMuteTarget,
 } from '../../lib/notificationTypeMute';
+import {
+  categoriseNotification,
+  formatNotificationDisplayText,
+} from '../../lib/notificationDisplay';
 
 interface Notification {
   id: string;
@@ -370,7 +374,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
 
       if (!error && data) {
         mapped = data
-          .filter((n: any) => !isHistoryOnlyNotificationType(n?.type))
+          .filter(
+            (n: any) =>
+              !isHistoryOnlyNotificationType(n?.type) && !isPushOnlyNotificationType(n?.type)
+          )
           .map((n: any) => ({
             id: n.id,
             type: n.type,
@@ -714,26 +721,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     setIsOpen(false);
   };
 
-  const getIcon = (type: string): string => {
-    switch (type) {
-      case 'achievement':
-        return '★';
-      case 'friend_request':
-        return '●';
-      case 'message':
-        return '◈';
-      case 'tournament':
-        return 'T';
-      case 'table_invite':
-        return '♠';
-      case 'payment':
-        return '◉';
-      case 'club':
-        return '♛';
-      default:
-        return '○';
-    }
-  };
+  const getIcon = (type: string, message?: string, data?: Record<string, unknown> | null): string =>
+    categoriseNotification(type, message, data).dropdownIcon;
 
   // A type the player turned off is never shown: the database stops
   // delivering it (20261218015640), and a row that arrived before the switch
@@ -751,6 +740,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         aria-label={
           shownUnreadCount > 0 ? `Notifications (${shownUnreadCount} Unread)` : 'Notifications'
         }
+        aria-expanded={isOpen}
+        aria-haspopup="true"
         onClick={() => setIsOpen(!isOpen)}
       >
         <svg
@@ -789,7 +780,11 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                   </button>
                 );
               })()}
-              {shownUnreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
+              {shownUnreadCount > 0 && (
+                <button type="button" onClick={markAllAsRead}>
+                  Mark All Read
+                </button>
+              )}
             </div>
           </div>
 
@@ -905,6 +900,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                   >
                     <div
                       className={`${styles.item} ${!n.isRead ? styles.unread : ''}`}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         const sup = suppressNextClickRef.current;
                         if (sup) {
@@ -913,16 +910,29 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                         }
                         handleNotificationClick(n);
                       }}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleNotificationClick(n);
+                        }
+                      }}
                       style={{
                         opacity: visibleItems.has(i) ? 1 : 0,
                         transform: visibleItems.has(i) ? 'translateY(0)' : 'translateY(8px)',
                         transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
                       }}
                     >
-                      <span className={styles.icon}>{getIcon(n.type)}</span>
+                      <span className={styles.icon} aria-hidden="true">
+                        {getIcon(n.type, n.message, n.data)}
+                      </span>
                       <div className={styles.content}>
-                        <span className={styles.title}>{n.title}</span>
-                        <span className={styles.message}>{n.message}</span>
+                        <span className={styles.title}>
+                          {formatNotificationDisplayText(n.title, n.type, n.data)}
+                        </span>
+                        <span className={styles.message}>
+                          {formatNotificationDisplayText(n.message, n.type, n.data)}
+                        </span>
                       </div>
                       <div className={styles.meta}>
                         <span className={styles.time}>{formatTime(n.createdAt)}</span>
@@ -943,7 +953,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                           )}
                           {!n.isRead && (
                             <button
+                              type="button"
                               className={styles.markReadBtn}
+                              aria-label="Mark As Read"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 markAsRead(n.id);

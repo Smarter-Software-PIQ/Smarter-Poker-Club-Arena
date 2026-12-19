@@ -90,7 +90,18 @@ const STANDALONE_DOCUMENTS = new Set(['/hub/club-arena/diamond-test.html']);
  * gone. Protected paths are skipped, and the cap is measured against the
  * evictable remainder.
  */
-async function trimCache(cacheName, maxEntries) {
+// Throttle full cache.keys() scans to once every 25 writes per cache name
+// instead of enumerating 400-600 entries sequentially on every cache miss.
+const TRIM_WRITE_INTERVAL = 25;
+const writesSinceTrim = new Map();
+
+async function trimCache(cacheName, maxEntries, force = false) {
+  const count = (writesSinceTrim.get(cacheName) || 0) + 1;
+  if (!force && count < TRIM_WRITE_INTERVAL) {
+    writesSinceTrim.set(cacheName, count);
+    return;
+  }
+  writesSinceTrim.set(cacheName, 0);
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
   if (keys.length <= maxEntries) return;
@@ -595,11 +606,17 @@ sw.addEventListener('activate', (event) => {
     event.waitUntil(
         Promise.all([
             sw.clients.claim(),
-            // Clean up any old cache versions
+            // Clean up any old Club Arena cache versions without touching
+            // World Hub's Workbox caches on the shared smarter.poker origin.
             caches.keys().then((keys) =>
                 Promise.all(
                     keys
-                        .filter((key) => key !== CACHE_NAME && key !== MEDIA_CACHE)
+                        .filter(
+                            (key) =>
+                                key.startsWith('club-arena-') &&
+                                key !== CACHE_NAME &&
+                                key !== MEDIA_CACHE
+                        )
                         .map((key) => caches.delete(key))
                 )
             ),

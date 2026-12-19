@@ -12,6 +12,7 @@ import type { IncomingMessage } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { ATTEMPTS_PER_ADDRESS_PER_MINUTE, ConnectionFloodGuard } from './connectionFloodGuard.js';
 import { extractClientIp, isUsableClientIp } from './EngineWebSocketServer.js';
+import { requestAddress } from '../security/decoyCredentials.js';
 import { defaultGatewayFromRouteTable, isTrustedProxyPeer } from './trustedProxyPeer.js';
 
 /** /proc/net/route as a container on Docker's default bridge reads it. */
@@ -52,7 +53,21 @@ describe('every player has their own address behind the Docker gateway', () => {
   it('never hands out the proxy address as a player address', () => {
     expect(address('::ffff:172.17.0.1')).toBeNull();
     expect(address('127.0.0.1')).toBeNull();
-    expect(isUsableClientIp(address('::ffff:172.17.0.1'))).toBe(false);
+    expect(isUsableClientIp(address('::ffff:172.17.0.1'), trusted)).toBe(false);
+    expect(isUsableClientIp('::ffff:172.17.0.1', trusted)).toBe(false);
+    expect(isUsableClientIp('172.17.0.1', trusted)).toBe(false);
+    expect(isUsableClientIp('198.51.100.7', trusted)).toBe(true);
+  });
+
+  it('decoyCredentials.requestAddress enforces the same trusted-proxy rightmost-hop law', () => {
+    // Trusted proxy appends real client IP on the right; attacker spoof on the left is ignored.
+    expect(requestAddress(upgrade('::ffff:172.17.0.1', '1.2.3.4, 198.51.100.7'), trusted)).toBe(
+      '198.51.100.7'
+    );
+    // Trusted proxy with no X-Forwarded-For returns null, never ::ffff:172.17.0.1.
+    expect(requestAddress(upgrade('::ffff:172.17.0.1'), trusted)).toBeNull();
+    // Untrusted peer spoofing X-Forwarded-For returns its actual socket IP.
+    expect(requestAddress(upgrade('203.0.113.50', '1.2.3.4'), trusted)).toBe('203.0.113.50');
   });
 
   it('still ignores the header from another container or the internet', () => {
