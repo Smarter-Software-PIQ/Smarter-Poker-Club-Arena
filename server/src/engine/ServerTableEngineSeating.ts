@@ -2041,7 +2041,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
    * horses' hourly shift change, and the wave after every maintenance break
    * and engine cutover, turned that into the slow first hands after a restart.
    *
-   * The cash-out now starts as soon as the departure is durable and this
+   * Without a competing deal, cash-out starts once the leave is durable and this
    * hand's settlement has persisted the final stack (the same barrier the
    * between-hands leave waits on), while the pot is still being pushed. Only
    * the money moves early: the chair, seat_left and the teardown still wait
@@ -2054,6 +2054,10 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected startHeldDepartureCashout(userId: string, occupancyId: string): void {
     if (this.isTournamentTable()) return;
     if (this.tableInfo?.cluster_id && this.clusterLightningEnabled !== false) return;
+    // A cash-out locks tables FOR NO KEY UPDATE. Starting one during
+    // the push can stall the next manifest's FOR SHARE even after the wait
+    // expires. A continuing table gives that manifest first use of the row.
+    if (this.canPrioritizeCashManifest(userId)) return;
     if (!(this.heldDepartureCashouts instanceof Map)) this.heldDepartureCashouts = new Map();
     if (this.heldDepartureCashouts.has(occupancyId)) return;
     const stillHeld = () =>

@@ -173,6 +173,7 @@ import {
   atomicCashout,
   processLeavePending,
   isDepartureCashoutInFlight,
+  type KnownLeavingSeat,
   type LeavePendingDealWait,
   invalidateHorseTopUpClusterCache,
 } from '../services/supabase.js';
@@ -8391,7 +8392,7 @@ export abstract class ServerTableEngineBase {
    * confirmed durable in the database (either `requestSeatDeparture` resolved
    * or settlement's `readLeavePendingSeats` observed the row). Safe to hand to
    * `processLeavePending(..., knownLeavingSeats)` once the presentation hold
-   * has ended so their cashout starts immediately in parallel with the DB read.
+   * has ended. A continuing table can give its manifest the table lock first.
    */
   protected confirmedHeldLeavePending: Set<string> = new Set();
   /**
@@ -8402,19 +8403,25 @@ export abstract class ServerTableEngineBase {
    */
   protected heldDepartureCashouts: Map<string, Promise<boolean>> = new Map();
 
-  protected confirmedKnownLeavingSeats(): Array<{
-    user_id: string;
-    occupancy_id: string;
-    seat_number: number;
-    presettled?: Promise<boolean>;
-  }> {
+  /** A classic hand can continue without this already excluded chair.
+   * A Lightning-capable cluster still plays ordinary hands until it halts.
+   * Anchors, uncertain modes and players owing hands keep the ordinary sweep. */
+  protected canPrioritizeCashManifest(userId: string): boolean {
+    return (
+      this.running === true &&
+      !this.isTournamentTable() &&
+      !this.dealingHaltLock &&
+      (!this.tableInfo?.cluster_id || typeof this.clusterLightningEnabled === 'boolean') &&
+      !this.leaveHeldByClock.has(userId) &&
+      !this.lightningDeferredLeaves.has(userId) &&
+      this.seatedPlayers.filter((p) => p.user_id !== userId && p.stack > 0 && !p.leave_pending)
+        .length >= 2
+    );
+  }
+
+  protected confirmedKnownLeavingSeats(): KnownLeavingSeat[] {
     if (this.isInCompletionPresentationHold() || this.heldDepartures.size === 0) return [];
-    const known: Array<{
-      user_id: string;
-      occupancy_id: string;
-      seat_number: number;
-      presettled?: Promise<boolean>;
-    }> = [];
+    const known: KnownLeavingSeat[] = [];
     for (const [occupancyId, held] of this.heldDepartures) {
       if (!this.confirmedHeldLeavePending.has(occupancyId)) continue;
       const seated = this.seatedPlayers.find(
