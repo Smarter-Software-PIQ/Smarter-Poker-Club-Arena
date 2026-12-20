@@ -1,0 +1,22 @@
+---
+group: Hold'em
+options: [holdemTournamentReraisedOpenerIsPricedBySize]
+guards:
+  [
+    aHoldemTournamentReraisedOpenerIsPricedBySize.law.test.ts,
+    aFinalStepOptionAnswerIsOneFunctionOfTheState.law.test.ts,
+  ]
+---
+
+### holdemTournamentReraisedOpenerIsPricedBySize (lane lead-23 reraise22, lead-24 reraise22b, 2026-12-18/20): the re-raised opener priced a limp-re-raise, replaced strong 4-bets and over-predicted its call
+
+- Symptom: `holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer` (#13561) was graded once on Dec 17 hands: NOT MET on scope (hand 721d1ef3 seat 3: a limper re-raised the Horse's isolation raise and the option priced it) and on realisation (calls returned 0.849 +/- 0.617 bb less than predicted, n 1,228). Its chips were positive (+1.287 +/- 0.216, n 3,074), but its replacement of non-all-in 4-bets with aces, kings, queens and ace-king by a call lost -6.1 +/- 2.2 bb each (n 182, two days).
+- Why and how (lane records `reraise22/WHY.md`, `reraise22/DROP.md`, `reraise22b/BARS-AMEND-2.md`):
+  1. Scope: the node test counted raises and then read `preflopRoles()`, a map keyed by seat; a limper who re-raises has his limp overwritten, so a limp-re-raise looked like a re-raise of an open.
+  2. Strong hands: the option could not make the 4-bet and priced only fold / call / all in, so a deep 4-bet with a premium hand became a call.
+  3. Realisation: two thirds of the measured drop after Dec 13 was card luck after the money went in (run-out luck +0.207 bb per low stack-to-pot call in the fit window, -0.544 after); the table was fitted on raw results, so it inherited the fit window's luck. The range was also pooled across re-raise sizes (2.5 equity points too kind against 3.4x and over) and fitted as if it were the prior before card removal (card removal applied twice, about 0.0015 of equity).
+- Fix: the exact public line (`reraisedOpenerExactLine`); strong hands never touched (`reraisedOpenerIsStrongHand`); the range and the fold to an all in keyed on the re-raise size; ranges counted before card removal; realisation fitted on luck-removed results on calls with play left; stand aside where the engine's own 4-bet line is measured to be worth more.
+- Guard: the law test (721d1ef3 node untouched, strong hands untouched for every handed answer, independent arithmetic, one answer per state) and the generic final-step law.
+- Result: not graded yet. Held out before any grade (B4d): +0.154 +/- 0.240 bb overall, -0.290 +/- 0.214 at stack-to-pot under 1.5 (n 6,619 calls, Dec 14 - Dec 18).
+- Gap (open): an equity offset of about -0.007 against the re-raiser's real cards remains after the card-removal fix (binning and shrinkage); bar B4b may fail on it.
+- Gap (open): the grade's realisation bar measures raw chips, so a day of bad run-outs can still fail it.

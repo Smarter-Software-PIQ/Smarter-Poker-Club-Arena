@@ -15419,6 +15419,9 @@ function cashThreeBetSizingSpot(
  * The successor holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer (default OFF, lead-21 reraise21) runs here
  * too: every priced node gets the best priced action whatever the answer handed in was (a non-all-in 4-bet and a
  * deep all in included), because the kept 4-bet carried the seed into the predecessor's answer (hand 828881f8).
+ * The second successor holdemTournamentReraisedOpenerIsPricedBySize (default OFF, lead-23 reraise22) runs here too:
+ * the exact public line only, the re-raise size in the measured range, and it stands aside (the handed answer
+ * untouched, whatever it is) where the engine's own 4-bet line is measured to be worth more than the best priced answer.
  */
 function holdemOpenerReraiseFinal(
   decision: HorseDecision,
@@ -15428,8 +15431,12 @@ function holdemOpenerReraiseFinal(
 ): HorseDecision {
   // The successor (holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer) prices every answer at the node and fires
   // its own receipts; it takes precedence where both switches are on.
-  const every = opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
-  if (!every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
+  // The second successor (holdemTournamentReraisedOpenerIsPricedBySize) takes precedence over both and fires its own
+  // receipts.
+  const bySize = opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
+  const every = !bySize && opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
+  if (!bySize && !every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true)
+    return decision;
   const tele = telemetryOn(opts);
   const out = holdemOpenerReraiseReference(decision, player, gs, opts, {
     inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
@@ -15447,6 +15454,33 @@ function holdemOpenerReraiseFinal(
   });
   const orr = openerReraiseOfLastDecision();
   const why = openerReraiseUnpricedOfLastDecision();
+  if (tele && bySize) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'unpriced') noteFire('holdem_tournament_reraised_opener_unpriced_seen');
+    if (why === 'strong_hand') noteFire('holdem_tournament_reraised_opener_strong_hand_seen');
+    if (orr) {
+      noteFire('holdem_tournament_reraised_opener_priced_seen');
+      if (orr.bubble > 1) noteFire('holdem_tournament_reraised_opener_prize_zone_seen');
+      if (orr.stoodAside === true) noteFire('holdem_tournament_reraised_opener_stood_aside_seen');
+      else if (!orr.changed) noteFire('holdem_tournament_reraised_opener_kept_seen');
+      if (orr.changed && (orr.off === 'raise' || orr.off === 'other'))
+        noteFire('holdem_tournament_reraised_opener_replaced_raise_seen');
+    }
+    if (orr?.changed === true && out !== decision) {
+      if (orr.shape === 'fold') noteFire('holdem_tournament_reraised_opener_fold');
+      else if (orr.shape === 'call') noteFire('holdem_tournament_reraised_opener_call');
+      else noteFire('holdem_tournament_reraised_opener_all_in');
+      noteDecisionRuleReceipt(
+        orr.shape === 'fold'
+          ? 'holdem_tournament_reraised_opener_fold'
+          : orr.shape === 'call'
+            ? 'holdem_tournament_reraised_opener_call'
+            : 'holdem_tournament_reraised_opener_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
   if (tele && every) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_every_unpriced_seen');
@@ -15472,7 +15506,7 @@ function holdemOpenerReraiseFinal(
       );
     }
   }
-  if (tele && !every) {
+  if (tele && !every && !bySize) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'kept_raise') noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
     if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_unpriced_seen');

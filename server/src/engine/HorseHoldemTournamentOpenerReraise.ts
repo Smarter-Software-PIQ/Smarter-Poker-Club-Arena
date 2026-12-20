@@ -41,6 +41,29 @@
  * 5-bet: 176 in three weeks), and the engine's own 4-bet size does not exist on a seed whose off answer is not a 4-bet.
  * Where the node cannot be priced (no measured range or equity) the option-off answer passes through untouched, the same
  * for every off answer. With only the predecessor's switch on, every line below behaves exactly as graded.
+ *
+ * THE SECOND SUCCESSOR (holdemTournamentReraisedOpenerIsPricedBySize, default OFF; lead-23 worker reraise22,
+ * 2026-12-18). The every-answer option was graded once (Dec 17 hands): chips +1.287 +/- 0.216 bb per changed decision
+ * (n 3,074), but Evidence NOT MET on scope (one limp-re-raise priced) and on the realisation bar (-0.849 +/- 0.617 bb).
+ * Three source fixes, all behind the new switch (with only an older switch on, every line behaves as graded):
+ *  1. THE NODE IS THE EXACT PUBLIC LINE (reraisedOpenerExactLine): folds, the Horse's one raise, folds, one re-raise by
+ *     another player, folds. preflopRoles() keys roles by seat, so a limper who re-raised lost his limp and the
+ *     predecessors priced a limp-re-raise (hand 721d1ef3 seat 3) with tables that hold none.
+ *  2. THE RE-RAISE SIZE KEYS THE RANGE AND THE FOLD TO AN ALL IN (HorseHoldemTournamentReraisedOpener.data.ts): the
+ *     re-raise-to amount over the open-to amount, three classes. Against a re-raise of 3.4x or more the predecessors'
+ *     pooled cell was 2.5 points of equity too kind (n 1,300 and 1,020 on two days). The realisation there is fitted
+ *     on calls with play left only (the predecessors' low stack-to-pot cells counted 852 calls that end the betting).
+ *  3. IT STANDS ASIDE WHERE THE ENGINE'S OWN 4-BET LINE IS MEASURED TO BE WORTH MORE (reraisedOpenerFourBetLine): where
+ *     the measured realised value of production non-all-in 4-bets in the node's cell (depth, the Horse's hand tier;
+ *     mean - 2 SE, over the pot) times the pot beats the best priced answer, the handed answer is returned untouched,
+ *     WHATEVER it is. The test reads the state only, never the handed answer, so on every seed the answer there is the
+ *     option-off answer (the reraise20 leak kept the 4-bet and re-priced the other answers at the same state). The
+ *     every-answer option replaced those 4-bets with a call: -6.1 +/- 2.2 bb each (n 182, two days).
+ *  4. IT NEVER TOUCHES ACES, KINGS, QUEENS OR ACE-KING (reraisedOpenerIsStrongHand; lead-24 worker reraise22b,
+ *     2026-12-20, lead-23 ruling): the handed answer stands, whatever it is, with no priced verdict.
+ * The tables are fitted with two more source fixes (data file header): each re-raise is counted as the prior before card
+ * removal (the engine removes the Horse's cards itself), and the call's realisation is fitted on results with the
+ * all-in run-out luck removed (held-out Dec 14-18: +0.154 +/- 0.240 bb overall, -0.290 +/- 0.214 at low stack-to-pot).
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -49,6 +72,7 @@ import {
   HOLDEM_CLASSES,
   STRENGTH_ORDER,
   holdemClassComboCount,
+  holdemClassOf,
   holdemTopOfRange,
   preflopRoles,
   type HoldemClassRange,
@@ -67,11 +91,26 @@ import {
   OPENER_RERAISE_REALISATION,
   OPENER_RERAISE_SPR_EDGES,
 } from './HorseHoldemTournamentOpenerReraise.data.js';
+import {
+  RERAISED_OPENER_BIN_EDGES,
+  RERAISED_OPENER_DEPTH_EDGES,
+  RERAISED_OPENER_FOLD_TO_JAM,
+  RERAISED_OPENER_FOUR_BET_LINE,
+  RERAISED_OPENER_LINE_DEPTH_EDGES,
+  RERAISED_OPENER_LINE_TIER_EDGES,
+  RERAISED_OPENER_RANGES,
+  RERAISED_OPENER_REALISATION,
+  RERAISED_OPENER_SIZE_EDGES,
+  RERAISED_OPENER_SPR_EDGES,
+} from './HorseHoldemTournamentReraisedOpener.data.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
 /** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
 export const OPENER_RERAISE_EVERY_ANSWER_OPTION =
   'holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer' as const;
+/** The second successor: the exact public line, the re-raise size in the range, standing aside for the 4-bet line. */
+export const RERAISED_OPENER_BY_SIZE_OPTION =
+  'holdemTournamentReraisedOpenerIsPricedBySize' as const;
 /** The all in is offered only at this effective depth (big blinds) or less. */
 export const OPENER_RERAISE_JAM_MAX_BB = 40;
 
@@ -243,6 +282,167 @@ export function openerReraiseBest(evs: OpenerReraiseEvs): OpenerReraiseAction {
   return best;
 }
 
+const RAISE_ACTIONS = new Set(['raise', 'bet', 'all_in']);
+
+// ── The second successor's measured tables (holdemTournamentReraisedOpenerIsPricedBySize) ──────────────────────────
+
+/** The size class of a non-all-in re-raise: the re-raise-to amount over the open-to amount. */
+export function reraisedOpenerSizeClass(openTo: number, reraiseTo: number): number | null {
+  if (!(openTo > 0) || !(reraiseTo > 0)) return null;
+  return bucket(reraiseTo / openTo, RERAISED_OPENER_SIZE_EDGES);
+}
+
+/** The measured cell of a re-raise with its size: kind, depth, seat, size (non-all-in only), each with its parent. */
+export function reraisedOpenerRangeCell(
+  kind: 'raise' | 'jam',
+  depthBB: number,
+  seat: ReraiserSeat,
+  size: number | null
+): string {
+  const d = bucket(depthBB, RERAISED_OPENER_DEPTH_EDGES);
+  const keys = [`${kind}|${d}|${seat}`, `${kind}|${d}`];
+  if (kind === 'raise' && size !== null) keys.unshift(`${kind}|${d}|${seat}|${size}`);
+  for (const k of keys) if (RERAISED_OPENER_RANGES[k]?.own === true) return k;
+  return kind;
+}
+
+/** The re-raiser's range from the size-keyed tables, stretched along the strength order by his own scale. */
+export function reraisedOpenerRange(
+  kind: 'raise' | 'jam',
+  depthBB: number,
+  seat: ReraiserSeat,
+  size: number | null,
+  ownScale: number | null
+): { range: HoldemClassRange; cell: string; scale: number } | null {
+  if (!Number.isFinite(depthBB) || !(depthBB > 0)) return null;
+  const cell = reraisedOpenerRangeCell(kind, depthBB, seat, size);
+  const shares = RERAISED_OPENER_RANGES[cell]?.shares;
+  if (!shares) return null;
+  const scale =
+    ownScale !== null && Number.isFinite(ownScale) && ownScale > 0
+      ? Math.max(REJAM_OWN_SCALE_MIN, Math.min(REJAM_OWN_SCALE_MAX, ownScale))
+      : 1;
+  const range = new Float64Array(169);
+  let max = 0;
+  for (let i = 0; i < 169; i++) {
+    const x = CLASS_PLACE[i] / scale;
+    let w = 0;
+    let lo = 0;
+    for (let b = 0; b < RERAISED_OPENER_BIN_EDGES.length; b++) {
+      const hi = RERAISED_OPENER_BIN_EDGES[b];
+      if (x < hi) {
+        w = shares[b] / (hi - lo);
+        break;
+      }
+      lo = hi;
+    }
+    range[i] = w;
+    if (w > max) max = w;
+  }
+  if (!(max > 0)) return null;
+  for (let i = 0; i < 169; i++) range[i] /= max;
+  return { range, cell, scale };
+}
+
+/** His measured fold to the opener's all-in 4-bet, the most specific own cell (depth, seat, size). */
+export function reraisedOpenerFoldToJam(
+  depthBB: number,
+  seat: ReraiserSeat,
+  size: number | null
+): { fold: number; cell: string } {
+  const d = bucket(depthBB, RERAISED_OPENER_DEPTH_EDGES);
+  const keys = [`${d}|${seat}`, `${d}`];
+  if (size !== null) keys.unshift(`${d}|${seat}|${size}`);
+  for (const k of keys)
+    if (RERAISED_OPENER_FOLD_TO_JAM[k]?.own === true)
+      return { fold: RERAISED_OPENER_FOLD_TO_JAM[k].fold, cell: k };
+  return { fold: RERAISED_OPENER_FOLD_TO_JAM.all.fold, cell: 'all' };
+}
+
+/** The measured realisation of the opener's call with play left (position, stack-to-pot after the call). */
+export function reraisedOpenerRealisation(ip: boolean, spr: number): { r: number; cell: string } {
+  const pos = ip ? 'ip' : 'oop';
+  const b = bucket(Math.max(0, spr), RERAISED_OPENER_SPR_EDGES);
+  for (const k of [`${pos}|${b}`, pos])
+    if (RERAISED_OPENER_REALISATION[k]?.own === true)
+      return { r: RERAISED_OPENER_REALISATION[k].r, cell: k };
+  return { r: RERAISED_OPENER_REALISATION.all.r, cell: 'all' };
+}
+
+/**
+ * The measured value of the engine's own non-all-in 4-bet line in the node's cell (effective depth, the Horse's hand
+ * tier): realised chips from the decision onward over the pot at the decision, mean - 2 SE. Null where the cell has no
+ * measurement of its own (it has no parent: an unmeasured cell never stands aside).
+ */
+export function reraisedOpenerFourBetLine(
+  depthBB: number,
+  handPlace: number
+): { low: number; cell: string } | null {
+  if (!Number.isFinite(depthBB) || !Number.isFinite(handPlace)) return null;
+  const cell = `${bucket(depthBB, RERAISED_OPENER_LINE_DEPTH_EDGES)}|${bucket(handPlace, RERAISED_OPENER_LINE_TIER_EDGES)}`;
+  const c = RERAISED_OPENER_FOUR_BET_LINE[cell];
+  if (!c || c.own !== true || !Number.isFinite(c.low)) return null;
+  return { low: c.low, cell };
+}
+
+/** A hand's place in the strength order (0 strongest .. 1), null for anything that is not two hold'em cards. */
+export function reraisedOpenerHandPlace(cards: readonly Card[]): number | null {
+  if (cards.length !== 2) return null;
+  const cls = holdemClassOf(cards[0], cards[1]);
+  const i = cls === null ? -1 : HOLDEM_CLASSES.indexOf(cls);
+  return i < 0 ? null : CLASS_PLACE[i];
+}
+
+/** The hands the second successor never touches (aces, kings, queens, ace-king suited and offsuit). */
+export const RERAISED_OPENER_STRONG_HANDS: ReadonlySet<string> = new Set([
+  'AA',
+  'KK',
+  'QQ',
+  'AKs',
+  'AKo',
+]);
+
+/** True when the Horse's two cards are one of RERAISED_OPENER_STRONG_HANDS (false for anything else). */
+export function reraisedOpenerIsStrongHand(cards: readonly Card[]): boolean {
+  if (cards.length !== 2) return false;
+  const cls = holdemClassOf(cards[0], cards[1]);
+  return cls !== null && RERAISED_OPENER_STRONG_HANDS.has(cls);
+}
+
+const VOLUNTARY_ACTIONS = new Set(['fold', 'call', 'check', 'bet', 'raise', 'all_in']);
+
+/**
+ * The exact public line of the node: folds, ONE raise by the Horse, folds, ONE re-raise (a raise or an all in above the
+ * Horse's raise) by another seat, folds. Any other voluntary action before the decision (a limp, a completion, a call,
+ * a check, an all in that is not a raise, a third raise) puts the decision outside the node. Returns the open-to and
+ * re-raise-to amounts, or null. Forced posts (blinds, antes) are not voluntary actions and are skipped.
+ */
+export function reraisedOpenerExactLine(
+  history: ReadonlyArray<{ seat: number; action: string; amount: number }>,
+  heroSeat: number,
+  bigBlind: number
+): { openTo: number; reraiseTo: number; reraiserSeat: number } | null {
+  let level = bigBlind;
+  let open: number | null = null;
+  let reraise: { to: number; seat: number } | null = null;
+  for (const a of history) {
+    if (!VOLUNTARY_ACTIONS.has(a.action)) continue;
+    if (a.action === 'fold') continue;
+    const raises = RAISE_ACTIONS.has(a.action) && a.amount > level + 1e-9;
+    if (!raises) return null;
+    if (open === null) {
+      if (a.seat !== heroSeat) return null;
+      open = a.amount;
+    } else if (reraise === null) {
+      if (a.seat === heroSeat) return null;
+      reraise = { to: a.amount, seat: a.seat };
+    } else return null;
+    level = a.amount;
+  }
+  if (open === null || reraise === null) return null;
+  return { openTo: open, reraiseTo: reraise.to, reraiserSeat: reraise.seat };
+}
+
 // ── The wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What HorseLogic supplies (its own helpers; nothing here re-implements them). */
@@ -269,24 +469,35 @@ export interface OpenerReraisePending {
   readonly bubble: number;
   readonly allInTo: number;
   readonly changed: boolean;
+  /** The equity against the re-raiser's range the call was priced with (receipts and the grade; read only). */
+  readonly equityCall?: number;
+  /** True when the second successor (RERAISED_OPENER_BY_SIZE_OPTION) priced this node. */
+  readonly bySize?: boolean;
+  /** The second successor stood aside: the measured 4-bet line beats the best priced answer; the handed answer stood. */
+  readonly stoodAside?: boolean;
+  /** The 4-bet line cell and its value in big blinds at this pot (the second successor; null where unmeasured). */
+  readonly lineCell?: string | null;
+  readonly lineValueBB?: number | null;
 }
 let pending: OpenerReraisePending | null = null;
 /** Why the last decision on the node was not priced (receipts only; HorseLogic fires them by their literal keys). */
-let unpricedWhy: 'kept_raise' | 'unpriced' | null = null;
+let unpricedWhy: 'kept_raise' | 'unpriced' | 'strong_hand' | null = null;
 export function clearOpenerReraisePending(): void {
   pending = null;
   unpricedWhy = null;
 }
 /** The node was reached but not priced: a non-all-in 4-bet kept, or no range or equity (receipts only). */
-export function openerReraiseUnpricedOfLastDecision(): 'kept_raise' | 'unpriced' | null {
+export function openerReraiseUnpricedOfLastDecision():
+  | 'kept_raise'
+  | 'unpriced'
+  | 'strong_hand'
+  | null {
   return unpricedWhy;
 }
 /** The priced verdict of the last decision, for receipts, the grade and tests; read only. */
 export function openerReraiseOfLastDecision(): OpenerReraisePending | null {
   return pending;
 }
-
-const RAISE_ACTIONS = new Set(['raise', 'bet', 'all_in']);
 
 function shapeOf(d: HorseDecision, allInTo: number): OpenerReraiseAction | 'raise' | 'other' {
   if (d.action === 'fold') return 'fold';
@@ -329,8 +540,9 @@ export function holdemOpenerReraiseReference(
 ): HorseDecision {
   pending = null;
   unpricedWhy = null;
-  // The successor takes precedence where both switches are on.
-  const every = opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
+  // The successors take precedence where several switches are on: the second (by size), then the first (every answer).
+  const bySize = opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
+  const every = bySize || opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
   if (!every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
@@ -349,6 +561,16 @@ export function holdemOpenerReraiseReference(
     }
   if (raises.length !== 2 || raises[0].seat !== player.seat || raises[1].seat === player.seat)
     return decision;
+  // The second successor: the exact public line only (a limper who re-raises loses his limp in preflopRoles below).
+  const line = bySize ? reraisedOpenerExactLine(history, player.seat, bb) : null;
+  if (bySize && line === null) return decision;
+  // The second successor never touches aces, kings, queens or ace-king: the handed answer stands, whatever it is, with
+  // no priced verdict (a test on the Horse's own cards, never on the handed answer; lead-23 ruling 2026-12-18: the
+  // every-answer option replaced those 4-bets with a call at -6.1 +/- 2.2 bb each, n 182).
+  if (bySize && reraisedOpenerIsStrongHand(player.cards as Card[])) {
+    unpricedWhy = 'strong_hand';
+    return decision;
+  }
   const raiser = gs.players.find((p) => p.seat === raises[1].seat);
   if (!raiser || raiser.is_folded) return decision;
   const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
@@ -405,7 +627,10 @@ export function holdemOpenerReraiseReference(
       own = null;
     }
   }
-  const measured = openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
+  const size = line !== null && !jam3 ? reraisedOpenerSizeClass(line.openTo, line.reraiseTo) : null;
+  const measured = bySize
+    ? reraisedOpenerRange(jam3 ? 'jam' : 'raise', effBB, seat, size, own)
+    : openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
   const equityCall = measured ? equityVsRange(player.cards as Card[], measured.range) : null;
   if (!measured || equityCall === null) {
     unpricedWhy = 'unpriced';
@@ -420,7 +645,7 @@ export function holdemOpenerReraiseReference(
   if (!callEnds) {
     const spr = Math.min(player.stack - call, raiser.stack) / Math.max(1e-9, (gs.pot ?? 0) + call);
     const ip = actsAfterPostflop(gs, player.seat, raiser.seat);
-    const rr = openerReraiseRealisation(ip, spr);
+    const rr = bySize ? reraisedOpenerRealisation(ip, spr) : openerReraiseRealisation(ip, spr);
     realisation = rr.r;
     realisationCell = rr.cell;
   }
@@ -428,7 +653,9 @@ export function holdemOpenerReraiseReference(
   let foldCell: string | null = null;
   const jamOffered = !callEnds && canShove && effBB <= OPENER_RERAISE_JAM_MAX_BB;
   if (jamOffered) {
-    const fj = openerReraiseFoldToJam(effBB, seat);
+    const fj = bySize
+      ? reraisedOpenerFoldToJam(effBB, seat, size)
+      : openerReraiseFoldToJam(effBB, seat);
     foldCell = fj.cell;
     const callsPart = holdemTopOfRange(measured.range, Math.max(0, 1 - fj.fold));
     const eqJam = equityVsRange(player.cards as Card[], callsPart);
@@ -454,6 +681,46 @@ export function holdemOpenerReraiseReference(
     jam,
   });
   const usable: OpenerReraiseEvs = canCall ? evs : { ...evs, call: Number.NaN };
+  if (bySize) {
+    const best = openerReraiseBest(usable);
+    const bestEv = best === 'fold' ? 0 : best === 'call' ? usable.call : (usable.all_in as number);
+    // Stand aside where the engine's own non-all-in 4-bet line is measured to be worth more than the best priced answer:
+    // a test on the state alone (never on the handed answer), so the answer there is the option-off answer on every seed.
+    const place = reraisedOpenerHandPlace(player.cards as Card[]);
+    const fourBet =
+      !callEnds && (!legal || legal.includes('raise')) && place !== null
+        ? reraisedOpenerFourBetLine(effBB, place)
+        : null;
+    const lineValueBB = fourBet ? fourBet.low * potBB : null;
+    const shared = {
+      evs,
+      rangeCell: measured.cell,
+      realisationCell,
+      foldCell,
+      bubble: Math.max(bubbleCall, bubbleJam),
+      allInTo: Math.max(allInTo, player.bet + call),
+      equityCall,
+      bySize: true,
+      lineCell: fourBet ? fourBet.cell : null,
+      lineValueBB,
+    };
+    if (lineValueBB !== null && lineValueBB > bestEv + 1e-12) {
+      pending = {
+        shape: best,
+        off: offShape,
+        everyAnswer: true,
+        ...shared,
+        changed: false,
+        stoodAside: true,
+      };
+      return decision;
+    }
+    const out = everyAnswer(decision, offShape, best, { ...shared, call, legal });
+    // everyAnswer sets the module's pending verdict; read it back through its accessor (control flow cannot see that write)
+    const priced = openerReraiseOfLastDecision();
+    if (priced) pending = { ...priced, ...shared, stoodAside: false };
+    return out;
+  }
   if (every)
     return everyAnswer(decision, offShape, openerReraiseBest(usable), {
       evs,
