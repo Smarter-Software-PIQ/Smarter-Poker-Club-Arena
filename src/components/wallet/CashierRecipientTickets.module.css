@@ -1,0 +1,76 @@
+.balance,
+.filters button {
+  min-height: 44px;
+  padding: 6px 10px;
+  background: #102945;
+  border: 1px solid #54779b;
+  color: #d9eeff;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.balance {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.balance strong {
+  text-align: right;
+}
+.balance strong,
+.item strong {
+  color: #fff;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.panel {
+  grid-column: 1/-1;
+  min-width: 0;
+  padding: 10px;
+  background: #071729;
+  color: #d9eeff;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: default;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.filters button {
+  flex: 1 1 auto;
+}
+.filters button[aria-pressed='true'],
+.balance[aria-expanded='true'] {
+  background: #114b90;
+  border-color: #9ddcff;
+  color: white;
+}
+.panel [aria-live] {
+  margin: 10px 0;
+  max-height: min(40dvh, 320px);
+  overflow-y: auto;
+}
+.item {
+  display: grid;
+  gap: 2px;
+  padding: 9px 2px;
+}
+.item + .item {
+  border-top: 1px solid #395470;
+}

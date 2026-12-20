@@ -407,6 +407,38 @@ beforeEach(async () => {
     const recovery = recoveryReply(name, params);
     if (recovery) return recovery as never;
     if (name === 'fn_platform_frozen') return Promise.resolve({ data: state.frozen, error: null });
+    if (name === 'fn_cashier_recipient_tickets') {
+      const ids = params.p_user_ids as string[];
+      const held = (id: string) => id === PLAYER_IDS[0] && params.p_club_id === CLUB_A;
+      return Promise.resolve({
+        data: {
+          balances: ids.map((user_id) => ({
+            user_id,
+            issued: held(user_id) ? 1 : 0,
+            value: held(user_id) ? '40.25' : '0',
+            redeemed: held(user_id) ? 1 : 0,
+            cancelled: 0,
+          })),
+          tickets:
+            held(ids[0]) && ['issued', 'redeemed'].includes(String(params.p_status))
+              ? [
+                  {
+                    id: 'ticket',
+                    status: params.p_status,
+                    value: params.p_status === 'issued' ? '40.25' : '75',
+                    promo: params.p_status === 'issued',
+                    targeted: true,
+                    event_name: 'Night Event',
+                    entry_only: false,
+                    issued_at: '2026-12-19T10:00:00Z',
+                    closed_at: params.p_status === 'issued' ? null : '2026-12-19T11:00:00Z',
+                  },
+                ]
+              : [],
+        },
+        error: null,
+      }) as never;
+    }
     if (name === 'fn_cashier_recipient_wallet_balances')
       return Promise.resolve({
         data: state.roster.map((row) => ({
@@ -547,6 +579,49 @@ beforeEach(async () => {
   });
   await restoreDurableCashierTransfers(USER_ID, CLUB_A);
   await restoreDurableCashierTransfers(USER_ID, CLUB_B);
+});
+
+it('reads each player ticket balance and history without selecting a transfer recipient', async () => {
+  mountCashier();
+  await synchronized();
+  const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+  const tickets = await screen.findByRole('button', {
+    name: /Tickets For Player 1.*1 Available.*40.25 Chips/,
+  });
+  fireEvent.click(tickets);
+  const panel = within(await screen.findByRole('region', { name: 'Tickets For Player 1' }));
+  expect(await panel.findByText('40.25 Chips · Promo Chip Play')).toBeVisible();
+  expect(panel.getByText('Night Event')).toBeVisible();
+  fireEvent.click(panel.getByRole('button', { name: 'Used 1' }));
+  expect(await panel.findByText('75.00 Chips')).toBeVisible();
+  expect(panel.queryByText(/Promo Chip Play/)).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Cancelled 0' }));
+  expect(await panel.findByText('No Cancelled Tickets')).toBeVisible();
+  expect(picker).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Switch Fixture Club' }));
+  await synchronized();
+  expect(
+    await screen.findByRole('button', { name: /Tickets For Player 1.*0 Available.*0.00 Chips/ })
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Night Event')).toBeNull();
+});
+
+it('never presents denied or partial ticket reads as an empty balance', async () => {
+  const other = vi.mocked(supabase.rpc).getMockImplementation()!;
+  let denied = true;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_recipient_tickets' && denied
+      ? (Promise.resolve({ data: { balances: [], tickets: [] }, error: null }) as never)
+      : other(name, args)
+  );
+  mountCashier();
+  await synchronized();
+  const tickets = await screen.findByRole('button', { name: /Tickets For Player 1.*Unavailable/ });
+  fireEvent.click(tickets);
+  expect(await screen.findByText('Tickets Unavailable')).toBeVisible();
+  denied = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('40.25 Chips · Promo Chip Play')).toBeVisible();
 });
 
 describe('large cashier roster stays complete and progressively rendered', () => {
