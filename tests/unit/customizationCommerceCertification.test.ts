@@ -92,6 +92,20 @@ describe('customization commerce certification', () => {
     expect(helper).not.toContain('ca_register_new_device');
   });
 
+  it('waits for the projected cash hand before testing the countdown on either browser', () => {
+    const spec = source('tests/e2e/gameplay-customization-runtime.spec.ts');
+    const start = spec.indexOf('async function expectClassicCountdownOnFelt');
+    const check = spec.slice(start, spec.indexOf('\n}', start));
+    expect(spec).toContain('hand_number: 7,');
+    const hand = check.indexOf("toHaveText('Hand #7'");
+    const masthead = check.indexOf('.table-brand__hand');
+    expect(masthead).toBeGreaterThan(0);
+    expect(hand).toBeGreaterThan(masthead);
+    expect(check.indexOf('Hands Before You Can Leave: 2')).toBeGreaterThan(hand);
+    expect(spec).toContain('await expectClassicCountdownOnFelt(root)');
+    expect(spec).toContain('await expectClassicCountdownOnFelt(writerRoot)');
+  });
+
   it('enrolls the isolated gameplay browsers before opening the table or touching settings', () => {
     const spec = source('tests/e2e/gameplay-customization-runtime.spec.ts');
     const signIn = spec.slice(

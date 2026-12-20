@@ -532,6 +532,11 @@ async function blockProjectedTableWrites(page: Page) {
 }
 
 async function expectClassicCountdownOnFelt(root: Locator) {
+  // The shell and table art can finish before the first projected SNAPSHOT.
+  // Hand 7 and the hero's two remaining hands come from that same snapshot.
+  await expect(root.locator('.table-brand .table-brand__hand')).toHaveText('Hand #7', {
+    timeout: 30_000,
+  });
   const classicCount = root.locator('.table-brand .table-brand__line--hand + [role="status"]');
   await expect(
     classicCount.getByRole('button', { name: /Hands Before You Can Leave: 2/ })
