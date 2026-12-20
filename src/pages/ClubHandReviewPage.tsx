@@ -104,6 +104,7 @@ export default function ClubHandReviewPage() {
   const [state, setState] = useState<PageState>('loading');
   const [flags, setFlags] = useState<HandFlag[]>([]);
   const [filter, setFilter] = usePlayerPreference<QueueFilter>('ClubHandReviewPage:filter', 'open');
+  const [inspectedFlag, setInspectedFlag] = useState<string | null>(null);
   const [busyFlag, setBusyFlag] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState<Record<string, string>>({});
   const [handNumber, setHandNumber] = useState('');
@@ -138,6 +139,7 @@ export default function ClubHandReviewPage() {
     setResolvedScope(null);
     setState('loading');
     setFlags([]);
+    setInspectedFlag(null);
     setBusyFlag(null);
     setReplyDraft({});
     setHandNumber('');
@@ -263,6 +265,10 @@ export default function ClubHandReviewPage() {
   );
 
   const activeRead = read?.scopeKey === scopeKey ? read.value : null;
+  useEffect(() => {
+    if (activeRead) document.getElementById('chr-read')?.focus();
+    else if (readError) document.getElementById('chr-search')?.focus();
+  }, [activeRead, readError]);
   const model: ReplayModel | null = useMemo(() => {
     if (!activeRead) return null;
     /* REAL IDENTITIES, ON PURPOSE (2026-12-02). A player reviewing a hand
@@ -329,9 +335,7 @@ export default function ClubHandReviewPage() {
   );
 
   const scopeReady = resolvedScope?.scopeKey === scopeKey;
-  const openCount = flags.filter(
-    (flag) => flag.status === 'open' || flag.status === 'under_review'
-  ).length;
+  const openCount = flags.filter((flag) => flag.status === 'open').length;
 
   if (state === 'notFound') {
     return (
@@ -381,132 +385,139 @@ export default function ClubHandReviewPage() {
   }
 
   return (
-    <div className="chr-page arena-workspace" data-arena-surface="club">
+    <div className="chr-page arena-workspace" data-lobby-view="cards" data-arena-surface="club">
       <ClubIntegrityHeader
         clubId={clubParam}
         active="hand-review"
+        subtitle={access.canControlClub ? 'Open A Hand' : 'Flagged Hands'}
         title="Hand Review"
         description="Hands Your Players Flagged, And The Audited Lookup That Opens Any Hand Dealt At This Club."
         metrics={[
           { label: 'Waiting', value: openCount },
+          {
+            label: 'In Review',
+            value: flags.filter((flag) => flag.status === 'under_review').length,
+          },
           { label: 'Listed', value: flags.length },
         ]}
       />
 
       <section className="chr-workspace">
-        {access.canControlClub ? (
-          <SpadeConsole
-            arena
-            className="chr-lookup"
-            title="Open A Hand"
-            pill="Logged"
-            plates={{
-              secondary: {
-                label: 'Clear Lookup',
-                disabled: opening || (!handNumber && !reason && !readError),
-                onClick: () => {
-                  openRequestRef.current += 1;
-                  setOpening(false);
-                  setHandNumber('');
-                  setReason('');
-                  setRead(null);
-                  setReadError(null);
+        <div id="chr-search" className="chr-search" tabIndex={-1}>
+          {access.canControlClub ? (
+            <SpadeConsole
+              arena
+              className="chr-lookup"
+              title="Open A Hand"
+              pill="Logged"
+              plates={{
+                secondary: {
+                  label: 'Clear Lookup',
+                  disabled: opening || (!handNumber && !reason && !readError),
+                  onClick: () => {
+                    openRequestRef.current += 1;
+                    setOpening(false);
+                    setHandNumber('');
+                    setReason('');
+                    setRead(null);
+                    setReadError(null);
+                  },
                 },
-              },
-              primary: {
-                label: opening ? 'Opening Hand' : 'Open Hand',
-                disabled:
-                  opening || reason.trim().length < GODMODE_REASON_MIN || !handNumber.trim(),
-                onClick: () => void openHand(handNumber, reason),
-              },
-            }}
-            aria-label="Open A Hand"
-          >
-            <p className="chr-lookup__warn">
-              Shows All Hole Cards, Including Folded And Mucked Hands. The Reader, The Hand And The
-              Reason Are Written To The Club Audit Trail.
-            </p>
-            <div className="chr-lookup__form">
-              <label>
-                <span className="chr-field-label">Hand Number</span>
-                <input
-                  className="chr-lookup__number arena-ops-well"
-                  type="text"
-                  inputMode="numeric"
-                  value={handNumber}
-                  placeholder="Hand Number"
-                  aria-label="Hand Number"
-                  onChange={(event) => setHandNumber(event.target.value)}
-                />
-              </label>
-              <label>
-                <span className="chr-field-label">Audit Reason</span>
-                <input
-                  className="chr-lookup__reason arena-ops-well"
-                  type="text"
-                  value={reason}
-                  placeholder="Why Is This Hand Being Opened?"
-                  aria-label="Why This Hand Is Being Opened"
-                  onChange={(event) => setReason(event.target.value)}
-                />
-              </label>
-            </div>
-            {readError && (
-              <p className="chr-lookup__error" role="status">
-                {titleCase(readError)}
+                primary: {
+                  label: opening ? 'Opening Hand' : 'Open Hand',
+                  disabled:
+                    opening || reason.trim().length < GODMODE_REASON_MIN || !handNumber.trim(),
+                  onClick: () => void openHand(handNumber, reason),
+                },
+              }}
+              aria-label="Open A Hand"
+            >
+              <p className="chr-lookup__warn">
+                Shows All Hole Cards, Including Folded And Mucked Hands. The Reader, The Hand And
+                The Reason Are Written To The Club Audit Trail.
               </p>
-            )}
-          </SpadeConsole>
-        ) : (
-          <SpadeConsole arena className="chr-lookup" title="Hand Lookup Locked" pill="Protected">
-            <p className="chr-lookup__warn">
-              Opening A Hand Shows All Hole Cards, And Is For A Club Owner Or Admin.
-            </p>
-          </SpadeConsole>
-        )}
-
-        {activeRead && model && (
-          <SpadeConsole
-            arena
-            className="chr-hand"
-            title={`Hand ${String(activeRead.row.hand_number ?? '')}`}
-            pill={activeRead.cardsComplete ? 'Complete' : 'Partial'}
-            plates={{ primary: { label: 'Close Hand', onClick: () => setRead(null) } }}
-            aria-label="The Opened Hand"
-          >
-            <div className="chr-hand__bar">
-              <span className="chr-hand__cards">
-                {activeRead.cardsComplete
-                  ? `All ${activeRead.seatsDealt} Holdings On Record`
-                  : `${activeRead.seatsWithCards} Of ${activeRead.seatsDealt} Holdings On Record`}
-              </span>
-            </div>
-            {!activeRead.cardsComplete && (
-              <p className="chr-hand__short">
-                The Seats Without Cards Below Are Not Empty Hands. Their Holdings Are No Longer On
-                Record.
+              <div className="chr-lookup__form">
+                <label>
+                  <span className="chr-field-label">Hand Number</span>
+                  <input
+                    className="chr-lookup__number arena-ops-well"
+                    type="text"
+                    inputMode="numeric"
+                    value={handNumber}
+                    placeholder="Hand Number"
+                    aria-label="Hand Number"
+                    onChange={(event) => setHandNumber(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span className="chr-field-label">Audit Reason</span>
+                  <input
+                    className="chr-lookup__reason arena-ops-well"
+                    type="text"
+                    value={reason}
+                    placeholder="Why Is This Hand Being Opened?"
+                    aria-label="Why This Hand Is Being Opened"
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                </label>
+              </div>
+              {readError && (
+                <p className="chr-lookup__error" role="status">
+                  {titleCase(readError)}
+                </p>
+              )}
+            </SpadeConsole>
+          ) : (
+            <SpadeConsole arena className="chr-lookup" title="Hand Lookup Locked" pill="Protected">
+              <p className="chr-lookup__warn">
+                Opening A Hand Shows All Hole Cards, And Is For A Club Owner Or Admin.
               </p>
+            </SpadeConsole>
+          )}
+        </div>
+        {activeRead && (
+          <div id="chr-read" tabIndex={-1}>
+            {model ? (
+              <SpadeConsole
+                arena
+                className="chr-hand"
+                title={`Hand ${String(activeRead.row.hand_number ?? '')}`}
+                pill={activeRead.cardsComplete ? 'Complete' : 'Partial'}
+                plates={{ primary: { label: 'Close Hand', onClick: () => setRead(null) } }}
+                aria-label="The Opened Hand"
+              >
+                <div className="chr-hand__bar">
+                  <span className="chr-hand__cards">
+                    {activeRead.cardsComplete
+                      ? `All ${activeRead.seatsDealt} Holdings On Record`
+                      : `${activeRead.seatsWithCards} Of ${activeRead.seatsDealt} Holdings On Record`}
+                  </span>
+                </div>
+                {!activeRead.cardsComplete && (
+                  <p className="chr-hand__short">
+                    The Seats Without Cards Below Are Not Empty Hands.{' '}
+                    <strong>Their Holdings Are No Longer On Record.</strong>
+                  </p>
+                )}
+                <HandDetailView model={model} currentUserId={null} badge="Operator View" />
+              </SpadeConsole>
+            ) : (
+              <SpadeConsole
+                arena
+                className="chr-hand"
+                title="Replay Unavailable"
+                pill="Protected"
+                plates={{ primary: { label: 'Close Hand', onClick: () => setRead(null) } }}
+              >
+                <ArenaState
+                  tone="error"
+                  title="The Hand Was Read And Logged, But Its Replay Could Not Be Built."
+                />
+              </SpadeConsole>
             )}
-            <HandDetailView model={model} currentUserId={null} badge="Operator View" />
-          </SpadeConsole>
+          </div>
         )}
-
-        {activeRead && !model && (
-          <SpadeConsole arena className="chr-hand" title="Replay Unavailable" pill="Protected">
-            <ArenaState
-              tone="error"
-              title="The Hand Was Read And Logged, But Its Replay Could Not Be Built."
-            />
-          </SpadeConsole>
-        )}
-
-        <SpadeConsole
-          arena
-          className="chr-queue"
-          eyebrow="Player Signals"
-          title="Flagged Hands"
-          pill={`${flags.length} Listed`}
-        >
+        <section id="chr-queue" className="chr-queue" tabIndex={-1} aria-label="Flagged Hands">
           <div
             className="chr-filters arena-switch arena-ops-keys"
             role="group"
@@ -517,13 +528,19 @@ export default function ClubHandReviewPage() {
                 key={item.id}
                 type="button"
                 aria-pressed={filter === item.id}
-                onClick={() => setFilter(item.id)}
+                onClick={() => {
+                  setInspectedFlag(null);
+                  setFilter(item.id);
+                }}
               >
                 {item.label}
               </button>
             ))}
           </div>
 
+          <h2 className="arena-section-title">
+            Flagged Hands<small>Protected</small>
+          </h2>
           {flags.length === 0 ? (
             <ArenaState
               tone="empty"
@@ -535,91 +552,117 @@ export default function ClubHandReviewPage() {
               }
             />
           ) : (
-            <ul className="chr-list">
+            <ul className="chr-list lobby-rows">
               {flags.map((flag) => (
-                <li key={flag.id} className={`chr-flag arena-ledger-row is-${flag.status}`}>
-                  <div className="chr-flag__head">
-                    <span className="chr-flag__num">
-                      Hand {flag.handNumber ?? '?'}
-                      {flag.tableName ? ` / ${titleCase(flag.tableName)}` : ''}
+                <li key={flag.id} className="chr-item">
+                  <button
+                    type="button"
+                    className="lobby-row"
+                    aria-expanded={inspectedFlag === flag.id}
+                    onClick={() =>
+                      setInspectedFlag((current) => (current === flag.id ? null : flag.id))
+                    }
+                  >
+                    <strong>Hand {flag.handNumber ?? '?'}</strong>
+                    <span>
+                      {flag.tableName && <span>{titleCase(flag.tableName)} · </span>}
+                      <span>{titleCase(flag.note)}</span>
                     </span>
-                    <span className={`chr-flag__status is-${flag.status}`}>
-                      {FLAG_STATUS_LABEL[flag.status]}
-                    </span>
-                  </div>
-                  <p className="chr-flag__note">{titleCase(flag.note)}</p>
-                  <div className="chr-flag__meta">
-                    <span>Filed {when(flag.createdAt)}</span>
-                    {flag.reviewedAt && <span>Answered {when(flag.reviewedAt)}</span>}
-                  </div>
+                    <b>{FLAG_STATUS_LABEL[flag.status]}</b>
+                  </button>
+                  {inspectedFlag === flag.id && (
+                    <div className="chr-flag arena-case">
+                      {access.canControlClub && flag.handNumber != null && (
+                        <p className="chr-lookup__warn">
+                          Opening This Hand Reveals All Hole Cards And Records The Read And Reason
+                          In The Audit Trail.
+                        </p>
+                      )}
+                      <div className="chr-flag__meta">
+                        <span>Filed {when(flag.createdAt)}</span>
+                        {flag.reviewedAt && <span>Answered {when(flag.reviewedAt)}</span>}
+                      </div>
 
-                  {flag.operatorNote && (
-                    <div className="chr-flag__reply">
-                      <span className="chr-flag__reply-label">Sent To The Player</span>
-                      <p className="chr-flag__reply-body">{titleCase(flag.operatorNote)}</p>
+                      {flag.operatorNote && (
+                        <div className="chr-flag__reply">
+                          <span className="chr-flag__reply-label">Sent To The Player</span>
+                          <p className="chr-flag__reply-body">{titleCase(flag.operatorNote)}</p>
+                        </div>
+                      )}
+
+                      <label className="chr-flag__reply-field">
+                        <span className="chr-field-label">Player Reply</span>
+                        <input
+                          className="chr-flag__replybox arena-ops-well"
+                          type="text"
+                          value={replyDraft[flag.id] ?? ''}
+                          placeholder="What Should The Player Be Told?"
+                          aria-label={`Reply To The Flag On Hand ${flag.handNumber ?? ''}`}
+                          onChange={(event) =>
+                            setReplyDraft((previous) => ({
+                              ...previous,
+                              [flag.id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <div className="chr-flag__actions arena-switch arena-ops-keys">
+                        {access.canControlClub && flag.handNumber != null && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyFlag)}
+                            onClick={() => {
+                              setHandNumber(String(flag.handNumber));
+                              const why = `Flagged hand: ${flag.note}`.slice(0, 400);
+                              setReason(why);
+                              document.getElementById('chr-search')?.focus();
+                              void openHand(String(flag.handNumber), why);
+                            }}
+                          >
+                            Open This Hand
+                          </button>
+                        )}
+                        {flag.status !== 'under_review' && flag.status !== 'resolved' && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyFlag)}
+                            onClick={() => void resolveFlag(flag, 'under_review')}
+                          >
+                            Take It
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={Boolean(busyFlag)}
+                          onClick={() => void resolveFlag(flag, 'resolved')}
+                        >
+                          Resolve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyFlag)}
+                          onClick={() => void resolveFlag(flag, 'dismissed')}
+                        >
+                          Close, No Change
+                        </button>
+                      </div>
                     </div>
                   )}
-
-                  <label className="chr-flag__reply-field">
-                    <span className="chr-field-label">Player Reply</span>
-                    <input
-                      className="chr-flag__replybox arena-ops-well"
-                      type="text"
-                      value={replyDraft[flag.id] ?? ''}
-                      placeholder="What Should The Player Be Told?"
-                      aria-label={`Reply To The Flag On Hand ${flag.handNumber ?? ''}`}
-                      onChange={(event) =>
-                        setReplyDraft((previous) => ({
-                          ...previous,
-                          [flag.id]: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <div className="chr-flag__actions arena-switch arena-ops-keys">
-                    {access.canControlClub && flag.handNumber != null && (
-                      <button
-                        type="button"
-                        disabled={Boolean(busyFlag)}
-                        onClick={() => {
-                          setHandNumber(String(flag.handNumber));
-                          const why = `Flagged hand: ${flag.note}`.slice(0, 400);
-                          setReason(why);
-                          void openHand(String(flag.handNumber), why);
-                        }}
-                      >
-                        Open This Hand
-                      </button>
-                    )}
-                    {flag.status !== 'under_review' && flag.status !== 'resolved' && (
-                      <button
-                        type="button"
-                        disabled={Boolean(busyFlag)}
-                        onClick={() => void resolveFlag(flag, 'under_review')}
-                      >
-                        Take It
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={Boolean(busyFlag)}
-                      onClick={() => void resolveFlag(flag, 'resolved')}
-                    >
-                      Resolve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(busyFlag)}
-                      onClick={() => void resolveFlag(flag, 'dismissed')}
-                    >
-                      Close, No Change
-                    </button>
-                  </div>
                 </li>
               ))}
             </ul>
           )}
-        </SpadeConsole>
+        </section>
+        <div className="arena-switch chr-jumps">
+          {access.canControlClub && (
+            <button type="button" onClick={() => document.getElementById('chr-search')?.focus()}>
+              Open A Hand
+            </button>
+          )}
+          <button type="button" onClick={() => document.getElementById('chr-queue')?.focus()}>
+            Flagged Hands
+          </button>
+        </div>
       </section>
     </div>
   );

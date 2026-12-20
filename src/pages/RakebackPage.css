@@ -1,118 +1,106 @@
-/* Rakeback reports print once on the Rewards surface. History is a responsive
-   list, without a second chassis around each receipt or the earnings chart. */
-.rakeback-page {
-  width: 100%;
-  min-width: 0;
-  min-height: 100dvh;
-  box-sizing: border-box;
-  background: transparent !important;
-  padding-bottom: max(70px, env(safe-area-inset-bottom));
+.rakeback-workspace.arena-workspace {
+  padding-bottom: calc(var(--bottom-nav-clearance, 80px) + 16px);
 }
-
-.rakeback-page.rakeback-page .rakeback-settlement-note,
-.rakeback-page.rakeback-page .rakeback-chart,
-.rakeback-page.rakeback-page .rakeback-history {
-  width: min(100%, 1000px);
-  box-sizing: border-box;
-  margin: 0 auto;
-  padding: 16px;
-  min-width: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.rakeback-page.rakeback-page .rakeback-settlement-note p {
-  margin: 0 0 8px;
-  color: var(--realism-chrome, #8a9aaa);
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.rakeback-page h3 {
-  margin: 0 0 16px;
-  color: var(--realism-cyan, #00d4ff);
-  font:
-    700 18px/1.3 'Roboto Condensed',
-    sans-serif;
-}
-
-.rakeback-page.rakeback-page .periods-list {
+.rakeback-workspace .rb-results {
   display: flex;
   flex-direction: column;
+  gap: 8px;
 }
-
-.rakeback-page.rakeback-page .period-row {
+.rakeback-workspace .rb-results .arena-switch {
+  margin: 0;
+}
+.rakeback-workspace .rb-results[data-first='history'] .arena-switch {
+  order: -2;
+}
+.rakeback-workspace .rb-results[data-first='history'] .rakeback-history {
+  order: -1;
+}
+.rakeback-workspace .rb-feature {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 15px;
   align-items: center;
-  gap: 12px;
-  padding: 16px 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-top: 1px solid #000 !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%) !important;
+  padding: 8px 3px;
 }
-
-.rakeback-page.rakeback-page .period-dates,
-.rakeback-page.rakeback-page .period-details,
-.rakeback-page.rakeback-page .period-earned {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--realism-chrome, #8a9aaa);
+.rakeback-workspace .rb-feature > div {
+  display: grid;
+  gap: 3px;
+  color: #bdd1e2;
   font-size: 14px;
-  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-
-.rakeback-page.rakeback-page .period-details,
-.rakeback-page.rakeback-page .period-earned {
+.rakeback-workspace .rb-feature strong {
+  font:
+    850 clamp(22px, 7vw, 34px)/1.08 Inter,
+    sans-serif;
+  color: #74dfff;
+}
+.rakeback-workspace.arena-workspace .arena-case {
+  padding: 14px;
+  min-width: 0;
+}
+.rakeback-workspace .rb-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+}
+.rakeback-workspace .rb-meters > div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  min-height: 62px;
+  min-width: 0;
+}
+.rakeback-workspace .rb-meters dd {
+  font:
+    800 18px/1.2 Inter,
+    sans-serif;
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rakeback-workspace .rb-meters dt,
+.rakeback-workspace .rb-results .period-earned .status {
+  font:
+    700 13px 'Roboto Condensed',
+    sans-serif;
+  color: #bdd1e2;
+}
+.rakeback-workspace .rb-results .period-earned {
+  display: grid;
+  gap: 2px;
   text-align: right;
+  justify-items: end;
+}
+.rakeback-workspace .rb-results .period-earned .status.paid {
+  color: #9df3d2;
+}
+.rakeback-workspace .rakeback-settlement-note p {
+  font:
+    500 14px/1.35 'Roboto Condensed',
+    sans-serif;
+  margin: 3px 0;
+  color: #c2d6e6;
+}
+.rakeback-workspace .rakeback-settlement-note p:first-child {
+  color: #eff7ff;
+  font-weight: 800;
+}
+.rakeback-workspace .rakeback-chart {
+  margin-top: 8px;
+  min-width: 0;
+  --text-secondary: #bfd4e5;
+  --bg-secondary: #071421;
 }
 
-.rakeback-page.rakeback-page .rake-generated,
-.rakeback-page.rakeback-page .period-earned .amount,
-.rakeback-page.rakeback-page .period-earned .status {
-  display: block;
+.rakeback-workspace .rb-results .period-row:nth-child(3n + 2) {
+  --lobby-icon: url('../components/lobby/console-art/cash-spade.webp');
 }
-
-.rakeback-page.rakeback-page .rakeback-rate,
-.rakeback-page.rakeback-page .period-earned .amount.paid,
-.rakeback-page.rakeback-page .period-earned .status.paid {
-  color: var(--realism-cyan, #00d4ff);
+.rakeback-workspace .rb-results .period-row:nth-child(3n) {
+  --lobby-icon: url('../components/lobby/console-art/mtt-chip.webp');
 }
-
-.rakeback-page.rakeback-page .period-earned .amount.pending,
-.rakeback-page.rakeback-page .period-earned .status.pending {
-  color: var(--realism-brass, #d6ad52);
-}
-
-.rakeback-page.rakeback-page .period-earned .amount {
-  font-weight: 700;
-}
-
-.rakeback-page.rakeback-page .period-earned .status {
-  font-size: 12px;
-}
-
-.rakeback-page.rakeback-page .loading-state,
-.rakeback-page.rakeback-page .empty-state {
-  padding: 24px 0;
-  color: var(--realism-muted, #6a7a8a);
-}
-
-@media (max-width: 480px) {
-  .rakeback-page.rakeback-page .period-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .rakeback-page.rakeback-page .period-dates {
-    grid-column: 1 / -1;
-  }
-  .rakeback-page.rakeback-page .period-details {
-    text-align: left;
-  }
+.rakeback-workspace .rb-feature > div {
+  font: 700 13px/1.25 var(--lobby-font);
 }

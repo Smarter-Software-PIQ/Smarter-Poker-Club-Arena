@@ -60,91 +60,12 @@
   outline-offset: 2px;
 }
 
-.report-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.reason-label {
-  min-width: 0;
-  color: #f1f5fc;
-  font:
-    700 14px/1.15 'Arial Narrow',
-    Arial,
-    sans-serif;
-  overflow-wrap: anywhere;
-}
-
-.status-badge {
-  flex: 0 0 auto;
-  color: #74dfff;
-  font:
-    800 11px 'Arial Narrow',
-    Arial,
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.status-pending {
-  color: #ffd700;
-}
-
-.status-actioned {
-  color: #ff5a6a;
-}
-
-.status-dismissed,
-.status-reviewed {
-  color: #9fbacc;
-}
-
-.report-players {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  color: #dce5ef;
-  font:
-    12px/1.4 Arial,
-    sans-serif;
-}
-
-.report-players span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.report-players strong {
+.arena-workspace[data-lobby-view] .report-card :is(.report-date, .inspect-label) {
   display: block;
-  margin-bottom: 2px;
-  color: #74dfff;
-  font:
-    700 10px/1.2 'Arial Narrow',
-    Arial,
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.report-date {
+  margin-top: 3px;
+  font: 600 12px/1.2 var(--lobby-font);
   color: #9fbacc;
-  font:
-    11px Arial,
-    sans-serif;
 }
-
-.inspect-label {
-  color: #45adff;
-  font:
-    700 11px 'Arial Narrow',
-    Arial,
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .report-cap {
   margin: 0;
   padding: 6px 4px;
@@ -239,7 +160,6 @@
     width: 100%;
   }
 
-  .report-players,
   .case-details > div {
     grid-template-columns: 1fr;
   }

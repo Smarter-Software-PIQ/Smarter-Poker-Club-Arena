@@ -1005,7 +1005,7 @@ export default function MemberManagementPage() {
 
   if (loading && !detail) {
     return (
-      <div className="member-mgmt-page arena-workspace">
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
         <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <PageSkeleton variant="settings" />
       </div>
@@ -1014,7 +1014,7 @@ export default function MemberManagementPage() {
 
   if (loadError) {
     return (
-      <div className="member-mgmt-page arena-workspace">
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
         <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <div className="mm-empty" role="alert">
           <span className="mm-empty__mark" aria-hidden="true">
@@ -1049,7 +1049,7 @@ export default function MemberManagementPage() {
 
   if (!found) {
     return (
-      <div className="member-mgmt-page arena-workspace">
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
         <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <div className="mm-empty">
           <span className="mm-empty__mark" aria-hidden="true">
@@ -1068,10 +1068,17 @@ export default function MemberManagementPage() {
   const wallets = detail!.capabilities.can_view_financials ? detail!.wallets : null;
   const counts = detail!.capabilities.can_view_financials ? detail!.downline : null;
   const alias = identity!.alias || 'Unknown';
+  const showHistory = detail!.capabilities.can_view_financials && myRoleLoaded;
+  const activityWindow = !stats
+    ? null
+    : detail!.range.is_overall
+      ? 'All Recorded Activity'
+      : `${detail!.range.from ?? '?'} To ${detail!.range.to ?? '?'} Chicago Time`;
+  const jumpTo = (section: string) => document.getElementById(section)?.focus();
 
   return (
-    <div className="member-mgmt-page arena-workspace">
-      <PageHeader club={routeClubId} onBack={returnToDirectory} />
+    <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
+      <PageHeader club={routeClubId} />
       <ClubDataReturnLink />
 
       {refreshFailed && (
@@ -1094,9 +1101,19 @@ export default function MemberManagementPage() {
 
       {/* ── Identity ─────────────────────────────────────────────────────── */}
 
-      <section className="mm-credential" aria-labelledby="mm-player-name">
+      <section
+        className="mm-credential arena-case"
+        id="mm-overview"
+        tabIndex={-1}
+        aria-labelledby="mm-player-name"
+      >
         <div className="mm-credential__content">
-          <span className="mm-eyebrow">Member Profile</span>
+          <div className="arena-section-title">
+            <h2 id="mm-player-name" className="mm-alias">
+              {alias}
+            </h2>
+            <small>Member Profile</small>
+          </div>
           <div className="mm-identity">
             <div className={`mm-avatar${avatarLit ? ' mm-avatar--online' : ''}`}>
               <img
@@ -1130,9 +1147,11 @@ export default function MemberManagementPage() {
                   <span className="mm-presence mm-presence--cashout">Cash Out Requested</span>
                 )}
               </div>
-              <h2 id="mm-player-name" className="mm-alias">
-                {alias}
-              </h2>
+              {stats && !loading && (
+                <strong className="mm-sample-count">
+                  {count(stats.hands + stats.mtt_hands)} Hands
+                </strong>
+              )}
               {identity!.username && <span className="mm-username">{identity!.username}</span>}
             </div>
 
@@ -1149,15 +1168,70 @@ export default function MemberManagementPage() {
             seated={detail!.presence.is_seated}
             refreshKey={recordRevision}
             fallback={
-              <p className="mm-credential__note">
-                Club Identity, Live Presence, Wallet Access, Activity, And Role Authority In One
-                Record.
-              </p>
+              stats ? (
+                <p className="mm-credential__note">
+                  {loading ? 'Loading The Selected Range...' : activityWindow}
+                </p>
+              ) : null
             }
           />
         </div>
       </section>
 
+      {stats && (
+        <>
+          <nav className="arena-switch" aria-label="Record Sections">
+            <button type="button" onClick={() => jumpTo('mm-overview')}>
+              Overview
+            </button>
+            {showHistory && resolvedClubId && memberUuid && user?.id && (
+              <button type="button" onClick={() => jumpTo('mm-history')}>
+                History
+              </button>
+            )}
+            <button type="button" onClick={() => jumpTo('mm-stats')}>
+              Stats
+            </button>
+          </nav>
+          {!loading && (
+            <section className="mm-sample arena-case">
+              <h2 className="arena-section-title">
+                Recent Activity<small>Player Only</small>
+              </h2>
+              <div className="lobby-rows">
+                <button type="button" className="lobby-row" onClick={() => jumpTo('mm-stats')}>
+                  <strong>Cash Games</strong>
+                  <span>{count(stats.hands)} Hands · Net Result</span>
+                  <b
+                    className={
+                      stats.total_winnings !== null && stats.total_winnings < 0
+                        ? 'mm-negative'
+                        : undefined
+                    }
+                  >
+                    {stats.total_winnings === null
+                      ? 'Unavailable'
+                      : `${playerRecordMoney(stats.total_winnings_text ?? stats.total_winnings, true)} Chips`}
+                  </b>
+                </button>
+                <button type="button" className="lobby-row" onClick={() => jumpTo('mm-stats')}>
+                  <strong>Tournaments</strong>
+                  <span>{count(stats.mtt_hands)} Hands · Winnings</span>
+                  <b className={stats.mtt_winnings < 0 ? 'mm-negative' : undefined}>
+                    {playerRecordMoney(stats.mtt_winnings_text ?? stats.mtt_winnings, true)} Chips
+                  </b>
+                </button>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      <nav className="arena-switch" aria-label="Member Navigation">
+        <button type="button" onClick={returnToDirectory}>
+          ‹ Directory
+        </button>
+      </nav>
       <div className="mm-ledger-grid" key={`ledger:${clubId}:${userId}:${user?.id}`}>
         {resolvedClubId &&
           memberUuid &&
@@ -1275,7 +1349,12 @@ export default function MemberManagementPage() {
         {/* ── Range control (requirement 5) ────────────────────────────────── */}
 
         {stats && (
-          <section className="mm-range" aria-labelledby="mm-range-title">
+          <section
+            className="mm-range"
+            id="mm-stats"
+            tabIndex={-1}
+            aria-labelledby="mm-range-title"
+          >
             <div className="mm-section-heading">
               <h2 id="mm-range-title">Ledger Window</h2>
               <span>Verified Activity Range</span>
@@ -1532,11 +1611,8 @@ export default function MemberManagementPage() {
           </section>
         )}
 
-        {detail!.capabilities.can_view_financials &&
-          resolvedClubId &&
-          memberUuid &&
-          user?.id &&
-          myRoleLoaded && (
+        {showHistory && resolvedClubId && memberUuid && user?.id && (
+          <div id="mm-history" tabIndex={-1}>
             <MemberTransactionHistory
               key={`${resolvedClubId}:${memberUuid}:${user.id}:${myRole}`}
               clubId={resolvedClubId}
@@ -1544,7 +1620,8 @@ export default function MemberManagementPage() {
               revision={recordRevision}
               scope={memberUuid === user.id ? 'mine' : isClubStaff(myRole) ? 'club' : 'downline'}
             />
-          )}
+          </div>
+        )}
 
         {/* ── Role ─────────────────────────────────────────────────────────── */}
 
@@ -1660,21 +1737,24 @@ export function MemberCashierActions({
   );
 }
 
-function PageHeader({ onBack, club }: { onBack: () => void; club?: string }) {
+function PageHeader({ onBack, club }: { onBack?: () => void; club?: string }) {
   return (
     <>
       <ArenaWorkspaceHeader
         area="record"
         title="Player Record"
-        context={club && !/^[0-9a-f]{8}-/i.test(club) ? club.replace(/[-_]/g, ' ') : undefined}
+        context={
+          club && !/^[0-9a-f]{8}-/i.test(club) ? toTitleCase(club.replace(/[-_]/g, ' ')) : undefined
+        }
         subtitle="Player Management"
       />
-      <nav className="arena-switch" aria-label="Member Navigation">
-        <button type="button" onClick={onBack}>
-          ‹ Directory
-        </button>
-        <span aria-current="page">Player Record</span>
-      </nav>
+      {onBack && (
+        <nav className="arena-switch" aria-label="Member Navigation">
+          <button type="button" onClick={onBack}>
+            ‹ Directory
+          </button>
+        </nav>
+      )}
     </>
   );
 }

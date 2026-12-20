@@ -34,8 +34,9 @@ import { downloadCsv, csvEscape } from '../utils/downloadCsv';
 import { useToast } from '../components/common/Toast';
 import styles from './UnionStatementsPage.module.css';
 import UnionAccountingRunStatus from '../components/agent/UnionAccountingRunStatus';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
-import { SpadeConsole } from '../components/console/SpadeConsole';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
+import { ClubPageSection } from '../components/club/ClubPageSection';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { titleCase } from '../utils/titleCase';
@@ -353,6 +354,7 @@ export default function UnionStatementsPage() {
     loading: true,
     error: null,
   });
+  const [statementFilter, setStatementFilter] = useState<'all' | 'issued' | 'missing'>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [issuingScope, setIssuingScope] = useState<string | null>(null);
   const [confirmIssue, setConfirmIssue] = useState(false);
@@ -894,7 +896,12 @@ export default function UnionStatementsPage() {
     issuedStatements.length > 0 && issuedStatements.every((c) => Boolean(c.weekly_collection));
   const houseStatements = (board?.clubs || []).filter((c) => c.union_house);
 
-  const renderStatement = (c: BoardClub) => {
+  const shownStatements = memberStatements.filter(
+    (c) =>
+      statementFilter === 'all' ||
+      (statementFilter === 'missing' ? c.status === 'missing' : c.status !== 'missing')
+  );
+  const renderStatement = (c: BoardClub, index: number) => {
     const open = expanded === c.club_id;
     const clubLabel = titleCase(c.club_name);
     const square = c.status !== 'missing' && (c.direction === 'square' || c.amount === 0);
@@ -979,6 +986,9 @@ export default function UnionStatementsPage() {
           aria-expanded={open}
           aria-label={`${titleCase(c.club_name)} Statement Details`}
         >
+          <span className={styles.ordinal} aria-hidden="true">
+            {String(index + 1).padStart(2, '0')}
+          </span>
           <div className={styles.clubText}>
             <div className={styles.clubName}>{titleCase(c.club_name)}</div>
             <div className={styles.clubMeta}>
@@ -1225,145 +1235,89 @@ export default function UnionStatementsPage() {
 
   if (isHydrating) {
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} arena-workspace`}>
         <div className={styles.stateFrame}>
-          <SpadeConsole
+          <ClubPageSection
+            arena
             eyebrow="Union Finance"
             title="Loading Statements"
             pill="Loading"
             pillInk="gold"
-            crest="flat"
-            family="spade"
             foot="foot"
           >
-            <p className={`sc-copy ${styles.stateBody}`}>Preparing The Statement Board.</p>
-          </SpadeConsole>
+            <p className={`arena-ops-copy ${styles.stateBody}`}>Preparing The Statement Board.</p>
+          </ClubPageSection>
         </div>
       </div>
     );
   }
   if (!user) {
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} arena-workspace`}>
         <div className={styles.stateFrame}>
-          <SpadeConsole
+          <ClubPageSection
+            arena
             eyebrow="Union Finance"
             title="Sign In Required"
             pill="Locked"
             pillInk="red"
-            crest="spade"
-            family="spade"
             foot="foot"
           >
-            <p className={`sc-copy ${styles.stateBody}`}>Sign In To View Statements.</p>
-          </SpadeConsole>
+            <p className={`arena-ops-copy ${styles.stateBody}`}>Sign In To View Statements.</p>
+          </ClubPageSection>
         </div>
       </div>
     );
   }
 
   return (
-    <div className={styles.page}>
-      <CasinoSurfaceHeader
+    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="compact">
+      <ArenaWorkspaceHeader
+        area="finance"
         title="Union Statements"
-        description="Audit Every Member Club For The Selected Period, Including Issued, Delivered, Paid, Outstanding, And Missing Statements."
-        status="STATEMENT BOARD // AUTHORITATIVE"
-        metrics={[
-          { label: 'Clubs', value: totals?.clubs || 0 },
-          { label: 'Issued', value: totals?.issued || 0, tone: 'live' },
-          { label: 'Missing', value: totals?.missing || 0, tone: 'attention' },
-        ]}
-        plates={{
-          secondary: {
-            label: 'Back',
-            onClick: () => navigate(-1),
-            'aria-label': 'Go Back',
-          },
-          primary: {
-            label: 'Export CSV',
-            onClick: exportCsv,
-            disabled: !board?.clubs?.length,
-            'aria-label': 'Export As CSV',
-            ink: 'white',
-          },
-        }}
+        context={board?.union_name ? titleCase(board.union_name) : undefined}
+        subtitle={
+          <>
+            <span>Union Overview</span>
+            <span>Statement Period</span>
+          </>
+        }
+        summary="Review Issued, Delivered, Paid, Outstanding And Missing Club Statements For The Selected Period."
       />
-
-      {!loading && unionId && board?.union_id === unionId && board?.period_end && (
-        <div className={styles.accountingStatus}>
-          <UnionAccountingRunStatus
-            key={`${scopeIdentity}:${board.period_end}`}
-            unionId={unionId}
-            periodEnd={board.period_end}
-          />
-        </div>
-      )}
-
+      <nav className="arena-switch lobby-tabs" aria-label="Filter Member Club Statements">
+        {(
+          [
+            ['all', 'All Clubs'],
+            ['issued', 'Issued'],
+            ['missing', 'Missing'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={statementFilter === value}
+            onClick={() => setStatementFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
       <div className={styles.consoleBand}>
-        <SpadeConsole
-          eyebrow="Union Finance"
-          title={confirmIssue ? 'Confirm Statement Delivery' : 'Issue Statements'}
-          pill={issuing ? 'Issuing' : confirmIssue ? 'Confirm' : 'Ready'}
-          pillInk={issuing || confirmIssue ? 'gold' : 'blue'}
-          crest="flat"
-          family="shark"
-          foot="plates"
-          plates={{
-            primary: {
-              label: confirmIssue
-                ? issuing
-                  ? 'Issuing'
-                  : 'Yes, Issue And Deliver'
-                : 'Issue Statements For The Closed Week',
-              onClick: confirmIssue
-                ? () => {
-                    void issue();
-                  }
-                : () => setConfirmIssue(true),
-              disabled: issuing || !unionId || !board || board.union_id !== unionId,
-              ink: 'white',
-            },
-          }}
-        >
-          <p className={`sc-copy ${styles.actionNote}`}>
-            The Monday Job Already Does This. Issuing Again Only Fills In Clubs That Have No
-            Statement For The Period. Nothing Is Billed Or Delivered Twice.
-          </p>
-          {confirmIssue && (
-            <button
-              type="button"
-              className={styles.cancelAction}
-              onClick={() => setConfirmIssue(false)}
-              disabled={issuing}
-            >
-              Cancel
-            </button>
-          )}
-        </SpadeConsole>
-      </div>
-
-      <div className={styles.consoleBand}>
-        <SpadeConsole
+        <ClubPageSection
+          arena
           eyebrow="Union Ledger"
           title="Statement Board"
           pill={loading ? 'Loading' : error ? 'Offline' : 'Ready'}
           pillInk={loading ? 'gold' : error ? 'red' : 'green'}
-          crest="spade"
-          family="spade"
           foot="foot"
           aria-busy={loading}
         >
           <div className={styles.periodBar}>
-            <div className={`sc-label sc-ink--blue ${styles.periodLabel}`}>{periodLabel}</div>
-            {board?.union_name && (
-              <div className={`sc-ink--silver ${styles.unionName}`}>
-                {titleCase(board.union_name)}
-              </div>
-            )}
+            <div className={`${styles.periodLabel}`}>{periodLabel}</div>
           </div>
 
           {board && (board.history?.length ?? 0) > 1 && (
-            <div className={styles.periodChips} role="tablist" aria-label="Statement Period">
+            <div className="arena-switch lobby-links" role="tablist" aria-label="Statement Period">
               {(board.history || []).map((h) => (
                 <button
                   key={h.period_end}
@@ -1382,6 +1336,42 @@ export default function UnionStatementsPage() {
                 </button>
               ))}
             </div>
+          )}
+
+          <div className={styles.list}>
+            {loading && !board && !error && (
+              <div className={styles.state}>Loading Statement Board.</div>
+            )}
+
+            {error && (
+              <div className={`${styles.state} ${styles.error}`} role="alert">
+                <p>{error}</p>
+                <button type="button" className={styles.linkBtn} onClick={() => void load()}>
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!loading && !error && board && (board.clubs?.length ?? 0) === 0 && (
+              <div className={styles.state}>No Clubs In This Union.</div>
+            )}
+
+            {!error && shownStatements.map(renderStatement)}
+            {!loading && !error && memberStatements.length > 0 && !shownStatements.length && (
+              <p role="status">No Member Clubs Match This Filter.</p>
+            )}
+          </div>
+
+          {!error && houseStatements.length > 0 && (
+            <section className={styles.houseSection} aria-label="Union House Club Statement">
+              <div className={`${styles.sectionLabel}`}>Union House Club Statement</div>
+              <p className={styles.sectionNote}>
+                {unionLabel} Billed Its Own House Club. Issuer And Recipient Are The Same Union, So
+                This Is An Internal Entry With No Outside Club, Listed Apart From The Member Clubs
+                Above.
+              </p>
+              <div className={styles.list}>{houseStatements.map(renderStatement)}</div>
+            </section>
           )}
 
           {totals && (
@@ -1466,41 +1456,6 @@ export default function UnionStatementsPage() {
             </div>
           )}
 
-          <div className={styles.list}>
-            {loading && !board && !error && (
-              <div className={styles.state}>Loading Statement Board.</div>
-            )}
-
-            {error && (
-              <div className={`${styles.state} ${styles.error}`} role="alert">
-                <p>{error}</p>
-                <button type="button" className={styles.linkBtn} onClick={() => void load()}>
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {!loading && !error && board && (board.clubs?.length ?? 0) === 0 && (
-              <div className={styles.state}>No Clubs In This Union.</div>
-            )}
-
-            {!error && memberStatements.map(renderStatement)}
-          </div>
-
-          {!error && houseStatements.length > 0 && (
-            <section className={styles.houseSection} aria-label="Union House Club Statement">
-              <div className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                Union House Club Statement
-              </div>
-              <p className={styles.sectionNote}>
-                {unionLabel} Billed Its Own House Club. Issuer And Recipient Are The Same Union, So
-                This Is An Internal Entry With No Outside Club, Listed Apart From The Member Clubs
-                Above.
-              </p>
-              <div className={styles.list}>{houseStatements.map(renderStatement)}</div>
-            </section>
-          )}
-
           {board && (
             <div className={styles.footNote}>
               Marking A Statement Paid Records That It Was Settled. It Moves No Chips.
@@ -1515,7 +1470,82 @@ export default function UnionStatementsPage() {
                 : ''}
             </div>
           )}
-        </SpadeConsole>
+        </ClubPageSection>
+      </div>
+      {!loading && unionId && board?.union_id === unionId && board?.period_end && (
+        <div className={styles.accountingStatus}>
+          <UnionAccountingRunStatus
+            key={`${scopeIdentity}:${board.period_end}`}
+            unionId={unionId}
+            periodEnd={board.period_end}
+          />
+        </div>
+      )}
+
+      <div className="arena-switch lobby-tabs">
+        <button type="button" aria-label="Go Back" onClick={() => navigate(-1)}>
+          Back
+        </button>
+        <button
+          type="button"
+          aria-label="Export CSV"
+          onClick={exportCsv}
+          disabled={!board?.clubs?.length}
+        >
+          Export CSV
+        </button>
+      </div>
+      {totals && (
+        <ArenaReadings
+          label="Weekly Totals"
+          className="lobby-totals"
+          readings={[
+            { id: 'clubs', label: 'Clubs', value: totals.clubs },
+            { id: 'issued', label: 'Issued', value: totals.issued, tone: 'live' },
+            { id: 'missing', label: 'Missing', value: totals.missing, tone: 'attention' },
+          ]}
+        />
+      )}
+      <div className={styles.consoleBand}>
+        <ClubPageSection
+          arena
+          eyebrow="Union Finance"
+          title={confirmIssue ? 'Confirm Statement Delivery' : 'Issue Statements'}
+          pill={issuing ? 'Issuing' : confirmIssue ? 'Confirm' : 'Ready'}
+          pillInk={issuing || confirmIssue ? 'gold' : 'blue'}
+          foot="plates"
+          plates={{
+            primary: {
+              label: confirmIssue
+                ? issuing
+                  ? 'Issuing'
+                  : 'Yes, Issue And Deliver'
+                : 'Issue Statements For The Closed Week',
+              onClick: confirmIssue
+                ? () => {
+                    void issue();
+                  }
+                : () => setConfirmIssue(true),
+              disabled: issuing || !unionId || !board || board.union_id !== unionId,
+              ink: 'white',
+            },
+          }}
+        >
+          <p className={`arena-ops-copy ${styles.actionNote}`}>
+            The Monday Job Already Does This. Issuing Again Only Fills In Clubs That Have No
+            Statement For The Period. Nothing Is Billed Or Delivered Twice.
+          </p>
+          {confirmIssue && (
+            <button
+              type="button"
+              className={styles.cancelAction}
+              onClick={() => setConfirmIssue(false)}
+              disabled={issuing}
+            >
+              Cancel
+            </button>
+          )}
+        </ClubPageSection>
       </div>
     </div>
   );

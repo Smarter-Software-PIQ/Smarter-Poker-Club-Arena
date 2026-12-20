@@ -1,0 +1,409 @@
+/* Only the routes that choose a lobby design get a membership mast and game rows. */
+.arena-workspace[data-lobby-view] {
+  --lobby-mast: url('./console-art/membership-silver-wolf.webp');
+  --lobby-font: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
+  --lobby-signal: #74dfff;
+  --lobby-icon: url('./console-art/cash-bolt.webp');
+  --lobby-scene: url('./console-art/vegas-strip.webp');
+}
+.arena-workspace[data-lobby-view='cards'] {
+  --lobby-mast: url('./console-art/membership-obsidian-spade.webp');
+}
+.arena-workspace[data-lobby-view='detail'] {
+  --lobby-mast: url('./console-art/membership-golden-eagle.webp');
+}
+.arena-workspace[data-lobby-view] .arena-workspace-mast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: clamp(112px, 23vw, 174px);
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: var(--lobby-mast) center/100% 100% no-repeat;
+  box-shadow: none;
+  align-items: stretch;
+}
+.arena-workspace[data-lobby-view] .arena-workspace-mast::before,
+.arena-workspace[data-lobby-view] .arena-workspace-mast::after,
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast
+  > :is(.arena-mast-medallion, .arena-mast-panorama) {
+  display: none;
+}
+.arena-workspace[data-lobby-view] .arena-mast-lettering {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr minmax(40%, auto) minmax(22%, auto);
+  align-items: start;
+  padding: 0;
+  width: 100%;
+}
+.arena-workspace[data-lobby-view] .arena-mast-lettering > span {
+  align-self: end;
+  margin: 8px 14% 0 28%;
+  color: #8ce8ff;
+  text-transform: none;
+  font: 900 clamp(12px, 3cqi, 16px)/1.2 var(--lobby-font);
+  letter-spacing: 0.14em;
+}
+.arena-workspace[data-lobby-view] .arena-mast-lettering > h1 {
+  margin: 4px 14% 7px 28%;
+  width: auto;
+  font: 900 clamp(20px, 6.3cqi, 40px)/1.03 var(--lobby-font);
+  letter-spacing: -0.035em;
+  transform: skew(-9deg);
+  text-wrap: balance;
+}
+.arena-workspace[data-lobby-view] .arena-mast-lettering > small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-inline: 4%;
+  padding-block: 4px;
+  align-self: center;
+  overflow-wrap: anywhere;
+  color: var(--lobby-signal);
+  font: 700 clamp(12px, 2.8cqi, 15px)/1.15 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view] .arena-mast-lettering > small > span + span {
+  color: #c8dfef;
+  text-align: right;
+}
+.arena-workspace[data-lobby-view] .arena-workspace-mast > .ca-page-help {
+  width: 44px;
+  height: 44px;
+  top: 1px;
+  right: 4px;
+  padding: 7px;
+}
+.arena-workspace[data-lobby-view] .arena-workspace-mast > .ca-page-help img {
+  width: 30px;
+  height: 30px;
+}
+.arena-workspace[data-lobby-view] .lobby-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  counter-reset: lobby-row;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+}
+.arena-workspace[data-lobby-view] .lobby-row {
+  counter-increment: lobby-row;
+  display: grid;
+  position: relative;
+  grid-template-columns: 32px minmax(0, 1fr) fit-content(38%) 12px;
+  grid-template-areas: 'icon title value arrow' 'icon info value arrow';
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 4px;
+  background: none;
+  color: #f1f5fc;
+  border: 0;
+  text-decoration: none;
+  font: 700 16px/1.15 var(--lobby-font);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.arena-workspace[data-lobby-view] .lobby-row > strong {
+  grid-area: title;
+  align-self: end;
+}
+.arena-workspace[data-lobby-view] .lobby-row > span {
+  grid-area: info;
+  align-self: start;
+  color: #c8dfef;
+  font-size: 13px;
+}
+.arena-workspace[data-lobby-view] .lobby-row > b {
+  grid-area: value;
+  color: var(--lobby-signal);
+  text-align: right;
+}
+.arena-workspace[data-lobby-view] .lobby-row::before {
+  grid-area: icon;
+  content: '';
+  width: 32px;
+  height: 32px;
+  background: var(--lobby-icon) center/contain no-repeat;
+}
+.arena-workspace[data-lobby-view] :is(a, button, summary).lobby-row::after {
+  grid-area: arrow;
+  content: '›';
+  font: 700 24px/1 var(--lobby-font);
+  color: var(--lobby-signal);
+}
+.arena-workspace[data-lobby-view] .lobby-row:focus-visible {
+  outline: 2px solid var(--lobby-signal);
+  outline-offset: -2px;
+}
+.arena-workspace[data-lobby-view='compact'] .lobby-row::before {
+  content: counter(lobby-row, decimal-leading-zero);
+  background: none;
+  width: 24px;
+  height: auto;
+  font-size: 13px;
+  border-right: 1px solid #294057;
+  color: var(--lobby-signal);
+}
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row {
+  min-height: 56px;
+  background: none;
+  border: 0;
+  border-image: none;
+  padding: 10px 4px;
+  overflow-wrap: anywhere;
+}
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row::before,
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row::after {
+  display: none;
+}
+.arena-workspace[data-lobby-view] .arena-ops-row__copy strong {
+  font: 800 16px/1.15 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view] .arena-ops-row__copy small {
+  font: 600 13px/1.25 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view] .arena-ops-row__index {
+  color: var(--lobby-signal);
+  font: 700 13px var(--lobby-font);
+}
+.arena-workspace[data-lobby-view]:not([data-lobby-view='cards']) .arena-ops-rows > li + li,
+.arena-workspace[data-lobby-view]:not([data-lobby-view='cards']) .lobby-row + .lobby-row {
+  border-top: 1px solid #294057;
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-rows, .arena-ops-rows) {
+  gap: 7px;
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-row, .arena-ops-rows > li):nth-child(4n + 2) {
+  --lobby-scene: url('./console-art/vegas-suite.webp');
+  --lobby-icon: url('./console-art/cash-spade.webp');
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-row, .arena-ops-rows > li):nth-child(4n + 3) {
+  --lobby-scene: url('./console-art/vegas-fountains.webp');
+  --lobby-icon: url('./console-art/mtt-chip.webp');
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-row, .arena-ops-rows > li):nth-child(4n + 4) {
+  --lobby-scene: url('./console-art/vegas-lounge.webp');
+  --lobby-icon: url('./console-art/mtt-laurel.webp');
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-row, .arena-ops-rows .arena-ops-row) {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) fit-content(34%) auto;
+  grid-template-areas: 'title title title title' 'icon info value arrow';
+  grid-template-rows: auto minmax(51px, auto);
+  background: var(--arena-panel);
+  gap: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 0;
+}
+.arena-workspace[data-lobby-view='cards'] .arena-ops-rows .arena-ops-row__copy {
+  display: contents;
+}
+.arena-workspace[data-lobby-view='cards'] .arena-ops-rows .arena-ops-row__index {
+  display: none;
+}
+.arena-workspace[data-lobby-view='cards']
+  :is(.lobby-row > strong, .arena-ops-rows .arena-ops-row__copy strong) {
+  grid-area: title;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  min-height: 47px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  font: italic 900 22px/1.1 var(--lobby-font);
+  background:
+    linear-gradient(90deg, #020812 0%, #020812a6 46%, transparent 87%),
+    var(--lobby-scene) center/cover no-repeat;
+  text-shadow: 0 1px 3px #020812;
+  border-bottom: 1px solid #42758f;
+}
+.arena-workspace[data-lobby-view='cards']
+  :is(.lobby-row > span, .arena-ops-rows .arena-ops-row__copy small) {
+  grid-area: info;
+  align-self: center;
+  padding: 7px 8px;
+  margin: 0;
+  color: #f1f5fc;
+  font: 700 14px/1.2 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view='cards']
+  :is(.lobby-row > b, .arena-ops-rows .arena-ops-row__signal) {
+  grid-area: value;
+  margin: 6px 8px 6px 0;
+}
+.arena-workspace[data-lobby-view='cards'] :is(.lobby-row, .arena-ops-rows .arena-ops-row)::before {
+  display: block;
+  content: '';
+  position: static;
+  grid-area: icon;
+  margin-left: 9px;
+  width: 30px;
+  height: 30px;
+  background: var(--lobby-icon) center/contain no-repeat;
+  border: 0;
+}
+.arena-workspace[data-lobby-view='cards'] .arena-ops-rows .arena-ops-row__chevron,
+.arena-workspace[data-lobby-view='cards'] :is(a, button, summary).lobby-row::after {
+  grid-area: arrow;
+  margin-right: 13px;
+}
+
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row__index {
+  flex: none;
+  white-space: nowrap;
+  width: auto;
+  padding-right: 7px;
+  border-right: 1px solid #294057;
+}
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row__signal {
+  flex: none;
+  max-width: 34%;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font: 800 15px/1.15 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view] .arena-ops-rows .arena-ops-row__chevron {
+  flex: none;
+}
+.arena-workspace[data-lobby-view] .ca-page-bar .ca-page-bar__metrics .ca-page-bar__metric,
+.arena-workspace[data-lobby-view] .arena-ops-readings.lobby-totals > .arena-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  text-align: center;
+  padding: 8px 5px;
+  overflow-wrap: anywhere;
+}
+.arena-workspace[data-lobby-view] .ca-page-bar .ca-page-bar__metric > dt,
+.arena-workspace[data-lobby-view] .arena-ops-readings.lobby-totals dt {
+  order: 1;
+  text-transform: none;
+  font: 700 12px/1.12 var(--lobby-font);
+  letter-spacing: 0;
+  white-space: normal;
+  color: #c8dfef;
+}
+.arena-workspace[data-lobby-view] .ca-page-bar .ca-page-bar__metric > dd,
+.arena-workspace[data-lobby-view] .arena-ops-readings.lobby-totals dd {
+  margin: 0;
+  white-space: normal;
+  font: 900 clamp(17px, 4.8vw, 22px)/1 var(--lobby-font);
+}
+.arena-workspace[data-lobby-view] .arena-ops-readings.lobby-totals {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 7px 0;
+}
+.arena-workspace[data-lobby-view].lobby-board {
+  max-width: 1100px;
+  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
+.arena-workspace[data-lobby-view] :is(.lobby-tabs, .lobby-links).arena-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  margin: 7px 0;
+  overflow: visible;
+  height: auto;
+  background: none;
+}
+.arena-workspace[data-lobby-view] :is(.lobby-tabs, .lobby-links).arena-switch > :is(button, a) {
+  min-height: 44px;
+  height: auto;
+  min-width: 0;
+  flex: 1 1 max-content;
+  padding: 7px 5px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font: 700 14px/1.12 var(--lobby-font);
+  letter-spacing: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-transform: none;
+}
+.arena-workspace[data-lobby-view] .lobby-links.arena-switch > :is(button, a) {
+  flex-basis: 100px;
+}
+.arena-workspace[data-lobby-view] .lobby-jackpot {
+  width: 100%;
+  min-height: 44px;
+  color: #f1f5fc;
+}
+.arena-workspace[data-lobby-view] .lobby-jackpot b {
+  color: var(--lobby-signal);
+}
+.arena-workspace[data-lobby-view] .lobby-scene {
+  background:
+    linear-gradient(90deg, #020812 0%, #020812a6 46%, transparent 87%),
+    var(--lobby-scene) center/cover no-repeat;
+  padding: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px #020812;
+}
+.arena-workspace[data-lobby-view].admin-page .admin-container {
+  padding: 0;
+  min-width: 0;
+}
+.arena-workspace[data-lobby-view].admin-page
+  :is(.admin-page-header, .admin-page-title, .admin-header-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.arena-workspace[data-lobby-view].admin-page .admin-page-title {
+  font: 700 14px var(--lobby-font);
+}
+.arena-workspace[data-lobby-view].admin-page .admin-tab-content > .admin-stats-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  margin-block: 8px;
+  gap: 6px;
+}
+.arena-workspace[data-lobby-view].admin-page
+  .admin-tab-content
+  > .admin-stats-grid
+  > .admin-stat-card {
+  background: var(--arena-tile);
+  border: 7px solid transparent;
+  border-image: var(--arena-stat) 16 / 7px stretch;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+
+.arena-workspace[data-lobby-view='cards'] .arena-ops-rows .arena-ops-row__signal {
+  max-width: none;
+}
+
+.arena-workspace[data-lobby-view].admin-page .admin-header-actions.arena-switch {
+  position: static;
+  width: 100%;
+}
+.arena-workspace[data-lobby-view].admin-page .admin-tabs.arena-switch > .admin-tab {
+  flex: 1 1 max-content;
+  padding-inline: 9px;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.arena-workspace[data-lobby-view] .arena-section-title > small {
+  font: 700 13px/1.15 var(--lobby-font);
+  color: var(--lobby-signal);
+}

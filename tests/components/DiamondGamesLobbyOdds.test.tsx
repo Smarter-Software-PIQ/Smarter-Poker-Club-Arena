@@ -9,7 +9,7 @@
  * the cap from the bets the server is quoting - so this renders the page with a
  * server answer and reads what a player would read.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { GameState } from '../../src/services/DiamondGamesService';
@@ -113,7 +113,12 @@ describe('the lobby prints the crash odds the server plays', () => {
     // Both figures, and what they are odds OF, live in the crash console's own
     // "How It Pays": a Super award with the Double Diamonds add-on keeps the
     // two thirds it paid, so it ends before the cash-out opens far more often.
-    fireEvent.click(screen.getAllByRole('button', { name: 'How It Pays' })[2]);
+    const summary = screen.getByText('Flight').closest('summary')!;
+    fireEvent.click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
+    fireEvent.click(
+      within(summary.closest('details')!).getByRole('button', { name: 'How It Pays' })
+    );
     const rules = await screen.findByText(/Ends Before Cash Out Opens/);
     expect(rules.textContent).toContain('1 In 1.9 To 2 On An Ordinary Award');
     expect(rules.textContent).toContain('1 In 1.4 To 2 On A Super Award');
@@ -142,7 +147,12 @@ describe('the lobby prints the crash odds the server plays', () => {
     expect(screen.getByText('Average Crash')).toBeTruthy();
     expect(screen.getByText('2.9x')).toBeTruthy();
     expect(screen.getByText('20x')).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: 'How It Pays' })[2]);
+    const summary = screen.getByText('Flight').closest('summary')!;
+    fireEvent.click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
+    fireEvent.click(
+      within(summary.closest('details')!).getByRole('button', { name: 'How It Pays' })
+    );
     const rules = await screen.findByText(/Ends Before Cash Out Opens/);
     // A Super award with the add-on keeps two thirds of its stake; its return
     // rises to 1.137983 so its average is the same 2.9x, and it ends at the

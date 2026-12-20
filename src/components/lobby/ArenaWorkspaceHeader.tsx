@@ -48,7 +48,7 @@ interface Props {
   layout?: 'player-management';
   title: string;
   context?: string | null;
-  subtitle?: string;
+  subtitle?: ReactNode;
   id?: string;
   helpTitle?: string;
   summary?: string;

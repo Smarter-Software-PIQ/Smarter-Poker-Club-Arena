@@ -58,17 +58,18 @@ export default function PositionsTab({
             <h2>
               Win Rate By Position<small>BB/100</small>
             </h2>
-            {full.positions.map((p) => {
+            {full.positions.map((p, index) => {
               const measured = p.bb100 !== null && p.hands_played > 0;
               const value = p.bb100 ?? 0;
               return (
                 <button
                   type="button"
                   key={p.position}
+                  data-scene={['strip', 'lounge', 'fountains', 'suite'][index % 4]}
                   onClick={() => openHandEvidence({ position: p.position })}
                 >
                   <strong>
-                    {seats[p.position] ?? p.position}
+                    <span className="stats-seat-name">{seats[p.position] ?? p.position}</span>
                     <small>{p.hands_played.toLocaleString()} Hands</small>
                   </strong>
                   <span aria-hidden="true">

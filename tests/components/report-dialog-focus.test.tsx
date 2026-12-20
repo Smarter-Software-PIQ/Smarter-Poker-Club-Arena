@@ -41,6 +41,10 @@ describe('Report dialog keyboard ownership', () => {
     });
     render(<ReportReviewPage />);
     const trigger = await screen.findByRole('button', { name: /Conduct.*Inspect Case/ });
+    expect(trigger.closest('[data-lobby-view="compact"]')).toBeTruthy();
+    expect(trigger.textContent).toContain('Pending');
+    expect(trigger.textContent).toContain('Filed By');
+    expect(trigger.textContent).toContain('Against');
     trigger.focus();
     fireEvent.click(trigger);
     const close = screen.getByRole('button', { name: 'Close', exact: true });

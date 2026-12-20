@@ -80,7 +80,8 @@ import ManageTab from './marketplace/ManageTab';
 // Case / em-dash transform. They are the only user-facing strings on this page
 // that render raw server text.
 import { formatPopupText } from '../utils/popupStyle';
-import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 
 type TabKey = 'store' | 'diamonds' | 'membership' | 'my_items' | 'manage';
 const VALID_TABS: TabKey[] = ['store', 'diamonds', 'membership', 'my_items', 'manage'];
@@ -997,73 +998,75 @@ export default function MarketplacePage() {
   ];
 
   return (
-    <div className={styles.page}>
-      <RewardsSurfaceHeader
+    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="cards">
+      <ArenaWorkspaceHeader
+        area="operations"
         title="Club Marketplace"
-        description="Acquire Table Upgrades, Player Perks, Club Exclusives, Diamond Packages, And VIP Access Through The Existing Server-Priced Storefront."
-        status="Player Exchange / Live"
-        metrics={[
+        context="Player Exchange"
+        subtitle={
+          <>
+            <span>Store</span>
+            <span>Collections</span>
+          </>
+        }
+        summary="Browse Items, Manage Your Collection, Or Check Membership And Diamond Packages."
+      />
+      <ArenaReadings
+        className="lobby-totals"
+        label="Marketplace"
+        readings={[
           {
+            id: 'diamonds',
             label: 'Diamonds',
-            value: activeWallet.loaded ? fmt(activeWallet.diamonds) : 'Checking',
-            tone: 'attention',
+            value: (
+              <span aria-live="polite">
+                {activeWallet.loaded
+                  ? fmt(activeWallet.diamonds)
+                  : !activeWallet.error && activeBalance !== null && !activeShopError
+                    ? fmt(activeBalance)
+                    : activeWallet.error || activeShopError
+                      ? 'Unavailable'
+                      : 'Checking'}
+              </span>
+            ),
+            tone: 'live',
           },
           {
+            id: 'items',
             label: 'Store Items',
             value: activeShopLoading && activeItems.length === 0 ? 'Checking' : activeItems.length,
           },
-          { label: 'Owned', value: ownedCount },
+          { id: 'owned', label: 'Owned', value: ownedCount },
         ]}
-        plates={{
-          secondary: { label: 'Back To Lobby', onClick: () => navigate('/') },
-          primary: {
-            label: refreshing ? 'Refreshing' : 'Refresh',
-            ink: 'white',
-            onClick: refreshAll,
-            disabled: refreshing,
-            'aria-busy': refreshing,
-          },
-        }}
       />
-
-      <div className={styles.marketStatusBar} aria-label="Marketplace Wallet Status">
-        <div className={styles.walletBar}>
-          {/* One wallet, one currency: diamonds. The shop API and the VIP
-                status API both report the same profiles.diamonds balance. */}
-          {/* Never assert a balance we do not have. `balance` initialises to 0
-                and resetClubState puts it back to 0, so with no club - or with
-                both the wallet and the shop failing - this pill confidently
-                read "0 Diamonds", which is the one thing it must never say. */}
-          <span className={styles.walletPillDiamond} aria-live="polite">
-            {activeWallet.loaded
-              ? `${fmt(activeWallet.diamonds)} Diamonds`
-              : !activeWallet.error && activeBalance !== null && !activeShopError
-                ? `${fmt(activeBalance)} Diamonds`
-                : 'Diamonds Unavailable'}
-          </span>
-          {/* vipExpiresAt is fetched by loadWalletInfo and rendered ONLY inside
+      <div className="arena-switch lobby-tabs">
+        <button type="button" onClick={() => navigate('/')}>
+          Back To Lobby
+        </button>
+        <button type="button" onClick={refreshAll} disabled={refreshing} aria-busy={refreshing}>
+          {refreshing ? 'Refreshing' : 'Refresh'}
+        </button>
+      </div>
+      {/* vipExpiresAt is fetched by loadWalletInfo and rendered ONLY inside
                 the Membership tab, so someone who bought a 24-hour pass had no
                 idea when it lapses unless they opened a tab they have no reason
                 to open. `title` alone is useless on touch, so the short form is
                 visible and the full date stays in the title. Dan 2026-08-25. */}
-          {activeWallet.isVip && (
-            <span
-              className={styles.vipPill}
-              title={
-                activeWallet.vipExpiresAt
-                  ? `Expires ${new Date(activeWallet.vipExpiresAt).toLocaleString()}`
-                  : undefined
-              }
-            >
-              VIP{vipRemaining ? ` \u00b7 ${vipRemaining}` : ''}
-            </span>
-          )}
-        </div>
-      </div>
-
+      {activeWallet.isVip && (
+        <span
+          className={styles.vipPill}
+          title={
+            activeWallet.vipExpiresAt
+              ? `Expires ${new Date(activeWallet.vipExpiresAt).toLocaleString()}`
+              : undefined
+          }
+        >
+          VIP{vipRemaining ? ` \u00b7 ${vipRemaining}` : ''}
+        </span>
+      )}
       {/* Tabs */}
       <nav
-        className={styles.tabNav}
+        className="arena-switch lobby-tabs"
         role="tablist"
         aria-label="Marketplace Sections"
         onKeyDown={(e) => {
@@ -1102,7 +1105,6 @@ export default function MarketplacePage() {
                belongs in the button's name, not as a second labelled node. */
             aria-label={t.badge ? `${t.label}, ${t.badge.toLocaleString()} Items` : undefined}
             tabIndex={tab === t.key ? 0 : -1}
-            className={`${styles.tab} ${tab === t.key ? styles.tabActive : ''}`}
             onClick={() => switchTab(t.key)}
           >
             {t.label}

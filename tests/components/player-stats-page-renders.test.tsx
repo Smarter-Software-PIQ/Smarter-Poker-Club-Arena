@@ -86,6 +86,7 @@ vi.mock('../../src/hooks/useStatsPulse', () => ({
     livePulse.onChange = options.onChange;
   },
 }));
+const openStatsRoute = vi.hoisted(() => vi.fn());
 const statsRouteState = vi.hoisted(() => ({ search: '' }));
 const toastApi = vi.hoisted(() => ({
   show: vi.fn(),
@@ -145,7 +146,7 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
  */
 vi.mock('react-router-dom', () => ({
   useParams: () => (routeUserId ? { userId: routeUserId } : {}),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => openStatsRoute,
   useSearchParams: () => [new URLSearchParams(statsRouteState.search), vi.fn()],
   useLocation: () => ({
     pathname: '/stats',
@@ -1225,6 +1226,12 @@ describe('PlayerStatsPage mounts', () => {
       expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'stats-panel-analysis');
       expect(scrollIntoView).toHaveBeenCalled();
     });
+    expect(screen.getByRole('heading', { name: 'Analysis', level: 1 })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }, { timeout: 6000 }));
+    expect(
+      screen.getByRole('heading', { name: 'Cash Sessions' }).closest('[data-review]')
+    ).toHaveFocus();
+    expect(analysisTab).toHaveAttribute('aria-selected', 'true');
   });
 
   it('lazy-loads the Analysis tab chunk and the coach reads the page payload through the seam (phase 2)', async () => {
@@ -1409,6 +1416,12 @@ describe('PlayerStatsPage mounts', () => {
       { timeout: 6000 }
     );
 
+    expect(screen.getByRole('heading', { name: 'Hands', level: 1 })).toBeVisible();
+    openStatsRoute.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Hands' }));
+    expect(openStatsRoute).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/hand-history\?source=stats&gameMode=cash&statsAsset=chips/)
+    );
     const before = grid.mock.calls.length;
     await sendActivity(2);
     expect(grid).toHaveBeenCalledTimes(before + 1);

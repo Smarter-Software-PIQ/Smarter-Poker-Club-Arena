@@ -328,11 +328,12 @@ export default function ReportReviewPage() {
   const actionedCount = visibleReports.filter((report) => report.status === 'actioned').length;
 
   return (
-    <div className="report-review-page arena-workspace">
+    <div className="report-review-page arena-workspace" data-lobby-view="compact">
       <ClubIntegrityHeader
         clubId={clubId}
         active="reports"
         title="Player Report Review"
+        subtitle="Review Queue"
         description="Triage Player Conduct Signals, Inspect The Evidence, And Record A Moderation Decision Without Leaving The Live Club Workflow."
         metrics={[
           { label: 'In View', value: visibleReports.length },
@@ -399,7 +400,7 @@ export default function ReportReviewPage() {
                 message={`No ${filter === 'pending' ? 'Pending ' : ''}Reports Match This View.`}
               />
             ) : (
-              <div className="reports-list">
+              <div className="reports-list lobby-rows">
                 {/* fn_list_player_reports takes the newest 100 and offers no
                   cursor. A queue that silently stops at its own ceiling looks
                   like a queue that has been worked down. */}
@@ -413,30 +414,22 @@ export default function ReportReviewPage() {
                   <button
                     key={report.id}
                     type="button"
-                    className="report-card arena-ledger-row"
+                    className="report-card lobby-row"
                     aria-haspopup="dialog"
                     onClick={() => openReport(report)}
                   >
-                    <span className="report-header">
-                      <span className="reason-label">{titleCase(report.reason)}</span>
-                      <span className={`status-badge status-${report.status}`}>
-                        {titleCase(report.status)}
+                    <strong>{titleCase(report.reason)}</strong>
+                    <span>
+                      Filed By {titleCase(report.reporter_username || 'Unknown Player')} · Against{' '}
+                      {titleCase(report.reported_username || 'Unknown Player')}
+                      <span className="report-date">
+                        Opened {new Date(report.created_at).toLocaleDateString()}
                       </span>
                     </span>
-                    <span className="report-players">
-                      <span>
-                        <strong>Filed By</strong>
-                        {titleCase(report.reporter_username || 'Unknown Player')}
-                      </span>
-                      <span>
-                        <strong>Against</strong>
-                        {titleCase(report.reported_username || 'Unknown Player')}
-                      </span>
-                    </span>
-                    <span className="report-date">
-                      Opened {new Date(report.created_at).toLocaleDateString()}
-                    </span>
-                    <span className="inspect-label">Inspect Case</span>
+                    <b>
+                      {titleCase(report.status)}
+                      <span className="inspect-label">Inspect Case</span>
+                    </b>
                   </button>
                 ))}
               </div>

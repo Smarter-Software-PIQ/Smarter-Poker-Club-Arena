@@ -819,32 +819,55 @@ export default function StoreTab({
         </RewardsOverlayPortal>
       )}
 
-      {/* Dan, 2026-10-17: the kicker, the intro sentence and the decorative
-          "Live Delivery" line are gone; the section keeps its title. */}
-      <div className={styles.storeIntro}>
-        <h2 className={styles.sectionTitle}>Premium Table Upgrades</h2>
-      </div>
-
       {/* Category filters */}
       {/* A filter chip row is a set of toggles, not a list of unrelated
           buttons: without aria-pressed a screen reader reads seven identical
           "button" nodes and cannot say which category is active. The visual
           state was carried only by a CSS class. */}
-      <div className={styles.categoryFilters} role="group" aria-label="Filter Items By Category">
-        {categoryNames.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            aria-pressed={categoryFilter === cat}
-            className={`${styles.categoryBtn} ${categoryFilter === cat ? styles.categoryBtnActive : ''}`}
-            onClick={() => setCategoryFilter(cat)}
-          >
-            {formatPopupText(cat)}
-          </button>
-        ))}
+      <h2 className="arena-section-title">
+        Store<small>Browse</small>
+      </h2>
+      <div
+        className={
+          categoryFilter === 'All' && !searchFilter ? 'lobby-rows' : 'arena-switch lobby-links'
+        }
+        role="group"
+        aria-label="Filter Items By Category"
+      >
+        {categoryNames.map((cat) => {
+          const illustrated = categoryFilter === 'All' && !searchFilter && cat !== 'All';
+          const count = items.filter(
+            (item) => (item.category || 'Time Banks').toLowerCase() === cat.toLowerCase()
+          ).length;
+          return (
+            <button
+              key={cat}
+              type="button"
+              aria-pressed={categoryFilter === cat}
+              aria-label={formatPopupText(cat)}
+              className={
+                illustrated
+                  ? 'lobby-row'
+                  : categoryFilter === 'All' && !searchFilter
+                    ? 'arena-meter lobby-jackpot'
+                    : undefined
+              }
+              onClick={() => setCategoryFilter(cat)}
+            >
+              {illustrated ? (
+                <>
+                  <strong>{formatPopupText(cat)}</strong>
+                  <span>Browse Collection</span>
+                  <b>{fmt(count)}</b>
+                </>
+              ) : (
+                formatPopupText(cat)
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Search + sort */}
       <div className={styles.toolbar}>
         <div className={styles.searchWrap}>
           <input

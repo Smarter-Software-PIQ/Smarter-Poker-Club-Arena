@@ -137,7 +137,9 @@
   opacity: 0.55;
 }
 /* The hosted panels' own fields, which carry no well class. */
-.club-settings-page .form-group :is(input, textarea, select):not(.arena-ops-well) {
+.club-settings-page
+  .form-group
+  :is(input, textarea, select):not(.arena-ops-well, .visually-hidden-input) {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -678,4 +680,11 @@
   .club-settings-page .fadeInUp {
     animation: none;
   }
+}
+
+.arena-workspace.club-settings-page[data-lobby-view] .settings-content > * {
+  min-width: 0;
+}
+.arena-workspace.club-settings-page[data-lobby-view] .settings-content [id] {
+  scroll-margin-top: 150px;
 }

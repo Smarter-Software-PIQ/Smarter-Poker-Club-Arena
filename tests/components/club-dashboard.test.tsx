@@ -242,6 +242,22 @@ async function mountAndOpen(tab?: string) {
 }
 
 describe('the tables tab', () => {
+  it('previews the live floor and opens all tables without another floor read', async () => {
+    await mountAndOpen();
+    const preview = screen.getByRole('region', { name: 'Live Table Preview' });
+    const links = preview.querySelectorAll('a[href^="/table/"]');
+    expect(Array.from(links, (link) => link.getAttribute('href'))).toEqual([
+      '/table/table-running-1',
+      '/table/table-running-2',
+      '/table/table-waiting-3',
+    ]);
+    expect(preview.textContent).toContain('319 Live');
+    fireEvent.click(screen.getByRole('button', { name: 'View All Tables' }));
+    expect(screen.getByRole('tab', { name: 'Tables' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Live Now (319)')).toBeTruthy();
+    expect(rpcArgs('ca_club_tables')).toHaveLength(1);
+  });
+
   it('reads the floor through ca_club_tables and never the raw tables table', async () => {
     await mountAndOpen();
     expect(rpcArgs('ca_club_tables')).toEqual([{ p_club_id: CLUB_UUID, p_limit: 500 }]);
