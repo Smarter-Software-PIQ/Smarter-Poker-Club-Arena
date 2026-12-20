@@ -1702,12 +1702,6 @@
 [data-board-scene='vegas-suite'] {
   --panorama: url('./console-art/vegas-suite.webp');
 }
-[data-board-scene='spin-blue'] {
-  --panorama: url('./console-art/spin-blue.webp');
-}
-[data-board-scene='spin-red'] {
-  --panorama: url('./console-art/spin-red.webp');
-}
 [data-board-scene='sit-blue'] {
   --panorama: url('./console-art/sit-blue.webp');
 }
@@ -1754,6 +1748,12 @@
   filter: none;
   border-bottom: 1px solid #45c4ff;
   border-radius: 10px 10px 0 0;
+}
+/* Preserve the chip proportions and reserve the dark left side for the stakes. */
+.has-premium-chassis tbody tr[data-game-heading][data-kind='spin'][data-board-scene]::before {
+  background:
+    linear-gradient(90deg, #010814 30%, #010814b8 56%, transparent 78%),
+    var(--panorama) right var(--spin-focus) / auto var(--spin-size, 145%) no-repeat #010814;
 }
 .has-premium-chassis tbody tr[data-game-heading][data-board-scene]::after {
   display: none !important;

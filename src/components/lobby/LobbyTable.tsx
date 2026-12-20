@@ -1,3 +1,4 @@
+import { pokerSpinScene } from './pokerSpinScene';
 import { useLobbyBoardDesign } from './useLobbyDesign';
 import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { lobbyLightningMarker } from './lobbyLightningMarker';
@@ -1199,7 +1200,7 @@ function TournamentHeadingRow({
 // Match the panorama to the game, so sorting and live counts never swap the art.
 function boardScene(entry: LobbyEntry) {
   const omaha = /plo|omaha/i.test(entry.gameLabel);
-  if (entry.kind === 'spin') return omaha ? 'spin-red' : 'spin-blue';
+  if (entry.kind === 'spin') return pokerSpinScene(entry);
   if (entry.kind === 'sng') return omaha ? 'sit-green' : 'sit-blue';
   if (entry.kind === 'mtt')
     return /nightly|night/i.test(entry.name) ? 'satellite-sky' : 'satellite-orbit';
