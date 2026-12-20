@@ -3410,6 +3410,65 @@ jobs:
           E2E_SPECTATOR_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
         run: node scripts/ci/production-e2e-account.mjs prepare-spectator
 
+      # Keep this five-minute proof inside the initial gameplay admission.
+      # The continuity suite can outlast the 15-minute announcement lead.
+      # The move notice is presentation-only. Exercise the actual served
+      # consumer in this lane's reserved spectator browser, without moving
+      # a production seat or waiting for the unrelated staff-page sweep.
+
+      - name: Verify seat-move notices in the served spectator browser
+        id: seat_move_notice
+        if: "!cancelled() && steps.live.outputs.ready == 'true' && steps.gameplay.outputs.resumed == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'"
+        # 150s case plus authentication/membership setup and report headroom.
+        timeout-minutes: 5
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_REQUIRE_AUTH: '1'
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/seat-move-announcement.json
+          EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
+        run: |
+          set -uo pipefail
+          STATUS=0
+          npx playwright test tests/e2e/production-seat-move-announcement.spec.ts \
+            --project=chromium --reporter=line,json --workers=1 --retries=0 \
+            --output=test-results/seat-move-announcement || STATUS=$?
+          if [ "$STATUS" -eq 0 ]; then
+            node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/seat-move-announcement.json
+            exit $?
+          fi
+          # Production had no table of the kind this proof needs, proved by an
+          # independent catalogue read in the spec: a NON-VERDICT the release
+          # window reads from `verdict`, never a pass and never a defect.
+          FSTATUS=0
+          node scripts/ci/classify-fixture-absence.mjs e2e-report/seat-move-announcement.json || FSTATUS=$?
+          if [ "$FSTATUS" -eq 3 ]; then
+            echo 'verdict=non-verdict' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A publish that lands mid-proof is a NON-VERDICT, exactly as the
+          # release-window step classifies it: only when the proof failed on
+          # that alone AND the release window confirms a forward publish.
+          if grep -q 'PRODUCTION_ADVANCED_DURING_PROOF' e2e-report/seat-move-announcement.json \
+             && [[ "$EXPECTED_LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+             && timeout 30s git fetch --no-tags origin main; then
+            BODY="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+              "https://smarter.poker/hub/club-arena/build-info.json?seatmove=$RANDOM")" || BODY=''
+            WSTATUS=0
+            WINDOW="$(printf '%s' "$BODY" \
+              | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || WSTATUS=$?
+            if [ -n "$BODY" ] && [ "$WSTATUS" -eq 3 ]; then
+              echo "::warning::UNKNOWN: production advanced during the seat-move proof ($WINDOW). It certifies no release; it is not a report of a defect."
+              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during the seat-move notice proof ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          exit "$STATUS"
+
       - name: Certify live-table continuity against the exact serving engine
         id: continuity
         if: always() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'
@@ -3500,63 +3559,6 @@ jobs:
           if ! grep -Ei 'Out of memory|oom-kill|Killed process|WebKit.*segfault|WPE.*segfault|MiniBrowser.*segfault' "$journal"; then
             echo 'No matching kernel OOM or segmentation-fault message.'
           fi
-
-      # The move notice is presentation-only. Exercise the actual served
-      # consumer in this lane's reserved spectator browser, without moving
-      # a production seat or waiting for the unrelated staff-page sweep.
-
-      - name: Verify seat-move notices in the served spectator browser
-        id: seat_move_notice
-        if: "!cancelled() && steps.live.outputs.ready == 'true' && steps.gameplay.outputs.resumed == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true'"
-        # 150s case plus authentication/membership setup and report headroom.
-        timeout-minutes: 5
-        env:
-          BASE_URL: https://smarter.poker/hub/club-arena/
-          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-          E2E_REQUIRE_AUTH: '1'
-          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
-          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
-          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/seat-move-announcement.json
-          EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
-        run: |
-          set -uo pipefail
-          STATUS=0
-          npx playwright test tests/e2e/production-seat-move-announcement.spec.ts \
-            --project=chromium --reporter=line,json --workers=1 --retries=0 \
-            --output=test-results/seat-move-announcement || STATUS=$?
-          if [ "$STATUS" -eq 0 ]; then
-            node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/seat-move-announcement.json
-            exit $?
-          fi
-          # Production had no table of the kind this proof needs, proved by an
-          # independent catalogue read in the spec: a NON-VERDICT the release
-          # window reads from `verdict`, never a pass and never a defect.
-          FSTATUS=0
-          node scripts/ci/classify-fixture-absence.mjs e2e-report/seat-move-announcement.json || FSTATUS=$?
-          if [ "$FSTATUS" -eq 3 ]; then
-            echo 'verdict=non-verdict' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A publish that lands mid-proof is a NON-VERDICT, exactly as the
-          # release-window step classifies it: only when the proof failed on
-          # that alone AND the release window confirms a forward publish.
-          if grep -q 'PRODUCTION_ADVANCED_DURING_PROOF' e2e-report/seat-move-announcement.json \
-             && [[ "$EXPECTED_LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] \
-             && timeout 30s git fetch --no-tags origin main; then
-            BODY="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
-              "https://smarter.poker/hub/club-arena/build-info.json?seatmove=$RANDOM")" || BODY=''
-            WSTATUS=0
-            WINDOW="$(printf '%s' "$BODY" \
-              | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || WSTATUS=$?
-            if [ -n "$BODY" ] && [ "$WSTATUS" -eq 3 ]; then
-              echo "::warning::UNKNOWN: production advanced during the seat-move proof ($WINDOW). It certifies no release; it is not a report of a defect."
-              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during the seat-move notice proof ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          fi
-          exit "$STATUS"
 
       - name: Qualify one natural same-hand turn and river in Chromium
         id: natural_board_reveal
