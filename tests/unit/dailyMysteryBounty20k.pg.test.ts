@@ -377,7 +377,59 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
     expect(again.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
   });
 
-  it('adds only Sunday to the same 7 PM Nightly, preserving the rest of the board', () => {
+  // Both feeder schedules already ran on Sundays when the event was missing.
+  // A start count alone would pass while every seat still went to Monday.
+  // Match resolveSatelliteTarget's nearest strictly later event in the same union.
+  const weekendDestinations = () =>
+    JSON.parse(
+      ok(
+        'board',
+        `
+      WITH starts AS (
+        SELECT s.*, d.day + t.hhmm::time AS local_start
+          FROM tournament_schedules s
+          CROSS JOIN unnest(s.start_times_utc) t(hhmm)
+          CROSS JOIN (SELECT DATE '2026-12-26' + i AS day FROM generate_series(0,2) i) d
+         WHERE s.active AND s.time_zone = 'America/Chicago'
+           AND extract(dow FROM d.day)::int = ANY(s.days_of_week)
+      )
+      SELECT jsonb_object_agg(to_char(f.local_start, 'MM-DD HH24:MI'),
+                              to_char(dest.local_start, 'MM-DD HH24:MI'))
+        FROM starts f
+        LEFT JOIN LATERAL (
+          SELECT m.local_start FROM starts m
+           WHERE m.union_id = f.union_id AND m.id = '${NIGHTLY}'
+             AND m.name = f.config->>'satelliteTargetName' AND m.local_start > f.local_start
+           ORDER BY m.local_start LIMIT 1
+        ) dest ON true
+       WHERE f.id IN ('${FEEDERS[0]}','${FEEDERS[1]}')
+         AND f.config @> '{"type":"satellite","buyIn":5,"satelliteSeats":1}'::jsonb
+         AND NOT (f.config ?| ARRAY['satelliteTargetId','satellite_target_id','satelliteTarget','satellite_target'])
+         AND f.local_start BETWEEN '2026-12-26 19:01' AND '2026-12-27 19:45'
+    `
+      )
+    );
+
+  it('routes the Saturday night and Sunday qualifiers to Sunday 7 PM, preserving the rest of the board', () => {
+    const qualifiers = [
+      '12-26 19:45',
+      '12-26 21:45',
+      '12-26 23:45',
+      '12-27 01:15',
+      '12-27 06:15',
+      '12-27 07:45',
+      '12-27 09:15',
+      '12-27 10:45',
+      '12-27 11:45',
+      '12-27 13:15',
+      '12-27 14:45',
+      '12-27 16:15',
+    ];
+    const expectedTargets = (target: string) => ({
+      ...Object.fromEntries(qualifiers.map((time) => [time, target])),
+      '12-27 19:45': '12-28 19:00',
+    });
+    expect(weekendDestinations()).toEqual(expectedTargets('12-28 19:00'));
     const rows =
       "SELECT jsonb_object_agg(id, to_jsonb(s) - 'updated_at') FROM tournament_schedules s";
     const expected = JSON.parse(ok('board', rows));
@@ -386,6 +438,7 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
     for (const db of ['empty_board', 'board']) ok(db, SUNDAY);
     expect(ok('empty_board', 'SELECT count(*) FROM tournament_schedules')).toBe('0');
     expect(JSON.parse(ok('board', rows))).toEqual(expected);
+    expect(weekendDestinations()).toEqual(expectedTargets('12-27 19:00'));
     const again = psql('board', SUNDAY);
     expect(again.status).not.toBe(0);
     expect(again.out).toContain('NIGHTLY_35K_PREIMAGE_CHANGED');
