@@ -1271,7 +1271,11 @@ export default function UnionStatementsPage() {
   }
 
   return (
-    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="compact">
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="compact"
+    >
       <ArenaWorkspaceHeader
         area="finance"
         title="Union Statements"

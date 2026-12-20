@@ -998,7 +998,11 @@ export default function MarketplacePage() {
   ];
 
   return (
-    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="cards">
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="cards"
+    >
       <ArenaWorkspaceHeader
         area="operations"
         title="Club Marketplace"

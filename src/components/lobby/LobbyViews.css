@@ -12,7 +12,7 @@
 .arena-workspace[data-lobby-view='detail'] {
   --lobby-mast: url('./console-art/membership-golden-eagle.webp');
 }
-.arena-workspace[data-lobby-view].lobby-board {
+.arena-workspace[data-lobby-view][data-arena-surface='lobby-board'] {
   max-width: 1100px;
   padding-bottom: calc(100px + env(safe-area-inset-bottom));
 }

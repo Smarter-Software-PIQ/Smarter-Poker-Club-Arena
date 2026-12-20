@@ -484,7 +484,11 @@ export default function UnionGamesPage() {
   }
 
   return (
-    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="cards">
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="cards"
+    >
       <ArenaWorkspaceHeader
         area="dashboard"
         title="Union Games"

@@ -87,11 +87,23 @@ describe('cinematic retained route families', () => {
     expect(source).toContain('arena-workspace');
     expect(source).toContain('<ArenaWorkspaceHeader');
     expect(source).toContain(`data-lobby-view="${view}"`);
+    if (
+      [
+        'Marketplace',
+        'tournament/TournamentLobby',
+        'UnionGames',
+        'UnionStatements',
+        'DiamondGames',
+      ].includes(name)
+    ) {
+      expect(source).toContain('data-arena-surface="lobby-board"');
+    }
     expect(source).not.toMatch(/(?:Casino|Rewards)SurfaceHeader|<SpadeConsole/);
   });
 
   it('keeps lobby mast and row styling opt-in', () => {
     const sheet = readFileSync('src/components/lobby/LobbyViews.css', 'utf8');
+    expect(sheet).toContain(".arena-workspace[data-lobby-view][data-arena-surface='lobby-board']");
     const selectors = sheet
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .split('}')

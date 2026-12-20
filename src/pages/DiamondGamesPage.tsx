@@ -305,7 +305,11 @@ export default function DiamondGamesPage() {
   const explain = (key: GameKey) => setExplained((cur) => (cur === key ? null : key));
 
   return (
-    <div className={`${styles.page} arena-workspace lobby-board`} data-lobby-view="detail">
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="detail"
+    >
       <ArenaWorkspaceHeader
         area="challenges"
         title="Diamond Spins"
