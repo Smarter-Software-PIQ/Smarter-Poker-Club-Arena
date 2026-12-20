@@ -3417,6 +3417,26 @@ summary.ticketGroupTitle::-webkit-details-marker {
   text-transform: none;
 }
 
+.actionForm .repeatNotice {
+  color: #ffdf99;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.actionForm .repeatNotice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.actionForm .repeatNotice input {
+  width: 22px;
+  height: 22px;
+}
+
 .actionForm :is(.modalHint, .modalTargetName small) {
   color: #c5d8ec;
   font-size: 14px;
