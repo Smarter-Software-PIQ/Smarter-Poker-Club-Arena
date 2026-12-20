@@ -222,7 +222,15 @@ export class EngineSocketJournal {
   private readonly sockets: EngineSocketRecord[] = [];
   private nextSocketId = 1;
 
-  constructor(page: Page) {
+  private readonly clockEvidence: {
+    tableId: string;
+    handNumber: number;
+    gapMs: number;
+    rearmedAfterMs: number;
+    durationMs: number;
+  }[] = [];
+
+  constructor(private readonly page: Page) {
     page.on('websocket', (socket) => {
       if (!isEngineGameTransport(socket.url())) return;
 
@@ -330,6 +338,86 @@ export class EngineSocketJournal {
       .sort((a, b) => a.at - b.at);
   }
 
+  // A reconnect replaces the decision clock without issuing a second
+  // turn_change. Read the existing spectator projection once at the silence
+  // boundary. Keep the credential, full state and cards inside the browser.
+  private async readRearmedClock(
+    tableId: string,
+    event: GameplayEventFact,
+    limit: number,
+    budget: number
+  ) {
+    const turn = eventPayload(event.frame.message);
+    const stamp = eventTimestamp(event.frame.message);
+    if (!turn || !stamp || !event.handNumber || !turn.user_id || budget <= 0) return null;
+    // Retention can withhold the action context until the ready snapshot.
+    const snapshot = this.matchingFrames({
+      tableId,
+      direction: 'received',
+      type: 'SNAPSHOT',
+      since: event.at,
+    })
+      .filter((f) => f.socketId === event.frame.socketId)
+      .at(-1)?.message.state as WireMessage | undefined;
+    const context =
+      turn.action_context ??
+      (snapshot?.hand_number === event.handNumber && snapshot.current_player === turn.user_id
+        ? snapshot.action_context
+        : null);
+    if (typeof context !== 'string' || !context || typeof turn.deadline_ms !== 'number')
+      return null;
+    return this.page
+      .evaluate(
+        async (proof) => {
+          const session = JSON.parse(localStorage.getItem('smarter-poker-auth') || 'null');
+          if (!session?.access_token) return null;
+          const response = await fetch(
+            'https://engine.smarter.poker/state/' + encodeURIComponent(proof.tableId),
+            {
+              headers: { Authorization: 'Bearer ' + session.access_token },
+              cache: 'no-store',
+              redirect: 'error',
+              signal: AbortSignal.timeout(proof.timeout),
+            }
+          );
+          if (!response.ok) return null;
+          const state = await response.json();
+          const {
+            turn_start_time_ms: start,
+            turn_duration_ms: duration,
+            server_time_ms: now,
+          } = state;
+          if (
+            state.table_id !== proof.tableId ||
+            state.hand_number !== proof.hand ||
+            state.current_player !== proof.actor ||
+            state.action_context !== proof.context ||
+            ![start, duration, now].every(Number.isFinite) ||
+            start <= proof.stamp ||
+            start - proof.stamp > proof.limit ||
+            duration <= 0 ||
+            duration > proof.limit ||
+            start > now ||
+            start + duration <= proof.originalDeadline ||
+            start + duration <= now
+          )
+            return null;
+          return { rearmedAfterMs: start - proof.stamp, durationMs: duration };
+        },
+        {
+          tableId,
+          hand: event.handNumber,
+          actor: turn.user_id,
+          context,
+          stamp,
+          limit,
+          originalDeadline: turn.deadline_ms,
+          timeout: Math.min(3000, budget),
+        }
+      )
+      .catch(() => null);
+  }
+
   /**
    * Prove a live table rather than a live socket. A pair such as
    * hand_started + blinds_posted is not enough: both arrive at the opening of
@@ -347,21 +435,53 @@ export class EngineSocketJournal {
     failureMessage: string
   ): Promise<CausalHandCycle> {
     const deadline = Date.now() + timeout;
+    // Only a confirmed new server clock can split a gap. It never becomes
+    // a gameplay event, satisfies the hand proof, or moves the case deadline.
+    // startTurnTimer allows at most 2s plus two legs of 5s measured lag.
+    const maxEnforcementGraceMs = 2_000 + 2 * 5_000;
+    const transitions = new Map<EngineFrame, { start: number; expires: number }>();
     while (Date.now() <= deadline) {
       const events = this.gameplayEventFacts(tableId, since);
+      const last = events.at(-1);
+      const now = Date.now();
+      if (
+        last?.type === 'turn_change' &&
+        now - last.at > maxSilenceMs &&
+        !transitions.has(last.frame)
+      ) {
+        const clock = await this.readRearmedClock(tableId, last, maxSilenceMs, deadline - now);
+        if (clock && last.handNumber !== null) {
+          const start = last.at + clock.rearmedAfterMs;
+          transitions.set(last.frame, {
+            start,
+            expires: start + clock.durationMs + maxEnforcementGraceMs,
+          });
+          this.clockEvidence.push({
+            tableId,
+            handNumber: last.handNumber,
+            gapMs: now - last.at,
+            ...clock,
+          });
+          continue; // Include any frames received during the read.
+        }
+      }
       let previousAt = since;
       let maxObservedSilenceMs = 0;
-      for (const event of events) {
+      for (const [index, event] of events.entries()) {
         maxObservedSilenceMs = Math.max(maxObservedSilenceMs, event.at - previousAt);
-        previousAt = event.at;
+        const transition = transitions.get(event.frame);
+        if (transition !== undefined) {
+          maxObservedSilenceMs = Math.max(maxObservedSilenceMs, transition.start - event.at);
+          if ((events[index + 1]?.at ?? now) > transition.expires) {
+            throw new Error(failureMessage + ': rearmed decision expired without live progress');
+          }
+        }
+        previousAt = transition?.start ?? event.at;
       }
-
-      const liveSilenceMs = Date.now() - previousAt;
-      maxObservedSilenceMs = Math.max(maxObservedSilenceMs, liveSilenceMs);
-      if (liveSilenceMs > maxSilenceMs) {
-        const last = events.at(-1);
+      maxObservedSilenceMs = Math.max(maxObservedSilenceMs, now - previousAt);
+      if (maxObservedSilenceMs > maxSilenceMs) {
         throw new Error(
-          `${failureMessage}: no live poker event for ${liveSilenceMs}ms` +
+          `${failureMessage}: no live poker event for ${maxObservedSilenceMs}ms` +
             (last
               ? ` after ${last.type} for hand ${last.handNumber ?? 'unknown'}`
               : ' after the observation began')
@@ -408,6 +528,7 @@ export class EngineSocketJournal {
     const relevant = this.frames.filter((frame) => tableIdOf(frame.message) === tableId);
     return {
       tableId,
+      clockEvidence: this.clockEvidence.filter((entry) => entry.tableId === tableId),
       sockets: this.sockets.map(({ id, url, discoveredAt, closedAt, socketError, socket }) => ({
         id,
         path: new URL(url).pathname,
