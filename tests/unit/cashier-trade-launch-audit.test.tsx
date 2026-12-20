@@ -1485,6 +1485,94 @@ it('Phase 2: a balance-only realtime update leaves the open transfer authorized'
   );
 });
 
+it('a pending receipt survives reload without locking fresh wallet choices or lending out its keys', async () => {
+  state.roster = [player(0, 75)];
+  state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
+  const mounted = mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  fireEvent.click(within(first).getByRole('button', { name: transferSubmitName }));
+  await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+  const original = readCashierTransferRecovery(USER_ID, CLUB_A)!;
+  expect(original.source).toBe('agent_wallet');
+  expect(sendChoice(first, 'promo_wallet')).toBeDisabled();
+  mounted.unmount();
+
+  mountCashier();
+  await synchronized();
+  await screen.findByRole('button', { name: 'Review And Retry' });
+  const fresh = await openSendOut('5', 1);
+  const promo = sendChoice(fresh, 'promo_wallet');
+  expect(promo).toBeEnabled();
+  expect(within(fresh).getByRole('combobox', { name: /Recipient Wallet For/ })).toBeEnabled();
+  fireEvent.click(promo);
+  expect(promo).toHaveAttribute('aria-pressed', 'true');
+  expect(within(fresh).getByText(/Total: 5 From Your Promo Wallet/)).toBeVisible();
+  launchCashierAction('Send Ticket', fresh);
+  const ticket = await screen.findByRole('dialog', { name: 'Send Ticket' });
+  expect(within(ticket).getByRole('combobox', { name: 'Send Ticket From' })).toBeEnabled();
+  fireEvent.click(within(ticket).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+  expect(within(ticket).getByRole('combobox', { name: 'Send Ticket From' })).toHaveValue(
+    'promo_wallet'
+  );
+  launchCashierAction('Send Out', ticket);
+  const next = await screen.findByRole('dialog', { name: 'Send Out' });
+  fireEvent.click(sendChoice(next, 'promo_wallet'));
+  fireEvent.change(within(next).getByRole('textbox', { name: 'Amount' }), {
+    target: { value: '5' },
+  });
+  state.batch = null;
+  fireEvent.click(within(next).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+  const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].args.p_batch_id).not.toBe(original.submissionId);
+  expect(calls[1].args.p_items).toEqual([
+    expect.objectContaining({
+      source: 'promo_wallet',
+      amount: 5,
+      op_id: expect.not.stringMatching(original.opIds[PLAYER_IDS[0]]),
+    }),
+  ]);
+  // Reload strips names and raw server errors from the durable journal.
+  expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toEqual([
+    {
+      ...original,
+      failures: [
+        { userId: PLAYER_IDS[0], name: 'Cashier Recipient', message: 'Outcome Needs Verification' },
+      ],
+    },
+  ]);
+  expect(screen.getByRole('button', { name: 'Review And Retry' })).toBeEnabled();
+});
+
+it('a late receipt check cannot replace a new Promo Wallet draft', async () => {
+  state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
+  mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  fireEvent.click(within(first).getByRole('button', { name: transferSubmitName }));
+  await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+  fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }));
+  const lookup = deferred<unknown>();
+  const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_recovery_receipts' ? (lookup.promise as never) : backend(name, args)
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+  launchCashierAction('Send Out');
+  const draft = await screen.findByRole('dialog', { name: 'Send Out' });
+  fireEvent.click(sendChoice(draft, 'promo_wallet'));
+  await act(async () => lookup.resolve({ data: { operations: [], tickets: [] }, error: null }));
+  expect(sendChoice(draft, 'promo_wallet')).toHaveAttribute('aria-pressed', 'true');
+  expect(sendChoice(draft, 'promo_wallet')).toBeEnabled();
+  expect(within(draft).getByRole('textbox', { name: 'Amount' })).toHaveValue('');
+  expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+    1
+  );
+  expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.source).toBe('agent_wallet');
+});
+
 it('Phase 2: a partial recovery skips an already committed removed recipient and preserves the remaining original key and destination', async () => {
   const firstId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
   const secondId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
@@ -2343,6 +2431,11 @@ describe('Simple And Advanced Action Recovery Audit', () => {
         exact: true,
       });
       if (nextKind === 'ticket') await chooseTournament(dialog);
+      else {
+        const freshAmount = within(dialog).getByRole('textbox', { name: 'Amount' });
+        expect(freshAmount).toHaveValue('');
+        fireEvent.change(freshAmount, { target: { value: '10' } });
+      }
       state.batch = async (params) => ({
         data: {
           success: true,
