@@ -1,3 +1,4 @@
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
@@ -5073,6 +5074,7 @@ function CashierTradeWorkspace() {
         context={currentClub?.name}
         subtitle={roleResolved && canHoldAgentWallet(myRole) ? undefined : 'Club Wallets'}
       />
+      <PromoChipRulesLink club={clubParam} />
       <CashierWorkspace
         hasVisibleTitle
         compact
