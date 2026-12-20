@@ -208,6 +208,7 @@ import {
   noteHorseDecisionRecord,
   type PendingHorseDecisionRecord,
 } from '../engine/HorseDecisionRecord.js';
+import { horseDecisionShard } from '../engine/horseDecision/shard.js';
 import {
   countHandOptionReceipts,
   handOptionReceiptCounts,
@@ -2287,6 +2288,24 @@ export class LightningHandHost {
   }
 
   /**
+   * RECORD ONLY (2026-12-20, recrow24): the decision-worker shard that owns this host table, as the table engine
+   * records it (#13692 `w`). The lane routes every job by horseDecisionShard of its fence, and a Lightning fence starts
+   * with hostTableId, so this is the shard that decided. Until this date the Lightning path never passed it. Read after
+   * the action was accepted; nothing reads it to decide. Undefined when the lane's worker count is unreadable.
+   */
+  private decisionRecordWorkerShard(): number | undefined {
+    try {
+      const lane = this.deps.horseLane ?? getLiveHorseDecisionWorker;
+      const workers = (lane() as { workerCount?: unknown }).workerCount;
+      return typeof workers === 'number' && Number.isSafeInteger(workers) && workers >= 1
+        ? horseDecisionShard(this.hostTableId, workers)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): keep an accepted Horse decision's
    * record with its pointer, found as the pointers are (the latest action of this player among the last few entries,
    * whose index, seat and kind the hand row saves). Evidence only: never throws, its result is not read.
@@ -2316,6 +2335,7 @@ export class LightningHandHost {
           fallback,
           optionReceipts: fallback ? undefined : receipts,
           hudReadInstants,
+          workerShard: this.decisionRecordWorkerShard(),
         });
         return;
       }
