@@ -31,6 +31,11 @@ export function CashierRecipientTickets({
   const { scope } = inventory;
   const page = answer?.scope === scope && answer.query === query ? answer.page : undefined;
   const balance = page === null ? null : (page?.balances[0] ?? inventory.rows?.get(id));
+  const ticketSummary = balance
+    ? `${balance.issued.toLocaleString()} Available · ${formatWalletChips(balance.value)} Chips`
+    : balance === null
+      ? 'Unavailable'
+      : 'Loading…';
   const select = (status: TicketStatus) => setQuery({ status, after: null, previous: [] });
   useEffect(() => {
     if (!open) return;
@@ -56,6 +61,7 @@ export function CashierRecipientTickets({
         type="button"
         data-recipient-tickets={balance ? 'ready' : balance === null ? 'error' : 'loading'}
         className={styles.balance}
+        title={ticketSummary}
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         onClick={(e) => {
@@ -64,17 +70,24 @@ export function CashierRecipientTickets({
           setOpen(!open);
         }}
       >
-        <span>
+        <span className={styles.sr}>
           Tickets<span className={styles.sr}> For {name}</span>
         </span>
-        <strong>
-          {balance
-            ? `${balance.issued.toLocaleString()} Available · ${formatWalletChips(balance.value)} Chips`
-            : balance === null
-              ? 'Unavailable'
-              : 'Loading…'}
-        </strong>
-        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+        <strong className={styles.sr}>{ticketSummary}</strong>
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18v4a2 2 0 1 0 0 4v4H3v-4a2 2 0 1 0 0-4zm11 0v2m0 3v2m0 3v2" />
+        </svg>
+        <span aria-hidden="true">
+          {balance ? balance.issued.toLocaleString() : balance === null ? '!' : '…'}
+        </span>
       </button>
       {open && (
         <div
@@ -84,6 +97,7 @@ export function CashierRecipientTickets({
           aria-label={`Tickets For ${name}`}
           onClick={(e) => e.stopPropagation()}
         >
+          <strong>{ticketSummary}</strong>
           <div className={styles.filters}>
             {(Object.keys(labels) as TicketStatus[]).map((status) => (
               <button

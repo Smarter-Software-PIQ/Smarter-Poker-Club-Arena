@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import './LiveNowStrip.css';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
 import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
@@ -43,6 +43,7 @@ const LiveNowStrip = memo(function LiveNowStrip({
   onWatch,
   scope = 'club',
 }: LiveNowStripProps) {
+  const [expanded, setExpanded] = useState(false);
   const players = firstSeatPerPlayer(seats);
   if (players.length === 0) return null;
   const downline = scope === 'downline';
@@ -51,11 +52,19 @@ const LiveNowStrip = memo(function LiveNowStrip({
       className="members-live-now"
       aria-label={downline ? 'Live Now, My Downline' : 'Live Now'}
       data-scope={scope}
+      data-expanded={expanded}
     >
       <h2 className="members-live-now__title">
-        Live Now
-        {downline && <span className="members-live-now__scope">My Downline</span>}
-        <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        <button
+          type="button"
+          className="members-live-now__toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          Live Now
+          {downline && <span className="members-live-now__scope">My Downline</span>}
+          <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        </button>
       </h2>
       <ul className="members-live-now__chips" role="list">
         {players.map((seat) => {

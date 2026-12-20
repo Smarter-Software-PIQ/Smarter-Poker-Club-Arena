@@ -349,3 +349,40 @@ test('populated Club Pulse comparisons and reporting dates fit the report down t
     ).toBeLessThanOrEqual(1);
   }
 });
+
+test('game cards and ledger keep mobile results readable and open the same source', async ({
+  page,
+}) => {
+  const fixture = await clubDataReportFixture();
+  await page.route('**/*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>* { box-sizing:border-box }body { margin:0 }</style><div id="root"></div>',
+    })
+  );
+  await page.goto('http://club-data.fixture/clubs/fixture-union/data');
+  await page.addStyleTag({ content: fixture.css });
+  await page.addScriptTag({ content: fixture.javascript });
+  const games = page.getByRole('list', { name: 'Games', exact: true });
+  const source = games.getByRole('button', { name: 'Cross Day Cash', exact: true });
+  for (const view of ['cards', 'ledger']) {
+    if (view === 'ledger') await page.getByRole('button', { name: 'Game Ledger' }).click();
+    await expect(games).toHaveAttribute('data-view', view);
+    await expect(source).toBeVisible();
+    for (const width of [320, 375, 393]) {
+      await page.setViewportSize({ width, height: 860 });
+      const overflow = await page.locator('.arena-workspace').evaluate((shell) => {
+        const fields = shell.querySelectorAll<HTMLElement>('dl dd, li, li span, button, input');
+        return [shell, ...fields]
+          .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.tagName + ' ' + el.textContent?.slice(0, 48));
+      });
+      expect(overflow).toEqual([]);
+    }
+    await source.click();
+    const dialog = page.getByRole('dialog', { name: 'Contributing Game Source' });
+    await expect(dialog).toContainText('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    await expect(dialog).toContainText('-7,673.44');
+    await dialog.getByRole('button', { name: 'Close Source Details' }).click();
+  }
+});

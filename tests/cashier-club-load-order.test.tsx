@@ -1429,6 +1429,15 @@ describe('CashierTradePage club load ordering', () => {
 
     await waitFor(() => expect(screen.getByText('Transfer Recovery Required')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('Recovered Player')).toBeInTheDocument());
+    const retry = screen.getByRole('button', { name: 'Review And Retry' });
+    fireEvent.click(screen.getByRole('button', { name: 'History', exact: true }));
+    expect(await screen.findByRole('tabpanel', { name: 'Transaction History' })).toBeVisible();
+    expect(retry).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^Tickets:/ }));
+    expect(await screen.findByRole('heading', { name: 'Ticket Vault' })).toBeVisible();
+    expect(retry).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
+    expect(retry).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
 
     await waitFor(() =>

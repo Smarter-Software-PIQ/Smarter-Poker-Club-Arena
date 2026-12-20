@@ -417,6 +417,28 @@ describe('ClubDataSimplePage', () => {
     expect(args).toMatchObject({ p_club_id: CLUB_ID, p_start: today, p_end: today, p_game: 'ALL' });
   });
 
+  it('starts with game cards and switches the same filtered answer to a compact ledger', async () => {
+    rpcMock.mockResolvedValue({ data: live, error: null });
+    render(<ClubDataSimplePage authorizedScope="club" />);
+    await screen.findByRole('button', { name: 'Shark Tank' });
+    const games = screen.getByRole('list', { name: 'Games' });
+    expect(games).toHaveAttribute('data-view', 'cards');
+    expect(within(games).getByText('Fee 50.00')).toBeVisible();
+    const count = rpcMock.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Game Ledger' }));
+    expect(games).toHaveAttribute('data-view', 'ledger');
+    expect(within(games).getByText('-50.00')).toBeVisible();
+    expect(within(games).getByRole('button', { name: 'Shark Tank' })).toBeVisible();
+    const toggle = screen.getByRole('button', { name: 'Filters' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('group', { name: 'Stakes' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Game Cards' }));
+    expect(games).toHaveAttribute('data-view', 'cards');
+    expect(screen.getByRole('group', { name: 'Game Type' })).toBeVisible();
+    expect(rpcMock.mock.calls).toHaveLength(count);
+  });
+
   it('says there is no data only when the read succeeded and found none', async () => {
     rpcMock.mockResolvedValue({
       data: { ...live, summary: { ...live.summary, games: 0 }, rows: [] },
