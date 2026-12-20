@@ -80,9 +80,14 @@ GRANT EXECUTE ON FUNCTION public.fn_cashier_recipient_tickets(uuid,uuid[],text,u
 -- @probe-for: public.fn_cashier_recipient_tickets
 DO $probe$
 BEGIN
-  PERFORM public.fn_cashier_recipient_tickets(NULL,NULL,NULL,NULL);
-  RAISE EXCEPTION 'Invalid ticket read accepted';
-EXCEPTION WHEN insufficient_privilege OR invalid_parameter_value THEN NULL;
+  BEGIN
+    PERFORM public.fn_cashier_recipient_tickets(NULL,NULL,NULL,NULL);
+    RAISE EXCEPTION 'Invalid ticket read accepted';
+  EXCEPTION WHEN insufficient_privilege OR invalid_parameter_value THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
 COMMIT;
