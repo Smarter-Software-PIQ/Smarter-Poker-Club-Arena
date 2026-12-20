@@ -165,6 +165,7 @@ import { cashierLedgerUuid, cashierTicketTransactionId } from '../utils/cashierR
 import { downloadCsv, toCsv } from '../utils/downloadCsv';
 import { cashoutStatusLabel, waitingFor } from '../utils/cashoutStatus';
 import styles from './CashierTradePage.module.css';
+import { parseTicketExpiryCountdown, isUnionPromoTicketNote } from '../utils/promoTicketExpiry';
 import dockStyles from './CashierSelectionDock.module.css';
 import { useCashierDialogViewport } from '../hooks/useCashierDialogViewport';
 import {
@@ -7278,125 +7279,145 @@ function CashierTradeWorkspace() {
                       ? sentAll.filter((t) => t.otherName.toLowerCase().includes(needle))
                       : sentAll;
                     const past = tickets.filter((t) => t.status !== 'issued');
-                    const renderTicket = (t: TicketRow) => (
-                      <div key={t.id} className={styles.ticketItem}>
-                        <div className={styles.row}>
-                          <div className={styles.rowInfo}>
-                            <span className={styles.rowName}>
-                              {t.redemptionMode === 'tournament_entry_only'
-                                ? `Tournament Entry Ticket · ${t.held ? 'From' : 'To'} ${t.otherName}`
-                                : t.held
-                                  ? `From ${t.otherName}`
-                                  : `To ${t.otherName}`}
-                            </span>
-                            <span className={styles.rowSub}>
-                              {t.redemptionMode === 'tournament_entry_only' && (
-                                <>Entry Only &middot; </>
-                              )}
-                              {t.promo && <>Promo &middot; </>}
-                              {txLabel(t.status)} &middot;{' '}
-                              {new Date(t.createdAt).toLocaleString([], {
-                                month: 'short',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                              {t.promo && ' · Promo Chip Play'}
-                              {t.note && !t.promo ? ` · ${t.note}` : ''}
-                              {t.promo &&
-                              !t.held &&
-                              t.status === 'issued' &&
-                              t.redemptionMode === 'wallet_chips'
-                                ? ' · Cancel Returns To Your Promo Wallet'
-                                : ''}
-                              {t.status === 'cancelled' && ticketBook?.cancelReasons[t.id]
-                                ? ` · Reason: ${ticketBook.cancelReasons[t.id]}`
-                                : ''}
-                            </span>
-                          </div>
-                          <span className={styles.rowBalance}>{fmt(t.value)}</span>
-                          {/* Only wallet-chip tickets expose cash actions. Entry-only
+                    const renderTicket = (t: TicketRow) => {
+                      const expiryInfo =
+                        t.status === 'issued' ? parseTicketExpiryCountdown(t.note) : null;
+                      const isUnionPromo = isUnionPromoTicketNote(t.note);
+                      return (
+                        <div key={t.id} className={styles.ticketItem}>
+                          <div className={styles.row}>
+                            <div className={styles.rowInfo}>
+                              <span className={styles.rowName}>
+                                {t.redemptionMode === 'tournament_entry_only'
+                                  ? `Tournament Entry Ticket · ${t.held ? 'From' : 'To'} ${t.otherName}`
+                                  : t.held
+                                    ? `From ${t.otherName}`
+                                    : `To ${t.otherName}`}
+                                {expiryInfo && (
+                                  <span
+                                    className={`${styles.ticketExpiryBadge} ${
+                                      expiryInfo.urgent ? styles.ticketExpiryUrgent : ''
+                                    }`}
+                                    title={`Expires ${expiryInfo.dateText}`}
+                                  >
+                                    {expiryInfo.label}
+                                  </span>
+                                )}
+                              </span>
+                              <span className={styles.rowSub}>
+                                {t.redemptionMode === 'tournament_entry_only' && (
+                                  <>Entry Only &middot; </>
+                                )}
+                                {t.promo && <>Promo &middot; </>}
+                                {txLabel(t.status)} &middot;{' '}
+                                {new Date(t.createdAt).toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                                {t.promo && ' · Promo Chip Play'}
+                                {t.note && !t.promo ? ` · ${t.note}` : ''}
+                                {isUnionPromo && !t.held && t.status === 'issued'
+                                  ? ' · Auto-Expires Back To Union Promo Wallet'
+                                  : t.promo &&
+                                      !t.held &&
+                                      t.status === 'issued' &&
+                                      t.redemptionMode === 'wallet_chips'
+                                    ? ' · Cancel Returns To Your Promo Wallet'
+                                    : ''}
+                                {t.status === 'cancelled' && ticketBook?.cancelReasons[t.id]
+                                  ? ` · Reason: ${ticketBook.cancelReasons[t.id]}`
+                                  : ''}
+                              </span>
+                            </div>
+                            <span className={styles.rowBalance}>{fmt(t.value)}</span>
+                            {/* Only wallet-chip tickets expose cash actions. Entry-only
                         tickets are consumed by tournament registration and can
                         never be redeemed or cancelled into a wallet. */}
-                          {t.redemptionMode === 'wallet_chips' &&
-                            t.status === 'issued' &&
-                            t.held && (
-                              <button
-                                className={`${styles.reqBtn} ${styles.reqBtnGo}`}
-                                disabled={!isOnline || ticketActingId !== null}
-                                onClick={() => void actOnTicket(t, 'redeem')}
-                              >
-                                {ticketActingId === t.id ? 'Working...' : 'Redeem'}
-                              </button>
-                            )}
-                          {t.redemptionMode === 'wallet_chips' &&
-                            t.status === 'issued' &&
-                            !t.held && (
-                              <button
-                                className={styles.reqBtn}
-                                disabled={!isOnline || ticketActingId !== null}
-                                aria-label={
-                                  t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined
-                                }
-                                title={t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined}
-                                aria-expanded={takeBackId === t.id}
-                                onClick={() => {
-                                  setTakeBackId((open) => (open === t.id ? null : t.id));
-                                  setTakeBackReason('');
-                                }}
-                              >
-                                {ticketActingId === t.id ? 'Working...' : 'Cancel'}
-                              </button>
-                            )}
+                            {t.redemptionMode === 'wallet_chips' &&
+                              t.status === 'issued' &&
+                              t.held && (
+                                <button
+                                  className={`${styles.reqBtn} ${styles.reqBtnGo}`}
+                                  disabled={!isOnline || ticketActingId !== null}
+                                  onClick={() => void actOnTicket(t, 'redeem')}
+                                >
+                                  {ticketActingId === t.id ? 'Working...' : 'Redeem'}
+                                </button>
+                              )}
+                            {t.redemptionMode === 'wallet_chips' &&
+                              t.status === 'issued' &&
+                              !t.held &&
+                              !isUnionPromo && (
+                                <button
+                                  className={styles.reqBtn}
+                                  disabled={!isOnline || ticketActingId !== null}
+                                  aria-label={
+                                    t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined
+                                  }
+                                  title={
+                                    t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined
+                                  }
+                                  aria-expanded={takeBackId === t.id}
+                                  onClick={() => {
+                                    setTakeBackId((open) => (open === t.id ? null : t.id));
+                                    setTakeBackReason('');
+                                  }}
+                                >
+                                  {ticketActingId === t.id ? 'Working...' : 'Cancel'}
+                                </button>
+                              )}
+                          </div>
+                          {takeBackId === t.id && (
+                            <form
+                              className={styles.takeBack}
+                              aria-label={`Take Back The Ticket To ${t.otherName}`}
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void actOnTicket(t, 'cancel', takeBackReason);
+                              }}
+                            >
+                              <label className={styles.ticketLimitField}>
+                                <span>{t.otherName} Is Told Why</span>
+                                <input
+                                  type="text"
+                                  aria-label="Reason For Taking Back This Ticket"
+                                  placeholder="Reason, For Example Sent By Mistake"
+                                  maxLength={TICKET_REASON_MAX}
+                                  value={takeBackReason}
+                                  disabled={ticketActingId !== null}
+                                  autoFocus
+                                  onChange={(event) => setTakeBackReason(event.target.value)}
+                                />
+                              </label>
+                              <div className="arena-switch arena-ops-primary">
+                                <button
+                                  type="submit"
+                                  disabled={
+                                    !isOnline ||
+                                    ticketActingId !== null ||
+                                    ticketReasonError(takeBackReason) !== null
+                                  }
+                                >
+                                  {ticketActingId === t.id ? 'Working...' : 'Take Back Ticket'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={ticketActingId !== null}
+                                  onClick={() => {
+                                    setTakeBackId(null);
+                                    setTakeBackReason('');
+                                  }}
+                                >
+                                  Keep Ticket
+                                </button>
+                              </div>
+                            </form>
+                          )}
                         </div>
-                        {takeBackId === t.id && (
-                          <form
-                            className={styles.takeBack}
-                            aria-label={`Take Back The Ticket To ${t.otherName}`}
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              void actOnTicket(t, 'cancel', takeBackReason);
-                            }}
-                          >
-                            <label className={styles.ticketLimitField}>
-                              <span>{t.otherName} Is Told Why</span>
-                              <input
-                                type="text"
-                                aria-label="Reason For Taking Back This Ticket"
-                                placeholder="Reason, For Example Sent By Mistake"
-                                maxLength={TICKET_REASON_MAX}
-                                value={takeBackReason}
-                                disabled={ticketActingId !== null}
-                                autoFocus
-                                onChange={(event) => setTakeBackReason(event.target.value)}
-                              />
-                            </label>
-                            <div className="arena-switch arena-ops-primary">
-                              <button
-                                type="submit"
-                                disabled={
-                                  !isOnline ||
-                                  ticketActingId !== null ||
-                                  ticketReasonError(takeBackReason) !== null
-                                }
-                              >
-                                {ticketActingId === t.id ? 'Working...' : 'Take Back Ticket'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={ticketActingId !== null}
-                                onClick={() => {
-                                  setTakeBackId(null);
-                                  setTakeBackReason('');
-                                }}
-                              >
-                                Keep Ticket
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </div>
-                    );
+                      );
+                    };
                     return (
                       <>
                         {ready.length > 0 && (
