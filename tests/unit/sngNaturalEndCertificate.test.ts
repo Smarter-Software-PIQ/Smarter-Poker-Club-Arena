@@ -409,7 +409,8 @@ describe('the certificate spec wires these classifiers without a retry-to-green'
     expect(tournament.match(/new PreHudCandidateAttrition\(/g)).toHaveLength(1);
     expect(tournament).toContain('remainingMs: caseStartedAt + testInfo.timeout - Date.now()');
     expect(tournament).toContain('observationDeadline: caseStartedAt + testInfo.timeout');
-    expect(tournament).toContain('deadline: observationDeadline');
+    expect(tournament).toContain('deadline: clock.observationDeadline');
+    expect(tournament).toContain('const observationDeadline = caseStartedAt + testInfo.timeout;');
     // Unproven failures are rethrown as they were, after their evidence is attached.
     expect(tournament).toContain('throw original;');
     expect(tournament).toContain('-failure-classification');

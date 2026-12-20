@@ -1415,6 +1415,8 @@ test.describe('published hero showdown celebrations', () => {
     let context: BrowserContext | undefined;
     let journeyFailure: unknown;
     const cleanupFailures: unknown[] = [];
+    let changedPublication: Error | undefined;
+    let servedSha: string | undefined;
     const verifyPublication = async (point: string) => {
       for (const origin of [
         'https://ca-static.smarter.poker/build-info.json',
@@ -1425,7 +1427,15 @@ test.describe('published hero showdown celebrations', () => {
           headers: { 'Cache-Control': 'no-cache' },
         });
         expect(response.ok(), `${point}: public build provenance is readable`).toBe(true);
-        expect((await response.json()).ca_sha, `${point}: ${origin}`).toBe(expectedSha);
+        const actual = (await response.json()).ca_sha;
+        if (typeof actual === 'string' && /^[0-9a-f]{40}$/.test(actual) && actual !== expectedSha) {
+          servedSha = actual;
+          changedPublication = new Error(
+            `${point}: ${origin} served ${actual}, expected ${expectedSha}`
+          );
+          throw changedPublication;
+        }
+        expect(actual, `${point}: ${origin}`).toBe(expectedSha);
       }
     };
 
@@ -1577,6 +1587,14 @@ test.describe('published hero showdown celebrations', () => {
         if (cleanupFailures.length === 0)
           console.log('[hero-celebration] owned zero-balance fixture cleanup passed');
       }
+    }
+    // Only the exact publication error, after successful teardown, can
+    // authorize a recheck across another deployment. The test still fails.
+    if (changedPublication && journeyFailure === changedPublication && !cleanupFailures.length) {
+      await testInfo.attach('verified-client-release-change', {
+        body: Buffer.from(JSON.stringify({ before: expectedSha, after: servedSha })),
+        contentType: 'application/json',
+      });
     }
     if (journeyFailure || cleanupFailures.length)
       throw new AggregateError(

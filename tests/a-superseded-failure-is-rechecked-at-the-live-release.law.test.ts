@@ -245,6 +245,74 @@ describe('a superseded failure is re-checked at the live release', () => {
         ).status;
       expect(run({})).toBe(NON_VERDICT_EXIT);
       expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+      // A second publish can land between the preflight and the closing read.
+      writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'three');
+      git('commit', '-qam', 'second publish');
+      const newer = git('rev-parse', 'HEAD');
+      writeFileSync(
+        join(dir, 'scripts/ci/classify-superseded-failure.mjs'),
+        `const actual = process.argv[2] === '${live}' && !process.env.DISAGREE ? '${newer}' : '${live}';
+         console.log(JSON.stringify({actual})); process.exit(actual === process.argv[2] ? 1 : 3);`
+      );
+      const mismatch = (before: string, after: string) =>
+        JSON.stringify({
+          errors: [],
+          suites: [
+            {
+              file: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'reads build-info',
+                  tests: [
+                    {
+                      status: 'unexpected',
+                      results: [
+                        {
+                          status: 'failed',
+                          errors: [{ message: 'publication changed' }],
+                          attachments: [
+                            {
+                              name: 'verified-client-release-change',
+                              body: Buffer.from(JSON.stringify({ before, after })).toString(
+                                'base64'
+                              ),
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+      writeFileSync(join(dir, 'report.json'), mismatch(expected, live));
+      writeFileSync(join(dir, 'skew.json'), mismatch(live, newer));
+      writeFileSync(
+        npx,
+        `#!/bin/sh
+if [ "$LIVE_SHA" = "${live}" ]; then
+  cp skew.json "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+  exit 1
+fi
+if [ -n "$SKIPPED" ]; then
+  echo '{"stats":{"expected":0,"skipped":1,"unexpected":0,"flaky":0},"errors":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+  exit 0
+fi
+echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+[ "$LIVE_SHA" = "${newer}" ] && [ "$(cat tests/e2e/a.spec.ts)" = three ] && [ -z "$REAL_DEFECT" ]
+`
+      );
+      expect(run({})).toBe(NON_VERDICT_EXIT);
+      expect(readFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'utf8')).toBe('one');
+      expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+      expect(run({ DISAGREE: '1' })).toBe(1);
+      expect(run({ SKIPPED: '1' })).toBe(1);
+      const mixed = JSON.parse(mismatch(live, newer));
+      mixed.suites[0].specs[0].tests[0].results[0].errors.push({ message: 'cleanup failed' });
+      writeFileSync(join(dir, 'skew.json'), JSON.stringify(mixed));
+      expect(run({})).toBe(REPRODUCED_EXIT);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
