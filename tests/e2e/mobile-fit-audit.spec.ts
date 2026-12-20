@@ -19,7 +19,7 @@ import { test, expect } from '@playwright/test';
 import { ADMIN_CLUB_OPERATION_ROUTES } from './support/clubOperationRoutes';
 import { evaluateAcrossDocumentReplacement } from './support/evaluateAcrossDocumentReplacement';
 import { assertRendered } from './routes/utils';
-import { awaitAccessDecision } from './support/settledRoute';
+import { awaitAccessDecision, memberDestinationReady } from './support/settledRoute';
 
 const ROUTES = [
   '',
@@ -179,6 +179,12 @@ test.describe('Club Arena Responsive Fit At Mobile, Tablet, And Desktop', () => 
         test.skip(true, `${route || 'home'} requires an authenticated session`);
         return;
       }
+
+      await expect(page).toHaveURL((url) => memberDestinationReady(route, url.pathname), {
+        timeout: 15_000,
+      });
+      if (route.endsWith('/cashier-classic'))
+        await expect(page.locator('[data-cashier-surface="trade"]')).toBeVisible();
 
       const isMessengerHandoff =
         /^messages(?:\/|$)/.test(route) || /^clubs\/[^/]+\/messages(?:\/|$)/.test(route);

@@ -375,6 +375,17 @@ describe('published Stats pagination clock boundary', () => {
     source.indexOf("test('published downline pagination"),
     source.indexOf("test('traverses every owner")
   );
+  it('isolates both parent calendar reads while still rejecting unknown writes', () => {
+    const calendar = proof.slice(
+      proof.indexOf("rpc === 'ca_player_rake_stats_calendar'"),
+      proof.indexOf("rpc === 'fn_agent_downline_rake'")
+    );
+    expect(calendar).toContain("rpc === 'ca_player_rake_stats_calendar_by_club'");
+    expect(calendar).toContain('expect(request.postDataJSON().p_user).toBeNull()');
+    expect(calendar).toContain('await route.fulfill(');
+    expect(calendar).not.toMatch(/route\.(?:continue|fallback|fetch)\(/);
+    expect(proof).toContain("await route.abort('blockedbyclient')");
+  });
   it('warms real assets, records warmup reads, unmounts and settles before freezing a fresh mount', () => {
     const points = [
       'await page.clock.install(',
