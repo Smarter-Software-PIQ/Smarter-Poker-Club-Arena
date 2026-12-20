@@ -258,6 +258,28 @@ export function createContinuityController({ actorId, workspace, storage, reques
         void controller.write(conversationId, 'draft');
         return true;
     };
+    // A sent message clears its draft on the server as part of the send, which
+    // answers with the draft's new revision (World Hub's send-message route).
+    // This takes that answer without another request. If the draft is still
+    // what `captured` was, it becomes empty and saved; text typed since is
+    // kept and only moves onto the new revision, so the next save expects it.
+    // An answer older than what this controller has already seen is ignored.
+    controller.adoptClearedDraft = (conversationId, captured, revision) => {
+        if (!isCurrent() || !isMessageId(conversationId) || !validRevision(revision)) return null;
+        const record = state(conversationId);
+        const draft = record.draft;
+        if (revision < observedRevision(draft) || (revision === draft.revision && !draft.conflict)) return null;
+        const unchanged = !!captured && draft.edit === captured.edit && draft.text === captured.text
+            && (draft.replyToId || null) === (captured.replyToId || null);
+        const cleared = { text: '', replyToId: null };
+        const kept = unchanged ? cleared : fieldValue('draft', draft);
+        record.draft = { ...kept, revision, dirty: !equal(kept, cleared), edit: (draft.edit || 0) + (unchanged ? 1 : 0) };
+        errors.delete(`${conversationId}:draft`);
+        remember(conversationId);
+        committed(conversationId, { field: 'draft', value: cleared, revision });
+        notify();
+        return unchanged ? 'cleared' : 'kept';
+    };
     controller.acceptLocal = conversationId => {
         if (!isCurrent()) return;
         const remote = readLocalContinuity(storage, actorId, conversationId);
