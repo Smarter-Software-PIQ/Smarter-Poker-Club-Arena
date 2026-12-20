@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
-import { dockFailureText, dockName } from './messengerDock.mjs';
+import { dockFailureText, dockName, dockAccount, dockAccountLabel } from './messengerDock.mjs';
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
@@ -956,6 +956,7 @@ export default function MessengerChat({
     services.openMessenger(id);
   };
   const name = dockName(conversation);
+  const account = dockAccount(conversation, actorId);
   return (
     <div
       className={`dock-chat ${dragOver ? 'dock-chat-dragover' : ''}`}
@@ -1013,9 +1014,14 @@ export default function MessengerChat({
           })()}
           alt=""
         />
-        <button type="button" className="dock-chat-person" onClick={openFull}>
-          <strong>{name}</strong>
-          <small>{typing ? 'Typing...' : 'Messenger'}</small>
+        <button
+          type="button"
+          className="dock-chat-person"
+          title={dockAccountLabel(conversation, actorId)}
+          onClick={openFull}
+        >
+          <strong data-user-content>{account.name}</strong>
+          <small data-user-content>{account.alias || (typing ? 'Typing...' : 'Messenger')}</small>
         </button>
         <button
           type="button"

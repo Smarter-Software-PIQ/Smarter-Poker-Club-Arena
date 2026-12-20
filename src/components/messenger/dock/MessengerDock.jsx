@@ -4,6 +4,7 @@ import {
   DOCK_STORAGE_PREFIX,
   dockId,
   dockName,
+  dockAccountLabel,
   dockLayout,
   dockNotificationLayout,
   dockHasSurface,
@@ -567,7 +568,9 @@ export default function MessengerDock({ services }) {
                   >
                     <Portrait conversation={conversation} />
                     <span>
-                      <strong>{dockName(conversation)}</strong>
+                      <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
+                        {dockAccountLabel(conversation, actorId)}
+                      </strong>
                       <small>{conversation.last_message_preview || 'Open Conversation'}</small>
                     </span>
                     {conversation.unreadCount > 0 && (

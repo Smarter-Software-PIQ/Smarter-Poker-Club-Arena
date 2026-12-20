@@ -323,6 +323,8 @@
 }
 .dock-chat-person small {
   display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
   color: #65676b;
   font-size: 11px;
   margin-top: 2px;
