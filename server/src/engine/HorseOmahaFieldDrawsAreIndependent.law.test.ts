@@ -150,10 +150,6 @@ const independent = (recs: Rec[], Q: number): boolean => {
 };
 
 // --- PLO6 river states (a bettor, the Horse, `behind` players still to act) ---
-const card = (s: string): Card => {
-  const map: Record<string, Card['suit']> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
-  return { rank: s[0] as Card['rank'], suit: map[s[1]]! };
-};
 function riverState(
   hole: Card[],
   board: Card[],
