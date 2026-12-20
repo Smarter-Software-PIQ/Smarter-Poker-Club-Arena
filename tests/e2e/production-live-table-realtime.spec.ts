@@ -2715,6 +2715,20 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           while (remaining.length) {
             const { candidate } = takeNextLayoutCandidate(remaining, capacities)!;
             opened.add(candidate.id);
+            // Earlier candidates can take a full hand to measure. A cluster
+            // may have emptied the next table without retiring its URL.
+            // Only an explicit zero before navigation disqualifies it. A
+            // missing read or an occupied felt without portraits still fails
+            // the normal proof. Neither layout receives credit here.
+            const fresh = await readEngineHealth(request, { candidateTableIds: [candidate.id] });
+            const current = fresh.tableLiveness.find((entry) => entry.tableId === candidate.id);
+            if (current?.seated === 0) {
+              await testInfo.attach(`${phoneWidth}px-empty-before-open-${candidate.id}`, {
+                contentType: 'application/json',
+                body: JSON.stringify({ tableId: candidate.id, seated: current.seated }),
+              });
+              continue;
+            }
             const table = page.locator('.table-page:visible').first();
             const lobbySource = selected.tables.find((t) => t.candidate.id === candidate.id);
             const useClick =

@@ -101,6 +101,35 @@ describe('live-table certification observes an active chip-game club', () => {
   });
 });
 
+it('proves one club once and still enters a distinct union club', () => {
+  const assigned = GLOBAL_SETUP.indexOf(
+    'await ensureClubMembership(page, baseURL, process.env.E2E_CLUB_ID'
+  );
+  const same = GLOBAL_SETUP.indexOf('if (unionClub === assignedClub)');
+  const other = GLOBAL_SETUP.indexOf('else if (unionClub)', same);
+  const enter = GLOBAL_SETUP.indexOf(
+    'await ensureClubMembership(page, baseURL, process.env.E2E_UNION_CLUB_ID'
+  );
+  expect(assigned).toBeGreaterThan(-1);
+  expect(same).toBeGreaterThan(assigned);
+  expect(other).toBeGreaterThan(same);
+  expect(enter).toBeGreaterThan(other);
+  expect(GLOBAL_SETUP.slice(same, other)).not.toContain('ensureClubMembership(');
+});
+
+it('rechecks a queued phone candidate before opening without crediting an empty table', () => {
+  const start = LIVE_TABLE.indexOf('takeNextLayoutCandidate(remaining, capacities)');
+  const open = LIVE_TABLE.indexOf('Open occupied table', start);
+  const admission = LIVE_TABLE.slice(start, open);
+  expect(admission).toContain('readEngineHealth(request, { candidateTableIds: [candidate.id] })');
+  expect(admission).toContain('entry.tableId === candidate.id');
+  expect(admission).toContain('current?.seated === 0');
+  expect(admission).not.toContain('capacities.add(');
+  expect(LIVE_TABLE.indexOf('capacities.add(capacity)', open)).toBeGreaterThan(
+    LIVE_TABLE.indexOf('await certifyMobileLiveTableLayout(', open)
+  );
+});
+
 /** Run the checker over throwaway reports and return its exit code. */
 function check(reports: unknown[]): number {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-honesty-'));
