@@ -208,8 +208,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.clearPreparedPendingSeatMoves();
     this.clearPreparedNitStatus();
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
-    this.startPreparedOperatorFloor((work) =>
-      this.timeCashPrepareBranch('refresh_operator_floor', work)
+    this.startPreparedOperatorFloor(
+      (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
+      this.nextHandNotBeforeMs
     );
     if (!this.isTournamentTable()) {
       if (!this.hasDeferredBankTheWin()) {

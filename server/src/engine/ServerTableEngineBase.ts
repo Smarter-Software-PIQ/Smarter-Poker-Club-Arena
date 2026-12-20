@@ -202,6 +202,7 @@ import {
   type PendingSeatMove,
   type SeatMoveOutcome,
 } from '../services/supabase/seatMoves.js';
+import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
 import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
@@ -1253,6 +1254,10 @@ export abstract class ServerTableEngineBase {
   private operatorFloorHoldRead = false;
   protected readonly operatorClosureOnlyId: string | null;
   private operatorFloorReadSequence = 0;
+  private currentFloorRead: Promise<void> | null = null;
+  // Across ALL tables, at most one extra read outstanding. Never applied
+  // to a write, command, startup probe, idle table or already parked table.
+  private static floorReadOverlap = false;
   private preparedOperatorFloor: Promise<void> | null = null;
   protected operatorCloseRequest: {
     operation_id: string;
@@ -1266,8 +1271,11 @@ export abstract class ServerTableEngineBase {
    * every hand (incident 1e532243). Consumed once by
    * `passOperatorFloorBoundary()`.
    */
-  protected startPreparedOperatorFloor(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
-    const raw = this.refreshOperatorFloor();
+  protected startPreparedOperatorFloor(
+    wrap?: <T>(work: Promise<T>) => Promise<T>,
+    restDeadline?: number | null
+  ): void {
+    const raw = this.refreshOperatorFloor(restDeadline);
     const work = wrap ? wrap(raw) : raw;
     // Observed by passOperatorFloorBoundary(); prevent unhandled rejection if
     // an earlier guard exits the iteration before the boundary is reached.
@@ -1285,14 +1293,68 @@ export abstract class ServerTableEngineBase {
     return prepared;
   }
 
-  /** Called by this table's existing boundary, never a second floor sweeper. */
-  public async refreshOperatorFloor(): Promise<void> {
+  /** The dealer and operator commands share one ordering of floor decisions. */
+  public async refreshOperatorFloor(restDeadline?: number | null): Promise<void> {
     const sequence = (this.operatorFloorReadSequence = (this.operatorFloorReadSequence ?? 0) + 1);
-    const { data, error } = await supabase.rpc('fn_ca_operator_floor_state', {
-      p_table_id: this.tableId,
-    });
+    const work = this.readOperatorFloor(sequence, restDeadline);
+    this.currentFloorRead = work;
+    try {
+      await work;
+    } finally {
+      if (this.currentFloorRead === work) this.currentFloorRead = null;
+    }
+  }
+
+  private async readOperatorFloor(sequence: number, restDeadline?: number | null): Promise<void> {
+    // The installed RPC is a pure SELECT. In two live breaches it took
+    // 2272/2236 ms over HTTP while other reads answered in about 100 ms.
+    // After half a rest, a fresh snapshot can replace a stalled one. Only
+    // the chosen snapshot may publish. A timeout never permits a deal.
+    const read = async () => {
+      try {
+        return await supabase.rpc('fn_ca_operator_floor_state', { p_table_id: this.tableId });
+      } catch (error) {
+        return { data: null, error };
+      }
+    };
+    const first = read();
+    let selected = first;
+    const halfRest = HAND_COMPLETION.NEXT_HAND_REST_MS / 2;
+    if (
+      typeof restDeadline === 'number' &&
+      Number.isFinite(restDeadline) &&
+      restDeadline - Date.now() > halfRest &&
+      !this.operatorFloorPaused
+    ) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = await Promise.race([
+        first.then(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = this.tableTimeout('operator_floor_rest', () => resolve(true), halfRest);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (
+        slow &&
+        sequence === this.operatorFloorReadSequence &&
+        !ServerTableEngineBase.floorReadOverlap &&
+        Date.now() < restDeadline &&
+        this.lifecycleCanMutate() &&
+        !this.isNextHandPaused() &&
+        !isMaintenanceFrozen()
+      ) {
+        ServerTableEngineBase.floorReadOverlap = true;
+        selected = read();
+        this.detachTableWork(
+          'operator_floor_overlap',
+          Promise.allSettled([first, selected]).then(() => {
+            ServerTableEngineBase.floorReadOverlap = false;
+          })
+        );
+      }
+    }
+    const { data, error } = await selected;
     if (sequence !== this.operatorFloorReadSequence) return;
-    if (error || !data || typeof data !== 'object') {
+    if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
       throw new Error('operator_floor_state_unknown');
@@ -1326,6 +1388,9 @@ export abstract class ServerTableEngineBase {
   protected async passOperatorFloorBoundary(): Promise<boolean> {
     const prepared = this.consumePreparedOperatorFloor();
     await (prepared ?? this.refreshOperatorFloor());
+    // A command can supersede the prepared read. Ignoring its stale answer
+    // alone let the deal pass before the command's durable hold arrived.
+    while (this.currentFloorRead) await this.currentFloorRead;
     if (!this.operatorFloorPaused) return false;
     this.markProgress();
     if (
