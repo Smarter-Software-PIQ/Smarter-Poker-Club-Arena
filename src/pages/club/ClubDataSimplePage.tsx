@@ -1,3 +1,18 @@
+import membershipSilverWolf from '../../components/lobby/console-art/membership-silver-wolf.webp';
+import membershipObsidianSpade from '../../components/lobby/console-art/membership-obsidian-spade.webp';
+import vegasStrip from '../../components/lobby/console-art/vegas-strip.webp';
+import vegasFountains from '../../components/lobby/console-art/vegas-fountains.webp';
+import vegasSuite from '../../components/lobby/console-art/vegas-suite.webp';
+import vegasLounge from '../../components/lobby/console-art/vegas-lounge.webp';
+import sitBlue from '../../components/lobby/console-art/sit-blue.webp';
+import sitGreen from '../../components/lobby/console-art/sit-green.webp';
+import spinBlue from '../../components/lobby/console-art/spin-blue.webp';
+import satelliteSky from '../../components/lobby/console-art/satellite-sky.webp';
+import cashBolt from '../../components/lobby/console-art/cash-bolt.webp';
+import cashSpade from '../../components/lobby/console-art/cash-spade.webp';
+import sitChip from '../../components/lobby/console-art/sit-chip.webp';
+import spinChip from '../../components/lobby/console-art/spin-chip.webp';
+import satelliteChip from '../../components/lobby/console-art/satellite-chip.webp';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { clubDataRequestedRangeError } from '../../lib/clubDataRange';
 import ClubDataSourceDetails, {
@@ -258,6 +273,20 @@ function kindLabel(row: ClubDataRow): string {
   return row.kind;
 }
 
+// A screen row carries the original game name and variant, not the live table.
+function gameArtwork(row: ClubDataRow) {
+  if (row.kind === 'SPIN') return { image: spinBlue, icon: spinChip };
+  if (row.kind === 'SNG') return { image: sitGreen, icon: sitChip };
+  if (row.kind === 'SATELLITE' || /\bsatellite\b/i.test(row.name))
+    return { image: satelliteSky, icon: satelliteChip };
+  if (row.kind === 'MTT')
+    return { image: sitBlue, icon: import.meta.env.BASE_URL + 'game-card-icons/mtt.png' };
+  const omaha = /plo|omaha/i.test(row.variant || row.game_class || row.name);
+  if (/\blightning\b/i.test(row.name))
+    return { image: omaha ? vegasFountains : vegasStrip, icon: cashBolt };
+  return { image: omaha ? vegasLounge : vegasSuite, icon: cashSpade };
+}
+
 function startedLabel(iso: string | null | undefined): string {
   if (!iso) return '';
   return chicagoStamp(iso);
@@ -313,6 +342,8 @@ export default function ClubDataSimplePage({
     setSearchParams(writeClubDataRange(searchParams, start, end, reportingToday, days));
   };
   const reportRangeError = clubDataRequestedRangeError(searchParams, clubDataDayOn('pacific'));
+  const [ledger, setLedger] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
   const [breakdown, setBreakdown] = useState<'total_winnings' | 'mtt_winnings' | 'fee' | null>(
     null
@@ -616,6 +647,15 @@ export default function ClubDataSimplePage({
     : summary
       ? formatMoney(summary.fee)
       : '-';
+  // Exact amounts can be many digits long. Expand the grid before fitting the text.
+  const wideTotals =
+    !!summary &&
+    (formatTotal(summary.total_winnings).length > 8 ||
+      formatTotal(summary.mtt_winnings).length > 8 ||
+      feeText.length > 7 ||
+      Number(summary.games) >= 100000);
+  const totalRef = useFitText<HTMLElement>(formatTotal(summary?.total_winnings), 1, 0.5);
+  const mttRef = useFitText<HTMLElement>(formatTotal(summary?.mtt_winnings), 1, 0.5);
   const feeRef = useFitText<HTMLElement>(feeText, 1, 0.3);
   const factsFrom = visibleSnapshot?.facts_from ?? null;
   const rows = useMemo(() => visibleSnapshot?.rows ?? [], [visibleSnapshot]);
@@ -674,7 +714,7 @@ export default function ClubDataSimplePage({
   }
 
   return (
-    <div className={`${styles.page} arena-workspace`}>
+    <div className={`${styles.page} arena-workspace`} data-layout={ledger ? 'ledger' : 'cards'}>
       {sourceRow?.key === scopeKey && clubUuid && (
         <ClubDataSourceDetails
           row={sourceRow.row}
@@ -684,7 +724,33 @@ export default function ClubDataSimplePage({
           onClose={() => setSourceRow(null)}
         />
       )}
-      <Header clubName={clubName} />
+      <div className={styles.mast}>
+        <Header clubName={clubName} ledger={ledger} />
+        <div className={styles.liveRow}>
+          <div className={styles.liveLine} role="status">
+            {readMessage ? (
+              <span className={styles.inkLoss}>{readMessage}</span>
+            ) : loading && !snapshot ? (
+              <span>Reading Live Data</span>
+            ) : (
+              <>
+                <span className={styles.liveDot} aria-hidden="true" />
+                <b>Live</b>
+                {updatedLabel && (
+                  <span>
+                    Updated {updatedLabel} {CLUB_DATA_ZONE_LABEL}
+                  </span>
+                )}
+                {liveCount > 0 && (
+                  <strong>
+                    {liveCount} Game{liveCount === 1 ? '' : 's'} In Play
+                  </strong>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
 
       {reportOpen && (
         <section ref={reportSection} tabIndex={-1} aria-label="Club Report" id="club-data-report">
@@ -710,8 +776,8 @@ export default function ClubDataSimplePage({
       )}
       {isDownline && <div className={styles.agentScopeBanner}>You And Your Downline</div>}
 
-      <section className="arena-case">
-        <h2 className="arena-section-title">Reporting Window</h2>
+      <section className={`arena-case ${styles.window}`}>
+        {ledger && <h2 className="arena-section-title">Reporting Window</h2>}
         <div className="arena-switch" role="group" aria-label="Date Range">
           {CLUB_DATA_PRESETS.filter((days) => days <= 14).map((days) => (
             <button
@@ -737,6 +803,18 @@ export default function ClubDataSimplePage({
             className={calendarSelected ? 'active' : undefined}
             onClick={() => setEditingDates(true)}
           >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="18" height="16" rx="2" />
+              <path d="M3 10h18M7 3v4M17 3v4" />
+            </svg>
             Calendar
           </button>
         </div>
@@ -763,9 +841,72 @@ export default function ClubDataSimplePage({
           />
         )}
       </section>
-      <section className="arena-case">
-        <h2 className="arena-section-title">Club Totals</h2>
-        <dl className={styles.stats} aria-busy={loading} aria-label="Club Totals">
+      <section className={`arena-case ${styles.totals}`}>
+        <div className={styles.summaryHeading}>
+          <h2 className="arena-section-title">Club Totals</h2>
+          {!calendarSelected && !reportRangeError && (
+            <small>{clubDataSelectedDatesLabel(startDate, endDate)}</small>
+          )}
+          <DataHelpTip alert={Boolean(notices.incomplete)}>
+            <p>
+              {clubDataDayRule(answerBasis)}. The Window Starts At {startClock} On The Start Date
+              And Stops At {boundaryClock} After The Last Selected Day. Both Selected Dates Are
+              Included. Within The Past 90 Days.
+            </p>
+            {visibleSnapshot && unionBasis && <p>{UNION_BASIS_DEFINITIONS}</p>}
+            {unionBasis && (
+              <p>
+                Unfinished MTT Entries Are Buy-Ins For MTTs Not Yet Finished, Included In Total
+                Winnings. On The Felt Now Is Not In Total Winnings.
+              </p>
+            )}
+            {visibleSnapshot?.scope === 'downline' &&
+              (downlineAccountingFees ? (
+                <p>
+                  Downline Fees Are The Rake Credited For You And Your Downline On The Union Invoice
+                  Basis, Before Agent Shares, Across All Games For This Window.
+                </p>
+              ) : visibleSnapshot?.member_fees?.definition === 'pacific_earned_fees' ? (
+                <p>
+                  Your Fees After Shares And Adjustments, Across All Games In This Pacific Window.
+                  Game Rows Show Downline Fees Generated.
+                </p>
+              ) : (
+                <p>
+                  Your Fees After Shares And Adjustments, Across All Games For These UTC Dates. Game
+                  Rows Show Downline Fees Generated.
+                </p>
+              ))}
+            {notices.provisional && <p role="status">{notices.provisional}</p>}
+            {notices.incomplete && (
+              <p className={styles.inkLoss} role="alert">
+                {notices.incomplete}
+              </p>
+            )}
+            {visibleSnapshot?.accounting_basis === 'pacific_net_money_flow' && (
+              <p>
+                Net Entries And Payouts In Pacific Time. MTT Winnings Count Finished MTTs Only.
+                Unfinished MTT Entries Are Buy-Ins For MTTs Still Running Or Not Yet Started.
+              </p>
+            )}
+            {visibleSnapshot?.accounting_basis === 'chicago_net_money_flow' && (
+              <p>
+                Net Entries And Payouts In Chicago Time. MTT Winnings Count Finished MTTs Only.
+                Unfinished MTT Entries Are Buy-Ins For MTTs Still Running Or Not Yet Started.
+              </p>
+            )}
+            {visibleSnapshot?.accounting_basis === 'utc_net_money_flow' && (
+              <p>Net Entries And Payouts In UTC. Unfinished Event Entries Included.</p>
+            )}
+            {factsFrom && startDate < factsFrom && <p>Figures Begin {factsFrom}</p>}
+          </DataHelpTip>
+        </div>
+        <dl
+          className={styles.stats}
+          data-wide={wideTotals}
+          aria-busy={loading}
+          aria-label="Club Totals"
+        >
           <div className={`${styles.stat} arena-meter`}>
             <dt className={styles.statLabel}>
               <button
@@ -780,6 +921,7 @@ export default function ClubDataSimplePage({
             </dt>
             <dd
               className={`${styles.statValue} ${summary ? inkFor(summary.total_winnings) : ''}`}
+              ref={totalRef}
               title={summary ? formatMoney(summary.total_winnings) : undefined}
               aria-label={summary ? formatMoney(summary.total_winnings) : undefined}
             >
@@ -800,6 +942,7 @@ export default function ClubDataSimplePage({
             </dt>
             <dd
               className={`${styles.statValue} ${summary ? inkFor(summary.mtt_winnings) : ''}`}
+              ref={mttRef}
               title={summary ? formatMoney(summary.mtt_winnings) : undefined}
               aria-label={summary ? formatMoney(summary.mtt_winnings) : undefined}
             >
@@ -861,104 +1004,119 @@ export default function ClubDataSimplePage({
           onClose={() => setBreakdown(null)}
         />
       )}
-      <div className={styles.liveRow}>
-        <div className={styles.liveLine} role="status">
-          {readMessage ? (
-            <span className={styles.inkLoss}>{readMessage}</span>
-          ) : loading && !snapshot ? (
-            <span>Reading Live Data</span>
-          ) : (
-            <>
-              <span className={styles.liveDot} aria-hidden="true" />
-              <span>
-                Live{updatedLabel ? ` - Updated ${updatedLabel} ${CLUB_DATA_ZONE_LABEL}` : ''}
-                {liveCount > 0 ? ` - ${liveCount} Game${liveCount === 1 ? '' : 's'} In Play` : ''}
-              </span>
-            </>
+
+      <section className={`arena-case ${styles.reports}`}>
+        <div className={styles.summaryHeading}>
+          <h2 ref={gameReportsHeading} className="arena-section-title">
+            {canOpenReport && !reportOpen ? (
+              <Link
+                className={styles.reportLink}
+                to={clubDataReportPath(clubParam || clubKey, reportQuery, '#club-data-report')}
+              >
+                Game Reports
+              </Link>
+            ) : (
+              'Game Reports'
+            )}
+          </h2>
+          {summary && (
+            <small>
+              {Number(summary.games).toLocaleString('en-US')}{' '}
+              {Number(summary.games) === 1 ? 'Game' : 'Games'}
+            </small>
+          )}
+          <div className={`arena-switch ${styles.views}`} role="group" aria-label="Report Layout">
+            <button
+              type="button"
+              aria-pressed={!ledger}
+              aria-label="Game Cards"
+              title="Game Cards"
+              onClick={() => setLedger(false)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <rect x="2" y="3" width="20" height="8" rx="2" />
+                <rect x="2" y="14" width="20" height="7" rx="2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              aria-pressed={ledger}
+              aria-label="Game Ledger"
+              title="Game Ledger"
+              onClick={() => setLedger(true)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M2 5h3m4 0h13M2 12h3m4 0h13M2 19h3m4 0h13" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div className={styles.searchBar}>
+          <label className={styles.search}>
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder={
+                ledger ? 'Search Players And Games' : 'Search Player, Game, Creator Or ID'
+              }
+              aria-label="Search Players And Games"
+            />
+            <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.searchIcon}>
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="M15.5 15.5 L21 21" />
+            </svg>
+          </label>
+          {ledger && (
+            <div className="arena-switch">
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="club-data-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h8m4 0h6" />
+                  <circle cx="9" cy="6" r="2" />
+                  <circle cx="13" cy="12" r="2" />
+                  <circle cx="15" cy="18" r="2" />
+                </svg>
+                Filters
+              </button>
+            </div>
           )}
         </div>
-        <DataHelpTip alert={Boolean(notices.incomplete)}>
-          <p>
-            {clubDataDayRule(answerBasis)}. The Window Starts At {startClock} On The Start Date And
-            Stops At {boundaryClock} After The Last Selected Day. Both Selected Dates Are Included.
-            Within The Past 90 Days.
-          </p>
-          {visibleSnapshot && unionBasis && <p>{UNION_BASIS_DEFINITIONS}</p>}
-          {unionBasis && (
-            <p>
-              Unfinished MTT Entries Are Buy-Ins For MTTs Not Yet Finished, Included In Total
-              Winnings. On The Felt Now Is Not In Total Winnings.
-            </p>
-          )}
-          {visibleSnapshot?.scope === 'downline' &&
-            (downlineAccountingFees ? (
-              <p>
-                Downline Fees Are The Rake Credited For You And Your Downline On The Union Invoice
-                Basis, Before Agent Shares, Across All Games For This Window.
-              </p>
-            ) : visibleSnapshot?.member_fees?.definition === 'pacific_earned_fees' ? (
-              <p>
-                Your Fees After Shares And Adjustments, Across All Games In This Pacific Window.
-                Game Rows Show Downline Fees Generated.
-              </p>
-            ) : (
-              <p>
-                Your Fees After Shares And Adjustments, Across All Games For These UTC Dates. Game
-                Rows Show Downline Fees Generated.
-              </p>
-            ))}
-          {notices.provisional && <p role="status">{notices.provisional}</p>}
-          {notices.incomplete && (
-            <p className={styles.inkLoss} role="alert">
-              {notices.incomplete}
-            </p>
-          )}
-          {visibleSnapshot?.accounting_basis === 'pacific_net_money_flow' && (
-            <p>
-              Net Entries And Payouts In Pacific Time. MTT Winnings Count Finished MTTs Only.
-              Unfinished MTT Entries Are Buy-Ins For MTTs Still Running Or Not Yet Started.
-            </p>
-          )}
-          {visibleSnapshot?.accounting_basis === 'chicago_net_money_flow' && (
-            <p>
-              Net Entries And Payouts In Chicago Time. MTT Winnings Count Finished MTTs Only.
-              Unfinished MTT Entries Are Buy-Ins For MTTs Still Running Or Not Yet Started.
-            </p>
-          )}
-          {visibleSnapshot?.accounting_basis === 'utc_net_money_flow' && (
-            <p>Net Entries And Payouts In UTC. Unfinished Event Entries Included.</p>
-          )}
-          {factsFrom && startDate < factsFrom && <p>Figures Begin {factsFrom}</p>}
-        </DataHelpTip>
-      </div>
-
-      <section className="arena-case">
-        <h2 ref={gameReportsHeading} className="arena-section-title">
-          {canOpenReport && !reportOpen ? (
-            <Link
-              className={styles.reportLink}
-              to={clubDataReportPath(clubParam || clubKey, reportQuery, '#club-data-report')}
-            >
-              Game Reports
-            </Link>
-          ) : (
-            'Game Reports'
-          )}
-        </h2>
-        <label className={styles.search}>
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search Player, Game, Creator Or ID"
-            aria-label="Search Players And Games"
-          />
-          <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.searchIcon}>
-            <circle cx="10.5" cy="10.5" r="6.5" />
-            <path d="M15.5 15.5 L21 21" />
-          </svg>
-        </label>
-
+        {ledger && !filtersOpen && (game !== 'ALL' || effectiveStakes !== 'ALL') && (
+          <div className={styles.filterSummary}>
+            {GAME_FILTERS.find((f) => f.id === game)?.label}
+            {effectiveStakes !== 'ALL' &&
+              ' · ' + STAKES_FILTERS.find((f) => f.id === effectiveStakes)?.label}
+          </div>
+        )}
         {playerSearchReady &&
           search &&
           searchInput.trim() === search &&
@@ -996,36 +1154,35 @@ export default function ClubDataSimplePage({
             </section>
           )}
 
-        <div className={styles.tabs} role="group" aria-label="Game Type">
-          {GAME_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={game === f.id}
-              className={`${styles.tab} ${game === f.id ? styles.tabActive : ''}`}
-              onClick={() => setGame(f.id)}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-
-        {stakesApply && (
-          <div className={styles.stakes} role="group" aria-label="Stakes">
-            {STAKES_FILTERS.map((f) => (
+        <div id="club-data-filters" hidden={ledger && !filtersOpen}>
+          <div className={`arena-switch ${styles.tabs}`} role="group" aria-label="Game Type">
+            {GAME_FILTERS.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                aria-pressed={stakes === f.id}
-                className={`${styles.stake} ${stakes === f.id ? styles.stakeActive : ''}`}
-                onClick={() => setStakes((prev) => (prev === f.id ? 'ALL' : f.id))}
+                aria-pressed={game === f.id}
+                onClick={() => setGame(f.id)}
               >
                 {f.label}
               </button>
             ))}
           </div>
-        )}
 
+          {stakesApply && (
+            <div className="arena-switch" role="group" aria-label="Stakes">
+              {STAKES_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={stakes === f.id}
+                  onClick={() => setStakes((prev) => (prev === f.id ? 'ALL' : f.id))}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {snapshot && rows.length === 0 ? (
           <div className={styles.empty}>
             <SpadeMark />
@@ -1042,27 +1199,48 @@ export default function ClubDataSimplePage({
             )}
           </div>
         ) : (
-          <ul className={styles.list} aria-label="Games">
-            {rows.map((row) => (
-              <li key={`${row.kind}-${row.id}`} className={`${styles.row} arena-ledger-row`}>
-                <div className={styles.rowMain}>
-                  <div className={styles.rowTitle}>
+          <ul className={styles.list} aria-label="Games" data-view={ledger ? 'ledger' : 'cards'}>
+            {rows.map((row) => {
+              const art = gameArtwork(row);
+              const winnings = formatMoney(row.winnings);
+              const fee = formatMoney(row.fee);
+              const kind = kindLabel(row);
+              const stamp = startedLabel(
+                (row.kind === 'CASH' ? row.activity_at : row.started_at) || null
+              );
+              return (
+                <li
+                  data-wide={winnings.length > 9 || fee.length > 10}
+                  key={`${row.kind}-${row.id}`}
+                  className={`${styles.row} arena-ledger-row`}
+                >
+                  <img className={styles.gameIcon} src={art.icon} alt="" loading="lazy" />
+                  <div
+                    className={styles.rowTitle}
+                    style={
+                      ledger
+                        ? undefined
+                        : {
+                            backgroundImage: `linear-gradient(90deg, #000e, #0009 42%, transparent 74%), url("${art.image}")`,
+                          }
+                    }
+                  >
                     <button
                       type="button"
+                      aria-label={row.name || kind}
+                      aria-description={kind}
                       className={styles.sourceName}
                       onClick={() => setSourceRow({ key: scopeKey, row })}
                     >
-                      {row.name}
+                      <span>{row.name || kind}</span>
+                      {row.name && !row.name.toLowerCase().includes(kind.toLowerCase()) && (
+                        <span> {kind}</span>
+                      )}
                     </button>
                     {row.live && <span className={styles.badgeLive}>Live</span>}
                   </div>
                   <div className={styles.rowMeta}>
-                    <span className={styles.kind}>{kindLabel(row)}</span>
-                    {(row.kind === 'CASH' ? row.activity_at : row.started_at) && (
-                      <span>
-                        {startedLabel(row.kind === 'CASH' ? row.activity_at : row.started_at)}
-                      </span>
-                    )}
+                    {stamp && <span>{stamp}</span>}
                     {Number(row.players) > 0 && (
                       <span>
                         {Number(row.players).toLocaleString('en-US')} Player
@@ -1071,15 +1249,13 @@ export default function ClubDataSimplePage({
                     )}
                     {(gameHost || clubName) && <span>By {gameHost || clubName}</span>}
                   </div>
-                </div>
-                <div className={styles.rowFigures}>
-                  <span className={`${styles.rowWin} ${inkFor(row.winnings)}`}>
-                    {formatMoney(row.winnings)}
-                  </span>
-                  <span className={styles.rowFee}>Fee {formatMoney(row.fee)}</span>
-                </div>
-              </li>
-            ))}
+                  <div className={styles.rowFigures}>
+                    <span className={`${styles.rowWin} ${inkFor(row.winnings)}`}>{winnings}</span>
+                    <span className={styles.rowFee}>Fee {fee}</span>
+                  </div>
+                </li>
+              );
+            })}
             {rows.length >= ROW_LIMIT && summary && Number(summary.games) > rows.length && (
               <li className={styles.more}>
                 Showing The {rows.length.toLocaleString('en-US')} Most Recent Of{' '}
@@ -1099,8 +1275,15 @@ export function headerTitle(clubName: string | null | undefined): string {
   return name ? `${name.toUpperCase()} - CLUB DATA` : 'Club Data';
 }
 
-function Header({ clubName }: { clubName?: string | null }) {
-  return <ArenaWorkspaceHeader area="data" title="Club Data" context={clubName} />;
+function Header({ clubName, ledger = false }: { clubName?: string | null; ledger?: boolean }) {
+  return (
+    <ArenaWorkspaceHeader
+      area="data"
+      title="Club Data"
+      context={clubName}
+      panoramaSrc={ledger ? membershipObsidianSpade : membershipSilverWolf}
+    />
+  );
 }
 
 function SpadeMark() {

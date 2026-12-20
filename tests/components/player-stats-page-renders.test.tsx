@@ -1256,6 +1256,7 @@ describe('PlayerStatsPage mounts', () => {
     render(<PlayerStatsPage />);
     // The tab strip mounts with the payload, not with the heading; on a loaded
     // runner the two are visibly apart (the awaited-element law, 2026-09-04).
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     const analysisTab = await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 });
     // The payload has painted once the hand count is on the page. Two places
     // print it, the headline deck and (once its chunk resolves) an Overview
@@ -1397,6 +1398,7 @@ describe('PlayerStatsPage mounts', () => {
         expect.stringContaining('11111111-1111-4111-8111-111111111111')
       )
     );
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByText('Hands', { selector: '[role="tab"]' }));
     const grid = vi.mocked(StatsFactsService.getHandGrid);
     await waitFor(() => expect(grid.mock.calls.length).toBeGreaterThan(0), { timeout: 6000 });
@@ -1453,6 +1455,7 @@ describe('PlayerStatsPage mounts', () => {
 
     try {
       render(<PlayerStatsPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'More' }));
       fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 }));
       await waitFor(() =>
         expect(rpcMock).toHaveBeenCalledWith(

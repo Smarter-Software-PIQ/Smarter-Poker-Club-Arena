@@ -1,15 +1,5 @@
-/* Club Data - the owner's everyday screen, in the Smarter.Poker house look.
- *
- * Dan 2026-10-15: "change it to smarter.poker schema, make the frames dynamic
- * with depth and 3d look and feel. keep all the data and layout the same."
- * The layout is the PokerBros one he asked for on 2026-10-14; the paint is now
- * the strict Smarter.Poker palette the tournament lobby already uses
- * (styles/tournament-lobby-3d.css): navy glass surfaces, electric-cyan accent,
- * club-blue action, no gold. Depth is the house three-layer recipe, always in
- * this order: a lit-top gradient, an inset bevel (highlight above, shade
- * below), and a cast shadow so every frame sits above the page.
- */
-
+/* Club Data uses the lobby artwork and workspace key, tile and ledger rims.
+   Keep the shared theme for the player drilldown and union breakdown. */
 .page,
 .theme {
   --cd-deep: #070b14;
@@ -38,186 +28,255 @@
 
 .page {
   min-height: 100dvh;
-  background:
-    radial-gradient(ellipse 120% 60% at 50% -10%, rgba(24, 119, 242, 0.22) 0%, transparent 60%),
-    radial-gradient(ellipse 90% 50% at 50% 110%, rgba(0, 180, 230, 0.1) 0%, transparent 65%),
-    linear-gradient(180deg, #0d1424 0%, #0a101c 45%, var(--cd-deep) 100%);
-  color: var(--cd-ink);
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  padding: 0 0 calc(24px + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  margin: 0 auto;
+  font-family: 'Roboto Condensed', Inter, sans-serif;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
 }
 
-/* ── Header: a chrome bar with a lit cyan rim along its foot ─────────────── */
-.header {
-  display: grid;
-  grid-template-columns: 56px 1fr 56px;
-  align-items: center;
-  height: 52px;
-  padding: env(safe-area-inset-top) 4px 0;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: linear-gradient(180deg, #1c2840 0%, #121a2b 55%, #0c1220 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 -1px 0 rgba(111, 220, 255, 0.35),
-    0 6px 16px rgba(0, 0, 0, 0.55);
+.mast {
+  position: relative;
+  margin-bottom: 8px;
 }
-
-.back,
-.headerAction {
+.page .mast :global(.arena-workspace-mast) {
+  padding: 0;
+  display: block;
+  min-height: clamp(120px, 32cqw, 174px);
   background: none;
-  border: 0;
-  color: var(--cd-accent);
-  min-height: 44px;
-  cursor: pointer;
-  filter: drop-shadow(0 0 6px rgba(111, 220, 255, 0.45));
-}
-
-.back svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.headerAction {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.headerSpacer {
-  width: 56px;
-}
-
-.title {
   margin: 0;
-  /* "CLUB JAQK - CLUB DATA" on one line at 375px: the club's name is what
-     gives way (ellipsis); "- Club Data" always shows. */
+}
+.mast :global(.arena-workspace-mast)::before,
+.mast :global(.arena-workspace-mast)::after,
+.mast :global(.arena-mast-medallion) {
+  display: none;
+}
+.mast :global(.arena-mast-panorama) {
+  inset: 0;
+  width: 100%;
+  background-size: 100% 100%;
+  mask-image: none;
+}
+.mast :global(.arena-mast-lettering) {
+  position: absolute;
+  inset: 10% 52px 24% 30%;
+  padding: 0;
+  display: grid;
+  grid-template-rows: 45% 55%;
+}
+.mast :global(.arena-mast-lettering) > span {
+  text-transform: none;
+  font:
+    700 clamp(13px, 3.5cqw, 18px)/1.3 'Roboto Condensed',
+    sans-serif;
+  letter-spacing: 0.13em;
+  color: #9ae5ff;
+}
+.mast :global(.arena-workspace-mast) h1 {
+  margin: 0;
+  padding: 0;
+  font:
+    italic 900 clamp(24px, 8.7cqw, 48px)/1.04 'Roboto Condensed',
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.liveRow {
+  position: relative;
+  margin: -26px 3% 0;
+  min-height: 26px;
+}
+.liveLine {
   display: flex;
-  justify-content: center;
-  min-width: 0;
-  white-space: nowrap;
-  text-align: center;
-  font-size: clamp(14px, 4.3vw, 18px);
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  /* Solid ink, not a background-clip gradient: the app's global heading
-     rules repaint text-fill, and a clipped gradient rendered hollow on a
-     phone (seen live 2026-10-15). */
-  color: #eef3fa;
-  -webkit-text-fill-color: #eef3fa;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  flex-wrap: wrap;
+  color: #dce5ef;
+  font:
+    600 clamp(11px, 3.2cqw, 15px)/1.2 'Roboto Condensed',
+    sans-serif;
+}
+.liveLine b + span {
+  margin-inline: auto;
+}
+.liveLine strong {
+  color: #74dfff;
+}
+.liveDot,
+.badgeLive::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #74dfff;
+}
+
+.page :is(.window, .totals, .reports):global(.arena-case) {
+  border: none;
+  padding: 0;
   background: none;
-  text-shadow:
-    0 -1px 0 rgba(255, 255, 255, 0.35),
-    0 1px 0 #5d6b80,
-    0 2px 2px rgba(0, 0, 0, 0.9),
-    0 0 10px rgba(111, 220, 255, 0.3);
+  margin: 6px 0;
 }
-
-.titleClub {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.page[data-layout='ledger'] .window:global(.arena-case) {
+  background: var(--arena-panel);
+  padding: 10px 10px 0;
+  border: 1px solid transparent;
+  border-image: var(--arena-frame) 41 41 0 41 / 19px 19px 0 19px stretch;
+  margin-bottom: 0;
 }
-
-.titleRest {
-  flex: none;
+.page[data-layout='ledger'] .totals:global(.arena-case) {
+  background: var(--arena-panel);
+  padding: 0 10px 10px;
+  border: 1px solid transparent;
+  border-image: var(--arena-frame) 0 41 41 41 / 0 19px 19px 19px stretch;
+  margin-top: 0;
 }
-
-.reportLink {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--cd-accent);
-  text-underline-offset: 0.2em;
+.page :is(.window, .reports) :global(.arena-switch) > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  font-size: 14px;
+  padding-inline: 2px;
 }
-.reportLink:focus-visible {
-  outline: 2px solid var(--cd-accent);
-  outline-offset: 2px;
+.page .window :global(.arena-switch) > button:last-child {
+  flex: 1.3;
 }
-
+.page .window :global(.arena-switch) {
+  margin: 0;
+}
+.page .reports .tabs > button {
+  font-size: clamp(11px, 3.45cqw, 15px);
+}
+.page .reports .tabs > button:is(:nth-child(2), :nth-child(3)) {
+  flex: 1.3;
+}
 .selectedDates {
   margin: 6px 0;
-  color: var(--cd-muted);
   text-align: center;
-  font-variant-numeric: tabular-nums;
+  color: #b6c8d6;
 }
-
-/* ── The four totals: one raised glass slab, four bays ──────────────────── */
-.stats {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0 16px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(34, 48, 70, 0.95) 0%, rgba(19, 27, 40, 0.98) 100%);
-  border: 1px solid var(--cd-hairline);
-  box-shadow: var(--cd-bevel), var(--cd-cast-high);
-  overflow: hidden;
-}
-
-/* The lit rim along the slab's top edge. */
-.stats::before {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(111, 220, 255, 0.75), transparent);
-  pointer-events: none;
-}
-
-.stat {
+.summaryHeading {
   display: flex;
-  flex-direction: column-reverse;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  /* Keep 22px below the label centre inside this bay's own hit area. The
-     following reconciliation surface must not take the bottom of a thumb tap. */
-  padding: 12px 2px 17px;
+  gap: 6px;
+  border-bottom: 1px solid #253e57;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+.summaryHeading :global(.arena-section-title) {
+  border: none;
+  margin: 0 auto 0 0;
+  padding: 0 3px;
+}
+.summaryHeading small {
+  color: #b6c8d6;
+  font:
+    500 12px/1.2 Inter,
+    sans-serif;
+  text-align: right;
   min-width: 0;
 }
-
-/* Bay dividers are grooves: a dark cut with a light lip beside it. */
-.stat + .stat {
-  box-shadow:
-    inset 1px 0 0 rgba(0, 0, 0, 0.55),
-    inset 2px 0 0 rgba(255, 255, 255, 0.05);
+.summaryHeading details {
+  width: 44px;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+.summaryHeading summary {
+  margin: auto;
+}
+.summaryHeading summary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.summaryHeading details > div {
+  top: 44px;
+}
+.page .reports .views {
+  margin: 0 0 3px;
+  flex: none;
+}
+.reportLink {
+  color: inherit;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.reportLink::after,
+.statAction::before,
+.row:global(.arena-ledger-row)::after {
+  content: '';
+  width: 0.34em;
+  height: 0.34em;
+  border: solid #74dfff;
+  border-width: 2px 2px 0 0;
+  display: inline-block;
+  transform: rotate(45deg);
+  margin: 0 0.15em 0 0.33em;
+}
+.statAction::before {
+  float: right;
+  margin-top: 0.25em;
+  border-width: 1px 1px 0 0;
+}
+.reportLink:focus-visible,
+.sourceName:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: -2px;
 }
 
-.statValue {
+.stats {
+  display: grid;
+  grid-template-columns: 1.16fr 1.13fr 0.9fr 0.72fr;
+  gap: 4px;
   margin: 0;
-  font-size: calc(clamp(12px, 3.9vw, 18px) * var(--fit, 1));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--cd-ink);
-  text-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.9),
-    0 0 10px rgba(111, 220, 255, 0.18);
+  padding: 0;
+  box-shadow: var(--cd-bevel), var(--cd-cast-high);
 }
-
+.stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  gap: 4px;
+  min-width: 0;
+}
 .statLabel {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--cd-muted);
+  font:
+    600 clamp(11px, 3.1cqw, 15px)/1.1 'Roboto Condensed',
+    sans-serif;
+  color: #b6c8d6;
   text-align: center;
-  line-height: 1.15;
+}
+.statValue {
+  max-width: 100%;
+  white-space: nowrap;
+  margin: 0;
+  font:
+    800 calc(clamp(16px, 5cqw, 23px) * var(--fit, 1))/1.1 'Roboto Condensed',
+    sans-serif;
+}
+.stat:last-child .statValue {
+  color: #74dfff;
+}
+.stats[data-wide='true'],
+.page[data-layout='ledger'] .stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.page[data-layout='ledger'] .stats[data-wide='false'] .stat:nth-child(n + 3) {
+  flex-direction: row;
+  justify-content: space-between;
+  padding-inline: 8px;
+  min-height: 54px;
+}
+.page[data-layout='ledger'] .statLabel {
+  font-size: 14px;
 }
 
 /* By Club (20261115205153): the union's totals club by club, a compact slab
@@ -317,272 +376,285 @@
   text-transform: uppercase;
 }
 
-.liveLine {
+.filterSummary {
+  font-size: 13px;
+  color: #74dfff;
+  margin: 7px 0;
+}
+.searchBar {
   display: flex;
-  align-items: center;
   gap: 6px;
-  min-height: 24px;
-  margin: 8px 16px 0;
-  font-size: 11px;
-  color: var(--cd-muted);
+  align-items: center;
 }
-
-.liveDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--cd-win);
-  box-shadow:
-    0 0 6px var(--cd-win),
-    0 0 12px rgba(34, 197, 94, 0.5);
+.searchBar :global(.arena-switch) {
+  margin: 0;
+  min-width: 88px;
 }
-
-/* ── Search: a recessed well ────────────────────────────────────────────── */
 .search {
   position: relative;
-  display: block;
-  margin: 6px 16px 12px;
+  min-width: 0;
+  flex: 1;
+  display: flex;
 }
-
 .search input {
   width: 100%;
-  box-sizing: border-box;
+  min-width: 0;
   min-height: 44px;
-  padding: 0 44px 0 14px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #0a0f1a 0%, var(--cd-surface-sunk) 100%);
-  border: 1px solid var(--cd-hairline);
-  box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.7),
-    0 1px 0 rgba(255, 255, 255, 0.05);
-  color: var(--cd-ink);
-  font-size: 15px;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  box-sizing: border-box;
+  padding: 0 6px 0 36px;
+  background: #040d17;
+  border: 1px solid #476079;
+  color: #f1f5fc;
+  font:
+    400 16px Inter,
+    sans-serif;
 }
-
 .search input::placeholder {
-  color: var(--cd-hint);
+  color: #9fbacc;
+  font-size: clamp(12px, 3.6cqw, 15px);
 }
-
-.search input:focus {
-  outline: none;
-  border-color: rgba(111, 220, 255, 0.55);
-  box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.7),
-    0 0 0 3px rgba(111, 220, 255, 0.14),
-    var(--cd-glow);
-}
-
 .searchIcon {
   position: absolute;
-  right: 12px;
-  top: 50%;
-  width: 22px;
-  height: 22px;
-  transform: translateY(-50%);
+  left: 9px;
+  top: 12px;
+  width: 19px;
+  height: 19px;
   fill: none;
-  stroke: var(--cd-accent);
-  stroke-width: 2.6;
-  stroke-linecap: round;
+  stroke: #74dfff;
+  stroke-width: 2px;
   pointer-events: none;
-  filter: drop-shadow(0 0 5px rgba(111, 220, 255, 0.55));
 }
 
-/* ── Game type: a rail of keys, the selected one lit and raised ─────────── */
-.tabs {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 2px;
-  margin: 0 8px;
-  padding: 4px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, var(--cd-surface) 0%, var(--cd-surface-deep) 100%);
-  border: 1px solid var(--cd-hairline-soft);
-  box-shadow: var(--cd-bevel), var(--cd-cast);
-}
-
-.tab {
-  min-height: 40px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--cd-muted);
-  font-size: clamp(12px, 3.5vw, 14px);
-  font-weight: 600;
-  padding: 0 1px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: clip;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    color 0.2s ease,
-    transform 0.18s var(--cd-ease);
-}
-
-.tab:active {
-  transform: scale(0.95);
-}
-
-.tabActive {
-  color: #ffffff;
-  font-weight: 800;
-  background: linear-gradient(180deg, #3d9bff 0%, var(--cd-action) 50%, var(--cd-action-deep) 100%);
-  box-shadow:
-    var(--cd-bevel-strong),
-    0 0 0 1px rgba(111, 220, 255, 0.3),
-    0 3px 10px rgba(24, 119, 242, 0.45);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
-}
-
-/* ── Stakes: four raised keys; the selected one glows cyan ──────────────── */
-.stakes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 10px 8px 0;
-}
-
-.stake {
-  min-height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--cd-hairline-soft);
-  background: linear-gradient(180deg, var(--cd-surface-raised) 0%, var(--cd-surface-sunk) 100%);
-  box-shadow:
-    var(--cd-bevel),
-    0 3px 8px rgba(0, 0, 0, 0.45);
-  color: var(--cd-ink);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    transform 0.18s var(--cd-ease),
-    box-shadow 0.2s ease;
-}
-
-.stake:active {
-  transform: translateY(1px) scale(0.98);
-  box-shadow:
-    var(--cd-bevel),
-    0 1px 3px rgba(0, 0, 0, 0.5);
-}
-
-.stakeActive {
-  color: var(--cd-accent);
-  font-weight: 800;
-  border-color: rgba(111, 220, 255, 0.55);
-  background: linear-gradient(180deg, #24405f 0%, #142235 100%);
-  box-shadow:
-    var(--cd-bevel-strong),
-    0 0 0 1px rgba(111, 220, 255, 0.25),
-    var(--cd-glow);
-  text-shadow: 0 0 8px rgba(111, 220, 255, 0.6);
-}
-
-/* ── Games: each one its own raised card ────────────────────────────────── */
 .list {
+  display: grid;
   list-style: none;
-  margin: 14px 0 0;
-  padding: 0 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  gap: 8px;
 }
-
 .row {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(34, 48, 70, 0.92) 0%, rgba(19, 27, 40, 0.96) 100%);
-  border: 1px solid var(--cd-hairline-soft);
+  gap: 8px;
+  padding: 8px;
   box-shadow: var(--cd-bevel), var(--cd-cast);
-  overflow: hidden;
 }
-
-.row::before {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(111, 220, 255, 0.4), transparent);
-  pointer-events: none;
-}
-
-.rowMain {
+.rowName {
   min-width: 0;
-  flex: 1;
+  overflow-wrap: anywhere;
 }
-
+.page .row:global(.arena-ledger-row) {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) fit-content(35%) 14px;
+  grid-template-areas: 'name name name name' 'icon meta figures arrow';
+  padding: 0 0 8px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+/* Keep the decimal part with the amount. An exceptionally long result
+   gets the full row under the game details on phones. */
+@container (max-width:540px) {
+  .page .list[data-view] .row[data-wide='true'] {
+    grid-template-columns: 38px minmax(0, 1fr) 14px;
+    grid-template-areas: 'name name name' 'icon meta arrow' 'figures figures figures';
+  }
+  .page .list[data-view='ledger'] .row[data-wide='true'] {
+    grid-template-areas: 'icon name arrow' 'icon meta arrow' 'figures figures figures';
+  }
+  .row[data-wide='true'] .rowFigures {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 5px 9px 0;
+    border-top: 1px solid #253e57;
+  }
+}
+.page .row:global(.arena-ledger-row)::after {
+  grid-area: arrow;
+  margin: 0;
+}
+.gameIcon {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  grid-area: icon;
+  margin-left: 7px;
+}
 .rowTitle {
+  grid-area: name;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 10px;
+  min-height: 52px;
+  background-position: center;
+  background-size: 100% 100%;
+  border-bottom: 1px solid #476079;
+  font:
+    italic 900 21px/1.15 'Roboto Condensed',
+    sans-serif;
+  text-shadow: 0 1px 3px #000;
 }
-
-.rowName {
-  font-size: 15px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+.sourceName {
+  min-width: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  text-align: left;
+  padding: 0;
+  min-height: 44px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-
+.sourceName::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
 .badgeLive {
-  flex: none;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #04210f;
-  background: linear-gradient(180deg, #4ade80 0%, var(--cd-win) 100%);
-  border-radius: 999px;
-  padding: 2px 7px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 0 10px rgba(34, 197, 94, 0.55);
+  white-space: nowrap;
+  font:
+    700 12px 'Roboto Condensed',
+    sans-serif;
+  color: #74dfff;
+  background: #040d17;
+  padding: 3px 8px;
+  border-radius: 15px;
 }
-
+.badgeLive::before {
+  margin-right: 5px;
+}
 .rowMeta {
+  grid-area: meta;
+  padding-left: 5px;
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 5px;
-  font-size: 12px;
-  color: var(--cd-muted);
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #b6c8d6;
 }
-
-.kind {
-  color: var(--cd-accent);
+.rowMeta span:first-child {
+  flex-basis: 100%;
+  font-size: 15px;
+  color: #f1f5fc;
   font-weight: 700;
-  text-shadow: 0 0 6px rgba(111, 220, 255, 0.35);
 }
-
+.rowMeta span:nth-child(3)::before {
+  content: '· ';
+}
 .rowFigures {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex: none;
-  font-variant-numeric: tabular-nums;
+  grid-area: figures;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  text-align: right;
+  min-width: 0;
 }
-
 .rowWin {
-  font-size: 16px;
-  font-weight: 800;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+  font:
+    800 19px 'Roboto Condensed',
+    sans-serif;
+}
+.rowFee {
+  font-size: 13px;
+  color: #b6c8d6;
+  font-weight: 500;
+}
+.list[data-view='ledger'] {
+  gap: 5px;
+}
+.page .list[data-view='ledger'] .row {
+  grid-template-areas: 'icon name figures arrow' 'icon meta figures arrow';
+  padding: 5px 0;
+  row-gap: 0;
+}
+.list[data-view='ledger'] .rowTitle {
+  font-size: 15px;
+  font-style: normal;
+  border: 0;
+  min-height: 0;
+  padding: 0 0 0 5px;
+  justify-content: start;
+}
+.list[data-view='ledger'] .sourceName {
+  min-height: 0;
+}
+.list[data-view='ledger'] .badgeLive {
+  padding: 0;
+  background: none;
+}
+.list[data-view='ledger'] .rowMeta span {
+  font-size: 12px;
+  flex-basis: auto;
+  font-weight: 500;
+  color: #b6c8d6;
+}
+.list[data-view='ledger'] .rowMeta span + span::before {
+  content: '· ';
+}
+.list[data-view='ledger'] .rowWin {
+  font-size: 18px;
 }
 
-.rowFee {
-  font-size: 12px;
-  color: var(--cd-muted);
+@container (max-width:355px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page .window :global(.arena-switch) > button:last-child svg {
+    display: none;
+  }
+  .searchBar :global(.arena-switch) {
+    min-width: 70px;
+  }
+  .page .reports .searchBar button {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .summaryHeading small {
+    font-size: 11px;
+  }
+  .rowTitle {
+    font-size: 18px;
+  }
+  .list[data-view='ledger'] .rowTitle {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .rowMeta span:first-child {
+    font-size: 13px;
+  }
+  .rowWin {
+    font-size: 16px;
+  }
+  .rowFee {
+    font-size: 12px;
+  }
+}
+@container (max-width:295px) {
+  .page .reports .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .summaryHeading {
+    flex-wrap: wrap;
+  }
+}
+@container (min-width:660px) {
+  .page .list[data-view='cards'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .more {
+    grid-column: 1/-1;
+  }
 }
 
 .more {
@@ -593,19 +665,11 @@
 }
 
 .inkWin {
-  color: var(--cd-win);
-  text-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.85),
-    0 0 10px rgba(34, 197, 94, 0.35);
+  color: #c8ffd2;
 }
-
 .inkLoss {
-  color: var(--cd-loss);
-  text-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.85),
-    0 0 10px rgba(239, 68, 68, 0.35);
+  color: #ff5b6e;
 }
-
 .inkNeutral {
   color: var(--cd-ink);
 }
@@ -646,29 +710,6 @@
   cursor: pointer;
 }
 
-/* A thumb needs 44px. The 40px period, game and stakes buttons keep their
-   painted size and gain an invisible 44px-tall hit area on touch devices only
-   (mobile-tap-targets.spec.ts measures what a thumb actually lands on). The
-   2px it adds above and below stays inside each row's own padding, so no hit
-   area reaches a neighbouring control. */
-@media (pointer: coarse) {
-  .tab,
-  .stake {
-    position: relative;
-  }
-
-  .tab::after,
-  .stake::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 44px;
-    transform: translateY(-50%);
-  }
-}
-
 .playerResult {
   width: 100%;
   text-align: left;
@@ -700,106 +741,4 @@
 }
 .statAction:disabled {
   cursor: default;
-}
-.dateEditor {
-  margin: 0 16px 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: end;
-}
-.dateEditor label {
-  flex: 1 1 130px;
-  color: var(--cd-accent);
-}
-.dateEditor input {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  color-scheme: dark;
-  color: var(--cd-ink);
-  background: transparent;
-  border: 0;
-  font: inherit;
-}
-.dateEditor p {
-  width: 100%;
-  margin: 0;
-  color: var(--cd-muted);
-}
-
-/* Live status with its "?" beside it. Explanations live behind the "?"
-   (Dan, 2026-11-15): they never print on the page. */
-.liveRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 8px 16px 0;
-}
-
-.liveRow .liveLine {
-  margin: 0;
-}
-
-.sourceName {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 700;
-  text-align: left;
-  padding: 0;
-  min-height: 44px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.sourceName:focus-visible {
-  outline: 2px solid #45adff;
-}
-.page:global(.arena-workspace) .stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  margin: 4px 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-.page:global(.arena-workspace) .statValue {
-  margin-top: 3px;
-  font:
-    700 20px/1.15 Arial,
-    sans-serif;
-}
-.page:global(.arena-workspace) .row {
-  margin: 4px 0;
-  min-height: 44px;
-  padding: 6px;
-}
-
-.page:global(.arena-workspace) .stats {
-  gap: 4px;
-}
-.page:global(.arena-workspace) .stats .stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-height: 58px;
-  margin: 0;
-}
-.page:global(.arena-workspace) .stats dt {
-  order: 0;
-}
-.page:global(.arena-workspace) .stats dd {
-  order: 1;
-  font:
-    700 20px/1.15 Arial,
-    sans-serif;
-  margin: 0;
 }

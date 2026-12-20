@@ -178,9 +178,18 @@ it('re-ranks the loaded roster when a player sits down or comes online, with no 
   expect(f.page).toHaveBeenCalledTimes(1);
 
   const strip = screen.getByRole('region', { name: 'Live Now' });
-  expect(within(strip).getByRole('button')).toHaveAccessibleName(
+  const toggle = within(strip).getByRole('button', { name: /Live Now/ });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(within(within(strip).getByRole('list')).getByRole('button')).toHaveAccessibleName(
     'Watch Bob At Table, Midnight Cash'
   );
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    within(strip).getByRole('button', { name: 'Watch Bob At Table, Midnight Cash' })
+  ).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Open Bob, Player, At A Table' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Watch At Table, Midnight Cash' })).toHaveTextContent(
     'Midnight Cash · 1/2'
