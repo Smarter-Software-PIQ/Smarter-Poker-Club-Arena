@@ -9,6 +9,7 @@ import {
 } from '../../lib/countFigure';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './ClubIdentityCard.css';
+import '../lobby/ClubMembershipCard.css';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════

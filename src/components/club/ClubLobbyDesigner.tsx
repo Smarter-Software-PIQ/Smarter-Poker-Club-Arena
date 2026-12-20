@@ -18,7 +18,6 @@ import {
   resolveHeaderDesign,
   resolveCashDesign,
 } from '../lobby/clubLobbyCatalog';
-import '../lobby/ClubMembershipCard.css';
 import './ClubLobbyDesigner.css';
 
 type Props = {
