@@ -132,7 +132,7 @@ const MANAGER_BASE_SRC = readFileSync(
   'utf8'
 );
 
-describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel inside prepareNextHand', () => {
+describe('Root Cause 1: F06 eligibility overlaps the roster inside prepareNextHand', () => {
   it('exposes installF06HandStatePrefetch and runs it concurrently with loadSeatedPlayers inside prepareNextHand', async () => {
     const f = fixture();
     expect(typeof f.engine.installF06HandStatePrefetch).toBe('function');
@@ -172,7 +172,7 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
 
     const prep = f.engine.prepareNextHand();
     await vi.advanceTimersByTimeAsync(10);
-    // All three independent preparation reads started in parallel without waiting for each other.
+    // Allocation, the eligibility hook and the roster start without waiting on one another.
     expect(events).toEqual(['alloc:start', 'state:start', 'roster:start']);
     releaseState();
     releaseRoster();

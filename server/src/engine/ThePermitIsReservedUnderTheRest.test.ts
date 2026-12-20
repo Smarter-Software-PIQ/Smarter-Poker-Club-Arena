@@ -135,6 +135,26 @@ describe('the F06 permit is reserved under the rest', () => {
     expect(f.engine.dealAbandonedAtRestEnd).toBe(false);
   });
 
+  it('copies accounting once per retained batch and still stores complete recovery data', async () => {
+    const f = fixture();
+    const captures = vi.spyOn(f.engine, 'captureContinuationAccounting');
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await dealsTheNextHandWithFakeTimers(f);
+    const writes = f.engine.retainOriginalBatch.mock.calls.map((args: any[]) => args[2]);
+    expect(writes.map((b: any) => b.sequence)).toEqual([0, 1]);
+    for (const batch of writes) {
+      expect(batch.engine.fields.currentHandPotSize).toBe(0);
+      expect(batch.engine.timeBankMeta).toBeInstanceOf(Map);
+      expect(batch.engine.timeBanks.map((bank: any) => bank.userId)).toEqual(
+        f.seats.map((seat) => seat.user_id)
+      );
+      expect(batch.engine.disconnectStates).toBeDefined();
+      expect(batch.engine.timeBankDebits).toBeDefined();
+      expect(batch.engine.fields.currentHandWinnerIds).not.toBe(f.engine.currentHandWinnerIds);
+    }
+    expect(captures).toHaveBeenCalledTimes(writes.length);
+  });
+
   // A stop during fn_f06_begin_hand is the reservation's own fence
   // (f06_dealer_fenced, stop custody); every other owner is read here.
   it.each([false, true])(
@@ -176,6 +196,29 @@ describe('the F06 permit is reserved under the rest', () => {
       expect(e.pendingPriorHandCadence).toBe(cadence);
     }
   );
+
+  it('an unpriced Diamond deal yields after unlocking and never claims a hand', async () => {
+    const f = fixture();
+    const e = f.engine;
+    e.tableInfo = {
+      ...e.tableInfo,
+      game_type: 'cash',
+      tournament_id: null,
+      arena: { asset: 'diamonds' },
+    };
+    const unlock = vi.fn();
+    e.acquireSeatBoundary = async () => unlock;
+    e.sleep = vi.fn(async () => {
+      expect(unlock).toHaveBeenCalledOnce();
+      expect(e.f06HandPreparation).toBeNull();
+    });
+    await e.dealHand(f.seats);
+    expect(e.dealAbandonedAtRestEnd).toBe(true);
+    expect(e.sleep).toHaveBeenCalledOnce();
+    expect(e.sleep.mock.calls[0][0]).toBeGreaterThan(0);
+    expect(f.beginAt).toEqual([]);
+    expect(f.started).not.toHaveBeenCalled();
+  });
 
   it.each(['cash', 'tournament'])(
     'a stale %s roster never earns a completion hold',
@@ -383,5 +426,65 @@ describe('the F06 permit is reserved under the rest', () => {
     await dealsTheNextHandWithFakeTimers(f);
     expect(f.beginAt[0]).toBeGreaterThanOrEqual(restWaitedTo);
     expect(f.engine.dealAbandonedAtRestEnd).toBe(false);
+  });
+});
+
+describe('a cancelled preparation never advances positions', () => {
+  function pausedOnFirstSave() {
+    const f = fixture({
+      onBegin: (n) => {
+        if (n === 1)
+          setTimeout(() => {
+            f.engine.adminPauseLock = true;
+          }, 100);
+      },
+    });
+    return f;
+  }
+
+  it('keeps the drawn Spin button and the original roster until the first real hand', async () => {
+    const f = pausedOnFirstSave();
+    const e = f.engine;
+    e.setFirstButtonSeat(2);
+    e.mustPostBB.add('u3');
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(e.dealHand(f.seats));
+    expect(f.retainedCancels()).toBe(1);
+    expect(e.forcedFirstButtonSeat).toBe(2);
+    expect(e.lastButtonSeat).toBe(0);
+    expect(e.previousHandOccupants.size).toBe(0);
+    expect(e.dealtInUserIds.size).toBe(0);
+    expect(e.mustPostBB.has('u3')).toBe(true);
+    e.adminPauseLock = false;
+    await dealsTheNextHandWithFakeTimers(f);
+    expect(e.lastButtonSeat).toBe(2);
+    expect(e.forcedFirstButtonSeat).toBeNull();
+    expect(e.previousHandOccupants.get(2)).toBe('u2');
+    expect(e.dealtInUserIds.size).toBe(3);
+    expect(e.mustPostBB.has('u3')).toBe(false);
+  });
+
+  it('advances heads-up blinds and awards one orbit only on the actual deal', async () => {
+    const f = pausedOnFirstSave();
+    const e = f.engine;
+    f.seats.pop();
+    e.lastButtonSeat = 2;
+    e.lastBigBlindSeat = 1;
+    e.lastSmallBlindSeat = 2;
+    e.dealerSeatIndex = 2;
+    const orbit = vi.spyOn(e.timeBankEngine, 'onOrbitComplete');
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(e.dealHand(f.seats));
+    expect(f.retainedCancels()).toBe(1);
+    expect([e.lastButtonSeat, e.lastBigBlindSeat, e.lastSmallBlindSeat, e.dealerSeatIndex]).toEqual(
+      [2, 1, 2, 2]
+    );
+    expect(orbit).not.toHaveBeenCalled();
+    e.adminPauseLock = false;
+    await dealsTheNextHandWithFakeTimers(f);
+    expect([e.lastButtonSeat, e.lastBigBlindSeat, e.lastSmallBlindSeat, e.dealerSeatIndex]).toEqual(
+      [1, 2, 1, 1]
+    );
+    expect(orbit).toHaveBeenCalledTimes(1);
   });
 });

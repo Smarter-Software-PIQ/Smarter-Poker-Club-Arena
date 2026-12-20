@@ -400,3 +400,54 @@ describe('HU-EXE-002: a second new player never pushes an admitted one onto the 
         expectHonestEntry(hands, later, 0, 4);
       });
 });
+
+it('a failed preparation leaves both entry obligations and away charges for the real deal', async () => {
+  const e = cashTable();
+  e.seatedPlayers = [1, 2, 3, 4, 5].map(row);
+  e.lastButtonSeat = 3;
+  e.lastSmallBlindSeat = 1;
+  e.lastBigBlindSeat = 2;
+  e.dealtInUserIds = new Set(['u1', 'u2', 'u3']);
+  e.postingBBToEnter.add('u4');
+  e.returningFromSitout.add('u5');
+  const persisted = vi.spyOn(e, 'persistEntryHold');
+  const charged = vi.spyOn(e.disconnectEngine, 'noteBlindChargedWhileAway');
+  const failure = new Error('preparation interrupted');
+  e.fetchTimeBankExtras = () => {
+    throw failure;
+  };
+  await expect(e.dealHand(e.seatedPlayers)).rejects.toBe(failure);
+  expect(e.postingBBToEnter.has('u4')).toBe(true);
+  expect(e.returningFromSitout.has('u5')).toBe(true);
+  expect(persisted).not.toHaveBeenCalled();
+  expect(charged).not.toHaveBeenCalled();
+  expect(e.orbits).toBe(0);
+  const dealt = await hand(e);
+  expect(dealt?.button).toBe(1);
+  expect(dealt?.posts).toContain(4);
+  expect(persisted).toHaveBeenCalledWith('u4', { hold: null, agreed: false });
+  expect(charged).toHaveBeenCalledWith(e.tableId, 'u5', 'sb');
+  expect(charged).toHaveBeenCalledWith(e.tableId, 'u5', 'bb');
+  expect(e.postingBBToEnter.size + e.returningFromSitout.size).toBe(0);
+  expect(e.orbits).toBe(1);
+});
+
+it('does not spend a cash entry requested after the controller roster is fixed', async () => {
+  const e = cashTable();
+  e.lastButtonSeat = 4;
+  e.seatedPlayers = [1, 2, 3, 4, 5].map(row);
+  e.dealtInUserIds = new Set(['u1', 'u2', 'u3', 'u4']);
+  const persisted = vi.spyOn(e, 'persistEntryHold');
+  const failure = new Error('prepared');
+  e.fetchTimeBankExtras = () => {
+    e.postingBBToEnter.add('u5');
+    throw failure;
+  };
+  await expect(e.dealHand(e.seatedPlayers.slice(0, 4))).rejects.toBe(failure);
+  e.handController.start();
+  expect(e.postingBBToEnter.has('u5')).toBe(true);
+  expect(persisted).not.toHaveBeenCalled();
+  const next = await hand(e);
+  expect(next?.posts).toContain(5);
+  expect(e.postingBBToEnter.has('u5')).toBe(false);
+});

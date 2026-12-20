@@ -125,7 +125,7 @@ describe('cash_bust hand-gap hardening', () => {
     engine.horseRebuys.delete(horse.user_id);
 
     // Post-hold rebuy eligibility check must recognize the seat is already gone.
-    await expect(engine.anyBustedPlayerCanAffordARebuy([horse])).resolves.toBe(false);
+    await expect(engine.bustedPlayersOwedRebuyPause([horse])).resolves.toEqual([]);
   });
 
   it('waitForRebuyDecisions snap-continues immediately when a busted seat already left (left_at IS NOT NULL)', async () => {
@@ -146,6 +146,110 @@ describe('cash_bust hand-gap hardening', () => {
     await vi.advanceTimersByTimeAsync(0);
     await wait;
     expect(settled).toBe(true);
+  });
+
+  it('only waits for seats owed a decision after a mixed bust, including an unreadable wallet', async () => {
+    const engine = makeCashEngine();
+    const seats = ['funded', 'broke', 'unknown', 'unreadable'].map((user_id) => ({
+      user_id,
+      stack: 0,
+      is_horse: false,
+    }));
+    const balances = new Map([
+      ['funded', 80],
+      ['broke', 79.99],
+      ['unreadable', Number.NaN],
+    ]);
+    engine.pendingAddOnSweepNeeded = false;
+    const owed = await engine.bustedPlayersOwedRebuyPause(seats, balances);
+    expect(engine.pendingAddOnSweepNeeded).toBe(true);
+    expect(owed.map((p: { user_id: string }) => p.user_id)).toEqual([
+      'funded',
+      'unknown',
+      'unreadable',
+    ]);
+  });
+
+  it('retains a decline during this bust offer, but never spends it on a later bust', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+    const engine = makeCashEngine();
+    const seats = [{ user_id: 'hero', stack: 0 }];
+    const query = vi
+      .spyOn(supabase, 'from')
+      .mockImplementation(fromStub({ table_seats: { data: seats, error: null } }) as never);
+    engine.noteCashBust(seats);
+    await engine.rejectRebuy('hero');
+    const answered = vi.fn();
+    engine.waitForRebuyDecisions(['hero'], 5_000).then(answered);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toHaveBeenCalledOnce();
+    expect(query).not.toHaveBeenCalled();
+
+    await engine.rejectRebuy('hero'); // Late duplicate of the first answer.
+    engine.noteCashBust(seats);
+    engine.waitForRebuyDecisions(['hero'], 5_000).then(answered);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(answered).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(answered).toHaveBeenCalledTimes(2);
+  });
+
+  it('a confirmed release ends a hung seat read only after all other players answer', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+    const engine = makeCashEngine();
+    const player = { user_id: 'other', seat_number: 2, occupancy_id: 'occ-other' };
+    engine.seatedPlayers = [player];
+    const query = vi.spyOn(supabase, 'from').mockImplementation(
+      fromStub({
+        table_seats: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ data: [{ user_id: 'hero', stack: 0 }], error: null }), 8_000)
+          ),
+      }) as never
+    );
+    const answered = vi.fn();
+    engine.waitForRebuyDecisions(['hero', 'other'], 5_000).then(answered);
+    await vi.advanceTimersByTimeAsync(10);
+    await engine.rejectRebuy('hero');
+    await engine.rejectRebuy('hero');
+    await engine.rejectRebuy('elsewhere');
+    atomicCashout.mockRejectedValueOnce(new Error('unconfirmed'));
+    expect(await engine.releaseBustedSeat(player, 'busted_unfunded')).toBe(false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(answered).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledOnce();
+    expect(await engine.releaseBustedSeat(player, 'busted_unfunded')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(query).toHaveBeenCalledOnce(); // No stale ledger read.
+  });
+
+  it('a final decline interrupts an in-flight ledger read without losing a late paid receipt', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+    const engine = makeCashEngine();
+    engine.pendingAddOnSweepNeeded = false;
+    const query = vi.spyOn(supabase, 'from').mockImplementation(
+      fromStub({
+        table_seats: { data: [{ user_id: 'hero', stack: 0 }], error: null },
+        table_pending_addons: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ data: [{ user_id: 'hero' }], error: null }), 1_000)
+          ),
+      }) as never
+    );
+    const answered = vi.fn();
+    engine.waitForRebuyDecisions(['hero'], 5_000).then(answered);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(query).toHaveBeenCalledWith('table_pending_addons');
+    await engine.rejectRebuy('hero');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toHaveBeenCalledOnce();
+    expect(engine.pendingAddOnSweepNeeded).toBe(true);
+    engine.pendingAddOnSweepNeeded = false;
+    await vi.advanceTimersByTimeAsync(990);
+    expect(engine.pendingAddOnSweepNeeded).toBe(true);
+    expect(answered).toHaveBeenCalledOnce();
   });
 
   it('waitForRebuyDecisions still fails open on a database read error', async () => {
@@ -191,10 +295,12 @@ describe('cash_bust hand-gap hardening', () => {
     });
     await vi.advanceTimersByTimeAsync(4_999);
     expect(settled).toBe(false);
+    engine.pendingAddOnSweepNeeded = false;
     // Exits on the exact 5,000 ms deadline even while the 10,000 ms DB poll is still pending.
     await vi.advanceTimersByTimeAsync(1);
     await wait;
     expect(settled).toBe(true);
+    expect(engine.pendingAddOnSweepNeeded).toBe(true);
   });
 
   it('prepares new-player time-bank reads under an active rest and skips when no rest is armed', async () => {
@@ -297,6 +403,7 @@ describe('cash_bust hand-gap hardening', () => {
     expect(callEnd).toBeGreaterThan(callIdx);
     const callSnippet = dealingSrc.slice(callIdx, callEnd);
     expect(callSnippet).toContain('!this.wasBustedSeatReleasedThisHand(p)');
+    expect(callSnippet).toMatch(/waitForRebuyDecisions\(\s*rebuyCandidates\s*\.filter/);
   });
 
   it('deduplicates in-flight preparedTimeBankReads across a second dealing pass and clears them on pause/stop/restart', async () => {
