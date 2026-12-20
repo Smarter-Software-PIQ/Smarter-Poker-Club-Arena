@@ -1,4 +1,4 @@
--- 20261218144418_horse_option_register_reraised_opener_priced_by_size.sql
+-- 20261220194418_horse_option_register_reraised_opener_priced_by_size.sql
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option IN ('holdemTournamentReraisedOpenerIsPricedBySize')) = 1
 --
 -- HORSE OPTION SWITCH: 1 OPTION REGISTERED
@@ -29,6 +29,6 @@ BEGIN;
 -- One attempt, no retry.
 SET LOCAL lock_timeout = '3s';
 
-SELECT public.fn_ca_horse_option_register('holdemTournamentReraisedOpenerIsPricedBySize', 'plain', false, 'shadow', '20261218144418_horse_option_register_reraised_opener_priced_by_size');
+SELECT public.fn_ca_horse_option_register('holdemTournamentReraisedOpenerIsPricedBySize', 'plain', false, 'shadow', '20261220194418_horse_option_register_reraised_opener_priced_by_size');
 
 COMMIT;

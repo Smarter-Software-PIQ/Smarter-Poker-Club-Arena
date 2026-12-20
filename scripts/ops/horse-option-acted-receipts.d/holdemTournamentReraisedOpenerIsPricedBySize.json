@@ -14,6 +14,7 @@
       "holdem_tournament_reraised_opener_prize_zone_seen",
       "holdem_tournament_reraised_opener_replaced_raise_seen",
       "holdem_tournament_reraised_opener_stood_aside_seen",
+      "holdem_tournament_reraised_opener_strong_hand_seen",
       "holdem_tournament_reraised_opener_unpriced_seen"
     ],
     "prefixes": [],

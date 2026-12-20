@@ -1,6 +1,7 @@
 /**
  * LAW: THE RE-RAISED OPENER IS PRICED BY THE RE-RAISE SIZE ON THE EXACT LINE (holdemTournamentReraisedOpenerIsPricedBySize,
- * default OFF; lead-23 worker reraise22, 2026-12-18; HorseHoldemTournamentOpenerReraise.ts with
+ * default OFF; lead-23 worker reraise22, 2026-12-18, finished by lead-24 worker reraise22b, 2026-12-20;
+ * HorseHoldemTournamentOpenerReraise.ts with
  * HorseHoldemTournamentReraisedOpener.data.ts, wired in HorseLogic.holdemOpenerReraiseFinal).
  *
  * Why: the predecessor holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer was graded once (Dec 17 hands): chips
@@ -8,14 +9,15 @@
  * re-raise of the Horse's isolation raise was priced, because preflopRoles keys roles by seat and the limp was
  * overwritten) and on the realisation bar (-0.849 +/- 0.617 bb; the range was not keyed on the re-raise size and the low
  * stack-to-pot realisation cells counted calls that end the betting). It also replaced the engine's deep 4-bets with a
- * call at -6.1 +/- 2.2 bb each (n 182, two days).
+ * call at -6.1 +/- 2.2 bb each (n 182, two days): this option never touches aces, kings, queens or ace-king (no priced
+ * verdict, the handed answer stands for every handed answer).
  *
  * The law: the exact public line (reraisedOpenerExactLine) and the 721d1ef3 node passing through untouched while the
  * predecessor prices it; the size class, the cell every table reads and the stand-aside test equal an independent
- * calculation (reraise22/job/indep.py, which imports no engine code); a stand-aside node returns every handed answer
+ * calculation (reraise22b/job/indep.py, which imports no engine code); a stand-aside node returns every handed answer
  * untouched; every other priced node gives one answer for every handed answer; seeds; off is off; cost.
  *
- * Bars: reraise22/BARS.md (sha256 596514fa25bc2a0197dbc17c61375ef45b075b604bf8d16fed80725edbc1bf61).
+ * Bars: reraise22/BARS.md (sha256 596514fa25bc2a0197dbc17c61375ef45b075b604bf8d16fed80725edbc1bf61), reraise22/BARS-AMEND-1.md (8435d939), reraise22b/BARS-AMEND-2.md (sha256 9b9808f9f34472dee48592b52ea4aafbb9fc114ac706ff3c0d20e8038fe29698).
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
@@ -33,6 +35,9 @@ import {
   openerReraiseBest,
   openerReraiseEvs,
   openerReraiseOfLastDecision,
+  openerReraiseUnpricedOfLastDecision,
+  RERAISED_OPENER_STRONG_HANDS,
+  reraisedOpenerIsStrongHand,
   reraisedOpenerExactLine,
   reraisedOpenerFoldToJam,
   reraisedOpenerFourBetLine,
@@ -138,8 +143,8 @@ const INDEP_SPOTS: IndepSpot[] = [
     evs: { fold: 0.0, call: 5.232000000000002, all_in: null },
     best: 'call',
     bestEv: 5.232000000000002,
-    lineLow: 0.5175,
-    lineValue: 6.209999999999999,
+    lineLow: 0.53685,
+    lineValue: 6.442200000000001,
     standsAside: true,
   },
   {
@@ -157,9 +162,9 @@ const INDEP_SPOTS: IndepSpot[] = [
     evs: { fold: 0.0, call: 2.7048000000000005, all_in: null },
     best: 'call',
     bestEv: 2.7048000000000005,
-    lineLow: 0.24368,
-    lineValue: 2.92416,
-    standsAside: true,
+    lineLow: 0.16324,
+    lineValue: 1.95888,
+    standsAside: false,
   },
   {
     spot: {
@@ -176,8 +181,8 @@ const INDEP_SPOTS: IndepSpot[] = [
     evs: { fold: 0.0, call: 5.080000000000001, all_in: 14.214999999999998 },
     best: 'all_in',
     bestEv: 14.214999999999998,
-    lineLow: 0.76638,
-    lineValue: 7.663799999999999,
+    lineLow: 0.76875,
+    lineValue: 7.6875,
     standsAside: false,
   },
   {
@@ -214,8 +219,8 @@ const INDEP_SPOTS: IndepSpot[] = [
     evs: { fold: 0.0, call: 2.0310000000000006, all_in: 0.5880000000000001 },
     best: 'call',
     bestEv: 2.0310000000000006,
-    lineLow: 0.70382,
-    lineValue: 6.33438,
+    lineLow: 0.71284,
+    lineValue: 6.41556,
     standsAside: true,
   },
 ];
@@ -227,9 +232,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|0|sb',
-    firstShare: 0.20921,
+    firstShare: 0.20399,
     foldCell: '0|sb',
-    fold: 0.01073,
+    fold: 0.01049,
   },
   {
     kind: 'raise',
@@ -238,9 +243,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|0|sb|1',
-    firstShare: 0.17773,
+    firstShare: 0.17215,
     foldCell: '0|sb|1',
-    fold: 0.0103,
+    fold: 0.01,
   },
   {
     kind: 'raise',
@@ -249,9 +254,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|0|sb|1',
-    firstShare: 0.17773,
+    firstShare: 0.17215,
     foldCell: '0|sb|1',
-    fold: 0.0103,
+    fold: 0.01,
   },
   {
     kind: 'raise',
@@ -260,9 +265,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|0|sb|2',
-    firstShare: 0.25643,
+    firstShare: 0.25073,
     foldCell: '0|sb|2',
-    fold: 0.0037,
+    fold: 0.00356,
   },
   {
     kind: 'raise',
@@ -271,9 +276,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|0|sb|2',
-    firstShare: 0.25643,
+    firstShare: 0.25073,
     foldCell: '0|sb|2',
-    fold: 0.0037,
+    fold: 0.00356,
   },
   {
     kind: 'raise',
@@ -282,9 +287,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|0|bb|0',
-    firstShare: 0.18481,
+    firstShare: 0.18332,
     foldCell: '0|bb',
-    fold: 0.00271,
+    fold: 0.00256,
   },
   {
     kind: 'raise',
@@ -293,9 +298,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|0|bb|1',
-    firstShare: 0.18932,
+    firstShare: 0.18896,
     foldCell: '0|bb|1',
-    fold: 0.00025,
+    fold: 0.00023,
   },
   {
     kind: 'raise',
@@ -304,9 +309,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|0|bb|1',
-    firstShare: 0.18932,
+    firstShare: 0.18896,
     foldCell: '0|bb|1',
-    fold: 0.00025,
+    fold: 0.00023,
   },
   {
     kind: 'raise',
@@ -315,9 +320,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|0|bb|2',
-    firstShare: 0.22536,
+    firstShare: 0.22137,
     foldCell: '0|bb|2',
-    fold: 0.00123,
+    fold: 0.00104,
   },
   {
     kind: 'raise',
@@ -326,9 +331,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|0|bb|2',
-    firstShare: 0.22536,
+    firstShare: 0.22137,
     foldCell: '0|bb|2',
-    fold: 0.00123,
+    fold: 0.00104,
   },
   {
     kind: 'raise',
@@ -337,9 +342,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|0|other|0',
-    firstShare: 0.20291,
+    firstShare: 0.20555,
     foldCell: '0|other|0',
-    fold: 0.07232,
+    fold: 0.07182,
   },
   {
     kind: 'raise',
@@ -348,9 +353,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|0|other|1',
-    firstShare: 0.30453,
+    firstShare: 0.31221,
     foldCell: '0|other|1',
-    fold: 0.00954,
+    fold: 0.0091,
   },
   {
     kind: 'raise',
@@ -359,9 +364,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|0|other|1',
-    firstShare: 0.30453,
+    firstShare: 0.31221,
     foldCell: '0|other|1',
-    fold: 0.00954,
+    fold: 0.0091,
   },
   {
     kind: 'raise',
@@ -370,9 +375,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|0|other|2',
-    firstShare: 0.27679,
+    firstShare: 0.28608,
     foldCell: '0|other|2',
-    fold: 0.01012,
+    fold: 0.01006,
   },
   {
     kind: 'raise',
@@ -381,9 +386,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|0|other|2',
-    firstShare: 0.27679,
+    firstShare: 0.28608,
     foldCell: '0|other|2',
-    fold: 0.01012,
+    fold: 0.01006,
   },
   {
     kind: 'raise',
@@ -392,9 +397,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|1|sb',
-    firstShare: 0.15481,
+    firstShare: 0.16324,
     foldCell: '1|sb',
-    fold: 0.30802,
+    fold: 0.30427,
   },
   {
     kind: 'raise',
@@ -403,9 +408,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|1|sb|1',
-    firstShare: 0.12256,
+    firstShare: 0.12972,
     foldCell: '1|sb|1',
-    fold: 0.33886,
+    fold: 0.33949,
   },
   {
     kind: 'raise',
@@ -414,9 +419,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|1|sb|1',
-    firstShare: 0.12256,
+    firstShare: 0.12972,
     foldCell: '1|sb|1',
-    fold: 0.33886,
+    fold: 0.33949,
   },
   {
     kind: 'raise',
@@ -425,9 +430,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|1|sb|2',
-    firstShare: 0.23262,
+    firstShare: 0.23594,
     foldCell: '1|sb|2',
-    fold: 0.22591,
+    fold: 0.21529,
   },
   {
     kind: 'raise',
@@ -436,9 +441,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|1|sb|2',
-    firstShare: 0.23262,
+    firstShare: 0.23594,
     foldCell: '1|sb|2',
-    fold: 0.22591,
+    fold: 0.21529,
   },
   {
     kind: 'raise',
@@ -447,9 +452,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|1|bb|0',
-    firstShare: 0.13177,
+    firstShare: 0.13655,
     foldCell: '1|bb',
-    fold: 0.30928,
+    fold: 0.3118,
   },
   {
     kind: 'raise',
@@ -458,9 +463,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|1|bb|1',
-    firstShare: 0.13284,
+    firstShare: 0.14037,
     foldCell: '1|bb|1',
-    fold: 0.32579,
+    fold: 0.32837,
   },
   {
     kind: 'raise',
@@ -469,9 +474,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|1|bb|1',
-    firstShare: 0.13284,
+    firstShare: 0.14037,
     foldCell: '1|bb|1',
-    fold: 0.32579,
+    fold: 0.32837,
   },
   {
     kind: 'raise',
@@ -480,9 +485,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|1|bb|2',
-    firstShare: 0.22038,
+    firstShare: 0.23049,
     foldCell: '1|bb|2',
-    fold: 0.23281,
+    fold: 0.23955,
   },
   {
     kind: 'raise',
@@ -491,9 +496,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|1|bb|2',
-    firstShare: 0.22038,
+    firstShare: 0.23049,
     foldCell: '1|bb|2',
-    fold: 0.23281,
+    fold: 0.23955,
   },
   {
     kind: 'raise',
@@ -502,9 +507,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|1|other|0',
-    firstShare: 0.19032,
+    firstShare: 0.19867,
     foldCell: '1|other|0',
-    fold: 0.45257,
+    fold: 0.44495,
   },
   {
     kind: 'raise',
@@ -513,9 +518,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|1|other|1',
-    firstShare: 0.29255,
+    firstShare: 0.30126,
     foldCell: '1|other|1',
-    fold: 0.16506,
+    fold: 0.16846,
   },
   {
     kind: 'raise',
@@ -524,9 +529,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|1|other|1',
-    firstShare: 0.29255,
+    firstShare: 0.30126,
     foldCell: '1|other|1',
-    fold: 0.16506,
+    fold: 0.16846,
   },
   {
     kind: 'raise',
@@ -535,9 +540,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|1|other|2',
-    firstShare: 0.33581,
+    firstShare: 0.3356,
     foldCell: '1|other|2',
-    fold: 0.12793,
+    fold: 0.13607,
   },
   {
     kind: 'raise',
@@ -546,9 +551,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|1|other|2',
-    firstShare: 0.33581,
+    firstShare: 0.3356,
     foldCell: '1|other|2',
-    fold: 0.12793,
+    fold: 0.13607,
   },
   {
     kind: 'raise',
@@ -557,9 +562,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|2|sb',
-    firstShare: 0.18126,
+    firstShare: 0.19034,
     foldCell: '2|sb',
-    fold: 0.6725,
+    fold: 0.67305,
   },
   {
     kind: 'raise',
@@ -568,9 +573,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|2|sb|1',
-    firstShare: 0.12513,
+    firstShare: 0.1331,
     foldCell: '2|sb|1',
-    fold: 0.71719,
+    fold: 0.71881,
   },
   {
     kind: 'raise',
@@ -579,9 +584,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|2|sb|1',
-    firstShare: 0.12513,
+    firstShare: 0.1331,
     foldCell: '2|sb|1',
-    fold: 0.71719,
+    fold: 0.71881,
   },
   {
     kind: 'raise',
@@ -590,9 +595,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|2|sb|2',
-    firstShare: 0.26688,
+    firstShare: 0.27229,
     foldCell: '2|sb|2',
-    fold: 0.61508,
+    fold: 0.60959,
   },
   {
     kind: 'raise',
@@ -601,9 +606,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|2|sb|2',
-    firstShare: 0.26688,
+    firstShare: 0.27229,
     foldCell: '2|sb|2',
-    fold: 0.61508,
+    fold: 0.60959,
   },
   {
     kind: 'raise',
@@ -612,9 +617,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|2|bb|0',
-    firstShare: 0.17156,
+    firstShare: 0.18158,
     foldCell: '2|bb|0',
-    fold: 0.76295,
+    fold: 0.76102,
   },
   {
     kind: 'raise',
@@ -623,9 +628,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|2|bb|1',
-    firstShare: 0.16716,
+    firstShare: 0.17298,
     foldCell: '2|bb|1',
-    fold: 0.70476,
+    fold: 0.70737,
   },
   {
     kind: 'raise',
@@ -634,9 +639,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|2|bb|1',
-    firstShare: 0.16716,
+    firstShare: 0.17298,
     foldCell: '2|bb|1',
-    fold: 0.70476,
+    fold: 0.70737,
   },
   {
     kind: 'raise',
@@ -645,9 +650,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|2|bb|2',
-    firstShare: 0.25966,
+    firstShare: 0.26197,
     foldCell: '2|bb|2',
-    fold: 0.64644,
+    fold: 0.63281,
   },
   {
     kind: 'raise',
@@ -656,9 +661,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|2|bb|2',
-    firstShare: 0.25966,
+    firstShare: 0.26197,
     foldCell: '2|bb|2',
-    fold: 0.64644,
+    fold: 0.63281,
   },
   {
     kind: 'raise',
@@ -667,9 +672,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|2|other|0',
-    firstShare: 0.29746,
+    firstShare: 0.30849,
     foldCell: '2|other|0',
-    fold: 0.52233,
+    fold: 0.52544,
   },
   {
     kind: 'raise',
@@ -678,9 +683,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|2|other|1',
-    firstShare: 0.41651,
+    firstShare: 0.42699,
     foldCell: '2|other|1',
-    fold: 0.48047,
+    fold: 0.46857,
   },
   {
     kind: 'raise',
@@ -689,9 +694,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|2|other|1',
-    firstShare: 0.41651,
+    firstShare: 0.42699,
     foldCell: '2|other|1',
-    fold: 0.48047,
+    fold: 0.46857,
   },
   {
     kind: 'raise',
@@ -700,9 +705,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|2|other|2',
-    firstShare: 0.46378,
+    firstShare: 0.46804,
     foldCell: '2|other|2',
-    fold: 0.36416,
+    fold: 0.36683,
   },
   {
     kind: 'raise',
@@ -711,9 +716,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|2|other|2',
-    firstShare: 0.46378,
+    firstShare: 0.46804,
     foldCell: '2|other|2',
-    fold: 0.36416,
+    fold: 0.36683,
   },
   {
     kind: 'raise',
@@ -722,9 +727,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|3|sb',
-    firstShare: 0.17293,
+    firstShare: 0.17906,
     foldCell: '3|sb',
-    fold: 0.85778,
+    fold: 0.86798,
   },
   {
     kind: 'raise',
@@ -733,9 +738,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|3|sb|1',
-    firstShare: 0.19666,
+    firstShare: 0.20094,
     foldCell: '3|sb',
-    fold: 0.85778,
+    fold: 0.86798,
   },
   {
     kind: 'raise',
@@ -744,9 +749,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|3|sb|1',
-    firstShare: 0.19666,
+    firstShare: 0.20094,
     foldCell: '3|sb',
-    fold: 0.85778,
+    fold: 0.86798,
   },
   {
     kind: 'raise',
@@ -755,9 +760,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|3|sb|2',
-    firstShare: 0.16703,
+    firstShare: 0.1718,
     foldCell: '3|sb|2',
-    fold: 0.9106,
+    fold: 0.92086,
   },
   {
     kind: 'raise',
@@ -766,9 +771,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|3|sb|2',
-    firstShare: 0.16703,
+    firstShare: 0.1718,
     foldCell: '3|sb|2',
-    fold: 0.9106,
+    fold: 0.92086,
   },
   {
     kind: 'raise',
@@ -777,9 +782,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|3|bb|0',
-    firstShare: 0.26711,
+    firstShare: 0.2545,
     foldCell: '3|bb',
-    fold: 0.8433,
+    fold: 0.84909,
   },
   {
     kind: 'raise',
@@ -788,9 +793,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|3|bb|1',
-    firstShare: 0.18012,
+    firstShare: 0.18374,
     foldCell: '3|bb|1',
-    fold: 0.83956,
+    fold: 0.84793,
   },
   {
     kind: 'raise',
@@ -799,9 +804,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|3|bb|1',
-    firstShare: 0.18012,
+    firstShare: 0.18374,
     foldCell: '3|bb|1',
-    fold: 0.83956,
+    fold: 0.84793,
   },
   {
     kind: 'raise',
@@ -810,9 +815,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|3|bb|2',
-    firstShare: 0.18652,
+    firstShare: 0.19515,
     foldCell: '3|bb|2',
-    fold: 0.877,
+    fold: 0.88105,
   },
   {
     kind: 'raise',
@@ -821,9 +826,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|3|bb|2',
-    firstShare: 0.18652,
+    firstShare: 0.19515,
     foldCell: '3|bb|2',
-    fold: 0.877,
+    fold: 0.88105,
   },
   {
     kind: 'raise',
@@ -832,9 +837,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.2,
     size: 0,
     rangeCell: 'raise|3|other|0',
-    firstShare: 0.26705,
+    firstShare: 0.26769,
     foldCell: '3|other',
-    fold: 0.69147,
+    fold: 0.68658,
   },
   {
     kind: 'raise',
@@ -843,9 +848,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 2.6,
     size: 1,
     rangeCell: 'raise|3|other|1',
-    firstShare: 0.32525,
+    firstShare: 0.34081,
     foldCell: '3|other',
-    fold: 0.69147,
+    fold: 0.68658,
   },
   {
     kind: 'raise',
@@ -854,9 +859,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.0,
     size: 1,
     rangeCell: 'raise|3|other|1',
-    firstShare: 0.32525,
+    firstShare: 0.34081,
     foldCell: '3|other',
-    fold: 0.69147,
+    fold: 0.68658,
   },
   {
     kind: 'raise',
@@ -865,9 +870,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 3.4,
     size: 2,
     rangeCell: 'raise|3|other|2',
-    firstShare: 0.47464,
+    firstShare: 0.4782,
     foldCell: '3|other|2',
-    fold: 0.67722,
+    fold: 0.68191,
   },
   {
     kind: 'raise',
@@ -876,9 +881,9 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: 5.0,
     size: 2,
     rangeCell: 'raise|3|other|2',
-    firstShare: 0.47464,
+    firstShare: 0.4782,
     foldCell: '3|other|2',
-    fold: 0.67722,
+    fold: 0.68191,
   },
   {
     kind: 'jam',
@@ -887,7 +892,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|0|sb',
-    firstShare: 0.21172,
+    firstShare: 0.21655,
   },
   {
     kind: 'jam',
@@ -896,7 +901,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|0|bb',
-    firstShare: 0.19977,
+    firstShare: 0.20412,
   },
   {
     kind: 'jam',
@@ -905,7 +910,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|0|other',
-    firstShare: 0.24641,
+    firstShare: 0.25907,
   },
   {
     kind: 'jam',
@@ -914,7 +919,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|1|sb',
-    firstShare: 0.18798,
+    firstShare: 0.19203,
   },
   {
     kind: 'jam',
@@ -923,7 +928,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|1|bb',
-    firstShare: 0.18524,
+    firstShare: 0.18959,
   },
   {
     kind: 'jam',
@@ -932,7 +937,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|1|other',
-    firstShare: 0.21875,
+    firstShare: 0.22695,
   },
   {
     kind: 'jam',
@@ -941,7 +946,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|2',
-    firstShare: 0.32234,
+    firstShare: 0.31845,
   },
   {
     kind: 'jam',
@@ -950,7 +955,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|2',
-    firstShare: 0.32234,
+    firstShare: 0.31845,
   },
   {
     kind: 'jam',
@@ -959,7 +964,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam|2|other',
-    firstShare: 0.36013,
+    firstShare: 0.36373,
   },
   {
     kind: 'jam',
@@ -968,7 +973,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam',
-    firstShare: 0.2137,
+    firstShare: 0.22365,
   },
   {
     kind: 'jam',
@@ -977,7 +982,7 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam',
-    firstShare: 0.2137,
+    firstShare: 0.22365,
   },
   {
     kind: 'jam',
@@ -986,53 +991,64 @@ const INDEP_CELLS: IndepCell[] = [
     ratio: null,
     size: null,
     rangeCell: 'jam',
-    firstShare: 0.2137,
+    firstShare: 0.22365,
   },
 ];
 const INDEP_REALISATION: Array<{ ip: boolean; spr: number; cell: string; r: number }> = [
-  { ip: true, spr: 0.4, cell: 'ip|0', r: 0.77716 },
-  { ip: true, spr: 1.5, cell: 'ip|1', r: 0.82392 },
-  { ip: true, spr: 2.0, cell: 'ip|1', r: 0.82392 },
-  { ip: true, spr: 4.0, cell: 'ip|2', r: 0.86219 },
-  { ip: true, spr: 9.0, cell: 'ip', r: 0.85033 },
-  { ip: false, spr: 0.4, cell: 'oop|0', r: 0.79475 },
-  { ip: false, spr: 1.5, cell: 'oop|1', r: 0.69825 },
-  { ip: false, spr: 2.0, cell: 'oop|1', r: 0.69825 },
-  { ip: false, spr: 4.0, cell: 'oop|2', r: 0.79089 },
-  { ip: false, spr: 9.0, cell: 'oop', r: 0.76112 },
+  { ip: true, spr: 0.4, cell: 'ip|0', r: 0.80093 },
+  { ip: true, spr: 1.5, cell: 'ip|1', r: 0.826 },
+  { ip: true, spr: 2.0, cell: 'ip|1', r: 0.826 },
+  { ip: true, spr: 4.0, cell: 'ip|2', r: 0.8066 },
+  { ip: true, spr: 9.0, cell: 'ip', r: 0.85835 },
+  { ip: false, spr: 0.4, cell: 'oop|0', r: 0.73869 },
+  { ip: false, spr: 1.5, cell: 'oop|1', r: 0.65993 },
+  { ip: false, spr: 2.0, cell: 'oop|1', r: 0.65993 },
+  { ip: false, spr: 4.0, cell: 'oop|2', r: 0.81743 },
+  { ip: false, spr: 9.0, cell: 'oop', r: 0.73185 },
 ];
 const INDEP_LINES: Array<{ depth: number; place: number; low: number | null }> = [
   { depth: 10, place: 0.005, low: null },
   { depth: 10, place: 0.03, low: null },
   { depth: 10, place: 0.07, low: null },
   { depth: 10, place: 0.3, low: null },
-  { depth: 20, place: 0.005, low: 0.76638 },
-  { depth: 20, place: 0.03, low: 0.64206 },
+  { depth: 20, place: 0.005, low: 0.76875 },
+  { depth: 20, place: 0.03, low: 0.63937 },
   { depth: 20, place: 0.07, low: null },
   { depth: 20, place: 0.3, low: null },
-  { depth: 30, place: 0.005, low: 0.70382 },
-  { depth: 30, place: 0.03, low: 0.17097 },
+  { depth: 30, place: 0.005, low: 0.71284 },
+  { depth: 30, place: 0.03, low: 0.19808 },
   { depth: 30, place: 0.07, low: null },
   { depth: 30, place: 0.3, low: null },
-  { depth: 55, place: 0.005, low: 0.5175 },
-  { depth: 55, place: 0.03, low: 0.24368 },
+  { depth: 55, place: 0.005, low: 0.53685 },
+  { depth: 55, place: 0.03, low: 0.16324 },
   { depth: 55, place: 0.07, low: null },
   { depth: 55, place: 0.3, low: null },
-  { depth: 69.9, place: 0.005, low: 0.5175 },
-  { depth: 69.9, place: 0.03, low: 0.24368 },
+  { depth: 69.9, place: 0.005, low: 0.53685 },
+  { depth: 69.9, place: 0.03, low: 0.16324 },
   { depth: 69.9, place: 0.07, low: null },
   { depth: 69.9, place: 0.3, low: null },
-  { depth: 70, place: 0.005, low: 0.3997 },
+  { depth: 70, place: 0.005, low: 0.54042 },
   { depth: 70, place: 0.03, low: null },
   { depth: 70, place: 0.07, low: null },
   { depth: 70, place: 0.3, low: null },
-  { depth: 120, place: 0.005, low: 0.3997 },
+  { depth: 120, place: 0.005, low: 0.54042 },
   { depth: 120, place: 0.03, low: null },
   { depth: 120, place: 0.07, low: null },
   { depth: 120, place: 0.3, low: null },
 ];
 
 type Shape = 'fold' | 'call' | 'all_in' | 'raise';
+/** Every combo of a class as a card string (pairs 6, suited 4, offsuit 12). */
+const combosOfClass = (cls: string): string[] => {
+  const S = ['c', 'd', 'h', 's'];
+  const out: string[] = [];
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      if (cls.length === 2 ? j <= i : cls.endsWith('s') ? j !== i : j === i) continue;
+      out.push(`${cls[0]}${S[i]}${cls[1]}${S[j]}`);
+    }
+  return out;
+};
 const comboOf = (cls: string) =>
   cls.length === 2
     ? `${cls[0]}c${cls[1]}d`
@@ -1188,7 +1204,10 @@ const HAND_828881F8: RaiseDefenceSpotSpec = {
   spotsPaid: 133,
 };
 const SAMPLE = HOLDEM_CLASSES.filter((_, i) => i % 6 === 0);
-const PREMIUM = ['AA', 'KK', 'QQ', 'AKs', 'AKo', 'JJ', 'AQs'];
+const STRONG = ['AA', 'KK', 'QQ', 'AKs', 'AKo'];
+/** Top hands the option does price (the stand-aside test is reached with them). */
+const NEAR = ['JJ', 'TT', 'AQs', 'AQo', 'AJs', 'KQs'];
+const NOT_STRONG = SAMPLE.filter((c) => !STRONG.includes(c));
 const GRID: Array<[number, number, number, number, number]> = [
   [30, 5, 2.2, 9, 7],
   [22, 7, 2.1, 8, 6.5],
@@ -1320,7 +1339,54 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
         expect(on.pend).toBeNull();
       }
   }, 300_000);
-  it('B1: fold / call / all in, the best action and the stand-aside test equal the independent calculation (reraise22/job/indep.py)', () => {
+  it('B3c: aces, kings, queens and ace-king are never touched: every handed answer stands, no priced verdict, at every node', () => {
+    expect([...RERAISED_OPENER_STRONG_HANDS].sort()).toEqual([...STRONG].sort());
+    let nodes = 0;
+    for (const [depth, opener, open, reraiser, to] of GRID)
+      for (const cls of STRONG)
+        for (const cards of combosOfClass(cls)) {
+          const { gs, player } = buildRaiseDefenceSpot(
+            reraiseSpot(depth, opener, open, reraiser, to, cards)
+          );
+          expect(reraisedOpenerIsStrongHand(player.cards as never), cards).toBe(true);
+          const handed = possibleOffAnswers(gs, player);
+          const on = handed.map((d) => {
+            const out = reference(d, gs, player, { [OPT]: true });
+            expect(openerReraiseOfLastDecision(), `${cards} ${depth}`).toBeNull();
+            expect(openerReraiseUnpricedOfLastDecision(), `${cards} ${depth}`).toBe('strong_hand');
+            return out;
+          });
+          expect(on, `${cards} ${depth}`).toEqual(handed);
+          expect(classifyFinalStep(handed, on), `${cards} ${depth}`).toBe('pass_through');
+          nodes++;
+        }
+    expect(nodes).toBe(GRID.length * 34);
+    // every other class is not a strong hand
+    for (const cls of HOLDEM_CLASSES.filter((c) => !STRONG.includes(c)))
+      expect(
+        reraisedOpenerIsStrongHand(
+          buildRaiseDefenceSpot(reraiseSpot(30, 5, 2.2, 9, 7, comboOf(cls))).player.cards as never
+        ),
+        cls
+      ).toBe(false);
+  });
+  it('B3c: through HorseLogic.decide a strong hand answers as the option-off engine on seeds 1, 7, 42 and fires only its own strong-hand receipt', () => {
+    for (const [depth, opener, open, reraiser, to] of GRID)
+      for (const cls of STRONG)
+        for (const seed of [1, 7, 42]) {
+          const spec = reraiseSpot(depth, opener, open, reraiser, to, comboOf(cls));
+          const off = run(spec, {}, seed);
+          const on = run(spec, { [OPT]: true }, seed);
+          expect([on.action, on.amount], `${cls} ${depth} seed ${seed}`).toEqual([
+            off.action,
+            off.amount,
+          ]);
+          expect(on.pend).toBeNull();
+          expect(on.fires).toContain(`${OWN}strong_hand_seen`);
+          expect(on.fires.filter((x) => x.startsWith(OWN))).toEqual([`${OWN}strong_hand_seen`]);
+        }
+  }, 600_000);
+  it('B1: fold / call / all in, the best action and the stand-aside test equal the independent calculation (reraise22b/job/indep.py)', () => {
     let aside = 0;
     for (const s of INDEP_SPOTS) {
       const evs = openerReraiseEvs({
@@ -1389,7 +1455,7 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
     let one = 0;
     let aside = 0;
     for (const [depth, opener, open, reraiser, to] of GRID)
-      for (const cls of [...PREMIUM, ...SAMPLE.slice(0, 14)]) {
+      for (const cls of [...NEAR, ...NOT_STRONG.slice(0, 14)]) {
         const { gs, player } = buildRaiseDefenceSpot(
           reraiseSpot(depth, opener, open, reraiser, to, comboOf(cls))
         );
@@ -1438,7 +1504,7 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
     let aside = 0;
     let priced = 0;
     for (const [depth, opener, open, reraiser, to] of GRID)
-      for (const cls of [...PREMIUM.slice(0, 4), ...SAMPLE.slice(0, 8)]) {
+      for (const cls of [...NEAR.slice(0, 4), ...NOT_STRONG.slice(0, 8)]) {
         const spec = reraiseSpot(depth, opener, open, reraiser, to, comboOf(cls));
         const a = run(spec, { [OPT]: true }, 1);
         if (!a.fires.includes(`${OWN}priced_seen`)) continue;

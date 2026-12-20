@@ -15457,6 +15457,7 @@ function holdemOpenerReraiseFinal(
   if (tele && bySize) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'unpriced') noteFire('holdem_tournament_reraised_opener_unpriced_seen');
+    if (why === 'strong_hand') noteFire('holdem_tournament_reraised_opener_strong_hand_seen');
     if (orr) {
       noteFire('holdem_tournament_reraised_opener_priced_seen');
       if (orr.bubble > 1) noteFire('holdem_tournament_reraised_opener_prize_zone_seen');

@@ -59,6 +59,11 @@
  *     WHATEVER it is. The test reads the state only, never the handed answer, so on every seed the answer there is the
  *     option-off answer (the reraise20 leak kept the 4-bet and re-priced the other answers at the same state). The
  *     every-answer option replaced those 4-bets with a call: -6.1 +/- 2.2 bb each (n 182, two days).
+ *  4. IT NEVER TOUCHES ACES, KINGS, QUEENS OR ACE-KING (reraisedOpenerIsStrongHand; lead-24 worker reraise22b,
+ *     2026-12-20, lead-23 ruling): the handed answer stands, whatever it is, with no priced verdict.
+ * The tables are fitted with two more source fixes (data file header): each re-raise is counted as the prior before card
+ * removal (the engine removes the Horse's cards itself), and the call's realisation is fitted on results with the
+ * all-in run-out luck removed (held-out Dec 14-18: +0.154 +/- 0.240 bb overall, -0.290 +/- 0.214 at low stack-to-pot).
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -388,6 +393,22 @@ export function reraisedOpenerHandPlace(cards: readonly Card[]): number | null {
   return i < 0 ? null : CLASS_PLACE[i];
 }
 
+/** The hands the second successor never touches (aces, kings, queens, ace-king suited and offsuit). */
+export const RERAISED_OPENER_STRONG_HANDS: ReadonlySet<string> = new Set([
+  'AA',
+  'KK',
+  'QQ',
+  'AKs',
+  'AKo',
+]);
+
+/** True when the Horse's two cards are one of RERAISED_OPENER_STRONG_HANDS (false for anything else). */
+export function reraisedOpenerIsStrongHand(cards: readonly Card[]): boolean {
+  if (cards.length !== 2) return false;
+  const cls = holdemClassOf(cards[0], cards[1]);
+  return cls !== null && RERAISED_OPENER_STRONG_HANDS.has(cls);
+}
+
 const VOLUNTARY_ACTIONS = new Set(['fold', 'call', 'check', 'bet', 'raise', 'all_in']);
 
 /**
@@ -460,13 +481,17 @@ export interface OpenerReraisePending {
 }
 let pending: OpenerReraisePending | null = null;
 /** Why the last decision on the node was not priced (receipts only; HorseLogic fires them by their literal keys). */
-let unpricedWhy: 'kept_raise' | 'unpriced' | null = null;
+let unpricedWhy: 'kept_raise' | 'unpriced' | 'strong_hand' | null = null;
 export function clearOpenerReraisePending(): void {
   pending = null;
   unpricedWhy = null;
 }
 /** The node was reached but not priced: a non-all-in 4-bet kept, or no range or equity (receipts only). */
-export function openerReraiseUnpricedOfLastDecision(): 'kept_raise' | 'unpriced' | null {
+export function openerReraiseUnpricedOfLastDecision():
+  | 'kept_raise'
+  | 'unpriced'
+  | 'strong_hand'
+  | null {
   return unpricedWhy;
 }
 /** The priced verdict of the last decision, for receipts, the grade and tests; read only. */
@@ -539,6 +564,13 @@ export function holdemOpenerReraiseReference(
   // The second successor: the exact public line only (a limper who re-raises loses his limp in preflopRoles below).
   const line = bySize ? reraisedOpenerExactLine(history, player.seat, bb) : null;
   if (bySize && line === null) return decision;
+  // The second successor never touches aces, kings, queens or ace-king: the handed answer stands, whatever it is, with
+  // no priced verdict (a test on the Horse's own cards, never on the handed answer; lead-23 ruling 2026-12-18: the
+  // every-answer option replaced those 4-bets with a call at -6.1 +/- 2.2 bb each, n 182).
+  if (bySize && reraisedOpenerIsStrongHand(player.cards as Card[])) {
+    unpricedWhy = 'strong_hand';
+    return decision;
+  }
   const raiser = gs.players.find((p) => p.seat === raises[1].seat);
   if (!raiser || raiser.is_folded) return decision;
   const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
@@ -684,7 +716,9 @@ export function holdemOpenerReraiseReference(
       return decision;
     }
     const out = everyAnswer(decision, offShape, best, { ...shared, call, legal });
-    if (pending) pending = { ...pending, ...shared, stoodAside: false };
+    // everyAnswer sets the module's pending verdict; read it back through its accessor (control flow cannot see that write)
+    const priced = openerReraiseOfLastDecision();
+    if (priced) pending = { ...priced, ...shared, stoodAside: false };
     return out;
   }
   if (every)
