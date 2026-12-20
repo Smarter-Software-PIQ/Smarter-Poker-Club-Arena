@@ -136,3 +136,17 @@ describe('texting a number in the Club Message', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 });
+
+it('reserves a full touch target for each SMS link above the staff edit surface', () => {
+  const css = readFileSync(resolve('src/components/lobby/LobbyClubMessageRow.css'), 'utf8');
+  expect(css).toMatch(
+    /@media \(any-pointer: coarse\)\s*{\s*\.lobby-club-message__sms\s*{[^}]*min-height:\s*44px;/
+  );
+  render(
+    <LobbyClubMessageRow clubId="kings" message="Text 708-886-3172 or 312-555-0123" canEdit />
+  );
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+    'sms:+17088863172',
+    'sms:+13125550123',
+  ]);
+});
