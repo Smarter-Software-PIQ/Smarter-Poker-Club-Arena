@@ -45,6 +45,7 @@ import { installRealtimeSessionGuard } from './support/realtimeSessionGuard';
 import {
   certifyMobileLiveTableLayout,
   readMobileTableLayout,
+  waitForMobileAvatarGrowth,
 } from './support/mobileLiveTableLayout';
 import { test, expect } from '@playwright/test';
 import { chromium } from 'playwright';
@@ -5931,6 +5932,39 @@ test.describe('cold observer canvases (2-9 seats)', () => {
               });
             }
             await page.unroute('http://spectator.fixture/');
+          }
+          if (spectatorSeats === 9 && spectatorBatch === 'viewport 4') {
+            // A decoded portrait may still refuse the separate canvas read.
+            // One such chair once left the entire ring without its paint.
+            await page.setViewportSize({ width: 600, height: 1189 });
+            const names = [...Array(8).fill('vip_wolf@2x.webp'), 'free_fox@2x.webp'];
+            let refused = false;
+            page.on('requestfailed', (request) => {
+              if (request.url().includes('/avatars/table/free_fox')) refused = true;
+            });
+            await page.route('**/avatars/table/free_fox*', (route) => {
+              return route.fulfill({
+                body: avatar,
+                contentType: 'image/webp',
+                headers: { 'access-control-allow-origin': 'https://different.invalid' },
+              });
+            });
+            await page.route('http://spectator.fixture/', (route) =>
+              route.fulfill({
+                contentType: 'text/html',
+                body: `<html data-spectator="true" data-seats="9" data-cards="2" data-villain-cards="2" data-revealed="false" data-avatar-names="${names.join(',')}" data-action-pills="none" data-bets="none"><head><style>${realCss}</style></head><body><div id="root"></div></body></html>`,
+              })
+            );
+            await page.goto('http://spectator.fixture/');
+            await page.addScriptTag({
+              content: built.outputFiles.find((f) => f.path.endsWith('.js'))!.text,
+            });
+            await expect(page.locator('.seat__avatar-img')).toHaveCount(9);
+            await expect(
+              page.locator('.seat__avatar--bust[style*="--sp-mobile-art-scale"]')
+            ).toHaveCount(9);
+            expect(refused).toBe(true);
+            await waitForMobileAvatarGrowth(page);
           }
           if (spectatorSeats === 6) {
             // A 320 x 568 spectator uses a 600 x 1065 layout viewport.

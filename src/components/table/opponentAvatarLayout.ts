@@ -17,6 +17,7 @@ type Alpha = {
   bottom: number;
   bands?: Alpha[];
   spans?: Alpha[];
+  boundsOnly?: boolean;
 };
 type Box = { left: number; top: number; width: number; height: number };
 export type OpponentAvatarState = {
@@ -1107,7 +1108,18 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
         }
       : null;
   };
-  const recordResolved = (result: Alpha | null) => {
+  // A decoded, visible portrait can deny canvas reads. That is final for
+  // this source, not an image still loading. Reserve the entire image
+  // footprint (including every transparent gap) so one blocked outline
+  // cannot leave every other chair waiting for metadata forever.
+  const wholeImage = { left: 0, top: 0, right: 1, bottom: 1 };
+  const recordResolved = (outline: Alpha | null) => {
+    const result = outline ?? {
+      ...wholeImage,
+      boundsOnly: true,
+      bands: [wholeImage],
+      spans: [wholeImage],
+    };
     if (resolvedMetadata.size >= 256)
       resolvedMetadata.delete(resolvedMetadata.keys().next().value!);
     resolvedMetadata.set(source, result);
@@ -1695,7 +1707,12 @@ export function createOpponentAvatarLayout(
       if (!own) continue;
       const ownSlot = slotHeight(avatar);
       const ceiling = heroSlot > 0 && ownSlot > 0 ? heroSlot / ownSlot : Infinity;
-      const factor = Math.min(target / subject(image, own, false).height, ceiling);
+      // A conservative collision rectangle includes transparent padding.
+      // It cannot measure the character. Match the declared seat diameter.
+      const factor =
+        own.boundsOnly && Number.isFinite(ceiling)
+          ? ceiling
+          : Math.min(target / subject(image, own, false).height, ceiling);
       const value = factor.toFixed(6);
       if (avatar.style.getPropertyValue('--sp-opponent-art-scale') !== value) {
         avatar.style.setProperty('--sp-opponent-art-scale', value);
