@@ -1,3 +1,4 @@
+import { scrollToEleventhPlayer } from './support/rosterScroll';
 import AxeBuilder from '@axe-core/playwright';
 import { redactedConsoleFailure } from './support/redactedConsoleFailure';
 import {
@@ -709,12 +710,7 @@ test.describe('Production Kings Club Players', () => {
     // Production must keep the roster window bounded and update its slice
     // after a real scroll, without replacing the exact DOM return position.
     await expect.poll(() => directory.getByRole('listitem').count()).toBeLessThanOrEqual(16);
-    await viewport.evaluate((node) => {
-      const rows = node.querySelectorAll<HTMLElement>('[role="listitem"]');
-      const pitch = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top;
-      node.scrollTop = Math.ceil(10 * pitch);
-      node.dispatchEvent(new Event('scroll'));
-    });
+    await viewport.evaluate(scrollToEleventhPlayer);
     await expect
       .poll(() => directory.getByRole('listitem').first().getAttribute('aria-posinset'))
       .toBe('6');

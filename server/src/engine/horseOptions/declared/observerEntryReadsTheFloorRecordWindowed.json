@@ -1,0 +1,77 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "observerEntryReadsTheFloorRecordWindowed",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker styleB24 2026-12-20 (Half B of onerecord23's audit; bars styleB24/BARS-B.md sha256 ff36907a...a359; measurement styleB24/MEASURE.md). Default off (read === true). Every game and format: a decision read the fold-vs-aggression rate, the vpip rate and the probe tally of an opponent from the deciding Horse's own per-worker observer entry (median 6 hands on the opponent on Dec 17, none for 12.6% of pairs), even when the floor had seen him many times; a lifetime sum is not the cure (#12717 failed its grade). Only while the option is switched on (no ungated load): every worker files every completed hand once into an entry-read floor (per player x game x format, the newest 400 hands within 24 h of six counters computed by the engine's own observer learning; own tables and the mirror through the completed-hand learner, a boot seed of the newest floor hands of the last 24 h, at most 60,000). On: those three reads take each seated player's window as of the decision's own time (fold-vs-aggression and vpip: newest 100 floor hands within 24 h; probe tally: newest 400), windows measured per read family on Dec 4-20 floor hands with a held-out half (+3.2 / +4.5 / +2.5 SE better prediction of next behaviour than today's read). Same estimators and thresholds; every other read unchanged; no database read on the decision path. Independent of styleEvidenceIsTheSameOnEveryWorker.",
+    "since": "2026-12-20",
+    "consumer": "horseDecision/observerReads.ts run + horseDecision/entryReadFloor.ts + HorseMind foldVsAggressionRate / vpipRateOf / probeTallyOf (observerEntryReadsTheFloorRecordWindowed)",
+    "receipts": [
+      {
+        "key": "entry_read_floor_seeded",
+        "consumer": "services/HorseExploitHydrator.ts seedEntryReadFloorFromFloorHands (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "a worker read the newest floor hands of the last 24 h and seeded its entry-read floor (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_seed_stopped_budget",
+        "consumer": "services/HorseExploitHydrator.ts seedEntryReadFloorFromFloorHands (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "the entry-read floor's seed read stopped on its 60 s budget and seeded what it had read (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_seed_stopped_query",
+        "consumer": "services/HorseExploitHydrator.ts seedEntryReadFloorFromFloorHands (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "the entry-read floor's seed read stopped on a query error and seeded what it had read (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_seed_stopped_page",
+        "consumer": "services/HorseExploitHydrator.ts seedEntryReadFloorFromFloorHands (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "the entry-read floor's seed read stopped on an invalid page and seeded what it had read (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_armed_after_ready",
+        "consumer": "horseDecision/workerRuntime.ts entryReadFloorArming (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "the option was switched on after this worker's READY, so its entry-read floor seed started then; until it finished decisions read today's values (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_learn_unavailable",
+        "consumer": "horseDecision/workerRuntime.ts createPersistedMemoryLearner (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "filing one completed hand into the entry-read floor failed; the observation itself went on (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      },
+      {
+        "key": "entry_read_floor_read_unavailable",
+        "consumer": "horseDecision/workerRuntime.ts (observerEntryReadsTheFloorRecordWindowed)",
+        "note": "building a decision's entry-read floor windows failed; the decision read today's values (observerEntryReadsTheFloorRecordWindowed, only while the option is switched on)",
+        "since": "2026-12-20"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["entry_floor_read", "entry_floor_read_differs", "entry_floor_read_seeding"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its per-decision receipts (entry_floor_read, entry_floor_read_differs, entry_floor_read_seeding) are decision-record rule receipts, and its counters fire only while the option is switched on"
+  },
+  "league": [
+    {
+      "name": "{variant}_observer_entry_reads_the_floor_record_windowed",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "observerEntryReadsTheFloorRecordWindowed": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/horseDecision/observerEntryReadsTheFloorRecordWindowed.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/entryReadFloor.ts": "the entry-read floor of observerEntryReadsTheFloorRecordWindowed (styleB24, 2026-12-20): per-worker per-hand deltas of six observer counters and the as-of window view; read by HorseMind through the decision's own state",
+    "src/engine/horseDecision/entryReadFloorReceipt.ts": "the per-hand receipt mark of observerEntryReadsTheFloorRecordWindowed; HorseLogic takes only the mark (telemetry, never the action)"
+  }
+}

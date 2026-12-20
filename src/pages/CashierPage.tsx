@@ -10,6 +10,7 @@ import {
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  closeFailedWalletSend,
   releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 import CashierConservationReport from '../components/wallet/CashierConservationReport';
@@ -1957,7 +1958,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
               ...sendArgs,
               p_op_id: sendOpIdRef.current,
             });
-            if (rpcRes.error) throw rpcRes.error;
+            if (rpcRes.error) {
+              if (await closeFailedWalletSend(operation, rpcRes.error.code))
+                throw new Error('Send Closed. No Chips Were Sent');
+              throw rpcRes.error;
+            }
             const sendData = rpcRes.data;
             const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
               success?: boolean;
