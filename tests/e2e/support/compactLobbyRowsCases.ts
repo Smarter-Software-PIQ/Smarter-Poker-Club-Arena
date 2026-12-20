@@ -3,6 +3,34 @@ import { readFileSync } from 'node:fs';
 import { lobbyRowsBundle, serveFixtureArtwork } from './fixtureBundle';
 
 export function registerCompactLobbyRowsCases() {
+  test('illustrated cash panels receive their own clicks on desktop and phone', async ({
+    page,
+  }) => {
+    const bundle = await lobbyRowsBundle();
+    const sheets = ['LobbyTable', 'CompactLobbyRows', 'PremiumMttRows', 'ClubLobbyDesign']
+      .map((name) => readFileSync(`src/components/lobby/${name}.css`, 'utf8'))
+      .join('\n');
+    await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+    await serveFixtureArtwork(page, bundle);
+    for (const width of [1440, 393]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.setContent(
+        `<base href="https://fixture.invalid/"><style>*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
+      );
+      await page.addScriptTag({ content: bundle.script });
+      for (const id of ['fixture-classic', 'fixture-madness']) {
+        const row = page.locator(`tr[data-board-scene] + tr[data-id="${id}"]:visible`);
+        await row.locator('.lt-fav').click({ timeout: 4000 });
+        await expect(page.locator('body')).toHaveAttribute('data-favorite', id);
+        await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
+        await row.click({ timeout: 4000 });
+        await expect(page.locator('body')).toHaveAttribute('data-selected', 'true');
+        await page.evaluate(() => {
+          delete document.body.dataset.selected;
+        });
+      }
+    }
+  });
   test('premium cash Details is contained by its own row and favorites remain separate', async ({
     page,
   }) => {
