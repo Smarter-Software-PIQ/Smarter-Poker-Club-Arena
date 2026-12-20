@@ -16,6 +16,8 @@ import { join, resolve } from 'node:path';
 import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
 import {
   DEFAULT_POKER_AVATAR_URL,
+  assignedPokerAvatar,
+  OFFLINE_POKER_AVATAR,
   generateAvatarSvg,
   generateDefaultAvatar,
   getAvatarWithFallback,
@@ -34,6 +36,20 @@ const readSrc = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
 const NINJA_URL = `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`;
 
 describe('Avatar default & no-legacy-letter-avatar hardening', () => {
+  it('keeps the same free portrait for each player across missing, initial and identicon reads', () => {
+    const id = '10000000-0000-4000-8000-00000000000c';
+    expect(assignedPokerAvatar(id)).toBe('/avatars/table/free_lion@2x.webp');
+    for (const value of [
+      null,
+      '  ',
+      'S',
+      'https://ui-avatars.com/api/?name=S',
+      generateAvatarSvg(id, 'S'),
+    ]) {
+      expect(getAvatarWithFallback(value, id, 'S')).toContain(assignedPokerAvatar(id));
+    }
+    expect(getAvatarWithFallback('/avatars/table/free_ninja@2x.webp', id, 'S')).toBe(NINJA_URL);
+  });
   it('routes every empty or legacy letter-monogram input to Shadow Ninja without breaking Quick Avatars', () => {
     expect(DEFAULT_POKER_AVATAR_URL).toBe('/avatars/table/free_ninja@2x.webp');
     const legacy = generateAvatarSvg('u-1', 'Slacky');
@@ -150,8 +166,11 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
 
     // Second error (e.g. offline device) stops retrying rather than looping or drawing letters
     handleAvatarImageError({ currentTarget: img });
-    expect(img.src).toBe(getDefaultPokerAvatarUrl());
-    expect(img.src).not.toMatch(/^data:image\/svg\+xml,/);
+    expect(img.getAttribute('src')).toBe(OFFLINE_POKER_AVATAR);
+    handleAvatarImageError({ currentTarget: img });
+    expect(img.getAttribute('src')).toBe(OFFLINE_POKER_AVATAR);
+    expect(isLegacyLetterAvatarSvg(img.src)).toBe(false);
+    expect(decodeURIComponent(img.src)).toContain('<path');
   });
 
   it('forbids generateAvatarSvg, generateDefaultAvatar, and player-avatar-initials across all Club Arena UI source files', () => {

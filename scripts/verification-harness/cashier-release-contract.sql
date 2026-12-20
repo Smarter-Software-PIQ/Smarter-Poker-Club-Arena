@@ -33,6 +33,7 @@ DECLARE
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
     || E'  PERFORM public.fn_ca_require_second_factor();';
   v_receipt_lookup_installed boolean;
+  v_cashier_portrait_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -345,6 +346,11 @@ BEGIN
     RAISE EXCEPTION 'cashier receipt lookup migration history drift';
   END IF;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261220150019'
+  ) INTO v_cashier_portrait_installed;
+
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
   SELECT EXISTS (
@@ -528,9 +534,9 @@ BEGIN
     jsonb_build_object(
       'signature', 'public.fn_club_cashier_members(uuid)',
       'hash', '052a7ade475196368af0e465417f23eb',
-      -- 20261021172828 lets an agent fund their own player wallet; its exact
-      -- committed definition is the only accepted successor.
-      'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6'
+      -- 20261021172828 allows self-funding. 20261220150019 changes only the portrait.
+      'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
+      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -892,6 +898,10 @@ BEGIN
     END IF;
     IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
+    END IF;
+    IF v_cashier_portrait_installed AND v_item ? 'portrait_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'portrait_successor_hash');
+      v_item := v_item - 'replacement_hash';
     END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'session_gate_successor_hash');
