@@ -3267,7 +3267,10 @@ function CashierTradeWorkspace() {
           : source === 'promo_wallet'
             ? promoBalances.own
             : promoBalances.club;
-  const selectedSourceBalance = sourceBalanceFor(sendSource);
+  // Keep the user's choice even if a refresh removes its authority or balance.
+  // A different wallet must never be substituted for a blocked send.
+  const sourceAllowed = availableSendSources.includes(sendSource);
+  const selectedSourceBalance = sourceAllowed ? sourceBalanceFor(sendSource) : null;
   const recipientWalletControl = (target: DownlineRow) => (
     <select
       className={styles.walletSelect}
@@ -7515,9 +7518,7 @@ function CashierTradeWorkspace() {
                         : ticketSource === 'agent_wallet'
                           ? 'From Your Agent Wallet'
                           : 'From Your Player Wallet'
-                      : amountModal === 'send'
-                        ? `From ${SEND_SOURCE_LABELS[sendSource]}`
-                        : null;
+                      : null;
                   const sourceBalance =
                     amountModal === 'ticket'
                       ? ticketSource === 'promo_wallet'
@@ -7548,75 +7549,126 @@ function CashierTradeWorkspace() {
                           }
                         />
                       )}
-                      {sourceLabel && (
+                      {amountModal === 'send' && (
+                        <div className={styles.sendSources} role="group" aria-label="Send From">
+                          <span>Send From</span>
+                          {availableSendSources.map((source) => {
+                            const selected = source === sendSource;
+                            const balance = sourceBalanceFor(source);
+                            const label = `From ${SEND_SOURCE_LABELS[source]}`;
+                            return (
+                              <section key={source} aria-label={selected ? label : undefined}>
+                                <button
+                                  type="button"
+                                  className={styles.sourceChoice}
+                                  value={source}
+                                  aria-pressed={selected}
+                                  disabled={busy || Boolean(transferRecovery)}
+                                  onClick={() => {
+                                    if (selected || busyRef.current || transferRecovery) return;
+                                    setSendSource(source);
+                                    setTransferFailures([]);
+                                  }}
+                                >
+                                  <svg
+                                    aria-hidden="true"
+                                    width="18"
+                                    height="18"
+                                    viewBox="0 0 18 18"
+                                  >
+                                    {selected && (
+                                      <path
+                                        d="M3 9l4 4 8-9"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    )}
+                                  </svg>
+                                  <span>{label}</span>
+                                  <CashierFrameBalance
+                                    text={
+                                      balance === null ? 'Unavailable' : formatWalletChips(balance)
+                                    }
+                                  />
+                                </button>
+                              </section>
+                            );
+                          })}
+                          {selfSelected && (
+                            <p>
+                              Your Promo Wallet Cannot Fund Your Own Account. Select Other Players
+                              Only To Use It.
+                            </p>
+                          )}
+                          {transferRecovery ? (
+                            <p role="status">
+                              Wallet Locked For This Transfer. Check Its Receipt Before Sending
+                              Again.
+                            </p>
+                          ) : !sourceAllowed ? (
+                            <p role="alert">
+                              {SEND_SOURCE_LABELS[sendSource]} Is No Longer Available. Choose An
+                              Available Wallet.
+                            </p>
+                          ) : (
+                            selectedSourceBalance === null && (
+                              <p role="status">
+                                {SEND_SOURCE_LABELS[sendSource]} Balance Is Unavailable. Reopen Send
+                                Out To Check Again.
+                              </p>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {amountModal === 'ticket' && sourceLabel && (
                         <CashierWalletRow label={sourceLabel} balance={sourceBalance}>
-                          {amountModal === 'send' && (
-                            <select
-                              className={styles.walletSelect}
-                              aria-label="Send From"
-                              value={sendSource}
-                              disabled={busy || Boolean(transferRecovery)}
-                              onChange={(event) => {
-                                setSendSource(event.target.value as SendSource);
-                                setTransferFailures([]);
-                              }}
-                            >
-                              {availableSendSources.map((source) => (
-                                <option key={source} value={source}>
-                                  From {SEND_SOURCE_LABELS[source]}:{' '}
-                                  {sourceBalanceFor(source) === null
-                                    ? 'Unavailable'
-                                    : formatWalletChips(sourceBalanceFor(source)!)}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          {amountModal === 'ticket' && (
-                            <select
-                              className={styles.walletSelect}
-                              aria-label="Send Ticket From"
-                              value={ticketSource}
-                              disabled={busy || Boolean(transferRecovery)}
-                              onChange={(event) => {
-                                const next = event.target.value;
-                                setTicketSource(
-                                  next === 'promo_wallet' && canSendPromoTicket(myRole)
-                                    ? 'promo_wallet'
-                                    : next === 'agent_wallet'
-                                      ? 'agent_wallet'
-                                      : 'player_wallet'
-                                );
-                                setTransferFailures([]);
-                              }}
-                            >
-                              <option value="player_wallet">
-                                From Your Player Wallet: {formatWalletChips(myBalance)} (Cashable
-                                Chips Only)
-                              </option>
-                              <option value="agent_wallet">
-                                From Your Agent Wallet:{' '}
-                                {agentWallet === null
+                          <select
+                            className={styles.walletSelect}
+                            aria-label="Send Ticket From"
+                            value={ticketSource}
+                            disabled={busy || Boolean(transferRecovery)}
+                            onChange={(event) => {
+                              const next = event.target.value;
+                              setTicketSource(
+                                next === 'promo_wallet' && canSendPromoTicket(myRole)
+                                  ? 'promo_wallet'
+                                  : next === 'agent_wallet'
+                                    ? 'agent_wallet'
+                                    : 'player_wallet'
+                              );
+                              setTransferFailures([]);
+                            }}
+                          >
+                            <option value="player_wallet">
+                              From Your Player Wallet: {formatWalletChips(myBalance)} (Cashable
+                              Chips Only)
+                            </option>
+                            <option value="agent_wallet">
+                              From Your Agent Wallet:{' '}
+                              {agentWallet === null
+                                ? 'Unavailable'
+                                : formatWalletChips(agentWallet)}{' '}
+                              (Cashable Chips Only)
+                            </option>
+                            {canSendPromoTicket(myRole) && !selfSelected && !ticketTournament ? (
+                              <option value="promo_wallet">
+                                From {SEND_SOURCE_LABELS.promo_wallet}:{' '}
+                                {promoBalances.own === null
                                   ? 'Unavailable'
-                                  : formatWalletChips(agentWallet)}{' '}
-                                (Cashable Chips Only)
+                                  : formatWalletChips(promoBalances.own)}
                               </option>
-                              {canSendPromoTicket(myRole) && !selfSelected && !ticketTournament ? (
-                                <option value="promo_wallet">
-                                  From {SEND_SOURCE_LABELS.promo_wallet}:{' '}
-                                  {promoBalances.own === null
-                                    ? 'Unavailable'
-                                    : formatWalletChips(promoBalances.own)}
+                            ) : (
+                              transferRecovery?.kind === 'ticket' &&
+                              transferRecovery.source === 'promo_wallet' && (
+                                <option value="promo_wallet" disabled>
+                                  From {SEND_SOURCE_LABELS.promo_wallet}
                                 </option>
-                              ) : (
-                                transferRecovery?.kind === 'ticket' &&
-                                transferRecovery.source === 'promo_wallet' && (
-                                  <option value="promo_wallet" disabled>
-                                    From {SEND_SOURCE_LABELS.promo_wallet}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                          )}
+                              )
+                            )}
+                          </select>
                         </CashierWalletRow>
                       )}
                     </>
@@ -7834,7 +7886,10 @@ function CashierTradeWorkspace() {
                         ))}
                       </div>
                     )}
-                    <div className={styles.modalTotal}>Total: {exactChipFigure(previewTotal)}</div>
+                    <div className={styles.modalTotal}>
+                      Total: {exactChipFigure(previewTotal)}
+                      {amountModal === 'send' && ` From ${SEND_SOURCE_LABELS[sendSource]}`}
+                    </div>
                     <div id="cashier-amount-validation" className={styles.modalHint} role="status">
                       {!isOnline
                         ? 'Reconnect To Continue. No New Transfer Can Be Submitted While Offline'

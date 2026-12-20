@@ -55,6 +55,10 @@ import { AvatarGallery } from '../customization/AvatarGallery';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { CLUB_ARENA_SUPPORT_NAV, getClubArenaNavigation } from '../../config/clubArenaNavigation';
 import { switchClubTarget } from '../../utils/clubScopedPath';
+import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
+import { hasPromoWithdrawalRestriction } from '../../utils/promoPlayThroughVisibility';
+import { useUserStore } from '../../stores/useUserStore';
+import { DIAMOND_ARENA_SLUG } from '../../lib/constants';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -466,7 +470,29 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
      drawer is navigation rather than an authorization boundary (the route and
      API guards are what actually enforce /admin). */
   const effectivePlatformStaff = workspace.isPlatformStaff || isPlatformStaff;
+  // Read only on a deliberate drawer open. Never use an agent float, club pot,
+  // or a previous club's snapshot to decide what is in the player's wallet.
+  const lastEnteredClubId = useUserStore((state) => state.currentClubId);
+  const walletClub = inTabLobbyActive
+    ? inTabLobbyClubId
+    : clubId
+      ? workspace.isMember
+        ? workspace.clubUUID
+        : null
+      : lastEnteredClubId;
+  const promoClub =
+    isOpen && user?.id && !workspace.isOffline && walletClub !== DIAMOND_ARENA_SLUG
+      ? walletClub
+      : null;
+  const promo = usePromoPlayThrough(promoClub, user?.id, Boolean(promoClub));
   const navigationGroups = getClubArenaNavigation({
+    hasPlayerPromo: Boolean(
+      promoClub &&
+      !promo.loading &&
+      !promo.error &&
+      promo.summary &&
+      hasPromoWithdrawalRestriction(promo.summary)
+    ),
     clubId,
     clubRole,
     isPlatformStaff: effectivePlatformStaff,
@@ -1214,7 +1240,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     } catch (error) {
       reportError(error, 'HamburgerMenu.Error_logging_out');
       try {
-        const { useUserStore } = await import('../../stores/useUserStore');
         useUserStore.getState().logout();
       } catch {
         /* store already gone */
