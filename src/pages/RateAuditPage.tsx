@@ -7,7 +7,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  *  Filterable by type, agent, and date range.
  */
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -16,8 +16,7 @@ import { useVisibleRead } from '../hooks/useVisibleRead';
 import { reportError } from '../utils/errorReporter';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { clubScoped, useFinancialAdminScope } from '../hooks/useFinancialAdminScope';
-import { SpadeConsole } from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { titleCase } from '../utils/titleCase';
 import { isUUID } from '../utils/clubIdResolver';
 import { compactChips } from '../utils/format';
@@ -140,7 +139,6 @@ export default function RateAuditPage() {
     'RateAuditPage:dateRange',
     'all'
   );
-  const [visibleRows, setVisibleRows] = useState<Set<number>>(new Set());
   /* WHOSE RATES (2026-09-10). This route had no role gate and no club filter,
      so it listed every club's rake-rate changes RLS let the viewer read,
      labelled "Club <uuid>". The scope names the club and the finance role. */
@@ -239,17 +237,6 @@ export default function RateAuditPage() {
     },
   });
 
-  useEffect(() => {
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    setVisibleRows(new Set());
-    changes.forEach((_, i) => {
-      timers.push(setTimeout(() => setVisibleRows((prev) => new Set(prev).add(i)), i * 40));
-    });
-    return () => timers.forEach(clearTimeout);
-    // Row staging restarts only when the visible result count changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [changes.length]);
-
   const filteredByType = filter === 'all' ? changes : changes.filter((c) => c.source === filter);
   const filtered = filteredByType;
 
@@ -279,41 +266,38 @@ export default function RateAuditPage() {
 
   if (scope.status !== 'ready' || scope.userId !== user?.id) {
     return (
-      <main className={styles.page}>
-        <SpadeConsole
-          family="shark"
-          crest="flat"
+      <main className={`arena-workspace ${styles.page}`} data-lobby-view="compact">
+        <ArenaWorkspaceHeader
+          area="finance"
           title="Rate Audit Trail"
-          titleAs="h1"
-          titleId="rate-audit-title"
-          pill={scope.status === 'loading' ? 'Checking' : 'Closed'}
-          pillInk={scope.status === 'loading' ? 'gold' : 'red'}
-          plates={{
-            primary: {
-              label: scope.status === 'loading' ? 'Checking' : 'Retry Access',
-              onClick: scope.reload,
-              disabled: scope.status === 'loading',
-            },
-          }}
-          aria-labelledby="rate-audit-title"
-        >
-          <strong className="sc-label sc-ink--blue">Verify Club Access</strong>
-          <p className="sc-copy sc-copy--center" role="status">
-            {scope.message || 'Verifying Your Financial Access'}
-          </p>
-        </SpadeConsole>
+          context="Financial Access"
+          subtitle={scope.status === 'loading' ? 'Checking' : 'Closed'}
+        />
+        <section className="arena-case">
+          <h2 className="arena-section-title">Verify Club Access</h2>
+          <p role="status">{scope.message || 'Verifying Your Financial Access'}</p>
+          <div className="arena-switch">
+            <button type="button" onClick={scope.reload} disabled={scope.status === 'loading'}>
+              {scope.status === 'loading' ? 'Checking' : 'Retry Access'}
+            </button>
+          </div>
+        </section>
       </main>
     );
   }
 
   return (
-    <main className={styles.page}>
-      {/* Dan, 2026-10-17: "PAGES DON'T NEED TITLES LIKE THIS". The eyebrow and
-          the descriptive subtitle moved behind the painted "?"; the head keeps
-          its title and its live pill. */}
-      <PageBar
+    <main className={`arena-workspace ${styles.page}`} data-lobby-view="compact">
+      <ArenaWorkspaceHeader
+        area="finance"
         title="Rate Audit Trail"
-        titleAs={false}
+        context={scopePlatformWide ? 'Platform Rates' : 'Club Rates'}
+        subtitle={
+          <>
+            <span>{loading ? 'Reading' : loadError ? 'Error' : `${filtered.length} Changes`}</span>
+            <span>Audit Filters</span>
+          </>
+        }
         summary="Commission And Rake Rate Change History. Filter By Rate Type And Reading Window."
         steps={[
           {
@@ -323,105 +307,116 @@ export default function RateAuditPage() {
           },
         ]}
       />
-      <SpadeConsole
-        family="shark"
-        crest="flat"
-        title="Rate Audit Trail"
-        titleAs="h1"
-        titleId="rate-audit-title"
-        pill={loading ? 'Reading' : loadError ? 'Error' : `${changes.length} Changes`}
-        pillInk={loadError ? 'red' : loading ? 'gold' : 'blue'}
-        plates={{ primary: { label: 'Back', onClick: () => navigate(-1) } }}
-        aria-labelledby="rate-audit-title"
-      >
-        <section className={styles.filters} aria-label="Audit Filters">
-          <span className="sc-label sc-ink--blue">Rate Type</span>
-          <div className={styles.filterWords} role="group" aria-label="Rate Type">
-            {(['all', 'commission', 'rake'] as FilterType[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={styles.filterWord}
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {value === 'all' ? 'All' : titleCase(value)}
-              </button>
-            ))}
-          </div>
-          <span className="sc-label sc-ink--blue">Reading Window</span>
-          <div className={styles.filterWords} role="group" aria-label="Reading Window">
-            {(
-              [
-                ['all', 'All Dates'],
-                ['7d', 'Seven Days'],
-                ['30d', 'Thirty Days'],
-                ['90d', 'Ninety Days'],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={styles.filterWord}
-                aria-pressed={dateRange === value}
-                onClick={() => setDateRange(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {loading ? (
-          <p className="sc-copy sc-copy--center" role="status">
-            Reading Rate History For This Authorized Scope
-          </p>
-        ) : loadError ? (
-          <div className={styles.statusBlock} role="alert">
-            <p className="sc-copy sc-copy--center">{loadError}</p>
-            <button type="button" className={styles.litAction} onClick={loadAuditData}>
-              Retry
+      <section className={styles.filters} aria-label="Audit Filters">
+        <div className="arena-switch" role="group" aria-label="Rate Type">
+          {(['all', 'commission', 'rake'] as FilterType[]).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={styles.filterWord}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {value === 'all' ? 'All' : titleCase(value)}
             </button>
+          ))}
+        </div>
+        <div className="arena-switch" role="group" aria-label="Reading Window">
+          {(
+            [
+              ['all', 'All Dates'],
+              ['7d', 'Seven Days'],
+              ['30d', 'Thirty Days'],
+              ['90d', 'Ninety Days'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={styles.filterWord}
+              aria-pressed={dateRange === value}
+              onClick={() => setDateRange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="arena-case" aria-label="Rate Changes">
+        <h2 className="arena-section-title">
+          Rate Changes<small>Staff Only</small>
+        </h2>
+        {loading ? (
+          <p role="status">Reading Rate History For This Authorized Scope</p>
+        ) : loadError ? (
+          <div role="alert">
+            <p>{loadError}</p>
+            <div className="arena-switch">
+              <button type="button" className={styles.litAction} onClick={loadAuditData}>
+                Retry
+              </button>
+            </div>
           </div>
         ) : filtered.length === 0 ? (
-          <div className={styles.statusBlock} role="status">
-            <p className="sc-copy sc-copy--center">No Rate Changes Recorded Yet</p>
-            <p className="sc-copy sc-copy--center sc-ink--muted">
-              Rate Changes Will Appear Here When Commission Or Rake Rates Are Modified
-            </p>
+          <div role="status">
+            <p>No Rate Changes Recorded Yet</p>
+            <p>Rate Changes Will Appear Here When Commission Or Rake Rates Are Modified</p>
           </div>
         ) : (
-          <section className={styles.rows} aria-label="Rate Changes">
-            {filtered.map((change, idx) => {
+          <div className="lobby-rows">
+            {filtered.map((change) => {
               const direction = getRateDirection(change.oldRate, change.newRate);
               return (
-                <article key={change.id} className={styles.row} data-visible={visibleRows.has(idx)}>
-                  <div className={styles.rowHeading}>
-                    <span className="sc-label sc-ink--blue">{titleCase(change.source)}</span>
-                    <time dateTime={change.createdAt}>{formatDate(change.createdAt)}</time>
-                  </div>
-                  <strong className={styles.rateType}>
-                    {titleCase(change.rateType.replace(/_/g, ' '))}
-                  </strong>
-                  <span className={styles.identityLine}>
-                    {titleCase(change.entityLabel)} By {titleCase(change.changedBy)}
-                  </span>
-                  <div className={styles.rateLine}>
-                    <span className="sc-ink--muted">
-                      {formatRate(change.oldRate, change.source, change.rateType)}
+                <details key={`${change.source}:${change.id}`}>
+                  <summary className="lobby-row">
+                    <strong>{titleCase(change.rateType.replace(/_/g, ' '))}</strong>
+                    <span>
+                      <time dateTime={change.createdAt}>{formatDate(change.createdAt)}</time> · From{' '}
+                      <span>{formatRate(change.oldRate, change.source, change.rateType)}</span>
                     </span>
-                    <span className={`sc-ink--${direction.ink}`}>{direction.label}</span>
-                    <strong className={`sc-ink--${direction.ink}`}>
+                    <b data-ink={direction.ink}>
+                      <small>{direction.label}</small>
                       {formatRate(change.newRate, change.source, change.rateType)}
-                    </strong>
+                    </b>
+                  </summary>
+                  <div className={styles.identityLine}>
+                    <strong>{titleCase(change.source)} History</strong>
+                    <span>
+                      {titleCase(change.entityLabel)} · {titleCase(change.changedBy)}
+                    </span>
+                    {change.notes && <span>{titleCase(change.notes)}</span>}
                   </div>
-                  {change.notes && <p className={styles.notes}>{titleCase(change.notes)}</p>}
-                </article>
+                </details>
               );
             })}
-          </section>
+          </div>
         )}
-      </SpadeConsole>
+      </section>
+      {!loading && !loadError && (
+        <section className={`arena-case ${styles.summary}`}>
+          <h2 className="arena-section-title">Change Summary</h2>
+          <dl>
+            <div>
+              <dt>Changes</dt>
+              <dd>{filtered.length}</dd>
+            </div>
+            <div>
+              <dt>Increases</dt>
+              <dd>{filtered.filter((row) => row.newRate > row.oldRate).length}</dd>
+            </div>
+            <div>
+              <dt>Decreases</dt>
+              <dd>{filtered.filter((row) => row.newRate < row.oldRate).length}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
+      <div className="arena-switch">
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+      </div>
     </main>
   );
 }

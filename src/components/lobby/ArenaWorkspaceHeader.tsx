@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import PageHelp, { type TutorialStep } from '../help/PageHelp';
 import './ArenaWorkspace.css';
+import './LobbyViews.css';
 
 const scene = {
   challenges: 'challenges/daily-missions-casino-v2.webp',
@@ -48,7 +49,7 @@ interface Props {
   layout?: 'player-management';
   title: string;
   context?: string | null;
-  subtitle?: string;
+  subtitle?: ReactNode;
   id?: string;
   helpTitle?: string;
   summary?: string;

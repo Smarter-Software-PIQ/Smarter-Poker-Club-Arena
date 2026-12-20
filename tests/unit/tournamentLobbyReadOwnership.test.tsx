@@ -186,6 +186,9 @@ it('changes the registration batch when the viewer changes', async () => {
   const view = render(<Page />);
   await settle();
   expect(screen.getByTestId('event')).toHaveTextContent('club-a:true');
+  const filters = screen.getByText(/^Search And Filters/).closest('summary')!;
+  fireEvent.click(filters);
+  expect(filters.closest('details')?.open).toBe(true);
   expect(screen.getByRole('link', { name: 'Tournament Reminders' })).toHaveAttribute(
     'href',
     '/settings?tab=notifications'
@@ -291,6 +294,10 @@ it('exports public calendar bytes with optional reminders and revokes the prior 
   try {
     const view = render(<Page />);
     await settle();
+    const card = screen.getByTestId('event').closest('details')!;
+    expect(card.open).toBe(false);
+    fireEvent.click(card.querySelector('summary')!);
+    expect(card.open).toBe(true);
     fireEvent.click(screen.getByText('Add To Calendar'));
     fireEvent.click(screen.getByText('Download Calendar File'));
     fireEvent.click(screen.getByText('Include 15-Minute Reminder'));

@@ -169,7 +169,9 @@ describe('Club Arena accessibility foundation', () => {
     const layoutSource = read('src/components/layouts/AppLayout.tsx');
 
     expect(pageSource).toContain('aria-labelledby={`ops-${group.id}`}');
-    expect(pageSource).toContain('<ul className={styles.toolGrid}>');
+    expect(pageSource).toContain(
+      '<ul className={`arena-ops-rows arena-ops-rows--single ${styles.toolGrid}`}>'
+    );
     expect(pageSource).toContain('aria-describedby={descriptionId}');
     expect(railBodySource).toContain('aria-label="Club Operations Sections"');
     expect(railBodySource).toContain("aria-current={isActive ? 'page' : undefined}");

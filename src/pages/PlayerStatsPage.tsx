@@ -81,6 +81,7 @@ import { useSwipeTabs } from '../hooks/useSwipeTabs';
 import './PlayerStatsPage.css';
 import './stats/StatsWorkbench.css';
 import './stats/PlayerStatsLobby.css';
+import './stats/StatsSections.css';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { reportError } from '../utils/errorReporter';
 import { AgentRakeService, type AgentRoleRow } from '../services/AgentRakeService';
@@ -1524,7 +1525,11 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     ) : null;
   const alias =
     privacyPresentationMode || preferencesState !== 'ready' ? '' : playerDisplayName(user);
-  const mast = <StatsWorkspaceHeader context={clubLabel} {...{ rangeLabel, alias }} />;
+  const section =
+    gameMode === 'cash' && category !== 'overview' && category !== 'tournaments' && !printing
+      ? TAB_LABELS[category]
+      : undefined;
+  const mast = <StatsWorkspaceHeader context={clubLabel} {...{ rangeLabel, alias, section }} />;
   if (!isOwnProfile) {
     return (
       <div className="stats-page arena-workspace">
@@ -1633,6 +1638,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   );
   const dashboard = (
     <div
+      data-stats-section={section}
       className={`stats-page arena-workspace stats-lobby${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
     >
       <StatsLiveRecords
@@ -1816,6 +1822,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                 {showTab('hands') && isOwnProfile && hasData && (
                   <HandsTab
                     scope={statsScope}
+                    onReviewHands={openHandEvidence}
                     clubId={selectedClubId}
                     panelResetKey={panelResetKey}
                     targetUserId={targetUserId}

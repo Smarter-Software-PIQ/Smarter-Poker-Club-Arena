@@ -57,7 +57,7 @@ describe('the Agent Team tab bodies arena dress', () => {
       return tag.slice(0, tag.indexOf('/>'));
     };
     expect(read('src/pages/MemberManagementPage.tsx')).toContain(
-      '<div className="member-mgmt-page arena-workspace">'
+      '<div className="member-mgmt-page arena-workspace" data-lobby-view="detail">'
     );
     expect(tagOf('src/pages/MemberManagementPage.tsx')).toMatch(
       /eyebrow="Cash Out Requested"\s+arena\s/

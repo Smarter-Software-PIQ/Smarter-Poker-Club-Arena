@@ -83,11 +83,13 @@ export default function StatsWorkspaceHeader({
   shared = false,
   rangeLabel,
   alias,
+  section,
 }: {
   context: string;
   shared?: boolean;
   rangeLabel?: string;
   alias?: string;
+  section?: string;
 }) {
   const [params] = useSearchParams();
   const tournament = statsGameMode(params.get('gameMode')) === 'tournament';
@@ -95,7 +97,7 @@ export default function StatsWorkspaceHeader({
   const mast = (
     <ArenaWorkspaceHeader
       area="stats"
-      title="Player Stats"
+      title={section ?? 'Player Stats'}
       context={context}
       id="stats-page-title"
       helpTitle="Player Intelligence"

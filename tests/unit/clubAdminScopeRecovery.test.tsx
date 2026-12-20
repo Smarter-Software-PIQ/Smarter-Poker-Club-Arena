@@ -217,12 +217,16 @@ describe('Club administration rejects stale operation completion', () => {
       'href',
       '#settings-lobby'
     );
+    const profile = screen.getByRole('link', { name: /Lobby Design.*Header.*Cash Games/ });
+    fireEvent.click(profile);
+    expect(document.getElementById('settings-lobby')).toHaveAttribute('open');
     expect(document.getElementById('settings-lobby')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open Club Beta' }));
     await waitFor(() =>
       expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('Club Beta')
     );
     expect(screen.queryByRole('link', { name: 'Lobby Design' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Lobby Design.*Header.*Cash Games/ })).toBeNull();
     expect(document.getElementById('settings-lobby')).toBeNull();
   });
   it('reports clipboard denial without claiming the invite was copied', async () => {

@@ -438,3 +438,31 @@
   line-height: 1.45;
   text-align: center;
 }
+
+.consoleBand {
+  container-type: inline-size;
+  padding: 0;
+}
+.clubMain {
+  grid-template-columns: 22px minmax(0, 1fr) fit-content(39%);
+  gap: 7px;
+}
+.ordinal {
+  color: var(--lobby-signal);
+  font: 700 13px var(--lobby-font);
+  border-right: 1px solid #294057;
+}
+.clubRow {
+  border-color: #294057;
+}
+.clubMain .clubName {
+  font: 800 clamp(16px, 4.1cqw, 20px)/1.12 var(--lobby-font);
+}
+.clubMain :is(.clubName, .amountLabel, .amountValue),
+.summary .tileValue {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.clubMain .clubAmount {
+  min-width: 0;
+}
