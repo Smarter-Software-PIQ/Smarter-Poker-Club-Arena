@@ -523,6 +523,20 @@ describe('the pre-push hook measures the timing laws alone', () => {
     expect(result.left).toEqual([]);
   });
 
+  it('a selection that already carries --passWithNoTests is not given it twice (Vitest refuses a repeated flag)', () => {
+    const script = [
+      'n=0; for a in "$@"; do [ "$a" = --passWithNoTests ] && n=$((n+1)); done',
+      'if [ "$n" -gt 1 ]; then echo \'Error: Expected a single value for option "--passWithNoTests"\'; exit 1; fi',
+      'echo " Test Files  2 passed (2)"',
+    ].join('\n');
+    const result = runWrapper(script, ['related', '--run', 'src/x.ts', '--passWithNoTests']);
+    expect(result.status).toBe(0);
+    expect(result.calls).toEqual([
+      'alone related --run src/x.ts --passWithNoTests',
+      'apart related --run src/x.ts --passWithNoTests',
+    ]);
+  });
+
   it('a selection with no timing law runs once more, unchanged, and keeps its verdict', () => {
     const script = [
       'if [ "${SERVER_TIMING_LAWS:-}" = alone ]; then echo "No test files found, exiting with code 1"; exit 1; fi',
