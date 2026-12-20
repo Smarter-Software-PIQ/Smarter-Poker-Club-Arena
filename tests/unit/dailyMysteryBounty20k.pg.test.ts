@@ -26,6 +26,12 @@ const MIG_SATS = readFileSync(
   'utf8'
 );
 
+const NIGHTLY = '099ac5a4-c866-4acb-917c-31337bf468b1';
+const SUNDAY = readFileSync(
+  join(ROOT, 'supabase/migrations/20261220142805_nightly_35k_runs_on_sundays.sql'),
+  'utf8'
+);
+
 const bin = [
   process.env.PG_BIN,
   process.env.PG17_BINDIR,
@@ -168,12 +174,19 @@ function catalog() {
       },
     }),
   ];
-  // 15 more active series: 13 x 5 days + 2 x 4 days = 73 starts, 259,500 GTD.
-  for (let i = 0; i < 15; i += 1) {
-    const days = i < 13 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
+  out.push(
+    entry(NIGHTLY, 'Nightly 35K (NLH)', true, [1, 2, 3, 4, 5, 6], ['19:00'], {
+      buyIn: 35,
+      guaranteedPrize: 35000,
+      midwayWeeklyTerms: { buy_in_amount: 31.5, buy_in_fee: 3.5, guaranteed_prize: 35000 },
+    })
+  );
+  // 14 more active series: 11 x 5 days + 3 x 4 days = 67 starts, 49,500 GTD.
+  for (let i = 0; i < 14; i += 1) {
+    const days = i < 11 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
     out.push(
       entry(uuid(i + 1), `Active Series ${i + 1}`, true, days, ['12:00'], {
-        guaranteedPrize: i === 0 ? 51900 : 0,
+        guaranteedPrize: i === 0 ? 9900 : 0,
       })
     );
   }
@@ -362,6 +375,20 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
     const again = psql('board', MIG_SATS);
     expect(again.status).not.toBe(0);
     expect(again.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
+  });
+
+  it('adds only Sunday to the same 7 PM Nightly, preserving the rest of the board', () => {
+    const rows =
+      "SELECT jsonb_object_agg(id, to_jsonb(s) - 'updated_at') FROM tournament_schedules s";
+    const expected = JSON.parse(ok('board', rows));
+    expect(expected[NIGHTLY].days_of_week).toEqual([1, 2, 3, 4, 5, 6]);
+    expected[NIGHTLY].days_of_week = ALL;
+    for (const db of ['empty_board', 'board']) ok(db, SUNDAY);
+    expect(ok('empty_board', 'SELECT count(*) FROM tournament_schedules')).toBe('0');
+    expect(JSON.parse(ok('board', rows))).toEqual(expected);
+    const again = psql('board', SUNDAY);
+    expect(again.status).not.toBe(0);
+    expect(again.out).toContain('NIGHTLY_35K_PREIMAGE_CHANGED');
   });
 
   it('the satellites refuse to install before the event they feed', () => {
