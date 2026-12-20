@@ -14,10 +14,11 @@
  *
  * The law: the exact public line (reraisedOpenerExactLine) and the 721d1ef3 node passing through untouched while the
  * predecessor prices it; the size class, the cell every table reads and the stand-aside test equal an independent
- * calculation (reraise22b/job/indep.py, which imports no engine code); a stand-aside node returns every handed answer
+ * calculation (rangefix24/job/indep.py, which imports no engine code); a stand-aside node returns every handed answer
  * untouched; every other priced node gives one answer for every handed answer; seeds; off is off; cost.
  *
- * Bars: reraise22/BARS.md (sha256 596514fa25bc2a0197dbc17c61375ef45b075b604bf8d16fed80725edbc1bf61), reraise22/BARS-AMEND-1.md (8435d939), reraise22b/BARS-AMEND-2.md (sha256 9b9808f9f34472dee48592b52ea4aafbb9fc114ac706ff3c0d20e8038fe29698).
+ * Bars: reraise22/BARS.md (sha256 596514fa25bc2a0197dbc17c61375ef45b075b604bf8d16fed80725edbc1bf61), reraise22/BARS-AMEND-1.md (8435d939), reraise22b/BARS-AMEND-2.md (sha256 9b9808f9f34472dee48592b52ea4aafbb9fc114ac706ff3c0d20e8038fe29698),
+ * rangefix24/BARS-AMEND-3.md (proposed follow-up: the opener's position level; sha256 6d5612b6fc578fb6b148aaab41a62fc55c1980669a39ac2e82382b92f69c7c6b).
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseDecideOpts, type HorseGameStateV2 } from './HorseLogic.js';
@@ -41,11 +42,13 @@ import {
   reraisedOpenerExactLine,
   reraisedOpenerFoldToJam,
   reraisedOpenerFourBetLine,
+  reraisedOpenerPositionClass,
   reraisedOpenerRangeCell,
   reraisedOpenerRealisation,
   reraisedOpenerSizeClass,
 } from './HorseHoldemTournamentOpenerReraise.js';
 import { RERAISED_OPENER_RANGES } from './HorseHoldemTournamentReraisedOpener.data.js';
+import INDEP from './aHoldemTournamentReraisedOpenerIsPricedBySize.indep.json';
 import {
   BASE_MODS,
   BASE_STYLE,
@@ -77,7 +80,7 @@ beforeAll(async () => {
 });
 afterEach(() => HorseMind.reset());
 
-/** The independent calculation (reraise22/job/indep.py output, generated into this file by reraise22/build/mklaw.py). */
+/** The independent calculation (rangefix24/job/indep.py output, held in the sibling .indep.json; not real hands). */
 interface IndepSpot {
   spot: {
     pot: number;
@@ -103,939 +106,23 @@ interface IndepCell {
   seat: 'sb' | 'bb' | 'other';
   ratio: number | null;
   size: number | null;
+  /** Players who acted after the open (folds and the re-raise); null: not given (the size cell or above). */
+  acted: number | null;
+  position: number | null;
   rangeCell: string;
   firstShare: number;
   foldCell?: string;
   fold?: number;
 }
-const INDEP_SPOTS: IndepSpot[] = [
-  {
-    spot: {
-      pot: 13.5,
-      call: 4.5,
-      e: 0.42,
-      R: 0.81,
-      bfc: 1.0,
-      bfj: 1.0,
-      jam: { f: 0.55, e: 0.38, v: 19.0, h: 23.5 },
-      depth: 30,
-      place: 0.3,
-    },
-    evs: { fold: 0.0, call: 1.6236000000000002, all_in: 6.426 },
-    best: 'all_in',
-    bestEv: 6.426,
-    lineLow: null,
-    lineValue: null,
-    standsAside: false,
-  },
-  {
-    spot: {
-      pot: 12.0,
-      call: 6.0,
-      e: 0.8,
-      R: 0.78,
-      bfc: 1.0,
-      bfj: 1.0,
-      jam: null,
-      depth: 55,
-      place: 0.005,
-    },
-    evs: { fold: 0.0, call: 5.232000000000002, all_in: null },
-    best: 'call',
-    bestEv: 5.232000000000002,
-    lineLow: 0.53685,
-    lineValue: 6.442200000000001,
-    standsAside: true,
-  },
-  {
-    spot: {
-      pot: 12.0,
-      call: 6.0,
-      e: 0.62,
-      R: 0.78,
-      bfc: 1.0,
-      bfj: 1.0,
-      jam: null,
-      depth: 55,
-      place: 0.03,
-    },
-    evs: { fold: 0.0, call: 2.7048000000000005, all_in: null },
-    best: 'call',
-    bestEv: 2.7048000000000005,
-    lineLow: 0.16324,
-    lineValue: 1.95888,
-    standsAside: false,
-  },
-  {
-    spot: {
-      pot: 10.0,
-      call: 5.0,
-      e: 0.84,
-      R: 0.8,
-      bfc: 1.0,
-      bfj: 1.0,
-      jam: { f: 0.25, e: 0.82, v: 13.0, h: 18.0 },
-      depth: 20,
-      place: 0.005,
-    },
-    evs: { fold: 0.0, call: 5.080000000000001, all_in: 14.214999999999998 },
-    best: 'all_in',
-    bestEv: 14.214999999999998,
-    lineLow: 0.76875,
-    lineValue: 7.6875,
-    standsAside: false,
-  },
-  {
-    spot: {
-      pot: 30.0,
-      call: 12.0,
-      e: 0.48,
-      R: 1.0,
-      bfc: 1.35,
-      bfj: 1.0,
-      jam: null,
-      depth: 90,
-      place: 0.2,
-    },
-    evs: { fold: 0.0, call: 5.975999999999997, all_in: null },
-    best: 'call',
-    bestEv: 5.975999999999997,
-    lineLow: null,
-    lineValue: null,
-    standsAside: false,
-  },
-  {
-    spot: {
-      pot: 9.0,
-      call: 3.0,
-      e: 0.55,
-      R: 0.9,
-      bfc: 1.6,
-      bfj: 1.9,
-      jam: { f: 0.6, e: 0.45, v: 20.0, h: 24.0 },
-      depth: 30,
-      place: 0.01,
-    },
-    evs: { fold: 0.0, call: 2.0310000000000006, all_in: 0.5880000000000001 },
-    best: 'call',
-    bestEv: 2.0310000000000006,
-    lineLow: 0.71284,
-    lineValue: 6.41556,
-    standsAside: true,
-  },
-];
-const INDEP_CELLS: IndepCell[] = [
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'sb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|0|sb',
-    firstShare: 0.20399,
-    foldCell: '0|sb',
-    fold: 0.01049,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'sb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|0|sb|1',
-    firstShare: 0.17215,
-    foldCell: '0|sb|1',
-    fold: 0.01,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'sb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|0|sb|1',
-    firstShare: 0.17215,
-    foldCell: '0|sb|1',
-    fold: 0.01,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'sb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|0|sb|2',
-    firstShare: 0.25073,
-    foldCell: '0|sb|2',
-    fold: 0.00356,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'sb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|0|sb|2',
-    firstShare: 0.25073,
-    foldCell: '0|sb|2',
-    fold: 0.00356,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'bb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|0|bb|0',
-    firstShare: 0.18332,
-    foldCell: '0|bb',
-    fold: 0.00256,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'bb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|0|bb|1',
-    firstShare: 0.18896,
-    foldCell: '0|bb|1',
-    fold: 0.00023,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'bb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|0|bb|1',
-    firstShare: 0.18896,
-    foldCell: '0|bb|1',
-    fold: 0.00023,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'bb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|0|bb|2',
-    firstShare: 0.22137,
-    foldCell: '0|bb|2',
-    fold: 0.00104,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'bb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|0|bb|2',
-    firstShare: 0.22137,
-    foldCell: '0|bb|2',
-    fold: 0.00104,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'other',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|0|other|0',
-    firstShare: 0.20555,
-    foldCell: '0|other|0',
-    fold: 0.07182,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'other',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|0|other|1',
-    firstShare: 0.31221,
-    foldCell: '0|other|1',
-    fold: 0.0091,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'other',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|0|other|1',
-    firstShare: 0.31221,
-    foldCell: '0|other|1',
-    fold: 0.0091,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'other',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|0|other|2',
-    firstShare: 0.28608,
-    foldCell: '0|other|2',
-    fold: 0.01006,
-  },
-  {
-    kind: 'raise',
-    depth: 9,
-    seat: 'other',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|0|other|2',
-    firstShare: 0.28608,
-    foldCell: '0|other|2',
-    fold: 0.01006,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'sb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|1|sb',
-    firstShare: 0.16324,
-    foldCell: '1|sb',
-    fold: 0.30427,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'sb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|1|sb|1',
-    firstShare: 0.12972,
-    foldCell: '1|sb|1',
-    fold: 0.33949,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'sb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|1|sb|1',
-    firstShare: 0.12972,
-    foldCell: '1|sb|1',
-    fold: 0.33949,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'sb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|1|sb|2',
-    firstShare: 0.23594,
-    foldCell: '1|sb|2',
-    fold: 0.21529,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'sb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|1|sb|2',
-    firstShare: 0.23594,
-    foldCell: '1|sb|2',
-    fold: 0.21529,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'bb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|1|bb|0',
-    firstShare: 0.13655,
-    foldCell: '1|bb',
-    fold: 0.3118,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'bb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|1|bb|1',
-    firstShare: 0.14037,
-    foldCell: '1|bb|1',
-    fold: 0.32837,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'bb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|1|bb|1',
-    firstShare: 0.14037,
-    foldCell: '1|bb|1',
-    fold: 0.32837,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'bb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|1|bb|2',
-    firstShare: 0.23049,
-    foldCell: '1|bb|2',
-    fold: 0.23955,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'bb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|1|bb|2',
-    firstShare: 0.23049,
-    foldCell: '1|bb|2',
-    fold: 0.23955,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'other',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|1|other|0',
-    firstShare: 0.19867,
-    foldCell: '1|other|0',
-    fold: 0.44495,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'other',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|1|other|1',
-    firstShare: 0.30126,
-    foldCell: '1|other|1',
-    fold: 0.16846,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'other',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|1|other|1',
-    firstShare: 0.30126,
-    foldCell: '1|other|1',
-    fold: 0.16846,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'other',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|1|other|2',
-    firstShare: 0.3356,
-    foldCell: '1|other|2',
-    fold: 0.13607,
-  },
-  {
-    kind: 'raise',
-    depth: 20,
-    seat: 'other',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|1|other|2',
-    firstShare: 0.3356,
-    foldCell: '1|other|2',
-    fold: 0.13607,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'sb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|2|sb',
-    firstShare: 0.19034,
-    foldCell: '2|sb',
-    fold: 0.67305,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'sb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|2|sb|1',
-    firstShare: 0.1331,
-    foldCell: '2|sb|1',
-    fold: 0.71881,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'sb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|2|sb|1',
-    firstShare: 0.1331,
-    foldCell: '2|sb|1',
-    fold: 0.71881,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'sb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|2|sb|2',
-    firstShare: 0.27229,
-    foldCell: '2|sb|2',
-    fold: 0.60959,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'sb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|2|sb|2',
-    firstShare: 0.27229,
-    foldCell: '2|sb|2',
-    fold: 0.60959,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'bb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|2|bb|0',
-    firstShare: 0.18158,
-    foldCell: '2|bb|0',
-    fold: 0.76102,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'bb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|2|bb|1',
-    firstShare: 0.17298,
-    foldCell: '2|bb|1',
-    fold: 0.70737,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'bb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|2|bb|1',
-    firstShare: 0.17298,
-    foldCell: '2|bb|1',
-    fold: 0.70737,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'bb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|2|bb|2',
-    firstShare: 0.26197,
-    foldCell: '2|bb|2',
-    fold: 0.63281,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'bb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|2|bb|2',
-    firstShare: 0.26197,
-    foldCell: '2|bb|2',
-    fold: 0.63281,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'other',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|2|other|0',
-    firstShare: 0.30849,
-    foldCell: '2|other|0',
-    fold: 0.52544,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'other',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|2|other|1',
-    firstShare: 0.42699,
-    foldCell: '2|other|1',
-    fold: 0.46857,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'other',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|2|other|1',
-    firstShare: 0.42699,
-    foldCell: '2|other|1',
-    fold: 0.46857,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'other',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|2|other|2',
-    firstShare: 0.46804,
-    foldCell: '2|other|2',
-    fold: 0.36683,
-  },
-  {
-    kind: 'raise',
-    depth: 32,
-    seat: 'other',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|2|other|2',
-    firstShare: 0.46804,
-    foldCell: '2|other|2',
-    fold: 0.36683,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'sb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|3|sb',
-    firstShare: 0.17906,
-    foldCell: '3|sb',
-    fold: 0.86798,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'sb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|3|sb|1',
-    firstShare: 0.20094,
-    foldCell: '3|sb',
-    fold: 0.86798,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'sb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|3|sb|1',
-    firstShare: 0.20094,
-    foldCell: '3|sb',
-    fold: 0.86798,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'sb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|3|sb|2',
-    firstShare: 0.1718,
-    foldCell: '3|sb|2',
-    fold: 0.92086,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'sb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|3|sb|2',
-    firstShare: 0.1718,
-    foldCell: '3|sb|2',
-    fold: 0.92086,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'bb',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|3|bb|0',
-    firstShare: 0.2545,
-    foldCell: '3|bb',
-    fold: 0.84909,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'bb',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|3|bb|1',
-    firstShare: 0.18374,
-    foldCell: '3|bb|1',
-    fold: 0.84793,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'bb',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|3|bb|1',
-    firstShare: 0.18374,
-    foldCell: '3|bb|1',
-    fold: 0.84793,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'bb',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|3|bb|2',
-    firstShare: 0.19515,
-    foldCell: '3|bb|2',
-    fold: 0.88105,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'bb',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|3|bb|2',
-    firstShare: 0.19515,
-    foldCell: '3|bb|2',
-    fold: 0.88105,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'other',
-    ratio: 2.2,
-    size: 0,
-    rangeCell: 'raise|3|other|0',
-    firstShare: 0.26769,
-    foldCell: '3|other',
-    fold: 0.68658,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'other',
-    ratio: 2.6,
-    size: 1,
-    rangeCell: 'raise|3|other|1',
-    firstShare: 0.34081,
-    foldCell: '3|other',
-    fold: 0.68658,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'other',
-    ratio: 3.0,
-    size: 1,
-    rangeCell: 'raise|3|other|1',
-    firstShare: 0.34081,
-    foldCell: '3|other',
-    fold: 0.68658,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'other',
-    ratio: 3.4,
-    size: 2,
-    rangeCell: 'raise|3|other|2',
-    firstShare: 0.4782,
-    foldCell: '3|other|2',
-    fold: 0.68191,
-  },
-  {
-    kind: 'raise',
-    depth: 60,
-    seat: 'other',
-    ratio: 5.0,
-    size: 2,
-    rangeCell: 'raise|3|other|2',
-    firstShare: 0.4782,
-    foldCell: '3|other|2',
-    fold: 0.68191,
-  },
-  {
-    kind: 'jam',
-    depth: 9,
-    seat: 'sb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|0|sb',
-    firstShare: 0.21655,
-  },
-  {
-    kind: 'jam',
-    depth: 9,
-    seat: 'bb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|0|bb',
-    firstShare: 0.20412,
-  },
-  {
-    kind: 'jam',
-    depth: 9,
-    seat: 'other',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|0|other',
-    firstShare: 0.25907,
-  },
-  {
-    kind: 'jam',
-    depth: 20,
-    seat: 'sb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|1|sb',
-    firstShare: 0.19203,
-  },
-  {
-    kind: 'jam',
-    depth: 20,
-    seat: 'bb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|1|bb',
-    firstShare: 0.18959,
-  },
-  {
-    kind: 'jam',
-    depth: 20,
-    seat: 'other',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|1|other',
-    firstShare: 0.22695,
-  },
-  {
-    kind: 'jam',
-    depth: 32,
-    seat: 'sb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|2',
-    firstShare: 0.31845,
-  },
-  {
-    kind: 'jam',
-    depth: 32,
-    seat: 'bb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|2',
-    firstShare: 0.31845,
-  },
-  {
-    kind: 'jam',
-    depth: 32,
-    seat: 'other',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam|2|other',
-    firstShare: 0.36373,
-  },
-  {
-    kind: 'jam',
-    depth: 60,
-    seat: 'sb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam',
-    firstShare: 0.22365,
-  },
-  {
-    kind: 'jam',
-    depth: 60,
-    seat: 'bb',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam',
-    firstShare: 0.22365,
-  },
-  {
-    kind: 'jam',
-    depth: 60,
-    seat: 'other',
-    ratio: null,
-    size: null,
-    rangeCell: 'jam',
-    firstShare: 0.22365,
-  },
-];
-const INDEP_REALISATION: Array<{ ip: boolean; spr: number; cell: string; r: number }> = [
-  { ip: true, spr: 0.4, cell: 'ip|0', r: 0.80093 },
-  { ip: true, spr: 1.5, cell: 'ip|1', r: 0.826 },
-  { ip: true, spr: 2.0, cell: 'ip|1', r: 0.826 },
-  { ip: true, spr: 4.0, cell: 'ip|2', r: 0.8066 },
-  { ip: true, spr: 9.0, cell: 'ip', r: 0.85835 },
-  { ip: false, spr: 0.4, cell: 'oop|0', r: 0.73869 },
-  { ip: false, spr: 1.5, cell: 'oop|1', r: 0.65993 },
-  { ip: false, spr: 2.0, cell: 'oop|1', r: 0.65993 },
-  { ip: false, spr: 4.0, cell: 'oop|2', r: 0.81743 },
-  { ip: false, spr: 9.0, cell: 'oop', r: 0.73185 },
-];
-const INDEP_LINES: Array<{ depth: number; place: number; low: number | null }> = [
-  { depth: 10, place: 0.005, low: null },
-  { depth: 10, place: 0.03, low: null },
-  { depth: 10, place: 0.07, low: null },
-  { depth: 10, place: 0.3, low: null },
-  { depth: 20, place: 0.005, low: 0.76875 },
-  { depth: 20, place: 0.03, low: 0.63937 },
-  { depth: 20, place: 0.07, low: null },
-  { depth: 20, place: 0.3, low: null },
-  { depth: 30, place: 0.005, low: 0.71284 },
-  { depth: 30, place: 0.03, low: 0.19808 },
-  { depth: 30, place: 0.07, low: null },
-  { depth: 30, place: 0.3, low: null },
-  { depth: 55, place: 0.005, low: 0.53685 },
-  { depth: 55, place: 0.03, low: 0.16324 },
-  { depth: 55, place: 0.07, low: null },
-  { depth: 55, place: 0.3, low: null },
-  { depth: 69.9, place: 0.005, low: 0.53685 },
-  { depth: 69.9, place: 0.03, low: 0.16324 },
-  { depth: 69.9, place: 0.07, low: null },
-  { depth: 69.9, place: 0.3, low: null },
-  { depth: 70, place: 0.005, low: 0.54042 },
-  { depth: 70, place: 0.03, low: null },
-  { depth: 70, place: 0.07, low: null },
-  { depth: 70, place: 0.3, low: null },
-  { depth: 120, place: 0.005, low: 0.54042 },
-  { depth: 120, place: 0.03, low: null },
-  { depth: 120, place: 0.07, low: null },
-  { depth: 120, place: 0.3, low: null },
-];
+const INDEP_SPOTS = INDEP.spots as IndepSpot[];
+const INDEP_CELLS = INDEP.cells as IndepCell[];
+const INDEP_REALISATION = INDEP.realisation as Array<{
+  ip: boolean;
+  spr: number;
+  cell: string;
+  r: number;
+}>;
+const INDEP_LINES = INDEP.lines as Array<{ depth: number; place: number; low: number | null }>;
 
 type Shape = 'fold' | 'call' | 'all_in' | 'raise';
 /** Every combo of a class as a card string (pairs 6, suited 4, offsuit 12). */
@@ -1258,6 +345,7 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
       openTo: 220,
       reraiseTo: 700,
       reraiserSeat: 6,
+      actedAfterOpen: 4,
     });
     const jam = [
       f(3),
@@ -1386,7 +474,7 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
           expect(on.fires.filter((x) => x.startsWith(OWN))).toEqual([`${OWN}strong_hand_seen`]);
         }
   }, 600_000);
-  it('B1: fold / call / all in, the best action and the stand-aside test equal the independent calculation (reraise22b/job/indep.py)', () => {
+  it('B1: fold / call / all in, the best action and the stand-aside test equal the independent calculation (rangefix24/job/indep.py)', () => {
     let aside = 0;
     for (const s of INDEP_SPOTS) {
       const evs = openerReraiseEvs({
@@ -1426,14 +514,25 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
     expect(reraisedOpenerSizeClass(100, 339)).toBe(1);
     expect(reraisedOpenerSizeClass(100, 340)).toBe(2);
     expect(reraisedOpenerSizeClass(0, 340)).toBeNull();
+    expect(reraisedOpenerPositionClass(1)).toBe(0);
+    expect(reraisedOpenerPositionClass(3)).toBe(0);
+    expect(reraisedOpenerPositionClass(4)).toBe(1);
+    expect(reraisedOpenerPositionClass(5)).toBe(1);
+    expect(reraisedOpenerPositionClass(6)).toBe(2);
+    expect(reraisedOpenerPositionClass(8)).toBe(2);
+    expect(reraisedOpenerPositionClass(0)).toBeNull();
     let sized = 0;
+    let positioned = 0;
     for (const c of INDEP_CELLS) {
       const size = c.ratio === null ? null : reraisedOpenerSizeClass(100, 100 * c.ratio);
       expect(size).toBe(c.size);
-      const cell = reraisedOpenerRangeCell(c.kind, c.depth, c.seat, size);
+      const position = c.acted === null ? null : reraisedOpenerPositionClass(c.acted);
+      expect(position).toBe(c.position);
+      const cell = reraisedOpenerRangeCell(c.kind, c.depth, c.seat, size, position);
       expect(cell, JSON.stringify(c)).toBe(c.rangeCell);
       expect(Math.abs(RERAISED_OPENER_RANGES[cell].shares[0] - c.firstShare)).toBeLessThan(2e-5);
-      if (cell.split('|').length === 4) sized++;
+      if (cell.split('|').length >= 4) sized++;
+      if (cell.split('|').length === 5) positioned++;
       if (c.kind === 'raise') {
         const fj = reraisedOpenerFoldToJam(c.depth, c.seat, size);
         expect(fj.cell).toBe(c.foldCell);
@@ -1441,6 +540,7 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
       }
     }
     expect(sized).toBeGreaterThan(20);
+    expect(positioned).toBeGreaterThan(20);
     for (const r of INDEP_REALISATION) {
       const got = reraisedOpenerRealisation(r.ip, r.spr);
       expect(got.cell).toBe(r.cell);
@@ -1586,7 +686,22 @@ describe('the re-raised opener is priced by the re-raise size on the exact line 
       cells.add(openerReraiseOfLastDecision()!.rangeCell);
     }
     expect(cells.size).toBe(3);
-    for (const c of cells) expect(c.split('|').length).toBe(4);
+    for (const c of cells) expect(c.split('|').length).toBeGreaterThanOrEqual(4);
+  });
+  it("the opener's position moves the price: the same re-raise against an early and a late open reads different position cells and equities", () => {
+    // dealer 7: seat 1 opens with eight players behind it, seat 6 (the cutoff) with three; the big blind re-raises both
+    const early = buildRaiseDefenceSpot(reraiseSpot(30, 1, 2.2, 9, 7, 'TcTd'));
+    const late = buildRaiseDefenceSpot(reraiseSpot(30, 6, 2.2, 9, 7, 'TcTd'));
+    reference({ action: 'fold' }, early.gs, early.player, { [OPT]: true });
+    const e = openerReraiseOfLastDecision()!;
+    reference({ action: 'fold' }, late.gs, late.player, { [OPT]: true });
+    const l = openerReraiseOfLastDecision()!;
+    expect(e.rangeCell.split('|')).toHaveLength(5);
+    expect(l.rangeCell.split('|')).toHaveLength(5);
+    expect(e.rangeCell.endsWith('|2')).toBe(true);
+    expect(l.rangeCell.endsWith('|0')).toBe(true);
+    // re-raisers re-raise tighter against an early open: the same hand has less equity there
+    expect(e.equityCall as number).toBeLessThan(l.equityCall as number);
   });
   it('takes precedence over both predecessors; with only a predecessor on, that predecessor answers from its own tables', () => {
     for (const [depth, opener, open, reraiser, to] of GRID.slice(0, 3))

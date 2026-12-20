@@ -61,6 +61,11 @@
  *     every-answer option replaced those 4-bets with a call: -6.1 +/- 2.2 bb each (n 182, two days).
  *  4. IT NEVER TOUCHES ACES, KINGS, QUEENS OR ACE-KING (reraisedOpenerIsStrongHand; lead-24 worker reraise22b,
  *     2026-12-20, lead-23 ruling): the handed answer stands, whatever it is, with no priced verdict.
+ *  5. THE RANGE IS KEYED ON THE OPENER'S POSITION (reraisedOpenerPositionClass; lead-24 worker rangefix24, 2026-12-20):
+ *     under the size level, the number of players who acted after the Horse's open (every one of them folded or made the
+ *     re-raise), three classes. Re-raisers re-raise far tighter against an early open, and the Horse's strong hands are
+ *     mostly early opens, so the pooled cell priced the re-raiser too weak exactly when the Horse was strong (held out,
+ *     pre-window: equity offset +0.022 / -0.012 / -0.033 by class without the level, -0.002 / -0.008 / -0.010 with it).
  * The tables are fitted with two more source fixes (data file header): each re-raise is counted as the prior before card
  * removal (the engine removes the Horse's cards itself), and the call's realisation is fitted on results with the
  * all-in run-out luck removed (held-out Dec 14-18: +0.154 +/- 0.240 bb overall, -0.290 +/- 0.214 at low stack-to-pot).
@@ -98,6 +103,7 @@ import {
   RERAISED_OPENER_FOUR_BET_LINE,
   RERAISED_OPENER_LINE_DEPTH_EDGES,
   RERAISED_OPENER_LINE_TIER_EDGES,
+  RERAISED_OPENER_POS_EDGES,
   RERAISED_OPENER_RANGES,
   RERAISED_OPENER_REALISATION,
   RERAISED_OPENER_SIZE_EDGES,
@@ -292,16 +298,33 @@ export function reraisedOpenerSizeClass(openTo: number, reraiseTo: number): numb
   return bucket(reraiseTo / openTo, RERAISED_OPENER_SIZE_EDGES);
 }
 
-/** The measured cell of a re-raise with its size: kind, depth, seat, size (non-all-in only), each with its parent. */
+/**
+ * The opener's position class: the number of players who acted after the Horse's open and before its decision (each of
+ * them folded or made the re-raise; reraisedOpenerExactLine counts them from the public actions), by
+ * RERAISED_OPENER_POS_EDGES. Null for anything that is not a count of one or more.
+ */
+export function reraisedOpenerPositionClass(actedAfterOpen: number): number | null {
+  if (!Number.isInteger(actedAfterOpen) || actedAfterOpen < 1) return null;
+  return bucket(actedAfterOpen, RERAISED_OPENER_POS_EDGES);
+}
+
+/**
+ * The measured cell of a re-raise with its size and the opener's position: kind, depth, seat, size and position
+ * (non-all-in only), each with its parent.
+ */
 export function reraisedOpenerRangeCell(
   kind: 'raise' | 'jam',
   depthBB: number,
   seat: ReraiserSeat,
-  size: number | null
+  size: number | null,
+  position: number | null = null
 ): string {
   const d = bucket(depthBB, RERAISED_OPENER_DEPTH_EDGES);
   const keys = [`${kind}|${d}|${seat}`, `${kind}|${d}`];
-  if (kind === 'raise' && size !== null) keys.unshift(`${kind}|${d}|${seat}|${size}`);
+  if (kind === 'raise' && size !== null) {
+    keys.unshift(`${kind}|${d}|${seat}|${size}`);
+    if (position !== null) keys.unshift(`${kind}|${d}|${seat}|${size}|${position}`);
+  }
   for (const k of keys) if (RERAISED_OPENER_RANGES[k]?.own === true) return k;
   return kind;
 }
@@ -312,10 +335,11 @@ export function reraisedOpenerRange(
   depthBB: number,
   seat: ReraiserSeat,
   size: number | null,
+  position: number | null,
   ownScale: number | null
 ): { range: HoldemClassRange; cell: string; scale: number } | null {
   if (!Number.isFinite(depthBB) || !(depthBB > 0)) return null;
-  const cell = reraisedOpenerRangeCell(kind, depthBB, seat, size);
+  const cell = reraisedOpenerRangeCell(kind, depthBB, seat, size, position);
   const shares = RERAISED_OPENER_RANGES[cell]?.shares;
   if (!shares) return null;
   const scale =
@@ -415,18 +439,21 @@ const VOLUNTARY_ACTIONS = new Set(['fold', 'call', 'check', 'bet', 'raise', 'all
  * The exact public line of the node: folds, ONE raise by the Horse, folds, ONE re-raise (a raise or an all in above the
  * Horse's raise) by another seat, folds. Any other voluntary action before the decision (a limp, a completion, a call,
  * a check, an all in that is not a raise, a third raise) puts the decision outside the node. Returns the open-to and
- * re-raise-to amounts, or null. Forced posts (blinds, antes) are not voluntary actions and are skipped.
+ * re-raise-to amounts and the number of voluntary actions after the open (the folds and the re-raise: every player who
+ * acted after the Horse), or null. Forced posts (blinds, antes) are not voluntary actions and are skipped.
  */
 export function reraisedOpenerExactLine(
   history: ReadonlyArray<{ seat: number; action: string; amount: number }>,
   heroSeat: number,
   bigBlind: number
-): { openTo: number; reraiseTo: number; reraiserSeat: number } | null {
+): { openTo: number; reraiseTo: number; reraiserSeat: number; actedAfterOpen: number } | null {
   let level = bigBlind;
   let open: number | null = null;
   let reraise: { to: number; seat: number } | null = null;
+  let actedAfterOpen = 0;
   for (const a of history) {
     if (!VOLUNTARY_ACTIONS.has(a.action)) continue;
+    if (open !== null) actedAfterOpen++;
     if (a.action === 'fold') continue;
     const raises = RAISE_ACTIONS.has(a.action) && a.amount > level + 1e-9;
     if (!raises) return null;
@@ -440,7 +467,7 @@ export function reraisedOpenerExactLine(
     level = a.amount;
   }
   if (open === null || reraise === null) return null;
-  return { openTo: open, reraiseTo: reraise.to, reraiserSeat: reraise.seat };
+  return { openTo: open, reraiseTo: reraise.to, reraiserSeat: reraise.seat, actedAfterOpen };
 }
 
 // ── The wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -628,8 +655,9 @@ export function holdemOpenerReraiseReference(
     }
   }
   const size = line !== null && !jam3 ? reraisedOpenerSizeClass(line.openTo, line.reraiseTo) : null;
+  const position = line !== null && !jam3 ? reraisedOpenerPositionClass(line.actedAfterOpen) : null;
   const measured = bySize
-    ? reraisedOpenerRange(jam3 ? 'jam' : 'raise', effBB, seat, size, own)
+    ? reraisedOpenerRange(jam3 ? 'jam' : 'raise', effBB, seat, size, position, own)
     : openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
   const equityCall = measured ? equityVsRange(player.cards as Card[], measured.range) : null;
   if (!measured || equityCall === null) {
