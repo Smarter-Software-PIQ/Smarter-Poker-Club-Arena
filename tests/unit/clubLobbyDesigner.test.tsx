@@ -98,3 +98,42 @@ it('recovers a failed read and retains unconfirmed edits until an explicit reloa
   await waitFor(() => expect(button('Skyline')).toHaveAttribute('aria-pressed', 'true'));
   expect(button('Save Design')).toBeDisabled();
 });
+
+it('previews the ten extra header images and restores the selected image after reopening', async () => {
+  const view = launch();
+  await screen.findByRole('button', { name: 'Crown' });
+  expect(button('Crown')).toHaveAttribute('aria-pressed', 'true');
+  const images = [
+    'Obsidian Spade',
+    'Jade Dragon',
+    'Neon Palms',
+    'Silver Wolf',
+    'Velvet Rose',
+    'Golden Eagle',
+    'Midnight Yacht',
+    'Violet Diamond',
+    'Samurai',
+    'Pearl Coast',
+  ];
+  const backgrounds = new Set<string>();
+  for (const name of images) {
+    tap(name);
+    const preview = view.container.querySelector<HTMLElement>('[data-header-art]')!;
+    expect(preview.dataset.headerArt).toBe('membership-' + name.toLowerCase().replace(' ', '-'));
+    expect(button(name)).toHaveAttribute('aria-pressed', 'true');
+    expect(preview.style.backgroundImage).toBeTruthy();
+    backgrounds.add(preview.style.backgroundImage);
+  }
+  expect(backgrounds.size).toBe(images.length);
+  expect(service.saveClubLobbyDesign).not.toHaveBeenCalled();
+  tap('Save Design');
+  await screen.findByText('Lobby Design Saved');
+  const stored = normalizeLobbyDesign(service.saveClubLobbyDesign.mock.calls[0][3], true);
+  view.unmount();
+  service.readClubLobbyDesign.mockResolvedValue(stored);
+  launch();
+  expect(await screen.findByRole('button', { name: 'Pearl Coast' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+});
