@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { lobbyTabLabel, selectLobbyGameTypeTab } from './support/lobbyGameTabs';
 
 const certificationEnabled = process.env.E2E_NEW_CLUB_CERT === '1';
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -439,6 +440,17 @@ test.describe('Production Create A Club Certificate', () => {
       });
       return (name: string) => editor.getByRole('button', { name, exact: true }).click();
     };
+    // A new visit starts with the game sections closed. Preloaded tables have
+    // no players, so the default Active Now filter cannot show their artwork.
+    const showPreloadedCash = async () => {
+      await selectLobbyGameTypeTab(page, 'ALL');
+      const includeEmpty = page.locator('.lobby-sortline').getByRole('button', {
+        name: lobbyTabLabel('ALL'),
+        exact: true,
+      });
+      await includeEmpty.click();
+      await expect(includeEmpty).toHaveAttribute('aria-pressed', 'true');
+    };
     const choose = await openDesign();
     await choose('Centered');
     await choose('Skyline');
@@ -467,6 +479,7 @@ test.describe('Production Create A Club Certificate', () => {
       timeout: 30000,
     });
     await expect(membership).toHaveAttribute('data-header-layout', 'centered');
+    await showPreloadedCash();
     await expect(
       page.locator('tr[data-cash-layout="compact"][data-board-scene="sit-blue"]:visible').first()
     ).toBeVisible({ timeout: 30000 });
@@ -479,6 +492,7 @@ test.describe('Production Create A Club Certificate', () => {
     expect(await readDesign()).toBeUndefined();
     await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
     await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
+    await showPreloadedCash();
     await expect(page.locator('tr[data-cash-layout="panorama"]:visible').first()).toBeVisible({
       timeout: 30000,
     });
