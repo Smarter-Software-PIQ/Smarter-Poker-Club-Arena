@@ -515,6 +515,10 @@ describe('the hero does not rate an empty sample (defect 3, hero)', () => {
     render(<PlayerStatsPage />);
     const h = await hero();
     expect(within(h).getByText('BB/100').parentElement).toHaveTextContent(NOT_YET_MEASURED);
+    expect(h.querySelector('.gauge-center')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(within(h).getByText('More Performance Figures'));
+    await within(h).findByText('Hands Won');
     const gauge = h.querySelector('.gauge-center') as HTMLElement;
     expect(within(gauge).getByText(NOT_YET_MEASURED)).toBeInTheDocument();
     expect(within(gauge).getByText('Hands Won')).toBeInTheDocument();

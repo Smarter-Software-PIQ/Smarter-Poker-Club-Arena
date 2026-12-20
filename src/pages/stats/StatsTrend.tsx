@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { localDateFromYmd } from '../../lib/localTime';
-import { exactChips } from '../../utils/format';
+import { compactChips } from '../../utils/format';
+import { sumChips } from '../../utils/cashierAmount';
 import type { StatsScope } from '../../services/statsScope';
 import type { FullStats } from './types';
 import { NOT_YET_MEASURED } from './format';
@@ -33,8 +34,8 @@ export function StatsTrend({
     : full.daily.map((d) => ({ date: localDateFromYmd(d.date), profit: d.profit }));
   if (!rows.length) return null;
   rows.sort((a, b) => a.date.getTime() - b.date.getTime());
-  let cents = 0;
-  const values = rows.map((r) => (cents += Math.round(r.profit * 100)));
+  let balance = 0;
+  const values = rows.map((r) => (balance = sumChips([balance, r.profit])));
   let low = 0,
     high = 0;
   for (const value of values) {
@@ -46,7 +47,7 @@ export function StatsTrend({
     (v, i) => `${(1 + (328 * (i + 1)) / values.length).toFixed(1)} ${y(v).toFixed(1)}`
   );
   const line = `M1 ${y(0)} L${points.join(' ')}`;
-  const net = (cents > 0 ? '+' : '') + exactChips(cents / 100);
+  const net = (balance > 0 ? '+' : '') + compactChips(balance);
   const unit = scope === 'diamonds' ? 'Net Diamonds' : 'Net Chips';
   return (
     <section className="arena-case stats-trend">
@@ -56,7 +57,7 @@ export function StatsTrend({
       </h2>
       <div className="stats-trend-value">
         {unit}
-        <strong data-loss={cents < 0}>{net}</strong>
+        <strong data-loss={balance < 0}>{net}</strong>
       </div>
       <svg
         viewBox="0 0 335 108"
@@ -80,7 +81,7 @@ export function StatsTrend({
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
-        <circle cx="329" cy={y(cents)} r="4" fill="#74dfff" stroke="#fff" />
+        <circle cx="329" cy={y(balance)} r="4" fill="#74dfff" stroke="#fff" />
       </svg>
       <div className="stats-trend-value">
         <span>{shortDate(rows[0].date)}</span>
@@ -125,5 +126,45 @@ export function CoreRates({ full }: { full: FullStats }) {
         </div>
       ))}
     </section>
+  );
+}
+
+/** The interactive chart and its actions are not needed in the printed dossier. */
+export default function TrendPanel({
+  full,
+  scope,
+  rangeLabel,
+  sessionPanel,
+  onAnalysis,
+}: {
+  full: FullStats;
+  scope: StatsScope;
+  rangeLabel: string;
+  sessionPanel?: ReactNode;
+  onAnalysis?: () => void;
+}) {
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  return (
+    <>
+      <StatsTrend full={full} scope={scope} rangeLabel={rangeLabel} />
+      <CoreRates full={full} />
+      <div className="arena-switch stats-quick">
+        {sessionPanel && (
+          <button
+            type="button"
+            aria-expanded={sessionsOpen}
+            onClick={() => setSessionsOpen((s) => !s)}
+          >
+            {sessionsOpen ? 'Hide Sessions' : 'View Sessions'}
+          </button>
+        )}
+        {onAnalysis && (
+          <button type="button" onClick={onAnalysis}>
+            Analysis
+          </button>
+        )}
+      </div>
+      {sessionsOpen && sessionPanel}
+    </>
   );
 }

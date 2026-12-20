@@ -9,13 +9,10 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { useState, type ReactNode } from 'react';
-import { StatsTrend, CoreRates } from './StatsTrend';
+import { Suspense, type ReactNode } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { playerDisplayName } from '../../utils/playerDisplayName';
-import { compactChips } from '../../utils/format';
-import { enumToTitleCase } from '../../utils/titleCase';
 import { StatRow } from './StatRow';
 import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import { RANGES, type FullStats, type OverallStats, type HandEvidenceFilter } from './types';
@@ -23,6 +20,8 @@ import type { StatsMetricAvailabilityContract } from '../../services/statsContra
 
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
+const StatsGameMix = lazyWithRetry(() => import('./StatsGameMix'));
+const TrendPanel = lazyWithRetry(() => import('./StatsTrend'));
 const NemesisPanel = lazyWithRetry(() => import('../../components/stats/NemesisPanel'));
 const BenchmarkPanel = lazyWithRetry(() => import('../../components/stats/BenchmarkPanel'));
 const StatsShareCard = lazyWithRetry(() => import('../../components/stats/StatsShareCard'));
@@ -78,135 +77,41 @@ export default function OverviewTab({
   openHandEvidence,
   privacyPresentationMode = false,
 }: OverviewTabProps) {
-  const [sessionsOpen, setSessionsOpen] = useState(false);
-  const total = full?.variants.reduce((sum, v) => sum + v.hands, 0) ?? 0;
   return (
     <div className="stats-workbench stats-readouts">
       {full && !printing && (
-        <>
-          <StatsTrend full={full} scope={scope} rangeLabel={rangeLabel} />
-          <CoreRates full={full} />
-          <div className="arena-switch stats-quick">
-            {sessionPanel && (
-              <button
-                type="button"
-                aria-expanded={sessionsOpen}
-                onClick={() => setSessionsOpen((s) => !s)}
-              >
-                {sessionsOpen ? 'Hide Sessions' : 'View Sessions'}
-              </button>
-            )}
-            {onAnalysis && (
-              <button type="button" onClick={onAnalysis}>
-                Analysis
-              </button>
-            )}
-          </div>
-          {sessionsOpen && sessionPanel}
-        </>
-      )}
-      {full && full.variants.length > 0 && (
-        <section className="stats-mix" aria-label="Performance By Game">
-          <h2>
-            Game Mix<small>BB/100 Hands</small>
-          </h2>
-          {full.variants.map((v) => {
-            const key = v.variant.toUpperCase();
-            const style = key.includes('PLO5')
-              ? 'fountains'
-              : key.includes('PLO')
-                ? 'lounge'
-                : 'strip';
-            return (
-              <button
-                type="button"
-                key={v.variant}
-                data-scene={style}
-                onClick={() => openHandEvidence({ variant: v.variant })}
-                aria-label={`Review ${enumToTitleCase(v.variant)} Hands`}
-              >
-                <strong>{enumToTitleCase(v.variant)}</strong>
-                <span>
-                  <i aria-hidden="true" />
-                  <span>
-                    {v.hands.toLocaleString()} Hands
-                    {total > 0 ? ' · ' + Number(((100 * v.hands) / total).toFixed(1)) + '%' : ''}
-                  </span>
-                  <b data-loss={v.bb100 < 0}>
-                    {v.hands ? (v.bb100 > 0 ? '+' : '') + v.bb100.toFixed(1) : NOT_YET_MEASURED}
-                  </b>
-                </span>
-              </button>
-            );
-          })}
-          <div className="arena-switch stats-quick">
-            {full.stakes.length > 1 && (
-              <button
-                type="button"
-                onClick={() => document.getElementById('stats-stakes')?.focus()}
-              >
-                Stake Ledger
-              </button>
-            )}
-            {onMoreFigures && (
-              <button type="button" onClick={onMoreFigures}>
-                More Figures
-              </button>
-            )}
-          </div>
-          <details open={printing}>
-            <summary>Game Results</summary>
-            {full.variants.map((v) => (
-              <div className="arena-ledger-row" key={v.variant}>
-                <b>{enumToTitleCase(v.variant)}</b> · {v.hands_won.toLocaleString()} Won · Profit{' '}
-                {compactChips(v.profit)}
-              </div>
-            ))}
-          </details>
-        </section>
-      )}
-      <div className="stats-ledger-grid">
-        {/* Per-stake breakdown: which game size is actually carrying (or
-            bleeding) the results, instead of one blended number. */}
-        {(full?.stakes?.length ?? 0) > 1 && (
-          <div
-            className="variant-table stats-workbench-surface"
-            role="region"
-            aria-label="Performance By Stake"
-          >
-            <h3 id="stats-stakes" tabIndex={-1} className="variant-title">
-              Stake Ledger
-            </h3>
-            <div className="variant-row variant-head">
-              <span>Stake</span>
-              <span>Hands</span>
-              <span>Won</span>
-              <span>Profit</span>
-              <span>BB/100 Hands</span>
+        <Suspense
+          fallback={
+            <div className="arena-case" role="status">
+              Loading Trends...
             </div>
-            {(full?.stakes || []).map((st) => (
-              <button
-                type="button"
-                className="variant-row stats-evidence-row"
-                key={`stake-${st.big_blind}`}
-                onClick={() => openHandEvidence({ bigBlind: st.big_blind })}
-                aria-label={`Review Hands At ${compactChips(st.big_blind)} Big Blind`}
-              >
-                <span className="variant-name">{compactChips(st.big_blind)} BB</span>
-                <span>{st.hands.toLocaleString()}</span>
-                <span>{st.hands_won.toLocaleString()}</span>
-                <span className={st.profit >= 0 ? 'positive' : 'negative'}>
-                  {st.profit >= 0 ? '+' : ''}
-                  {compactChips(st.profit)}
-                </span>
-                <span className={st.bb100 >= 0 ? 'positive' : 'negative'}>
-                  {st.bb100.toFixed(1)}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+          }
+        >
+          <TrendPanel
+            full={full}
+            scope={scope}
+            rangeLabel={rangeLabel}
+            sessionPanel={sessionPanel}
+            onAnalysis={onAnalysis}
+          />
+        </Suspense>
+      )}
+      {full && (full.variants.length > 0 || full.stakes.length > 1) && (
+        <Suspense
+          fallback={
+            <div className="arena-case" role="status">
+              Loading Game Results...
+            </div>
+          }
+        >
+          <StatsGameMix
+            full={full}
+            printing={printing}
+            openHandEvidence={openHandEvidence}
+            onMoreFigures={onMoreFigures}
+          />
+        </Suspense>
+      )}
 
       <section
         className="stats-workbench-surface stats-tendencies"

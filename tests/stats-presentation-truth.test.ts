@@ -210,7 +210,8 @@ describe('Stats presentation truth', () => {
   it('keeps direct Player Stats money compact and rate readouts to one decimal', () => {
     const presentationFiles = [
       'src/pages/stats/StatsHeadlineDeck.tsx',
-      'src/pages/stats/OverviewTab.tsx',
+      'src/pages/stats/StatsGameMix.tsx',
+      'src/pages/stats/StatsTrend.tsx',
       'src/pages/stats/PerformanceTab.tsx',
       'src/pages/stats/ClubComparisonTable.tsx',
       'src/pages/stats/AnalysisTab.tsx',
@@ -234,7 +235,10 @@ describe('Stats presentation truth', () => {
     expect(headline).toContain('compactChips(overall.total_profit)');
     expect(headline).not.toContain('overall.total_profit.toLocaleString()');
 
-    const overview = read('src/pages/stats/OverviewTab.tsx');
+    const overview =
+      read('src/pages/stats/OverviewTab.tsx') + read('src/pages/stats/StatsGameMix.tsx');
+    expect(overview).toContain("import('./StatsGameMix')");
+    expect(overview).not.toContain('toFixed(2)');
     expect(overview).toContain('compactChips(v.profit)');
     expect(overview).toContain('compactChips(st.profit)');
     expect(overview).not.toContain('String(v.variant).toUpperCase()');

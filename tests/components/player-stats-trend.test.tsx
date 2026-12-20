@@ -32,6 +32,13 @@ describe('Player Stats on the club page', () => {
     expect(screen.getByText('Nov 2').nextElementSibling).toHaveTextContent('Nov 3');
     expect(full.sessions[0].profit_loss).toBe(-3.75);
   });
+  it('sums fractional session amounts using chip precision', () => {
+    const full = sample();
+    full.sessions[0].profit_loss = 0.1;
+    full.sessions[1].profit_loss = 0.2;
+    render(<StatsTrend full={full} rangeLabel="30 Days" scope="chips" />);
+    expect(screen.getByRole('img')).toHaveAccessibleName('Net Chips +0.30 · 2 Sessions');
+  });
   it('labels the complete daily series when session coverage is limited and never mixes currencies', () => {
     const full = sample();
     full.contract.coverage.analysis_hands_capped = true;

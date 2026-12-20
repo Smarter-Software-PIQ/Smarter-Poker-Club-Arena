@@ -1,10 +1,14 @@
 import { RANGES, type FullStats, type LifetimeStats, type OverallStats } from './types';
 import { ratioOrUnmeasured } from './format';
-import { HandsWonGauge, type StatCategory } from './playerStatsPageModel';
+import { Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import type { StatCategory } from './playerStatsPageModel';
 import { compactChips } from '../../utils/format';
 
 import { statsEvidenceWindow } from '../../lib/handHistoryDrilldown';
 import { resolvedTimeZone } from '../../lib/localTime';
+
+const HandsWonGauge = lazyWithRetry(() => import('./HandsWonGauge'));
 
 interface Props {
   moreOpen?: boolean;
@@ -190,7 +194,11 @@ export default function StatsHeadlineDeck(props: Props) {
               </div>
               <details id="stats-figures" className="stats-secondary" hidden={!props.moreOpen}>
                 <summary>More Performance Figures</summary>
-                <HandsWonGauge handsWonPct={overall.total_hands > 0 ? handsWonPct : null} />
+                {props.moreOpen && (
+                  <Suspense fallback={<span role="status">Loading Hands Won...</span>}>
+                    <HandsWonGauge handsWonPct={overall.total_hands > 0 ? handsWonPct : null} />
+                  </Suspense>
+                )}
                 <div className="hero-stat">
                   <span className="hero-stat-label">
                     {rangeKey === 'all' && !overall.hands_capped ? 'Profit' : 'Analysis Result'}
