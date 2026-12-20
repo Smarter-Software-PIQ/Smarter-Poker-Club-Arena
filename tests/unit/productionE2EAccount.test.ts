@@ -1121,6 +1121,71 @@ describe('post-deploy production account', () => {
     }
   });
 
+  it.each(['lock', 'exhausted', 'concurrent', 'refused', 'unknown', 'transport', 'denied'])(
+    'prepares a reserved public membership only after a proven join (%s)',
+    async (scenario) => {
+      const directory = mkdtempSync(join(tmpdir(), 'production-e2e-join-'));
+      const env = { ...environment(directory), E2E_CLUB_ID: DEFAULT_E2E_LIGHTNING_CLUB_ID };
+      writeFileSync(
+        join(directory, 'club-arena-production-e2e-account.json'),
+        JSON.stringify({
+          id: USER_ID,
+          email: 'ca-customization-cert-postdeploy-join@example.invalid',
+          password: 'unused',
+        })
+      );
+      const member = {
+        club_id: env.E2E_CLUB_ID,
+        user_id: USER_ID,
+        role: 'player',
+        status: 'pending',
+        chip_balance: 0,
+      };
+      const admin = { ...member, role: 'admin', status: 'active' };
+      let reads = 0;
+      let joins = 0;
+      let promotions = 0;
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/auth/v1/token')) return Response.json({ access_token: 'token' });
+        if (url.includes('/rpc/fn_join_club')) {
+          joins++;
+          if (scenario === 'transport') throw new Error('fetch failed');
+          if (scenario === 'denied') return Response.json({ success: false });
+          if (scenario === 'unknown') return new Response(null, { status: 503 });
+          if (scenario === 'refused') return Response.json({ code: '55000' }, { status: 500 });
+          if (scenario === 'lock' && joins === 2) return Response.json({ success: true });
+          return Response.json({ code: '55P03' }, { status: 500 });
+        }
+        if (init?.method === 'PATCH') {
+          promotions++;
+          return Response.json([admin]);
+        }
+        reads++;
+        return Response.json(
+          (scenario === 'concurrent' && reads > 1) ||
+            (scenario === 'lock' && joins === 2) ||
+            (scenario === 'denied' && joins)
+            ? [member]
+            : []
+        );
+      });
+      const wait = vi.fn(async () => {});
+      const run = prepareProductionE2EStaffMembership({
+        environment: env,
+        fetchImpl: fetchMock,
+        wait,
+      });
+      if (scenario === 'lock') await expect(run).resolves.toEqual(admin);
+      else await expect(run).rejects.toThrow();
+      expect(joins).toBe(scenario === 'exhausted' ? 5 : scenario === 'lock' ? 2 : 1);
+      expect(reads).toBe(
+        scenario === 'exhausted' ? 5 : scenario === 'lock' ? 3 : scenario === 'concurrent' ? 2 : 1
+      );
+      expect(promotions).toBe(scenario === 'lock' ? 1 : 0);
+    }
+  );
+
   it('refuses to overwrite an existing reserved membership', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'production-e2e-account-existing-staff-'));
     const env = environment(directory);
