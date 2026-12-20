@@ -326,6 +326,8 @@ describe("a leaving seat's cash-out does not hold the next deal", () => {
   function continuingTable(lightning: boolean) {
     const engine = cashTable('bounded');
     engine.clusterLightningEnabled = lightning;
+    // Use the real table fault boundary for the rest deadline.
+    delete engine.tableTimeout;
     engine.seatedPlayers.push({
       ...STAYER,
       user_id: 'third',

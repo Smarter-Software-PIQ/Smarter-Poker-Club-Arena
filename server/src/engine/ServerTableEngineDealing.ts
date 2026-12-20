@@ -2735,7 +2735,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       };
       // A single deadline for this attempt, including when a pause blocks
       // the loop. It releases the ordering constraint only, never a seat.
-      const expiry = setTimeout(release, Math.max(0, deadline - Date.now()));
+      const expiry = this.tableTimeout(
+        'cash_manifest_exit_deadline',
+        release,
+        Math.max(0, deadline - Date.now())
+      );
       this.releaseManifestExits = release;
     });
     for (const seat of exits) {
@@ -3240,7 +3244,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.preparedCashManifest = { n, key, id };
     // Capture this attempt's release. A stale response cannot open a later pass.
     const release = this.releaseManifestExits;
-    if (release) void id.then(release, release);
+    if (release) this.detachTableWork('cash_manifest_exits', id.then(release, release));
   }
 
   /**
