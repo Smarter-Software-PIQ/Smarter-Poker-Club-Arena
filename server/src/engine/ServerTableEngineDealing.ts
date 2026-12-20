@@ -55,6 +55,7 @@ import {
   atomicCashout,
   processLeavePending,
   readSeatWalletBalances,
+  type KnownLeavingSeat,
   type LeavePendingTrailingArgs,
 } from '../services/supabase.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
@@ -207,8 +208,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.clearPreparedPendingSeatMoves();
     this.clearPreparedNitStatus();
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
-    this.startPreparedOperatorFloor((work) =>
-      this.timeCashPrepareBranch('refresh_operator_floor', work)
+    this.startPreparedOperatorFloor(
+      (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
+      this.nextHandNotBeforeMs
     );
     if (!this.isTournamentTable()) {
       if (!this.hasDeferredBankTheWin()) {
@@ -2014,6 +2016,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         } else {
           await this.sleep(backoffMs);
         }
+      } finally {
+        this.releaseManifestExits?.();
       }
     }
   }
@@ -2701,6 +2705,67 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   }
 
   private nextHandNotBeforeMs: number | null = null;
+
+  private releaseManifestExits: (() => void) | null = null;
+
+  /**
+   * The manifest reads the table FOR SHARE. A departing chair's cash-out
+   * writes that same row. Give the read first use of it under the existing
+   * rest, never extending the rest or waiting on a player or a client.
+   * A short roster, failed read, or park owes the exit even without a deal.
+   */
+  private orderHeldExitsAfterManifest(known: KnownLeavingSeat[]): void {
+    const deadline = this.nextHandNotBeforeMs;
+    if (
+      typeof deadline !== 'number' ||
+      !Number.isFinite(deadline) ||
+      deadline <= Date.now() ||
+      this.isNextHandPaused()
+    )
+      return;
+    const exits = known.filter(
+      (seat) => !seat.presettled && this.canPrioritizeCashManifest(seat.user_id)
+    );
+    if (exits.length === 0) return;
+    this.releaseManifestExits?.();
+    const ready = new Promise<void>((resolve) => {
+      const release = () => {
+        clearTimeout(expiry);
+        if (this.releaseManifestExits === release) this.releaseManifestExits = null;
+        resolve();
+      };
+      // A single deadline for this attempt, including when a pause blocks
+      // the loop. It releases the ordering constraint only, never a seat.
+      const expiry = this.tableTimeout(
+        'cash_manifest_exit_deadline',
+        release,
+        Math.max(0, deadline - Date.now())
+      );
+      this.releaseManifestExits = release;
+    });
+    for (const seat of exits) {
+      seat.afterManifest = {
+        maySend: () =>
+          ready.then(
+            () =>
+              this.lifecycleCanMutate() &&
+              !isMaintenanceFrozen() &&
+              !this.leaveHeldByClock.has(seat.user_id) &&
+              this.heldDepartures.get(seat.occupancy_id)?.userId === seat.user_id &&
+              this.confirmedHeldLeavePending.has(seat.occupancy_id) &&
+              this.seatedPlayers.some(
+                (p) =>
+                  p.occupancy_id === seat.occupancy_id &&
+                  p.user_id === seat.user_id &&
+                  p.seat_number === seat.seat_number &&
+                  p.leave_pending === true
+              )
+          ),
+        track: (work) => this.trackSettlementInFlight(work),
+        departed: (userId, occupancyId) => this.recordLateDeparture(userId, occupancyId),
+      };
+    }
+  }
   private lastCompletionAtMs: number | null = null;
   private gapPhaseMs: Record<string, number> = {};
   private gapPhaseName = '';
@@ -2849,6 +2914,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
         const knownLeaving = this.confirmedKnownLeavingSeats();
+        if (!haltedSweep && knownLeaving.length > 0) this.orderHeldExitsAfterManifest(knownLeaving);
         const dealWait = haltedSweep ? undefined : this.departureDealWait();
         const launchedSweep = runWithEventDbPriority('high', () => {
           rawSweep = processLeavePending(
@@ -2914,7 +2980,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       // A failed sibling read or elapsed step budget does not cancel a
       // transaction. Join the raw cashout before releasing engine ownership.
-      // Read and cashout still start together; no new polling is introduced.
+      // A queued manifest exit is separately owned by the drain from dispatch.
       const [roster, departure, budget] = await Promise.allSettled([
         this.readNextHandInputs(),
         rawSweep ?? Promise.resolve([]),
@@ -3029,6 +3095,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       return [];
     }
     const dealWait = this.departureDealWait();
+    // A pending add-on can move the sweep out of preparation. Keep its
+    // financial ordering, then give the same held chairs the same protection.
+    const knownLeaving = this.heldDepartures?.size ? this.confirmedKnownLeavingSeats() : [];
+    if (!this.dealingHaltLock && knownLeaving.length)
+      this.orderHeldExitsAfterManifest(knownLeaving);
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -3046,7 +3117,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       undefined,
       (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId),
       // 2026-12-17: the idle loop's safety net deals next too; same bound.
-      ...((dealWait ? [undefined, dealWait] : []) as LeavePendingTrailingArgs)
+      ...((dealWait
+        ? [knownLeaving.length > 0 ? knownLeaving : undefined, dealWait]
+        : knownLeaving.length > 0
+          ? [knownLeaving]
+          : []) as LeavePendingTrailingArgs)
     );
   }
 
@@ -3168,6 +3243,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       lease.generation
     ).catch(() => null);
     this.preparedCashManifest = { n, key, id };
+    // Capture this attempt's release. A stale response cannot open a later pass.
+    const release = this.releaseManifestExits;
+    if (release) this.detachTableWork('cash_manifest_exits', id.then(release, release));
   }
 
   /**
