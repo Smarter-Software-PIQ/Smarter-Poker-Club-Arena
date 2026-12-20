@@ -325,6 +325,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 async function openRakeTab() {
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }));
   const tab = await screen.findByRole('tab', { name: 'Rake' }, { timeout: 6_000 });
   fireEvent.click(tab);
   await waitFor(() =>
@@ -513,14 +514,14 @@ describe('the hero does not rate an empty sample (defect 3, hero)', () => {
     };
     render(<PlayerStatsPage />);
     const h = await hero();
-    expect(within(h).getByText('BB/100 Hands').parentElement).toHaveTextContent(NOT_YET_MEASURED);
+    expect(within(h).getByText('BB/100').parentElement).toHaveTextContent(NOT_YET_MEASURED);
     const gauge = h.querySelector('.gauge-center') as HTMLElement;
     expect(within(gauge).getByText(NOT_YET_MEASURED)).toBeInTheDocument();
     expect(within(gauge).getByText('Hands Won')).toBeInTheDocument();
     expect(gauge.querySelector('.gauge-value')).toBeNull();
     expect(within(h).queryByText('0.00')).not.toBeInTheDocument();
     // No win or loss colour on a figure that was never measured.
-    const bb = within(h).getByText('BB/100 Hands').parentElement as HTMLElement;
+    const bb = within(h).getByText('BB/100').parentElement as HTMLElement;
     const value = bb.querySelector('.hero-stat-value') as HTMLElement;
     expect(value).toHaveTextContent(NOT_YET_MEASURED);
     expect(value.className).not.toMatch(/\b(positive|negative)\b/);
@@ -542,15 +543,13 @@ describe('the hero does not rate an empty sample (defect 3, hero)', () => {
     expect(within(playing).getByText('400')).toBeInTheDocument();
     expect(within(playing).getByText('2,000')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Headline Performance' })).not.toBeInTheDocument();
-    expect(screen.queryByText('BB/100 Hands')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^BB\/100( Hands)?$/)).not.toBeInTheDocument();
   }, 12_000);
 
   it('a measured cash win rate still prints its number and its colour', async () => {
     render(<PlayerStatsPage />);
     const h = await hero();
-    expect(await within(h).findByText('4.3')).toHaveClass('positive');
-    expect(within(h).getByText('BB/100 Hands').parentElement).not.toHaveTextContent(
-      NOT_YET_MEASURED
-    );
+    expect(await within(h).findByText('+4.3')).toHaveClass('positive');
+    expect(within(h).getByText('BB/100').parentElement).not.toHaveTextContent(NOT_YET_MEASURED);
   }, 12_000);
 });

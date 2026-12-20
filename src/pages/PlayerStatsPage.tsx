@@ -80,6 +80,8 @@ import { statsEvidenceWindow } from '../lib/handHistoryDrilldown';
 import { useSwipeTabs } from '../hooks/useSwipeTabs';
 import './PlayerStatsPage.css';
 import './stats/StatsWorkbench.css';
+import './stats/PlayerStatsLobby.css';
+import { playerDisplayName } from '../utils/playerDisplayName';
 import { reportError } from '../utils/errorReporter';
 import { AgentRakeService, type AgentRoleRow } from '../services/AgentRakeService';
 import type { CashOpportunityStats, PlayerRakeStats } from '../services/StatsFactsService';
@@ -108,6 +110,7 @@ import {
 // The shared-profile branch is not part of the owner's overview route.
 const SharedClubStatsView = lazyWithRetry(() => import('./stats/SharedClubStatsView'));
 import ClubScopeConsole from './stats/ClubScopeConsole';
+import StatsSectionTabs from './stats/StatsSectionTabs';
 import StatsHeadlineDeck from './stats/StatsHeadlineDeck';
 import {
   BASE_TABS,
@@ -657,6 +660,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       cashOpportunityStats?.coverage.from,
     ]
   );
+  const [moreOpen, setMoreOpen] = useState(false);
   const canSeeRake = (agentRoles?.length ?? 0) > 0;
   const TABS = useMemo<StatCategory[]>(() => {
     if (gameMode === 'tournament') return ['tournaments'];
@@ -1518,7 +1522,9 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
         />
       </Suspense>
     ) : null;
-  const mast = <StatsWorkspaceHeader context={clubLabel} />;
+  const alias =
+    privacyPresentationMode || preferencesState !== 'ready' ? '' : playerDisplayName(user);
+  const mast = <StatsWorkspaceHeader context={clubLabel} {...{ rangeLabel, alias }} />;
   if (!isOwnProfile) {
     return (
       <div className="stats-page arena-workspace">
@@ -1627,7 +1633,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   );
   const dashboard = (
     <div
-      className={`stats-page arena-workspace${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
+      className={`stats-page arena-workspace stats-lobby${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
     >
       <StatsLiveRecords
         userId={targetUserId}
@@ -1651,6 +1657,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           which hands every figure below counts. */}
       {gameMode === 'cash' && (
         <StatsHeadlineDeck
+          moreOpen={moreOpen}
           refreshing={refreshing}
           statsContract={statsContract}
           rangeKey={rangeKey}
@@ -1686,52 +1693,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           switch said the same word twice. The bar renders only when there is
           more than one section to choose. */}
       {TABS.length > 1 && (
-        <div
-          className="stats-pill-tabs"
-          role="tablist"
-          aria-label="Statistics Sections"
-          onKeyDown={(e) => {
-            /* A ROVING TABINDEX MUST ACTUALLY MOVE FOCUS.
-               Each tab is `tabIndex={category === cat ? 0 : -1}`, so selecting a
-               new one drops the OLD button to -1. Without the focus() below, focus
-               stayed on that old button - now removed from the tab order - so a
-               keyboard user got no announcement of the new tab, and their next Tab
-               press jumped somewhere unrelated. The ARIA tablist pattern requires
-               focus to follow selection; selection alone is only half of it.
-               focus() is safe to call before React re-renders: programmatic focus
-               works on a tabIndex={-1} element, and the attribute updates to 0 in
-               the same commit. */
-            const KEYS = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
-            if (!KEYS.includes(e.key)) return;
-            e.preventDefault();
-            const i = TABS.indexOf(category);
-            const next =
-              e.key === 'Home'
-                ? TABS[0]
-                : e.key === 'End'
-                  ? TABS[TABS.length - 1]
-                  : e.key === 'ArrowRight'
-                    ? TABS[(i + 1) % TABS.length]
-                    : TABS[(i - 1 + TABS.length) % TABS.length];
-            changeCategory(next);
-            document.getElementById(`stats-tab-${next}`)?.focus();
+        <StatsSectionTabs
+          tabs={TABS}
+          category={category}
+          changeCategory={changeCategory}
+          expanded={moreOpen}
+          setMoreOpen={setMoreOpen}
+          reveal={(tab) => {
+            shortcutDestinationRef.current = tab;
           }}
-        >
-          {TABS.map((cat) => (
-            <button
-              key={cat}
-              role="tab"
-              id={`stats-tab-${cat}`}
-              aria-selected={category === cat}
-              aria-controls={`stats-panel-${cat}`}
-              tabIndex={category === cat ? 0 : -1}
-              className={category === cat ? 'active' : ''}
-              onClick={() => changeCategory(cat)}
-            >
-              {TAB_LABELS[cat]}
-            </button>
-          ))}
-        </div>
+        />
       )}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
@@ -1792,6 +1763,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     user={user}
                     printing={printing}
                     printDossier={printDossier}
+                    sessionPanel={exactSessionPanel}
+                    onAnalysis={() => selectSection('analysis', true)}
+                    onMoreFigures={() => {
+                      setMoreOpen(true);
+                      const figures = document.querySelector<HTMLDetailsElement>('#stats-figures');
+                      if (figures) {
+                        figures.open = true;
+                        requestAnimationFrame(() => figures.querySelector('summary')?.focus());
+                      }
+                    }}
                     openHandEvidence={openHandEvidence}
                     privacyPresentationMode={privacyPresentationMode}
                   />
@@ -1817,6 +1798,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                 )}
                 {showTab('positions') && hasData && (
                   <PositionsTab
+                    moreStats={TABS.filter((t) =>
+                      ['hands', 'analysis', 'trophies', 'rake'].includes(t)
+                    ).map((t) => (
+                      <button key={t} type="button" onClick={() => selectSection(t, true)}>
+                        {TAB_LABELS[t]}
+                      </button>
+                    ))}
                     full={full}
                     panelResetKey={panelResetKey}
                     targetUserId={targetUserId}

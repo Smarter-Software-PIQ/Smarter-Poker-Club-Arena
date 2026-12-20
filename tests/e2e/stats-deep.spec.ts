@@ -237,6 +237,7 @@ test.describe('Player Stats production experience', () => {
       const rake = page.getByRole('tab', { name: 'Rake', exact: true });
       const panel = page.getByRole('region', { name: 'Downline Rake Ledger' });
       await expect(overview).toBeVisible();
+      await page.getByRole('button', { name: 'More', exact: true }).click();
       await expect(rake).toBeVisible();
       // Resolve the real lazy chunks and auth-backed RPC transport while time
       // runs normally. A cold import can finish after runFor has returned; its
@@ -405,6 +406,8 @@ test.describe('Player Stats production experience', () => {
       await page.setViewportSize({ width, height: 900 });
       await expectStatsTabLabelsFit(navigation);
     }
+    await navigation.getByRole('button', { name: 'More', exact: true }).click();
+    await expectStatsTabLabelsFit(navigation);
     for (const tabName of [
       'Performance',
       'Positions',

@@ -762,6 +762,8 @@ function CashierTradeWorkspace() {
   useEffect(() => {
     if (ticketsDeepLink) setTab('tickets');
   }, [ticketsDeepLink]);
+  const [rosterFiltersOpen, setRosterFiltersOpen] = useState(false);
+  const [walletsFirst, setWalletsFirst] = useState(false);
   const [cashierToolsOpen, setCashierToolsOpen] = useState(false);
 
   const [myRole, setMyRole] = useState<string>('player');
@@ -5270,13 +5272,59 @@ function CashierTradeWorkspace() {
       data-cashier-mode="simple"
       data-cashier-tools={cashierToolsOpen ? 'open' : 'closed'}
     >
-      <ArenaWorkspaceHeader
-        area="cashier"
-        title="Cashier"
-        context={currentClub?.name}
-        subtitle={roleResolved && canHoldAgentWallet(myRole) ? undefined : 'Club Wallets'}
-      />
-      <PromoChipRulesLink club={clubParam} />
+      <section className={styles.transferMast} aria-label="Club And Wallet">
+        <ArenaWorkspaceHeader area="cashier" title="Cashier" />
+        <div className={styles.header}>
+          <button
+            type="button"
+            ref={entityButtonRef}
+            className={styles.entityBtn}
+            onClick={() => setPickerOpen((open) => !open)}
+            aria-expanded={pickerOpen}
+            aria-haspopup="listbox"
+            aria-controls={clubPickerListboxId}
+            aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
+          >
+            {currentClub?.logoUrl ? (
+              <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
+            ) : null}
+            <span className={styles.entityText}>
+              <span className={styles.entityName}>{currentClubLabel}</span>
+              <span
+                className={`${styles.entityCaret} ${pickerOpen ? styles.entityCaretOpen : ''} sc-label`}
+                aria-hidden="true"
+              >
+                <svg className={styles.entityChevron} viewBox="0 0 12 8" focusable="false">
+                  <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                </svg>
+              </span>
+            </span>
+          </button>
+        </div>
+
+        {roleResolved && currentClub && (
+          <button
+            type="button"
+            className={styles.balanceLink}
+            aria-pressed={walletsFirst}
+            onClick={() => setWalletsFirst((open) => !open)}
+          >
+            {canHoldAgentWallet(myRole) && currentClub.entityType === 'club' ? (
+              <>
+                Agent Wallet{' '}
+                <strong>
+                  {loading || isHydrating || loadError || agentWallet === null
+                    ? '-'
+                    : formatWalletChips(agentWallet)}
+                </strong>
+              </>
+            ) : (
+              'Club Wallets'
+            )}
+            <TransferGlyph icon="next" />
+          </button>
+        )}
+      </section>
       <CashierWorkspace
         hasVisibleTitle
         compact
@@ -5287,7 +5335,28 @@ function CashierTradeWorkspace() {
         pillTone="danger"
         className={styles.console}
       >
-        <div className={styles.glass}>
+        <div className={styles.glass} data-wallets-first={walletsFirst}>
+          {pendingRecovery && pendingRecovery.clubId === clubUuid && (
+            <div className={`arena-case ${styles.recoveryAlert}`} role="alert">
+              <TransferGlyph icon="alert" />
+              <div>
+                <strong>Transfer Recovery Required</strong>
+                <span>
+                  {pendingRecovery.failures.length.toLocaleString()} Of{' '}
+                  {pendingRecovery.targetIds.length.toLocaleString()} Recipients Need Attention
+                  <span className="sr-only">. The Original Retry Keys Are Preserved.</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={reopenTransferRecovery}
+                disabled={!isOnline || busy || loading}
+              >
+                Review And Retry
+              </button>
+            </div>
+          )}
+
           {user?.id && clubUuid && roleResolved && currentClub && (
             <CashierMyWallets
               key={`${user.id}:${clubUuid}:${myRole}`}
@@ -5299,39 +5368,6 @@ function CashierTradeWorkspace() {
             />
           )}
           <section id="cashier-account-tools" className={styles.hero} aria-label="Club Cashier">
-            <div className={styles.header}>
-              <button
-                ref={entityButtonRef}
-                className={styles.entityBtn}
-                onClick={() => setPickerOpen((open) => !open)}
-                aria-expanded={pickerOpen}
-                aria-haspopup="listbox"
-                aria-controls={clubPickerListboxId}
-                aria-label={`Open Another Club Cashier. Current Club: ${currentClubLabel}`}
-              >
-                {currentClub?.logoUrl ? (
-                  <img src={currentClub.logoUrl} alt="" className={styles.entityLogo} />
-                ) : null}
-                <span className={styles.entityText}>
-                  <span className={styles.entityName}>{currentClubLabel}</span>
-                  <span
-                    className={`${styles.entityCaret} ${pickerOpen ? styles.entityCaretOpen : ''} sc-label`}
-                    aria-hidden="true"
-                  >
-                    Choose
-                    <svg className={styles.entityChevron} viewBox="0 0 12 8" focusable="false">
-                      <path
-                        d="M1 1.5 6 6.5 11 1.5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      />
-                    </svg>
-                  </span>
-                </span>
-              </button>
-            </div>
-
             {holdsPlayerWallet(myRole) && roleResolved && (
               // Dan 2026-10-16: the button carries the viewer's own player
               // balance in this club, the same figure the cashout sheet checks.
@@ -5348,16 +5384,6 @@ function CashierTradeWorkspace() {
                     ? 'Loading Balance'
                     : `${formatWalletChips(myBalance)} Chips`}
                 </span>
-              </button>
-            )}
-            {managementClaims && roleResolved && (
-              <button
-                type="button"
-                className={`${styles.cashoutQueueButton} ${!pendingCashouts.unavailable && pendingCashouts.requests.length > 0 ? styles.cashoutQueueLive : ''}`}
-                onClick={() => setShowCashoutQueue(true)}
-              >
-                <span className={styles.cashoutLabel}>Cash Out Requests</span>
-                <span className={styles.cashoutQueueCount}>{cashoutQueueStatus}</span>
               </button>
             )}
             <div
@@ -5399,68 +5425,123 @@ function CashierTradeWorkspace() {
             </div>
           </section>
 
-          {roleResolved && (
-            <div className="arena-switch" role="group" aria-label="Wallet Actions">
-              {holdsPlayerWallet(myRole) && (
-                <button type="button" onClick={() => setShowCashoutRequest(true)}>
-                  Cash-Out
+          <div
+            className={styles.navGroup}
+            role={roleResolved ? 'group' : undefined}
+            aria-label={roleResolved ? 'Wallet Actions' : undefined}
+          >
+            {roleResolved && (
+              <div className={`arena-switch ${styles.walletKeys}`}>
+                <button
+                  type="button"
+                  aria-pressed={walletsFirst}
+                  onClick={() => setWalletsFirst((open) => !open)}
+                >
+                  Wallet Balances <TransferGlyph icon="down" />
                 </button>
-              )}
-              <button
-                type="button"
-                aria-pressed={tab === 'record'}
-                onClick={() => {
-                  setTab('record');
-                }}
-              >
-                History
-              </button>
-              {/* Dan 2026-12-10: "make it more clear in the cashier page where to
+                {managementClaims && (
+                  <button
+                    type="button"
+                    aria-label={`Cash Out Requests ${cashoutQueueStatus}`}
+                    onClick={() => setShowCashoutQueue(true)}
+                  >
+                    <span>Cash Out Requests</span>
+                    <strong>
+                      {pendingCashouts.unavailable
+                        ? 'Unavailable'
+                        : !pendingCashouts.loaded
+                          ? 'Loading'
+                          : pendingCashouts.requests.length.toLocaleString()}
+                    </strong>
+                  </button>
+                )}
+                {!managementClaims && holdsPlayerWallet(myRole) && (
+                  <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                    Cash-Out
+                  </button>
+                )}
+                {/* Dan 2026-12-10: "make it more clear in the cashier page where to
                 find the tickets, and how many you have". Tickets used to sit
                 behind the collapsed Requests, Tickets And Tools drawer with a
                 count merged into chip requests, so a player sent a ticket had
                 no way to see it. This key is always on the top row, carries
                 its own count and value, lights blue while any are waiting,
                 and opens the Ticket Vault in one tap. */}
+                <button
+                  type="button"
+                  className={`${styles.ticketKey} ${heldTicketCount > 0 ? 'active' : ''}`}
+                  aria-pressed={tab === 'tickets'}
+                  aria-label={
+                    heldTicketCount > 0
+                      ? `Tickets: ${heldTicketCount.toLocaleString()} Ready`
+                      : 'Tickets: None Waiting'
+                  }
+                  onClick={() => {
+                    setTab('tickets');
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById('cashier-panel-tickets')
+                        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                    );
+                  }}
+                >
+                  <TransferGlyph icon="ticket" />
+                  <span className={styles.ticketKeyLabel}>Tickets</span>
+                  <span className={styles.ticketKeyCount}>
+                    {heldTicketCount > 0 ? (
+                      <>
+                        {heldTicketCount.toLocaleString()}
+                        <span className="sr-only"> Ready</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="sr-only">None Waiting</span>0
+                      </>
+                    )}
+                  </span>
+                </button>
+              </div>
+            )}
+            <div className={`arena-switch ${styles.transferKeys}`}>
+              {roleResolved && myRole !== 'player' && (
+                <button
+                  type="button"
+                  aria-pressed={tab === 'trade'}
+                  onClick={() => setTab('trade')}
+                >
+                  Players
+                </button>
+              )}
+              {roleResolved && (
+                <button
+                  type="button"
+                  aria-pressed={tab === 'record'}
+                  aria-label="History"
+                  onClick={() => setTab('record')}
+                >
+                  Transaction History
+                </button>
+              )}
               <button
                 type="button"
-                className={`${styles.ticketKey} ${heldTicketCount > 0 ? styles.ticketKeyReady : ''}`}
-                aria-pressed={tab === 'tickets'}
-                aria-label={
-                  heldTicketCount > 0
-                    ? `Tickets: ${heldTicketCount.toLocaleString()} Ready`
-                    : 'Tickets: None Waiting'
-                }
-                onClick={() => {
-                  setTab('tickets');
-                  requestAnimationFrame(() =>
-                    document
-                      .getElementById('cashier-panel-tickets')
-                      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                  );
-                }}
+                aria-label={`Requests, Tickets And Tools${pendingCount > 0 ? ` (${pendingCount.toLocaleString()})` : ''}`}
+                aria-expanded={cashierToolsOpen}
+                aria-controls="cashier-action-tabs"
+                onClick={() => setCashierToolsOpen((open) => !open)}
               >
-                <span className={styles.ticketKeyLabel}>Tickets</span>
-                <span className={styles.ticketKeyCount}>
-                  {heldTicketCount > 0
-                    ? `${heldTicketCount.toLocaleString()} Ready`
-                    : 'None Waiting'}
-                </span>
+                Tools {pendingCount > 0 ? ` (${pendingCount.toLocaleString()})` : ''}
+                <TransferGlyph icon="down" />
               </button>
             </div>
-          )}
-          <button
-            type="button"
-            className={styles.toolsTrigger}
-            aria-expanded={cashierToolsOpen}
-            aria-controls="cashier-action-tabs"
-            onClick={() => setCashierToolsOpen((open) => !open)}
-          >
-            Requests, Tickets And Tools
-            {/* Tickets count on their own key now (Dan 2026-12-10); counting
-              them here too showed the same tickets twice. */}
-            {pendingCount > 0 ? ` (${pendingCount.toLocaleString()})` : ''}
-          </button>
+            {roleResolved && managementClaims && holdsPlayerWallet(myRole) && (
+              <div className="arena-switch">
+                <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                  Cash-Out
+                </button>
+              </div>
+            )}
+          </div>
+          <PromoChipRulesLink club={clubParam} />
           {roleResolved &&
             clubUuid &&
             cashierToolsOpen &&
@@ -5511,7 +5592,7 @@ function CashierTradeWorkspace() {
             <div
               ref={pickerRef}
               id="cashier-club-picker-region"
-              className={styles.picker}
+              className={`arena-case ${styles.picker}`}
               role="region"
               tabIndex={-1}
               aria-label="Club Cashier Switcher"
@@ -5659,26 +5740,6 @@ function CashierTradeWorkspace() {
             ))}
           </nav>
 
-          {pendingRecovery && pendingRecovery.clubId === clubUuid && (
-            <div className={styles.recoveryAlert} role="alert">
-              <div>
-                <strong>Transfer Recovery Required</strong>
-                <span>
-                  {pendingRecovery.failures.length.toLocaleString()} Of{' '}
-                  {pendingRecovery.targetIds.length.toLocaleString()} Recipients Need Attention. The
-                  Original Retry Keys Are Preserved.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={reopenTransferRecovery}
-                disabled={!isOnline || busy || loading}
-              >
-                Review And Retry
-              </button>
-            </div>
-          )}
-
           <CashierPendingOperations
             key={`${user?.id}:${clubUuid}`}
             userId={user?.id}
@@ -5783,7 +5844,7 @@ function CashierTradeWorkspace() {
           {tab === 'trade' && (
             <section
               id="cashier-panel-trade"
-              className={`arena-case ${styles.sectionShell}`}
+              className={`arena-case ${styles.sectionShell} ${styles.transfers}`}
               role={cashierToolsOpen ? 'tabpanel' : 'region'}
               aria-labelledby={cashierToolsOpen ? 'cashier-tab-trade' : 'trade-workspace-title'}
               tabIndex={0}
@@ -5795,12 +5856,14 @@ function CashierTradeWorkspace() {
                     Players
                   </h2>
                 </div>
+                {!loading && !isHydrating && !loadError && (
+                  <small>{downline.length.toLocaleString()} Members</small>
+                )}
               </div>
               {/* Dan 2026-12-11: "FOR 'TRANSACTION HISTORY' 'TRANSFER BETWEEN MY
                 WALLETS' MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST
                 CLICKABLE TEXT". Both were lit words on the glass; they are now
-                one row of raised steel keys under the Players heading, cut
-                from the same plate as the Requests key above. Transaction
+                one row of raised steel keys beneath the Players list. Transaction
                 History still replaces the old "Available - Selected" count
                 (Dan 2026-10-24); the count lives in the dock below. */}
               <div className={styles.workspaceKeys}>
@@ -5882,6 +5945,7 @@ function CashierTradeWorkspace() {
                 <label className={styles.searchLabel} htmlFor="cashier-member-search">
                   Search The Roster
                 </label>
+                <TransferGlyph icon="search" />
                 <input
                   id="cashier-member-search"
                   ref={rosterSearchRef}
@@ -5891,6 +5955,17 @@ function CashierTradeWorkspace() {
                   placeholder="Search Name Or ID Number"
                   aria-label={`Search ${downline.length} Member${downline.length === 1 ? '' : 's'}`}
                 />
+                {!cashierToolsOpen && (
+                  <button
+                    type="button"
+                    className={styles.filtersKey}
+                    aria-expanded={rosterFiltersOpen}
+                    aria-controls="cashier-roster-sorts"
+                    onClick={() => setRosterFiltersOpen((open) => !open)}
+                  >
+                    <TransferGlyph icon="filter" /> Filters
+                  </button>
+                )}
                 {search && (
                   <button
                     type="button"
@@ -5904,7 +5979,11 @@ function CashierTradeWorkspace() {
                   </button>
                 )}
               </div>
-              <div className={styles.resultsBar}>
+              <div
+                id="cashier-roster-sorts"
+                className={styles.resultsBar}
+                hidden={!rosterFiltersOpen && !cashierToolsOpen}
+              >
                 <span className={styles.memberCount} role="status" aria-live="polite">
                   {list.length.toLocaleString()} Results
                 </span>
@@ -5948,7 +6027,7 @@ function CashierTradeWorkspace() {
               </div>
               <div className={styles.filterRow}>
                 <label className={styles.roleFilter}>
-                  Role
+                  <span className="sr-only">Role</span>
                   <select
                     aria-label="Filter Roster By Role"
                     value={roleFilter}
@@ -5990,8 +6069,10 @@ function CashierTradeWorkspace() {
                   balance strip, which now shows the account this page spends;
                   it is the number that decides whether a claim is worth making,
                   so it stays beside the filter that isolates those players. */}
-                  Assigned To Me ({mineCount.toLocaleString()} &middot;{' '}
-                  {formatWalletChips(mineTotal)})
+                  Assigned To Me{' '}
+                  <span className="sr-only">
+                    ({mineCount.toLocaleString()} &middot; {formatWalletChips(mineTotal)})
+                  </span>
                 </label>
                 <label className={styles.groupToggle}>
                   <input
@@ -6002,6 +6083,12 @@ function CashierTradeWorkspace() {
                   />
                   Group By Role
                 </label>
+                {(rosterFiltersOpen || cashierToolsOpen || mineOnly) && (
+                  <span className={styles.assignmentTotal}>
+                    {mineCount.toLocaleString()} Assigned To Me · {formatWalletChips(mineTotal)}{' '}
+                    Held
+                  </span>
+                )}
                 {rosterSort.by !== 'last_transaction' && (
                   <button
                     type="button"
@@ -6099,6 +6186,17 @@ function CashierTradeWorkspace() {
                        own row is selectable when the Club Bank can pay you. */
                     const selectable =
                       !r.isSelf || selfCanFundPlayerWallet || canHoldAgentWallet(myRole);
+                    const playerValue = holdsPlayerWallet(r.role)
+                      ? formatWalletChips(r.chipBalanceText ?? r.chipBalance)
+                      : null;
+                    const agentChips = rosterWalletBalances[r.userId]?.agent_wallet;
+                    const agentValue = !canHoldAgentWallet(r.role)
+                      ? null
+                      : agentChips === undefined
+                        ? 'Unavailable'
+                        : formatWalletChips(agentChips);
+                    const wideBalance =
+                      (agentValue?.length ?? 0) > 8 || (playerValue?.length ?? 0) > 8;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -6123,7 +6221,7 @@ function CashierTradeWorkspace() {
                     return (
                       <div
                         key={r.userId}
-                        className={`${styles.row} ${r.isSelf ? styles.rowSelf : ''} ${selectable ? styles.selectableRow : ''} ${isSelected ? styles.rowSelected : ''}`}
+                        className={`${styles.row} ${styles.transferRow} ${r.isSelf ? styles.rowSelf : ''} ${selectable ? styles.selectableRow : ''} ${isSelected ? styles.rowSelected : ''}`}
                         onClick={onRowTap}
                         title={
                           r.isSelf && !selfCanFundPlayerWallet && !canHoldAgentWallet(myRole)
@@ -6147,17 +6245,6 @@ function CashierTradeWorkspace() {
                             }}
                           />
                         </label>
-                        <span className={styles.rosterPortrait}>
-                          <img
-                            src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
-                            alt=""
-                            className={styles.avatar}
-                            onError={handleAvatarImageError}
-                          />
-                          <span className={`${styles.rowSub} ${styles.simpleId}`}>
-                            {r.playerNumber ? `ID: ${r.playerNumber}` : 'ID Unavailable'}
-                          </span>
-                        </span>
                         {/* The record stays a real link for the keyboard and
                             for assistive technology (Enter opens it). A tap is
                             the row's: one selects, two open. */}
@@ -6174,9 +6261,18 @@ function CashierTradeWorkspace() {
                             event.preventDefault();
                           }}
                         >
+                          <img
+                            src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
+                            alt=""
+                            className={styles.avatar}
+                            onError={handleAvatarImageError}
+                          />
                           <span className={styles.rowName}>
                             {r.name}
                             {r.isSelf ? <span className={styles.rowYou}>You</span> : null}
+                          </span>
+                          <span className={`${styles.rowSub} ${styles.simpleId}`}>
+                            {r.playerNumber ? `ID: ${r.playerNumber}` : 'ID Unavailable'}
                           </span>
                           {pendingCashouts.playerIds.has(r.userId) && (
                             <span className={styles.rowCashoutRequested}>Cash Out Requested</span>
@@ -6188,23 +6284,17 @@ function CashierTradeWorkspace() {
                             </span>
                           )}
                         </Link>
-                        <span className={styles.rosterWallet}>
-                          {canHoldAgentWallet(r.role) && (
+                        <span className={styles.rosterWallet} data-wide={wideBalance}>
+                          {agentValue !== null && (
                             <span className={styles.rosterBalanceLine}>
                               <span className={styles.rowSub}>Agent Wallet</span>
-                              <strong className={styles.rowBalance}>
-                                {rosterWalletBalances[r.userId]?.agent_wallet === undefined
-                                  ? 'Unavailable'
-                                  : formatWalletChips(rosterWalletBalances[r.userId].agent_wallet!)}
-                              </strong>
+                              <strong className={styles.rowBalance}>{agentValue}</strong>
                             </span>
                           )}
-                          {holdsPlayerWallet(r.role) && (
+                          {playerValue !== null && (
                             <span className={styles.rosterBalanceLine}>
                               <span className={styles.rowSub}>Player Wallet</span>
-                              <strong className={styles.rowBalance}>
-                                {formatWalletChips(r.chipBalanceText ?? r.chipBalance)}
-                              </strong>
+                              <strong className={styles.rowBalance}>{playerValue}</strong>
                             </span>
                           )}
                         </span>
@@ -6309,7 +6399,7 @@ function CashierTradeWorkspace() {
                   <div
                     className={
                       selected.size > 0
-                        ? `${styles.selectedActions} ${dockStyles.shortcuts}`
+                        ? `arena-switch ${styles.selectedActions} ${dockStyles.shortcuts}`
                         : undefined
                     }
                     role="group"
@@ -6326,7 +6416,7 @@ function CashierTradeWorkspace() {
                         <button
                           key={action}
                           type="button"
-                          className={styles.actionsLauncher}
+                          className={`${styles.actionsLauncher} ${action === 'send' && !newTransferLocked ? 'active' : ''}`}
                           disabled={action === 'claim' ? selectionClaimLocked : newTransferLocked}
                           aria-describedby={
                             selectionActionReason ? 'cashier-selection-lock' : undefined
@@ -6336,6 +6426,7 @@ function CashierTradeWorkspace() {
                             chooseCashierAction(action);
                           }}
                         >
+                          <TransferGlyph icon={action} />
                           {label}
                         </button>
                       ))}
@@ -6350,6 +6441,7 @@ function CashierTradeWorkspace() {
                         setActionsOpen(true);
                       }}
                     >
+                      {selected.size > 0 && <TransferGlyph icon="more" />}
                       {selected.size > 0 ? 'More' : 'Cashier Actions'}
                     </button>
                   </div>
@@ -8563,5 +8655,35 @@ function CashierTradeWorkspace() {
         </div>
       )}
     </div>
+  );
+}
+
+const transferGlyphs = {
+  send: 'M4 15v5h16v-5M12 15V3m-4 4 4-4 4 4',
+  claim: 'M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-3',
+  ticket: 'M3 6h18v4a2 2 0 1 0 0 4v4H3v-4a2 2 0 1 0 0-4zm11 0v2m0 3v2m0 3v2',
+  more: 'M3 12h1m7 0h1m7 0h1',
+  down: 'M5 9l7 7 7-7',
+  next: 'M9 5l7 7-7 7',
+  alert: 'M12 3 1 21h22zM12 9v5m0 2v1',
+  search: 'M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0zm-2 5 6 6',
+  filter: 'M2 5h3m4 0h13M2 12h13m4 0h3M2 19h5m4 0h11M5 3h4v4H5zM15 10h4v4h-4zM7 17h4v4H7z',
+};
+
+function TransferGlyph({ icon }: { icon: keyof typeof transferGlyphs }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={transferGlyphs[icon]} />
+    </svg>
   );
 }

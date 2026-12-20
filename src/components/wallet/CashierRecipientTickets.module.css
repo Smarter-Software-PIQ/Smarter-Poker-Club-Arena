@@ -11,14 +11,21 @@
   cursor: pointer;
 }
 .balance {
-  grid-column: 1 / -1;
-  justify-self: stretch;
-  max-width: 100%;
+  grid-column: -2;
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 2px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 8px;
+  justify-items: center;
+  align-content: center;
   overflow-wrap: anywhere;
+  color: #74dfff;
+  border: none;
+  background: transparent;
+  font:
+    700 13px/1.1 'Roboto Condensed',
+    sans-serif;
 }
 .balance strong {
   text-align: right;

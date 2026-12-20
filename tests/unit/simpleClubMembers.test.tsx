@@ -398,7 +398,7 @@ it('shows authorized period fees and player wallet, and opens the existing manag
   expect(screen.getByText('Fees This Week')).toBeInTheDocument();
   expect(screen.queryByText('98.7K')).not.toBeInTheDocument();
   expect(screen.getByText('Wallet Balance 98,765.00')).toBeInTheDocument();
-  expect(screen.getByText(/ID: 3258017/)).toBeInTheDocument();
+  expect(screen.getByText('Player ID 3258017')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Applicants' })).toHaveAttribute(
     'href',
     '/clubs/shark-club/applicants'
@@ -814,7 +814,7 @@ it.each([
       winLossLabel="Week W/L"
     />
   );
-  expect(screen.getByText('PlayerID: 695811')).toBeInTheDocument();
+  expect(screen.getByText('Player ID 695811')).toBeInTheDocument();
   const amount = container.querySelector('.member-simple-balance__winloss');
   expect(amount?.textContent?.trim()).toBe(label);
   expect(amount).toHaveAttribute('aria-label', `Week W/L ${label}`);
