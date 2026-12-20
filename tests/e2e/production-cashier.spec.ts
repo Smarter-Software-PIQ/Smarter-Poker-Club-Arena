@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type TestInfo } from '@playwright/test';
 import { isEngineHealthUnavailableDiagnostic } from './support/engineCutoverConsole';
@@ -88,6 +89,17 @@ async function uncheckEveryRecipient(surface: Locator): Promise<void> {
   }
 }
 
+// CashierTradePage correctly prioritizes a platform freeze over amount
+// validation. Admit each independent entry point before its first navigation.
+// Preserve the original flow budget, charging only actual readiness time.
+async function beginCashierAmountProof() {
+  const flowMs = 150_000;
+  test.setTimeout(flowMs + TABLE_READINESS_TIMEOUT);
+  const start = performance.now();
+  if (process.env.E2E_REQUIRE_AUTH === '1') await requirePlayableTables();
+  test.setTimeout(flowMs + Math.ceil(performance.now() - start));
+}
+
 test.describe('Production Cashier Certification', () => {
   test.describe.configure({ timeout: 90_000 });
 
@@ -101,7 +113,7 @@ test.describe('Production Cashier Certification', () => {
   }, testInfo) => {
     // Existing route/hydration (up to 90s), plus the new readonly accounting
     // response (30s) and rendered/a11y proof need a 150s complete flow budget.
-    test.setTimeout(150_000);
+    await beginCashierAmountProof();
     await page.setViewportSize({ width: 393, height: 852 });
     const clubId = process.env.E2E_CLUB_ID || DEFAULT_E2E_CLUB_ID;
     const consoleErrors: Array<{ text: string; url: string }> = [];
@@ -663,7 +675,7 @@ test.describe('Production Cashier Certification', () => {
   test('opens the legacy bookmark in the single Cashier and exercises its wallet forms without moving money', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(150_000);
+    await beginCashierAmountProof();
     const clubId = process.env.E2E_CLUB_ID || DEFAULT_E2E_CLUB_ID;
     const obsoleteWalletFaces: string[] = [];
     page.on('request', (request) => {

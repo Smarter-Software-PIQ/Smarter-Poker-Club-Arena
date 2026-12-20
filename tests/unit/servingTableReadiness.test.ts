@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import { requirePlayableTables } from '../e2e/support/servingTableReadiness';
 
 const health = (phase: string, done: number, sha = 'a') =>
@@ -8,13 +9,28 @@ const health = (phase: string, done: number, sha = 'a') =>
     running: true,
     liveness: 'ok',
     releaseSha: sha.repeat(40),
-    maintenance: { active: phase !== 'idle', phase, resumeWaves: { done, total: 2 } },
+    maintenance: {
+      active: phase !== 'idle',
+      phase,
+      schedule: {
+        timeZone: 'America/Chicago',
+        frequency: 'three-hourly',
+        startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+        policyId: 'three-hourly-01Gw7aDs',
+        startHour: 4,
+        startMinute: 0,
+        durationMs: 300000,
+        hourlyCashFreeze: false,
+      },
+      resumeWaves: { done, total: 2 },
+    },
   });
 
+const normal = () => Date.parse('2026-12-20T21:15:00Z');
 describe('published table proof readiness', () => {
   it('starts immediately when tables are already playing', async () => {
     const sleep = vi.fn();
-    await requirePlayableTables(async () => health('idle', 2), sleep);
+    await requirePlayableTables(async () => health('idle', 2), sleep, normal);
     expect(sleep).not.toHaveBeenCalled();
   });
   it('requires the last resume wave even when the serving release changed during maintenance', async () => {
@@ -25,7 +41,7 @@ describe('published table proof readiness', () => {
       .mockRejectedValueOnce(new Error('gateway'))
       .mockResolvedValueOnce(health('idle', 1, 'b'))
       .mockResolvedValueOnce(health('idle', 2, 'b'));
-    await requirePlayableTables(read, async () => {});
+    await requirePlayableTables(read, async () => {}, normal);
     expect(read).toHaveBeenCalledTimes(5);
   });
   it.each([
@@ -39,13 +55,54 @@ describe('published table proof readiness', () => {
       )
     ).rejects.toThrow(outcome);
   });
-  it.each(['production-desktop-table-layout', 'gameplay-customization-runtime'])(
-    'gates %s before the first test',
-    (name) => {
-      const spec = readFileSync(join(__dirname, '../e2e', name + '.spec.ts'), 'utf8');
-      expect(spec.slice(0, spec.indexOf('test.describe('))).toMatch(
-        /test\.beforeAll\([\s\S]*await requirePlayableTables\(\)/
-      );
+  it('does not admit idle tables eight seconds before last hand, or before the last wave', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(health('idle', 2))
+      .mockResolvedValueOnce(health('last_hand', 0))
+      .mockResolvedValueOnce(health('idle', 1, 'b'))
+      .mockResolvedValue(health('idle', 2, 'b'));
+    const wall = vi
+      .fn()
+      .mockReturnValueOnce(Date.parse('2026-12-20T21:57:52Z'))
+      .mockReturnValue(Date.parse('2026-12-20T22:05:30Z'));
+    await requirePlayableTables(read, async () => {}, wall);
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+  it('admits both Cashier amount checks only after the maintenance refusal clears', () => {
+    const spec = readFileSync(join(__dirname, '../e2e/production-cashier.spec.ts'), 'utf8');
+    const cases = spec.split(/^ {2}test[(]/m).filter((body) => body.includes(".fill('10.005')"));
+    expect(cases).toHaveLength(2);
+    for (const body of cases) {
+      expect(body.split('await page.goto(')[0]).toContain('await beginCashierAmountProof()');
+      expect(body).toContain('toHaveAccessibleDescription');
+      expect(body).toContain('Up To Two Decimals');
     }
-  );
+    expect(spec).toMatch(
+      /function beginCashierAmountProof[(][)][\s\S]*await requirePlayableTables[(][)]/
+    );
+  });
+  it('runs the isolated notice inside the initial gameplay lead, before long hand observations', () => {
+    const steps = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8')).jobs[
+      'live-table-e2e'
+    ].steps;
+    const ids = steps.map((step: { id?: string }) => step.id);
+    expect(ids.indexOf('spectator')).toBeGreaterThan(ids.indexOf('gameplay'));
+    expect(ids.indexOf('seat_move_notice')).toBeGreaterThan(ids.indexOf('spectator'));
+    expect(ids.indexOf('seat_move_notice')).toBeLessThan(ids.indexOf('continuity'));
+    expect(steps[ids.indexOf('continuity')].if).toContain('always()');
+  });
+  it.each([
+    'production-desktop-table-layout',
+    'gameplay-customization-runtime',
+    'production-row-channel-owners',
+    'production-freeze-entry-door',
+    'production-lightning-operator',
+    'production-lightning-lobby-join',
+  ])('gates %s before the first test', (name) => {
+    const spec = readFileSync(join(__dirname, '../e2e', name + '.spec.ts'), 'utf8');
+    expect(spec.split(/^\s*test(?:[.]describe)?[(]/m)[0]).toMatch(
+      /test\.beforeAll\([\s\S]*await requirePlayableTables\(\)/
+    );
+  });
 });
