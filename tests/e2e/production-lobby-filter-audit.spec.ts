@@ -1041,8 +1041,9 @@ async function assertRegistrationInkInsideFrame(page: Page) {
         page.locator('tr[data-kind][data-id]:visible').evaluateAll((rows) =>
           rows.flatMap((row) => {
             const frame = row.getBoundingClientRect();
-            const minimum = frame.top + frame.width * 0.003 - 1;
-            const maximum = frame.top + frame.width * 0.102 + 1;
+            const panel = row.previousElementSibling?.hasAttribute('data-mtt-artwork');
+            const minimum = panel ? frame.top + 1 : frame.top + frame.width * 0.003 - 1;
+            const maximum = panel ? frame.bottom - 1 : frame.top + frame.width * 0.102 + 1;
             return [...row.querySelectorAll('.lt-status,.lt-name__phase')].flatMap((label) => {
               const box = label.getBoundingClientRect();
               if (!box.width || !box.height) return [];
@@ -2800,12 +2801,15 @@ test('sticky lobby controls and cross-tab sorting remain accessible and durable'
     return {
       width: emblem.width / frame.width,
       inside: emblem.top >= frame.top && emblem.bottom <= frame.bottom,
-      besideTitle: emblem.right < title.getBoundingClientRect().left,
+      clearOfTitle: element.hasAttribute('data-mtt-artwork')
+        ? emblem.top >= title.getBoundingClientRect().bottom &&
+          emblem.right <= element.querySelector('.mtt-scene-gtd')!.getBoundingClientRect().left
+        : emblem.right < title.getBoundingClientRect().left,
       filter: getComputedStyle(icon).filter,
     };
   });
   expect(bountyGeometry.width).toBeGreaterThanOrEqual(0.1);
-  expect(bountyGeometry.inside && bountyGeometry.besideTitle).toBe(true);
+  expect(bountyGeometry.inside && bountyGeometry.clearOfTitle).toBe(true);
   expect(bountyGeometry.filter).toBe('none');
   await expect(
     bounty.locator('[data-lobby-symbol="target"] [data-lobby-art="target"]')
