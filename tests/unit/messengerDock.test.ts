@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
   dockAccount,
+  dockProfilePath,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -15,6 +16,23 @@ import {
 } from '../../src/components/messenger/dock/messengerDock.mjs';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 describe('native Messenger dock', () => {
+  it('links the account username even when the name already shows the alias', () => {
+    const dm = { pokerAlias: 'Ace + 5', otherUser: { username: 'Ace + 5' } };
+    expect(dockAccount(dm).alias).toBeNull();
+    expect(dockProfilePath(dm)).toBe('/hub/user/Ace%20%2B%205');
+    for (const overrides of [
+      { is_group: true },
+      { isAccounting: true },
+      { otherUser: { ...dm.otherUser, is_club_identity: true } },
+      { otherUser: {} },
+      { pokerAlias: 'Stale' },
+      { pokerAlias: '..', otherUser: { username: '..' } },
+      { pokerAlias: 'a/b', otherUser: { username: 'a/b' } },
+    ]) {
+      expect(dockProfilePath({ ...dm, ...overrides })).toBeNull();
+    }
+  });
+
   it('shows the account in an open DM without copying it to saved chat state', () => {
     const conversation = {
       id: id(1),

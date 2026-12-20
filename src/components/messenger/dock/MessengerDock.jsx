@@ -1,9 +1,11 @@
+import { AccountLabel } from './PokerAlias';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { MessageCircle, X, ExternalLink, Settings, Check } from './DockIcons';
 import {
   DOCK_STORAGE_PREFIX,
   dockId,
   dockName,
+  dockAccount,
   dockAccountLabel,
   dockLayout,
   dockNotificationLayout,
@@ -560,23 +562,27 @@ export default function MessengerDock({ services }) {
                   <p>No Conversations Yet</p>
                 )}
                 {conversations.map((conversation) => (
-                  <button
-                    type="button"
-                    className="dock-conversation"
-                    key={conversation.id}
-                    onClick={() => resolve(conversation.id)}
-                  >
+                  <div className="dock-conversation" key={conversation.id}>
+                    <button
+                      type="button"
+                      className="dock-open-chat"
+                      aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
+                      onClick={() => resolve(conversation.id)}
+                    />
                     <Portrait conversation={conversation} />
                     <span>
                       <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
-                        {dockAccountLabel(conversation, actorId)}
+                        <AccountLabel
+                          conversation={conversation}
+                          account={dockAccount(conversation, actorId)}
+                        />
                       </strong>
                       <small>{conversation.last_message_preview || 'Open Conversation'}</small>
                     </span>
                     {conversation.unreadCount > 0 && (
                       <b className="dock-count">{conversation.unreadCount}</b>
                     )}
-                  </button>
+                  </div>
                 ))}
               </div>
               <button type="button" className="dock-open-full" onClick={() => openMessenger()}>

@@ -1,3 +1,4 @@
+import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
 import { dockFailureText, dockName, dockAccount, dockAccountLabel } from './messengerDock.mjs';
@@ -1014,15 +1015,29 @@ export default function MessengerChat({
           })()}
           alt=""
         />
-        <button
-          type="button"
-          className="dock-chat-person"
-          title={dockAccountLabel(conversation, actorId)}
-          onClick={openFull}
-        >
-          <strong data-user-content>{account.name}</strong>
-          <small data-user-content>{account.alias || (typing ? 'Typing...' : 'Messenger')}</small>
-        </button>
+        <div className="dock-chat-person">
+          <button
+            type="button"
+            className="dock-open-chat"
+            title={dockAccountLabel(conversation, actorId)}
+            aria-label={`Open Conversation With ${account.name}`}
+            onClick={openFull}
+          />
+          <strong data-user-content>
+            {account.alias ? (
+              account.name
+            ) : (
+              <PokerAlias conversation={conversation} account={account} />
+            )}
+          </strong>
+          <small data-user-content>
+            {account.alias ? (
+              <PokerAlias conversation={conversation} account={account} />
+            ) : (
+              <span key={typing ? 'typing' : 'idle'}>{typing ? 'Typing...' : 'Messenger'}</span>
+            )}
+          </small>
+        </div>
         <button
           type="button"
           aria-label="Expand Conversation"
