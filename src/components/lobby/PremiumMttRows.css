@@ -1864,7 +1864,8 @@
   grid-template-rows: var(--panel-price) var(--panel-stats);
   margin-top: calc(-1 * var(--panel-height));
   background: transparent !important;
-  pointer-events: none;
+  /* The body owns its hit area, including hover warmup and row selection. */
+  pointer-events: auto;
   isolation: auto;
 }
 .has-premium-chassis tbody tr[data-board-scene] + tr[data-id]::before {
