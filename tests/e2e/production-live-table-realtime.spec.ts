@@ -171,6 +171,7 @@ const CASH_PROGRESS_CANDIDATES = 8;
 const PRESENTATION_DEADLINE_MS = 3_000;
 /** Time to read the in-page journal; the accepted window stays PRESENTATION_DEADLINE_MS. */
 const PRESENTATION_READ_SLACK_MS = 10_000;
+const naturalStarts = process.env.E2E_NATURAL_STARTS === 'true';
 const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const;
 
 /**
@@ -1522,7 +1523,7 @@ async function observeTournamentBoard(
     hudReader,
     excludeTableIds: watched,
     deadline: clock.observationDeadline,
-    naturalStarts: process.env.E2E_NATURAL_STARTS === 'true',
+    naturalStarts,
   });
   const observationDeadline = caseStartedAt + testInfo.timeout;
   const { candidate, evidence } = selected;
@@ -2684,7 +2685,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
   // waiting for a natural MTT level should consume a heads-up game's lifetime.
   const [sng, spin, mtt] = TOURNAMENT_FORMATS;
   registerTournament(sng);
-  registerTournament(spin);
+  if (!naturalStarts) registerTournament(spin);
 
   // A phone's screen and viewport must agree before the table captures its
   // stable 600px canvas. Resizing a fixed iPhone screen mid-table fabricated
@@ -3003,7 +3004,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     });
   }
 
-  registerTournament(mtt);
+  if (!naturalStarts) registerTournament(mtt);
 
   function registerTournament(gameFormat: (typeof TOURNAMENT_FORMATS)[number]) {
     test(`an already-running ${gameFormat.toUpperCase()} table stays realtime and recovers one owner`, async ({
@@ -3688,6 +3689,12 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       ).toBe(0);
     }
   });
+
+  // Explicit natural starts can be farther apart than the entire admission
+  // allowance. Use the required phone and cash cases between them. Leave
+  // the variable blind-level observation until both starts have been seen.
+  if (naturalStarts) registerTournament(spin);
+  if (naturalStarts) registerTournament(mtt);
 });
 
 // Explicit, bounded spectator observation; it never creates hands or sends social input.
