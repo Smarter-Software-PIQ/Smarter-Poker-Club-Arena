@@ -756,10 +756,109 @@ export function horseDecisionRecordsCopy(list: unknown): PendingHorseDecisionRec
 const VARIANT = /^[a-z0-9_]{1,32}$/;
 const OPTION_TEXT = /^([A-Za-z][A-Za-z0-9]{0,63}):([a-z_]+)>([a-z_]+)$/;
 
+/** What horseDecisionRecordEntry is called with: the worker's core and the table's node. */
+export interface HorseDecisionRecordEntryInputs {
+  core: Record<string, unknown>;
+  node: Parameters<typeof horseDecisionRecordEntry>[1];
+}
+
+const toCore =
+  (key: string) =>
+  (value: unknown, into: HorseDecisionRecordEntryInputs): void => {
+    into.core[key] = value;
+  };
+
+/**
+ * THE ONE DECLARED FIELD LIST OF A STORED ENTRY (2026-12-20, PLO lead-24 worker recrow24). RECORD ONLY.
+ *
+ * Every key a stored entry may carry, and where horseDecisionRecordEntry reads it from (the worker's core or the
+ * table's node). The row step (horseDecisionRecordRow) re-cleans each entry by turning it back into those inputs
+ * through THIS table and calling horseDecisionRecordEntry again, so the row carries exactly what the entry carried.
+ *
+ * WHY: until this date the row step rebuilt each entry from a hand-written list ({ r, rt, ev } plus seat, ordinal,
+ * action and option receipts). #13692 (or, cs, gs, sk, w) and #13676 (hi) added fields to the entry and not to that
+ * list, so from December 19 1:01 AM every one of them was dropped just before the write: 0 of 101,348 stored records
+ * carried any. The laws tested the entry, not the written row.
+ *
+ * GUARD: the table is mapped over every key of HorseDecisionRecordEntry (`-?`), so a field added to the entry type and
+ * not here fails the type check; and the law aStoredDecisionRecordKeepsEveryEntryField takes a full entry through
+ * entry -> row -> the exact JSON handed to the database (and the spill) and fails on any declared field missing.
+ */
+const ENTRY_FIELD_INPUTS: {
+  readonly [K in keyof HorseDecisionRecordEntry]-?: (
+    value: unknown,
+    into: HorseDecisionRecordEntryInputs
+  ) => void;
+} = {
+  o: (v, into) => {
+    into.node.actionOrdinal = v;
+  },
+  s: (v, into) => {
+    into.node.seat = v;
+  },
+  a: (v, into) => {
+    into.node.executed = v;
+  },
+  d: (v, into) => {
+    into.node.decided = v;
+  },
+  fb: (v, into) => {
+    into.node.fallback = v === 1;
+  },
+  r: toCore('r'),
+  rt: toCore('rt'),
+  op: (v, into) => {
+    into.node.optionReceipts = Array.isArray(v)
+      ? (v as unknown[]).map((t) => {
+          const m = typeof t === 'string' ? OPTION_TEXT.exec(t) : null;
+          return m ? { option: m[1], before: m[2] === 'none' ? null : m[2], after: m[3] } : null;
+        })
+      : undefined;
+  },
+  ev: toCore('ev'),
+  hi: (v, into) => {
+    into.node.hudReadInstants = v;
+  },
+  or: toCore('or'),
+  cs: toCore('cs'),
+  gs: toCore('gs'),
+  sk: toCore('sk'),
+  w: (v, into) => {
+    into.node.workerShard = v;
+  },
+};
+
+/** Every key a stored entry may carry, in the order they are declared. */
+export const HORSE_DECISION_RECORD_ENTRY_FIELDS = Object.freeze(
+  Object.keys(ENTRY_FIELD_INPUTS)
+) as readonly (keyof HorseDecisionRecordEntry)[];
+
+/**
+ * A stored entry turned back into the inputs horseDecisionRecordEntry takes, through ENTRY_FIELD_INPUTS, or null when
+ * it is not an object. Every declared field is carried; nothing else is. Never throws.
+ */
+export function horseDecisionRecordEntryInputs(
+  entry: unknown
+): HorseDecisionRecordEntryInputs | null {
+  try {
+    if (!entry || typeof entry !== 'object') return null;
+    const e = entry as Record<string, unknown>;
+    const into: HorseDecisionRecordEntryInputs = {
+      core: {},
+      node: { seat: undefined, actionOrdinal: undefined, executed: undefined },
+    };
+    for (const key of HORSE_DECISION_RECORD_ENTRY_FIELDS)
+      if (e[key] !== undefined) ENTRY_FIELD_INPUTS[key](e[key], into);
+    return into;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The one row a hand writes, or null. HORSES ONLY: a record is kept only when the roster names its player a Horse
- * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again; the
- * player id never leaves this function. Never throws.
+ * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again, every declared
+ * field through ENTRY_FIELD_INPUTS (none is dropped); the player id never leaves this function. Never throws.
  */
 export function horseDecisionRecordRow(
   handId: unknown,
@@ -792,26 +891,8 @@ export function horseDecisionRecordRow(
     for (const p of records) {
       if (decisions.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) break;
       if (!p || typeof p !== 'object' || !horses.has(p.userId)) continue;
-      const e = p.entry as unknown as Record<string, unknown> | null;
-      if (!e || typeof e !== 'object') continue;
-      const rebuilt = horseDecisionRecordEntry(
-        { r: e.r, rt: e.rt, ev: e.ev },
-        {
-          seat: e.s,
-          actionOrdinal: e.o,
-          executed: e.a,
-          decided: e.d ?? e.a,
-          fallback: e.fb === 1,
-          optionReceipts: Array.isArray(e.op)
-            ? (e.op as unknown[]).map((t) => {
-                const m = typeof t === 'string' ? OPTION_TEXT.exec(t) : null;
-                return m
-                  ? { option: m[1], before: m[2] === 'none' ? null : m[2], after: m[3] }
-                  : null;
-              })
-            : undefined,
-        }
-      );
+      const inputs = horseDecisionRecordEntryInputs(p.entry);
+      const rebuilt = inputs === null ? null : horseDecisionRecordEntry(inputs.core, inputs.node);
       if (rebuilt === null || ordinals.has(rebuilt.o)) continue;
       ordinals.add(rebuilt.o);
       decisions.push(rebuilt);
