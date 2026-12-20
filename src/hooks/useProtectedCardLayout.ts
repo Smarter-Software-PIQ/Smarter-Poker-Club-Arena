@@ -412,6 +412,15 @@ export function useProtectedCardLayout(
         }
       return entering.length > 0;
     };
+    // A later run may arrive after the hands have permanent slots. Fit the
+    // actual stack in the remaining lane. Reserving a hypothetical stack at
+    // reveal displaces wide hands even when the players agree to a single run.
+    let fittedStack: HTMLElement | null = null;
+    const clearStackFit = () => {
+      fittedStack?.style.removeProperty('scale');
+      fittedStack?.style.removeProperty('translate');
+      fittedStack = null;
+    };
     /* The tabled hands. On a phone they are placed BEFORE the wagers and the
        dealer button (Dan 2026-10-22: a shown hand must be clearly displayed at
        its own player), which are then placed round them; elsewhere, after. */
@@ -450,6 +459,59 @@ export function useProtectedCardLayout(
             : element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 ? box : null;
       };
+      clearStackFit();
+      if (
+        !withMarkers &&
+        page.hasAttribute('data-boards') &&
+        page.getAttribute('data-hero') === 'false'
+      ) {
+        const board = scaler.querySelector<HTMLElement>('.community-area');
+        const felt = scaler.querySelector('.table-surface')?.getBoundingClientRect();
+        if (board && felt) {
+          const cards = rows
+            .filter((row) => settled.current.rows.has(row))
+            .flatMap((row) => Array.from(row.querySelectorAll('.seat__card')))
+            .map(visibleBox)
+            .filter((box): box is CardBox => box !== null);
+          const stack = board.getBoundingClientRect();
+          const inLane = (box: CardBox) =>
+            box.left < stack.right && box.left + box.width > stack.left;
+          if (
+            stack.height &&
+            cards.some(
+              (card) =>
+                inLane(card) && card.top < stack.bottom && card.top + card.height > stack.top
+            )
+          ) {
+            const obstacles = Array.from(
+              scaler.querySelectorAll(
+                '.seat__info,.pot-display,.pot-display__pile,.table-brand,.seat__bet-chips,.seat__cards--opponent:not(.seat__cards--revealed),.seat__action,.seat__bounty,.dealer-button,.hud-box'
+              )
+            )
+              .map(visibleBox)
+              .filter((box): box is CardBox => box !== null);
+            const centre = stack.top + stack.height / 2;
+            let top = felt.top;
+            let bottom = felt.bottom;
+            for (const box of cards.concat(obstacles).filter(inLane)) {
+              if (box.top + box.height / 2 < centre)
+                top = Math.max(top, box.top + box.height + scale);
+              else bottom = Math.min(bottom, box.top - scale);
+            }
+            if (bottom > top) {
+              fittedStack = board;
+              const ratio = Math.min(1, (bottom - top) / stack.height);
+              if (ratio < 1) board.style.scale = String(ratio);
+              // Individual scale also scales the board's percentage transform.
+              // Re-centre after measuring its actual footprint on the felt.
+              const drawn = board.getBoundingClientRect();
+              const y = Math.max(top, Math.min(drawn.top, bottom - drawn.height));
+              const dx = stack.left + stack.width / 2 - drawn.left - drawn.width / 2;
+              board.style.translate = `${dx / scale}px ${(y - drawn.top) / scale}px`;
+            }
+          }
+        }
+      }
       const protectedEntries = Array.from(
         page.querySelectorAll(
           (withMarkers ? '.seat__bet-chips, ' : '') +
@@ -3262,6 +3324,7 @@ export function useProtectedCardLayout(
     scaler.addEventListener('error', scheduleExternal, true);
     return () => {
       active = false;
+      clearStackFit();
       clearTournamentSideCaptions();
       unsubDpr?.();
       placeRef.current = null;
