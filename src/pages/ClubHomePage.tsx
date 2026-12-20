@@ -194,10 +194,14 @@ import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersL
 import { useTaggedPlayersLobbyMarks } from '../components/lobby/useTaggedPlayersLobbyMarks';
 import type { NoteFilterValue } from '../hooks/useNoteFilter';
 import './ClubHomePage.css';
+import type { ReactNode } from 'react';
+import { ClubLobbyDesignProvider } from '../components/lobby/ClubLobbyDesignProvider';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
 import '../components/lobby/TriviaLiveBanner.css';
+import '../components/lobby/ClubMembershipCard.css';
+import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -813,6 +817,37 @@ const UNION_LOOKUP_TTL_MS = 10_000;
 type UnionLookupResult = { data: { union_id?: string | null } | null; error: unknown };
 const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
 const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
+
+function ClubLobbyFrame({
+  club,
+  automatic,
+  children,
+}: {
+  club: ClubData;
+  automatic: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ClubLobbyDesignProvider settings={automatic ? undefined : club.settings}>
+      <div className="club-lobby-frame" data-membership={!automatic || undefined}>
+        {children}
+      </div>
+    </ClubLobbyDesignProvider>
+  );
+}
+
+function ClubJackpotAmount({ amount }: { amount: number }) {
+  const text =
+    amount > 0
+      ? amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '-';
+  const ref = useFitText<HTMLSpanElement>(text, 1, 0.3);
+  return (
+    <strong className="lobby-bbj__amount">
+      <span ref={ref}>{text}</span>
+    </strong>
+  );
+}
 
 const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
@@ -6205,13 +6240,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           on every device and broke the house no-emoji-in-source rule. All of
           them are inline SVG on currentColor now — see LobbyIcons.tsx.
       ═══════════════════════════════════════════════════════════════════ */}
-      <div className="club-lobby-frame">
-        <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
-          <span>Welcome To The</span>
-          <h1 id="club-mobile-welcome-title" title={club.name}>
-            {club.name}
-          </h1>
-        </section>
+      <ClubLobbyFrame club={club} automatic={isAutomaticArena}>
+        {isAutomaticArena && (
+          <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
+            <span>Welcome To The</span>
+            <h1 id="club-mobile-welcome-title" title={club.name}>
+              {club.name}
+            </h1>
+          </section>
+        )}
 
         {/* The retired phone strip with its own inline editor used to live
           here (removed 2026-09-03). The club message now lives in the single
@@ -6221,6 +6258,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           {/* ── Club identity + wallet ── */}
           <div className="lobby-top__main">
             <ClubIdentityCard
+              wallet={
+                !isAutomaticArena && (
+                  <LobbyPlayerWalletRow
+                    userId={currentUser?.id}
+                    clubId={clubId}
+                    clubBalance={clubMemberBalance}
+                  />
+                )
+              }
               className="lobby-top__identity"
               clubName={club.name}
               logoUrl={
@@ -6323,28 +6369,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                       : 'No Pool'
                 }`}
               >
-                <ClubBBJShell className="lobby-bbj__shell" />
+                {isAutomaticArena && <ClubBBJShell className="lobby-bbj__shell" />}
                 <span className="lobby-bbj__label">Bad Beat Jackpot</span>
                 {isAutomaticArena && diamondJackpot ? (
                   <DiamondJackpotReadout amount={diamondJackpot.main_balance} />
                 ) : (
-                  <strong className="lobby-bbj__amount">
-                    {jackpotAmount > 0
-                      ? jackpotAmount.toLocaleString('en-US', {
-                          minimumFractionDigits: isAutomaticArena ? 0 : 2,
-                          maximumFractionDigits: isAutomaticArena ? 0 : 2,
-                        })
-                      : '-'}
-                  </strong>
+                  <ClubJackpotAmount amount={jackpotAmount} />
                 )}
               </button>
-            )}
-            {!isAutomaticArena && (
-              <LobbyPlayerWalletRow
-                userId={currentUser?.id}
-                clubId={clubId}
-                clubBalance={clubMemberBalance}
-              />
             )}
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
@@ -6397,6 +6429,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   </a>
                 );
               })()}
+            {isOwner && !isAutomaticArena && (
+              <button
+                type="button"
+                className="club-membership-design"
+                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
+              >
+                Edit Lobby Design
+              </button>
+            )}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
@@ -7234,7 +7275,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               })()}
           </div>
         </section>
-      </div>
+      </ClubLobbyFrame>
 
       {/* ═══════════════════════════════════════════════════════════════════
           SELECTED GAME LOBBY — CasinoPlaque panel (renders ONLY for the

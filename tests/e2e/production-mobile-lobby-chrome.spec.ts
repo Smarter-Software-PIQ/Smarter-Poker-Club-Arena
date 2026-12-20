@@ -283,6 +283,63 @@ function readPremiumHeadingGeometry(element: Element) {
       },
     };
   }
+  if (element.hasAttribute('data-board-scene')) {
+    const row = element.nextElementSibling!;
+    const panel = row.getBoundingClientRect();
+    const favorite = row.querySelector('.lt-fav')!.getBoundingClientRect();
+    const stats = row.querySelector('[data-label="Status"]')!.getBoundingClientRect();
+    const base = !cash
+      ? titleBase
+      : element.getAttribute('data-cash-layout') === 'compact'
+        ? Math.min(38, Math.max(17, contentWidth * 0.047))
+        : Math.min(44, Math.max(20, contentWidth * 0.0565));
+    const position = element.getAttribute('data-kind') === 'mtt' ? 0.22 : 0.52;
+    return {
+      title: title.textContent,
+      titleSize,
+      titleBase: base,
+      fit,
+      guaranteeSize,
+      guaranteeBase,
+      lines: titleInk.length,
+      headingWidth: headBox.width,
+      headingHeight: headBox.height,
+      checks: {
+        independentSizes:
+          fit >= 0.5 &&
+          fit <= 1 &&
+          Math.abs(titleSize - base * fit) < 0.15 &&
+          guaranteeSize >= 11 &&
+          guaranteeSize <= 26 &&
+          Math.abs(guaranteeSize - guaranteeBase) < 0.15,
+        fittedTitle:
+          titleInk.length > 0 &&
+          titleInk.length <= (cash ? 1 : 2) &&
+          titleInk.every((ink) => inside(ink, titleBox)) &&
+          title.scrollWidth <= title.clientWidth + 1,
+        clearFrame:
+          fields.every((field) => inside(field, headBox) && field.bottom <= panel.top - 1) &&
+          inside(iconBox, panel) &&
+          iconBox.width > 0 &&
+          Math.abs(iconBox.height - iconBox.width) < 1 &&
+          Math.abs(iconBox.left + iconBox.width / 2 - panel.left - panel.width * 0.11) < 1,
+        clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom,
+        clearNotes: marks.every(
+          (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 0.5
+        ),
+        alignedPlate:
+          Math.abs(plateBox.left - panel.left - panel.width * position) <= 1 &&
+          Math.abs(plateBox.top - panel.top) <= 1 &&
+          plateBox.right <= favorite.left + 1 &&
+          plateBox.bottom <= stats.top + 1,
+        fittedPlate:
+          plateInk.length > 0 &&
+          plateInk.every((ink) => inside(ink, plateBox)) &&
+          inside(plateBox, panel) &&
+          iconBox.right < plateBox.left,
+      },
+    };
+  }
   return {
     title: title.textContent,
     titleSize,
@@ -341,10 +398,10 @@ async function readPremiumHeadingPaint(element: Element) {
   if (element.matches('.is-featured') && overlayDisplay !== 'none')
     throw new Error('A format rail is covering the featured red perimeter');
   const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
-  const chip = icon.matches('[data-chip-icon="true"]');
-  const crestArt = icon.querySelector<HTMLImageElement>(
-    'img.lt-rebuy-addon-art, img.lt-format-badge'
-  );
+  const board = element.hasAttribute('data-board-scene');
+  const chip = !board && icon.matches('[data-chip-icon="true"]');
+  const crestArt =
+    !board && icon.querySelector<HTMLImageElement>('img.lt-rebuy-addon-art, img.lt-format-badge');
   const ring = getComputedStyle(icon, '::before');
   const foreground = getComputedStyle(icon, '::after');
   // A chip suppresses its parent background. Its square ring and foreground
@@ -360,7 +417,8 @@ async function readPremiumHeadingPaint(element: Element) {
       ? foreground.backgroundImage
       : crestArt
         ? `url("${crestArt.currentSrc || crestArt.src}")`
-        : getComputedStyle(icon.querySelector('[data-atlas-width]') || icon).backgroundImage,
+        : getComputedStyle(board ? icon : icon.querySelector('[data-atlas-width]') || icon)
+            .backgroundImage,
     ...(chip ? [ring.backgroundImage] : []),
   ];
   const decoded = [];
@@ -1472,6 +1530,28 @@ test.describe('the mobile lobby chrome on production', () => {
       }
     );
     const firstRead = await initialRead;
+    const membership = page.locator('.club-membership');
+    await expect(membership.locator('.lobby-player-wallet')).toBeVisible();
+    await expect(page.locator('.lobby-bbj')).toBeVisible();
+    await expect
+      .poll(() =>
+        membership.evaluate(async (card) => {
+          const wallet = card.querySelector('.lobby-player-wallet')!.getBoundingClientRect();
+          const jackpot = document.querySelector('.lobby-bbj')!;
+          for (const plate of [card, jackpot]) {
+            const url = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(plate).backgroundImage)?.[1];
+            if (!url) return false;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+          }
+          return (
+            wallet.bottom <= card.getBoundingClientRect().bottom + 1 &&
+            card.getBoundingClientRect().bottom <= jackpot.getBoundingClientRect().top
+          );
+        })
+      )
+      .toBe(true);
     const owner = await readLobbyPreferenceOwner(page);
     expect(await requestOwner(firstRead.request())).toBe(owner);
     const initial = (await favoritesRead(firstRead))!;
@@ -1498,7 +1578,7 @@ test.describe('the mobile lobby chrome on production', () => {
     const bodyInkOverflows = (elements: Element[]) =>
       elements.flatMap((row) => {
         const box = row.getBoundingClientRect();
-        const scene = row.previousElementSibling?.hasAttribute('data-mtt-artwork');
+        const scene = row.previousElementSibling?.matches('[data-mtt-artwork],[data-board-scene]');
         const insetTop = scene ? box.top + 2 : box.top + box.width * 0.003;
         const insetBottom = scene ? box.bottom - 2 : box.top + box.width * 0.102;
         return [
@@ -1621,15 +1701,24 @@ test.describe('the mobile lobby chrome on production', () => {
           clearFrame: true,
         });
       }
-      if (mode === 'cash') {
-        expect(paint.icon).toBe('lightning');
-        // Since #9440 (November 3) cash headings and rows wear the full-color
-        // emblems-v2 card artwork, no longer a grayscaled tournament card.
-        expect(paint.backgrounds[0]).toContain('chrome-arena-emblems-v2/card');
+      if (mode !== 'mtt') {
+        await expect(heading).toHaveAttribute('data-board-scene', /.+/);
+        expect(paint.decoded[0].width).toBeGreaterThan(paint.decoded[0].height);
+        expect(paint.backgrounds[1]).toContain(
+          {
+            cash: 'cash-bolt',
+            spins: 'spin-chip',
+            sng: 'sit-chip',
+            satellites: 'satellite-chip',
+          }[mode]
+        );
         expect(paint.filter).toBe('none');
         expect(
           await sampleRow.evaluate((e) => getComputedStyle(e, '::before').backgroundImage)
-        ).toContain('chrome-arena-emblems-v2/card');
+        ).toContain('linear-gradient');
+      }
+      if (mode === 'cash') {
+        expect(paint.icon).toBe('lightning');
         await expect
           .poll(() =>
             currentRows.evaluateAll((elements) =>
@@ -1648,7 +1737,7 @@ test.describe('the mobile lobby chrome on production', () => {
           )
           .toBe(true);
       }
-      if (mode === 'mtt' || mode === 'satellites') {
+      if (mode === 'mtt') {
         const files: Record<string, string> = {
           pko: 'game-card-icons/progressive-ko-v1.webp',
           mystery: 'game-card-icons/mystery-chest-v2.webp',
