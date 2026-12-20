@@ -198,6 +198,8 @@ import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
 import '../components/lobby/TriviaLiveBanner.css';
+import '../components/lobby/ClubMembershipCard.css';
+import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -1021,6 +1023,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     [tournamentRows]
   );
   const [jackpotAmount, setJackpotAmount] = useState(0);
+  const jackpotRef = useFitText<HTMLSpanElement>(String(jackpotAmount), 1, 0.3);
   // Tapping the lobby jackpot opens the SAME view as tapping it at a table:
   // last 5 hits, qualifying hands per game, payout % per stakes (Dan 2026-08-18).
   const [bbjPoolId, setBbjPoolId] = useState<string | null>(null);
@@ -6205,13 +6208,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           on every device and broke the house no-emoji-in-source rule. All of
           them are inline SVG on currentColor now — see LobbyIcons.tsx.
       ═══════════════════════════════════════════════════════════════════ */}
-      <div className="club-lobby-frame">
-        <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
-          <span>Welcome To The</span>
-          <h1 id="club-mobile-welcome-title" title={club.name}>
-            {club.name}
-          </h1>
-        </section>
+      <div className="club-lobby-frame" data-membership={!isAutomaticArena || undefined}>
+        {isAutomaticArena && (
+          <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
+            <span>Welcome To The</span>
+            <h1 id="club-mobile-welcome-title" title={club.name}>
+              {club.name}
+            </h1>
+          </section>
+        )}
 
         {/* The retired phone strip with its own inline editor used to live
           here (removed 2026-09-03). The club message now lives in the single
@@ -6221,6 +6226,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           {/* ── Club identity + wallet ── */}
           <div className="lobby-top__main">
             <ClubIdentityCard
+              wallet={
+                !isAutomaticArena && (
+                  <LobbyPlayerWalletRow
+                    userId={currentUser?.id}
+                    clubId={clubId}
+                    clubBalance={clubMemberBalance}
+                  />
+                )
+              }
               className="lobby-top__identity"
               clubName={club.name}
               logoUrl={
@@ -6323,28 +6337,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                       : 'No Pool'
                 }`}
               >
-                <ClubBBJShell className="lobby-bbj__shell" />
+                {isAutomaticArena && <ClubBBJShell className="lobby-bbj__shell" />}
                 <span className="lobby-bbj__label">Bad Beat Jackpot</span>
                 {isAutomaticArena && diamondJackpot ? (
                   <DiamondJackpotReadout amount={diamondJackpot.main_balance} />
                 ) : (
                   <strong className="lobby-bbj__amount">
-                    {jackpotAmount > 0
-                      ? jackpotAmount.toLocaleString('en-US', {
-                          minimumFractionDigits: isAutomaticArena ? 0 : 2,
-                          maximumFractionDigits: isAutomaticArena ? 0 : 2,
-                        })
-                      : '-'}
+                    <span ref={jackpotRef}>
+                      {jackpotAmount > 0
+                        ? jackpotAmount.toLocaleString('en-US', {
+                            minimumFractionDigits: isAutomaticArena ? 0 : 2,
+                            maximumFractionDigits: isAutomaticArena ? 0 : 2,
+                          })
+                        : '-'}
+                    </span>
                   </strong>
                 )}
               </button>
-            )}
-            {!isAutomaticArena && (
-              <LobbyPlayerWalletRow
-                userId={currentUser?.id}
-                clubId={clubId}
-                clubBalance={clubMemberBalance}
-              />
             )}
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
