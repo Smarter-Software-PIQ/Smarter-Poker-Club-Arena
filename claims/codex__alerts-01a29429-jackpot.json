@@ -1,0 +1,8 @@
+{
+  "branch": "codex/alerts-01a29429-jackpot",
+  "feature": "Prevent jackpot first render blocking the table and receipt expiry; bind countdown to projected hand 7",
+  "holder": "01a29429-a6e9-7650-961a-6e729ba913b1",
+  "claimedAt": "2026-12-20T23:50:44.350Z",
+  "renewedAt": "2026-12-20T23:50:44.350Z",
+  "expiresAt": "2026-12-21T03:50:44.350Z"
+}
