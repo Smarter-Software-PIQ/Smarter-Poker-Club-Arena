@@ -69,6 +69,19 @@ describe('published table proof readiness', () => {
     await requirePlayableTables(read, async () => {}, wall);
     expect(read).toHaveBeenCalledTimes(4);
   });
+  it('admits both Cashier amount checks only after the maintenance refusal clears', () => {
+    const spec = readFileSync(join(__dirname, '../e2e/production-cashier.spec.ts'), 'utf8');
+    const cases = spec.split(/^ {2}test[(]/m).filter((body) => body.includes(".fill('10.005')"));
+    expect(cases).toHaveLength(2);
+    for (const body of cases) {
+      expect(body.split('await page.goto(')[0]).toContain('await beginCashierAmountProof()');
+      expect(body).toContain('toHaveAccessibleDescription');
+      expect(body).toContain('Up To Two Decimals');
+    }
+    expect(spec).toMatch(
+      /function beginCashierAmountProof[(][)][\s\S]*await requirePlayableTables[(][)]/
+    );
+  });
   it('runs the isolated notice inside the initial gameplay lead, before long hand observations', () => {
     const steps = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8')).jobs[
       'live-table-e2e'
