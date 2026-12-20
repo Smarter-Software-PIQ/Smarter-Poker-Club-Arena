@@ -75,6 +75,74 @@ try:
  check(f"SELECT status='issued' FROM tournament_tickets WHERE id='{ticket3}';")
  check(f"SELECT chip_balance=0 FROM club_members WHERE user_id='{H}';")
  print('PASS: native value matching, accounting split, rollback, duplicate and concurrent redemption, ownership, freeze, currency, club and private ACL')
+ # Actual promo sender, batch, admission, grant and funding owners. The adapter
+ # supplies a holder with cash, earlier principal, integrity and profit holds.
+ sql((fixture/'promo-setup.sql').read_text())
+ sql((fixture/'promo-owners.sql').read_text())
+ sql(f"""
+ DELETE FROM tournament_players;
+ UPDATE tournaments SET club_id='{C}' WHERE id='{A}';
+ UPDATE club_members SET chip_balance=110 WHERE user_id='{H}';
+ INSERT INTO agents(club_id,user_id,promo_wallet_balance) VALUES('{C}','{I}',150);
+ CREATE TRIGGER seed AFTER INSERT ON ca_promo_play_through_grants FOR EACH ROW EXECUTE FUNCTION fn_ca_promo_seed_custody();
+ CREATE TRIGGER integrity_original_funding AFTER INSERT ON ca_promo_funding_custody_receipts FOR EACH ROW EXECUTE FUNCTION fn_ca_promo_integrity_on_funding();
+ CREATE TRIGGER zzz_profit_original_funding AFTER INSERT ON ca_promo_funding_custody_receipts FOR EACH ROW EXECUTE FUNCTION fn_ca_promo_profit_on_funding();
+ CREATE TRIGGER promo_issue AFTER UPDATE OF promo_wallet_balance ON agents FOR EACH ROW EXECUTE FUNCTION fixture_ticket_journal();
+ CREATE TRIGGER promo_entry AFTER UPDATE OF chip_balance ON club_members FOR EACH ROW EXECUTE FUNCTION fixture_ticket_journal();
+ SELECT fn_ca_promo_play_through_record_grant('{C}','{H}',5,'agent_promo','older');
+ """)
+ def issue(role):
+  items=json.dumps([dict(user_id=H,amount=25,idempotency_key='promo-'+role)])
+  return json.loads(sql(actor(I)+f"UPDATE club_members SET role='{role}' WHERE user_id='{I}'; SELECT fn_cashier_promo_ticket_batch('{C}','{items}','{W}')").splitlines()[-1])['results'][0]
+ promo_migration=next((root/'supabase/migrations').glob('*_promo_tickets_fund_their_exact_tournament_buy_in.sql'))
+ # Reproduce the original cash-first error in a transaction before installing.
+ baseline=sql(rf"""BEGIN;
+ SET test.actor='{I}';
+ SELECT fn_cashier_promo_ticket_send('{C}','{H}',25,'before') AS issued \gset
+ SET test.actor='{H}';
+ SELECT fn_ca_use_cashier_entry_ticket('{B}',(:'issued'::jsonb->>'ticket_id')::uuid,'{H}');
+ SELECT promo_amount FROM ca_promo_entry_fee_funding;
+ ROLLBACK;""")
+ assert baseline.splitlines()[-1]=='0',baseline
+ sql(promo_migration.read_text())
+ assert issue('admin')['success'] is False
+ for role in ('owner','co_owner','super_agent','agent','sub_agent'):
+  issued=issue(role)
+  assert issued['success'] and issued['source']=='promo_wallet',issued
+  assert issue(role)['replayed']
+  if role=='owner':promo=issued['ticket_id']
+  if role=='agent':second=issued['ticket_id']
+ check("SELECT promo_wallet_balance=25 FROM agents")
+ check("SELECT count(*)=5 FROM chip_transactions WHERE metadata->>'promo_chip_play'='true'")
+ check(f"SELECT fn_ca_find_cashier_entry_ticket_for('{W}','{H}')->>'ticket_id' IS NULL")
+ # The earlier cash ticket retains precedence. Use its original cancellation state as a fixture.
+ sql(f"UPDATE tournament_tickets SET status='cancelled' WHERE id='{ticket3}'")
+ check(f"SELECT fn_ca_find_cashier_entry_ticket_for('{A}','{H}')->>'promo_chip_buy_in'='true'")
+ sql(f"UPDATE tournaments SET status='COMPLETED' WHERE id='{A}'")
+ check(f"SELECT fn_ca_use_cashier_entry_ticket('{A}','{promo}','{H}')->>'reason'='registration_closed'")
+ check("SELECT count(*)=1 FROM ca_promo_play_through_grants")
+ check(f"SELECT status='issued' FROM tournament_tickets WHERE id='{promo}'")
+ check(f"SELECT fn_ca_use_cashier_entry_ticket('{B}','{promo}','{H}')->>'ok'='true'")
+ check(f"SELECT fn_ca_use_cashier_entry_ticket('{B}','{promo}','{H}')->>'replayed'='true'")
+ check(f"SELECT chip_balance=110 FROM club_members WHERE user_id='{H}'")
+ check("SELECT count(*)=1 AND sum(promo_amount)=25 AND sum(charge_amount)=25 FROM ca_promo_entry_fee_funding")
+ check(f"SELECT c.amount=25 AND g.funded_from_id='{I}' FROM ca_promo_principal_custody c JOIN ca_promo_play_through_grants g ON c.grant_id=g.id WHERE g.source_ref='promo_ticket_redeem:{promo}' AND c.kind='event' AND c.entity_id='{B}'")
+ check("SELECT sum(amount)=5 FROM ca_promo_principal_custody WHERE kind='player_wallet'")
+ check(f"SELECT count(*)=1 FROM chip_transactions WHERE metadata->>'promo_chip_buy_in'='true' AND metadata->>'target_tournament_id'='{B}'")
+ check(f"SELECT fn_ca_use_cashier_entry_ticket('{B}','{promo}','{H}')->>'promo_chip_buy_in'='true'")
+ check("SELECT count(*)=1 FROM wallet_transactions WHERE description='Promo Chip Buy-In'")
+ # An existing balance of 5 principal + 3 integrity + 2 profit has no clean chips.
+ # This new ticket must leave all three intact. Only reset fixture balance between cases.
+ sql(f"""UPDATE tournaments SET status='REGISTERING' WHERE id='{A}';
+ DROP TRIGGER promo_entry ON club_members;
+ UPDATE club_members SET chip_balance=10 WHERE user_id='{H}';
+ CREATE TRIGGER promo_entry AFTER UPDATE OF chip_balance ON club_members FOR EACH ROW EXECUTE FUNCTION fixture_ticket_journal();""")
+ check(f"SELECT fn_ca_use_cashier_entry_ticket('{A}','{second}','{H}')->>'promo_chip_buy_in'='true'")
+ check("SELECT count(*)=2 AND sum(promo_amount)=50 FROM ca_promo_entry_fee_funding")
+ check("SELECT sum(principal_moved)=0 FROM ca_promo_integrity_funding")
+ check("SELECT sum(amount)=5 FROM ca_promo_principal_custody WHERE kind='player_wallet'")
+ check(f"SELECT chip_balance=10 FROM club_members WHERE user_id='{H}'")
+ print('PASS: five promo wallet roles, refusal, replay, exact tournament principal and fee, existing cash untouched')
 finally:
  if (data/'postmaster.pid').exists():command('pg_ctl','-D',str(data),'-m','immediate','-w','stop')
  shutil.rmtree(base)

@@ -93,6 +93,17 @@ it('uses held tickets as candidates only and verifies the target with the regist
   fixture.select.mockResolvedValue({ id: 'ticket', value: 15 });
   expect((await readTicketMatches('viewer', [event], signal)).get('event')).toBe('Entry');
 });
+it('finds an unbound promo value ticket only at matching prices after server verification', async () => {
+  fixture.held = [{ id: 'promo', value: 15, redemption_mode: 'wallet_chips' }];
+  fixture.select.mockResolvedValue({ id: 'promo', value: 15, promoChipBuyIn: true });
+  const found = await readTicketMatches(
+    'viewer',
+    [event, { ...event, id: 'other', buyIn: 16 }],
+    signal
+  );
+  expect([...found]).toEqual([['event', 'Promo']]);
+  expect(fixture.select).toHaveBeenCalledExactlyOnceWith('event');
+});
 it('keeps unavailable inventory distinct from no tickets and never checks registered or completed games', async () => {
   expect((await readTicketMatches('viewer', [event], signal)).size).toBe(0);
   fixture.held = [{ id: 'ticket', value: 15 }];

@@ -241,6 +241,7 @@ export function useTournamentRegistration(onHold?: () => void) {
         unionId: t.union_id ?? null,
         tournamentId: t.id,
         tournamentTicketId: entryTicket?.id ?? null,
+        promoChipBuyIn: entryTicket?.promoChipBuyIn === true,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
       });
       if (!confirmed) {
@@ -272,7 +273,9 @@ export function useTournamentRegistration(onHold?: () => void) {
         toast.success(
           ticketsAfter?.applies
             ? `You Are Registered For ${displayName}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
-            : `You Are Registered For ${displayName}`
+            : entryTicket?.promoChipBuyIn
+              ? `You Are Registered For ${displayName} With A Promo Chip Buy-In`
+              : `You Are Registered For ${displayName}`
         );
 
         /* 2026-08-25, second audit: chips just left this player's wallet and

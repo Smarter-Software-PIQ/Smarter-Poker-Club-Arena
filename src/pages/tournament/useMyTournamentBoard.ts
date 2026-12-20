@@ -33,14 +33,16 @@ export type TicketEvent = {
   isRegistered: boolean | null;
   personalEntry?: MyEntry;
 };
-type TicketMatches = Map<string, 'Satellite' | 'Entry'>;
+type TicketMatches = Map<string, 'Satellite' | 'Entry' | 'Promo'>;
 
 // A held ticket is only a candidate. The registration selector verifies price,
 // club, provenance and destination before a match is shown. It never redeems.
 export async function readTicketMatches(owner: string, events: TicketEvent[], signal: AbortSignal) {
   const held = await supabase
     .from('tournament_tickets')
-    .select('id, value, source_tournament_id, source_satellite_id, source_refund_entitlement_id')
+    .select(
+      'id, value, redemption_mode, source_tournament_id, source_satellite_id, source_refund_entitlement_id'
+    )
     .eq('holder_id', owner)
     .eq('status', 'issued')
     .abortSignal(signal);
@@ -58,10 +60,13 @@ export async function readTicketMatches(owner: string, events: TicketEvent[], si
   const destinations = new Set(
     targets.data.filter((row) => inventory.has(row.ticket_id)).map((row) => row.tournament_id)
   );
+  const bound = new Set(targets.data.map((row) => row.ticket_id));
   const transferable = new Set<number>();
   for (const row of held.data) {
     if (row.source_refund_entitlement_id) transferable.add(Number(row.value));
     else if (row.source_tournament_id) destinations.add(row.source_tournament_id);
+    else if (row.redemption_mode === 'wallet_chips' && !bound.has(row.id))
+      transferable.add(Number(row.value));
   }
   const candidates = events.filter(
     (row) =>
@@ -81,7 +86,9 @@ export async function readTicketMatches(owner: string, events: TicketEvent[], si
         event.id,
         heldTicket.source_satellite_id && heldTicket.source_tournament_id === event.id
           ? 'Satellite'
-          : 'Entry'
+          : match.promoChipBuyIn
+            ? 'Promo'
+            : 'Entry'
       );
     }
   }

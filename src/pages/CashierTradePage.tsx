@@ -3387,7 +3387,7 @@ function CashierTradeWorkspace() {
      * have money this action cannot reach:
      *
      *   Send Out    → agents.agent_wallet_balance  (fn_agent_wallet_send)
-     *   Send Ticket → club_members.chip_balance    (fn_issue_tournament_ticket)
+     *   Send Ticket → the selected player, agent or promo wallet
      *
      * `availableChips` is the CLUB BANK for staff and is deliberately not used
      * here: an owner with a large treasury and an unfunded agent wallet sailed
@@ -3445,6 +3445,10 @@ function CashierTradeWorkspace() {
       return;
     }
     if (kind === 'ticket' && ticketSource === 'promo_wallet') {
+      if (ticketTournament || transferRecovery?.tournamentId) {
+        toast?.error?.('Verify The Original Ticket Receipt Before Sending Again');
+        return;
+      }
       if (!canSendPromoTicket(myRole)) {
         toast?.error?.('Only Owners, Co-Owners, And Agents May Send Promo Tickets');
         return;
@@ -3616,7 +3620,9 @@ function CashierTradeWorkspace() {
       amount: parsedAmount.amounts[target.userId],
       destination:
         kind === 'ticket'
-          ? 'Tournament Ticket'
+          ? uncertainRecovery.source === 'promo_wallet'
+            ? 'Tournament Ticket · Promo Chip Play'
+            : 'Tournament Ticket'
           : SEND_DESTINATION_LABELS[
               uncertainRecovery.destinations?.[target.userId] ?? 'player_wallet'
             ],
@@ -4669,7 +4675,9 @@ function CashierTradeWorkspace() {
             amount: saved.targetAmounts?.[id] ?? saved.amount,
             destination:
               saved.kind === 'ticket'
-                ? 'Tournament Ticket'
+                ? saved.source === 'promo_wallet'
+                  ? 'Tournament Ticket · Promo Chip Play'
+                  : 'Tournament Ticket'
                 : SEND_DESTINATION_LABELS[saved.destinations?.[id] ?? 'player_wallet'],
             outcome: known
               ? 'Confirmed'
@@ -4775,10 +4783,11 @@ function CashierTradeWorkspace() {
       !canHoldAgentWallet(myRole)
     )
       return;
-    // Legacy bound-to-event and promo tickets have no fresh issuance door.
+    // Never convert a legacy event retry or a lost promo role to a cash purchase.
     if (
       batchReceipt.kind === 'ticket' &&
-      (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+      ((batchReceipt.source === 'promo_wallet' && !canSendPromoTicket(myRole)) ||
+        !!batchReceipt.tournamentId)
     )
       return;
     const refused = batchReceipt.rows.filter((row) => row.outcome === 'Refused');
@@ -5549,7 +5558,8 @@ function CashierTradeWorkspace() {
                 !batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') &&
                 !(
                   batchReceipt.kind === 'ticket' &&
-                  (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+                  ((batchReceipt.source === 'promo_wallet' && !canSendPromoTicket(myRole)) ||
+                    !!batchReceipt.tournamentId)
                 ) && (
                   <button
                     type="button"
@@ -6917,6 +6927,7 @@ function CashierTradeWorkspace() {
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
+                              {t.promo && ' · Promo Chip Play'}
                               {t.note && !t.promo ? ` · ${t.note}` : ''}
                               {t.promo &&
                               !t.held &&
@@ -7590,6 +7601,29 @@ function CashierTradeWorkspace() {
                     </>
                   );
                 })()}
+                {amountModal === 'ticket' &&
+                  canSendPromoTicket(myRole) &&
+                  !selfSelected &&
+                  !ticketTournament &&
+                  (ticketSource === 'promo_wallet' ? (
+                    <p role="status">
+                      Promo Chip Play · A Matching Tournament Entry Counts As A Promo Chip Buy-In.
+                    </p>
+                  ) : (
+                    !transferRecovery && (
+                      <button
+                        type="button"
+                        className={styles.actionsBack}
+                        disabled={busy}
+                        onClick={() => {
+                          setTicketSource('promo_wallet');
+                          setTransferFailures([]);
+                        }}
+                      >
+                        Pay With Your Promo Wallet
+                      </button>
+                    )
+                  ))}
                 {((amountModal === 'send' &&
                   (sendSource === 'promo_wallet' ||
                     sendSource === 'club_promo_wallet' ||
