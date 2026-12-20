@@ -28,10 +28,18 @@ const db = {
         abortSignal: async () => {
           if (name === 'fn_can_use_club_bank') return { data: approved };
           if (name === 'fn_club_money_panel')
-            return { data: { authorized: true, club_id: KINGS_CLUB_UUID, club_treasury: 500 } };
+            return {
+              data: {
+                authorized: true,
+                club_id: KINGS_CLUB_UUID,
+                club_treasury: 500,
+                club_promo_wallet: 11,
+              },
+            };
           if (name === 'fn_cashier_recipient_wallet_balances')
             return {
               data: [
+                { user_id: viewer, agent_wallet: 23, player_wallet: 12, promo_wallet: 20 },
                 { user_id: recipient, agent_wallet: 100, promo_wallet: 20, player_wallet: chips },
               ],
             };
@@ -51,6 +59,27 @@ const db = {
                 credit_repaid: 0,
                 holder_balance_after: chips,
                 destination_balance_after: 510,
+              },
+            };
+          }
+          if (name !== 'fn_club_bank_send') {
+            writes.push({ name, ...args });
+            const after = {
+              fn_agent_wallet_send: 'agent_wallet_after',
+              fn_cashier_player_wallet_send: 'player_wallet_after',
+              fn_promo_wallet_send: 'sender_promo_after',
+              fn_club_promo_wallet_send: 'pot_after',
+            }[name];
+            if (!after) throw new Error('Unexpected RPC');
+            return {
+              data: {
+                success: true,
+                amount: args.p_amount,
+                transaction_id: viewer,
+                destination: args.p_destination,
+                source: 'player_wallet',
+                [after]: 1,
+                recipient_balance_after: 110,
               },
             };
           }
@@ -144,7 +173,9 @@ it('requires an amount and a wallet, pins the DM and submits once on double clic
   expect(confirm.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '10' } });
   expect(confirm.disabled).toBe(true);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'promo_wallet' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Recipient Wallet/ }), {
+    target: { value: 'promo_wallet' },
+  });
   expect(writes).toHaveLength(0);
   fireEvent.click(confirm);
   fireEvent.click(confirm);
@@ -215,3 +246,35 @@ it('never claims unavailable chips after a server refusal or leaves a balance on
   expect(screen.queryByText('35 Chips')).toBeNull();
   await screen.findByText('Unavailable');
 });
+
+it.each([
+  ['agent_wallet', 'fn_agent_wallet_send', 'agent_wallet', '23.01'],
+  ['player_wallet', 'fn_cashier_player_wallet_send', 'agent_wallet', '12.01'],
+  ['promo_wallet', 'fn_promo_wallet_send', 'cashier_agent_wallet', '20.01'],
+  ['club_promo_wallet', 'fn_club_promo_wallet_send', 'cashier_agent_wallet', '11.01'],
+])(
+  'sends only from the selected %s and caps the amount at its own balance',
+  async (source, name, dest, tooMuch) => {
+    render(chat());
+    fireEvent.click(screen.getByText('Send Chips'));
+    const from = await screen.findByRole('combobox', { name: /Send From/ });
+    const confirm = screen.getByText('Confirm Transfer') as HTMLButtonElement;
+    fireEvent.change(from, { target: { value: source } });
+    fireEvent.change(screen.getByRole('combobox', { name: /Recipient Wallet/ }), {
+      target: { value: 'agent_wallet' },
+    });
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: tooMuch } });
+    expect(confirm.disabled).toBe(true);
+    expect(writes).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '10' } });
+    fireEvent.click(confirm);
+    await screen.findByText(/10 Chips Confirmed/);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      name,
+      p_destination: dest,
+      p_amount: 10,
+      p_to_user_id: recipient,
+    });
+  }
+);

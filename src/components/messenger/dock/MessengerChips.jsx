@@ -4,6 +4,7 @@ import {
   claimChips,
   chipAmount,
   labels,
+  sourceLabels,
   loadCashier,
   sendChips,
 } from './messengerChipTransfer.mjs';
@@ -11,13 +12,14 @@ import {
 const blue = {
   minHeight: 44,
   padding: '0 16px',
-  border: 0,
-  borderRadius: 9,
+  border: '1px solid #83beff',
+  borderRadius: 10,
   cursor: 'pointer',
   font: '600 14px system-ui',
-  background: '#165cbe',
+  background: 'linear-gradient(#155dbd, #103d86)',
   color: 'white',
 };
+const secondary = { background: 'linear-gradient(#233d59, #101f31)', borderColor: '#6c839c' };
 const field = {
   display: 'block',
   boxSizing: 'border-box',
@@ -25,9 +27,10 @@ const field = {
   minHeight: 46,
   marginTop: 6,
   padding: '8px 10px',
-  background: '#fff',
-  color: '#10253c',
-  border: '1px solid #9cb0c7',
+  background: '#0d1520',
+  color: '#f4f9ff',
+  border: '1px solid #6c839c',
+  outlineColor: '#00d4ff',
   font: '16px system-ui',
   borderRadius: 8,
 };
@@ -59,7 +62,7 @@ export default function MessengerChips({ db, viewer, conversation, account }) {
   );
 }
 
-const action = { ...blue, padding: '0 10px', fontSize: 13, whiteSpace: 'nowrap' };
+const action = { ...blue, padding: '0 8px', fontSize: 13, whiteSpace: 'nowrap' };
 
 function ChipAction({ db, viewer, recipient, alias }) {
   const [mode, setMode] = useState(null);
@@ -97,8 +100,8 @@ function ChipAction({ db, viewer, recipient, alias }) {
         flexWrap: 'wrap',
         gap: 6,
         padding: '4px 8px',
-        background: '#eaf3fe',
-        color: '#18365b',
+        background: '#10243d',
+        color: '#fff',
         flexShrink: 0,
       }}
     >
@@ -110,14 +113,15 @@ function ChipAction({ db, viewer, recipient, alias }) {
           ...action,
           flex: '1 1 88px',
           background: 'transparent',
-          color: '#18365b',
+          color: '#00d4ff',
+          border: 0,
           padding: 0,
           textAlign: 'left',
           whiteSpace: 'normal',
           overflowWrap: 'anywhere',
         }}
       >
-        <span style={{ display: 'block', fontSize: 11 }}>
+        <span style={{ display: 'block', fontSize: 11, color: '#e4f0ff' }}>
           Kings Club · {balance ? balance.name : 'Balance'}
         </span>
         <span aria-live="polite">
@@ -135,7 +139,7 @@ function ChipAction({ db, viewer, recipient, alias }) {
         </button>
         <button
           type="button"
-          style={{ ...action, background: '#304a66' }}
+          style={{ ...action, ...secondary }}
           aria-haspopup="dialog"
           onClick={() => setMode('claim')}
         >
@@ -162,6 +166,7 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
   const dialog = useRef(null);
   const busy = useRef(false);
   const [cashier, setCashier] = useState(null);
+  const [source, setSource] = useState('club_bank');
   const [wallet, setWallet] = useState('');
   const [amount, setAmount] = useState('');
   const [phase, setPhase] = useState('loading');
@@ -190,9 +195,13 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
   const sending = phase === 'sending';
   const done = phase === 'done';
   const locked = sending || phase === 'uncertain' || phase === 'refused';
-  const available = claim ? cashier?.row[wallet] : cashier?.balance;
+  const available = claim ? cashier?.row[wallet] : cashier?.sources[source];
   const allowed = value && wallet && Number.isFinite(available) && value <= available;
-  const bank = claim && wallet === 'promo_wallet' ? 'Kings Club Promo Wallet' : 'Kings Club Bank';
+  const bank = claim
+    ? wallet === 'promo_wallet'
+      ? 'Kings Club Promo Wallet'
+      : 'Kings Club Bank'
+    : sourceLabels[source];
   const player = <strong data-user-content>@{alias.replace(/^@/, '')}</strong>;
   const dismiss = () => {
     if (!busy.current) close();
@@ -204,12 +213,24 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
     setError('');
     try {
       const submit = claim ? claimChips : sendChips;
-      await submit(db, viewer, recipient, () => dialog.current?.open, cashier, amount, wallet);
+      await submit(
+        db,
+        viewer,
+        recipient,
+        () => dialog.current?.open,
+        cashier,
+        amount,
+        wallet,
+        source
+      );
       setPhase('done');
     } catch (failure) {
-      if (failure?.message === 'Claim Refused') {
+      if (failure?.message === 'Claim Refused' || failure?.message === 'Send Refused') {
         setPhase('refused');
-        setError('Claim Declined. Close And Reopen To Check The Current Balance.');
+        setError(
+          (claim ? 'Claim' : 'Transfer') +
+            ' Declined. Close And Reopen To Check The Current Balance.'
+        );
         return;
       }
       setPhase('uncertain');
@@ -241,15 +262,16 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
         overflowY: 'auto',
         padding: 20,
         borderRadius: 16,
-        border: '1px solid #90aac4',
-        background: '#10243d',
+        colorScheme: 'dark',
+        border: '1px solid #4276a9',
+        background: 'linear-gradient(#10243d, #0d1520)',
         color: '#fff',
         textAlign: 'left',
         boxShadow: '0 16px 70px #00173266',
         font: '15px/1.45 system-ui',
       }}
     >
-      <div style={{ display: 'grid', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         <strong style={{ fontSize: 20 }}>{claim ? 'Claim Back' : 'Send Chips'}</strong>
         <div style={{ overflowWrap: 'anywhere' }}>
           {claim ? (
@@ -269,8 +291,25 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
         )}
         {cashier && !done && (
           <>
+            {!claim && (
+              <label>
+                Send From
+                <select
+                  style={field}
+                  value={source}
+                  disabled={locked}
+                  onChange={(e) => setSource(e.target.value)}
+                >
+                  {Object.entries(cashier.sources).map(([key, balance]) => (
+                    <option key={key} value={key}>
+                      {sourceLabels[key]} · {format(balance)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {Number.isFinite(available) && (
-              <div>
+              <div style={{ color: '#00d4ff', fontWeight: 600 }}>
                 {claim ? labels[wallet] : 'Available'}: {format(available)} Chips
               </div>
             )}
@@ -310,7 +349,7 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
               <span key="balance" role="alert">
                 {claim
                   ? 'Amount Exceeds The Selected Wallet Balance.'
-                  : 'Amount Exceeds The Club Bank Balance.'}
+                  : 'Amount Exceeds The ' + sourceLabels[source] + ' Balance.'}
               </span>
             )}
           </>
@@ -343,7 +382,7 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
         )}
         <button
           type="button"
-          style={{ ...blue, background: '#304a66' }}
+          style={{ ...blue, ...secondary }}
           onClick={dismiss}
           disabled={sending}
         >

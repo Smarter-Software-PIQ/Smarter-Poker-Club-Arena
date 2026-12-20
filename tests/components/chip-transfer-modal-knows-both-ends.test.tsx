@@ -131,14 +131,25 @@ beforeEach(() => {
   fromMock.mockReset();
   fromMock.mockImplementation((table: string) => chainFor(table));
   rpcMock.mockImplementation((name: string, args: Record<string, unknown>) => {
-    if (name === 'fn_club_bank_send' || name === 'fn_agent_wallet_send') {
+    if (
+      [
+        'fn_club_bank_send',
+        'fn_agent_wallet_send',
+        'fn_cashier_player_wallet_send',
+        'fn_promo_wallet_send',
+        'fn_club_promo_wallet_send',
+      ].includes(name)
+    ) {
       return Promise.resolve({ data: confirmedReceipt(args), error: null });
     }
     if (name === 'fn_club_money_panel') return Promise.resolve(db.moneyPanel);
     // The recipient's wallets, read the way the Send Out screen reads them.
     if (name === 'fn_cashier_recipient_wallet_balances')
       return Promise.resolve({
-        data: [{ user_id: AGENT, agent_wallet: 500, promo_wallet: 40, player_wallet: 12 }],
+        data: [
+          { user_id: SENDER, agent_wallet: 150, player_wallet: 80, promo_wallet: 35 },
+          { user_id: AGENT, agent_wallet: 500, promo_wallet: 40, player_wallet: 12 },
+        ],
         error: null,
       });
     return Promise.resolve({ data: [], error: null });
@@ -165,6 +176,10 @@ function confirmedReceipt(args: Record<string, unknown>) {
     transaction_id: AGENT,
     amount: args.p_amount,
     destination: args.p_destination,
+    source: 'player_wallet',
+    player_wallet_after: 55,
+    sender_promo_after: 10,
+    pot_after: 15,
     bank_after: 900000,
     agent_wallet_after: 250,
     recipient_balance_after: args.p_amount,
@@ -521,4 +536,35 @@ describe.each(['agent', 'owner'])('durable %s send', (senderRole) => {
     expect(sends()[1][1].p_op_id).toBe(operationId);
     expect(toastState.success).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['player_wallet', 'fn_cashier_player_wallet_send', 'agent_wallet'],
+  ['agent_wallet', 'fn_agent_wallet_send', 'agent_wallet'],
+  ['promo_wallet', 'fn_promo_wallet_send', 'cashier_agent_wallet'],
+  ['club_promo_wallet', 'fn_club_promo_wallet_send', 'cashier_agent_wallet'],
+])('routes a named recipient transfer from %s', async (source, rpc, destination) => {
+  db.moneyPanel = {
+    data: { authorized: true, club_treasury: 5000, club_promo_wallet: 40 },
+    error: null,
+  };
+  render(<ChipTransferModal isOpen onClose={() => {}} clubId={CLUB} recipientId={AGENT} />);
+  await screen.findByText('Into Agent Wallet: 500');
+  const select = screen.getByLabelText('Send From') as HTMLSelectElement;
+  await waitFor(() =>
+    expect(Array.from(select.options).filter((o) => !o.disabled)).toHaveLength(5)
+  );
+  fireEvent.change(select, { target: { value: source } });
+  fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '25' } });
+  fireEvent.click(confirmButton());
+  await screen.findByText('Transferred 25 To Rook');
+  expect(rpcMock).toHaveBeenCalledWith(
+    rpc,
+    expect.objectContaining({
+      p_destination: destination,
+      p_amount: 25,
+      p_to_user_id: AGENT,
+      p_op_id: expect.any(String),
+    })
+  );
 });
