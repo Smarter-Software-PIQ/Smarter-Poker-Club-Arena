@@ -2914,7 +2914,7 @@ it.each(['send', 'ticket'] as const)(
  * November16 owner rule: new tickets spend cashable Player or Agent Wallet
  * chips. Direct promo-chip sends retain their original recipient allowance.
  */
-describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
+describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
   const namesCalled = (name: string) => state.rpcCalls.filter((call) => call.name === name);
 
   async function openTicket(role: string) {
@@ -2935,7 +2935,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
   }
 
   it.each(['owner', 'co_owner', 'super_agent', 'agent', 'sub_agent'])(
-    'offers promo wallet ticket funding for %s alongside cashable player and agent wallets',
+    'pays from the promo wallet only for %s when selected alongside player and agent wallets',
     async (role) => {
       state.promoRemaining = 15;
       const dialog = await openTicket(role);
@@ -2949,6 +2949,14 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
       expect(
         within(source).getByRole('option', { name: /From Your Promo Wallet:/ })
       ).not.toBeDisabled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+      expect(source).toHaveValue('promo_wallet');
+      expect(dialog).toHaveTextContent('Promo Chip Play');
+      await chooseTournament(dialog);
+      fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+      await waitFor(() => expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(1));
+      expect(namesCalled('fn_cashier_batch_transfer')).toHaveLength(0);
+      expect(namesCalled('fn_cashier_agent_ticket_batch')).toHaveLength(0);
     }
   );
 
@@ -2961,6 +2969,22 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
         .map((option) => (option as HTMLOptionElement).value)
     ).toEqual(['player_wallet', 'agent_wallet']);
     expect(within(source).queryByRole('option', { name: /Promo/ })).toBeNull();
+    expect(within(dialog).queryByText('Pay With Your Promo Wallet')).toBeNull();
+  });
+
+  it('never falls back to cash when the promo wallet is short', async () => {
+    state.promoFloat = 5;
+    const dialog = await openTicket('owner');
+    fireEvent.click(within(dialog).getByText('Pay With Your Promo Wallet'));
+    await chooseTournament(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    expect(toastMocks.error).toHaveBeenCalledWith(expect.stringContaining('Promo Wallet'));
+    for (const rpc of [
+      'fn_cashier_promo_ticket_batch',
+      'fn_cashier_batch_transfer',
+      'fn_cashier_agent_ticket_batch',
+    ])
+      expect(namesCalled(rpc)).toHaveLength(0);
   });
 
   it('sends a promo-wallet ticket through fn_cashier_promo_ticket_batch with sender play-through terms', async () => {

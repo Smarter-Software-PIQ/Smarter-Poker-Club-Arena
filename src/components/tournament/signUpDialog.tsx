@@ -156,6 +156,7 @@ export interface SignUpDialogOptions {
   isLateRegistration?: boolean;
   /** Exact noncash entry instrument selected by the server before this opens. */
   tournamentTicketId?: string | null;
+  promoChipBuyIn?: boolean;
   /**
    * The Free Buy ticket book this entry draws on (owner, 2026-11-06), read by
    * the registration hook. Null or absent prints no ticket row.
@@ -536,7 +537,9 @@ export function SignUpHost() {
                there is no figure to print and no balance to gate on. */
             <div className="signup-row total">
               <span className="signup-label sc-label sc-ink--blue">Entry</span>
-              <span className="signup-value sc-ink--silver">Tournament Ticket</span>
+              <span className="signup-value sc-ink--silver">
+                {o.promoChipBuyIn ? 'Promo Chip Buy-In' : 'Tournament Ticket'}
+              </span>
             </div>
           ) : (
             /* One line, not three. The player is deciding on the TOTAL; where it
