@@ -1053,9 +1053,6 @@ function TournamentHeadingRow({
       >
         <td colSpan={colSpan} role="gridcell">
           <MttArtwork tournament={row} variant="card">
-            <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
-              <TournamentFormatIcon entry={entry} />
-            </span>
             <span className="lt-tournament-heading__name">
               <span
                 className="mtt-scene-title premium-lobby-title-fit"
@@ -1065,20 +1062,27 @@ function TournamentHeadingRow({
               </span>
               {freeBuyKind && <span className="lt-tournament-heading__format">{freeBuyKind}</span>}
             </span>
-            <strong className="lt-tournament-heading__guarantee mtt-scene-gtd">{plate}</strong>
-            <span className="mtt-scene-meta">
-              {entry.gameLabel}
-              {entry.guaranteeValue > 0 &&
-                ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
-            </span>
-            <span className="lt-mtt-context">
-              {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
-              {notedCtx && (
-                <span className="lt-heading-badges">
-                  <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
-                  <TaggedSeatMark entry={entry} ctx={notedCtx} />
+            <span className="lt-mtt-panel">
+              <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
+                <TournamentFormatIcon entry={entry} />
+              </span>
+              <span className="lt-mtt-summary">
+                <strong className="lt-tournament-heading__guarantee mtt-scene-gtd">{plate}</strong>
+                <span className="mtt-scene-meta">
+                  {entry.gameLabel}
+                  {entry.guaranteeValue > 0 &&
+                    ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
                 </span>
-              )}
+                <span className="lt-mtt-context">
+                  {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
+                  {notedCtx && (
+                    <span className="lt-heading-badges">
+                      <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
+                      <TaggedSeatMark entry={entry} ctx={notedCtx} />
+                    </span>
+                  )}
+                </span>
+              </span>
             </span>
           </MttArtwork>
         </td>

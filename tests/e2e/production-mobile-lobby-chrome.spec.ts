@@ -201,24 +201,27 @@ function readPremiumHeadingGeometry(element: Element) {
     ink.right <= box.right + 1 &&
     ink.top >= box.top - 1 &&
     ink.bottom <= box.bottom + 1;
-  // Illustrated events stack title, guarantee and meta above a live footer.
+  // Illustrated events place the guarantee, format and live controls below the picture.
   // A title using display:contents has no plaque box of its own.
   if (element.hasAttribute('data-mtt-artwork')) {
     const scene = element.querySelector<HTMLElement>('.mtt-scene')!;
     const frame = scene.getBoundingClientRect();
     const footer = element.nextElementSibling!;
     const foot = footer.getBoundingClientRect();
+    const panel = scene.querySelector('.lt-mtt-panel')!.getBoundingClientRect();
+    const photo = scene.querySelector(':scope > img')!.getBoundingClientRect();
     const meta = scene.querySelector('.mtt-scene-meta')!;
     const metaBox = meta.getBoundingClientRect();
     const notes = [...scene.querySelectorAll('.lt-noted,.lt-tagged,.lt-mtt-context > strong')];
     const width = frame.width - 4;
     const base =
       (title.textContent ?? '').length > 16
-        ? Math.min(30, Math.max(16, width * 0.055))
-        : Math.min(46, Math.max(19, width * 0.08));
-    const price = Math.min(29, Math.max(14, width * 0.052));
+        ? Math.min(34, Math.max(16, width * 0.055))
+        : Math.min(40, Math.max(19, width * 0.064));
+    const price = Math.min(32, Math.max(14, width * 0.052));
     const cost = footer.querySelector<HTMLElement>('[data-label="Buy-In"]');
-    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status', '.lt-fav'].map(
+    const star = footer.querySelector('.lt-fav')!.getBoundingClientRect();
+    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
       (selector) => footer.querySelector(selector)!.getBoundingClientRect()
     );
     return {
@@ -241,11 +244,18 @@ function readPremiumHeadingGeometry(element: Element) {
           title.scrollHeight <= title.clientHeight + 1,
         clearFrame:
           frame.width >= headBox.width - 4 &&
-          inside(iconBox, frame) &&
-          titleBox.top >= iconBox.bottom &&
-          [...fields, ...plateInk, ...glyphs(meta)].every((ink) => inside(ink, frame)) &&
+          inside(iconBox, panel) &&
+          inside(star, panel) &&
+          photo.bottom <= panel.top + 1 &&
+          fields.every((ink) => inside(ink, photo)) &&
+          [...plateInk, ...glyphs(meta)].every(
+            (ink) => inside(ink, panel) && ink.left >= iconBox.right && ink.right <= star.left + 1
+          ) &&
+          star.bottom <= foot.top + 1 &&
+          star.width >= 44 &&
+          star.height >= 44 &&
           metaBox.bottom <= foot.top &&
-          Math.abs(foot.bottom - frame.bottom) < 1 &&
+          Math.abs(foot.bottom - (frame.bottom - 2)) < 1 &&
           footer.getAttribute('data-id') === element.getAttribute('data-game-heading') &&
           ['::before', '::after'].every(
             (side) => getComputedStyle(footer, side).display === 'none'
@@ -257,15 +267,14 @@ function readPremiumHeadingGeometry(element: Element) {
               box.width > 0 &&
               box.height > 0 &&
               inside(box, foot) &&
-              (!i || box.left >= controls[i - 1].right)
+              box.left >= (i ? controls[i - 1].right : iconBox.right)
           ),
         clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
         clearNotes: notes.every((note) => {
           const box = note.getBoundingClientRect();
           return inside(box, frame) && box.top >= metaBox.bottom - 1 && box.bottom <= foot.top;
         }),
-        centeredPlate:
-          Math.abs(plateBox.left + plateBox.width / 2 - frame.left - frame.width / 2) < 1,
+        alignedPlate: Math.abs(plateBox.left - metaBox.left) < 1,
         fittedPlate:
           plateInk.length > 0 &&
           plateInk.every((ink) => inside(ink, plateBox)) &&
@@ -311,7 +320,7 @@ function readPremiumHeadingGeometry(element: Element) {
         (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom + 1
       ),
       // The native plaque moves with the taller heading, not with card width.
-      centeredPlate:
+      alignedPlate:
         Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
           0.004 &&
         Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.height - 0.5645) <
@@ -1597,7 +1606,7 @@ test.describe('the mobile lobby chrome on production', () => {
             clearFrame: true,
             clearRules: true,
             clearNotes: true,
-            centeredPlate: true,
+            alignedPlate: true,
             fittedPlate: true,
           },
         });
