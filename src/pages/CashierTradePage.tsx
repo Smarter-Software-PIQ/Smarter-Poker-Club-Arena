@@ -135,10 +135,8 @@ import { masterBus } from '../core/MasterBus';
 import { useToast } from '../components/common/Toast';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import CashierMyWallets from '../components/wallet/CashierMyWallets';
-import {
-  CashierRecipientTickets,
-  useRecipientTickets,
-} from '../components/wallet/CashierRecipientTickets';
+import { CashierRecipientTickets } from '../components/wallet/CashierRecipientTickets';
+import { useRecipientTickets } from '../hooks/useRecipientTickets';
 import { CashierFrameBalance } from '../components/wallet/CashierFrameBalance';
 import DiamondWalletTransfer from '../components/wallet/DiamondWalletTransfer';
 import { DEFAULT_CASHIER_WALLET, secondsLeftFromServer } from '../components/wallet/cashierModes';
