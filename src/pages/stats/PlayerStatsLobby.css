@@ -152,6 +152,9 @@
     border-radius: 0;
     box-shadow: none;
   }
+  .stats-page.stats-lobby.arena-workspace .stats-range-row {
+    padding-inline: 0;
+  }
   .stats-page.stats-lobby.arena-workspace .stats-range-row > button {
     min-width: 0;
   }

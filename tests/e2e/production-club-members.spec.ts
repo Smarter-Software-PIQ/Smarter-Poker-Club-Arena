@@ -710,9 +710,12 @@ test.describe('Production Kings Club Players', () => {
     // after a real scroll, without replacing the exact DOM return position.
     await expect.poll(() => directory.getByRole('listitem').count()).toBeLessThanOrEqual(16);
     await viewport.evaluate((node) => {
-      const rows = node.querySelectorAll<HTMLElement>('[role="listitem"]');
-      const pitch = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top;
-      node.scrollTop = Math.ceil(10 * pitch);
+      // Ten directory cards can have ten different heights. Scroll one pixel
+      // into card 11 so its five preceding buffer rows start at card 6.
+      const target = node.querySelector<HTMLElement>('[role="listitem"][aria-posinset="11"]');
+      if (!target) throw new Error('The initial roster window did not include card 11');
+      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      node.scrollTop = Math.ceil(node.scrollTop + offset - node.clientTop) + 1;
       node.dispatchEvent(new Event('scroll'));
     });
     await expect
