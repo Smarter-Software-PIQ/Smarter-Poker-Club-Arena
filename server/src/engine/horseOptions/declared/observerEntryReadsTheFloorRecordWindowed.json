@@ -52,11 +52,7 @@
     ]
   },
   "handReceipts": {
-    "ruleReceipts": [
-      "entry_floor_read",
-      "entry_floor_read_differs",
-      "entry_floor_read_seeding"
-    ]
+    "ruleReceipts": ["entry_floor_read", "entry_floor_read_differs", "entry_floor_read_seeding"]
   },
   "actedReceipts": {
     "none": "an input option: its per-decision receipts (entry_floor_read, entry_floor_read_differs, entry_floor_read_seeding) are decision-record rule receipts, and its counters fire only while the option is switched on"
@@ -64,10 +60,7 @@
   "league": [
     {
       "name": "{variant}_observer_entry_reads_the_floor_record_windowed",
-      "variants": [
-        "nlh",
-        "plo4"
-      ],
+      "variants": ["nlh", "plo4"],
       "pairs": 200,
       "productionStyles": true,
       "a": {

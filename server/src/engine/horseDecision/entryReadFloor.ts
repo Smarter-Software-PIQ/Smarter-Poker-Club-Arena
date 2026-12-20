@@ -28,11 +28,41 @@ import { withBrainTelemetrySuspended } from '../BrainTelemetry.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import type { MemoryMode } from '../HorseOpponentMemory.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
-import { lastActionMsOf, type StyleEvidenceHand } from './styleEvidenceFloor.js';
 import type { EntryFloorRead } from './entryReadFloorReceipt.js';
 
+/** One completed hand as the floor files it (a subset of the completed-hand observation; the boot rows give the same). */
+export interface EntryReadFloorHand {
+  handKey: string;
+  actions: Parameters<typeof HorseMind.observeHandComplete>[1];
+  bigBlind: number;
+  scope?: ReadScope | null;
+  riverCallContext?:
+    | { variant: string; boardCount?: number }
+    | Parameters<typeof HorseMind.observeHandComplete>[6];
+  mode?: MemoryMode;
+  /** When the hand's actions carry no timestamp: the instant to file it under (a boot row's created_at). */
+  fallbackAtMs?: number | null;
+}
+
+/** The instant of a hand's last action (the largest finite action timestamp), or null when it carries none. */
+function lastActionMsOf(actions: EntryReadFloorHand['actions']): number | null {
+  let last = 0;
+  for (const a of actions ?? []) {
+    const t = (a as { timestamp?: unknown })?.timestamp;
+    if (typeof t === 'number' && Number.isFinite(t) && t > last) last = t;
+  }
+  return last > 0 ? last : null;
+}
+
 /** The six counters a hand's delta carries, in this order (OpponentStats field names). */
-export const ENTRY_READ_FLOOR_FIELDS = ['hands', 'vpip', 'folds', 'facedAggr', 'ctBets', 'ctProbes'] as const;
+export const ENTRY_READ_FLOOR_FIELDS = [
+  'hands',
+  'vpip',
+  'folds',
+  'facedAggr',
+  'ctBets',
+  'ctProbes',
+] as const;
 const W = ENTRY_READ_FLOOR_FIELDS.length;
 /** Hands kept per player x game x format (the probe window, the widest). */
 export const ENTRY_READ_FLOOR_HANDS = 400;
@@ -54,7 +84,7 @@ interface Row {
 }
 
 /** One completed hand's delta per player (the engine's own observer learning in a fresh sandbox). Pure. */
-export function entryReadFloorDeltaOf(hand: StyleEvidenceHand): Map<string, number[]> {
+export function entryReadFloorDeltaOf(hand: EntryReadFloorHand): Map<string, number[]> {
   const out = new Map<string, number[]>();
   const variant = String(hand.riverCallContext?.variant ?? '');
   const scope = (hand.scope ?? null) as ReadScope | null;
@@ -71,11 +101,20 @@ export function entryReadFloorDeltaOf(hand: StyleEvidenceHand): Map<string, numb
   withBrainTelemetrySuspended(() =>
     HorseMind.runInSandbox(sandbox, () => {
       HorseMind.setDecisionScope(scope, variant || null, hand.mode ?? 'tournament');
-      HorseMind.observe(acts.actions, [], identity, dealt, hand.bigBlind, bettingStructureFor(variant));
+      HorseMind.observe(
+        acts.actions,
+        [],
+        identity,
+        dealt,
+        hand.bigBlind,
+        bettingStructureFor(variant)
+      );
     })
   );
   for (const [userId, s] of sandbox.stats) {
-    const v = ENTRY_READ_FLOOR_FIELDS.map((f) => Number((s as unknown as Record<string, unknown>)[f]) || 0);
+    const v = ENTRY_READ_FLOOR_FIELDS.map(
+      (f) => Number((s as unknown as Record<string, unknown>)[f]) || 0
+    );
     if (v.some((x) => x !== 0)) out.set(userId, v);
   }
   return out;
@@ -146,7 +185,7 @@ export class HorseEntryReadFloor {
    * File one completed hand once. `seeded` marks a boot-read hand (counted apart). Returns whether it was filed (false:
    * already held, no timestamp, or nothing to learn).
    */
-  learn(hand: StyleEvidenceHand, seeded = false): boolean {
+  learn(hand: EntryReadFloorHand, seeded = false): boolean {
     if (!hand || typeof hand.handKey !== 'string' || !hand.handKey) return false;
     if (this.learned.has(hand.handKey)) {
       this.counts.duplicate++;
@@ -212,7 +251,14 @@ export class HorseEntryReadFloor {
       const hi = upper(row.at, decisionTimeMs);
       const lo = lower(row.at, decisionTimeMs - ENTRY_READ_FLOOR_WINDOW_MS);
       if (hi <= lo) continue;
-      const read: EntryFloorRead = { hands: 0, folds: 0, facedAggr: 0, vpip: 0, ctBets: 0, ctProbes: 0 };
+      const read: EntryFloorRead = {
+        hands: 0,
+        folds: 0,
+        facedAggr: 0,
+        vpip: 0,
+        ctBets: 0,
+        ctProbes: 0,
+      };
       const fromFold = Math.max(lo, hi - ENTRY_READ_FOLD_WINDOW_HANDS);
       const fromProbe = Math.max(lo, hi - ENTRY_READ_PROBE_WINDOW_HANDS);
       for (let i = fromProbe; i < hi; i++) {
@@ -250,7 +296,7 @@ export class EntryReadFloorArming {
   constructor(
     readonly floor: HorseEntryReadFloor,
     private readonly seed: (
-      learn: (hand: StyleEvidenceHand) => boolean
+      learn: (hand: EntryReadFloorHand) => boolean
     ) => Promise<unknown> = async () => undefined,
     private readonly onArmedAfterReady: () => void = () => {}
   ) {}

@@ -18458,8 +18458,7 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     ) {
       if (entryFloorRead.seeding) noteDecisionRuleReceipt('entry_floor_read_seeding', null, final);
       if (entryFloorRead.read) noteDecisionRuleReceipt('entry_floor_read', null, final);
-      if (entryFloorRead.differs)
-        noteDecisionRuleReceipt('entry_floor_read_differs', null, final);
+      if (entryFloorRead.differs) noteDecisionRuleReceipt('entry_floor_read_differs', null, final);
     }
   }
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {

@@ -4,7 +4,10 @@ import {
   mergeMultiwayRiverStates,
   type MultiwayRiverReadState,
 } from './HorseMultiwayRiverRead.js';
-import { noteEntryFloorReadDiffers, type EntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
+import {
+  noteEntryFloorReadDiffers,
+  type EntryFloorRead,
+} from './horseDecision/entryReadFloorReceipt.js';
 import { owfEvidenceWeight } from './HorseOpponentWagerFrequency.js';
 import { omahaTightRead, type OmahaTightRead } from './HorseOmahaTightOpponent.js';
 import { huTightFolderRead, type HuTightFolderRead } from './HorseHuTightBigBlindSteal.js';
