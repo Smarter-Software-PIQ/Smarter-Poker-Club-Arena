@@ -117,10 +117,14 @@
     box-shadow: none;
     border: 0;
   }
+  /* Keep tabs and their separate disclosure in the same wrapping rail. */
+  .stats-page.stats-lobby .stats-pill-tabs > [role='tablist'] {
+    display: contents;
+  }
   .stats-page.stats-lobby .stats-command-deck::before,
   .stats-page.stats-lobby .stats-command-deck::after,
   .stats-page.stats-lobby .stats-range-status::before,
-  .stats-page.stats-lobby .stats-pill-tabs > [hidden],
+  .stats-page.stats-lobby .stats-pill-tabs [hidden],
   .stats-page.stats-lobby .stats-secondary[hidden] {
     display: none;
   }
@@ -137,7 +141,7 @@
     margin: 7px 0 8px;
     box-shadow: none;
   }
-  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) > button {
+  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) button {
     flex: 1 1 0;
     min-width: max-content;
     max-width: none;
@@ -161,15 +165,16 @@
   }
   .stats-page.stats-lobby.arena-workspace
     .stats-pill-tabs
-    > button:nth-child(n + 4):not(.stats-show-more) {
+    > [role='tablist']
+    > button:nth-child(n + 4) {
     order: 2;
     flex-basis: 28%;
   }
-  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) > button::after {
+  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) button::after {
     content: none;
     border-image-width: 1px;
   }
-  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) > button.active {
+  .stats-page.stats-lobby.arena-workspace :is(.stats-range-row, .stats-pill-tabs) button.active {
     color: #74dfff;
     background: linear-gradient(transparent, #147bce42);
     box-shadow: inset 0 -2px #74dfff;
