@@ -1,3 +1,4 @@
+import MessengerChips from './MessengerChips';
 import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
@@ -1053,6 +1054,12 @@ export default function MessengerChat({
           <X size={20} />
         </button>
       </header>
+      <MessengerChips
+        db={services.supabase}
+        viewer={actorId}
+        conversation={conversation}
+        account={account}
+      />
       {conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">
           {conversation.relationshipTags.map((tag) => (
