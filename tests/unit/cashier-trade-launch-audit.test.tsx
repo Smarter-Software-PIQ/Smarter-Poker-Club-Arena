@@ -406,6 +406,8 @@ beforeEach(async () => {
     state.rpcCalls.push({ name, args: params });
     const recovery = recoveryReply(name, params);
     if (recovery) return recovery as never;
+    if (name === 'fn_cashier_recovery_receipts')
+      return Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never;
     if (name === 'fn_platform_frozen') return Promise.resolve({ data: state.frozen, error: null });
     if (name === 'fn_cashier_recipient_tickets') {
       const ids = params.p_user_ids as string[];
@@ -1485,6 +1487,179 @@ it('Phase 2: a balance-only realtime update leaves the open transfer authorized'
   );
 });
 
+const priorTicket = {
+  version: 1 as const,
+  kind: 'ticket' as const,
+  userId: USER_ID,
+  clubId: CLUB_A,
+  amount: 10,
+  targetAmounts: { [PLAYER_IDS[0]]: 10 },
+  targetIds: [PLAYER_IDS[0]],
+  source: 'player_wallet' as const,
+  opIds: {},
+  ticketNote: 'Cashier Ticket' as const,
+  submissionId: '77777777-7777-4777-8777-777777777777',
+  failures: [{ userId: PLAYER_IDS[0], name: 'Player', message: 'Unconfirmed' }],
+  createdAt: Date.now() - 13 * 60 * 60 * 1000,
+};
+const priorTicketReceipt = {
+  ticket_key: `ticket:${CLUB_A}:${priorTicket.submissionId}:${PLAYER_IDS[0]}:10`,
+  receipt: {
+    success: true,
+    ticket_id: TOURNEY_ID,
+    transaction_id: '55555555-5555-4555-8555-555555555555',
+  },
+};
+function stubTicketLookup(rows: unknown[], promo = false) {
+  const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === (promo ? 'fn_cashier_promo_ticket_receipts' : 'fn_cashier_recovery_receipts')
+      ? (Promise.resolve({ data: { operations: [], tickets: rows }, error: null }) as never)
+      : backend(name, args)
+  );
+}
+const batchWrites = () =>
+  state.rpcCalls.filter(({ name }) =>
+    [
+      'fn_cashier_batch_transfer',
+      'fn_cashier_agent_ticket_batch',
+      'fn_cashier_promo_ticket_batch',
+    ].includes(name)
+  );
+
+it.each(['local', 'server', 'promo'])(
+  'verifies a committed %s ticket on open without recreating it or issuing another',
+  async (location) => {
+    if (location === 'local') expect(writeCashierTransferRecovery(priorTicket)).toBe(true);
+    else {
+      await cashierJournal.reserveDurableCashierTransfer({
+        ...priorTicket,
+        source: location === 'promo' ? 'promo_wallet' : 'player_wallet',
+      });
+      localStorage.clear();
+    }
+    state.rpcCalls = [];
+    stubTicketLookup([priorTicketReceipt], location === 'promo');
+    mountCashier();
+    await synchronized();
+    await waitFor(() => expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toHaveLength(0));
+    expect(durableRows.size).toBe(0);
+    expect(
+      state.rpcCalls.filter(({ name }) => name === 'fn_cashier_browser_recovery_reserve')
+    ).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Review And Retry' })).toBeNull();
+    expect(batchWrites()).toHaveLength(0);
+    expect(toastMocks.success).toHaveBeenCalledWith(expect.stringMatching(/receipt.*confirmed/i));
+  }
+);
+
+it.each(['different', 'duplicate', 'malformed', 'unavailable'])(
+  'keeps original ticket keys for a %s receipt and refuses a fresh matching promo ticket',
+  async (reason) => {
+    await cashierJournal.reserveDurableCashierTransfer(priorTicket);
+    if (reason === 'unavailable') {
+      const prior = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+        name === 'fn_cashier_recovery_receipts'
+          ? (Promise.resolve({ data: null, error: { message: 'offline' } }) as never)
+          : prior(name, args)
+      );
+    } else
+      stubTicketLookup(
+        reason === 'different'
+          ? [{ ...priorTicketReceipt, ticket_key: 'unrelated' }]
+          : reason === 'duplicate'
+            ? [priorTicketReceipt, priorTicketReceipt]
+            : [{ ...priorTicketReceipt, receipt: { success: true } }]
+      );
+    mountCashier();
+    await synchronized();
+    const first = await openSendOut('10', 1);
+    launchCashierAction('Send Ticket', first);
+    const dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+    await chooseTournament(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/review.*original/i))
+    );
+    expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.submissionId).toBe(
+      priorTicket.submissionId
+    );
+    expect(batchWrites()).toHaveLength(0);
+  }
+);
+
+it('checks other sessions after reserving and releases only its own unsubmitted ticket', async () => {
+  mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  launchCashierAction('Send Ticket', first);
+  const dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+  await chooseTournament(dialog);
+  // A reservation created on a second device, absent from this browser.
+  durableRows.set(`${USER_ID}:${CLUB_A}:transfer:other`, priorTicket);
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() =>
+    expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/review.*original/i))
+  );
+  await waitFor(() => expect([...durableRows.values()]).toEqual([priorTicket]));
+  expect(batchWrites()).toHaveLength(0);
+});
+
+it('keeps a confirmed journal after an unavailable acknowledgement and closes it on the next open', async () => {
+  await cashierJournal.reserveDurableCashierTransfer(priorTicket);
+  stubTicketLookup([priorTicketReceipt]);
+  const prior = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_browser_recovery_ack'
+      ? (Promise.resolve({ data: null, error: { message: 'offline' } }) as never)
+      : prior(name, args)
+  );
+  const mounted = mountCashier();
+  await synchronized();
+  await waitFor(() =>
+    expect(toastMocks.warning).toHaveBeenCalledWith(expect.stringMatching(/do not resend/i))
+  );
+  expect(durableRows.size).toBe(1);
+  mounted.unmount();
+  vi.mocked(supabase.rpc).mockImplementation(prior);
+  mountCashier();
+  await synchronized();
+  await waitFor(() => expect(durableRows.size).toBe(0));
+  expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toHaveLength(0);
+  expect(batchWrites()).toHaveLength(0);
+});
+
+it('requires a deliberate additional issue when a matching unredeemed ticket exists, even across wallets', async () => {
+  mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  launchCashierAction('Send Ticket', first);
+  const dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+  await chooseTournament(dialog);
+  state.tickets = [
+    { id: TOURNEY_ID, holder_id: PLAYER_IDS[0], value: 10, status: 'issued', issued_by: USER_ID },
+  ];
+  const issue = within(dialog).getByRole('button', { name: transferSubmitName });
+  fireEvent.click(issue);
+  const confirm = await within(dialog).findByRole('checkbox', { name: /issue another/i });
+  expect(issue).toBeDisabled();
+  expect(batchWrites()).toHaveLength(0);
+  expect(durableRows.size).toBe(0);
+  fireEvent.click(confirm);
+  state.tickets.push({ ...state.tickets[0], id: CLUB_B });
+  fireEvent.click(issue);
+  await waitFor(() => expect(confirm).not.toBeChecked());
+  expect(batchWrites()).toHaveLength(0);
+  fireEvent.click(confirm);
+  fireEvent.click(issue);
+  await waitFor(() => expect(batchWrites()).toHaveLength(1));
+  expect(batchWrites()[0].name).toBe('fn_cashier_promo_ticket_batch');
+});
+
 it('a pending receipt survives reload without locking fresh wallet choices or lending out its keys', async () => {
   state.roster = [player(0, 75)];
   state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
@@ -2030,7 +2205,9 @@ it('Phase 5: amounts cannot change while a batch acknowledgement is pending', as
   const dialog = await openSendOut('10', 2);
   fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   for (const input of within(dialog).getAllByRole('textbox')) expect(input).toBeDisabled();
+  await waitFor(() => expect(batchWrites()).toHaveLength(1));
   await act(async () => pending.resolve({ data: null, error: { message: 'Connection Lost' } }));
+  await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
 });
 
 it('Phase 5: a mismatched batch acknowledgement never confirms money movement', async () => {

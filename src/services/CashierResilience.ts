@@ -430,25 +430,44 @@ export async function reserveDurableCashierTransfer(
   writeCashierTransferRecovery(result); // Optional browser mirror; quota cannot deny a transfer.
   return result;
 }
-/** Discover original envelopes after reload, including readable pre-rollout journals. */
-export async function restoreDurableCashierTransfers(
+/** Read competing reservations without replacing the operator's in-memory receipts. */
+export async function readReservedCashierTransfers(
   userId: string,
   clubId: string
 ): Promise<CashierTransferRecovery[]> {
-  for (const row of readLocalCashierTransferRecoveries(userId, clubId)) {
-    try {
-      await reserveDurableCashierTransfer(row);
-    } catch {
-      /* Keep readable legacy journal available for receipt lookup. */
-    }
-  }
   const result = await durableRecovery('read', userId, clubId, 'transfer');
   if (
     !Array.isArray(result) ||
     result.some((row) => !isValidRecovery(row, userId, clubId, Date.now()))
   )
     throw new Error('Cashier Recovery Response Missing');
+  return result;
+}
+
+/** Discover original envelopes after reload, including readable pre-rollout journals. */
+export async function restoreDurableCashierTransfers(
+  userId: string,
+  clubId: string,
+  confirmed?: (row: CashierTransferRecovery) => Promise<boolean>
+): Promise<CashierTransferRecovery[]> {
+  const result = await readReservedCashierTransfers(userId, clubId);
   durableTransfers.set(transferScope(userId, clubId), result);
+  if (!confirmed) return readCashierTransferRecoveries(userId, clubId);
+  // A browser can outlive the server acknowledgement. Never recreate a paid
+  // reservation from that mirror, or overwrite a narrowed server failures list.
+  const reserved = new Set(result.map((row) => row.submissionId));
+  for (const row of readCashierTransferRecoveries(userId, clubId)) {
+    try {
+      if (await confirmed(row)) {
+        if (reserved.has(row.submissionId)) await clearDurableCashierTransfer(row);
+        else clearCashierTransferRecovery(userId, clubId, row.submissionId);
+      } else if (!reserved.has(row.submissionId)) {
+        await reserveDurableCashierTransfer(row);
+      }
+    } catch {
+      // Unknown outcome. Keep the exact original available for manual review.
+    }
+  }
   return readCashierTransferRecoveries(userId, clubId);
 }
 export async function updateDurableCashierTransfer(row: CashierTransferRecovery): Promise<void> {
