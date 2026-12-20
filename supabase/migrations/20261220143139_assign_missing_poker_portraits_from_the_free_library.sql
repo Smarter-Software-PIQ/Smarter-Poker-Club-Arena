@@ -3,7 +3,8 @@
 -- the assignment before hydration, across devices and after a cleared value.
 -- Keep the separate social photo, closed profiles and roster art intact.
 -- @bounded-backfill: 50 recent default profiles without picker history or signup choice, zero blanks measured Dec 20. No external requests.
--- @probe-exempt: public.handle_new_user and public.fn_profiles_default_ninja_avatar are triggers. Native PG exercises both on isolated rows.
+-- @probe-exempt: public.handle_new_user is an auth.users trigger. Native PostgreSQL tests exercise a signup on isolated rows.
+-- @probe-exempt: public.fn_profiles_default_ninja_avatar is a profiles trigger. Native PostgreSQL tests cover explicit, missing, and legacy values on INSERT and UPDATE.
 -- @live-proof: position('free_' in pg_get_functiondef('public.fn_profiles_default_ninja_avatar()'::regprocedure)) > 0 AND position('uuid_send(NEW.id)' in pg_get_functiondef('public.fn_profiles_default_ninja_avatar()'::regprocedure)) > 0 AND position('assign poker portrait' in pg_get_functiondef('public.handle_new_user()'::regprocedure)) > 0 AND NOT EXISTS (SELECT 1 FROM public.profiles WHERE NOT coalesce(is_horse,false) AND coalesce(status,'active') <> 'deleted' AND coalesce(btrim(arena_avatar_url),'') = '')
 
 BEGIN;
