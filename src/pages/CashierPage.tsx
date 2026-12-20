@@ -1,3 +1,4 @@
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useRecentRecipients } from '../hooks/useRecentRecipients';
@@ -2426,6 +2427,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   if (!clubId) {
     return (
       <StandardContentLayout className={styles.page}>
+        {hasNoClubs && (
+          <div className="arena-workspace">
+            <PromoChipRulesLink />
+          </div>
+        )}
         <CashierWorkspace
           title="Cashier"
           summary="Move Chips Between Your Club Wallets, Answer Chip Requests, Redeem Tickets And Check Every Ledger Entry."
@@ -2478,6 +2484,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           }
         />
       )}
+      {!embeddedClubId && <PromoChipRulesLink club={clubId} />}
       {/* ── Wallet Display: compact live balances using the cashier directory layout. ── */}
       {!embeddedClubId && user?.id && clubId && (
         <section className={`${styles.walletHeader} arena-case`} aria-label="Wallet Balances">

@@ -1,3 +1,4 @@
+import PromoChipRulesLink from '../../components/legal/PromoChipRulesLink';
 import { Link } from 'react-router-dom';
 import LegalDocumentLayout, {
   type LegalDocumentSection,
@@ -8,11 +9,14 @@ const SECTIONS: LegalDocumentSection[] = [
     id: 'general-rules',
     title: 'General Promotion Rules',
     content: (
-      <p>
-        Promotions, Bonuses, And Special Offers In Club Arena Are Subject To These Rules And The
-        Campaign-Specific Terms Displayed With The Live Offer. Participating In A Promotion Means
-        Accepting Both.
-      </p>
+      <>
+        <PromoChipRulesLink />
+        <p>
+          Promotions, Bonuses, And Special Offers In Club Arena Are Subject To These Rules And The
+          Campaign-Specific Terms Displayed With The Live Offer. Participating In A Promotion Means
+          Accepting Both.
+        </p>
+      </>
     ),
   },
   {

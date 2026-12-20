@@ -389,6 +389,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "1,200",
             "400.00",
             "80",
+            "2× / 4× Examples",
             "1,200",
             "1,000",
             "80",
@@ -406,6 +407,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "hooks": [
             "data-cashier-layout=directory",
             "data-stand-in=diamonds-to-chips",
+            "data-discover=true",
             "data-stand-in=promo-play-through",
           ],
         },
@@ -421,6 +423,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
+            "a|Promo Chip Rules",
             "button|Buy Diamonds",
             "button|Return To The Diamond Arena",
           ],
@@ -446,6 +449,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "button|tab||||",
           "button|tab||||",
           "div|tabpanel||||",
+          "a||Promo Chip Rules|||",
           "article||Diamonds: 1,200 On Hand, 1,000 Sendable, 80 In The Arena|||",
           "dl|||||",
           "article||Player Wallet: 1,234,167.89 Available, 400 Locked, 1,234,567.89 Total|||",
@@ -455,7 +459,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 40,000.50 Available, 0 Locked, 40,000.50 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
+        "text": "All Wallets Combined 1,274,593.64 Playable Now 1,234,167.89 Diamonds 1,200 In Escrow 400.00 Chips Secured At The Table In The Arena 80 Diamonds At Your Diamond Arena Seat Wallet Ledger Unavailable Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules 2× / 4× Examples Diamonds Seats, VIP, Perks And Gifts 1,200 Diamonds On Hand Sendable 1,000 In The Arena 80 Buy Diamonds Return To The Diamond Arena 200 Bought Recently Are Held Until The Refund Window Closes And Cannot Be Sent. Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 1,234,567.89 Balance Available 1,234,167.89 Locked 400 Promo Wallet Bonuses And Rewards 25.25 Balance Available 25.25 Locked 0 Agent Wallet Commissions And Settlements 40,000.50 Balance Available 40,000.50 Locked 0",
       }
     `);
   });
@@ -473,6 +477,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "0.00",
             "0.00",
             "0",
+            "2× / 4× Examples",
             "0",
             "0",
             "0",
@@ -486,6 +491,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           ],
           "hooks": [
             "data-cashier-layout=directory",
+            "data-discover=true",
             "data-stand-in=promo-play-through",
           ],
         },
@@ -501,6 +507,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
             "button|Receive [selected=false]",
             "button|Earn [selected=false]",
             "button|Ledger [selected=false]",
+            "a|Promo Chip Rules",
             "button|Buy Diamonds",
           ],
           "heading": [
@@ -525,6 +532,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "button|tab||||",
           "button|tab||||",
           "div|tabpanel||||",
+          "a||Promo Chip Rules|||",
           "article||Diamonds: 0 On Hand, Unavailable Sendable, Unavailable In The Arena|||",
           "dl|||||",
           "article||Player Wallet: 0 Available, 0 Locked, 0 Total|||",
@@ -534,7 +542,7 @@ describe('the Wallet prints the same figures, words and controls', () => {
           "article||Business Wallet: 0 Available, 0 Locked, 0 Total|||",
           "dl|||||",
         ],
-        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
+        "text": "All Wallets Combined 0.00 Playable Now 0.00 Diamonds 0 Wallet Ledger Offline Add Chips Cash Out History Dispute Wallets Send Receive Earn Ledger Promo Chip Rules 2× / 4× Examples Diamonds Seats, VIP, Perks And Gifts 0 Diamonds On Hand Sendable Unavailable In The Arena Unavailable Buy Diamonds Diamonds Buy Your Seat In The Diamond Arena And Spend On VIP, Table Perks, Throwables And Club Shop Items. Send To Friends From The Send Tab. Player Wallet Table Buy-Ins And Gameplay 0 Balance Available 0 Locked 0 Promo Wallet Bonuses And Rewards 0 Balance Available 0 Locked 0 Agent Wallet Commissions And Settlements 0 Balance Available 0 Locked 0",
       }
     `);
   });

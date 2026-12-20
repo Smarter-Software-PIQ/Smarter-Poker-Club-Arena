@@ -42,6 +42,7 @@ import LegalPrerender from './LegalPrerender';
 import TermsOfServicePage from '../pages/legal/TermsOfServicePage';
 import PrivacyPolicyPage from '../pages/legal/PrivacyPolicyPage';
 import FairGamingPage from '../pages/legal/FairGamingPage';
+import PromoChipRulesPage from '../pages/legal/PromoChipRulesPage';
 import ClubPromotionRulesPage from '../pages/legal/PromotionsPage';
 
 const PAGES: Record<string, () => React.JSX.Element> = {
@@ -51,6 +52,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/legal/tos': () => <TermsOfServicePage />,
   '/legal/privacy': () => <PrivacyPolicyPage />,
   '/legal/fair-gaming': () => <FairGamingPage />,
+  '/legal/promo-chips': () => <PromoChipRulesPage />,
   '/legal/promotions': () => <ClubPromotionRulesPage />,
 };
 

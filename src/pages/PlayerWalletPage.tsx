@@ -36,6 +36,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { formatWalletChips } from '../utils/format';
 import { useState, useEffect, useRef, useCallback, useMemo, type RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -1468,6 +1469,7 @@ function PlayerWalletAccount({
           {/* WALLETS */}
           {activeTab === 'overview' && (
             <div className="wallet-rows arena-case arena-ops-case">
+              <PromoChipRulesLink club={linkClubId ?? currentClubId} />
               <PromoPlayThroughProgress clubId={currentClubId} />
               <DiamondPlate
                 diamonds={diamonds}
