@@ -19,3 +19,16 @@ it('completeNextPageRead waits for pending directory reads before acting', () =>
   const body = spec.slice(start, spec.indexOf('await action();', start));
   expect(body).toMatch(/\.poll\(\(\) => probe\.pageRpcPending[\s\S]*?\.toBe\(0\);/);
 });
+
+it('marks the actual loaded player record before observing idle reads', () => {
+  const spec = readFileSync(
+    join(__dirname, '..', 'e2e', 'production-club-members.spec.ts'),
+    'utf8'
+  );
+  const ready = spec.indexOf("await expect(record.locator('#mm-player-name')).toBeVisible");
+  const baseline = spec.indexOf('const recordReads = count(record)', ready);
+  const mark = spec.indexOf("await record.locator('#mm-player-name').evaluate(mark)", baseline);
+  expect(ready).toBeGreaterThan(-1);
+  expect(baseline).toBeGreaterThan(ready);
+  expect(mark).toBeGreaterThan(baseline);
+});

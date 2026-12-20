@@ -92,3 +92,12 @@ export async function captureResponsiveDestination(
     await page.waitForTimeout(Math.min(pollMs, remaining().timeout));
   }
 }
+
+// A signed-in member's legacy door can pass through a club UUID and a
+// canonical slug before it reaches its destination. Neither is a resize.
+export function memberDestinationReady(route: string, pathname: string): boolean {
+  if (route === 'invite') return /\/clubs\/[^/]+\/?$/.test(pathname);
+  if (/^clubs\/[^/]+\/cashier-classic$/.test(route))
+    return /\/clubs\/[^/]+\/cashier\/?$/.test(pathname);
+  return true;
+}

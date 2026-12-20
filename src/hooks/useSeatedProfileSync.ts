@@ -270,7 +270,10 @@ export function useSeatedProfileSync(
           releaseSharedRead = undefined;
           if (!alive) return;
           if (timedOut) throw new Error('The seated appearance read timed out');
-          if (startedAtRevision !== mutationRevision) {
+          // A private appearance signal can land while this request is in
+          // flight. Its old row must neither repaint the player nor populate
+          // the shared cache before the queued authoritative read.
+          if (pendingRead || startedAtRevision !== mutationRevision) {
             pendingRead = true;
             return;
           }
@@ -315,7 +318,7 @@ export function useSeatedProfileSync(
         if (alive) readingRef.current = false;
         if (alive && pendingRead) {
           pendingRead = false;
-          void reconcile();
+          void reconcile(true);
         }
       }
     };

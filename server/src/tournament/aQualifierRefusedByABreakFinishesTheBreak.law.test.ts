@@ -124,6 +124,7 @@ const begun = (): any => ({
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   rpc.read.mockReset();
   rpc.settle.mockReset();
@@ -140,6 +141,44 @@ describe('a qualifier settlement refused by a table break finishes the break', (
       false
     );
     expect(isTableBreakExclusion('F06_SOURCE_EXCLUDED')).toBe(false);
+  });
+
+  it.each(['park_requested', 'begun'])(
+    'parks but never pays through a %s source',
+    async (state) => {
+      const { m, engine } = qualifyingSatellite();
+      m.rememberTournamentBreak({ ...begun(), state });
+      const receipt = { qualifierIds: QUALIFYING.qualifierIds };
+      rpc.settle.mockResolvedValue(receipt);
+      m.cleanupCommittedSatelliteQualifiers = vi.fn();
+      for (let pass = 0; pass < 2; pass++) {
+        expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
+        expect(m.satelliteQualifierBoundaryPending).toBe(true);
+        expect(engine.parkForTerminalCloseout).toHaveBeenCalledWith(0);
+        expect(engine.releaseTerminalCloseoutPause).not.toHaveBeenCalled();
+        expect(m.requestUrgentEliminationSweepAfter).toHaveBeenCalled();
+        expect(rpc.settle).not.toHaveBeenCalled();
+      }
+      m.rememberTournamentBreak({ ...begun(), state: 'acknowledged' });
+      expect(await m.checkSatelliteQualifierCompletion()).toBe('complete');
+      expect(rpc.settle).toHaveBeenCalledTimes(1);
+      expect(m.cleanupCommittedSatelliteQualifiers).toHaveBeenCalledWith(receipt);
+    }
+  );
+
+  it('a stale break cannot silence the settlement door indefinitely', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-20T03:04:17.677Z'));
+    const { m } = qualifyingSatellite();
+    m.rememberTournamentBreak(begun());
+    rpc.settle.mockRejectedValue(
+      new SatelliteSettlementRefusedError('F06_SOURCE_EXCLUDED (55000)')
+    );
+    expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
+    vi.setSystemTime(Date.now() + TournamentManager.SATELLITE_CONTENTION_GRACE_MS);
+    expect(await m.checkSatelliteQualifierCompletion()).toBe('continue');
+    expect(rpc.settle).toHaveBeenCalledTimes(1);
+    expect(m.satelliteQualifierBoundaryPending).toBe(true);
   });
 
   it('F06_SOURCE_EXCLUDED lets the sweep go on to the balance stage, keeps every table parked, and asks again', async () => {
