@@ -157,6 +157,11 @@ import {
   type HorseStyleEvidenceFloor,
 } from './styleEvidenceFloor.js';
 import { StyleEvidenceFloorArming } from './styleEvidenceFloorArming.js';
+import {
+  EntryReadFloorArming,
+  liveEntryReadFloor,
+  type HorseEntryReadFloor,
+} from './entryReadFloor.js';
 import { readReturnedRosterTransport } from '../../services/horseAcceptedRoster/schema.js';
 import {
   horseMindHandFromDecision,
@@ -264,6 +269,7 @@ import {
   exploitHydrationSinceMs,
   hydrateHorseExploitReads,
   seedStyleEvidenceFromFloorHands,
+  seedEntryReadFloorFromFloorHands,
   styleEvidenceHandOfRow,
   type ExploitHydrationResult,
 } from '../../services/HorseExploitHydrator.js';
@@ -449,6 +455,9 @@ export interface HorseDecisionWorkerDependencies {
   /** styleEvidenceIsTheSameOnEveryWorker: the floor arming this runtime sets from its option switch at every job
    *  (styleEvidenceFloorArming.ts). Absent: the process's own (liveStyleEvidenceArming). */
   styleEvidenceArming?: StyleEvidenceFloorArming;
+  /** observerEntryReadsTheFloorRecordWindowed: the entry-read floor arming this runtime sets from its option switch at
+   *  every job (entryReadFloor.ts). Absent: the process's own (liveEntryReadFloorArming). */
+  entryReadFloorArming?: EntryReadFloorArming;
   /**
    * 2026-12-03 THE TRIAL (HorseOptionTrial.ts): the running randomised split trial, delivered on its own message.
    * Absent (every test and replay that does not pass one): no trial, and nothing of it runs.
@@ -772,6 +781,8 @@ export async function startOwnedServices(shard?: {
       step('exploit_reads', async () => {
         exploitFloorBootstrap =
           await bootExploitReadsAndStyleEvidenceFloor(liveStyleEvidenceArming);
+        // observerEntryReadsTheFloorRecordWindowed: only while switched on (off: nothing read, nothing kept).
+        await bootEntryReadFloor(liveEntryReadFloorArming);
         return exploitFloorBootstrap;
       }),
       step('gto_charts', () => loadGtoChartsForBoot()),
@@ -1002,6 +1013,31 @@ export function styleEvidenceFloorArming(floor: HorseStyleEvidenceFloor): StyleE
   );
 }
 
+/** observerEntryReadsTheFloorRecordWindowed: an entry-read floor arming whose seed is the production one. */
+export function entryReadFloorArming(floor: HorseEntryReadFloor): EntryReadFloorArming {
+  return new EntryReadFloorArming(
+    floor,
+    (learn) => seedEntryReadFloorFromFloorHands(learn),
+    () => noteFire('entry_read_floor_armed_after_ready')
+  );
+}
+
+/** This process's entry-read floor arming: off until the live switch says on. */
+export const liveEntryReadFloorArming = entryReadFloorArming(liveEntryReadFloor);
+
+/**
+ * observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts, BARS-B W2): the boot seed of the entry-read floor, ONLY
+ * WHILE THE OPTION IS SWITCHED ON (peeked here; off, this reads nothing and keeps nothing, exactly main). Memory only,
+ * off the decision path, before READY. Exported for the law (a late-booted worker, the off boot's reads).
+ */
+export async function bootEntryReadFloor(arming: EntryReadFloorArming): Promise<void> {
+  try {
+    if (arming.peek()) await arming.seedAtBoot();
+  } finally {
+    arming.bootFinished();
+  }
+}
+
 /** This process's floor arming (StyleEvidenceFloorArming): off until the live switch says on. */
 export const liveStyleEvidenceArming = styleEvidenceFloorArming(liveStyleEvidenceFloor);
 
@@ -1047,7 +1083,10 @@ export async function bootExploitReadsAndStyleEvidenceFloor(
 export function createPersistedMemoryLearner(
   floor: HorseStyleEvidenceFloor,
   /** Whether the option is switched on (StyleEvidenceFloorArming.armed): off, nothing is filed (exactly main). */
-  armed: () => boolean
+  armed: () => boolean,
+  /** observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts, BARS-B W1): the entry-read floor and whether its
+   *  option is switched on. Off (or absent), nothing is filed. Either way after the hand was learned as before. */
+  entry?: { floor: HorseEntryReadFloor; armed: () => boolean }
 ): (request: ObserveCompletedHandRequest, owned: boolean) => void {
   const mirror = new HorseMindMirror(undefined, {
     begin: (request) => (armed() ? floor.begin(request.handKey) : undefined),
@@ -1070,6 +1109,21 @@ export function createPersistedMemoryLearner(
         noteFire('style_evidence_floor_rows_shed');
       }
     }
+    if (entry?.armed())
+      try {
+        const variant = request.riverCallContext?.variant;
+        if (variant)
+          entry.floor.learn({
+            handKey: request.handKey,
+            actions: request.actions,
+            bigBlind: request.bigBlind,
+            scope: request.scope,
+            riverCallContext: request.riverCallContext,
+            mode: styleMemoryModeOf(request),
+          });
+      } catch {
+        noteFire('entry_read_floor_learn_unavailable');
+      }
     if (owned && armed())
       try {
         floor.learn(
@@ -1097,7 +1151,8 @@ export function createPersistedMemoryLearner(
 /** This process's learner: bounded dedupe for hands another shard owns, and the process's style evidence floor. */
 const learnInLivePersistedMemory = createPersistedMemoryLearner(
   liveStyleEvidenceFloor,
-  () => liveStyleEvidenceArming.armed
+  () => liveStyleEvidenceArming.armed,
+  { floor: liveEntryReadFloor, armed: () => liveEntryReadFloorArming.armed }
 );
 
 /** See HorseDecisionWorkerDependencies.learnPersistedMemory. */
@@ -1680,6 +1735,7 @@ export class HorseDecisionWorkerRuntime {
       'styleLongShownMemory',
       'holdemProfileCompletenessCap',
       'styleEvidenceIsTheSameOnEveryWorker',
+      'observerEntryReadsTheFloorRecordWindowed',
     ] as const;
     let switched: Partial<Record<(typeof carried)[number], boolean | undefined>>;
     try {
@@ -1786,6 +1842,15 @@ export class HorseDecisionWorkerRuntime {
   private applyStyleEvidenceArming(): void {
     (this.deps.styleEvidenceArming ?? liveStyleEvidenceArming).set(
       this.optionSwitch.current().styleEvidenceIsTheSameOnEveryWorker === 'on'
+    );
+  }
+  /**
+   * observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the entry-read floor learns, and its seed read runs,
+   * only while the switch says `on`. Read from the states applyProcessSwitches has just refreshed (no second read).
+   */
+  private applyEntryReadFloorArming(): void {
+    (this.deps.entryReadFloorArming ?? liveEntryReadFloorArming).set(
+      this.optionSwitch.current().observerEntryReadsTheFloorRecordWindowed === 'on'
     );
   }
   private featureAuthorityAdmitted = false;
@@ -2248,6 +2313,7 @@ export class HorseDecisionWorkerRuntime {
       // observation, the completed-hand learner and the persisted memory) counts with one value.
       this.applyProcessSwitches();
       this.applyStyleEvidenceArming();
+      this.applyEntryReadFloorArming();
       let outcome: HorseLifecycleOutcome = 'success';
       if (request.type === 'DECIDE_FAST')
         try {
@@ -2260,6 +2326,8 @@ export class HorseDecisionWorkerRuntime {
           );
         } finally {
           this.noteStyleEvidenceFloor();
+          if (this.observerReads.takeEntryReadFloorUnavailable())
+            this.deps.noteFeature('entry_read_floor_read_unavailable');
         }
       else if (request.type === 'DECIDE_DEEP') outcome = this.executeDeep(request);
       else if (request.type === 'OBSERVE_REQUEST_RETIREMENT') {

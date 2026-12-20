@@ -1760,6 +1760,7 @@ import {
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
+import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -18443,6 +18444,22 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
       if (styleFloorRead.differs)
         noteDecisionRuleReceipt('style_evidence_floor_differs', null, final);
       noteDecisionRuleReceipt(styleFloorRead.lag, null, final);
+    }
+  }
+  // observerEntryReadsTheFloorRecordWindowed PER-HAND RECEIPTS (styleB24, telemetry only): this decision's
+  // fold-vs-aggression, vpip and probe-tally reads took the seated players' windows from the worker's entry-read floor
+  // as of its own time (or, seeding, did not); whether any of them returned a value different from today's read.
+  if (omahaDecideDepth === 1) {
+    const entryFloorRead = takeEntryFloorRead();
+    if (
+      entryFloorRead &&
+      opts.observerEntryReadsTheFloorRecordWindowed === true &&
+      telemetryOn(opts)
+    ) {
+      if (entryFloorRead.seeding) noteDecisionRuleReceipt('entry_floor_read_seeding', null, final);
+      if (entryFloorRead.read) noteDecisionRuleReceipt('entry_floor_read', null, final);
+      if (entryFloorRead.differs)
+        noteDecisionRuleReceipt('entry_floor_read_differs', null, final);
     }
   }
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {

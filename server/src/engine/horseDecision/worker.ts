@@ -19,6 +19,7 @@ import {
   HorseDecisionWorkerRuntime,
   defaultHorseDecisionWorkerDependencies,
   liveStyleEvidenceArming,
+  liveEntryReadFloorArming,
   startOwnedServices,
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
@@ -102,6 +103,12 @@ if (!isMainThread && parentPort) {
     styleSwitchInbox.optionSource,
     () => undefined,
     0
+  );
+  // observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the same peek for the entry-read floor's boot seed.
+  liveEntryReadFloorArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now())
+        .observerEntryReadsTheFloorRecordWindowed === 'on'
   );
   liveStyleEvidenceArming.useSwitchProbe(
     () =>

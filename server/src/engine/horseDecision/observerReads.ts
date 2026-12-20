@@ -5,6 +5,12 @@ import {
   styleEvidenceFloorLagReceipt,
   type HorseStyleEvidenceFloor,
 } from './styleEvidenceFloor.js';
+import { liveEntryReadFloor, type HorseEntryReadFloor } from './entryReadFloor.js';
+import {
+  markEntryFloorRead,
+  takeEntryFloorRead,
+  type EntryFloorRead,
+} from './entryReadFloorReceipt.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
@@ -195,6 +201,20 @@ export class HorseObserverReads {
     const note = this.styleEvidenceNote;
     this.styleEvidenceNote = null;
     return note;
+  }
+  /** observerEntryReadsTheFloorRecordWindowed: the worker's entry-read floor (the process's own unless a test hands
+   *  another). Read only by a decision whose options turn the option on. */
+  private entryReadFloor: HorseEntryReadFloor = liveEntryReadFloor;
+  useEntryReadFloor(floor: HorseEntryReadFloor): this {
+    this.entryReadFloor = floor;
+    return this;
+  }
+  private entryReadFloorUnavailable = false;
+  /** Whether building the last decision's entry-read floor windows failed (the runtime's counter). Cleared by the take. */
+  takeEntryReadFloorUnavailable(): boolean {
+    const u = this.entryReadFloorUnavailable;
+    this.entryReadFloorUnavailable = false;
+    return u;
   }
   /** Entries resident on this shard; diagnostics only. */
   size(): number {
@@ -921,16 +941,43 @@ export class HorseObserverReads {
         note.unavailable = true;
       }
     }
-    const styleFloorState = styleFloorMaps
-      ? { ...executionState, styleMaps: styleFloorMaps }
-      : executionState;
+    // observerEntryReadsTheFloorRecordWindowed (default off; entryReadFloor.ts, BARS-B W3): each seated player's
+    // windows from this worker's entry-read floor as of the decision's own time, in a small detached map laid beside the
+    // state (never added to the entry's counters, never learned into). With the option off nothing below runs and the
+    // states are what they were. Memory only: no await, no database read, no timer. While a seed started after READY
+    // is running, nothing is laid (the decision reads today's values) and the receipt says so.
+    let entryFloorReads: Map<string, EntryFloorRead> | undefined;
+    takeEntryFloorRead();
+    if (carriedOpts?.observerEntryReadsTheFloorRecordWindowed === true) {
+      try {
+        if (this.entryReadFloor.seeding) markEntryFloorRead(true);
+        else {
+          const gs = request.gameState;
+          entryFloorReads = this.entryReadFloor.view(
+            (Array.isArray(gs.players) ? gs.players : []).map((p) => p.user_id),
+            gs.gameVariant,
+            gs.gameMode === 'tournament' || gs.tournament ? 'tournament' : 'cash',
+            request.decisionTimeMs
+          );
+          markEntryFloorRead(false);
+        }
+      } catch {
+        entryFloorReads = undefined;
+        this.entryReadFloorUnavailable = true;
+      }
+    }
+    const lay = <S extends HorseMindSandbox>(state: S): S =>
+      entryFloorReads ? { ...state, entryFloorReads } : state;
+    const styleFloorState = lay(
+      styleFloorMaps ? { ...executionState, styleMaps: styleFloorMaps } : executionState
+    );
     const runState =
       historyEntry?.historyPhase === 'pending'
         ? (() => {
             const temporary = structuredClone(executionState);
             for (const hand of historyEntry.pendingCompletions ?? [])
               this.learnPublic(historyEntry, temporary, hand);
-            return styleFloorMaps ? { ...temporary, styleMaps: styleFloorMaps } : temporary;
+            return lay(styleFloorMaps ? { ...temporary, styleMaps: styleFloorMaps } : temporary);
           })()
         : styleFloorState;
     this.requests.set(request, {

@@ -4,6 +4,7 @@ import {
   mergeMultiwayRiverStates,
   type MultiwayRiverReadState,
 } from './HorseMultiwayRiverRead.js';
+import { noteEntryFloorReadDiffers, type EntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { owfEvidenceWeight } from './HorseOpponentWagerFrequency.js';
 import { omahaTightRead, type OmahaTightRead } from './HorseOmahaTightOpponent.js';
 import { huTightFolderRead, type HuTightFolderRead } from './HorseHuTightBigBlindSteal.js';
@@ -1005,6 +1006,11 @@ export interface HorseMindSandbox {
    *  carry styleLongShownMemory, so with the option off nothing is carried. Travels with the decision's own state
    *  and its read frame (v16), never in a process-wide map. Absent when the read carried none. */
   pooledShownRiver?: Map<string, ShownRiverRead>;
+  /** observerEntryReadsTheFloorRecordWindowed (default OFF; horseDecision/entryReadFloor.ts): each seated player's
+   *  windows from the worker's entry-read floor AS OF this decision's own time (fold-vs-aggression, vpip, probe tally).
+   *  Set by the observer reads only for a decision whose options turn the option on; travels with the decision's own
+   *  state, never in a process-wide map. Absent: every read is today's. */
+  entryFloorReads?: Map<string, EntryFloorRead>;
   /** THE PROFILE COMPLETENESS CAP ON THE POOLED PUBLIC PATH (2026-11-15, option holdemProfileCompletenessCap): the
    *  pooled exact and donor rows in `exploit` (opponentMemoryKey) whose stored profile is not complete
    *  (HorseOpponentStyle.profileQualification: back-fill pending, or no public domain on file). Set by the observer
@@ -1713,6 +1719,8 @@ export class HorseMind {
   /** The sandbox's durable shown river reads (HorseMindSandbox.pooledShownRiver) while one is installed; null outside
    *  a sandbox and for a sandbox that carries none. */
   private static pooledShownRiver: Map<string, ShownRiverRead> | null = null;
+  /** The sandbox's entry-read floor windows (HorseMindSandbox.entryFloorReads) while one is installed; null outside. */
+  private static entryFloorReads: Map<string, EntryFloorRead> | null = null;
   /** The sandbox's incomplete pooled rows (HorseMindSandbox.pooledProfileIncomplete) while one is installed. */
   private static pooledProfileIncomplete: Map<string, true> | null = null;
   /** The sandbox's street reads (HorseMindSandbox.pooledStreetRead) while one is installed; null outside it. */
@@ -3046,13 +3054,30 @@ export class HorseMind {
     this.decisionReadIgnoresProbes = this.decisionScope !== null && on === true;
   }
 
+  /**
+   * observerEntryReadsTheFloorRecordWindowed (default OFF; horseDecision/entryReadFloor.ts, BARS-B W4c): the probe tally
+   * (first wagers on a postflop street, of which probes) the probe discount reads. With the option on and a floor window
+   * for the player, the window's (the newest 400 floor hands within 24 h as of the decision); otherwise today's (the
+   * observer entry's pooled row). A different tally is noted for the per-hand receipt.
+   */
+  private static probeTallyOf(
+    userId: string,
+    pooled: OpponentStats | undefined
+  ): [number | undefined, number | undefined] {
+    const floor = this.entryFloorReads?.get(userId);
+    if (!floor) return [pooled?.ctBets, pooled?.ctProbes];
+    if (floor.ctBets !== (pooled?.ctBets ?? 0) || floor.ctProbes !== (pooled?.ctProbes ?? 0))
+      noteEntryFloorReadDiffers();
+    return floor.ctBets > 0 ? [floor.ctBets, floor.ctProbes] : [undefined, undefined];
+  }
+
   private static probeAdjusted<T extends Partial<ExploitCounters>>(
     userId: string,
     counters: T | undefined
   ): T | undefined {
     if (!counters || !this.probeAwareAggression) return counters;
     const pooled = this.stats.get(userId);
-    const adjusted = probeAdjustedCounters(counters, pooled?.ctBets, pooled?.ctProbes);
+    const adjusted = probeAdjustedCounters(counters, ...this.probeTallyOf(userId, pooled));
     if (adjusted !== counters && this.fixedLimitReadIgnoresProbes()) {
       // F1b: the discount would have come from his other games' probes.
       noteFire('fixed_limit_read_probe_discount_withheld');
@@ -3344,7 +3369,7 @@ export class HorseMind {
     const pooled = this.stats.get(userId);
     const counters =
       raw && this.probeAwareAggression && !this.fixedLimitReadIgnoresProbes()
-        ? probeAdjustedCounters(raw, pooled?.ctBets, pooled?.ctProbes)
+        ? probeAdjustedCounters(raw, ...this.probeTallyOf(userId, pooled))
         : raw;
     return omahaTightRead(
       counters,
@@ -3410,7 +3435,7 @@ export class HorseMind {
     const pooled = this.stats.get(userId);
     const counters =
       raw && this.probeAwareAggression
-        ? probeAdjustedCounters(raw, pooled?.ctBets, pooled?.ctProbes)
+        ? probeAdjustedCounters(raw, ...this.probeTallyOf(userId, pooled))
         : raw;
     return huTightFolderRead(
       counters,
@@ -3665,7 +3690,7 @@ export class HorseMind {
     const pooled = this.stats.get(userId);
     const counters =
       raw && this.probeAwareAggression
-        ? probeAdjustedCounters(raw, pooled?.ctBets, pooled?.ctProbes)
+        ? probeAdjustedCounters(raw, ...this.probeTallyOf(userId, pooled))
         : raw;
     const pooledRead = omahaReadConditional(
       counters,
@@ -4134,7 +4159,7 @@ export class HorseMind {
     const pooled = this.stats.get(userId);
     const counters =
       own && this.probeAwareAggression && !this.fixedLimitReadIgnoresProbes()
-        ? probeAdjustedCounters(own, pooled?.ctBets, pooled?.ctProbes)
+        ? probeAdjustedCounters(own, ...this.probeTallyOf(userId, pooled))
         : own;
     const carryWeight = this.decisionReadOptions.styleCarryWeight ?? 0;
     const carry =
@@ -4826,6 +4851,9 @@ export class HorseMind {
     for (const id of ids) {
       const stats = this.stats.get(id);
       if (stats) view.stats.set(id, { ...stats });
+      // observerEntryReadsTheFloorRecordWindowed: the second look reads the same floor windows as the first.
+      const floorRead = this.entryFloorReads?.get(id);
+      if (floorRead) (view.entryFloorReads ??= new Map()).set(id, { ...floorRead });
       for (const family of ['holdem', 'omaha', 'sixplus']) {
         for (const size of ['hu', 'short', 'full']) {
           const key = `${family}:${size}|${id}`;
@@ -4980,6 +5008,7 @@ export class HorseMind {
       donorStaleness: this.donorStaleness,
       pooledProvenance: this.pooledProvenance,
       pooledShownRiver: this.pooledShownRiver,
+      entryFloorReads: this.entryFloorReads,
       pooledProfileIncomplete: this.pooledProfileIncomplete,
       pooledStreetRead: this.pooledStreetRead,
       pooledReraiseResponse: this.pooledReraiseResponse,
@@ -4991,6 +5020,7 @@ export class HorseMind {
     this.donorStaleness = sandbox.donorStaleness ?? null;
     this.pooledProvenance = sandbox.pooledProvenance ?? null;
     this.pooledShownRiver = sandbox.pooledShownRiver ?? null;
+    this.entryFloorReads = sandbox.entryFloorReads ?? null;
     this.pooledProfileIncomplete = sandbox.pooledProfileIncomplete ?? null;
     this.pooledStreetRead = sandbox.pooledStreetRead ?? null;
     this.pooledReraiseResponse = sandbox.pooledReraiseResponse ?? null;
@@ -5059,6 +5089,7 @@ export class HorseMind {
       this.donorStaleness = live.donorStaleness;
       this.pooledProvenance = live.pooledProvenance;
       this.pooledShownRiver = live.pooledShownRiver;
+      this.entryFloorReads = live.entryFloorReads;
       this.pooledProfileIncomplete = live.pooledProfileIncomplete;
       this.pooledStreetRead = live.pooledStreetRead;
       this.pooledReraiseResponse = live.pooledReraiseResponse;
@@ -5366,7 +5397,7 @@ export class HorseMind {
         else if (pfrRate > (omahaEnv ? Math.min(0.6, omahaEnv.rfi.mean + 0.14) : 0.3))
           lo -= 0.1 * conf; // a maniac raised: widen it
       }
-      const vpipRate = s.vpip / s.hands;
+      const vpipRate = this.vpipRateOf(userId, s);
       if (line === 'limp' || line === 'call') {
         if (vpipRate > looseVpipFloor)
           lo -= 0.08 * conf; // loose caller: more junk in range
@@ -5529,7 +5560,7 @@ export class HorseMind {
     }
     const s = this.readStats(userId);
     if (s && s.hands >= 20) {
-      const vpipRate = s.vpip / s.hands;
+      const vpipRate = this.vpipRateOf(userId, s);
       const pfrRate = s.pfr / s.hands;
       const postActs = s.postAggr + s.postPassive;
       const postAf = postActs >= 10 ? s.postAggr / Math.max(1, s.postPassive) : 0;
@@ -5589,7 +5620,7 @@ export class HorseMind {
         // F1b: a fixed-limit read takes no probe share (fixedLimitReadIgnoresProbes).
         const adjusted = this.fixedLimitReadIgnoresProbes()
           ? counters
-          : probeAdjustedCounters(counters, pooled?.ctBets, pooled?.ctProbes);
+          : probeAdjustedCounters(counters, ...this.probeTallyOf(userId, pooled));
         bct = statRead(adjusted.betCheckedTo, adjusted.betCheckedToOpp, env.betCheckedTo, ['high']);
       }
     }
@@ -6530,6 +6561,40 @@ export class HorseMind {
       return env ? statRead(k, n, env.foldToBet).mean : Math.max(0, Math.min(1, k / n));
     }
     const s = this.readStats(userId);
+    // observerEntryReadsTheFloorRecordWindowed (default OFF; BARS-B W4a): with a floor window for the player, the rate
+    // is the window's (the newest 100 floor hands within 24 h as of the decision), gated by the same thresholds on the
+    // window's counts; the recency blend is not applied (the window is the recency). Absent: today's read.
+    const floor = this.entryFloorReads?.get(userId);
+    if (floor) {
+      const windowed =
+        floor.hands < 10 || floor.facedAggr < 8 ? null : floor.folds / floor.facedAggr;
+      if (windowed !== this.foldVsAggressionRateToday(s, userId, recencyBlend))
+        noteEntryFloorReadDiffers();
+      return windowed;
+    }
+    return this.foldVsAggressionRateToday(s, userId, recencyBlend);
+  }
+
+  /**
+   * observerEntryReadsTheFloorRecordWindowed (default OFF; BARS-B W4b): the vpip rate bandFor and isLagBully read. With
+   * a floor window holding at least 8 hands for the player, the window's (the newest 100 floor hands within 24 h as of
+   * the decision); otherwise today's (the row the caller already read and gated). Every other term is the caller's.
+   */
+  private static vpipRateOf(userId: string, s: OpponentStats): number {
+    const today = s.vpip / s.hands;
+    const floor = this.entryFloorReads?.get(userId);
+    if (!floor || floor.hands < 8) return today;
+    const windowed = floor.vpip / floor.hands;
+    if (windowed !== today) noteEntryFloorReadDiffers();
+    return windowed;
+  }
+
+  /** Today's fold-vs-aggression read of one row (the observer entry's), unchanged. */
+  private static foldVsAggressionRateToday(
+    s: OpponentStats | undefined,
+    userId: string,
+    recencyBlend: boolean
+  ): number | null {
     if (!s || s.hands < 10 || s.facedAggr < 8) return null;
     // V45: the recency window is pooled (gears are not per-scope).
     const rec = this.stats.get(userId) ?? s;
