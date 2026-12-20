@@ -135,6 +135,10 @@ import { masterBus } from '../core/MasterBus';
 import { useToast } from '../components/common/Toast';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import CashierMyWallets from '../components/wallet/CashierMyWallets';
+import {
+  CashierRecipientTickets,
+  useRecipientTickets,
+} from '../components/wallet/CashierRecipientTickets';
 import { CashierFrameBalance } from '../components/wallet/CashierFrameBalance';
 import DiamondWalletTransfer from '../components/wallet/DiamondWalletTransfer';
 import { DEFAULT_CASHIER_WALLET, secondsLeftFromServer } from '../components/wallet/cashierModes';
@@ -2800,6 +2804,14 @@ function CashierTradeWorkspace() {
     Record<string, Partial<Record<SendDestination, number>>>
   >({});
   const visibleWalletIds = JSON.stringify(list.slice(0, visibleCount).map((row) => row.userId));
+  const ticketInventory = useRecipientTickets(
+    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
+      ? clubUuid
+      : null,
+    user?.id,
+    visibleWalletIds,
+    downline
+  );
   useEffect(() => {
     if (!clubUuid || !roleResolved || myRole === 'player') return;
     let live = true;
@@ -6004,6 +6016,15 @@ function CashierTradeWorkspace() {
                             </span>
                           )}
                         </span>
+                        {clubUuid && ticketInventory.scope.clubId && (
+                          <CashierRecipientTickets
+                            key={JSON.stringify([clubUuid, user?.id, r.userId])}
+                            clubId={clubUuid}
+                            id={r.userId}
+                            name={r.name}
+                            inventory={ticketInventory}
+                          />
+                        )}
                       </div>
                     );
                   })}
