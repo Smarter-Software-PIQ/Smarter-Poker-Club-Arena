@@ -269,7 +269,11 @@ export function rebuyDecisionDeadlines(rows: unknown): Map<string, number> {
 }
 
 export function isTableBreakExclusion(error: unknown): boolean {
-  return error instanceof Error && /\bF06_SOURCE_EXCLUDED\b/.test(error.message);
+  return error instanceof Error && isExcludedSourceMessage(error.message);
+}
+
+function isExcludedSourceMessage(message: string): boolean {
+  return /\bF06_SOURCE_EXCLUDED\b/.test(message);
 }
 
 /**
@@ -2404,10 +2408,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (completedStage(4)) return;
       }
 
+      let addOnStageServedParked = false;
       addOnStage: {
         if (this.eliminationSweepCursor.nextStage > 4) break addOnStage;
         await this.serveParkedBoundaryBalanceWithinSweep();
         if (sweepStopped()) return;
+        addOnStageServedParked = true;
         // ADD-ONS MUST ALWAYS LAND 2026-08-20. Dan: an add-on must always
         // award its chips to the stack when purchased.
         //
@@ -2435,6 +2441,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             this.lastAddOnOfferAt = nowMs;
             this.noteEliminationSweepStep('tryTournamentAddOns');
             await this.tryTournamentAddOns();
+            addOnStageServedParked = false;
             if (sweepStopped()) return;
           }
           this.scheduleAddOnRetry();
@@ -2444,6 +2451,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       balanceStage: {
         if (this.eliminationSweepCursor.nextStage > 5) break balanceStage;
+        if (!addOnStageServedParked && !isMaintenanceFrozen()) {
+          await this.serveParkedBoundaryBalanceWithinSweep();
+          if (sweepStopped()) return;
+        }
         // A tournament break freezes seat movement as well as dealing. A
         // balance operation closes one live seat and opens another, so it may
         // only run after the same maintenance predicate used by the table
@@ -2457,7 +2468,13 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         this.noteEliminationSweepStep('checkTableBalance');
         if (!isMaintenanceFrozen()) {
           let progress: TournamentBalanceProgress | void;
+          let balancePass = 0;
           do {
+            if (balancePass > 0) {
+              await this.serveParkedBoundaryBalanceWithinSweep();
+              if (sweepStopped()) return;
+            }
+            balancePass++;
             progress = await this.checkTableBalance();
             if (sweepStopped()) return;
             // A slow move/read retains its physical operation, not exclusive use of the sweep cursor.
@@ -7080,6 +7097,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * retry itself changes: the boundary stays held and the next sweep asks
    * the door again, exactly as before.
    */
+  private qualifierBreakSince: number | null = null;
   private satelliteRefusals: {
     count: number;
     firstAt: number;
@@ -7117,10 +7135,15 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     // the refusal is fixed", and the third sweep settled all 20 qualifiers
     // eleven seconds later. Contention pages only once it has persisted for
     // SATELLITE_CONTENTION_GRACE_MS; any other refusal pages on its first
-    // repeat, exactly as before.
+    // repeat. A source exclusion racing the last read is also transient:
+    // only the balance stage can release that writer, never the payer.
+    const excluded = isTableBreakExclusion(error);
+    const since = excluded
+      ? Math.min(this.qualifierBreakSince ?? now, refusals.firstAt)
+      : refusals.firstAt;
     if (
-      TournamentManagerEliminations.isContentionRefusal(refusals.message) &&
-      now - refusals.firstAt < TournamentManagerEliminations.SATELLITE_CONTENTION_GRACE_MS
+      (excluded || TournamentManagerEliminations.isContentionRefusal(refusals.message)) &&
+      now - since < TournamentManagerEliminations.SATELLITE_CONTENTION_GRACE_MS
     )
       return;
     if (
@@ -7484,6 +7507,28 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           }
         }
         if (state.state === 'qualifying') {
+          // A running source can park successfully while F06 still owns its
+          // roster. Let balance finish that transfer before asking the payer.
+          // Bound this optimization: stale manager knowledge must never hide
+          // a stalled break or indefinitely prevent an authoritative answer.
+          if (owned.some(({ tableId }) => this.tableBreakOwnsSource(tableId))) {
+            const now = Date.now();
+            this.qualifierBreakSince ??=
+              this.satelliteRefusals && isExcludedSourceMessage(this.satelliteRefusals.message)
+                ? this.satelliteRefusals.firstAt
+                : now;
+            if (
+              now - this.qualifierBreakSince <
+              TournamentManagerEliminations.SATELLITE_CONTENTION_GRACE_MS
+            ) {
+              this.requestUrgentEliminationSweepAfter(
+                TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+              );
+              return 'continue';
+            }
+          } else {
+            this.qualifierBreakSince = null;
+          }
           this.tournamentFinished = true;
           try {
             const receipt = await requestSatelliteQualifierReceipt(

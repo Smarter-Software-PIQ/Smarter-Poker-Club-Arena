@@ -596,6 +596,13 @@
       "count": 1,
       "use": "clock_of_record",
       "reason": "availableAtMs of the pooled bootstrap: decisions before it do not read it (availability, not load)."
+    },
+    {
+      "file": "src/engine/horseDecision/styleEvidenceFloor.ts",
+      "line": "private readonly now: () => number = Date.now,",
+      "count": 1,
+      "use": "measure",
+      "reason": "the instant a completed hand is filed into the style evidence floor: read only for the mirror lag receipt and as the file-under time of a hand whose actions carry no timestamp. A decision's view is cut at the decision's own decisionTimeMs, never at this clock (styleEvidenceIsTheSameOnEveryWorker)."
     }
   ]
 }

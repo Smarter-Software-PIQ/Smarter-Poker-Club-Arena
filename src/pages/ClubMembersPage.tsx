@@ -1764,6 +1764,9 @@ export default function ClubMembersPage() {
             {summary.capabilities.can_manage_members && routeClub && (
               <Link to={`/clubs/${routeClub}/applicants`}>Applicants</Link>
             )}
+            {workspaceReady && routeClub && canUseFinancialViews && (
+              <Link to={`/clubs/${routeClub}/cashier`}>Cashier</Link>
+            )}
           </div>
         }
         {(loadSlow ||

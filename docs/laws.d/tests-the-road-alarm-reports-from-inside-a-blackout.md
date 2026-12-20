@@ -1,0 +1,3 @@
+# tests/the-road-alarm-reports-from-inside-a-blackout.law.test.ts
+
+The collector's road-to-the-inbox probe (smarter.poker plus two control hosts) runs first and in parallel, and its result is on disk before any database read starts, so `WorldHubUnreachableFromMonitoring` can be raised by a host with no internet before systemd kills the collector at 45 s. Until 2026-12-18 it followed two 25 s reads and would have published at about 70 s (incidents `e2e05fc7`, `e3a900aa`). The domain and certificate expiry reads that follow also run together, so silent hosts cannot use up the run before the money gauges.

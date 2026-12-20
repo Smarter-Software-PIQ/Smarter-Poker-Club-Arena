@@ -223,6 +223,7 @@ import {
 } from './LightningHorseVpipLedger.js';
 import {
   classifyLightningPreflopParticipation,
+  isLightningPoolVpipJudgeEnabled,
   lightningPoolVpipJudge,
   resolveLightningPoolVpipPolicy,
   type LightningPoolVpipJudge,
@@ -2248,7 +2249,8 @@ export class LightningHandHost {
       decision.fast?.decisionRecord,
       'fold',
       false,
-      decision.fast?.optionReceipts
+      decision.fast?.optionReceipts,
+      decision.hudReadInstants
     );
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
@@ -2294,7 +2296,8 @@ export class LightningHandHost {
     core: unknown,
     decided: unknown,
     fallback: boolean,
-    receipts: unknown
+    receipts: unknown,
+    hudReadInstants?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2312,6 +2315,7 @@ export class LightningHandHost {
           decided: decided === 'fast_fold' ? 'fold' : decided,
           fallback,
           optionReceipts: fallback ? undefined : receipts,
+          hudReadInstants,
         });
         return;
       }
@@ -3123,7 +3127,8 @@ export class LightningHandHost {
           fast?.decisionRecord,
           shaped.action,
           !intended,
-          fast?.optionReceipts
+          fast?.optionReceipts,
+          decision.hudReadInstants
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
@@ -3774,7 +3779,18 @@ export class LightningHandHost {
     try {
       const ledger = this.deps.horseVpipLedger ?? lightningHorseVpipLedger;
       const sitting = this.participants.get(userId)?.poolSessionId;
-      return lightningHorseVpipFloorInput(this.rules, (hands) => ledger.readWindow(sitting, hands));
+      // Steered by the contract it is judged by: the pool judge's floor and
+      // window when the judge runs this pool (evaluatePoolVpipFloor reads the
+      // same resolveLightningPoolVpipPolicy), else the table's own.
+      const judged =
+        this.deps.vpipJudge === null || !isLightningPoolVpipJudgeEnabled()
+          ? null
+          : resolveLightningPoolVpipPolicy(this.rules);
+      return lightningHorseVpipFloorInput(
+        this.rules,
+        (hands) => ledger.readWindow(sitting, hands),
+        judged
+      );
     } catch {
       return null;
     }
@@ -4285,12 +4301,23 @@ export class LightningHandHost {
    */
   private async reportSettledBoundary(results: LightningSettleResult[]): Promise<void> {
     if (!this.deps.onHandSettled || !this.rules) return;
-    const players = results
-      .filter((r) => r.foldType !== 'fast' && r.foldType !== 'normal')
-      .map((r) => ({ playerId: r.playerId, stackAfter: r.stackAfter }));
-    const horsePlayers = [...this.participants.values()]
-      .filter((p) => p.isHorse)
-      .map((p) => ({ playerId: p.playerId }));
+    const released = results.filter((r) => releasedAtThisBoundary(r.foldType));
+    const players = released.map((r) => ({ playerId: r.playerId, stackAfter: r.stackAfter }));
+    /* A HORSE'S TOP-UP IS ASKED AT ITS OWN BOUNDARY, like everyone's (2026-12-18).
+       Every horse participant used to be listed here, the early folders too.
+       A horse a fast or normal fold released is usually already dealt into
+       its next hand, so its intent pended (fn_lightning_player_live_hand) and
+       fn_lightning_player_legality answered TOP_UP_PENDING for it: when it
+       folded that next hand it could not be matched until the hand it had left
+       was over. Production NLH 1/2 Lightning, 2026-12-18 4:30-6:30 PM CST: 510
+       horse top-ups, 239 of them pending 5-90 s, idle_to_match p95 6.5-8.5 s
+       at 16-18 players against 4.8 s for PLO4, whose horses do not top up.
+       The horse is asked when a hand it played to the end releases it, with
+       the stack that hand left it; the shortfall is measured then, so nothing
+       is lost. See aLightningHorseTopsUpOnlyAtItsOwnBoundary.law.test.ts. */
+    const horsePlayers = released
+      .filter((r) => this.participants.get(r.playerId)?.isHorse === true)
+      .map((r) => ({ playerId: r.playerId }));
     if (players.length === 0 && horsePlayers.length === 0) return;
     try {
       await this.deps.onHandSettled({
@@ -4540,4 +4567,16 @@ export class LightningHandHost {
   get stageName(): HandStage | null {
     return this.hc?.getState().stage ?? null;
   }
+}
+
+/**
+ * Is a player released by this hand's settlement (rather than by an earlier
+ * fold that already handed them back to the matcher)? A 'fast' or 'normal'
+ * fold frees the player the moment it is taken, so their next boundary is
+ * whichever hand they are dealt next; anyone else (played on, watched the
+ * fold out, or never folded) is this boundary's. Money requests for a
+ * player (auto-rebuy, a horse's top-up) are asked only at their own boundary.
+ */
+export function releasedAtThisBoundary(foldType: unknown): boolean {
+  return foldType !== 'fast' && foldType !== 'normal';
 }

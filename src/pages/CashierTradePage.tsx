@@ -1,3 +1,4 @@
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
@@ -98,6 +99,7 @@ import {
  */
 
 import { useRecentRecipients } from '../hooks/useRecentRecipients';
+import { readClubMinCashoutSetting } from '../lib/clubMinCashout';
 import CashoutRequestModal from '../components/wallet/CashoutRequestModal';
 import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashouts } from '../hooks/useClubPendingCashouts';
@@ -134,6 +136,8 @@ import { masterBus } from '../core/MasterBus';
 import { useToast } from '../components/common/Toast';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import CashierMyWallets from '../components/wallet/CashierMyWallets';
+import { CashierRecipientTickets } from '../components/wallet/CashierRecipientTickets';
+import { useRecipientTickets } from '../hooks/useRecipientTickets';
 import { CashierFrameBalance } from '../components/wallet/CashierFrameBalance';
 import DiamondWalletTransfer from '../components/wallet/DiamondWalletTransfer';
 import { DEFAULT_CASHIER_WALLET, secondsLeftFromServer } from '../components/wallet/cashierModes';
@@ -938,10 +942,12 @@ function CashierTradeWorkspace() {
   const [transferFailures, setTransferFailures] = useState<
     Array<{ userId: string; name: string; message: string }>
   >([]);
+  // The banner advertises an outstanding receipt for this account and club.
+  // It never owns a fresh form. Only an uncertain submission in this form or
+  // an explicit, receipt-checked retry can bind its wallets and original keys.
+  const [pendingRecovery, setPendingRecovery] = useState<CashierTransferRecovery | null>(null);
   const [transferRecovery, setTransferRecovery] = useState<CashierTransferRecovery | null>(null);
-  /** The retained journal, readable from async callbacks without a stale closure. */
-  const transferRecoveryRef = useRef<CashierTransferRecovery | null>(null);
-  transferRecoveryRef.current = transferRecovery;
+  const receiptReview = useRef(0);
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
   // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
@@ -1699,9 +1705,11 @@ function CashierTradeWorkspace() {
     setAmount('');
     setActiveCashier(null);
     setShowCashoutRequest(false);
+    setClubMinCashout(null);
     setCashierPreset(null);
     setTransferFailures([]);
     setTransferRecovery(null);
+    setPendingRecovery(null);
     submissionIdRef.current = null;
     opIdsRef.current = new Map();
     transferRecoveryScopeRef.current = null;
@@ -2725,6 +2733,17 @@ function CashierTradeWorkspace() {
 
   const { addRecipient } = useRecentRecipients(user?.id, clubUuid, 'cashier');
   const [showCashoutRequest, setShowCashoutRequest] = useState(false);
+  const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
+  useEffect(() => {
+    if (!showCashoutRequest || !clubUuid || !user?.id) return;
+    let alive = true;
+    void readClubMinCashoutSetting(clubUuid).then((setting) => {
+      if (alive) setClubMinCashout(setting ? setting.minCashout : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [showCashoutRequest, clubUuid, user?.id]);
 
   const rosterById = useMemo(() => new Map(downline.map((row) => [row.userId, row])), [downline]);
 
@@ -2787,6 +2806,14 @@ function CashierTradeWorkspace() {
     Record<string, Partial<Record<SendDestination, number>>>
   >({});
   const visibleWalletIds = JSON.stringify(list.slice(0, visibleCount).map((row) => row.userId));
+  const ticketInventory = useRecipientTickets(
+    tab === 'trade' && roleResolved && myRole !== 'player' && !loading && !loadError
+      ? clubUuid
+      : null,
+    user?.id,
+    visibleWalletIds,
+    downline
+  );
   useEffect(() => {
     if (!clubUuid || !roleResolved || myRole === 'player') return;
     let live = true;
@@ -2915,10 +2942,11 @@ function CashierTradeWorkspace() {
     transferRecoveryScopeRef.current = null;
     // Editing the form retires its in-memory nonce, never an unresolved
     // remote outcome. Keep that journal available for explicit recovery.
+    setTransferRecovery(null);
     if (user?.id && clubUuid) {
-      setTransferRecovery(readCashierTransferRecovery(user.id, clubUuid));
+      setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     } else {
-      setTransferRecovery(null);
+      setPendingRecovery(null);
     }
   }, [transferIntentSignature, user?.id, clubUuid]);
 
@@ -2932,11 +2960,11 @@ function CashierTradeWorkspace() {
     if (!user?.id || !clubUuid) return;
     let live = true;
     const view = transferView.current;
-    setTransferRecovery(readCashierTransferRecovery(user.id, clubUuid));
+    setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     void restoreDurableCashierTransfers(user.id, clubUuid)
       .then((rows) => {
         if (live && isMounted.current && transferView.current === view)
-          setTransferRecovery(rows[0] ?? null);
+          setPendingRecovery(rows[0] ?? null);
       })
       .catch((error) => reportError(error, 'CashierTradePage.Recovery_read'));
     return () => {
@@ -3010,7 +3038,19 @@ function CashierTradeWorkspace() {
     (picked.length === 1 || recipientAmounts[batchPlan.userId] === undefined);
 
   useEffect(() => {
-    if (amountModal === null && !transferRecovery) {
+    if (amountModal === null) {
+      // Closing a recovery is not an acknowledgement. Leave it available for
+      // Review And Retry, but never prefill the next send with its amounts.
+      if (transferRecovery) {
+        setTransferRecovery(null);
+        setAmount('');
+        setRecipientAmounts({});
+        setTicketTournamentId('');
+        restoringTransferRecoveryRef.current = null;
+        submissionIdRef.current = null;
+        opIdsRef.current = new Map();
+        transferRecoveryScopeRef.current = null;
+      }
       setSendSource('agent_wallet');
       setTicketSource('player_wallet');
       setRecipientWallets({});
@@ -3243,7 +3283,10 @@ function CashierTradeWorkspace() {
           : source === 'promo_wallet'
             ? promoBalances.own
             : promoBalances.club;
-  const selectedSourceBalance = sourceBalanceFor(sendSource);
+  // Keep the user's choice even if a refresh removes its authority or balance.
+  // A different wallet must never be substituted for a blocked send.
+  const sourceAllowed = availableSendSources.includes(sendSource);
+  const selectedSourceBalance = sourceAllowed ? sourceBalanceFor(sendSource) : null;
   const recipientWalletControl = (target: DownlineRow) => (
     <select
       className={styles.walletSelect}
@@ -3374,7 +3417,7 @@ function CashierTradeWorkspace() {
      * have money this action cannot reach:
      *
      *   Send Out    → agents.agent_wallet_balance  (fn_agent_wallet_send)
-     *   Send Ticket → club_members.chip_balance    (fn_issue_tournament_ticket)
+     *   Send Ticket → the selected player, agent or promo wallet
      *
      * `availableChips` is the CLUB BANK for staff and is deliberately not used
      * here: an owner with a large treasury and an unfunded agent wallet sailed
@@ -3432,6 +3475,10 @@ function CashierTradeWorkspace() {
       return;
     }
     if (kind === 'ticket' && ticketSource === 'promo_wallet') {
+      if (ticketTournament || transferRecovery?.tournamentId) {
+        toast?.error?.('Verify The Original Ticket Receipt Before Sending Again');
+        return;
+      }
       if (!canSendPromoTicket(myRole)) {
         toast?.error?.('Only Owners, Co-Owners, And Agents May Send Promo Tickets');
         return;
@@ -3603,7 +3650,9 @@ function CashierTradeWorkspace() {
       amount: parsedAmount.amounts[target.userId],
       destination:
         kind === 'ticket'
-          ? 'Tournament Ticket'
+          ? uncertainRecovery.source === 'promo_wallet'
+            ? 'Tournament Ticket · Promo Chip Play'
+            : 'Tournament Ticket'
           : SEND_DESTINATION_LABELS[
               uncertainRecovery.destinations?.[target.userId] ?? 'player_wallet'
             ],
@@ -3844,8 +3893,7 @@ function CashierTradeWorkspace() {
         if (transferView.current === owningView) {
           submissionIdRef.current = null;
           opIdsRef.current = new Map();
-          if (isMounted.current)
-            setTransferRecovery(readCashierTransferRecovery(user.id, clubUuid));
+          if (isMounted.current) setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
         }
       }
       const recovery: CashierTransferRecovery | null =
@@ -3862,7 +3910,7 @@ function CashierTradeWorkspace() {
         // that can only be refused again (and eventually filling storage).
         await clearDurableCashierTransfer(uncertainRecovery);
         if (isMounted.current && transferView.current === owningView)
-          setTransferRecovery(readCashierTransferRecovery(user.id, clubUuid));
+          setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
       }
       busyRef.current = false;
       if (isMounted.current) {
@@ -3883,7 +3931,8 @@ function CashierTradeWorkspace() {
               ? mergeCashierBatchReceiptRows(previous.rows, receiptRows)
               : receiptRows,
         }));
-        if (recovery) setTransferRecovery(recovery);
+        setTransferRecovery(recovery);
+        if (recovery) setPendingRecovery(recovery);
       }
     }
 
@@ -4566,13 +4615,21 @@ function CashierTradeWorkspace() {
   ]);
 
   const reopenTransferRecovery = async () => {
-    if (!user?.id || !clubUuid || !transferRecovery || transferRecovery.clubId !== clubUuid) return;
+    if (!user?.id || !clubUuid || !pendingRecovery || pendingRecovery.clubId !== clubUuid) return;
+    if (busyRef.current || amountModal || pendingRecovery.userId !== user.id) return;
+    const review = ++receiptReview.current;
     const saved =
-      readCashierTransferRecoveryBySubmission(user.id, clubUuid, transferRecovery.submissionId) ||
-      transferRecovery;
+      readCashierTransferRecoveryBySubmission(user.id, clubUuid, pendingRecovery.submissionId) ||
+      pendingRecovery;
     // Check committed outcomes before testing today's roster or wallet balance.
     // A demoted operator can read their own receipt without authorizing a new send.
     const recoveryView = transferView.current;
+    const authority = transferAuthorityEpoch.current;
+    const reviewIsCurrent = () =>
+      isMounted.current &&
+      transferView.current === recoveryView &&
+      transferAuthorityEpoch.current === authority &&
+      receiptReview.current === review;
     const confirmedTargets = new Map<string, string | undefined>();
     try {
       for (let offset = 0; offset < saved.targetIds.length; offset += 25) {
@@ -4583,7 +4640,7 @@ function CashierTradeWorkspace() {
           p_ticket_keys:
             saved.kind === 'ticket' ? chunk.map((id) => savedTicketKey(saved, id)) : [],
         });
-        if (!isMounted.current || transferView.current !== recoveryView) return;
+        if (!reviewIsCurrent()) return;
         if (error) throw error;
         if (!data || !Array.isArray(data.operations) || !Array.isArray(data.tickets))
           throw new Error('Receipt Response Missing');
@@ -4597,7 +4654,7 @@ function CashierTradeWorkspace() {
               p_ticket_keys: chunk.map((id) => savedTicketKey(saved, id)),
             }
           );
-          if (!isMounted.current || transferView.current !== recoveryView) return;
+          if (!reviewIsCurrent()) return;
           if (promoReceiptsError) throw promoReceiptsError;
           if (!promoReceipts || !Array.isArray(promoReceipts.tickets))
             throw new Error('Receipt Response Missing');
@@ -4620,10 +4677,11 @@ function CashierTradeWorkspace() {
       }
     } catch (error) {
       reportError(error, 'CashierTradePage.Recovery_receipts');
+      if (!reviewIsCurrent()) return;
       toast?.error?.('Could Not Verify Original Receipts. Retry Keys Are Preserved');
       return;
     }
-    if (!isMounted.current || transferView.current !== recoveryView) return;
+    if (!reviewIsCurrent()) return;
     // The original envelope is immutable, but its failures list is narrowed by
     // authoritative responses. A recipient omitted there must never be submitted
     // again merely because receipt lookup returned no matching successful row.
@@ -4656,7 +4714,9 @@ function CashierTradeWorkspace() {
             amount: saved.targetAmounts?.[id] ?? saved.amount,
             destination:
               saved.kind === 'ticket'
-                ? 'Tournament Ticket'
+                ? saved.source === 'promo_wallet'
+                  ? 'Tournament Ticket · Promo Chip Play'
+                  : 'Tournament Ticket'
                 : SEND_DESTINATION_LABELS[saved.destinations?.[id] ?? 'player_wallet'],
             outcome: known
               ? 'Confirmed'
@@ -4676,8 +4736,8 @@ function CashierTradeWorkspace() {
     });
     if (pendingTargets.length === 0) {
       await clearDurableCashierTransfer(saved);
-      if (!isMounted.current || transferView.current !== recoveryView) return;
-      setTransferRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
+      if (!reviewIsCurrent()) return;
+      setPendingRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
       toast?.success?.(
         confirmedTargets.size === saved.targetIds.length
           ? 'Original Transfer Receipts Confirmed. No New Transfer Was Submitted'
@@ -4735,6 +4795,7 @@ function CashierTradeWorkspace() {
     if (saved.tournamentId) setTicketTournamentId(saved.tournamentId);
     if (saved.kind === 'ticket') setTicketSource(restoredTicketSource);
     setTransferRecovery(saved);
+    setPendingRecovery(saved);
     // Persisted recovery deliberately omits names and raw server messages.
     // Restore names only from the freshly authorized roster for this club.
     const names = new Map(downline.map((row) => [row.userId, row.name]));
@@ -4753,7 +4814,7 @@ function CashierTradeWorkspace() {
     if (
       !batchReceipt ||
       batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') ||
-      transferRecovery ||
+      pendingRecovery ||
       !isOnline ||
       busyRef.current ||
       loading ||
@@ -4762,10 +4823,11 @@ function CashierTradeWorkspace() {
       !canHoldAgentWallet(myRole)
     )
       return;
-    // Legacy bound-to-event and promo tickets have no fresh issuance door.
+    // Never convert a legacy event retry or a lost promo role to a cash purchase.
     if (
       batchReceipt.kind === 'ticket' &&
-      (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+      ((batchReceipt.source === 'promo_wallet' && !canSendPromoTicket(myRole)) ||
+        !!batchReceipt.tournamentId)
     )
       return;
     const refused = batchReceipt.rows.filter((row) => row.outcome === 'Refused');
@@ -4969,7 +5031,7 @@ function CashierTradeWorkspace() {
   /** History reads under verified authority; while it is unverified nothing can load. */
   const historyAuthorityUnverified = !roleResolved && !!loadError;
   const cashierNeedsAttention = Boolean(
-    !isOnline || loadError || clubResolveFailed || agentWallet === null || transferRecovery
+    !isOnline || loadError || clubResolveFailed || agentWallet === null || pendingRecovery
   );
   const cashierSyncMessage = !isOnline
     ? 'Cashier Offline; Money Actions Are Locked'
@@ -5014,6 +5076,8 @@ function CashierTradeWorkspace() {
   function chooseCashierAction(action: CashierAction) {
     if (action === 'claim' ? selectionClaimLocked : newTransferLocked) return;
     if (action === 'diamonds' && picked.length !== 1) return;
+    // A late receipt lookup must not replace a newer form.
+    ++receiptReview.current;
     nextCashierFormTiming.current = beginCashierFormTiming(action);
     setActionsOpen(false);
     if (action === 'claim') {
@@ -5051,6 +5115,7 @@ function CashierTradeWorkspace() {
         context={currentClub?.name}
         subtitle={roleResolved && canHoldAgentWallet(myRole) ? undefined : 'Club Wallets'}
       />
+      <PromoChipRulesLink club={clubParam} />
       <CashierWorkspace
         hasVisibleTitle
         compact
@@ -5433,14 +5498,14 @@ function CashierTradeWorkspace() {
             ))}
           </nav>
 
-          {transferRecovery && transferRecovery.clubId === clubUuid && (
+          {pendingRecovery && pendingRecovery.clubId === clubUuid && (
             <div className={styles.recoveryAlert} role="alert">
               <div>
                 <strong>Transfer Recovery Required</strong>
                 <span>
-                  {transferRecovery.failures.length.toLocaleString()} Of{' '}
-                  {transferRecovery.targetIds.length.toLocaleString()} Recipients Need Attention.
-                  The Original Retry Keys Are Preserved.
+                  {pendingRecovery.failures.length.toLocaleString()} Of{' '}
+                  {pendingRecovery.targetIds.length.toLocaleString()} Recipients Need Attention. The
+                  Original Retry Keys Are Preserved.
                 </span>
               </div>
               <button
@@ -5531,12 +5596,13 @@ function CashierTradeWorkspace() {
               >
                 Copy Batch Receipt
               </button>
-              {!transferRecovery &&
+              {!pendingRecovery &&
                 batchReceipt.rows.some((row) => row.outcome === 'Refused') &&
                 !batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') &&
                 !(
                   batchReceipt.kind === 'ticket' &&
-                  (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+                  ((batchReceipt.source === 'promo_wallet' && !canSendPromoTicket(myRole)) ||
+                    !!batchReceipt.tournamentId)
                 ) && (
                   <button
                     type="button"
@@ -5592,12 +5658,12 @@ function CashierTradeWorkspace() {
                       busy ||
                       loading ||
                       !roleResolved ||
-                      Boolean(transferRecovery) ||
                       !downline.some((row) => row.userId === user?.id)
                     }
                     onClick={() => {
                       const own = downline.find((row) => row.userId === user?.id);
                       if (!own) return;
+                      ++receiptReview.current;
                       setSearch(own.name);
                       setMineOnly(false);
                       setRoleFilter('all');
@@ -5981,6 +6047,15 @@ function CashierTradeWorkspace() {
                             </span>
                           )}
                         </span>
+                        {clubUuid && ticketInventory.scope.clubId && (
+                          <CashierRecipientTickets
+                            key={JSON.stringify([clubUuid, user?.id, r.userId])}
+                            clubId={clubUuid}
+                            id={r.userId}
+                            name={r.name}
+                            inventory={ticketInventory}
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -6904,6 +6979,7 @@ function CashierTradeWorkspace() {
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
+                              {t.promo && ' · Promo Chip Play'}
                               {t.note && !t.promo ? ` · ${t.note}` : ''}
                               {t.promo &&
                               !t.held &&
@@ -7316,6 +7392,7 @@ function CashierTradeWorkspace() {
           playerId={user.id}
           clubId={clubUuid}
           currentBalance={loading ? null : myBalance}
+          minCashout={clubMinCashout}
           onComplete={() => void loadClub(true)}
         />
       )}
@@ -7469,9 +7546,7 @@ function CashierTradeWorkspace() {
                         : ticketSource === 'agent_wallet'
                           ? 'From Your Agent Wallet'
                           : 'From Your Player Wallet'
-                      : amountModal === 'send'
-                        ? `From ${SEND_SOURCE_LABELS[sendSource]}`
-                        : null;
+                      : null;
                   const sourceBalance =
                     amountModal === 'ticket'
                       ? ticketSource === 'promo_wallet'
@@ -7502,80 +7577,154 @@ function CashierTradeWorkspace() {
                           }
                         />
                       )}
-                      {sourceLabel && (
+                      {amountModal === 'send' && (
+                        <div className={styles.sendSources} role="group" aria-label="Send From">
+                          <span>Send From</span>
+                          {availableSendSources.map((source) => {
+                            const selected = source === sendSource;
+                            const balance = sourceBalanceFor(source);
+                            const label = `From ${SEND_SOURCE_LABELS[source]}`;
+                            return (
+                              <section key={source} aria-label={selected ? label : undefined}>
+                                <button
+                                  type="button"
+                                  className={styles.sourceChoice}
+                                  value={source}
+                                  aria-pressed={selected}
+                                  disabled={busy || Boolean(transferRecovery)}
+                                  onClick={() => {
+                                    if (selected || busyRef.current || transferRecovery) return;
+                                    setSendSource(source);
+                                    setTransferFailures([]);
+                                  }}
+                                >
+                                  <svg
+                                    aria-hidden="true"
+                                    width="18"
+                                    height="18"
+                                    viewBox="0 0 18 18"
+                                  >
+                                    {selected && (
+                                      <path
+                                        d="M3 9l4 4 8-9"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    )}
+                                  </svg>
+                                  <span>{label}</span>
+                                  <CashierFrameBalance
+                                    text={
+                                      balance === null ? 'Unavailable' : formatWalletChips(balance)
+                                    }
+                                  />
+                                </button>
+                              </section>
+                            );
+                          })}
+                          {selfSelected && (
+                            <p>
+                              Your Promo Wallet Cannot Fund Your Own Account. Select Other Players
+                              Only To Use It.
+                            </p>
+                          )}
+                          {transferRecovery ? (
+                            <p role="status">
+                              Wallet Locked For This Transfer. Check Its Receipt Before Sending
+                              Again.
+                            </p>
+                          ) : !sourceAllowed ? (
+                            <p role="alert">
+                              {SEND_SOURCE_LABELS[sendSource]} Is No Longer Available. Choose An
+                              Available Wallet.
+                            </p>
+                          ) : (
+                            selectedSourceBalance === null && (
+                              <p role="status">
+                                {SEND_SOURCE_LABELS[sendSource]} Balance Is Unavailable. Reopen Send
+                                Out To Check Again.
+                              </p>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {amountModal === 'ticket' && sourceLabel && (
                         <CashierWalletRow label={sourceLabel} balance={sourceBalance}>
-                          {amountModal === 'send' && (
-                            <select
-                              className={styles.walletSelect}
-                              aria-label="Send From"
-                              value={sendSource}
-                              disabled={busy || Boolean(transferRecovery)}
-                              onChange={(event) => {
-                                setSendSource(event.target.value as SendSource);
-                                setTransferFailures([]);
-                              }}
-                            >
-                              {availableSendSources.map((source) => (
-                                <option key={source} value={source}>
-                                  From {SEND_SOURCE_LABELS[source]}:{' '}
-                                  {sourceBalanceFor(source) === null
-                                    ? 'Unavailable'
-                                    : formatWalletChips(sourceBalanceFor(source)!)}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          {amountModal === 'ticket' && (
-                            <select
-                              className={styles.walletSelect}
-                              aria-label="Send Ticket From"
-                              value={ticketSource}
-                              disabled={busy || Boolean(transferRecovery)}
-                              onChange={(event) => {
-                                const next = event.target.value;
-                                setTicketSource(
-                                  next === 'promo_wallet' && canSendPromoTicket(myRole)
-                                    ? 'promo_wallet'
-                                    : next === 'agent_wallet'
-                                      ? 'agent_wallet'
-                                      : 'player_wallet'
-                                );
-                                setTransferFailures([]);
-                              }}
-                            >
-                              <option value="player_wallet">
-                                From Your Player Wallet: {formatWalletChips(myBalance)} (Cashable
-                                Chips Only)
-                              </option>
-                              <option value="agent_wallet">
-                                From Your Agent Wallet:{' '}
-                                {agentWallet === null
+                          <select
+                            className={styles.walletSelect}
+                            aria-label="Send Ticket From"
+                            value={ticketSource}
+                            disabled={busy || Boolean(transferRecovery)}
+                            onChange={(event) => {
+                              const next = event.target.value;
+                              setTicketSource(
+                                next === 'promo_wallet' && canSendPromoTicket(myRole)
+                                  ? 'promo_wallet'
+                                  : next === 'agent_wallet'
+                                    ? 'agent_wallet'
+                                    : 'player_wallet'
+                              );
+                              setTransferFailures([]);
+                            }}
+                          >
+                            <option value="player_wallet">
+                              From Your Player Wallet: {formatWalletChips(myBalance)} (Cashable
+                              Chips Only)
+                            </option>
+                            <option value="agent_wallet">
+                              From Your Agent Wallet:{' '}
+                              {agentWallet === null
+                                ? 'Unavailable'
+                                : formatWalletChips(agentWallet)}{' '}
+                              (Cashable Chips Only)
+                            </option>
+                            {canSendPromoTicket(myRole) && !selfSelected && !ticketTournament ? (
+                              <option value="promo_wallet">
+                                From {SEND_SOURCE_LABELS.promo_wallet}:{' '}
+                                {promoBalances.own === null
                                   ? 'Unavailable'
-                                  : formatWalletChips(agentWallet)}{' '}
-                                (Cashable Chips Only)
+                                  : formatWalletChips(promoBalances.own)}
                               </option>
-                              {canSendPromoTicket(myRole) && !selfSelected && !ticketTournament ? (
-                                <option value="promo_wallet">
-                                  From {SEND_SOURCE_LABELS.promo_wallet}:{' '}
-                                  {promoBalances.own === null
-                                    ? 'Unavailable'
-                                    : formatWalletChips(promoBalances.own)}
+                            ) : (
+                              transferRecovery?.kind === 'ticket' &&
+                              transferRecovery.source === 'promo_wallet' && (
+                                <option value="promo_wallet" disabled>
+                                  From {SEND_SOURCE_LABELS.promo_wallet}
                                 </option>
-                              ) : (
-                                transferRecovery?.kind === 'ticket' &&
-                                transferRecovery.source === 'promo_wallet' && (
-                                  <option value="promo_wallet" disabled>
-                                    From {SEND_SOURCE_LABELS.promo_wallet}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                          )}
+                              )
+                            )}
+                          </select>
                         </CashierWalletRow>
                       )}
                     </>
                   );
                 })()}
+                {amountModal === 'ticket' &&
+                  canSendPromoTicket(myRole) &&
+                  !selfSelected &&
+                  !ticketTournament &&
+                  (ticketSource === 'promo_wallet' ? (
+                    <p role="status">
+                      Promo Chip Play · A Matching Tournament Entry Counts As A Promo Chip Buy-In.
+                    </p>
+                  ) : (
+                    !transferRecovery && (
+                      <button
+                        type="button"
+                        className={styles.actionsBack}
+                        disabled={busy}
+                        onClick={() => {
+                          setTicketSource('promo_wallet');
+                          setTransferFailures([]);
+                        }}
+                      >
+                        Pay With Your Promo Wallet
+                      </button>
+                    )
+                  ))}
                 {((amountModal === 'send' &&
                   (sendSource === 'promo_wallet' ||
                     sendSource === 'club_promo_wallet' ||
@@ -7765,7 +7914,10 @@ function CashierTradeWorkspace() {
                         ))}
                       </div>
                     )}
-                    <div className={styles.modalTotal}>Total: {exactChipFigure(previewTotal)}</div>
+                    <div className={styles.modalTotal}>
+                      Total: {exactChipFigure(previewTotal)}
+                      {amountModal === 'send' && ` From ${SEND_SOURCE_LABELS[sendSource]}`}
+                    </div>
                     <div id="cashier-amount-validation" className={styles.modalHint} role="status">
                       {!isOnline
                         ? 'Reconnect To Continue. No New Transfer Can Be Submitted While Offline'

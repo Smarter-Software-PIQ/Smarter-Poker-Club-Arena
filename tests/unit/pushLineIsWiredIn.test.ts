@@ -14,6 +14,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -422,7 +423,8 @@ describe('hardening: the gaps cannot reopen', () => {
   });
 
   it('(a) the janitor run in report mode from a copy outside any clone prunes nothing and reaches no bare prune', () => {
-    const work = mkdtempSync(join(tmpdir(), 'janitor-copy-'));
+    // Git records resolved paths; macOS /tmp and /var/folders are symlinks.
+    const work = realpathSync(mkdtempSync(join(tmpdir(), 'janitor-copy-')));
     try {
       const env = gitFixtureEnvironment();
       const repo = join(work, 'repo');

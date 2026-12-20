@@ -55,6 +55,7 @@ interface Props {
   steps?: TutorialStep[];
   /** Seats something of the page's own in the medallion, such as the club's logo. */
   emblem?: ReactNode;
+  panoramaSrc?: string;
 }
 
 function WorkspaceEmblem({ area }: Pick<Props, 'area'>) {
@@ -140,6 +141,7 @@ export default function ArenaWorkspaceHeader({
   summary,
   steps,
   emblem,
+  panoramaSrc,
 }: Props) {
   const playerManagement = layout === 'player-management';
   const lettering = (
@@ -155,7 +157,9 @@ export default function ArenaWorkspaceHeader({
         <div
           className="arena-mast-panorama"
           aria-hidden="true"
-          style={{ backgroundImage: `url(${import.meta.env.BASE_URL}images/${scene[area]})` }}
+          style={{
+            backgroundImage: `url(${panoramaSrc ?? import.meta.env.BASE_URL + 'images/' + scene[area]})`,
+          }}
         />
       )}
       <div className="arena-mast-medallion" aria-hidden="true">

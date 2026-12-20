@@ -322,6 +322,34 @@ test.describe('Production Cashier Certification', () => {
     await attachCashierScreenshot(page, testInfo, 'trade-cashier');
     await expect(surface.locator('[data-cashier-layout="directory"]')).toHaveCount(1);
     await expect(surface.locator('.sc')).toHaveCount(0);
+    // Inspect one real roster balance without selecting a transfer recipient.
+    const inventory = surface.locator('[data-recipient-tickets]');
+    await expect(inventory.first()).toHaveAttribute('data-recipient-tickets', 'ready', {
+      timeout: 30_000,
+    });
+    const withTickets = inventory.filter({ hasText: /[1-9][0-9,]* Available/ }).first();
+    const trigger = (await withTickets.count()) ? withTickets : inventory.first();
+    const row = trigger.locator('..');
+    const selection = row.getByRole('checkbox');
+    const before = await selection.isChecked();
+    await expect(trigger).toContainText(/Available.*Chips/);
+    await trigger.click();
+    const history = row.getByRole('region', { name: /^Tickets For / });
+    for (const section of ['Available', 'Used', 'Cancelled']) {
+      const filter = history.getByRole('button', { name: new RegExp('^' + section + ' [0-9]') });
+      if (section !== 'Available') await filter.click();
+      await expect(filter).toHaveAttribute('aria-pressed', 'true');
+      const details = history.getByRole('group', { name: 'Ticket Details' });
+      await expect(details).toContainText(new RegExp('No ' + section + ' Tickets|Chips'), {
+        timeout: 30_000,
+      });
+      expect(await history.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1
+      );
+    }
+    await trigger.click();
+    await expect(history).toHaveCount(0);
+    expect(await selection.isChecked()).toBe(before);
     const rosterSearch = page.getByRole('searchbox', { name: /^Search \d+ Members?$/ });
     await expect(rosterSearch).toBeVisible();
     await rosterSearch.fill('cashier-no-member-9284176');
@@ -409,6 +437,21 @@ test.describe('Production Cashier Certification', () => {
     await expect(
       transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
     ).toBeVisible();
+    // Exercise the actual control, without submitting a transfer.
+    const choices = transferDialog.getByRole('group', { name: 'Send From' });
+    const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
+    const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
+    expect((await promo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (testInfo.project.use.hasTouch) await promo.tap();
+    else await promo.click();
+    await expect(promo).toHaveAttribute('aria-pressed', 'true');
+    await expect(agent).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      transferDialog.getByRole('region', { name: 'From Your Promo Wallet' })
+    ).toBeVisible();
+    await expect(singleAmount).toHaveValue('0.20');
+    await agent.click();
+    await expect(agent).toHaveAttribute('aria-pressed', 'true');
     const confirm = transferDialog.getByRole('button', { name: 'Send 0.20 Chips', exact: true });
     const close = transferDialog.getByRole('button', { name: 'Close', exact: true });
     await confirm.focus();

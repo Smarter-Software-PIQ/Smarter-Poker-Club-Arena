@@ -310,6 +310,7 @@ export interface PayoutStructure {
 
 /** An exact, noncash tournament-entry instrument selected by the server. */
 export interface TournamentEntryTicket {
+  promoChipBuyIn?: boolean;
   id: string;
   value: number;
 }
@@ -1731,6 +1732,7 @@ class TournamentService {
       reason?: string;
       ticket_id?: string | null;
       ticket_value?: number | string | null;
+      promo_chip_buy_in?: boolean;
     } | null;
     if (
       !res ||
@@ -1757,7 +1759,11 @@ class TournamentService {
       );
       throw new Error('Could Not Check For A Tournament Ticket. No Chips Were Charged.');
     }
-    return { id: ticketId, value: ticketValue };
+    return {
+      id: ticketId,
+      value: ticketValue,
+      ...(res.promo_chip_buy_in === true ? { promoChipBuyIn: true } : {}),
+    };
   }
 
   /**
@@ -3010,7 +3016,7 @@ class TournamentService {
   async createFinalTable(tournamentId: string): Promise<{ finalTableId: string | null }> {
     const { count, error: playingCountErr } = await supabase
       .from('tournament_players')
-      .select('*', { count: 'exact' })
+      .select('*', { count: 'exact', head: true })
       .eq('tournament_id', tournamentId)
       .eq('status', 'playing');
 

@@ -41,6 +41,7 @@ vi.mock('../../src/lib/supabase', () => ({
         },
         is: (key: string, value: unknown) => build.eq(key, value),
         in: (key: string, value: unknown) => build.eq(key, value),
+        limit: () => build,
         abortSignal: async () =>
           fixture.error
             ? { data: null, error: new Error('offline') }
@@ -56,7 +57,9 @@ vi.mock('../../src/lib/supabase', () => ({
                             tables: { name: 'Final', tournament_id: 'event' },
                           },
                         ]
-                      : [{ ticket_id: 'ticket', tournament_id: 'event' }],
+                      : table === 'tournament_players_public'
+                        ? [{ tournament_id: 'done-1', username: 'Champ' }]
+                        : [{ ticket_id: 'ticket', tournament_id: 'event' }],
                 error: null,
               },
       };
@@ -89,6 +92,17 @@ it('uses held tickets as candidates only and verifies the target with the regist
   expect(fixture.queries.every((q) => q.holder_id === 'viewer')).toBe(true);
   fixture.select.mockResolvedValue({ id: 'ticket', value: 15 });
   expect((await readTicketMatches('viewer', [event], signal)).get('event')).toBe('Entry');
+});
+it('finds an unbound promo value ticket only at matching prices after server verification', async () => {
+  fixture.held = [{ id: 'promo', value: 15, redemption_mode: 'wallet_chips' }];
+  fixture.select.mockResolvedValue({ id: 'promo', value: 15, promoChipBuyIn: true });
+  const found = await readTicketMatches(
+    'viewer',
+    [event, { ...event, id: 'other', buyIn: 16 }],
+    signal
+  );
+  expect([...found]).toEqual([['event', 'Promo']]);
+  expect(fixture.select).toHaveBeenCalledExactlyOnceWith('event');
 });
 it('keeps unavailable inventory distinct from no tickets and never checks registered or completed games', async () => {
   expect((await readTicketMatches('viewer', [event], signal)).size).toBe(0);
@@ -135,5 +149,30 @@ it('refreshes a visible ticket board on a ticket transfer without refreshing fav
   });
   await waitFor(() => expect(result.current.tickets?.size).toBe(0));
   expect(fixture.fetch).toHaveBeenCalledTimes(1);
+  unmount();
+});
+it('does not re-query tournament_players_public winners when running lobby rows refresh', async () => {
+  const completedEvent = {
+    id: 'done-1',
+    buyIn: 15,
+    isRegistered: false,
+    status: 'COMPLETED',
+    is_private: false,
+    format_contract: 'mtt-v2',
+  };
+  const initial = [completedEvent, { ...event, id: 'live-1', status: 'RUNNING' }];
+  const { result, rerender, unmount } = renderHook(
+    ({ list }) => useMyTournamentBoard('viewer', list, false, []),
+    { initialProps: { list: initial } }
+  );
+  await waitFor(() => expect(result.current.winners.get('done-1')).toEqual(['Champ']));
+  expect(fixture.queries.filter((q) => q.table === 'tournament_players_public')).toHaveLength(1);
+
+  // Simulate 20s lobby poll allocating a fresh array with updated live row state
+  rerender({
+    list: [{ ...completedEvent }, { ...event, id: 'live-1', status: 'RUNNING', buyIn: 25 }],
+  });
+  await new Promise((r) => setTimeout(r, 25));
+  expect(fixture.queries.filter((q) => q.table === 'tournament_players_public')).toHaveLength(1);
   unmount();
 });

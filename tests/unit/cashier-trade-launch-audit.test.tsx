@@ -92,7 +92,7 @@ const state = vi.hoisted(() => ({
   agentWallet: 500,
   myRole: 'owner',
   myBalance: 250,
-  promoFloat: 300,
+  promoFloat: 300 as number | null,
   promoRemaining: null as null | number,
   /** Per player overrides of promoRemaining, by user id. */
   promoRemainingBy: {} as Record<string, number>,
@@ -407,6 +407,38 @@ beforeEach(async () => {
     const recovery = recoveryReply(name, params);
     if (recovery) return recovery as never;
     if (name === 'fn_platform_frozen') return Promise.resolve({ data: state.frozen, error: null });
+    if (name === 'fn_cashier_recipient_tickets') {
+      const ids = params.p_user_ids as string[];
+      const held = (id: string) => id === PLAYER_IDS[0] && params.p_club_id === CLUB_A;
+      return Promise.resolve({
+        data: {
+          balances: ids.map((user_id) => ({
+            user_id,
+            issued: held(user_id) ? 1 : 0,
+            value: held(user_id) ? '40.25' : '0',
+            redeemed: held(user_id) ? 1 : 0,
+            cancelled: 0,
+          })),
+          tickets:
+            held(ids[0]) && ['issued', 'redeemed'].includes(String(params.p_status))
+              ? [
+                  {
+                    id: 'ticket',
+                    status: params.p_status,
+                    value: params.p_status === 'issued' ? '40.25' : '75',
+                    promo: params.p_status === 'issued',
+                    targeted: true,
+                    event_name: 'Night Event',
+                    entry_only: false,
+                    issued_at: '2026-12-19T10:00:00Z',
+                    closed_at: params.p_status === 'issued' ? null : '2026-12-19T11:00:00Z',
+                  },
+                ]
+              : [],
+        },
+        error: null,
+      }) as never;
+    }
     if (name === 'fn_cashier_recipient_wallet_balances')
       return Promise.resolve({
         data: state.roster.map((row) => ({
@@ -549,7 +581,72 @@ beforeEach(async () => {
   await restoreDurableCashierTransfers(USER_ID, CLUB_B);
 });
 
+it('reads each player ticket balance and history without selecting a transfer recipient', async () => {
+  mountCashier();
+  await synchronized();
+  const picker = screen.getByRole('checkbox', { name: 'Include Player 1' });
+  const tickets = await screen.findByRole('button', {
+    name: /Tickets For Player 1.*1 Available.*40.25 Chips/,
+  });
+  fireEvent.click(tickets);
+  const panel = within(await screen.findByRole('region', { name: 'Tickets For Player 1' }));
+  expect(await panel.findByText('40.25 Chips · Promo Chip Play')).toBeVisible();
+  expect(panel.getByText('Night Event')).toBeVisible();
+  fireEvent.click(panel.getByRole('button', { name: 'Used 1' }));
+  expect(await panel.findByText('75.00 Chips')).toBeVisible();
+  expect(panel.queryByText(/Promo Chip Play/)).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Cancelled 0' }));
+  expect(await panel.findByText('No Cancelled Tickets')).toBeVisible();
+  expect(picker).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Switch Fixture Club' }));
+  await synchronized();
+  expect(
+    await screen.findByRole('button', { name: /Tickets For Player 1.*0 Available.*0.00 Chips/ })
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Night Event')).toBeNull();
+});
+
+it('never presents denied or partial ticket reads as an empty balance', async () => {
+  const other = vi.mocked(supabase.rpc).getMockImplementation()!;
+  let denied = true;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_recipient_tickets' && denied
+      ? (Promise.resolve({ data: { balances: [], tickets: [] }, error: null }) as never)
+      : other(name, args)
+  );
+  mountCashier();
+  await synchronized();
+  const tickets = await screen.findByRole('button', { name: /Tickets For Player 1.*Unavailable/ });
+  fireEvent.click(tickets);
+  expect(await screen.findByText('Tickets Unavailable')).toBeVisible();
+  denied = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('40.25 Chips · Promo Chip Play')).toBeVisible();
+});
+
 describe('large cashier roster stays complete and progressively rendered', () => {
+  it('shows the poker portrait in Players search and keeps an image if loading fails', async () => {
+    state.roster = [
+      {
+        ...player(0, 0, 'RiverSeat'),
+        username: 'riverseat',
+        avatar_url: '/avatars/table/free_lion@2x.webp',
+      },
+      player(1, 0),
+    ];
+    mountCashier();
+    await synchronized();
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'riverseat' } });
+    const link = await screen.findByRole('link', { name: 'Manage RiverSeat' });
+    const image = link.parentElement!.querySelector('img')!;
+    expect(image.getAttribute('src')).toContain('/avatars/table/free_lion@2x.webp');
+    fireEvent.error(image);
+    expect(image.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+    fireEvent.error(image);
+    expect(decodeURIComponent(image.src)).toContain('<path');
+    expect(decodeURIComponent(image.src)).not.toContain('<text');
+  });
+
   it('keeps every exact recipient and receipt across the 25-item server boundary', async () => {
     state.roster = Array.from({ length: 26 }, (_, index) => ({
       ...player(0, 100 - index, `Batch Player ${index}`),
@@ -894,64 +991,74 @@ describe('G-08: the Trade amount is read on its spelling, not by Number()', () =
 });
 
 describe('S-06: the batch-send reason is the same on every retry', () => {
-  it('sends a constant reason, never a display name or a UUID; op_id is the identity (G-07)', async () => {
-    state.roster = [player(0, 10, 'Mutable Alias')];
-    state.agentWallet = 5000;
-    let attempt = 0;
-    state.batch = (args) => {
-      attempt += 1;
-      const items = args.p_items as Array<{ user_id: string }>;
-      return Promise.resolve({
-        data: {
-          success: true,
-          results:
-            attempt === 1 ? [] : items.map((item) => ({ user_id: item.user_id, success: true })),
-        },
-        error: null,
+  it.each(['agent_wallet', 'promo_wallet'] as const)(
+    'retains %s and a constant reason, never a display name or a UUID; op_id is the identity (G-07)',
+    async (wallet) => {
+      state.roster = [player(0, 10, 'Mutable Alias')];
+      state.agentWallet = 5000;
+      let attempt = 0;
+      state.batch = (args) => {
+        attempt += 1;
+        const items = args.p_items as Array<{ user_id: string }>;
+        return Promise.resolve({
+          data: {
+            success: true,
+            results:
+              attempt === 1 ? [] : items.map((item) => ({ user_id: item.user_id, success: true })),
+          },
+          error: null,
+        });
+      };
+      mountCashier();
+      await synchronized();
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
+      launchCashierAction('Send Out');
+      const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+      fireEvent.click(sendChoice(dialog, wallet));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
+        target: { value: '10' },
       });
-    };
-    mountCashier();
-    await synchronized();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
-    launchCashierAction('Send Out');
-    await screen.findByRole('dialog', { name: /Send Out/ });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
-      target: { value: '10' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
-    await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
-    expect(attempt).toBe(1);
-    expect(screen.getByRole('button', { name: transferSubmitName })).toBeDisabled();
-    const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
-    vi.mocked(supabase.rpc).mockImplementation((name, args) =>
-      name === 'fn_cashier_recovery_receipts'
-        ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
-        : readReceipts(name, args)
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-    const original = await screen.findByRole('dialog', { name: 'Send Out' });
-    fireEvent.click(within(original).getByRole('button', { name: transferSubmitName }));
-    await waitFor(() => expect(attempt).toBe(2));
+      fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
+      await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+      expect(attempt).toBe(1);
+      expect(screen.getByRole('button', { name: transferSubmitName })).toBeDisabled();
+      const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+        name === 'fn_cashier_recovery_receipts'
+          ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
+          : readReceipts(name, args)
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+      const original = await screen.findByRole('dialog', { name: 'Send Out' });
+      expect(sendChoice(original, wallet)).toHaveAttribute('aria-pressed', 'true');
+      expect(sendChoice(original, 'agent_wallet')).toBeDisabled();
+      expect(sendChoice(original, 'promo_wallet')).toBeDisabled();
+      expect(within(original).getByText(/Wallet Locked For This Transfer/)).toBeVisible();
+      fireEvent.click(within(original).getByRole('button', { name: transferSubmitName }));
+      await waitFor(() => expect(attempt).toBe(2));
 
-    const batches = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
-    expect(batches).toHaveLength(2);
-    const [first, second] = batches.map(
-      (call) => (call.args.p_items as Array<{ reason: string; op_id: string }>)[0]
-    );
-    expect(first.reason).toBe('Cashier Send Out');
-    expect(first.reason).not.toContain('Mutable Alias');
-    expect(first.reason).not.toContain(String(batches[0].args.p_batch_id));
-    expect(first.reason).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    expect(second.reason).toBe(first.reason);
-    expect(first.op_id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-    );
-    expect(second.op_id).toBe(first.op_id);
-    expect(batches[1].args.p_batch_id).toBe(batches[0].args.p_batch_id);
-    expect(TRADE).toContain("const CASHIER_SEND_OUT_REASON = 'Cashier Send Out';");
-    expect(TRADE).toContain('reason: CASHIER_SEND_OUT_REASON,');
-  });
+      const batches = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
+      expect(batches).toHaveLength(2);
+      const [first, second] = batches.map(
+        (call) => (call.args.p_items as Array<{ reason: string; op_id: string; source: string }>)[0]
+      );
+      expect(first.source).toBe(wallet);
+      expect(second.source).toBe(wallet);
+      expect(first.reason).toBe('Cashier Send Out');
+      expect(first.reason).not.toContain('Mutable Alias');
+      expect(first.reason).not.toContain(String(batches[0].args.p_batch_id));
+      expect(first.reason).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+      expect(second.reason).toBe(first.reason);
+      expect(first.op_id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      );
+      expect(second.op_id).toBe(first.op_id);
+      expect(batches[1].args.p_batch_id).toBe(batches[0].args.p_batch_id);
+      expect(TRADE).toContain("const CASHIER_SEND_OUT_REASON = 'Cashier Send Out';");
+      expect(TRADE).toContain('reason: CASHIER_SEND_OUT_REASON,');
+    }
+  );
 });
 
 describe('P-16: money on the page is summed in cents', () => {
@@ -1324,10 +1431,7 @@ it.each(['self-send', 'bank-claim'] as const)(
       }),
       { target: { value: '10' } }
     );
-    if (action === 'self-send')
-      fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-        target: { value: 'club_bank' },
-      });
+    if (action === 'self-send') fireEvent.click(sendChoice(dialog, 'club_bank'));
     const confirm = within(dialog).getByRole('button', {
       name: action === 'self-send' ? /^Send .+ Chips$/ : 'Claim Back',
       exact: true,
@@ -1379,6 +1483,94 @@ it('Phase 2: a balance-only realtime update leaves the open transfer authorized'
       1
     )
   );
+});
+
+it('a pending receipt survives reload without locking fresh wallet choices or lending out its keys', async () => {
+  state.roster = [player(0, 75)];
+  state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
+  const mounted = mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  fireEvent.click(within(first).getByRole('button', { name: transferSubmitName }));
+  await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+  const original = readCashierTransferRecovery(USER_ID, CLUB_A)!;
+  expect(original.source).toBe('agent_wallet');
+  expect(sendChoice(first, 'promo_wallet')).toBeDisabled();
+  mounted.unmount();
+
+  mountCashier();
+  await synchronized();
+  await screen.findByRole('button', { name: 'Review And Retry' });
+  const fresh = await openSendOut('5', 1);
+  const promo = sendChoice(fresh, 'promo_wallet');
+  expect(promo).toBeEnabled();
+  expect(within(fresh).getByRole('combobox', { name: /Recipient Wallet For/ })).toBeEnabled();
+  fireEvent.click(promo);
+  expect(promo).toHaveAttribute('aria-pressed', 'true');
+  expect(within(fresh).getByText(/Total: 5 From Your Promo Wallet/)).toBeVisible();
+  launchCashierAction('Send Ticket', fresh);
+  const ticket = await screen.findByRole('dialog', { name: 'Send Ticket' });
+  expect(within(ticket).getByRole('combobox', { name: 'Send Ticket From' })).toBeEnabled();
+  fireEvent.click(within(ticket).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+  expect(within(ticket).getByRole('combobox', { name: 'Send Ticket From' })).toHaveValue(
+    'promo_wallet'
+  );
+  launchCashierAction('Send Out', ticket);
+  const next = await screen.findByRole('dialog', { name: 'Send Out' });
+  fireEvent.click(sendChoice(next, 'promo_wallet'));
+  fireEvent.change(within(next).getByRole('textbox', { name: 'Amount' }), {
+    target: { value: '5' },
+  });
+  state.batch = null;
+  fireEvent.click(within(next).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+  const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].args.p_batch_id).not.toBe(original.submissionId);
+  expect(calls[1].args.p_items).toEqual([
+    expect.objectContaining({
+      source: 'promo_wallet',
+      amount: 5,
+      op_id: expect.not.stringMatching(original.opIds[PLAYER_IDS[0]]),
+    }),
+  ]);
+  // Reload strips names and raw server errors from the durable journal.
+  expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toEqual([
+    {
+      ...original,
+      failures: [
+        { userId: PLAYER_IDS[0], name: 'Cashier Recipient', message: 'Outcome Needs Verification' },
+      ],
+    },
+  ]);
+  expect(screen.getByRole('button', { name: 'Review And Retry' })).toBeEnabled();
+});
+
+it('a late receipt check cannot replace a new Promo Wallet draft', async () => {
+  state.batch = async () => ({ data: null, error: { message: 'Connection Lost' } });
+  mountCashier();
+  await synchronized();
+  const first = await openSendOut('10', 1);
+  fireEvent.click(within(first).getByRole('button', { name: transferSubmitName }));
+  await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+  fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }));
+  const lookup = deferred<unknown>();
+  const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_recovery_receipts' ? (lookup.promise as never) : backend(name, args)
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+  launchCashierAction('Send Out');
+  const draft = await screen.findByRole('dialog', { name: 'Send Out' });
+  fireEvent.click(sendChoice(draft, 'promo_wallet'));
+  await act(async () => lookup.resolve({ data: { operations: [], tickets: [] }, error: null }));
+  expect(sendChoice(draft, 'promo_wallet')).toHaveAttribute('aria-pressed', 'true');
+  expect(sendChoice(draft, 'promo_wallet')).toBeEnabled();
+  expect(within(draft).getByRole('textbox', { name: 'Amount' })).toHaveValue('');
+  expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+    1
+  );
+  expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.source).toBe('agent_wallet');
 });
 
 it('Phase 2: a partial recovery skips an already committed removed recipient and preserves the remaining original key and destination', async () => {
@@ -1546,15 +1738,11 @@ it('Phase 4: shows the selected identity, separate player balance and actual sen
     '500'
   );
   const funding = within(dialog).getByRole('region', { name: 'From Your Agent Wallet' });
-  const source = within(funding).getByRole('combobox', { name: 'Send From' });
+  const source = within(funding).getByRole('button', { name: /From Your Agent Wallet.*500\.00/ });
   expect(source.parentElement).toBe(funding);
-  const fundingFace = funding.cloneNode(true) as HTMLElement;
-  fundingFace.querySelector('select')!.remove();
-  expect(fundingFace.textContent).toContain('From Your Agent Wallet');
-  expect(fundingFace.textContent?.match(/500\.00/g)).toHaveLength(1);
-  expect(
-    within(source).getByRole('option', { name: 'From Your Agent Wallet: 500.00' })
-  ).toBeInTheDocument();
+  expect(source).toHaveAttribute('aria-pressed', 'true');
+  expect(funding.textContent).toContain('From Your Agent Wallet');
+  expect(funding.textContent?.match(/500\.00/g)).toHaveLength(1);
   expect(dialog).not.toHaveTextContent('Amount Per Player');
   launchCashierAction('Send Ticket', dialog);
   dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
@@ -2243,6 +2431,11 @@ describe('Simple And Advanced Action Recovery Audit', () => {
         exact: true,
       });
       if (nextKind === 'ticket') await chooseTournament(dialog);
+      else {
+        const freshAmount = within(dialog).getByRole('textbox', { name: 'Amount' });
+        expect(freshAmount).toHaveValue('');
+        fireEvent.change(freshAmount, { target: { value: '10' } });
+      }
       state.batch = async (params) => ({
         data: {
           success: true,
@@ -2433,6 +2626,32 @@ it.each(['player', 'agent', 'owner'])(
   }
 );
 
+function sendChoice(dialog: HTMLElement, wallet: string) {
+  const group = within(dialog).getByRole('group', { name: 'Send From' });
+  const choice = within(group)
+    .getAllByRole('button')
+    .find((button) => button.getAttribute('value') === wallet);
+  if (!choice) throw new Error('Missing Send From choice ' + wallet);
+  return choice;
+}
+
+it('shows each Send From choice directly and never falls back to Agent when Promo is unread', async () => {
+  state.myRole = 'agent';
+  state.promoFloat = null;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('5', 1);
+  const promo = sendChoice(dialog, 'promo_wallet');
+  expect(promo).toHaveAccessibleName(/From Your Promo Wallet.*Unavailable/);
+  fireEvent.click(promo);
+  expect(promo).toHaveAttribute('aria-pressed', 'true');
+  expect(within(dialog).getByText(/Total: 5 From Your Promo Wallet/)).toBeVisible();
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'false');
+  expect(within(dialog).getByText(/Your Promo Wallet Balance Is Unavailable/)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeDisabled();
+  expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
+});
+
 it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as const)(
   'Send Out binds selected %s source, balance and recipient promo wallet',
   async (source) => {
@@ -2440,14 +2659,15 @@ it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as c
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('5', 1);
-    const sourceSelect = within(dialog).getByRole('combobox', { name: 'Send From' });
-    expect(sourceSelect).toHaveValue('agent_wallet');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() =>
-      expect(
-        within(sourceSelect).getByRole('option', { name: /From The Main Bank: 1,000\.00/ })
-      ).toBeInTheDocument()
+      expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*1,000\.00/)
     );
-    fireEvent.change(sourceSelect, { target: { value: source } });
+    const choice = sendChoice(dialog, source);
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'false');
+    expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
     fireEvent.change(
       within(dialog).getByRole('combobox', { name: 'Recipient Wallet For Player 1' }),
       { target: { value: 'promo_wallet' } }
@@ -2466,10 +2686,10 @@ it('Send Out gives an agent only their own sending wallets', async () => {
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('5', 1);
-  const source = within(dialog).getByRole('combobox', { name: 'Send From' });
-  expect(within(source).getAllByRole('option')).toHaveLength(3);
-  expect(source).toHaveValue('agent_wallet');
-  expect(within(source).queryByRole('option', { name: /Main Bank/ })).toBeNull();
+  const source = within(dialog).getByRole('group', { name: 'Send From' });
+  expect(within(source).getAllByRole('button')).toHaveLength(3);
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+  expect(within(source).queryByRole('button', { name: /Main Bank/ })).toBeNull();
 });
 
 it('keeps each batch recipient identity, selected wallet and current balance together', async () => {
@@ -2843,17 +3063,20 @@ it.each(
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Someone Else' } });
     fireEvent.click(screen.getByRole('button', { name: 'Transfer Between My Wallets' }));
     const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
-    const source = within(dialog).getByRole('combobox', { name: 'Send From' });
+    const source = within(dialog).getByRole('group', { name: 'Send From' });
     const destination = within(dialog).getByRole('combobox', {
       name: 'Recipient Wallet For My Account',
     });
-    expect(source).toHaveValue('agent_wallet');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
     expect(destination).toHaveValue('player_wallet');
-    expect(within(source).queryByRole('option', { name: /Your Promo Wallet/ })).toBeNull();
-    fireEvent.change(source, { target: { value: 'player_wallet' } });
+    expect(within(source).queryByRole('button', { name: /Your Promo Wallet/ })).toBeNull();
+    expect(
+      within(dialog).getByText(/Your Promo Wallet Cannot Fund Your Own Account/)
+    ).toBeVisible();
+    fireEvent.click(sendChoice(dialog, 'player_wallet'));
     expect(destination).toHaveValue('agent_wallet');
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
-    fireEvent.change(source, { target: { value: sourceWallet } });
+    fireEvent.click(sendChoice(dialog, sourceWallet));
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '5' } });
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
@@ -2914,7 +3137,7 @@ it.each(['send', 'ticket'] as const)(
  * November16 owner rule: new tickets spend cashable Player or Agent Wallet
  * chips. Direct promo-chip sends retain their original recipient allowance.
  */
-describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
+describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
   const namesCalled = (name: string) => state.rpcCalls.filter((call) => call.name === name);
 
   async function openTicket(role: string) {
@@ -2935,7 +3158,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
   }
 
   it.each(['owner', 'co_owner', 'super_agent', 'agent', 'sub_agent'])(
-    'offers promo wallet ticket funding for %s alongside cashable player and agent wallets',
+    'pays from the promo wallet only for %s when selected alongside player and agent wallets',
     async (role) => {
       state.promoRemaining = 15;
       const dialog = await openTicket(role);
@@ -2949,6 +3172,14 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
       expect(
         within(source).getByRole('option', { name: /From Your Promo Wallet:/ })
       ).not.toBeDisabled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Pay With Your Promo Wallet' }));
+      expect(source).toHaveValue('promo_wallet');
+      expect(dialog).toHaveTextContent('Promo Chip Play');
+      await chooseTournament(dialog);
+      fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+      await waitFor(() => expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(1));
+      expect(namesCalled('fn_cashier_batch_transfer')).toHaveLength(0);
+      expect(namesCalled('fn_cashier_agent_ticket_batch')).toHaveLength(0);
     }
   );
 
@@ -2961,6 +3192,22 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
         .map((option) => (option as HTMLOptionElement).value)
     ).toEqual(['player_wallet', 'agent_wallet']);
     expect(within(source).queryByRole('option', { name: /Promo/ })).toBeNull();
+    expect(within(dialog).queryByText('Pay With Your Promo Wallet')).toBeNull();
+  });
+
+  it('never falls back to cash when the promo wallet is short', async () => {
+    state.promoFloat = 5;
+    const dialog = await openTicket('owner');
+    fireEvent.click(within(dialog).getByText('Pay With Your Promo Wallet'));
+    await chooseTournament(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    expect(toastMocks.error).toHaveBeenCalledWith(expect.stringContaining('Promo Wallet'));
+    for (const rpc of [
+      'fn_cashier_promo_ticket_batch',
+      'fn_cashier_batch_transfer',
+      'fn_cashier_agent_ticket_batch',
+    ])
+      expect(namesCalled(rpc)).toHaveLength(0);
   });
 
   it('sends a promo-wallet ticket through fn_cashier_promo_ticket_batch with sender play-through terms', async () => {
@@ -3105,9 +3352,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 8);
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-      target: { value: 'promo_wallet' },
-    });
+    fireEvent.click(sendChoice(dialog, 'promo_wallet'));
     const below = await within(dialog).findByTitle('Promo Allowance Below This Send');
     expect(below).toHaveTextContent(
       'Can Not Receive Their Amount: Player 2 (4 Remaining), Player 3 (4 Remaining), Player 4 (4 Remaining), Player 5 (4 Remaining), Player 6 (4 Remaining), And 2 More.'
@@ -3124,9 +3369,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 1);
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-      target: { value: 'promo_wallet' },
-    });
+    fireEvent.click(sendChoice(dialog, 'promo_wallet'));
     expect(await within(dialog).findByTitle('Promo Allowance Remaining')).toHaveTextContent(
       'Player 1 Can Still Receive 5 Of 50 Promo Chips.'
     );

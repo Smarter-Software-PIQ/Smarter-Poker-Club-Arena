@@ -236,6 +236,21 @@
 .club-settings-page .settings-anchors {
   margin-block: 7px;
 }
+.club-settings-page #settings-lobby {
+  scroll-margin-top: 150px;
+}
+.club-settings-page #settings-lobby > summary {
+  min-height: 44px;
+  padding: 9px;
+  cursor: pointer;
+  font:
+    700 15px/1.25 'Roboto Condensed',
+    Arial,
+    sans-serif;
+}
+.club-settings-page #settings-lobby > summary:focus-visible {
+  outline: 2px solid #9ae5ff;
+}
 .club-settings-page .settings-save-keys {
   margin: 7px 0 0;
 }

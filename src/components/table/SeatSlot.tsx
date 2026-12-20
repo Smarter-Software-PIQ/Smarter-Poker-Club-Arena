@@ -1,3 +1,4 @@
+import OFFLINE_POKER_AVATAR from '../../assets/offline-poker-avatar.webp?inline';
 import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
@@ -319,6 +320,8 @@ export interface SeatSlotProps {
   actionClock?: ActionClockStore;
   bigBlind?: number;
   isTournament?: boolean;
+  /** True only in tournaments when this seat's stack is in the top 10% of active players. */
+  isTopTenPercentStack?: boolean;
   bountyValue?: number;
   /**
    * THE GRID THE BOUNTY IS PAID ON (2026-09-20).
@@ -951,6 +954,7 @@ export const SeatSlot = memo(
       // removing it from every call site is a bigger change than it is worth.
       sitOutAt,
       entryWait = null,
+      isTopTenPercentStack = false,
       bountyValue,
       bountyUnitCents,
       bountyIsMystery,
@@ -1498,30 +1502,8 @@ export const SeatSlot = memo(
       setStackDelta(0);
     }, [player?.stack, player?.stackPending, playerId]);
 
-    /**
-     * Which avatar URL (if any) failed to load, so the monogram can take over.
-     *
-     * Dan 2026-08-20 (audit): this used to be done by MUTATING THE DOM from
-     * `onError` — `e.target.style.display = 'none'` plus a `querySelector` on
-     * the parent to un-hide a sibling that was rendered with an inline
-     * `display: none`. Two things wrong with that inside a memo'd component:
-     * React owns those nodes and will happily re-use an element still carrying
-     * a hand-written `display: none`, so a seat that errored once could stay
-     * blank even after a good URL was available; and the workaround for that
-     * was a `key` on both nodes, which forced a full remount (and a re-fetch,
-     * and a flash) every time the URL changed for any reason.
-     *
-     * Storing the failed URL instead of a boolean means recovery is automatic:
-     * a different URL simply is not the failed one, so no reset effect, no
-     * keys, no imperative DOM.
-     */
-    /**
-     * Tracks image load failures for the current primary avatar URL so a broken
-     * custom/library URL falls back to Shadow Ninja first (`stage: 1`) instead of
-     * dropping straight to a letter initial. Only if Shadow Ninja itself fails
-     * (`stage: 2`, e.g. offline) does the seat enter `avatarBroken`. Keying on the
-     * primary URL means recovery is automatic when the player changes avatar.
-     */
+    // Keep errors local to this player and URL. A failed remote portrait
+    // ends on bundled artwork, even when the primary was already the Ninja.
     const [avatarError, setAvatarError] = useState<{ url: string; stage: 1 | 2 } | null>(null);
 
     // Winner pop animation — brief scale bounce when isWinner transitions to true
@@ -2720,17 +2702,20 @@ export const SeatSlot = memo(
       player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
     );
     const defaultNinjaUrl = getDefaultPokerAvatarUrl();
-    const avatarErrorStage = avatarError?.url === primaryAvatarUrl ? avatarError.stage : 0;
+    const avatarKey = player.id + ':' + primaryAvatarUrl;
+    const avatarErrorStage = avatarError?.url === avatarKey ? avatarError.stage : 0;
     const avatarUrl =
-      avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
-        ? defaultNinjaUrl
-        : primaryAvatarUrl;
+      avatarErrorStage === 2
+        ? OFFLINE_POKER_AVATAR
+        : avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
+          ? defaultNinjaUrl
+          : primaryAvatarUrl;
     const bustGain = bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
     // (no circle crop, no ring, larger) like the reference client. Uploaded
     // photos and generated SVGs keep the circular frame.
-    const isBustArt = /\/avatars\/(table|free|vip)\//.test(avatarUrl);
+    const isBustArt = avatarErrorStage === 2 || /\/avatars\/(table|free|vip)\//.test(avatarUrl);
     /**
      * PREMIUM HOLO 2026-08-21 — Dan: "God Tier avatars that actually move,
      * breathe, or have scanning holographic lines pulsing across their faces."
@@ -2747,23 +2732,8 @@ export const SeatSlot = memo(
      * a different costume.
      */
     const isVipBust = isBustArt && /\/avatars\/table\/vip_/.test(avatarUrl);
-    // Only true if the primary avatar URL AND the Shadow Ninja fallback both
-    // failed to load (e.g. completely offline). A normal broken custom URL falls
-    // back to Shadow Ninja (stage 1) rather than showing a letter initial.
+    // The bundled portrait has no remote mask or rig.
     const avatarBroken = avatarErrorStage === 2;
-    /**
-     * A broken avatar falls back to the monogram, and the holo mask would be
-     * pointing at the URL that just 404'd. Verified in chromium that a dead
-     * mask paints NOTHING rather than dropping the mask and leaving a bare
-     * rectangle across the felt — so this is tidiness, not a live bug: it
-     * stops the seat mounting a pseudo-element that can only ever be invisible.
-     * Stated explicitly because "the mask failed, therefore nothing shows" is a
-     * browser behaviour worth not depending on silently.
-     *
-     * Also off when a rig is live: the scan line is alpha-masked with the STATIC
-     * artwork, so over a rig — which draws its own, moving pixels — the mask and
-     * the character would no longer agree. A rigged avatar carries its own look.
-     */
     const holoEligible = isVipBust && !avatarBroken && !rigActive;
     // The hero can now be clicked to open the profile modal.
     const avatarClickable = !!onAvatarClick;
@@ -3506,7 +3476,7 @@ export const SeatSlot = memo(
                   onRigActive={setRigActive}
                 />
               ) : null}
-              {showAvatar && !avatarBroken && !rigActive ? (
+              {showAvatar && (avatarBroken || !rigActive) ? (
                 <img
                   src={avatarUrl}
                   /* RETINA 2026-08-23 (root cause of "avatars don't show on
@@ -3540,21 +3510,16 @@ export const SeatSlot = memo(
                   loading={player.isHero || props.arrival ? 'eager' : avatarLoading}
                   decoding="async"
                   fetchPriority={player.isHero ? 'high' : 'auto'}
-                  onError={() =>
-                    setAvatarError((prev) => {
-                      const currentStage = prev?.url === primaryAvatarUrl ? prev.stage : 0;
-                      if (currentStage === 0 && primaryAvatarUrl !== defaultNinjaUrl) {
-                        return { url: primaryAvatarUrl, stage: 1 };
-                      }
-                      return { url: primaryAvatarUrl, stage: 2 };
-                    })
+                  onError={
+                    avatarBroken
+                      ? undefined
+                      : () =>
+                          setAvatarError({
+                            url: avatarKey,
+                            stage: avatarUrl === defaultNinjaUrl ? 2 : 1,
+                          })
                   }
                 />
-              ) : null}
-              {showAvatar && avatarBroken ? (
-                <span className="seat__avatar-fallback seat__avatar-initial">
-                  {player.name.charAt(0).toUpperCase() || '?'}
-                </span>
               ) : null}
 
               {/* Equipped frame + aura — Bible V8 §11 cosmetics.
@@ -3808,7 +3773,7 @@ export const SeatSlot = memo(
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
-            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={player.stackPending}
             text={
               player.stackPending
@@ -4316,6 +4281,7 @@ export const SeatSlot = memo(
     if (prev.position !== next.position) return false;
     if (prev.killMarker !== next.killMarker) return false;
     if (prev.isTournament !== next.isTournament) return false;
+    if (prev.isTopTenPercentStack !== next.isTopTenPercentStack) return false;
     if (prev.foldCommitted !== next.foldCommitted) return false;
     if (prev.bigBlind !== next.bigBlind) return false;
     if (prev.bountyValue !== next.bountyValue) return false;

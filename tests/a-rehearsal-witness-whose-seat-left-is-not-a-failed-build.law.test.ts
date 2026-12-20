@@ -403,6 +403,7 @@ describe('the witness names what it saw and shows nothing it was sent', () => {
       process.execPath,
       [
         '--test',
+        '--test-reporter=tap',
         '--test-name-pattern=deadline|named failure',
         join(ROOT, 'server/standby/player-reconnect.test.mjs'),
       ],

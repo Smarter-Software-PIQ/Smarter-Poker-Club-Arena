@@ -30,7 +30,31 @@ FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
 # claim_push_outbox_batch and widens fn_mint_push_receipt's allowlist to
 # new_message; its own proof is scripts/ci/test-push-receipt.py. Here it must
 # install over the captured claim and leave every message claim behaviour intact.
-SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql"]
+# 20261218015640 stores a turned-off type's notification already read rather
+# than dropping it, because fn_send_message_once reads its row back; here it
+# must leave every message send intact, including to a recipient who turned
+# New Messages off.
+# 20261218141053 rewrites fn_accounting_correction_is_unverified from SQL to
+# PL/pgSQL with the same body (a SECURITY DEFINER SQL function re-planned its
+# join on every invoice visibility call); it installs over the captured helper
+# and every invoice visibility check here must still pass.
+# 20261219192232 adds partial B-tree index idx_social_messages_conv_live_newest
+# on public.social_messages (conversation_id, created_at DESC, id DESC) WHERE
+# COALESCE(is_deleted, false) = false; it installs over social_messages and
+# leaves all message notification and claim semantics unchanged.
+SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
+              "20261218015640_turned_off_notification_types_stop_arriving.sql",
+              # 20261218044832 keeps the bell switch and the legacy category columns
+              # together; 20261218051241 adds snooze, phone-only and ops switches.
+              # Both name 'new_message' in their type map; neither sends anything.
+              "20261218044832_one_notification_switch_per_type.sql",
+              "20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql",
+              # 20261218140843 stamps _push on turned-off and bell-only rows so they never reach push_outbox.
+              "20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql",
+              "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql",
+              "20261219192232_social_messages_conv_live_newest_index.sql",
+              # 20261220012922 copies older Settings-page offs into the bell switch once.
+              "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -359,6 +383,14 @@ try:
     q(mint_new.replace(widened, "       OR o.event IN ('cashout_overdue', 'cashout_prebreach_warning', 'notice_board_mention', 'notice_board_reply')\n"))
     check("the device receipt mint preimage is production's definition",
           q("SELECT md5(pg_get_functiondef('public.fn_mint_push_receipt(uuid,uuid,text)'::regprocedure));") == "1f60843ad482e2fb03127f1e509cf69d")
+    # 20261218015640 pins production's set_push_type_pref and reads
+    # notification_preferences: install the recorded preimage byte for byte.
+    q("CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,"
+      " push_type_prefs jsonb DEFAULT '{}'::jsonb, updated_at timestamptz);")
+    setter = (MIG / "20260819225624_set_push_type_pref_accept_server_user_id.sql").read_text()
+    setter_start = setter.index("CREATE OR REPLACE FUNCTION public.set_push_type_pref(")
+    q(setter[setter_start:setter.index("$fn$;", setter_start) + len("$fn$;")])
+    q("CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);")
     for successor in SUCCESSORS:
         q((MIG / successor).read_text())
     writer_coverage()
@@ -415,6 +447,61 @@ try:
     group = send(groupreq, conv=GROUP)
     check("group send notifies each other visible participant once", len(group["push_outbox_ids"]) == 2 and
           q(f"SELECT array_agg(user_id ORDER BY user_id)=ARRAY['{B}','{C}']::uuid[] FROM notifications WHERE data->>'message_id'='{group['message_id']}';") == "t")
+    q(f"SELECT public.set_push_type_pref('new_message', false, '{B}');")
+    offreq = request()
+    off = send(offreq)
+    check("a recipient who turned New Messages off still lets the message send, stored already read",
+          off["notifications_committed"] is True and counts(offreq)["messages"] == 1 and
+          q(f"SELECT bool_and(read AND is_read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{off['message_id']}';") == "t")
+    q(f"SELECT public.set_push_type_pref('new_message', true, '{B}');")
+    q(f"SELECT public.set_notification_snooze('new_message', now() + interval '1 hour', '{B}');")
+    snoozereq = request()
+    snoozed = send(snoozereq)
+    check("a recipient who snoozed New Messages still lets the message send, stored already read",
+          snoozed["notifications_committed"] is True and counts(snoozereq)["messages"] == 1 and
+          q(f"SELECT bool_and(read AND data->>'turned_off'='true') FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{snoozed['message_id']}';") == "t")
+    q(f"SELECT public.set_notification_snooze('new_message', NULL, '{B}');")
+    # 20261218140843: a turned-off or bell-only row never reaches push_outbox,
+    # so no reader of the queue can buzz a phone for it. Both go through the
+    # real trg_mirror_notification_to_push_outbox installed above.
+    q(f"SELECT public.set_push_type_pref('bonus', false, '{B}');")
+    q(f"SELECT public.set_notification_phone_pref('achievement', false, '{B}');")
+    off_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','bonus','Bonus Landed','x','{{}}'::jsonb) RETURNING id;")
+    phone_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','achievement','Trophy','x','{{}}'::jsonb) RETURNING id;")
+    on_id = q(f"INSERT INTO notifications(user_id,type,title,message,data) VALUES ('{B}','vip','VIP','x','{{}}'::jsonb) RETURNING id;")
+    check("a turned-off type is stored read and never queued for the phone",
+          q(f"SELECT read AND data->>'_push'='turned_off' FROM notifications WHERE id='{off_id}';") == "t" and
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{off_id}';") == "0")
+    check("a bell-only type stays unread in the bell and is never queued for the phone",
+          q(f"SELECT NOT read AND data->>'_push'='phone_off' AND data->>'turned_off' IS NULL FROM notifications WHERE id='{phone_id}';") == "t" and
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{phone_id}';") == "0")
+    check("a type that is on still queues its phone push",
+          q(f"SELECT count(*) FROM push_outbox WHERE related_entity_id='{on_id}';") == "1" and
+          q(f"SELECT data->>'_push' IS NULL FROM notifications WHERE id='{on_id}';") == "t")
+    q(f"SELECT public.set_push_type_pref('bonus', true, '{B}');")
+    q(f"SELECT public.set_notification_phone_pref('achievement', true, '{B}');")
+    onreq = request()
+    on = send(onreq)
+    check("turning New Messages back on delivers the next message unread",
+          q(f"SELECT bool_and(NOT read AND data->>'turned_off' IS NULL) FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{on['message_id']}';") == "t")
+    # 20261220012922: an "off" saved in a Settings-page column before the
+    # follow trigger existed becomes the bell switch. Seed one the way the old
+    # page left it (column false, switch empty, follow trigger not fired), then
+    # run the real migration again.
+    q(f"SELECT set_config('ca.notif_pref_sync','on',false); "
+      f"INSERT INTO user_notification_preferences(user_id, daily_mission_reminders) VALUES ('{C}', false) "
+      f"ON CONFLICT (user_id) DO UPDATE SET daily_mission_reminders = false; "
+      f"UPDATE notification_preferences SET push_type_prefs = '{{}}'::jsonb WHERE user_id='{C}';")
+    old_dm = q(f"SET ca.notif_pref_sync = 'on'; INSERT INTO notifications(user_id,type,title,message,data,read,is_read) "
+               f"VALUES ('{C}','daily_challenge','Daily Missions Are Live','x','{{}}'::jsonb,false,false) RETURNING id;").splitlines()[-1]
+    q(f"UPDATE notifications SET read=false, is_read=false WHERE id='{old_dm}';")
+    check("before the backfill an older Settings off is not yet a bell switch",
+          q(f"SELECT NOT public.fn_notification_pref_off((SELECT push_type_prefs FROM notification_preferences WHERE user_id='{C}')->'daily_challenge');") == "t")
+    q((MIG / "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql").read_text())
+    check("an older Settings off becomes the bell switch and its unread row is marked read",
+          q(f"SELECT (push_type_prefs->'daily_challenge') = 'false'::jsonb FROM notification_preferences WHERE user_id='{C}';") == "t" and
+          q(f"SELECT read AND is_read FROM notifications WHERE id='{old_dm}';") == "t")
+    q(f"SELECT public.set_push_type_pref('daily_challenge', true, '{C}');")
     callreq = request()
     call = send(callreq, content="[CALL_RECEIPT]fixture", preview=None)
     check("call receipt deliberately commits empty delivery IDs", call["notifications_committed"] is True and call["push_outbox_ids"] == [] and counts(callreq)["notices"] == 0)

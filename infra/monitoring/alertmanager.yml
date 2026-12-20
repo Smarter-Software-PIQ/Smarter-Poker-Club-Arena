@@ -134,8 +134,23 @@ route:
     # reaches the owner from 21 days out (2026-12-17); a certificate renews itself
     # and the fleet works it from the inbox, so it reaches the owner only 7 days
     # out, when that has failed.
+    #
+    # The two road-down alerts are one event seen twice, so they share one
+    # email that carries the cause beside the symptom (2026-12-18: the owner
+    # got two emails for one outage and neither named it). group_wait covers
+    # the 90 seconds measured between the two alerts firing that day.
     - matchers:
-        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"
+        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring"
+        - severity="critical"
+      receiver: email-delivery-loss
+      group_by: [cluster]
+      group_wait: 2m
+      group_interval: 1h
+      repeat_interval: 24h
+      continue: true
+
+    - matchers:
+        - alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"
         - severity="critical"
       receiver: email-delivery-loss
       group_by: [alertname]
@@ -247,14 +262,14 @@ receivers:
       - to: 'daniel@bekavactrading.com'
         send_resolved: true
         headers:
-          Subject: '{{ if eq .Status "firing" }}[ALERTS NOT DELIVERING]{{ else }}[ALERTS DELIVERING AGAIN]{{ end }} {{ .CommonLabels.alertname }}, Smarter.Poker'
+          Subject: '{{ if match "^(Domain|Tls)" .CommonLabels.alertname }}{{ if eq .Status "firing" }}[RENEWAL NEEDED]{{ else }}[RENEWED]{{ end }}{{ else }}{{ if eq .Status "firing" }}[ALERTS NOT DELIVERING]{{ else }}[ALERTS DELIVERING AGAIN]{{ end }}{{ end }} Smarter.Poker'
         html: |
           <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px">
-            <h2 style="color:#c0392b;margin-bottom:4px">{{ if eq .Status "firing" }}Smarter.Poker alerts cannot reach the inbox{{ else }}Smarter.Poker alerts are reaching the inbox again{{ end }}</h2>
+            <h2 style="color:#c0392b;margin-bottom:4px">{{ if match "^(Domain|Tls)" .CommonLabels.alertname }}{{ if eq .Status "firing" }}A Smarter.Poker renewal is due{{ else }}The Smarter.Poker renewal is done{{ end }}{{ else }}{{ if eq .Status "firing" }}Smarter.Poker alerts could not reach the inbox{{ else }}Smarter.Poker alerts are reaching the inbox again{{ end }}{{ end }}</h2>
             {{ range .Alerts }}
               <p><strong>{{ .Annotations.summary }}</strong></p>
             {{ end }}
-            <p>This is the only email this address receives from the monitoring host: it is sent when the road to the operational inbox (smarter.poker) is down or its registration is about to lapse, at most once a day.</p>
+            <p>This is the only email this address receives from the monitoring host: it is sent when alerts cannot get from the game server to the operational inbox, or when a domain or certificate is about to lapse, at most once a day.</p>
           </div>
 
   # Retired 2026-11-11: no route reaches this receiver and it sends nothing.

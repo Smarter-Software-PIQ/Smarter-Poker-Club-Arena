@@ -254,6 +254,7 @@ it('shows one Player Management title and direct roster controls without a tools
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'King' } });
   expect(screen.getByRole('searchbox')).toHaveValue('King');
   expect(screen.queryByRole('link', { name: 'Applicants' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Cashier' })).not.toBeInTheDocument();
 });
 
 it('routes Simple agent and role grouping controls through the existing server query', async () => {
@@ -287,6 +288,29 @@ it('routes Simple agent and role grouping controls through the existing server q
   // 2026-11-12), never to Name (A To Z) (2026-12-01).
   expect(sortBeforeGrouping).toBe('activity');
   expect(f.page.mock.calls.at(-1)?.[1].sort).toBe(sortBeforeGrouping);
+});
+
+it('opens the same club Cashier from the authorized player directory', async () => {
+  f.summary.mockResolvedValue({
+    viewer_role: 'owner',
+    capabilities: { can_view_financials: true, can_manage_members: true },
+    counts: { total: 0, online: 0, seated: 0, agents: 0, admins: 0 },
+    page_size: 80,
+  });
+  render(
+    <MemoryRouter initialEntries={['/clubs/kings-club/members']}>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.getByRole('link', { name: 'Cashier' })).toHaveAttribute(
+    'href',
+    '/clubs/kings-club/cashier'
+  );
 });
 
 it('labels lifetime fee criteria Overall while preserving current-week display and query values', async () => {

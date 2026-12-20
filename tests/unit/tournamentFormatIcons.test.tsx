@@ -41,7 +41,7 @@ const ctx = {
   registeredIds: new Set<string>(),
   favoriteIds: new Set<string>(),
 };
-describe('one tournament identity icon beside each headline', () => {
+describe('one tournament identity icon per card', () => {
   it.each([
     [['satellite', 'freeroll', 'pko', 'freezeout'], 'pko'],
     [['freeroll', 'mystery', 'freezeout'], 'mystery'],
@@ -62,6 +62,44 @@ describe('one tournament identity icon beside each headline', () => {
   it('does not infer a type from a title or put tournament icons on cash rows', () => {
     expect(tournamentFormatIcon(event('Satellite Mystery Bounty Freezeout', []))).toBe('standard');
     expect(tournamentFormatIcon(event('Cash', ['bounty'], 'cash'))).toBeNull();
+  });
+  it.each([0, 200])('keeps the progressive KO badge in the lower panel at buy-in %i', (price) => {
+    const entry = tournamentEntry(
+      {
+        ...event('Sunday Special', []).raw,
+        is_pko: true,
+        is_bounty: true,
+        buy_in_amount: price,
+        buy_in_fee: 0,
+        is_rebuy: true,
+      } as LobbyTournamentRow,
+      'mtt'
+    );
+    render(
+      <MemoryRouter>
+        <LobbyTable
+          entries={[entry]}
+          category="MTT"
+          selectedId={null}
+          onSelect={() => {}}
+          onActivate={() => {}}
+          ctx={ctx}
+        />
+      </MemoryRouter>
+    );
+    const scenes = document.querySelectorAll('tr[data-mtt-artwork] .mtt-scene');
+    expect(scenes).toHaveLength(2);
+    for (const scene of scenes) {
+      const panel = scene.querySelector('.lt-mtt-panel')!;
+      expect(panel).toBeInTheDocument();
+      expect(panel.querySelector('[data-tournament-icon="pko"] img')).toHaveAttribute(
+        'src',
+        expect.stringContaining('game-card-icons/progressive-ko-v1.webp')
+      );
+      expect(panel.querySelector('.mtt-scene-gtd')).toBeInTheDocument();
+      expect(panel.querySelector('.mtt-scene-meta')).toBeInTheDocument();
+      expect(panel.querySelector('.mtt-scene-title')).toBeNull();
+    }
   });
   it('puts exactly one accessible identity in both headlines for every tournament kind', () => {
     const entries = [

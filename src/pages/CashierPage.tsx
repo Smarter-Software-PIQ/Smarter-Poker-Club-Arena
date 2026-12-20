@@ -1,3 +1,4 @@
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useRecentRecipients } from '../hooks/useRecentRecipients';
@@ -46,6 +47,7 @@ import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 import { useWalletStore } from '../stores/useWalletStore';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useBridgeRate } from '../hooks/useBridgeRate';
+import { resolveMinCashoutFromSettings } from '../lib/clubMinCashout';
 import { CashoutRefusedError, type CashoutRequest } from '../services/CashoutService';
 import { CASHOUT_NOTE_LIMIT } from '../utils/cashoutNote';
 import { validateCashoutAmount } from '../utils/cashoutAmount';
@@ -399,6 +401,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   const cashoutConfirmationVisible =
     cashoutConfirm.show && isCashoutStartCurrent(cashoutConfirm.start ?? null);
   const [showCashoutModal, setShowCashoutModal] = useState(false);
+  const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
 
   // Send confirmation for high-value transfers (≥10K)
   const [sendConfirm, setSendConfirm] = useState<{
@@ -426,6 +429,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   // lobby quick links) and redirect; only show the empty state if they
   // genuinely have no club.
   const [hasNoClubs, setHasNoClubs] = useState(false);
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(null);
   useEffect(() => {
     if (clubId || !user?.id) return;
     let live = true;
@@ -618,6 +622,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setMessage(null);
     setCashoutConfirm({ show: false, value: 0 });
     setShowCashoutModal(false);
+    setClubMinCashout(null);
     setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
     setLoadingContext(true);
     setContextError(null);
@@ -757,7 +762,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           () =>
             supabase
               .from('clubs')
-              .select('name, union_id')
+              .select('name, union_id, settings')
               .eq('id', resolvedId)
               .maybeSingle()
               .then((r) => r),
@@ -804,7 +809,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
       if (isAgentRole(role) && floatResult?.data?.status && floatResult.data.status !== 'active')
         role = 'player';
       setUserRole(role);
+      setResolvedClubId(resolvedId || null);
       setClubName(clubResult?.data?.name || '');
+      setClubMinCashout(resolveMinCashoutFromSettings(clubResult?.data?.settings));
       setContextError(null);
       // A row that does not exist is a float of zero. A row we could not READ
       // is unknown, and stays null so the pre-flight check below cannot refuse
@@ -831,7 +838,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           () =>
             supabase
               .from('unions')
-              .select('owner_id')
+              .select('owner_id, settings')
               .eq('id', detectedUnionId)
               .maybeSingle()
               .then((r) => r),
@@ -847,6 +854,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           });
         } else {
           setIsUnionOwner(unionData?.owner_id === user.id);
+          setClubMinCashout(
+            resolveMinCashoutFromSettings(clubResult?.data?.settings, unionData?.settings)
+          );
         }
       } else {
         setIsUnionOwner(false);
@@ -2417,6 +2427,11 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   if (!clubId) {
     return (
       <StandardContentLayout className={styles.page}>
+        {hasNoClubs && (
+          <div className="arena-workspace">
+            <PromoChipRulesLink />
+          </div>
+        )}
         <CashierWorkspace
           title="Cashier"
           summary="Move Chips Between Your Club Wallets, Answer Chip Requests, Redeem Tickets And Check Every Ledger Entry."
@@ -2469,6 +2484,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           }
         />
       )}
+      {!embeddedClubId && <PromoChipRulesLink club={clubId} />}
       {/* ── Wallet Display: compact live balances using the cashier directory layout. ── */}
       {!embeddedClubId && user?.id && clubId && (
         <section className={`${styles.walletHeader} arena-case`} aria-label="Wallet Balances">
@@ -2638,13 +2654,15 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             </div>
           )}
 
-          {/* Agent Promo Panel — visible to agents only */}
+          {/* Agent Promo Panel — visible to agents only; receives resolved UUID
+              so opening /clubs/:slug/cashier by club name never sends a slug to
+              agents.club_id, club_members.club_id, or fn_promo_wallet_send(uuid). */}
           {(userRole === 'agent' || userRole === 'super_agent' || userRole === 'sub_agent') &&
-            clubId &&
+            resolvedClubId &&
             user?.id && (
               <AgentPromoPanel
                 actionClassName={styles.wordAction}
-                clubId={clubId}
+                clubId={resolvedClubId}
                 userId={user.id}
                 role={userRole}
                 onDistribute={() => loadBalances(user.id)}
@@ -3414,6 +3432,9 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     <div className="sc-copy">
                       Your Chips Will Be Held In Escrow Until Your Assigned Agent Approves The
                       Cashout.
+                      {clubMinCashout !== null && clubMinCashout > 0 && (
+                        <> Minimum Cash Out Is {formatWalletChips(clubMinCashout)} Chips.</>
+                      )}
                     </div>
                   )}
 
@@ -3691,6 +3712,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           clubId={clubId}
           // Per-club chips, matching what request-cashout.js actually checks.
           currentBalance={myClubChips}
+          minCashout={clubMinCashout}
           onComplete={() => {
             loadBalances(user.id);
             loadPendingCashouts();

@@ -9,6 +9,8 @@ export interface CachedStandingsEntry {
   tournamentId: string;
   activeOnly: boolean;
   includeExactCount: boolean;
+  exactCountKnown: boolean;
+  truncated: boolean;
   columns: ReadonlySet<string>;
   rows: Record<string, unknown>[];
   count: number | null;
@@ -19,6 +21,7 @@ export interface StandingsReadResultLike {
   data: Record<string, unknown>[] | null;
   error: unknown;
   count: number | null;
+  truncated?: boolean;
 }
 
 /** Shared TTL window for passive callers sharing a single tournament standings read. */
@@ -84,7 +87,8 @@ export function readReusableStandingsTtlCache(
     }
     if (entry.tournamentId !== tournamentId) continue;
     if (now - entry.storedAt > maxAgeMs) continue;
-    if (includeExactCount && !entry.includeExactCount) continue;
+    if (entry.truncated) continue;
+    if (includeExactCount && !entry.exactCountKnown) continue;
     if (entry.activeOnly !== activeOnly) {
       if (!(activeOnly && !entry.activeOnly && entry.columns.has('status'))) continue;
     }
@@ -94,6 +98,7 @@ export function readReusableStandingsTtlCache(
       data: projected,
       error: null,
       count: entry.activeOnly === activeOnly ? entry.count : projected.length,
+      truncated: false,
     };
   }
   return null;
@@ -105,9 +110,10 @@ export function writeStandingsTtlCacheEntry(
   activeOnly: boolean,
   includeExactCount: boolean,
   columns: ReadonlySet<string>,
-  result: StandingsReadResultLike
+  result: StandingsReadResultLike,
+  exactCountKnown = includeExactCount
 ): void {
-  if (result.error || !Array.isArray(result.data)) return;
+  if (result.error || !Array.isArray(result.data) || result.truncated) return;
   if (standingsTtlCache.size >= MAX_CACHED_STANDINGS_ENTRIES && !standingsTtlCache.has(key)) {
     const oldestKey = standingsTtlCache.keys().next().value;
     if (oldestKey !== undefined) standingsTtlCache.delete(oldestKey);
@@ -116,6 +122,8 @@ export function writeStandingsTtlCacheEntry(
     tournamentId,
     activeOnly,
     includeExactCount,
+    exactCountKnown,
+    truncated: false,
     columns,
     rows: result.data.map((row) => ({ ...row })),
     count: result.count,

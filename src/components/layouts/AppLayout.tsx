@@ -119,7 +119,18 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
   // SPA navigation does not move browser focus by itself. Put keyboard and
   // screen-reader users at the start of the new page without changing scroll.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => {
+      // Legal deep links focus their named section as soon as the document mounts.
+      const target = document.activeElement;
+      if (
+        focusRouteKey.startsWith('/legal/') &&
+        target?.id &&
+        window.location.hash === '#' + target.id &&
+        mainRef.current?.contains(target)
+      )
+        return;
+      mainRef.current?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, [focusRouteKey]);
 

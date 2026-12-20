@@ -1,0 +1,48 @@
+.arena-workspace a.promo-rules-link.arena-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  margin-block: 6px;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  min-height: 46px;
+  text-decoration: none;
+  color: #f1f5fc;
+  font:
+    700 16px/1.25 'Roboto Condensed',
+    Arial,
+    sans-serif;
+}
+.arena-workspace .promo-rules-link small {
+  text-align: right;
+  color: #74dfff;
+  font-size: 14px;
+}
+.arena-workspace a.promo-rules-link::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: solid #74dfff;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.arena-workspace a.promo-rules-link:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.arena-workspace a.promo-rules-link:active {
+  filter: brightness(0.86);
+}
+@media (max-width: 380px) {
+  .arena-workspace a.promo-rules-link.arena-ledger-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .arena-workspace .promo-rules-link small {
+    grid-row: 2;
+    text-align: left;
+  }
+  .arena-workspace a.promo-rules-link::after {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}

@@ -34,17 +34,28 @@ it('reads one public projection across active games and suppresses incomplete or
   expect(fixture.from).toHaveBeenCalledExactlyOnceWith('tournament_players_public');
   expect(fixture.query.in).toHaveBeenCalledWith('tournament_id', ['a', 'b']);
   expect(fixture.query.in).toHaveBeenCalledWith('status', ['registered', 'playing']);
-  expect(fixture.query.select).toHaveBeenCalledWith('tournament_id, user_id, chips', {
-    count: 'exact',
-  });
+  expect(fixture.query.select).toHaveBeenCalledWith('tournament_id, user_id, chips', undefined);
   for (const response of [
-    { data: rows, count: undefined },
-    { data: rows, count: 10001 },
-    { data: rows, count: null },
-    { data: [rows[0], rows[0]], count: 2 },
-    { data: [rows[0], { ...rows[0], user_id: 'rival', chips: null }], count: 2 },
+    { data: [rows[0], rows[0]], count: null },
+    { data: [rows[0], { ...rows[0], user_id: 'rival', chips: null }], count: null },
   ]) {
     fixture.query.abortSignal.mockResolvedValueOnce(response);
+    expect((await readMyLiveStandings('me', ['a'], signal)).size).toBe(0);
+  }
+  const fullFirstPage = Array.from({ length: 1000 }, (_, i) => ({
+    tournament_id: 'a',
+    user_id: i === 0 ? 'me' : `rival-${i}`,
+    chips: 100,
+  }));
+  for (const pageTwoResponse of [
+    { data: [{ tournament_id: 'a', user_id: 'last', chips: 100 }], count: undefined },
+    { data: [{ tournament_id: 'a', user_id: 'last', chips: 100 }], count: 10001 },
+    { data: [{ tournament_id: 'a', user_id: 'last', chips: 100 }], count: null },
+    { data: [], count: 999 },
+  ]) {
+    fixture.query.abortSignal
+      .mockResolvedValueOnce({ data: fullFirstPage, count: null })
+      .mockResolvedValueOnce(pageTwoResponse);
     expect((await readMyLiveStandings('me', ['a'], signal)).size).toBe(0);
   }
 });
@@ -102,7 +113,7 @@ it('reads only public non-satellite MTT podiums and retains joint winners withou
   expect([...result]).toEqual([['main', ['Alex', 'Lee']]]);
   expect(fixture.query.in).toHaveBeenCalledExactlyOnceWith('tournament_id', ['main']);
   expect(fixture.query.eq).toHaveBeenCalledWith('position', 1);
-  expect(fixture.query.select).toHaveBeenCalledWith('tournament_id, username', { count: 'exact' });
+  expect(fixture.query.select).toHaveBeenCalledWith('tournament_id, username');
 });
 
 it('batches many joined events and pages larger fields without a request for each game', async () => {

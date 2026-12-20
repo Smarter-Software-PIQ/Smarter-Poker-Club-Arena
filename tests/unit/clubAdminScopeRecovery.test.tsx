@@ -206,6 +206,25 @@ describe('Club administration rejects stale operation completion', () => {
     expect(screen.queryByText(/Unsaved Change/)).toBeNull();
     expect(mocks.write).not.toHaveBeenCalled();
   });
+  it('offers Lobby Design only for the current club owner', async () => {
+    mocks.read.mockImplementation(async (id) => {
+      const reply = club(id);
+      if (id === 'club-b') reply.data.owner_id = 'someone-else';
+      return reply;
+    });
+    openSettings();
+    expect(await screen.findByRole('link', { name: 'Lobby Design' })).toHaveAttribute(
+      'href',
+      '#settings-lobby'
+    );
+    expect(document.getElementById('settings-lobby')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Club Beta' }));
+    await waitFor(() =>
+      expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('Club Beta')
+    );
+    expect(screen.queryByRole('link', { name: 'Lobby Design' })).toBeNull();
+    expect(document.getElementById('settings-lobby')).toBeNull();
+  });
   it('reports clipboard denial without claiming the invite was copied', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

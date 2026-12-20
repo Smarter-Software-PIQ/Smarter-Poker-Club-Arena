@@ -51,6 +51,7 @@ import {
   refuseFlood,
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
+import { isTrustedProxyPeer } from './trustedProxyPeer.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -252,16 +253,23 @@ export function framePlatformOf(raw: unknown): ClientDevicePlatform | null {
 }
 
 // Round 70 + 67/190 + Wave Q hardening: extract real client IP.
-// Only trust x-forwarded-for when the direct TCP peer is a trusted local proxy
-// (Caddy on loopback: 127.0.0.1, ::1, ::ffff:127.0.0.1, ::ffff:7f00:1), and
+// Only trust x-forwarded-for when the direct TCP peer is the host's own proxy
+// (loopback, or the container's Docker gateway: see trustedProxyPeer.ts), and
 // read the RIGHTMOST hop added by the trusted proxy rather than the
-// attacker-controllable leftmost hop. On direct non-loopback connections,
-// ignore x-forwarded-for completely and return socket.remoteAddress.
-export function extractClientIp(req: IncomingMessage): string | null {
+// attacker-controllable leftmost hop. On any other connection, ignore
+// x-forwarded-for completely and return socket.remoteAddress.
+//
+// A trusted proxy that named no client returns null, never its own address:
+// the proxy's address is everybody's address, and handing it out is what made
+// every player look like one person from 2026-12-12 to 2026-12-18.
+export function extractClientIp(
+  req: IncomingMessage,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): string | null {
   const sockAddr =
     (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress?.trim() ||
     null;
-  if (sockAddr && isLoopbackAddress(sockAddr)) {
+  if (sockAddr && isTrustedPeer(sockAddr)) {
     const fwd = req.headers['x-forwarded-for'];
     const rawChain = typeof fwd === 'string' ? fwd : Array.isArray(fwd) ? fwd.join(',') : '';
     if (rawChain.length > 0) {
@@ -273,20 +281,25 @@ export function extractClientIp(req: IncomingMessage): string | null {
         return parts[parts.length - 1]!;
       }
     }
+    return null;
   }
   return sockAddr;
 }
 
 /**
- * Loopback and the 'unknown' placeholder are what we see when the proxy did not
- * forward a real client address. Two players must never be treated as sharing a
- * connection just because we failed to learn either of their addresses.
+ * Loopback, the trusted proxy gateway itself, and the 'unknown' placeholder
+ * are what we see when the proxy did not forward a real client address. Two
+ * players must never be treated as sharing a connection just because we failed
+ * to learn either of their addresses.
  */
-export function isUsableClientIp(ip: string | null | undefined): ip is string {
+export function isUsableClientIp(
+  ip: string | null | undefined,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): ip is string {
   if (typeof ip !== 'string') return false;
   const trimmed = ip.trim().toLowerCase();
   if (!trimmed || trimmed === 'unknown') return false;
-  return !isLoopbackAddress(trimmed);
+  return !isLoopbackAddress(trimmed) && !isTrustedPeer(trimmed);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -431,6 +444,8 @@ interface ConnectionState {
    */
   isMux?: boolean;
   subs?: Map<string, HubSubscriber | symbol>;
+  /** Bounded per-table focus preferences (`SET_TABLE_FOCUS`) on this mux connection. */
+  focusPrefs?: Map<string, boolean>;
 }
 
 /** Mux cap — matches the client's 4-table device cap. */
@@ -934,8 +949,8 @@ export class EngineWebSocketServer {
         return;
       }
 
-      // Round 67/190: capture client IP from x-forwarded-for chain (Caddy
-      // proxies upstream so socket.remoteAddress is always 127.0.0.1).
+      // Round 67/190: capture client IP from x-forwarded-for chain (the TCP
+      // peer is always the host's proxy, never the player).
       const clientIp = extractClientIp(req);
       const deviceFingerprint = extractDeviceFingerprint(req, url);
 
@@ -1162,6 +1177,7 @@ export class EngineWebSocketServer {
     let touched = 0;
     for (const conn of [...this.connections.values()]) {
       if (conn.isMux) {
+        conn.focusPrefs?.delete(tableId);
         if (!conn.subs?.has(tableId)) continue;
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
@@ -1174,6 +1190,10 @@ export class EngineWebSocketServer {
         touched++;
       }
     }
+    // Reclaim hub room snapshot/eventSeqs/aliasBook and collusion seat map for
+    // ended Lightning pool sessions once all sockets on `tableId` are retired.
+    this.collusionGuard?.releaseTable?.(tableId);
+    this.hub.dropTable?.(tableId);
     return touched;
   }
 
@@ -1434,6 +1454,7 @@ export class EngineWebSocketServer {
       deviceFingerprint,
       isMux: true,
       subs: new Map(),
+      focusPrefs: new Map(),
     };
     this.connections.set(ws, conn);
     const privateSend = new AuthorizedPrivateSend({
@@ -1761,6 +1782,7 @@ export class EngineWebSocketServer {
       const subscriber: HubSubscriber = {
         id: `${conn.id}:${tableId}`,
         userId: conn.userId,
+        focused: conn.focusPrefs?.get(tableId) ?? true,
         get readyState() {
           return ws.readyState;
         },
@@ -1855,6 +1877,7 @@ export class EngineWebSocketServer {
       ts?: unknown;
       token?: unknown;
       visibilitySeq?: unknown;
+      focused?: unknown;
     }
   ): void {
     const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
@@ -1889,11 +1912,31 @@ export class EngineWebSocketServer {
         return;
       case 'UNSUBSCRIBE': {
         if (!tableId || !conn.subs) return;
+        conn.focusPrefs?.delete(tableId);
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
         if (sub && typeof sub !== 'symbol') {
           this.hub.unsubscribe(tableId, sub);
           this.notifyDisconnectIfLast(tableId, conn.userId);
+        }
+        return;
+      }
+      case 'SET_TABLE_FOCUS': {
+        if (!tableId || !TABLE_UUID_RE.test(rawTableId) || !conn.subs) return;
+        if (typeof msg.focused !== 'boolean') return;
+        const sub = conn.subs.get(tableId);
+        if (!sub) return;
+        if (
+          conn.focusPrefs &&
+          (conn.focusPrefs.has(tableId) || conn.focusPrefs.size < MUX_MAX_TABLES)
+        ) {
+          if (msg.focused) conn.focusPrefs.delete(tableId);
+          else conn.focusPrefs.set(tableId, false);
+        }
+        if (typeof sub !== 'symbol') {
+          sub.focused = msg.focused;
+          this.hub.setSubscriberFocus?.(tableId, sub, msg.focused);
+          if (msg.focused) this.notifyAlive(tableId, conn.userId);
         }
         return;
       }
@@ -1992,6 +2035,7 @@ export class EngineWebSocketServer {
           platform?: unknown;
           hand_id?: unknown;
           visibilitySeq?: unknown;
+          focused?: unknown;
         }
       );
       return;
@@ -2072,6 +2116,7 @@ export class EngineWebSocketServer {
     });
     if (conn.isMux) {
       this.connections.delete(ws);
+      conn.focusPrefs?.clear();
       if (conn.subs) {
         const settledTableIds: string[] = [];
         for (const [tableId, sub] of conn.subs) {

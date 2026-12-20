@@ -104,6 +104,17 @@ describe('tournament-entry ticket client service', () => {
     mockUuid.mockReturnValue('00000000-0000-4000-8000-000000000001');
   });
 
+  it('retains the funding flag from the exact ticket selector', async () => {
+    mockRpc.mockResolvedValue({
+      data: { ok: true, ticket_id: 'promo', ticket_value: '25', promo_chip_buy_in: true },
+    });
+    await expect(tournamentService.findTournamentEntryTicket('tournament-1')).resolves.toEqual({
+      id: 'promo',
+      value: 25,
+      promoChipBuyIn: true,
+    });
+  });
+
   it.each([null, 'ticket-1'])(
     'checks a private late MTT grant before any admission with ticket %s',
     async (ticket) => {

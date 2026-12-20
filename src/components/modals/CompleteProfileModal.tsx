@@ -37,10 +37,10 @@ import styles from './CompleteProfileModal.module.css';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import {
-  DEFAULT_POKER_AVATAR_URL,
+  assignedPokerAvatar,
   handleAvatarImageError,
   getAvatarWithFallback,
-  isLegacyLetterAvatarSvg,
+  missingPokerAvatar,
 } from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
 import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
@@ -145,7 +145,6 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
   const [isCheckingAlias, setIsCheckingAlias] = useState(false);
 
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
-  const [generatedFallbackUrl, setGeneratedFallbackUrl] = useState<string | null>(null);
 
   const checkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Each availability question is numbered; only the newest answer is shown. */
@@ -175,14 +174,10 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   useEffect(() => {
     if (isOpen) {
-      if (user && (!user.avatar_url || isLegacyLetterAvatarSvg(user.avatar_url))) {
-        setGeneratedFallbackUrl(DEFAULT_POKER_AVATAR_URL);
-      }
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
     } else {
       setMounted(false);
-      setGeneratedFallbackUrl(null);
       setIsSuccess(false);
       aliasTouchedRef.current = false;
       realNameTouchedRef.current = false;
@@ -277,8 +272,8 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
   if (!isOpen || !user) return null;
 
   const storedAvatar =
-    user.avatar_url && !isLegacyLetterAvatarSvg(user.avatar_url) ? user.avatar_url : null;
-  const currentAvatar = storedAvatar || generatedFallbackUrl;
+    user.avatar_url && !missingPokerAvatar(user.avatar_url) ? user.avatar_url : null;
+  const currentAvatar = storedAvatar || assignedPokerAvatar(user.id);
   const hasAvatar = !!currentAvatar;
 
   const handleRandomize = () => {
@@ -546,7 +541,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
       <AvatarGallery
         userId={user.id}
-        currentAvatarUrl={currentAvatar || DEFAULT_POKER_AVATAR_URL}
+        currentAvatarUrl={currentAvatar}
         /* 2026-09-05: this was `user.vip_level !== 'bronze'`. vip_level is
            profiles.tier, which is 'Newcomer' on every row, so the comparison
            was true for all 1,310 accounts and the VIP avatar collection was
@@ -556,7 +551,6 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
         onClose={() => setShowAvatarGallery(false)}
         onAvatarChanged={(newUrl) => {
           setUser({ ...user, avatar_url: newUrl });
-          setGeneratedFallbackUrl(null); // Clear fallback so they strictly use their chosen one
         }}
       />
     </>

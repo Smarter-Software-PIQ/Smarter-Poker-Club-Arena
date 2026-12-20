@@ -4,7 +4,7 @@ import { writeClipboard } from '../lib/share';
  *  CLUB SETTINGS PAGE - Club Configuration
  */
 
-import { useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
+import { Suspense, useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
 import { isClubStaff, type ClubRole } from '../types/clubRoles';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -21,7 +21,9 @@ import BBJThresholdPanel from '../components/bbj/BBJThresholdPanel';
 import SecondFactorSettings from '../components/security/SecondFactorSettings';
 import ClubStaffTwoFactorRule from '../components/security/ClubStaffTwoFactorRule';
 import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
+import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import {
   PLAYER_HUD_CLUB_SWITCH_LABEL,
@@ -37,6 +39,10 @@ import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useIsMounted } from '../hooks/useIsMounted';
+import {
+  CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  compressImageForUpload,
+} from '../utils/compressImageForUpload';
 import '../components/common/ButtonSpinner.css';
 import './ClubSettingsPage.css';
 
@@ -198,6 +204,8 @@ interface ClubSettings {
   spins_enabled: boolean;
 }
 
+const ClubLobbyDesigner = lazyWithRetry(() => import('../components/club/ClubLobbyDesigner'));
+
 export default function ClubSettingsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -259,6 +267,20 @@ export default function ClubSettingsPage() {
     setRakeCapText(settings.rake_cap < 0 ? '' : String(settings.rake_cap));
   }, [settings.rake_cap]);
   const [isOwner, setIsOwner] = useState(false);
+  const lobbyPanel = useRef<HTMLDetailsElement>(null);
+  const [editingLobby, setEditingLobby] = useState(false);
+  useEffect(() => {
+    if (
+      !loading &&
+      isOwner &&
+      clubUUID &&
+      window.location.hash === '#settings-lobby' &&
+      lobbyPanel.current
+    ) {
+      lobbyPanel.current.open = true;
+      lobbyPanel.current.scrollIntoView({ block: 'start' });
+    }
+  }, [loading, isOwner, clubUUID]);
   const originalSettings = useRef<ClubSettings | null>(null);
   // Bumped every time originalSettings.current is reassigned. changedFields
   // reads a ref, so without this a silent rebaseline (tab focus, realtime)
@@ -414,6 +436,7 @@ export default function ClubSettingsPage() {
     setSaving(false);
     setClubNumericId(null);
     setResolvedClubIdentity(null);
+    setEditingLobby(false);
     setClubCode(null);
     setIsOwner(false);
     setUserRole('player');
@@ -1006,17 +1029,20 @@ export default function ClubSettingsPage() {
       let newLogoUrl: string | null = null;
       if (logoToUpload) {
         const resolvedId = ownerClubUUID;
-        const ext = logoToUpload.file.type.includes('png')
+        const preparedLogo = await compressImageForUpload(logoToUpload.file, {
+          maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+        });
+        const ext = preparedLogo.type.includes('png')
           ? 'png'
-          : logoToUpload.file.type.includes('webp')
+          : preparedLogo.type.includes('webp')
             ? 'webp'
-            : logoToUpload.file.type.includes('gif')
+            : preparedLogo.type.includes('gif')
               ? 'gif'
               : 'jpg';
         const path = `club-logos/${resolvedId}-${Date.now()}.${ext}`;
         const { error: uploadErr } = await supabase.storage
           .from('club-assets')
-          .upload(path, logoToUpload.file, { contentType: logoToUpload.file.type });
+          .upload(path, preparedLogo, { contentType: preparedLogo.type || logoToUpload.file.type });
         if (uploadErr) throw uploadErr;
         uploadedPath = path;
         newLogoUrl =
@@ -1446,6 +1472,16 @@ export default function ClubSettingsPage() {
       />
       <nav aria-label="Settings Sections" className="arena-switch arena-ops-keys settings-anchors">
         <a href="#settings-identity">Identity</a>
+        {isOwner && clubUUID && user && (
+          <a
+            href="#settings-lobby"
+            onClick={() => {
+              if (lobbyPanel.current) lobbyPanel.current.open = true;
+            }}
+          >
+            Lobby Design
+          </a>
+        )}
         <a href="#settings-privacy">Joining Policy</a>
         <a href="#settings-sharing">Invites</a>
         {canSeeAuditLog && <a href="#settings-history">Activity</a>}
@@ -1712,6 +1748,30 @@ export default function ClubSettingsPage() {
           </div>
         </section>
 
+        {isOwner && clubUUID && user && (
+          <details
+            key={`${settingsScope}:${clubUUID}`}
+            ref={lobbyPanel}
+            id="settings-lobby"
+            className="arena-case arena-ops-case"
+            onToggle={(event) => {
+              if (event.currentTarget.open) setEditingLobby(true);
+            }}
+          >
+            <summary className="arena-ledger-row">Lobby Design · Header &amp; Cash Games</summary>
+            {editingLobby && (
+              <Suspense fallback={<p role="status">Loading Lobby Design...</p>}>
+                <ClubLobbyDesigner
+                  clubId={clubUUID}
+                  ownerId={user.id}
+                  clubName={savedClubName}
+                  clubNumber={clubNumericId}
+                />
+              </Suspense>
+            )}
+          </details>
+        )}
+
         {/* Privacy */}
         <section className="settings-section arena-case arena-ops-case">
           <h3 id="settings-privacy" className="arena-section-title">
@@ -1942,6 +2002,10 @@ export default function ClubSettingsPage() {
         {/* HIT AND RUN (owner 2026-11-06): the club's hand count before
             leaving. The database decides who may change it. */}
         {clubUUID && <ClubHandCountPanel clubId={clubUUID} />}
+
+        {/* MINIMUM CASH OUT (owner 2026-12-19): 50-chip Midway Union standard,
+            configurable per club by club owners, co-owners and admins. */}
+        {clubUUID && <ClubMinCashoutPanel clubId={clubUUID} />}
 
         {/* THE SMARTER HUD whole-club switch (lane HUD-OPS, 2026-12-05): stored
             under clubs.id in player_hud_table_switches; overrides every cash game,

@@ -513,7 +513,12 @@ export default async function globalSetup(config: FullConfig) {
          that sets E2E_UNION_CLUB_ID takes it, so no other suite's account
          shape changes. */
       const unionClub = process.env.E2E_UNION_CLUB_ID;
-      if (unionClub) {
+      // The live fixture can be the very same union club. The public
+      // membership proof above already committed and dismissed its entry
+      // message. Opening that route again races the member redirect.
+      if (unionClub === assignedClub) {
+        console.log('[global-setup] assigned club already proves union membership scope.');
+      } else if (unionClub) {
         observation.stage('union-membership');
         const joined = await ensureClubMembership(page, baseURL, process.env.E2E_UNION_CLUB_ID);
         console.log(

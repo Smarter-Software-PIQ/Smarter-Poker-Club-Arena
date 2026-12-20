@@ -57,7 +57,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
   background-size: 100.814% auto;
   background-repeat: no-repeat;
 }
@@ -94,7 +94,7 @@
   filter: grayscale(1) brightness(1.3);
 }
 .has-premium-chassis tbody tr.is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tbody tr.is-featured::after {
   display: none !important;
@@ -193,28 +193,28 @@
   width: 7.5%;
   height: 7.5cqw;
   margin: 0;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/standard.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/standard-opt-v1.webp');
   background-size: contain;
   background-repeat: no-repeat;
   background-position: center;
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='bounty'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/bounty.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/bounty-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='freezeout'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freezeout.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freezeout-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='satellite'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/satellite.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/satellite-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='freeroll'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freeroll.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/freeroll-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] .lt-lightning-icon,
 .has-premium-chassis [data-game-heading] [data-tournament-icon='lightning'],
 .has-premium-chassis [data-game-heading] [data-tournament-icon='hyper'],
 .has-premium-chassis [data-game-heading] [data-tournament-icon='turbo'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/lightning-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] .lt-tournament-icon svg,
 .has-premium-chassis [data-game-heading] .lt-lightning-icon svg {
@@ -542,7 +542,7 @@
   min-height: 0 !important;
   margin-block: 1.5cqw 0.5cqw;
   border: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider.png') center
+  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider-opt-v1.webp') center
     calc(50% - 0.625cqw) / 100% auto no-repeat !important;
   box-shadow: none !important;
 }
@@ -732,10 +732,10 @@
 }
 
 .has-premium-chassis [data-game-heading] [data-tournament-icon='deepstack'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/deepstack.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/deepstack-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading] [data-tournament-icon='rebuy'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/rebuy.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/rebuy-opt-v1.webp');
 }
 .has-premium-chassis [data-game-heading][data-kind='spin'] [data-tournament-icon] {
   background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/spin-rotor.png');
@@ -979,18 +979,18 @@
    a longer title increases the heading's height. */
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::before,
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
 }
 .has-premium-chassis
   tbody
   tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin']).is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='standard'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='bounty'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/bounty.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/bounty-opt-v1.webp');
   /* Keep the approved standalone emblem centered in its bay, but make its
      bag silhouette and silver currency mark legible at phone scale. */
   top: 2.2cqw;
@@ -1000,23 +1000,23 @@
   filter: brightness(1.35);
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='freezeout'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freezeout.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freezeout-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='satellite'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/satellite.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/satellite-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='freeroll'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/freeroll-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='deepstack'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/deepstack.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/deepstack-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='rebuy'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/rebuy.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/rebuy-opt-v1.webp');
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='turbo'],
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='hyper'] {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning-opt-v1.webp');
 }
 
 /* Reuse the original 202px square chip crop from the 1983x793 master.
@@ -1036,7 +1036,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
   background-size: 981.683168% auto;
   background-position: 7.074677% 31.472081%;
   background-repeat: no-repeat;
@@ -1129,7 +1129,7 @@
   left: 7.65%;
   width: 7.5%;
   height: 7.5cqw;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/lightning-opt-v1.webp');
 }
 .lt-format-badge {
   display: block;
@@ -1178,23 +1178,23 @@
 /* Complete chips sit on the blank emblem master, so symbol and ring share one centre. */
 .has-premium-chassis tbody tr[data-kind='cash']::before,
 .has-premium-chassis tbody tr[data-kind='cash']::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
 }
 .has-premium-chassis tbody tr[data-kind='cash'].is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured.png');
+  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
 }
 .has-premium-chassis tr[data-game-heading][data-kind='cash'] .lt-tournament-icon {
   top: calc((var(--cash-heading-height, 14.34cqw) - 14.34cqw) / 2);
   left: 3.9%;
   width: 15%;
   height: 15cqw;
-  background-image: url('/game-card-icons/classic-spade-chip-v1.png');
+  background-image: url('/game-card-icons/classic-spade-chip-v1-opt-v1.webp');
   filter: grayscale(1);
 }
 .has-premium-chassis
   tr[data-game-heading][data-kind='cash'][data-lightning-format='true']
   .lt-tournament-icon {
-  background-image: url('/game-card-icons/lightning-chip-v1.png');
+  background-image: url('/game-card-icons/lightning-chip-v1-opt-v1.webp');
   filter: none;
 }
 /* Owner ruling, November 14, 2026: "ALL LIMIT GAMES SHOULD HAVE THERE 'OWN
@@ -1203,7 +1203,7 @@
 .has-premium-chassis
   tr[data-game-heading][data-kind='cash'][data-limit-format='true']
   .lt-tournament-icon {
-  background-image: url('/game-card-icons/fixed-limit-chip-v1.png');
+  background-image: url('/game-card-icons/fixed-limit-chip-v1-opt-v1.webp');
   filter: grayscale(1);
 }
 
@@ -1357,8 +1357,8 @@
   flex-wrap: wrap;
   gap: 8px;
   font-size: clamp(12px, 2.6cqw, 16px);
-  color: #f6cd81;
-  background: #06111d;
+  color: #d8eaff;
+  font-weight: 700;
 }
 .has-premium-chassis .lt-mtt-context > strong {
   color: #77f7c9;
@@ -1366,76 +1366,6 @@
 .has-premium-chassis .lt-mtt-context > .lt-heading-badges {
   position: static;
   margin: 0;
-}
-
-/* Retain the board's explicit format emblem and freeroll subtitle, but let
-   the new artwork wrap long names instead of cropping the old plaque. */
-.has-premium-chassis
-  tr[data-mtt-artwork]
-  .mtt-scene-copy
-  > :is(.compact-lobby__title, .lt-name__line1) {
-  display: contents;
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene:has(.mtt-medallion, .mtt-badge) {
-  --mtt-object-clearance: clamp(54px, 26cqi, 108px);
-}
-/* Keep the icon clear even when a long name wraps on a wide card. */
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
-  padding-top: max(min(14cqi, 76px), var(--mtt-object-clearance, 0px));
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-icon {
-  position: absolute;
-  inset: min(2cqi, 10px) auto auto 3%;
-  /* The scene height caps on tablet and desktop. Cap the matching emblem
-     as well, keeping clear of a two-line title and the free-buy subtitle. */
-  width: min(10cqi, 54px);
-  height: min(10cqi, 54px);
-  margin: 0;
-}
-.has-premium-chassis
-  tr[data-mtt-artwork]
-  .mtt-scene:has(.mtt-badge--logoUrl)
-  .mtt-scene-copy
-  .lt-tournament-icon {
-  left: 22%;
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__name {
-  position: static;
-  display: contents;
-  text-align: center;
-  text-shadow: none;
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .premium-lobby-title-fit {
-  width: auto;
-  white-space: normal;
-  transform: none;
-  overflow: visible;
-  font-size: clamp(19px, 8cqi, 46px);
-}
-.has-premium-chassis
-  tr[data-mtt-artwork]
-  .mtt-scene-copy
-  .premium-lobby-title-fit:not([data-length='short']) {
-  font-size: clamp(16px, 5.5cqi, 30px);
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__format {
-  margin-block: 2px;
-  font-size: clamp(12px, 3cqi, 17px);
-  line-height: 1.2;
-  white-space: normal;
-  color: #abdcff;
-}
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__guarantee {
-  position: static;
-  display: block;
-  width: auto;
-  height: auto;
-  font:
-    italic 1000 clamp(14px, 5.2cqi, 29px)/1.1 Arial,
-    sans-serif;
-  background: linear-gradient(#fff9d0 15%, #ffd25b 55%, #f9a520 83%);
-  background-clip: text;
-  -webkit-background-clip: text;
 }
 
 /* CompactLobbyRows can load after the chassis and reset tbody to a native
@@ -1450,45 +1380,147 @@
   display: block;
 }
 
-/* Reserve the foot of the same scene for the live row. Both table layouts
-   retain their sort and action handlers. Seat-first plaques stay separate. */
+/* The artwork is the first grid track only. The second is an opaque panel.
+   The two boards share the same live controls in the following table row. */
 .has-premium-chassis {
-  --scene-footer: clamp(58px, 12cqw, 84px);
-  --scene-star: clamp(48px, 11cqw, 80px);
+  --scene-footer: clamp(50px, 11.5cqw, 76px);
+  --scene-summary: clamp(46px, 13.5cqw, 88px);
+  --scene-emblem: min(26cqw, 174px);
+  --scene-star: clamp(46px, 10cqw, 72px);
+  --scene-gutter: min(3cqw, 20px);
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene {
-  padding-bottom: var(--scene-footer);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  background: linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c);
+  box-shadow: none;
 }
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
-  padding-bottom: clamp(7px, 1.8cqi, 12px);
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy,
+.has-premium-chassis .lt-mtt-panel > :is(.compact-lobby__title, .lt-name__line1) {
+  display: contents;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > img[src],
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-overlay,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-badge,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-medallion,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene::before,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
+  grid-area: 1 / 1 / 2 / 2;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > img[src],
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-overlay,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene::before,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px 10px 0 0;
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
-  background:
-    linear-gradient(0deg, #020c1cf5, #031128ce var(--scene-footer), #02081cbc 40%, transparent 88%),
-    radial-gradient(
-      ellipse at var(--scene-x, 30%) var(--scene-y, 35%),
-      color-mix(in srgb, var(--scene-tone, #358bea) 22%, transparent),
-      transparent 55%
-    );
+  background: linear-gradient(0deg, #010511db, #03091644 38%, transparent 72%);
+  box-shadow: none;
 }
-.has-premium-chassis tr[data-mtt-artwork] .lt-mtt-context {
-  background: transparent;
-  font-weight: 700;
-  text-shadow: 0 1px 3px #000;
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene:has(.mtt-medallion, .mtt-badge) {
+  --mtt-object-clearance: clamp(54px, 26cqi, 108px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__name {
+  grid-area: 1 / 1 / 2 / 2;
+  position: static;
+  display: flex;
+  width: auto;
+  height: auto;
+  min-height: clamp(110px, 35cqi, 220px);
+  padding: var(--mtt-object-clearance, 6cqi) 2.5cqi 2cqi;
+  align-items: flex-start;
+  justify-content: flex-end;
+  text-align: left;
+  text-shadow: none;
+  row-gap: 2px;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .premium-lobby-title-fit {
+  width: auto;
+  white-space: normal;
+  transform: none;
+  overflow: visible;
+  font-size: clamp(19px, 6.4cqi, 40px);
+  background-image: linear-gradient(#fff, #f4f7fc);
+  text-align: left;
+}
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  .mtt-scene-copy
+  .premium-lobby-title-fit:not([data-length='short']) {
+  font-size: clamp(16px, 5.5cqi, 34px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__format {
+  margin-inline: 0.18em;
+  font:
+    italic 800 clamp(12px, 3cqi, 20px)/1.2 Arial,
+    sans-serif;
+  white-space: normal;
+  color: #f5f9ff;
+  overflow: visible;
+}
+.has-premium-chassis .lt-mtt-panel {
+  grid-area: 2 / 1;
+  display: grid;
+  grid-template-columns: var(--scene-emblem) minmax(0, 1fr);
+  grid-template-rows: minmax(var(--scene-summary), auto) var(--scene-footer);
+  padding-right: var(--scene-gutter);
+  background: #001025;
+  border-top: 1px solid #669bdb;
+  border-radius: 0 0 10px 10px;
+  text-align: left;
+}
+.has-premium-chassis tr[data-mtt-artwork] .lt-mtt-panel .lt-tournament-icon {
+  grid-area: 1 / 1 / 3;
+  place-self: center;
+  position: static;
+  width: 79%;
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+}
+.has-premium-chassis .lt-mtt-summary {
+  grid-area: 1 / 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 3px var(--scene-star) 3px 0;
+  border-bottom: 1px solid #48baff;
+}
+.has-premium-chassis tr[data-mtt-artwork] .lt-mtt-summary .lt-tournament-heading__guarantee {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  text-align: left;
+  font:
+    italic 1000 clamp(14px, 5.2cqi, 32px)/1.15 Arial,
+    sans-serif;
+  letter-spacing: -0.03em;
+  color: #fff;
+  background: linear-gradient(#e1f8ff 10%, #75d2ff 54%, #319efa 90%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  filter: none;
+}
+.has-premium-chassis .lt-mtt-summary .mtt-scene-meta {
+  padding-left: 0.15em;
+  font:
+    700 clamp(12px, 3.3cqi, 21px)/1.15 Arial,
+    sans-serif;
+  margin-top: 1px;
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] {
   --premium-card-body-height: var(--scene-footer);
-  grid-template-columns: 34fr 23fr 37fr var(--scene-star);
-  margin-top: calc(-1 * var(--scene-footer));
-  background: linear-gradient(
-      90deg,
-      transparent 3%,
-      #84cbff88 28%,
-      white 50%,
-      #84cbff88 72%,
-      transparent 97%
-    )
-    top center / 100% 1px no-repeat !important;
+  grid-template-columns: 35fr 24fr 41fr;
+  margin-top: calc(-1 * var(--scene-footer) - 2px);
+  margin-bottom: 2px;
+  box-sizing: border-box;
+  padding-inline: calc(var(--scene-emblem) + 2px) calc(var(--scene-gutter) + 2px) !important;
+  background: transparent !important;
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]::before,
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]::after,
@@ -1505,23 +1537,30 @@
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Entries'] {
   grid-column: 2;
+  background:
+    linear-gradient(#43afff, #43afff) left center / 1px 55% no-repeat,
+    linear-gradient(#43afff, #43afff) right center / 1px 55% no-repeat !important;
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Status'] {
   grid-column: 3;
 }
-.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td.lt-col-fav {
-  grid-column: 4;
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-statuscell {
+  align-items: flex-end;
 }
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td.lt-col-fav,
 .compact-lobby.has-premium-chassis
   tbody
   tr[data-mtt-artwork]
   + tr[data-id]
   > td:first-child
   > .lt-fav {
-  top: 50%;
+  position: absolute;
+  top: calc(var(--scene-summary) * -0.5);
   left: auto;
-  right: 0;
-  width: var(--scene-star);
+  right: 2px;
+  width: var(--scene-star) !important;
+  height: 46px !important;
+  transform: translateY(-50%);
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav svg {
   width: clamp(23px, 5cqw, 33px);
@@ -1529,7 +1568,7 @@
   filter: drop-shadow(0 1px 4px #46adff99);
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
-  color: #ffda7b;
+  color: #69cfff;
 }
 .compact-lobby.has-premium-chassis
   tbody
@@ -1551,6 +1590,22 @@
     italic 800 clamp(12px, 3.5cqw, 21px)/1.1 Arial,
     sans-serif;
   color: white;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-name__meta {
+  justify-content: flex-start;
+  width: 100%;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-name__metapart {
+  max-width: 100%;
+}
+/* Details owns the two right-hand columns. Its click center must stay
+   clear of the independently tappable clock, including on narrow phones. */
+.compact-lobby.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .compact-lobby__open {
+  grid-area: 1 / 2 / 2 / 4;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock {
+  align-items: flex-start;
+  text-align: left;
 }
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock__label,
 .has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Entries']::before {
@@ -1574,7 +1629,7 @@
   + tr[data-id]
   .premium-lobby-clock:not([data-clock-tone='late'])
   .premium-lobby-clock__value {
-  color: #ffdb7d;
+  color: #fff;
 }
 .has-premium-chassis
   tbody
@@ -1592,8 +1647,14 @@
   > td[data-label='Status']
   .lt-status {
   color: #f0f8ff !important;
+  background: linear-gradient(#075eda, #00227d) !important;
+  border: 1px solid #2185ff !important;
+  border-radius: 2em !important;
+  padding: 0.27em 0.42em !important;
+  max-width: 100% !important;
+  text-align: center;
   font:
-    italic 800 clamp(12px, 3.35cqw, 23px)/1.12 Arial,
+    italic 800 clamp(11px, 3cqw, 20px)/1.12 Arial,
     sans-serif !important;
   text-shadow: 0 1px 6px #2789d6;
   white-space: normal;
@@ -1610,11 +1671,500 @@
   box-shadow: 0 0 7px currentColor;
 }
 
-/* The illustrated emblem caps at 54px even on large screens. */
 .has-premium-chassis tr[data-mtt-artwork] .lt-rebuy-addon-art {
-  height: 66%;
+  height: 100%;
 }
 .has-premium-chassis tr[data-mtt-artwork] .lt-rebuy-addon-caption {
-  font-size: min(1.75cqi, 9px);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+
+/* The photo, price strip and statistics share one frame. The second, interactive
+   row reserves the last two tracks, just as on the illustrated MTT board. */
+.has-premium-chassis {
+  --panel-price: clamp(44px, 6.6cqw, 54px);
+  --panel-stats: clamp(47px, 9.4cqw, 68px);
+  --panel-height: calc(var(--panel-price) + var(--panel-stats));
+  --panel-favorite: max(44px, 10%);
+}
+[data-board-scene='vegas-strip'] {
+  --panorama: url('./console-art/vegas-strip.webp');
+}
+[data-board-scene='vegas-fountains'] {
+  --panorama: url('./console-art/vegas-fountains.webp');
+}
+[data-board-scene='vegas-lounge'] {
+  --panorama: url('./console-art/vegas-lounge.webp');
+}
+[data-board-scene='vegas-suite'] {
+  --panorama: url('./console-art/vegas-suite.webp');
+}
+[data-board-scene='sit-blue'] {
+  --panorama: url('./console-art/sit-blue.webp');
+}
+[data-board-scene='sit-green'] {
+  --panorama: url('./console-art/sit-green.webp');
+}
+[data-board-scene='satellite-orbit'] {
+  --panorama: url('./console-art/satellite-orbit.webp');
+}
+[data-board-scene='satellite-sky'] {
+  --panorama: url('./console-art/satellite-sky.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene] {
+  --banner: max(52px, 11cqw);
+  --emblem: url('./console-art/cash-spade.webp');
+  position: relative;
+  margin-top: 7px;
+  height: calc(var(--banner) + var(--panel-height)) !important;
+  border-radius: 11px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1.5px #bbc7d8 !important;
+  background: linear-gradient(110deg, #05162a, #010912 68%, #041326) !important;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-tournament-heading] {
+  --banner: max(
+    60px,
+    13cqw,
+    calc(
+      var(--tournament-title-size) * var(--tournament-title-lines) * 1.12 +
+        var(--tournament-format-space) + 13px
+    )
+  );
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-board-scene]:has(.lt-heading-badges:not(:empty)) {
+  height: calc(var(--banner) + var(--panel-height) + max(22px, 4cqw)) !important;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene]::before {
+  inset: 1.5px 1.5px var(--panel-height);
+  background:
+    linear-gradient(90deg, #000b, #0007 38%, transparent 74%),
+    var(--panorama) center/100% 100% no-repeat;
+  filter: none;
+  border-bottom: 1px solid #45c4ff;
+  border-radius: 10px 10px 0 0;
+}
+/* Preserve the chip proportions and reserve the dark left side for the stakes. */
+.has-premium-chassis tbody tr[data-game-heading][data-kind='spin'][data-board-scene]::before {
+  background:
+    linear-gradient(90deg, #010814 30%, #010814b8 56%, transparent 78%),
+    var(--panorama) right var(--spin-focus) / auto var(--spin-size, 145%) no-repeat #010814;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene]::after {
+  display: none !important;
+}
+.has-premium-chassis tbody tr[data-board-scene][data-game-heading] .lt-tournament-heading__name {
+  inset: 0 auto var(--panel-height) 4%;
+  height: auto;
+  width: 72%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: max(2.5px, 0.65cqw);
+  text-shadow:
+    0 2px 3px #000,
+    0 0 6px #000;
+}
+.has-premium-chassis tbody tr[data-board-scene] .premium-lobby-title-fit {
+  align-self: flex-start;
+  margin: 0;
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  color: #fff;
+  letter-spacing: 0.01em;
+}
+.has-premium-chassis tbody tr[data-board-scene][data-kind='cash'] .premium-lobby-title-fit {
+  text-align: left;
+  font-size: calc(clamp(20px, 5.65cqw, 44px) * var(--fit, 1));
+}
+.has-premium-chassis tbody tr[data-board-scene] .lt-tournament-heading__format {
+  font:
+    italic 800 clamp(10px, 2.6cqw, 18px)/1 'Roboto Condensed',
+    sans-serif;
+  color: #f3f8ff;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-lightning-format] {
+  --emblem: url('./console-art/cash-bolt.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-limit-format] {
+  --emblem: url('/game-card-icons/fixed-limit-chip-v1-opt-v1.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-kind='spin'] {
+  --emblem: url('./console-art/spin-chip.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-kind='sng'] {
+  --emblem: url('./console-art/sit-chip.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-kind='mtt'] {
+  --emblem: url('./console-art/satellite-chip.webp');
+}
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-kind] .lt-tournament-icon {
+  --size: min(16cqw, calc(var(--panel-height) - max(36px, 6.1cqw)));
+  inset: auto auto calc(var(--panel-height) - var(--size) - 4px) calc(11% - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  margin: 0;
+  background: var(--emblem) center/contain no-repeat;
+  filter: none;
+}
+.has-premium-chassis tbody tr[data-board-scene] .lt-tournament-icon::before,
+.has-premium-chassis tbody tr[data-board-scene] .lt-tournament-icon::after,
+.has-premium-chassis tbody tr[data-board-scene] .lt-tournament-icon > * {
+  display: none;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene][data-game-heading][data-kind='mtt']
+  .lt-tournament-icon {
+  --size: min(17cqw, calc(var(--panel-height) - 10px));
+  bottom: calc((var(--panel-height) - var(--size)) / 2);
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-board-scene]
+  .lt-tournament-heading__guarantee {
+  inset: auto var(--panel-favorite) var(--panel-stats) 52%;
+  width: auto;
+  height: var(--panel-price);
+  font-weight: 800;
+  font-style: italic;
+  color: #fff;
+  z-index: 2;
+}
+.has-premium-chassis tr[data-board-scene] .lt-tournament-heading__guarantee > span {
+  font-size: calc(clamp(14px, 3.65cqw, 26px) * var(--fit, 1));
   white-space: nowrap;
+}
+.has-premium-chassis tbody tr[data-board-scene][data-kind='mtt'] .lt-tournament-heading__guarantee {
+  left: 22%;
+}
+.has-premium-chassis tr[data-board-scene] .lt-tournament-heading__guarantee .lt-payout {
+  font:
+    700 clamp(10px, 2.55cqw, 19px)/1.05 'Roboto Condensed',
+    sans-serif;
+}
+.has-premium-chassis tr[data-board-scene] .lt-invite-btn {
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 1px solid #60c8ff;
+  border-radius: 8px;
+  background: linear-gradient(#105cba, #001e59);
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-kind][data-id] {
+  --premium-card-body-height: var(--panel-height);
+  box-sizing: border-box;
+  grid-template-columns: 22% 24% 23% 31%;
+  grid-template-rows: var(--panel-price) var(--panel-stats);
+  margin-top: calc(-1 * var(--panel-height));
+  background: transparent !important;
+  pointer-events: none;
+  isolation: auto;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id]::before {
+  inset: 5% 0 6% 22%;
+  background:
+    linear-gradient(#43baff, #43baff) left center/1px 100% no-repeat,
+    linear-gradient(90deg, transparent, #56caff 9%, #56caff 91%, transparent) center
+      calc(var(--panel-price) - var(--panel-height) * 0.05) / 96% 1px no-repeat;
+  z-index: 0;
+  filter: none;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id]::after,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td:first-child::after,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td.lt-col-name::after {
+  display: none !important;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id][data-kind] > td {
+  padding: 0 !important;
+  font:
+    italic 800 clamp(14px, 3.65cqw, 26px)/1.05 'Roboto Condensed',
+    sans-serif;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Stakes'],
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]:not([data-kind='mtt'])
+  > td[data-label='Buy-In'] {
+  position: absolute;
+  grid-area: auto;
+  inset: 0 auto auto 22%;
+  width: 30% !important;
+  height: var(--panel-price) !important;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: row;
+  color: #a6e4ff !important;
+  background: linear-gradient(#49baf3, #49baf3) right center/1px 47% no-repeat !important;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind='cash']
+  > td[data-label='Buy-In'],
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind='mtt']
+  > td[data-label='Buy-In'],
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Stakes']::before {
+  display: none !important;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Buy-In']::before {
+  order: 2;
+  margin: 0 0 0 0.25em;
+  font: inherit;
+  font-size: 0.78em;
+  color: inherit;
+  text-transform: none;
+  white-space: nowrap;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-stakes-zone {
+  width: 94%;
+  height: auto;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-stakes-value {
+  color: inherit;
+  font:
+    italic 800 calc(clamp(13px, 3.65cqw, 26px) * var(--fit, 1))/1.1 'Roboto Condensed',
+    sans-serif;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  > td[data-label='Buy-In']
+  .premium-cash-stakes-zone {
+  width: auto;
+  max-width: 55%;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td.lt-col-name,
+.compact-lobby.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td:first-child {
+  grid-area: 1/1/3/2;
+  align-items: flex-end;
+  justify-content: center;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-style {
+  inset: auto 1% 6% 1%;
+  width: 20%;
+  height: auto;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-style--single > span {
+  font-size: calc(clamp(14px, 3.5cqw, 23px) * var(--fit, 1));
+  line-height: 1.2;
+  font-style: italic;
+  font-weight: 800;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-waiting {
+  inset: var(--panel-price) auto 0 22%;
+  width: 24%;
+  padding: 0;
+  font: inherit;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Players'],
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Entries'] {
+  grid-area: 2/3;
+  background:
+    linear-gradient(#3f9aca, #3f9aca) left center/1px 55% no-repeat,
+    linear-gradient(#3f9aca, #3f9aca) right center/1px 55% no-repeat !important;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id][data-kind] > td[data-label='Status'] {
+  grid-area: 2/4;
+  align-items: center;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Players']::before,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Entries']::before,
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  > td[data-label='Status']:not(:has(.lt-invite-btn))::before,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-cash-waiting__label {
+  content: attr(data-label);
+  display: block;
+  margin: 0 0 2px;
+  font:
+    600 clamp(11px, 2.5cqw, 16px)/1 'Roboto Condensed',
+    sans-serif;
+  text-transform: none;
+  color: #ecf7ff;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind]
+  > td[data-label='Status']
+  .lt-status {
+  max-width: 95% !important;
+  color: #fff !important;
+  background: linear-gradient(#075cdc, #042575) !important;
+  border: 1px solid #2b94ff !important;
+  border-radius: 999px !important;
+  padding: 2px 1.2cqw !important;
+  text-transform: none;
+  font:
+    italic 800 clamp(11px, 3cqw, 21px)/1.06 'Roboto Condensed',
+    sans-serif !important;
+  white-space: normal;
+  text-align: center;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .lt-status::before {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: #69eeff;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] button {
+  pointer-events: auto;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td.lt-col-fav,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind]
+  > td:first-child
+  > .lt-fav {
+  position: absolute;
+  grid-area: auto;
+  inset: calc(var(--panel-price) / 2) 0 auto auto;
+  transform: translateY(-50%);
+  width: var(--panel-favorite) !important;
+  height: 44px !important;
+  z-index: 3;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind]
+  .compact-lobby__open {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 22%;
+  height: 100%;
+  align-items: flex-end;
+  justify-content: center;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  .compact-lobby__open
+  .premium-cash-style {
+  width: 96%;
+  left: 2%;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id][data-kind='mtt'] > td.lt-col-name,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind='mtt']
+  > td:first-child {
+  grid-area: 2/2;
+  align-items: center;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind='mtt']
+  > td:first-child
+  > .lt-name__meta {
+  position: static;
+  width: 100%;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-lobby-start-toggle {
+  min-height: 44px;
+  position: relative;
+  z-index: 2;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-lobby-clock__label {
+  font-size: clamp(9px, 2.3cqw, 15px);
+  letter-spacing: 0;
+  white-space: normal;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .premium-lobby-clock__value {
+  font-size: clamp(13px, 3.4cqw, 24px);
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .lt-name--seatfirst,
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]:is([data-kind='sng'], [data-kind='spin'])
+  .compact-lobby__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: auto auto 3px 0;
+  width: 22%;
+  height: calc(
+    var(--panel-height) - min(16cqw, calc(var(--panel-height) - max(36px, 6.1cqw))) - 8px
+  );
+  padding: 0 2px;
+  text-align: center;
+  font-size: clamp(12px, 2.7cqw, 18px);
+  line-height: 1;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]:is([data-kind='sng'], [data-kind='spin'])
+  .compact-lobby__open
+  .compact-lobby__meta {
+  width: 100%;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] .lt-name__table {
+  font: inherit;
+  white-space: normal;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id] > td[data-label='Registered'] {
+  grid-area: 2/3;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]:is([data-kind='sng'], [data-kind='spin'])
+  + tr[data-id]
+  > td.lt-col-players,
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-board-scene]:is([data-kind='sng'], [data-kind='spin'])
+  + tr[data-id]
+  > td:nth-child(3) {
+  grid-area: 2/2/3/4;
+}
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id]
+  .lt-statuscell--invite-only
+  .lt-invite-btn,
+.has-premium-chassis tbody tr[data-board-scene] .lt-tournament-heading__guarantee .lt-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 96%;
+  border: 1px solid #4fbeff;
+  border-radius: 9px;
+  background: linear-gradient(#1957b9, #021d58);
+  font-size: clamp(11px, 2.65cqw, 18px);
+  color: #fff;
+}
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-selected,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-cursor,
+.has-premium-chassis tbody tr[data-board-scene] + tr[data-id].is-mine {
+  box-shadow: inset 0 -2px #59cdff !important;
+  border-radius: 0 0 11px 11px;
 }

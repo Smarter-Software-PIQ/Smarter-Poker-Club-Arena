@@ -1,4 +1,10 @@
 import { markOwnHistoryAsOfReadHydrated } from './ownHistoryAsOfReadReceipt.js';
+import {
+  liveStyleEvidenceFloor,
+  markStyleEvidenceFloorRead,
+  styleEvidenceFloorLagReceipt,
+  type HorseStyleEvidenceFloor,
+} from './styleEvidenceFloor.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
@@ -169,6 +175,26 @@ export class HorseObserverReads {
     )
       throw Error('Invalid observer memory bounds');
     this.publicProfiles = new PooledPublicProfiles(now);
+  }
+  /** styleEvidenceIsTheSameOnEveryWorker: the worker's style evidence floor (the process's own unless a test hands
+   *  another). Read only by a decision whose options turn the option on. */
+  private styleEvidenceFloor: HorseStyleEvidenceFloor = liveStyleEvidenceFloor;
+  useStyleEvidenceFloor(floor: HorseStyleEvidenceFloor): this {
+    this.styleEvidenceFloor = floor;
+    return this;
+  }
+  private styleEvidenceNote: { lagMs: number; pastJournal: boolean; unavailable: boolean } | null =
+    null;
+  /** The last decision's style evidence floor conditions (its mirror lag; whether its view was older than the
+   *  take-back journal; whether building the view failed), for the runtime's counters. Cleared by the take. */
+  takeStyleEvidenceFloorNote(): {
+    lagMs: number;
+    pastJournal: boolean;
+    unavailable: boolean;
+  } | null {
+    const note = this.styleEvidenceNote;
+    this.styleEvidenceNote = null;
+    return note;
   }
   /** Entries resident on this shard; diagnostics only. */
   size(): number {
@@ -861,17 +887,54 @@ export class HorseObserverReads {
         }
       }
     }
+    // styleEvidenceIsTheSameOnEveryWorker (default off; styleEvidenceFloor.ts, bar A3): the style rows of the players
+    // seated at this table come from this worker's style evidence FLOOR as of the decision's own time, in a small
+    // detached copy, never from the worker's own-table maps. Laid over the state after it is built and never cloned
+    // or learned into. With the option off nothing below runs and both states are what they were. Memory only: no
+    // await, no database read, no timer.
+    let styleFloorMaps: HorseMindSandbox['styleMaps'];
+    this.styleEvidenceNote = null;
+    if (carriedOpts?.styleEvidenceIsTheSameOnEveryWorker === true) {
+      // The floor's mirror lag at this decision is noted for the runtime's counters (bar B4 reads the share of
+      // decisions over 15 s, measured with the option on); a number, nothing else.
+      const styleFloorLagMs = this.styleEvidenceFloor.lagMs();
+      const note = { lagMs: styleFloorLagMs, pastJournal: false, unavailable: false };
+      this.styleEvidenceNote = note;
+      try {
+        // A seed started after READY is still running (styleEvidenceFloorArming.ts): the floor is not read yet.
+        if (this.styleEvidenceFloor.seeding) throw new Error('style evidence floor seeding');
+        const gs = request.gameState;
+        const view = this.styleEvidenceFloor.view(
+          (Array.isArray(gs.players) ? gs.players : []).map((p) => p.user_id),
+          gs.gameVariant,
+          gs.gameMode === 'tournament' || gs.tournament ? 'tournament' : 'cash',
+          request.decisionTimeMs,
+          HorseMind.styleMapsInPlace()
+        );
+        styleFloorMaps = view.maps;
+        if (!view.asOfComplete) note.pastJournal = true;
+        markStyleEvidenceFloorRead({
+          lag: styleEvidenceFloorLagReceipt(styleFloorLagMs),
+          differs: view.differs,
+        });
+      } catch {
+        note.unavailable = true;
+      }
+    }
+    const styleFloorState = styleFloorMaps
+      ? { ...executionState, styleMaps: styleFloorMaps }
+      : executionState;
     const runState =
       historyEntry?.historyPhase === 'pending'
         ? (() => {
             const temporary = structuredClone(executionState);
             for (const hand of historyEntry.pendingCompletions ?? [])
               this.learnPublic(historyEntry, temporary, hand);
-            return temporary;
+            return styleFloorMaps ? { ...temporary, styleMaps: styleFloorMaps } : temporary;
           })()
-        : executionState;
+        : styleFloorState;
     this.requests.set(request, {
-      state: executionState,
+      state: styleFloorState,
       shadowState: runState,
       boundary: entry,
       receipt: Object.freeze({

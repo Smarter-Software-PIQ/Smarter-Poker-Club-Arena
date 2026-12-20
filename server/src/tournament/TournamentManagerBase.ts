@@ -3491,9 +3491,18 @@ export abstract class TournamentManagerBase {
       const handHighWater = BigInt(state.used_hand_number_max);
       const custodyId = nodeCrypto.randomUUID();
       const handAuthority = { tournamentId: this.tournamentId, leaseGeneration };
+      // fn_f06_allocate_hand_number already calls fn_f06_hand_number_state
+      // under the table lane. Another parallel state RPC takes those locks
+      // twice and its reply is not tied to the number it is meant to prove.
+      // Only a normal preparation may use this projection, exactly once.
+      const PREPARED_F06_HAND_STATE_MAX_AGE_MS = 10_000;
+      type AllocationProjection = { startedAtMs: number; prepared: boolean; handNumber?: string };
+      let projection: AllocationProjection | null = null;
       engine.installF06Allocator(
         custodyId,
         bindTournamentDataAuthority(handAuthority, async () => {
+          const attempt: AllocationProjection = { startedAtMs: Date.now(), prepared: false };
+          projection = attempt;
           const { data: allocation, error: allocationError } = await supabase.rpc(
             'fn_f06_allocate_hand_number',
             {
@@ -3537,6 +3546,9 @@ export abstract class TournamentManagerBase {
             BigInt(a.hand_number) <= BigInt(a.hand_number_high_water)
           )
             throw new Error('f06_allocation_unproven');
+          // Fill only the object issued above. A late reply cannot republish
+          // an invalidated projection or overwrite another allocation.
+          attempt.handNumber = a.hand_number;
           return Number(a.hand_number);
         }),
         () => current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId),
@@ -3620,88 +3632,65 @@ export abstract class TournamentManagerBase {
           }
         )
       );
-      const PREPARED_F06_HAND_STATE_MAX_AGE_MS = 10_000;
       const readFreshHandState = () =>
         supabase.rpc('fn_f06_hand_number_state', {
           p_tournament_id: this.tournamentId,
           p_lease_generation: leaseGeneration,
           p_table_id: tableId,
         });
-      let prefetchedHandState: {
-        startedAtMs: number;
-        promise: Promise<Awaited<ReturnType<typeof readFreshHandState>>>;
-      } | null = null;
       engine.installF06HandStatePrefetch?.(
-        bindTournamentDataAuthority(handAuthority, async () => {
-          if (!current()) return;
-          const startedAtMs = Date.now();
-          const promise = Promise.resolve(readFreshHandState());
-          // Observe errors so a discarded prefetch never becomes an unhandled rejection.
-          promise.catch(() => undefined);
-          prefetchedHandState = { startedAtMs, promise };
-          await promise;
-        }),
+        async () => {
+          if (projection && !projection.handNumber && current()) projection.prepared = true;
+        },
         () => {
-          prefetchedHandState = null;
+          projection = null;
         }
       );
       engine.installF06HandAdmission(
         bindTournamentDataAuthority(handAuthority, async (handNumber: string) => {
-          const pendingPrefetch = prefetchedHandState;
-          prefetchedHandState = null;
-          let refreshed: Awaited<ReturnType<typeof readFreshHandState>> | null = null;
-          if (
-            pendingPrefetch &&
-            Date.now() - pendingPrefetch.startedAtMs <= PREPARED_F06_HAND_STATE_MAX_AGE_MS
-          ) {
-            try {
-              const candidate = await pendingPrefetch.promise;
-              const candidateData = candidate.data as typeof state;
-              const usable =
-                !candidate.error &&
-                candidateData?.ok === true &&
-                candidateData.table_id === tableId &&
-                (candidateData.blocked_reason === 'source_excluded' ||
-                  (candidateData.lifecycle === tableLifecycle &&
-                    candidateData.can_reserve === true &&
-                    candidateData.blocked_reason === null &&
-                    candidateData.unresolved_permit === null));
-              if (usable) refreshed = candidate;
-            } catch {
-              refreshed = null;
+          const admission = projection;
+          projection = null;
+          const age = admission ? Date.now() - admission.startedAtMs : -1;
+          const exact =
+            admission?.prepared &&
+            admission.handNumber === handNumber &&
+            age >= 0 &&
+            age <= PREPARED_F06_HAND_STATE_MAX_AGE_MS;
+          if (!current()) throw new Error('f06_fresh_hand_projection_unproven');
+          // An inline deal, stale number or invalidation still needs a fresh
+          // projection. In both paths fn_f06_begin_hand authorizes the deal
+          // under lock, including a break requested after allocation.
+          if (!exact) {
+            const refreshed = await readFreshHandState();
+            const latest = refreshed.data as typeof state;
+            if (
+              current() &&
+              !refreshed.error &&
+              latest?.ok === true &&
+              latest.table_id === tableId &&
+              latest.blocked_reason === 'source_excluded'
+            ) {
+              this.holdSourceForItsBreak(tableId, engine);
+              throw new Error('f06_source_excluded_by_break');
             }
+            if (
+              !current() ||
+              refreshed.error ||
+              !latest ||
+              latest.ok !== true ||
+              latest.table_id !== tableId ||
+              latest.lifecycle !== tableLifecycle ||
+              latest.can_reserve !== true ||
+              latest.blocked_reason !== null ||
+              latest.unresolved_permit !== null ||
+              typeof latest.used_hand_number_max !== 'string' ||
+              !/^(0|[1-9][0-9]{0,18})$/.test(latest.used_hand_number_max) ||
+              BigInt(latest.used_hand_number_max) >= BigInt(Number.MAX_SAFE_INTEGER)
+            )
+              throw new Error('f06_fresh_hand_projection_unproven');
+            if (BigInt(handNumber) <= BigInt(latest.used_hand_number_max))
+              throw new Error('f06_allocator_below_durable_floor');
           }
-          if (!refreshed) {
-            refreshed = await readFreshHandState();
-          }
-          const latest = refreshed.data as typeof state;
-          if (
-            current() &&
-            !refreshed.error &&
-            latest?.ok === true &&
-            latest.table_id === tableId &&
-            latest.blocked_reason === 'source_excluded'
-          ) {
-            this.holdSourceForItsBreak(tableId, engine);
-            throw new Error('f06_source_excluded_by_break');
-          }
-          if (
-            !current() ||
-            refreshed.error ||
-            !latest ||
-            latest.ok !== true ||
-            latest.table_id !== tableId ||
-            latest.lifecycle !== tableLifecycle ||
-            latest.can_reserve !== true ||
-            latest.blocked_reason !== null ||
-            latest.unresolved_permit !== null ||
-            typeof latest.used_hand_number_max !== 'string' ||
-            !/^(0|[1-9][0-9]{0,18})$/.test(latest.used_hand_number_max) ||
-            BigInt(latest.used_hand_number_max) >= BigInt(Number.MAX_SAFE_INTEGER)
-          )
-            throw new Error('f06_fresh_hand_projection_unproven');
-          if (BigInt(handNumber) <= BigInt(latest.used_hand_number_max))
-            throw new Error('f06_allocator_below_durable_floor');
           if (BigInt(handNumber) <= handHighWater)
             throw new Error('f06_allocator_below_durable_floor');
           return new F06HandPermit(
@@ -3716,6 +3705,19 @@ export abstract class TournamentManagerBase {
             },
             async (name, input) => {
               const result = await supabase.rpc(name, input);
+              // A break can win the table lock after allocation. Wake its owner
+              // on the same explicit no-permit refusal as F06HandPermit. Never
+              // infer absence from a transport failure or an existing permit.
+              if (
+                name === 'fn_f06_begin_hand' &&
+                !result.error &&
+                result.data?.ok === false &&
+                result.data.reason === 'source_excluded' &&
+                result.data.permit_id === undefined &&
+                current()
+              ) {
+                this.holdSourceForItsBreak(tableId, engine);
+              }
               return { data: result.data, error: result.error };
             },
             current

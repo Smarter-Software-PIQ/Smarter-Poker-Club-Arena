@@ -218,6 +218,12 @@ describe('the post-it marks a noted opponent', () => {
     expect(plateAt).toBeGreaterThan(dotAt);
   });
 
+  it('bounds general shard 9 while the live seat scenes share the browser runner', () => {
+    const config = read('playwright.config.ts');
+    expect(config).toContain("process.argv.includes('--shard=9/10')");
+    expect(config).toMatch(/isCI && cssBeatImageShard\s*\? 2/);
+  });
+
   it('the browser spec runs in WebKit as well as Chromium, on the markup the real seat renders', () => {
     const config = read('playwright.config.ts');
     const webkit = config.slice(

@@ -1,0 +1,390 @@
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import {
+  horseObserverReadContextIsValid,
+  type HorseObserverReadContext,
+} from '../HorseObserverReadContext.js';
+import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
+import { noteHorseOwnHandCommitted } from '../../services/HorseOwnPublicHistory.js';
+import type { HorseOwnPublicHistoryWindow } from './ownPublicHistory.js';
+import {
+  HORSE_HISTORY_LOAD_FAILURES,
+  type HorseHistoryLoadFailure,
+  type HorseHistoryLoadReporter,
+  type HorseOwnHistoryServed,
+  type HorseOwnHistoryServedReporter,
+  type HorseOwnPublicHistoryLoader,
+} from './ownPublicHistoryProvenance.js';
+
+export const POOL_OWN_PUBLIC_HISTORY_MAX_ENTRIES = 4_000;
+export const POOL_OWN_PUBLIC_HISTORY_MAX_BYTES = 64 * 1024 * 1024;
+export const POOL_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS = 15 * 60_000;
+export const POOL_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS = 10 * 60_000;
+const COMPRESS_THRESHOLD_BYTES = 1_024;
+
+interface PoolCachedRawEntry {
+  readonly payload: Buffer;
+  readonly compressed: boolean;
+  readonly bytes: number;
+  readonly fetchedAtMs: number;
+  readonly readAtMs: number;
+  readonly expiresAtMs: number;
+  readonly unpartitioned: boolean;
+}
+
+type PoolFlightOutcome =
+  | {
+      readonly status: 'ok';
+      readonly window: HorseOwnPublicHistoryWindow;
+      readonly readAtMs: number;
+      readonly fetchedAtMs: number;
+      readonly served: HorseOwnHistoryServed | null;
+    }
+  | {
+      readonly status: 'null';
+      readonly failure: HorseHistoryLoadFailure | null;
+    }
+  | {
+      readonly status: 'rejected';
+      readonly error: unknown;
+      readonly failure: HorseHistoryLoadFailure | null;
+    };
+
+interface PoolInFlightRead {
+  readonly key: string;
+  readonly startedAtMs: number;
+  readonly promise: Promise<PoolFlightOutcome>;
+  invalidated: boolean;
+}
+
+export interface PoolOwnPublicHistorySource {
+  readonly load: HorseOwnPublicHistoryLoader;
+  noteHandCommitted(context: HorseObserverReadContext): void;
+  dispose(): void;
+}
+
+function baseKeyOf(context: HorseObserverReadContext): string {
+  return `${context.observerId.toLowerCase()}|${context.variant}|${context.format}|${context.dealtCount}`;
+}
+
+function scopedKeyOf(context: HorseObserverReadContext): string {
+  const base = baseKeyOf(context);
+  return context.version === 2
+    ? `${base}|v2:${publicMemoryDomainKey(context.publicMemoryDomain)}`
+    : `${base}|v1`;
+}
+
+function isWindowLike(value: unknown): value is HorseOwnPublicHistoryWindow {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    (value as { version?: unknown }).version === 1 &&
+    (value as { source?: unknown }).source === 'original_dealt_public_v1' &&
+    Array.isArray((value as { hands?: unknown }).hands) &&
+    typeof (value as { capped?: unknown }).capped === 'boolean' &&
+    horseObserverReadContextIsValid((value as { context?: unknown }).context)
+  );
+}
+
+function projectForCaller(
+  sourceWindow: HorseOwnPublicHistoryWindow,
+  callerContext: HorseObserverReadContext
+): HorseOwnPublicHistoryWindow {
+  const cloned = structuredClone(sourceWindow);
+  if (callerContext.version === 2) {
+    if (cloned.hands.length === 0) {
+      cloned.context = structuredClone(callerContext);
+      return cloned;
+    }
+    const domainKey = publicMemoryDomainKey(callerContext.publicMemoryDomain);
+    const filtered = cloned.hands.filter(
+      (hand) => publicMemoryDomainKey(hand.publicMemoryDomain) === domainKey
+    );
+    cloned.capped = cloned.capped || filtered.length !== cloned.hands.length;
+    cloned.hands = filtered;
+    cloned.context = structuredClone(callerContext);
+    return cloned;
+  }
+  cloned.context = structuredClone(callerContext);
+  return cloned;
+}
+
+/**
+ * Pool-scoped main-thread coalescer & bounded off-heap raw-read cache shared across
+ * all `LiveHorseDecisionWorkerClient` shards owned by one `LiveHorseDecisionWorkerPool`.
+ *
+ * - When the pool uses the live production reader (`readHorseOwnPublicHistory`),
+ *   delegates directly to it so process-wide single-flight, off-heap compressed cache,
+ *   and `horse_own_history_served_*` telemetry counters fire once per shard lookup,
+ *   while `noteHandCommitted` updates `noteHorseOwnHandCommitted`.
+ * - When the pool uses an injected `ownPublicHistory` loader (multi-shard tests,
+ *   replays, isolated harnesses), coalesces concurrent cross-shard loads into a
+ *   single underlying reader call, caches validated windows off-heap within this pool
+ *   instance alone (zero cross-test leakage), immediately invalidates cached/in-flight
+ *   entries when any shard commits a hand for that observer, and keeps per-worker
+ *   `HorseOwnPublicHistoryCache` ACK state strictly isolated per shard.
+ */
+export function createPoolOwnPublicHistorySource(
+  underlying: HorseOwnPublicHistoryLoader,
+  options: {
+    now: () => number;
+    isLiveServiceReader: boolean;
+    maxEntries?: number;
+    maxBytes?: number;
+    positiveTtlMs?: number;
+    negativeTtlMs?: number;
+  }
+): PoolOwnPublicHistorySource {
+  if (options.isLiveServiceReader) {
+    return {
+      load: underlying,
+      noteHandCommitted(context: HorseObserverReadContext): void {
+        noteHorseOwnHandCommitted(context);
+      },
+      dispose(): void {
+        /* process-wide service cache owns its own lifecycle */
+      },
+    };
+  }
+
+  const now = options.now;
+  const maxEntries = options.maxEntries ?? POOL_OWN_PUBLIC_HISTORY_MAX_ENTRIES;
+  const maxBytes = options.maxBytes ?? POOL_OWN_PUBLIC_HISTORY_MAX_BYTES;
+  const positiveTtlMs = options.positiveTtlMs ?? POOL_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS;
+  const negativeTtlMs = options.negativeTtlMs ?? POOL_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS;
+
+  const cache = new Map<string, PoolCachedRawEntry>();
+  const keysByBase = new Map<string, Set<string>>();
+  const inFlight = new Map<string, PoolInFlightRead>();
+  let totalBytes = 0;
+  let disposed = false;
+
+  const evictKey = (cacheKey: string): void => {
+    const existing = cache.get(cacheKey);
+    if (!existing) return;
+    cache.delete(cacheKey);
+    totalBytes = Math.max(0, totalBytes - existing.bytes);
+  };
+
+  const trackKeyForBase = (baseKey: string, cacheKey: string): void => {
+    let set = keysByBase.get(baseKey);
+    if (!set) {
+      set = new Set<string>();
+      keysByBase.set(baseKey, set);
+    }
+    set.add(cacheKey);
+  };
+
+  const storeEntry = (
+    baseKey: string,
+    cacheKey: string,
+    window: HorseOwnPublicHistoryWindow,
+    readAtMs: number,
+    fetchedAtMs: number,
+    unpartitioned: boolean
+  ): void => {
+    if (disposed) return;
+    const utf8 = Buffer.from(JSON.stringify(window), 'utf8');
+    const compressed = utf8.byteLength >= COMPRESS_THRESHOLD_BYTES;
+    const payload = compressed ? deflateRawSync(utf8, { level: 1 }) : utf8;
+    const bytes = payload.byteLength;
+    if (bytes > maxBytes) return;
+    evictKey(cacheKey);
+    while (cache.size >= maxEntries || totalBytes + bytes > maxBytes) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      evictKey(oldestKey);
+    }
+    const ttlMs = window.hands.length === 0 ? negativeTtlMs : positiveTtlMs;
+    cache.set(cacheKey, {
+      payload,
+      compressed,
+      bytes,
+      fetchedAtMs,
+      readAtMs,
+      expiresAtMs: fetchedAtMs + ttlMs,
+      unpartitioned,
+    });
+    totalBytes += bytes;
+    trackKeyForBase(baseKey, cacheKey);
+  };
+
+  const lookupEntry = (
+    baseKey: string,
+    scopedKey: string,
+    cutoffMs: number
+  ): { window: HorseOwnPublicHistoryWindow; entry: PoolCachedRawEntry } | null => {
+    for (const candidateKey of [scopedKey, `${baseKey}|v1`]) {
+      const entry = cache.get(candidateKey);
+      if (!entry) continue;
+      if (candidateKey !== scopedKey && !entry.unpartitioned) continue;
+      if (cutoffMs >= entry.expiresAtMs) {
+        evictKey(candidateKey);
+        continue;
+      }
+      if (entry.fetchedAtMs > cutoffMs) continue;
+      cache.delete(candidateKey);
+      cache.set(candidateKey, entry);
+      const utf8 = entry.compressed ? inflateRawSync(entry.payload) : entry.payload;
+      const window = JSON.parse(utf8.toString('utf8')) as HorseOwnPublicHistoryWindow;
+      return { window, entry };
+    }
+    return null;
+  };
+
+  const load: HorseOwnPublicHistoryLoader = async (
+    context: HorseObserverReadContext,
+    report?: HorseHistoryLoadReporter,
+    served?: HorseOwnHistoryServedReporter
+  ): Promise<unknown> => {
+    if (disposed || !horseObserverReadContextIsValid(context)) return null;
+    const cutoffMs = now();
+    const baseKey = baseKeyOf(context);
+    const scopedKey = scopedKeyOf(context);
+
+    const hit = lookupEntry(baseKey, scopedKey, cutoffMs);
+    if (hit) {
+      try {
+        served?.(
+          Object.freeze({
+            source: 'shared_cache' as const,
+            readAtMs: hit.entry.readAtMs,
+            ownHandsSinceRead: 0,
+          })
+        );
+      } catch {
+        /* diagnostic only */
+      }
+      return projectForCaller(hit.window, context);
+    }
+
+    const existing =
+      inFlight.get(scopedKey) ??
+      (context.version === 2 ? inFlight.get(`${baseKey}|v1`) : undefined);
+    let flight: PoolInFlightRead;
+    let joined = false;
+    if (existing && !existing.invalidated && existing.startedAtMs <= cutoffMs) {
+      flight = existing;
+      joined = true;
+    } else {
+      const readAtMs = cutoffMs;
+      let capturedFailure: HorseHistoryLoadFailure | null = null;
+      let capturedServed: HorseOwnHistoryServed | null = null;
+      const currentFlight: PoolInFlightRead = {
+        key: scopedKey,
+        startedAtMs: cutoffMs,
+        invalidated: false,
+        promise: Promise.resolve().then(async (): Promise<PoolFlightOutcome> => {
+          try {
+            const raw = await underlying(
+              Object.freeze({ ...context }),
+              (reason) => {
+                if (HORSE_HISTORY_LOAD_FAILURES.includes(reason)) capturedFailure = reason;
+              },
+              (info) => {
+                capturedServed = info;
+              }
+            );
+            if (!isWindowLike(raw)) {
+              return { status: 'null', failure: capturedFailure };
+            }
+            const fetchedAtMs = now();
+            const unpartitioned = raw.context.version === 1;
+            const storeKey = unpartitioned ? `${baseKey}|v1` : scopedKey;
+            if (!currentFlight.invalidated) {
+              storeEntry(
+                baseKey,
+                storeKey,
+                raw,
+                capturedServed?.readAtMs ?? readAtMs,
+                fetchedAtMs,
+                unpartitioned
+              );
+            }
+            return {
+              status: 'ok',
+              window: raw,
+              readAtMs: capturedServed?.readAtMs ?? readAtMs,
+              fetchedAtMs,
+              served: capturedServed,
+            };
+          } catch (error) {
+            return { status: 'rejected', error, failure: capturedFailure };
+          } finally {
+            if (inFlight.get(scopedKey) === currentFlight) {
+              inFlight.delete(scopedKey);
+            }
+          }
+        }),
+      };
+      inFlight.set(scopedKey, currentFlight);
+      trackKeyForBase(baseKey, scopedKey);
+      flight = currentFlight;
+    }
+
+    const outcome = await flight.promise;
+    if (outcome.status === 'rejected') {
+      if (outcome.failure) {
+        try {
+          report?.(outcome.failure);
+        } catch {
+          /* diagnostic only */
+        }
+      }
+      throw outcome.error;
+    }
+    if (outcome.status === 'null') {
+      if (outcome.failure) {
+        try {
+          report?.(outcome.failure);
+        } catch {
+          /* diagnostic only */
+        }
+      }
+      return null;
+    }
+    try {
+      served?.(
+        Object.freeze(
+          outcome.served && !joined
+            ? { ...outcome.served }
+            : {
+                source: joined ? ('joined_flight' as const) : ('fresh' as const),
+                readAtMs: outcome.readAtMs,
+                ownHandsSinceRead: 0,
+              }
+        )
+      );
+    } catch {
+      /* diagnostic only */
+    }
+    return projectForCaller(outcome.window, context);
+  };
+
+  return {
+    load,
+    noteHandCommitted(context: HorseObserverReadContext): void {
+      if (disposed || !horseObserverReadContextIsValid(context)) return;
+      const baseKey = baseKeyOf(context);
+      const tracked = keysByBase.get(baseKey);
+      if (tracked) {
+        for (const k of tracked) {
+          evictKey(k);
+          const flight = inFlight.get(k);
+          if (flight) {
+            flight.invalidated = true;
+            inFlight.delete(k);
+          }
+        }
+        keysByBase.delete(baseKey);
+      }
+    },
+    dispose(): void {
+      disposed = true;
+      cache.clear();
+      keysByBase.clear();
+      inFlight.clear();
+      totalBytes = 0;
+    },
+  };
+}

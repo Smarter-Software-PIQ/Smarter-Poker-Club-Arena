@@ -2715,6 +2715,20 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           while (remaining.length) {
             const { candidate } = takeNextLayoutCandidate(remaining, capacities)!;
             opened.add(candidate.id);
+            // An exact-id read projects the engine registry, not a sample.
+            // After another table's hand the candidate can have zero seats
+            // or have left the registry entirely. An omitted/invalid array
+            // still fails in readEngineHealth. Neither case earns coverage.
+            const fresh = await readEngineHealth(request, { candidateTableIds: [candidate.id] });
+            const current = fresh.tableLiveness.find((entry) => entry.tableId === candidate.id);
+            if (fresh.tableLiveness.length === 0 || current?.seated === 0) {
+              const reason = current ? 'empty' : 'unregistered';
+              await testInfo.attach(`${phoneWidth}px-${reason}-before-open-${candidate.id}`, {
+                contentType: 'application/json',
+                body: JSON.stringify({ tableId: candidate.id, reason, seated: current?.seated }),
+              });
+              continue;
+            }
             const table = page.locator('.table-page:visible').first();
             const lobbySource = selected.tables.find((t) => t.candidate.id === candidate.id);
             const useClick =

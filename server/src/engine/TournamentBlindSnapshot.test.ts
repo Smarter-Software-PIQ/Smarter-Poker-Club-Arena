@@ -95,7 +95,9 @@ function fixture(count = 3, tableId = 'tournament-level-snapshot') {
     seat_joined_at: '2026-09-10T00:00:00.123456Z',
   }));
   engine.seatedPlayers = seats;
-  engine.takePreparedHandNumber = () => 100 + engine.handsDealtThisSession;
+  // The sequence consumes a number even when a prepared hand never starts.
+  let nextHandNumber = 100;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
   engine.hub = { emitEvent: vi.fn() };
@@ -726,6 +728,52 @@ describe('tournament levels belong to the hand that was created with them', () =
     hand.start();
     expect(hand.getState()).toMatchObject({ currentBet: 40, pot: 72 });
   });
+
+  it.each(['resolved', 'rejected', 'pending'])(
+    'discards a %s blind read when a move interrupts the deal before reservation',
+    async (state) => {
+      const { engine } = fixture();
+      engine.allocateGlobalHandNumber = async () => 100;
+      engine.reservesPermitUnderTheRest = () => true;
+      engine.armNextHandRest(1500);
+      const deadline = engine.nextHandNotBeforeMs;
+      let release!: () => void;
+      if (state === 'pending') {
+        loadTournamentBlinds.mockReturnValueOnce(
+          new Promise((resolve) => {
+            release = () => resolve(levelOne);
+          })
+        );
+      } else if (state === 'rejected') {
+        loadTournamentBlinds.mockRejectedValueOnce(new Error('retired blind read'));
+      }
+
+      await engine.prepareNextHand();
+      await engine.awaitNextHandRestLead();
+      expect(loadTournamentBlinds).toHaveBeenCalledOnce();
+      const abandoned = engine.restBlindRead;
+      // The pre-reservation pause gate continues the loop without entering
+      // dealHand. A new level takes effect before the next preparation.
+      engine.tournamentMovePauseOwners.add('move');
+      expect(engine.isNextHandPaused()).toBe(true);
+      loadTournamentBlinds.mockResolvedValue(levelTwo);
+      engine.tournamentMovePauseOwners.clear();
+      try {
+        await engine.prepareNextHand();
+        await engine.awaitNextHandRestLead();
+        expect(loadTournamentBlinds).toHaveBeenCalledTimes(2);
+        await engine.awaitRestBlindRead();
+        expect(engine.tableInfo).toMatchObject(levelTwo);
+      } finally {
+        if (state === 'pending') release();
+        await abandoned.catch(() => undefined);
+      }
+      expect(engine.tableInfo).toMatchObject(levelTwo);
+      expect(engine.hub.emitEvent).toHaveBeenCalledOnce();
+      expect(engine.nextHandNotBeforeMs).toBe(deadline);
+      expect(loadTournamentBlinds).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it('refuses the next deal when the blind authority cannot be read', async () => {
     const { engine } = fixture();

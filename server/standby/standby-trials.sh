@@ -355,6 +355,60 @@ request_break() {  # a real recovery-window break, requested from inside the con
     .catch(e => { console.log("error", String(e)); process.exit(1); })'
 }
 
+# A REHEARSAL NEVER RUNS INTO THE ENGINE'S OWN ROUTINE BREAK (2026-12-18,
+# run 50415063175). The rehearsal engine runs on the Backup host with the real
+# clock, so it keeps production's routine schedule (three-hourly: last hand at
+# :58, break :00-:05 America/Chicago at 01, 04, ... 22). The forward swap of
+# 75d6c3a9eaf asked for its break at 01:00:00Z, exactly when the rehearsal
+# engine (7f6294f9) had called its own 7 PM CST last hand at 00:58Z: the seat
+# capture read that routine row (reason "Scheduled Engine Maintenance", phase
+# last_hand, no startedAt) instead of the trial's own "Deployment Recovery"
+# break and refused a healthy build with active_freeze_row_unavailable.
+# It was never production's row: the Backup host holds no production
+# credential. Before a trial asks for its break it now reads the engine's own
+# /health schedule; while a break is running, or the next routine announcement
+# falls inside the trial's budget, it waits until that break is over (bounded
+# by an absolute deadline). An unreadable schedule waits for nothing, exactly
+# as before. Nothing in the seat boundary is relaxed.
+ROUTINE_BREAK_SPAN_SECONDS=${ROUTINE_BREAK_SPAN_SECONDS:-600}  # 2 min last hand + 5 min break + resume
+routine_break_wait_seconds() { # health json, now (epoch s), budget s -> seconds to wait (0: go) or unknown
+  python3 - "$1" "$2" "$3" "$ROUTINE_BREAK_SPAN_SECONDS" <<'PY_ROUTINE_BREAK'
+import json, sys
+try: h = json.loads(sys.argv[1] or '{}')
+except ValueError: h = None
+now, budget, span = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+m = h.get('maintenance') if isinstance(h, dict) else None
+if not isinstance(m, dict) or type(m.get('active')) is not bool:
+    print('unknown'); sys.exit(0)
+if m['active']:
+    print(30); sys.exit(0)  # a break is running now: let it finish
+s = m.get('schedule')
+nxt = s.get('nextAnnouncementAt') if isinstance(s, dict) else None
+if type(nxt) is not int or nxt <= 0:
+    print('unknown'); sys.exit(0)
+start = nxt // 1000
+print(0 if start - now >= budget else max(1, start + span - now))
+PY_ROUTINE_BREAK
+}
+
+wait_clear_of_routine_break() { # budget seconds, absolute deadline; sets ROUTINE_BREAK_WAITED
+  local t0 w step; t0=$(date +%s)
+  ROUTINE_BREAK_WAITED=0
+  while :; do
+    w=$(routine_break_wait_seconds "$(health)" "$(date +%s)" "$1" 2>/dev/null) || w=unknown
+    [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -gt 0 ] || break
+    if [ "$(date +%s)" -ge "$2" ]; then
+      log "trial: the engine's routine break is still due inside this trial's budget at the wait deadline; going ahead"
+      break
+    fi
+    step=$(( w < 60 ? w : 60 ))
+    log "trial: the engine's own routine break is running or due within ${1}s; waiting ${step}s of ${w}s before asking for the trial's break"
+    sleep "$step"
+  done
+  ROUTINE_BREAK_WAITED=$(( $(date +%s) - t0 ))
+  return 0
+}
+
 trial_verdict() {  # name verdict json-fields...
   local name="$1" verdict="$2"; shift 2
   local line; line=$(printf '{"trial":"%s","verdict":"%s","at":"%s"%s}' "$name" "$verdict" "$(date -u +%FT%TZ)" "$*")
@@ -369,6 +423,10 @@ trial_break() {
   wait_live 600 >/dev/null || { trial_verdict break fail ',"reason":"never_live"'; return 1; }
   wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
   local seats_before
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
+  fi
   t0=$(date +%s)
   request_break >/dev/null || { trial_verdict break fail ',"reason":"break_request_refused"'; return 1; }
   # announcement, last hand, park, freeze
@@ -899,6 +957,11 @@ trial_swap() {
   build_t0=$(date +%s)
   cmd_build "$to" >/dev/null || { trial_verdict swap fail ',"reason":"to_build_failed"'; return 1; }
   build_end=$(date +%s)
+  # The witness and the break come next: neither may meet the routine break.
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$from" || { trial_verdict swap fail ',"reason":"from_never_dealt"'; return 1; }
+  fi
   witness_t0=$(date +%s)
   if [ -n "${witness_dir:-}" ]; then
     # The self-check repairs; it never refuses by itself. If its own question is
@@ -955,7 +1018,7 @@ except ValueError: print("null")' "$post_boot") || return 1
   post_deal_end=$(date +%s)
   frozen_seat_receipt "$seat_owner" "${to:0:8}" || reasons="$reasons,frozen_seat_receipt_failed"
   local v=pass; [ -z "$reasons" ] || v=fail
-  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsPretrial\":$(trial_elapsed "$pretrial_t0" "${pretrial_end:-}"),\"secondsBuildTo\":$(trial_elapsed "$build_t0" "${build_end:-}"),\"secondsWitnessStart\":$(trial_elapsed "$witness_t0" "${witness_end:-}"),\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"secondsPostThawDeal\":$(trial_elapsed "$post_deal_t0" "${post_deal_end:-}"),\"reasons\":\"${reasons#,}\""
+  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsPretrial\":$(trial_elapsed "$pretrial_t0" "${pretrial_end:-}"),\"secondsBuildTo\":$(trial_elapsed "$build_t0" "${build_end:-}"),\"secondsWitnessStart\":$(trial_elapsed "$witness_t0" "${witness_end:-}"),\"secondsRoutineBreakWait\":${ROUTINE_BREAK_WAITED:-0},\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"secondsPostThawDeal\":$(trial_elapsed "$post_deal_t0" "${post_deal_end:-}"),\"reasons\":\"${reasons#,}\""
 }
 
 trial_table_kill() {
@@ -1323,9 +1386,11 @@ BEGIN
       'strandedAnchorSeats', 0,
       'stalledBlindOffSessions', 0,
       'stuckLeavePendingSeats', 0,
+      'unsettledLightningPools', 0,
       'strandedSamples', '[]'::json,
       'stalledSamples', '[]'::json,
-      'stuckLeavePendingSamples', '[]'::json
+      'stuckLeavePendingSamples', '[]'::json,
+      'unsettledLightningSamples', '[]'::json
     );
   ELSE
     v_res_union := CASE
@@ -1663,19 +1728,42 @@ BEGIN
             )
           )
         ORDER BY pending_since ASC
+      ),
+      -- 4. Unsettled Lightning pools (2026-12-19 hardening after 2026-12-18 #13728):
+      --    Before #13728, 0 of 206 Lightning hands settled on the Backup copy
+      --    (every hand was refused with original_lightning_game_scope_unproven)
+      --    yet certification passed blindly. Flag any cluster with >=5 aged hands
+      --    (3..30m old) and 0 settled, or >=10 aged hands with more than half unsettled.
+      unsettled_lightning AS (
+        SELECT
+          lh.cluster_id,
+          count(*)::int AS formed_aged,
+          count(lh.settled_at)::int AS settled_aged,
+          count(*) FILTER (WHERE lh.settled_at IS NULL)::int AS unsettled_aged,
+          min(lh.formed_at) FILTER (WHERE lh.settled_at IS NULL) AS oldest_unsettled_at
+        FROM public.lightning_hand lh
+        WHERE lh.formed_at >= clock_timestamp() - interval '30 minutes'
+          AND lh.formed_at <= clock_timestamp() - interval '3 minutes'
+        GROUP BY lh.cluster_id
+        HAVING (count(*) >= 5 AND count(lh.settled_at) = 0)
+            OR (count(*) >= 10 AND count(lh.settled_at) * 2 < count(*))
+        ORDER BY unsettled_aged DESC, oldest_unsettled_at ASC
       )
       SELECT json_build_object(
         'status', CASE
           WHEN (SELECT count(*) FROM stranded) = 0
            AND (SELECT count(*) FROM stalled) = 0
            AND (SELECT count(*) FROM stuck_leave_pending) = 0
+           AND (SELECT count(*) FROM unsettled_lightning) = 0
           THEN 'pass' ELSE 'fail' END,
         'strandedAnchorSeats', (SELECT count(*)::int FROM stranded),
         'stalledBlindOffSessions', (SELECT count(*)::int FROM stalled),
         'stuckLeavePendingSeats', (SELECT count(*)::int FROM stuck_leave_pending),
+        'unsettledLightningPools', (SELECT count(*)::int FROM unsettled_lightning),
         'strandedSamples', COALESCE((SELECT json_agg(row_to_json(s)) FROM (SELECT * FROM stranded LIMIT 10) s), '[]'::json),
         'stalledSamples', COALESCE((SELECT json_agg(row_to_json(b)) FROM (SELECT * FROM stalled LIMIT 50) b), '[]'::json),
-        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json)
+        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json),
+        'unsettledLightningSamples', COALESCE((SELECT json_agg(row_to_json(u)) FROM (SELECT * FROM unsettled_lightning LIMIT 10) u), '[]'::json)
       )
     $q$,
       v_res_union,
@@ -1705,7 +1793,7 @@ check_lightning_eviction_invariants() {
   local raw1='' raw2='' sql_rc=0 recheck_sec="${LIGHTNING_INVARIANT_RECHECK_SECONDS:-8}" needs_recheck='0'
   raw1=$(_query_lightning_eviction_invariants) || sql_rc=$?
   if [ "$sql_rc" -ne 0 ] || [ -z "$raw1" ]; then
-    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
     echo "standby-trials: FAIL lightning eviction invariants unreadable (psql rc=$sql_rc)" >&2
     return 2
   fi
@@ -1739,7 +1827,7 @@ PY_NEEDS_RECHECK
     sql_rc=0
     raw2=$(_query_lightning_eviction_invariants) || sql_rc=$?
     if [ "$sql_rc" -ne 0 ] || [ -z "$raw2" ]; then
-      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
       echo "standby-trials: FAIL lightning eviction invariants recheck unreadable (psql rc=$sql_rc)" >&2
       return 2
     fi
@@ -1761,17 +1849,21 @@ def parse_snapshot(raw_text):
     stranded = obj.get('strandedAnchorSeats')
     stalled = obj.get('stalledBlindOffSessions')
     stuck_leave = obj.get('stuckLeavePendingSeats')
+    unsettled = obj.get('unsettledLightningPools', 0)
     stranded_samples = obj.get('strandedSamples')
     stalled_samples = obj.get('stalledSamples')
     stuck_leave_samples = obj.get('stuckLeavePendingSamples')
+    unsettled_samples = obj.get('unsettledLightningSamples', [])
     if (
         status not in ('pass', 'fail', 'not_armed')
         or type(stranded) is not int or stranded < 0
         or type(stalled) is not int or stalled < 0
         or type(stuck_leave) is not int or stuck_leave < 0
+        or type(unsettled) is not int or unsettled < 0
         or not isinstance(stranded_samples, list)
         or not isinstance(stalled_samples, list)
         or not isinstance(stuck_leave_samples, list)
+        or not isinstance(unsettled_samples, list)
     ):
         return None, "schema violation"
     return {
@@ -1779,9 +1871,11 @@ def parse_snapshot(raw_text):
         'strandedAnchorSeats': stranded,
         'stalledBlindOffSessions': stalled,
         'stuckLeavePendingSeats': stuck_leave,
+        'unsettledLightningPools': unsettled,
         'strandedSamples': stranded_samples,
         'stalledSamples': stalled_samples,
         'stuckLeavePendingSamples': stuck_leave_samples,
+        'unsettledLightningSamples': unsettled_samples,
     }, None
 
 def fail_unreadable(reason):
@@ -1790,9 +1884,11 @@ def fail_unreadable(reason):
         'strandedAnchorSeats': None,
         'stalledBlindOffSessions': None,
         'stuckLeavePendingSeats': None,
+        'unsettledLightningPools': None,
         'strandedSamples': [],
         'stalledSamples': [],
         'stuckLeavePendingSamples': [],
+        'unsettledLightningSamples': [],
     }))
     print(f"standby-trials: FAIL lightning eviction invariants {reason}", file=sys.stderr)
     sys.exit(2)
@@ -1848,37 +1944,43 @@ if did_recheck:
     stranded = snap2['strandedAnchorSeats']
     stalled = len(confirmed_stalled_samples) + overflow
     stuck_leave = snap2['stuckLeavePendingSeats']
+    unsettled = snap2['unsettledLightningPools']
     stranded_samples = snap2['strandedSamples']
     stalled_samples = confirmed_stalled_samples
     stuck_leave_samples = snap2['stuckLeavePendingSamples']
+    unsettled_samples = snap2['unsettledLightningSamples']
     raw_status = snap2['status']
 else:
     stranded = snap1['strandedAnchorSeats']
     stalled = snap1['stalledBlindOffSessions']
     stuck_leave = snap1['stuckLeavePendingSeats']
+    unsettled = snap1['unsettledLightningPools']
     stranded_samples = snap1['strandedSamples']
     stalled_samples = snap1['stalledSamples']
     stuck_leave_samples = snap1['stuckLeavePendingSamples']
+    unsettled_samples = snap1['unsettledLightningSamples']
     raw_status = snap1['status']
 
 effective_status = (
     'not_armed'
     if raw_status == 'not_armed'
-    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 else 'fail')
+    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 and unsettled == 0 else 'fail')
 )
 out = {
     'status': effective_status,
     'strandedAnchorSeats': stranded,
     'stalledBlindOffSessions': stalled,
     'stuckLeavePendingSeats': stuck_leave,
+    'unsettledLightningPools': unsettled,
     'strandedSamples': stranded_samples[:10],
     'stalledSamples': stalled_samples[:10],
     'stuckLeavePendingSamples': stuck_leave_samples[:10],
+    'unsettledLightningSamples': unsettled_samples[:10],
 }
 print(json.dumps(out))
 if effective_status == 'fail':
     print(
-        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}",
+        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}, unsettledLightningPools={unsettled}",
         file=sys.stderr,
     )
     sys.exit(1)

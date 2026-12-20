@@ -190,6 +190,18 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
       { name: 'Fair Gaming Policy', path: '/legal/fair-gaming' },
     ]),
   },
+  '/legal/promo-chips': {
+    title: 'Poker Arena Promo Chip Rules',
+    description:
+      'See When Promo Profits And Original Promo Chips Unlock With Examples Of The 2× And 4× Fee Targets In Poker Arena.',
+    canonicalPath: '/legal/promo-chips',
+    jsonLd: breadcrumbs([
+      ARENA_CRUMB,
+      { name: 'Legal Center', path: '/legal' },
+      { name: 'Promotion Rules', path: '/legal/promotions' },
+      { name: 'Promo Chip Rules', path: '/legal/promo-chips' },
+    ]),
+  },
   '/legal/promotions': {
     title: 'Poker Arena Promotion Rules',
     description:

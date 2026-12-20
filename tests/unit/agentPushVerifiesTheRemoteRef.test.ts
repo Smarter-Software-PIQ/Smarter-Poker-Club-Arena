@@ -265,6 +265,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -291,7 +295,11 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
         `    ps -o lstart= -p $PPID > "${join(fixture, 'helper.start')}"`,
         `    ps -o lstart= -p $w > "${join(fixture, 'worker.start')}"`,
         `    echo $w > "${join(fixture, 'worker.pid')}"`,
-        '    sleep 300',
+        // Only a push that ran to its end is `pushed`. A teardown that kills
+        // the sleep a moment before the shim must not read as a finished push
+        // (pre-push 2026-12-18: the (/bin/bash) setsid case wrote the marker
+        // in that gap under load).
+        '    sleep 300 || exit 1',
         `    echo done > "${join(fixture, 'pushed')}"`,
         '    exit 0',
         '  fi',
@@ -307,6 +315,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -572,7 +584,12 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
     it(`launched with SIGTERM ignored, it still finishes and says so (${shell})`, async () => {
       const run = spawn('bash', ['-c', `trap '' TERM; exec ${shell} "${helper}"`], {
         cwd: tree,
-        env: { ...env(), AGENT_PUSH_LOAD_WAIT_SECONDS: '0', TMPDIR: fixture },
+        env: {
+          ...env(),
+          AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
+          TMPDIR: fixture,
+          CA_PUSH_TMP_ROOT: fixture,
+        },
       });
       let stderr = '';
       run.stderr.on('data', (chunk) => (stderr += chunk));

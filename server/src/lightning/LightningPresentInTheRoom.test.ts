@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { sliceMethod } from '../testHelpers/sourceWindow.js';
 import { LightningPresence, type PresenceTableReport } from './LightningPresence.js';
 import { LightningRegistry } from './LightningRegistry.js';
+import { LIGHTNING_ANCHOR_ONLY_GRACE_MS } from './LightningAnchorOnlyClock.js';
 import { reconcileLightningPresence } from './LightningPresenceReconciliation.js';
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -56,8 +57,12 @@ describe('matching counts the device that plays the Lightning seat', () => {
     expect(snap.connected).toEqual([]);
     expect(snap.unknown).toEqual([HUMAN]);
     expect(snap.pDisconnected).toEqual([HUMAN]);
-    // The presence door still sees them as here: no reaper clock starts.
+    // The presence door still sees them as here: no reaper clock starts at
+    // once. Since 2026-12-18 that is bounded: the snapshot names them
+    // anchor-only, and LightningAnchorOnlyClock starts the reaper's clock once
+    // the state has lasted its grace (the five-minute away rule).
     expect(snap.connectedAnywhere).toEqual([HUMAN]);
+    expect(snap.anchorOnly).toEqual([HUMAN]);
   });
 
   it('the moment a socket is on their room, they are dealt', () => {
@@ -145,6 +150,8 @@ describe('matching counts the device that plays the Lightning seat', () => {
 
 describe('the presence door keeps its own view', () => {
   it('the boot reconciliation never stamps away a person who is live on their anchor', async () => {
+    // Still true after 2026-12-18: boot is not an observation of a full
+    // anchor-only grace. The parked anchor pass starts that clock afterwards.
     const disconnected = vi.fn();
     const reported = await reconcileLightningPresence({
       openSessions: async () => [{ clusterId: CLUSTER, playerId: HUMAN }],
@@ -158,17 +165,47 @@ describe('the presence door keeps its own view', () => {
     expect(disconnected).not.toHaveBeenCalled();
   });
 
-  it('a room whose last socket closes is not reported absent while the anchor sees the player', async () => {
+  it('a room whose last socket closes is not reported absent while the anchor sees the player, inside the anchor-only grace', async () => {
     const disconnected = vi.fn();
+    let now = 1_000_000;
     const registry = new LightningRegistry({
       viewAccess: async () => true,
       roomOwner: async () => ({ playerId: HUMAN, clusterId: CLUSTER }),
       presenceReport: { disconnected, reconnected: vi.fn() } as never,
       anchorPresence: () => [anchor([{ userId: HUMAN, presence: 'connected', horse: false }])],
+      now: () => now,
     });
     await registry.authorize(ROOM_HUMAN, HUMAN);
     registry.connect(ROOM_HUMAN, HUMAN);
     registry.disconnect(ROOM_HUMAN, HUMAN);
+    expect(disconnected).not.toHaveBeenCalled();
+    // THE BOUND (2026-12-18): that holds for the anchor-only grace, not for
+    // ever. Seen anchor-only for the whole grace, the player is reported once.
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, HUMAN)).toBe(false);
+    now += LIGHTNING_ANCHOR_ONLY_GRACE_MS / 2;
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, HUMAN)).toBe(false);
+    expect(registry.reportAnchorOnlyPlayerOverdue(CLUSTER, HUMAN)).toBe(false);
+    expect(disconnected).not.toHaveBeenCalled();
+    now += LIGHTNING_ANCHOR_ONLY_GRACE_MS / 2;
+    expect(registry.observeAnchorOnlyPlayer(CLUSTER, HUMAN)).toBe(true);
+    expect(registry.reportAnchorOnlyPlayerOverdue(CLUSTER, HUMAN)).toBe(true);
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    expect(disconnected).toHaveBeenCalledWith(CLUSTER, HUMAN);
+  });
+
+  it('a horse present through its anchor engine is never anchor-only, however long (CLAUDE.md 10.5)', () => {
+    let now = 1_000_000;
+    const disconnected = vi.fn();
+    const registry = new LightningRegistry({
+      presenceReport: { disconnected, reconnected: vi.fn() } as never,
+      anchorPresence: () => [anchor([{ userId: HORSE, presence: 'connected', horse: true }])],
+      now: () => now,
+    });
+    for (let i = 0; i < 40; i++) {
+      now += 15_000;
+      expect(registry.observeAnchorOnlyPlayer(CLUSTER, HORSE)).toBe(false);
+      expect(registry.reportAnchorOnlyPlayerOverdue(CLUSTER, HORSE)).toBe(false);
+    }
     expect(disconnected).not.toHaveBeenCalled();
   });
 });

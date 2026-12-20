@@ -43,6 +43,7 @@ import {
 } from './HandContinuationLane.js';
 import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
 import { retainHandContinuation } from '../services/supabase/handContinuation.js';
+import { stagePostCommitF06PermitHint } from '../services/supabase/postCommitF06Hint.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { CooperativeHandPause } from './CooperativeHandPause.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
@@ -172,6 +173,7 @@ import {
   atomicCashout,
   processLeavePending,
   isDepartureCashoutInFlight,
+  type KnownLeavingSeat,
   type LeavePendingDealWait,
   invalidateHorseTopUpClusterCache,
 } from '../services/supabase.js';
@@ -200,6 +202,7 @@ import {
   type PendingSeatMove,
   type SeatMoveOutcome,
 } from '../services/supabase/seatMoves.js';
+import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
 import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
@@ -514,16 +517,19 @@ export abstract class ServerTableEngineBase {
   }
 
   /** All hand-owned capture fields survive together, including future additions. */
-  protected captureContinuationEngine(): Record<string, unknown> {
-    const accounting = this.captureContinuationAccounting();
+  protected captureContinuationEngine(mode: 'full' | 'control' = 'full'): Record<string, unknown> {
+    // Sequence zero and standalone recovery require a full snapshot. For a
+    // queued batch the lane fills these same keys after the preceding events
+    // dispatch. Copying currentHand* now would immediately discard that copy.
+    const accounting = mode === 'full' ? this.captureContinuationAccounting() : null;
     const capturedAt = Date.now();
     return {
-      fields: accounting.fields,
+      fields: accounting?.fields,
       waitingForButton: Array.from(this.waitingForButton),
       capturedAt,
       disconnectStates: this.disconnectEngine.getFsmStatesForTable(this.tableId),
-      timeBankMeta: accounting.timeBankMeta,
-      timeBankDebits: accounting.timeBankDebits,
+      timeBankMeta: accounting?.timeBankMeta,
+      timeBankDebits: accounting?.timeBankDebits,
       timeBanks:
         this.handController?.getState().players.map((p) => {
           const bank = this.timeBankEngine.capturePlayerForRecovery(
@@ -887,7 +893,7 @@ export abstract class ServerTableEngineBase {
    * the full five seconds either way. This resolver is what makes the pause
    * interruptible.
    */
-  private rebuyPauseWake: (() => void) | null = null;
+  private rebuyPauseWake: ((userId: string) => void) | null = null;
 
   public async rejectRebuy(userId: string): Promise<void> {
     const tournamentId = this.tableInfo?.tournament_id;
@@ -905,7 +911,7 @@ export abstract class ServerTableEngineBase {
     }
     this.rejectedRebuys.add(userId);
     // Snap-continue: wake the pause loop now rather than at the next poll tick.
-    this.rebuyPauseWake?.();
+    this.rebuyPauseWake?.(userId);
   }
 
   /**
@@ -917,7 +923,7 @@ export abstract class ServerTableEngineBase {
    * are here: the pause happens, and it ends the instant it is no longer doing
    * anything for anybody.
    *
-   * HORSES ARE PLAYERS. The caller passes EVERY busted seat, horse or human.
+   * HORSES ARE PLAYERS. The caller passes EVERY eligible busted seat, horse or human.
    * The horse answers through its own input device (HorseLogic / autoRebuyHorse
    * / tryTournamentRebuys) instead of through a modal, and that landing is
    * detected here by the same stack read that detects a human's. What must not
@@ -928,16 +934,14 @@ export abstract class ServerTableEngineBase {
   protected async waitForRebuyDecisions(userIds: string[], totalMs: number): Promise<void> {
     const pending = new Set(userIds.filter(Boolean));
     if (pending.size === 0) return;
-    // A decision from a PREVIOUS hand must not fast-forward this pause.
-    for (const id of pending) this.rejectedRebuys.delete(id);
+    // noteCashBust reset old answers before the offer. A decline during the
+    // wallet read belongs to this pause, even before the first poll starts.
+    for (const id of pending) if (this.rejectedRebuys.has(id)) pending.delete(id);
 
     const deadline = Date.now() + totalMs;
     const POLL_MS = 250;
 
     const drainAnswered = async (): Promise<void> => {
-      for (const id of Array.from(pending)) {
-        if (this.rejectedRebuys.has(id)) pending.delete(id);
-      }
       if (pending.size === 0) return;
       try {
         const { data, error } = await supabase
@@ -961,7 +965,7 @@ export abstract class ServerTableEngineBase {
       } catch {
         /* A failed read must never SHORTEN the pause — fall through and wait. */
       }
-      if (pending.size === 0) return;
+      if (closed || pending.size === 0) return;
       /* CHIP STANDARD C3 (2026-09-02): a rebuy no longer raises the seat's
          stack in the RPC - it lands as an unresolved `table_pending_addons`
          row (kind 'rebuy') that only the engine's sweep delivers, so the stack
@@ -974,43 +978,56 @@ export abstract class ServerTableEngineBase {
       if (inFlight) for (const id of inFlight) pending.delete(id);
     };
 
-    let deadlineHit = false;
-    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
-    const deadlineReached = new Promise<void>((resolve) => {
-      deadlineTimer = this.tableTimeout(
-        'rebuy_pause_deadline',
-        () => {
-          deadlineHit = true;
-          this.rebuyPauseWake?.();
-          resolve();
-        },
-        Math.max(0, totalMs)
-      );
+    // Keep the answer channel open across BOTH database reads as well as
+    // the sleep. A partial answer never starts a competing read. The last
+    // answer interrupts a stalled read just as the original deadline does.
+    let closed = false;
+    let readInFlight = false;
+    let wakePoll: (() => void) | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    const finished = new Promise<void>((resolve) => {
+      const finish = () => {
+        closed = true;
+        wakePoll?.();
+        resolve();
+      };
+      this.rebuyPauseWake = (id) => {
+        if (!pending.delete(id)) return;
+        if (pending.size === 0) finish();
+        else wakePoll?.();
+      };
+      deadlineTimer = this.tableTimeout('rebuy_pause_deadline', finish, Math.max(0, totalMs));
       (deadlineTimer as { unref?: () => void }).unref?.();
     });
 
     try {
-      while (!deadlineHit && Date.now() < deadline) {
-        await Promise.race([drainAnswered().catch(() => {}), deadlineReached]);
-        if (deadlineHit || pending.size === 0) return;
+      while (!closed && pending.size > 0 && Date.now() < deadline) {
+        readInFlight = true;
+        await Promise.race([drainAnswered(), finished]);
+        if (closed) return;
+        readInFlight = false;
+        if (pending.size === 0) return;
         const slice = Math.min(POLL_MS, Math.max(0, deadline - Date.now()));
         if (slice <= 0) return;
         await new Promise<void>((resolve) => {
-          let done = false;
           const finish = () => {
-            if (done) return;
-            done = true;
             clearTimeout(timer);
-            this.rebuyPauseWake = null;
+            wakePoll = undefined;
             resolve();
           };
           const timer = this.tableTimeout('rebuy_pause_poll', finish, slice);
-          this.rebuyPauseWake = finish;
+          wakePoll = finish;
         });
       }
     } finally {
-      if (deadlineTimer !== null) clearTimeout(deadlineTimer);
+      closed = true;
+      clearTimeout(deadlineTimer);
       this.rebuyPauseWake = null;
+      // A decline or timeout can overtake a paid rebuy receipt. Ask the
+      // normal pre-deal sweep now, even if the ledger reply comes back late.
+      if ((pending.size > 0 && readInFlight) || userIds.some((id) => this.rejectedRebuys.has(id))) {
+        this.requestPendingAddOnSweep();
+      }
       for (const id of userIds) this.rejectedRebuys.delete(id);
     }
   }
@@ -1237,6 +1254,10 @@ export abstract class ServerTableEngineBase {
   private operatorFloorHoldRead = false;
   protected readonly operatorClosureOnlyId: string | null;
   private operatorFloorReadSequence = 0;
+  private currentFloorRead: Promise<void> | null = null;
+  // Across ALL tables, at most one extra read outstanding. Never applied
+  // to a write, command, startup probe, idle table or already parked table.
+  private static floorReadOverlap = false;
   private preparedOperatorFloor: Promise<void> | null = null;
   protected operatorCloseRequest: {
     operation_id: string;
@@ -1250,8 +1271,11 @@ export abstract class ServerTableEngineBase {
    * every hand (incident 1e532243). Consumed once by
    * `passOperatorFloorBoundary()`.
    */
-  protected startPreparedOperatorFloor(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
-    const raw = this.refreshOperatorFloor();
+  protected startPreparedOperatorFloor(
+    wrap?: <T>(work: Promise<T>) => Promise<T>,
+    restDeadline?: number | null
+  ): void {
+    const raw = this.refreshOperatorFloor(restDeadline);
     const work = wrap ? wrap(raw) : raw;
     // Observed by passOperatorFloorBoundary(); prevent unhandled rejection if
     // an earlier guard exits the iteration before the boundary is reached.
@@ -1269,14 +1293,68 @@ export abstract class ServerTableEngineBase {
     return prepared;
   }
 
-  /** Called by this table's existing boundary, never a second floor sweeper. */
-  public async refreshOperatorFloor(): Promise<void> {
+  /** The dealer and operator commands share one ordering of floor decisions. */
+  public async refreshOperatorFloor(restDeadline?: number | null): Promise<void> {
     const sequence = (this.operatorFloorReadSequence = (this.operatorFloorReadSequence ?? 0) + 1);
-    const { data, error } = await supabase.rpc('fn_ca_operator_floor_state', {
-      p_table_id: this.tableId,
-    });
+    const work = this.readOperatorFloor(sequence, restDeadline);
+    this.currentFloorRead = work;
+    try {
+      await work;
+    } finally {
+      if (this.currentFloorRead === work) this.currentFloorRead = null;
+    }
+  }
+
+  private async readOperatorFloor(sequence: number, restDeadline?: number | null): Promise<void> {
+    // The installed RPC is a pure SELECT. In two live breaches it took
+    // 2272/2236 ms over HTTP while other reads answered in about 100 ms.
+    // After half a rest, a fresh snapshot can replace a stalled one. Only
+    // the chosen snapshot may publish. A timeout never permits a deal.
+    const read = async () => {
+      try {
+        return await supabase.rpc('fn_ca_operator_floor_state', { p_table_id: this.tableId });
+      } catch (error) {
+        return { data: null, error };
+      }
+    };
+    const first = read();
+    let selected = first;
+    const halfRest = HAND_COMPLETION.NEXT_HAND_REST_MS / 2;
+    if (
+      typeof restDeadline === 'number' &&
+      Number.isFinite(restDeadline) &&
+      restDeadline - Date.now() > halfRest &&
+      !this.operatorFloorPaused
+    ) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = await Promise.race([
+        first.then(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = this.tableTimeout('operator_floor_rest', () => resolve(true), halfRest);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (
+        slow &&
+        sequence === this.operatorFloorReadSequence &&
+        !ServerTableEngineBase.floorReadOverlap &&
+        Date.now() < restDeadline &&
+        this.lifecycleCanMutate() &&
+        !this.isNextHandPaused() &&
+        !isMaintenanceFrozen()
+      ) {
+        ServerTableEngineBase.floorReadOverlap = true;
+        selected = read();
+        this.detachTableWork(
+          'operator_floor_overlap',
+          Promise.allSettled([first, selected]).then(() => {
+            ServerTableEngineBase.floorReadOverlap = false;
+          })
+        );
+      }
+    }
+    const { data, error } = await selected;
     if (sequence !== this.operatorFloorReadSequence) return;
-    if (error || !data || typeof data !== 'object') {
+    if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
       this.operatorFloorPaused = true;
       this.operatorFloorHoldRead = false;
       throw new Error('operator_floor_state_unknown');
@@ -1310,6 +1388,9 @@ export abstract class ServerTableEngineBase {
   protected async passOperatorFloorBoundary(): Promise<boolean> {
     const prepared = this.consumePreparedOperatorFloor();
     await (prepared ?? this.refreshOperatorFloor());
+    // A command can supersede the prepared read. Ignoring its stale answer
+    // alone let the deal pass before the command's durable hold arrived.
+    while (this.currentFloorRead) await this.currentFloorRead;
     if (!this.operatorFloorPaused) return false;
     this.markProgress();
     if (
@@ -3405,7 +3486,7 @@ export abstract class ServerTableEngineBase {
   }
   /**
    * Optional pre-start F06 state prefetcher installed alongside `installF06HandAdmission`.
-   * Starts `fn_f06_hand_number_state` in parallel with `loadSeatedPlayers` inside
+   * Binds the allocator’s eligibility proof while the roster is loading inside
    * `prepareNextHand()` so `reserveF06Hand()` does not pay an extra serial PostgREST
    * round trip before `fn_f06_begin_hand`. Cleared on pause, abandon, allocator
    * invalidation, or unstarted permit release.
@@ -3790,6 +3871,35 @@ export abstract class ServerTableEngineBase {
     await permit.finishNeverStartedWithCustody(expected, claim);
     if (this.f06CurrentPermit !== permit) throw new Error('f06_permit_replaced');
     this.f06CurrentPermit = null;
+  }
+  /** Stage the active F06 permit binding so processHandPostCommitObligations can
+   * fetch the SQL-verified accepted F06 receipt in the same round trip.
+   * Never throws: if the permit is synthetic or its F06 lease already lapsed,
+   * obligations must still run via fn_ca_process_hand_post_commit_obligations. */
+  prepareCombinedPostCommitF06Context(handNumber: string, evidenceId: string): void {
+    try {
+      const permit = this.f06CurrentPermit;
+      if (
+        !permit ||
+        typeof permit.recoveryState !== 'function' ||
+        typeof permit.writerGenerationForAcceptedFinish !== 'function' ||
+        typeof permit.stageCombinedAcceptedReceipt !== 'function' ||
+        !permit.binding ||
+        permit.recoveryState() !== 'attempted' ||
+        permit.binding.hand_number !== handNumber
+      ) {
+        stagePostCommitF06PermitHint(evidenceId, null);
+        return;
+      }
+      stagePostCommitF06PermitHint(evidenceId, {
+        tournamentId: permit.binding.tournament_id,
+        leaseGeneration: permit.writerGenerationForAcceptedFinish(),
+        permitId: permit.binding.permit_id,
+        onReceipt: (receipt) => permit.stageCombinedAcceptedReceipt(evidenceId, receipt),
+      });
+    } catch {
+      stagePostCommitF06PermitHint(evidenceId, null);
+    }
   }
   /** Existing accepted settlement calls this with its exact committed hand UUID.
    * The SQL evidence check is authoritative; local completion is insufficient. */
@@ -4229,6 +4339,41 @@ export abstract class ServerTableEngineBase {
   }
 
   /** This cash table is a Lightning anchor right now (hands are dealt in its pool). */
+  /**
+   * A SIT-BACK THE ROW REFUSED IS NOT A SIT-BACK (2026-12-18).
+   *
+   * sitOut(false) changes memory first and persists after. When the database
+   * refuses the I'm Back with a declared refusal (P2S01 responsible gaming or
+   * restriction, P2S02 SESSION_CHANGED), the row is still sitting out - but
+   * memory said playing, so the parked Lightning anchor's five-minute sit-out
+   * clock (standUpExpiredLightningSitOuts) never saw an expired sit-out and
+   * nothing ever stood the seat up. Horse be61d864 sat that way on NLH
+   * 1.00/2.00 Lightning from 4:14:51 PM to 5:02:00 PM Chicago, with no pool
+   * session: LIGHTNING_STRANDED_ANCHOR_SEAT, critical. Memory is put back to
+   * what the row says, so the ordinary clock runs and the seat is cashed out
+   * as any sat-out seat is. Only when the same occupancy is still here and
+   * nothing newer has changed this player's sit-out state.
+   */
+  protected restoreRefusedSitBack(
+    playerId: string,
+    occupancyId: string,
+    sittingOut: boolean,
+    state: object | null | undefined,
+    version: number,
+    err: unknown
+  ): boolean {
+    if (sittingOut) return false;
+    const code = (err as { code?: unknown } | null | undefined)?.code;
+    if (code !== 'P2S01' && code !== 'P2S02') return false;
+    const current = this.disconnectEngine.getState(this.tableId, playerId);
+    if (!current || current !== state || current.isSittingOut) return false;
+    if (this.seatSitOutVersions.get(current) !== version) return false;
+    if (!this.seatedPlayers.some((p) => p.user_id === playerId && p.occupancy_id === occupancyId))
+      return false;
+    this.disconnectEngine.sitOut(this.tableId, playerId, 'voluntary');
+    return true;
+  }
+
   protected isLightningAnchorNow(): boolean {
     return (
       !this.isTournamentTable() &&
@@ -4618,6 +4763,14 @@ export abstract class ServerTableEngineBase {
             );
           })
           .catch((err) => {
+            this.restoreRefusedSitBack(
+              event.playerId,
+              occupancyId,
+              sittingOut,
+              state,
+              version,
+              err
+            );
             reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_persist_threw');
           });
       }
@@ -7999,6 +8152,8 @@ export abstract class ServerTableEngineBase {
     if (!this.lifecycleCanMutate()) return;
     await this.reportAbsentLightningPlayersWithoutSocket();
     if (!this.lifecycleCanMutate()) return;
+    await this.reportLightningPlayersConnectedOnlyAtTheirAnchor();
+    if (!this.lifecycleCanMutate()) return;
     await this.standUpPlayersWhosePoolSessionEnded();
     if (!this.lifecycleCanMutate()) return;
     await this.standUpExpiredLightningSitOuts();
@@ -8104,6 +8259,38 @@ export abstract class ServerTableEngineBase {
    * ServerTableEngineDealing overrides this; the base holds nothing.
    */
   protected async reportAbsentLightningPlayersWithoutSocket(): Promise<void> {
+    /* ServerTableEngineDealing owns it; see its override. */
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  A PLAYER CONNECTED ONLY AT THEIR ANCHOR KEEPS THE FIVE-MINUTE CLOCK (2026-12-18)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * The rule above speaks for a player with no socket anywhere. A player whose
+   * client stayed on THIS table's socket and never opened their Lightning room
+   * was the opposite case and had no limit at all: matching withholds them
+   * (LightningPresence, "present in the room"), and the presence door kept the
+   * reaper's clock off for as long as this socket was live. Measured
+   * 2026-12-17: converted from MUST MOVE at 20:59:36 Chicago, 46 minutes and 0
+   * hands in the pool, removed only after the anchor socket dropped at
+   * 21:42:52; and about two hours the same way on 2026-12-11.
+   *
+   * The owner's rule is five minutes away, then removed
+   * (DisconnectEngine.SITOUT_MAX_MS). So each parked pass looks at every
+   * seated player this engine sees connected and tells the Lightning registry;
+   * the registry times the anchor-only stretch (LightningAnchorOnlyClock) and,
+   * once it has lasted the grace (the five minutes less the reaper's own
+   * timeout) and the open pool session is still unstamped, the player is
+   * reported `disconnected` through the SAME presence reporter a closing room
+   * socket uses. The database reaper then exits the session by its ordinary
+   * path. One rule for every player (CLAUDE.md 10.5); never during a
+   * conversion; and a platform freeze restarts every clock (section 13 rule
+   * 4: a deadline is thawed, not burned).
+   *
+   * ServerTableEngineDealing overrides this; the base holds nothing.
+   */
+  protected async reportLightningPlayersConnectedOnlyAtTheirAnchor(): Promise<void> {
     /* ServerTableEngineDealing owns it; see its override. */
   }
 
@@ -8270,7 +8457,7 @@ export abstract class ServerTableEngineBase {
    * confirmed durable in the database (either `requestSeatDeparture` resolved
    * or settlement's `readLeavePendingSeats` observed the row). Safe to hand to
    * `processLeavePending(..., knownLeavingSeats)` once the presentation hold
-   * has ended so their cashout starts immediately in parallel with the DB read.
+   * has ended. A continuing table can give its manifest the table lock first.
    */
   protected confirmedHeldLeavePending: Set<string> = new Set();
   /**
@@ -8281,19 +8468,25 @@ export abstract class ServerTableEngineBase {
    */
   protected heldDepartureCashouts: Map<string, Promise<boolean>> = new Map();
 
-  protected confirmedKnownLeavingSeats(): Array<{
-    user_id: string;
-    occupancy_id: string;
-    seat_number: number;
-    presettled?: Promise<boolean>;
-  }> {
+  /** A classic hand can continue without this already excluded chair.
+   * A Lightning-capable cluster still plays ordinary hands until it halts.
+   * Anchors, uncertain modes and players owing hands keep the ordinary sweep. */
+  protected canPrioritizeCashManifest(userId: string): boolean {
+    return (
+      this.running === true &&
+      !this.isTournamentTable() &&
+      !this.dealingHaltLock &&
+      (!this.tableInfo?.cluster_id || typeof this.clusterLightningEnabled === 'boolean') &&
+      !this.leaveHeldByClock.has(userId) &&
+      !this.lightningDeferredLeaves.has(userId) &&
+      this.seatedPlayers.filter((p) => p.user_id !== userId && p.stack > 0 && !p.leave_pending)
+        .length >= 2
+    );
+  }
+
+  protected confirmedKnownLeavingSeats(): KnownLeavingSeat[] {
     if (this.isInCompletionPresentationHold() || this.heldDepartures.size === 0) return [];
-    const known: Array<{
-      user_id: string;
-      occupancy_id: string;
-      seat_number: number;
-      presettled?: Promise<boolean>;
-    }> = [];
+    const known: KnownLeavingSeat[] = [];
     for (const [occupancyId, held] of this.heldDepartures) {
       if (!this.confirmedHeldLeavePending.has(occupancyId)) continue;
       const seated = this.seatedPlayers.find(
@@ -10576,6 +10769,22 @@ export abstract class ServerTableEngineBase {
   /** A replacement dealer may not cross an unresolved move outcome. */
   hasClaimedTournamentMoveBoundary(): boolean {
     return this.claimedTournamentMovePauseOwners.size > 0 || this.tournamentMoveOperations.size > 0;
+  }
+
+  /**
+   * True when an active move RPC is in flight, another owner holds a claimed
+   * boundary, or `ownerId` itself was armed with `heldByDurableBreak = true`.
+   * Allows the owning manager to release its own gap-balance claim when no move
+   * operation is running.
+   */
+  hasActiveOrForeignTournamentMoveClaim(ownerId: string): boolean {
+    if (this.tournamentMoveOperations.size > 0 || this.tournamentMoveOperationByOwner.size > 0)
+      return true;
+    if (this.breakHeldTournamentMovePauseOwners.has(ownerId)) return true;
+    for (const claimed of this.claimedTournamentMovePauseOwners) {
+      if (claimed !== ownerId) return true;
+    }
+    return false;
   }
 
   /** True while this exact owner holds a tournament-move pause on this engine. */
@@ -14740,7 +14949,7 @@ export abstract class ServerTableEngineBase {
     this.straddleEngine.removePlayer(this.tableId, player.user_id);
     this.preActionEngine.removePlayer(this.tableId, player.user_id);
     this.recordBustedSeatReleasedThisHand(player);
-    this.rebuyPauseWake?.();
+    this.rebuyPauseWake?.(player.user_id);
     return true;
   }
 

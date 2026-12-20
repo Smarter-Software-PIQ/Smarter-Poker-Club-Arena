@@ -348,6 +348,7 @@ const HealthCheckPage = lazyWithRetry(() => import('./pages/HealthCheckPage'));
 
 // Legal Pages
 const TermsOfServicePage = lazyWithRetry(() => import('./pages/legal/TermsOfServicePage'));
+const PromoChipRulesPage = lazyWithRetry(() => import('./pages/legal/PromoChipRulesPage'));
 const ClubPromotionRulesPage = lazyWithRetry(() => import('./pages/legal/PromotionsPage'));
 const FairGamingPage = lazyWithRetry(() => import('./pages/legal/FairGamingPage'));
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/legal/PrivacyPolicyPage'));
@@ -2564,6 +2565,14 @@ function FullApp() {
                   element={
                     <PageErrorBoundary pageName="TermsOfService">
                       <TermsOfServicePage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="legal/promo-chips"
+                  element={
+                    <PageErrorBoundary pageName="Promo Chip Rules">
+                      <PromoChipRulesPage />
                     </PageErrorBoundary>
                   }
                 />

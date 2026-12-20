@@ -15,8 +15,10 @@ import {
   horseUnionCashTableAllowed,
   lightningGamesWithPlayingHumans,
   compareLightningStarters,
+  lightningPoolTargetFor,
   lightningStarterGameSeats,
   lightningStarterSeatTarget,
+  type LightningPrimeTargets,
   playingHumansAtCashTable,
   withinHumanDepartureDwellFor,
 } from './HorseUnionCashPlan.js';
@@ -131,9 +133,11 @@ import {
 import { lineOnArrival, type LineContext } from './HorseLineOnArrival.js';
 import {
   onCashSeatCommitted,
+  onCashSeatVacated,
   onLoneHumanSeated,
   wakeCashTable,
 } from '../cluster/cashSeatCommittedSignal.js';
+import { lightningPrimeTargetsOf, parseLightningPrimeRules } from './HorseLightningHandoff.js';
 import { availableNow, regularSeatWeight } from './HorseRegulars.js';
 import {
   onDuty,
@@ -242,6 +246,13 @@ import {
   openChairsByGame,
 } from './HorseLastChair.js';
 import { liveHorseDecisionWorkerStatus } from '../engine/horseDecision/lane.js';
+import {
+  horseStartGameKey,
+  horseStartPacedSeats,
+  horseStartUnpaced,
+  horseStartedGameCensuses,
+  noteHorseStartSeated,
+} from './HorseStartedGamePace.js';
 import {
   DEALABLE_MINIMUM,
   MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE,
@@ -733,6 +744,102 @@ export class HorseFleetManager {
       return ids;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * LIGHTNING PRIME TIME (Dan 2026-12-17): the games the database says are in
+   * prime time now, with the pool each must hold
+   * (fn_lightning_prime_time_targets). Read at most once a minute. A failed
+   * read keeps the last answer for ten minutes, so one lost round trip does
+   * not drop a ruled game back to two rings mid-evening; after that, or before
+   * the first read, the map is empty and every seeded game keeps its ordinary
+   * two-ring target. See lightningPoolTargetFor (HorseUnionCashPlan.ts).
+   */
+  private lightningPrimeRead: { at: number; okAt: number; targets: Map<string, number> } = {
+    at: 0,
+    okAt: 0,
+    targets: new Map(),
+  };
+
+  /**
+   * A RULED LIGHTNING POOL REFILLS ON THE DEPARTURE (2026-12-18). Measured
+   * 2026-12-18 16:30-18:20 CST: PLO4 .25/.50 lost 8-16 pool players every ten
+   * minutes and its pool touched 10-13 in eight of twelve buckets while each
+   * replacement waited for the next thirty-second cycle (median 31 s, p90
+   * 84 s, worst 17 min). Every committed cash-out now reports its table
+   * (cluster/cashSeatCommittedSignal.noteCashSeatVacated); a table of a game
+   * in its prime-time window (this cycle's fn_lightning_prime_time_targets)
+   * starts a seeding pass LIGHTNING_REFILL_DEBOUNCE_MS later, or right after
+   * the pass already running. Every admission rule, pace and budget of the
+   * pass is unchanged: this only moves WHEN the pass runs.
+   */
+  private lightningPrimeTables = new Map<string, string>();
+  private lightningRefillTimer: ReturnType<typeof setTimeout> | null = null;
+  private lightningRefillOwed = false;
+  private lightningRefillsAsked = 0;
+  static readonly LIGHTNING_REFILL_DEBOUNCE_MS = 1_500;
+  /** A refill pass never starts sooner than this after the last pass started. */
+  static readonly LIGHTNING_REFILL_MIN_GAP_MS = 8_000;
+  private lastSeedStartedAt = 0;
+
+  /** Departures from a ruled pool that asked for a pass since this process started. */
+  get lightningRefillCount(): number {
+    return this.lightningRefillsAsked;
+  }
+
+  /** A cash chair was vacated (cash-out committed). See lightningPrimeTables. */
+  seatVacated(tableId: string): void {
+    if (!this.isRunning || isMaintenanceFrozen()) return;
+    if (!this.lightningPrimeTables.has(tableId)) return;
+    this.lightningRefillsAsked++;
+    if (this.seeding) {
+      this.lightningRefillOwed = true;
+      return;
+    }
+    this.scheduleLightningRefill();
+  }
+
+  private scheduleLightningRefill(): void {
+    if (this.lightningRefillTimer || !this.isRunning) return;
+    const generation = this.lifecycleGeneration;
+    const delay = Math.max(
+      HorseFleetManager.LIGHTNING_REFILL_DEBOUNCE_MS,
+      HorseFleetManager.LIGHTNING_REFILL_MIN_GAP_MS - (Date.now() - this.lastSeedStartedAt)
+    );
+    this.lightningRefillTimer = setTimeout(() => {
+      this.lightningRefillTimer = null;
+      if (!this.lifecycleIsCurrent(generation) || isMaintenanceFrozen()) return;
+      if (this.seeding) {
+        this.lightningRefillOwed = true;
+        return;
+      }
+      this.launchSeedCycle(generation, 'HorseFleet.Lightning_refill_error');
+    }, delay);
+    (this.lightningRefillTimer as { unref?: () => void }).unref?.();
+  }
+
+  private async lightningPrimeTargets(): Promise<LightningPrimeTargets> {
+    const now = Date.now();
+    if (now - this.lightningPrimeRead.at < 60_000) return this.lightningPrimeRead.targets;
+    const keepOrDrop = (): LightningPrimeTargets => {
+      const stale = now - this.lightningPrimeRead.okAt > 600_000;
+      this.lightningPrimeRead = {
+        at: now,
+        okAt: this.lightningPrimeRead.okAt,
+        targets: stale ? new Map() : this.lightningPrimeRead.targets,
+      };
+      return this.lightningPrimeRead.targets;
+    };
+    try {
+      const { data, error } = await supabase.rpc('fn_lightning_prime_time_targets');
+      if (error) return keepOrDrop();
+      /* One parser for the fleet and the rotator's hand-off (HorseLightningHandoff). */
+      const targets = lightningPrimeTargetsOf(parseLightningPrimeRules(data ?? []));
+      this.lightningPrimeRead = { at: now, okAt: now, targets };
+      return targets;
+    } catch {
+      return keepOrDrop();
     }
   }
 
@@ -1251,6 +1358,7 @@ export class HorseFleetManager {
     this.isRunning = true;
     /* A GAME THAT FILLS ASKS FOR ITS LINE WHEN IT FILLS (HorseLineOnArrival). */
     onCashSeatCommitted((tableId) => this.lineOnSeatCommitted(tableId));
+    onCashSeatVacated((tableId) => this.seatVacated(tableId));
     onLoneHumanSeated((tableId) => this.rescueLoneHumanOnArrival(tableId));
     const generation = ++this.lifecycleGeneration;
     console.log('[HorseFleet] Starting fleet manager...');
@@ -1297,6 +1405,10 @@ export class HorseFleetManager {
     // This is the synchronous ownership fence. No await may precede it.
     this.isRunning = false;
     onCashSeatCommitted(null);
+    onCashSeatVacated(null);
+    if (this.lightningRefillTimer) clearTimeout(this.lightningRefillTimer);
+    this.lightningRefillTimer = null;
+    this.lightningRefillOwed = false;
     onLoneHumanSeated(null);
     for (const timer of this.loneHumanRescueTimers.values()) clearTimeout(timer);
     this.loneHumanRescueTimers.clear();
@@ -2361,6 +2473,7 @@ export class HorseFleetManager {
     if (this.seeding) return; // Prevent concurrent seeding
     this.seeding = true;
     const cycleStartedAt = Date.now();
+    this.lastSeedStartedAt = cycleStartedAt;
     /* THE PULSE (Phase 3). Filled in as the cycle learns things and published
        once, in `finally`, so that EVERY exit path beats - the early returns
        above all the way down to the catch. Starts as "we got nowhere", which
@@ -2496,6 +2609,17 @@ export class HorseFleetManager {
       const cashPlanPrimaryTables = horseCashPlanPrimaryTables(tables);
       /* Lightning Clusters run without the clock schedule (Dan 2026-11-05). */
       const cashPlanLightningGames = await this.lightningClusterIds();
+      /* Lightning prime time (Dan 2026-12-17): the ruled games' pool targets. */
+      const lightningPrimeTargets = await this.lightningPrimeTargets();
+      /* The tables whose departures start a pass at once (seatVacated). */
+      {
+        const primeTables = new Map<string, string>();
+        for (const t of tables) {
+          const gameId = t.cluster_id ? String(t.cluster_id) : '';
+          if (gameId && lightningPrimeTargets.has(gameId)) primeTables.set(String(t.id), gameId);
+        }
+        this.lightningPrimeTables = primeTables;
+      }
 
       /* ── THE DIAMOND ARENA (Dan 2026-10-06) ─────────────────────────────
          Deep Stack Society's horses play the arena's cash games too, through
@@ -3784,7 +3908,9 @@ export class HorseFleetManager {
          order. See lightningStarterTables (HorseUnionCashPlan.ts). */
       const lightningStarters = lightningStarterGameSeats(
         tables,
-        (tableId) => (seatsByTable.get(tableId) ?? []).length
+        (tableId) => (seatsByTable.get(tableId) ?? []).length,
+        undefined,
+        lightningPrimeTargets
       );
       /* A PLAN GAME WITH NO TABLE STARTS BEFORE ANOTHER GAME'S EXTRA TABLE
          (2026-11-18). One plan for the three doors a start is taken through:
@@ -4582,8 +4708,32 @@ export class HorseFleetManager {
             'seating budget - seating still gets its own budget from here; the database is slow, not the floor'
         );
       }
+      /* A GAME HORSES START FILLS WITHOUT THE FLEET'S OWN PACING (Dan
+         2026-12-18 11:01 Chicago: "When a game is "first started" it can be
+         created with up to 15 horses, the 2-4 minute rule is only in place
+         when a human starts a game"). One census per game (every open table
+         of its cluster, or the table alone), from this cycle's snapshot: a
+         game with no person seated, none in the departure dwell, none holding
+         a notified chair and fewer than fifteen Horses takes its Horses with
+         none of the walk's arrival paces below. Counted up as this walk
+         seats (seatOne), so the sixteenth Horse is paced in the same cycle.
+         The database half is migration 20261218170931; see
+         HorseStartedGamePace.ts. */
+      const horseStartCensuses = horseStartedGameCensuses({
+        tables: orderedTables,
+        seatedUserIdsAt: (t) => (seatsByTable.get(t.id) ?? []).map((x) => String(x.user_id ?? '')),
+        isHorse: (userId) => horseIdSet.has(userId),
+        inDepartureDwell: (t) => withinHumanDepartureDwellFor(t, Date.now()),
+        peopleHoldingChairAt: (t) => humansNotifiedByTable.get(t.id) ?? 0,
+      });
       for (const table of tablesToSeed) {
         if (!readIsCurrent()) break;
+        /* Horse-started and under fifteen (HorseStartedGamePace): the
+           arrival paces below (the floor's one start a cycle, the new-table
+           hold, the opening stagger, the sparse trickle, the one-a-cycle
+           second table) do not apply to this table's game. */
+        const horseStartCensus = horseStartCensuses.get(horseStartGameKey(table));
+        const horseStarted = horseStartUnpaced(horseStartCensus);
         /* A FULL GAME'S LINE IS NOT THE HOURLY CAP'S BUSINESS (Dan 2026-11-22).
            A physically full table the hourly projection leaves out (a table it
            is closing) still reaches the queue-only path below, which buys
@@ -4596,7 +4746,11 @@ export class HorseFleetManager {
             cashPlanLightningGames
           )
         );
-        if (!hourly || (hourly.startsGame && hourlyAutonomousStarted)) {
+        /* One new table a cycle across the floor is the engine's copy of the
+           database floor clock, which 20261218170931 drops for a game Horses
+           start (Dan 2026-12-18): such a start is neither held by it nor
+           counted toward it. A start a person is at keeps it. */
+        if (!hourly || (hourly.startsGame && hourlyAutonomousStarted && !horseStarted)) {
           beat.withheldTables++;
           continue;
         }
@@ -4784,17 +4938,20 @@ export class HorseFleetManager {
           /* MINIMUM 40-SECOND DELAY AT A NEW HUMAN TABLE (Dan 2026-12-13).
              Even when the periodic 30s seeding cycle fires right after a real
              player sits down at an empty/dormant table (humans >= 1, horses = 0),
-             no horse may join before the mandatory 40–75s delay has elapsed. */
+             no horse may join before the mandatory 40–75s delay has elapsed.
+             A game a person is at only (Dan 2026-12-18): a Horse-started game
+             is never held here. The remaining-time read still runs, because it
+             also keeps the lone-human fallback anchor in step. */
           const newTableNowMs = Date.now();
-          if (
-            !queueOnly &&
-            this.newTableJoinDelayRemaining(
-              String(table.id),
-              tableOccupiedSeats,
-              horseIdSet,
-              newTableNowMs
-            ) > 0
-          ) {
+          const newTableJoinDelayMs = queueOnly
+            ? 0
+            : this.newTableJoinDelayRemaining(
+                String(table.id),
+                tableOccupiedSeats,
+                horseIdSet,
+                newTableNowMs
+              );
+          if (!horseStarted && newTableJoinDelayMs > 0) {
             recordNewTableJoinWithheld('first_horse');
             beat.withheldTables++;
             if (firstTableWithheld === null) firstTableWithheld = 'new_table_human_join_delay';
@@ -4804,17 +4961,20 @@ export class HorseFleetManager {
           /* STAGGERED SUBSEQUENT HORSES DURING OPENING RAMP (2026-12-13).
              Once Horse #1 lands on a newly human-opened table, Horses #2, #3, ...
              trickle in 1 at a time with a 25–45s gap during the first 5 minutes
-             so a single 30s seeding cycle never bursts 3–6 horses onto the felt. */
-          const newTableRamp = !queueOnly
-            ? newTableSubsequentHorseRemainingMs({
-                tableId: String(table.id),
-                seats: tableOccupiedSeats,
-                horseIdSet,
-                nowMs: newTableNowMs,
-                fallbackSeatedAtMs: this.getLoneHumanFallbackAnchorMs(String(table.id)),
-                recentHorseSeatedAtMs: this.recentHorseSeatedAt.get(String(table.id)) ?? null,
-              })
-            : { inRamp: false, remainingMs: 0 };
+             so a single 30s seeding cycle never bursts 3–6 horses onto the felt.
+             Superseded for a Horse-started game (Dan 2026-12-18): the stagger
+             is for a game a person is at; such a game is never in this ramp. */
+          const newTableRamp =
+            !queueOnly && !horseStarted
+              ? newTableSubsequentHorseRemainingMs({
+                  tableId: String(table.id),
+                  seats: tableOccupiedSeats,
+                  horseIdSet,
+                  nowMs: newTableNowMs,
+                  fallbackSeatedAtMs: this.getLoneHumanFallbackAnchorMs(String(table.id)),
+                  recentHorseSeatedAtMs: this.recentHorseSeatedAt.get(String(table.id)) ?? null,
+                })
+              : { inRamp: false, remainingMs: 0 };
           if (newTableRamp.remainingMs > 0) {
             recordNewHumanTableHold(String(table.id), newTableNowMs + newTableRamp.remainingMs);
             recordNewTableJoinWithheld('stagger');
@@ -4988,7 +5148,12 @@ export class HorseFleetManager {
           if (lightningGameTotal !== undefined) {
             seatTarget = Math.max(
               seatTarget,
-              lightningStarterSeatTarget(currentCount, table.max_players, lightningGameTotal)
+              lightningStarterSeatTarget(
+                currentCount,
+                table.max_players,
+                lightningGameTotal,
+                lightningPoolTargetFor(String(table.cluster_id ?? ''), lightningPrimeTargets)
+              )
             );
           }
           /* AN OPENING FEEDER IS SEEDED TO TWO, NOW (2026-09-05). The
@@ -5033,6 +5198,8 @@ export class HorseFleetManager {
             countOnly = true;
           }
           let seatsNeeded = Math.max(0, seatsAllowed);
+          /* The need before any arrival pace below, for horseStartPacedSeats. */
+          const seatsWantedBeforePace = seatsNeeded;
 
           /* A FULL TABLE FILLS IN ONE GO; A SPARSE ONE STILL TRICKLES.
              The 1-2 per cycle stagger was there so a game did not appear out
@@ -5042,7 +5209,10 @@ export class HorseFleetManager {
              table across a floor of a thousand tables instead of filling any
              of them. Dan asked for full tables, so the tables that are meant
              to be full are filled now and the pacing stays where it still
-             reads as human: the sparse quarter, and a human's rescue. */
+             reads as human: the sparse quarter, and a human's rescue.
+             Since Dan 2026-12-18 the trickle is for a game a person is at:
+             a Horse-started game under fifteen Horses is lifted back to its
+             need by horseStartPacedSeats below. */
           const humanNeedsRescue = humanAtTable && currentCount < 4;
           /* A TABLE IN ITS POST-HUMAN DWELL IS FILLED FROM THE NEXT STAKE TOO
              (owner 2026-11-12). Inside the 30-60 minute dwell after the last
@@ -5059,7 +5229,10 @@ export class HorseFleetManager {
           /* A SECOND TABLE FILLS ONE PLAYER AT A TIME (owner request
              2026-11-07). Past the dealable two (seatsToDealable below), a
              feeder or a higher Main gains one horse a cycle, the way people
-             walk up to a new table, never a full table appearing at once. */
+             walk up to a new table, never a full table appearing at once.
+             SUPERSEDED for a Horse-started game (Dan 2026-12-18 11:01
+             Chicago, "it can be created with up to 15 horses"): this applies
+             only to a game a person is at, or from the sixteenth Horse. */
           if (secondaryClusterTable && currentCount >= DEALABLE_MINIMUM && !humanNeedsRescue) {
             seatsNeeded = Math.min(seatsNeeded, 1);
           }
@@ -5078,6 +5251,18 @@ export class HorseFleetManager {
           ) {
             seatsNeeded = 1;
           }
+          /* A GAME HORSES START FILLS WITHOUT THESE PACES (Dan 2026-12-18).
+             Every pace above has had its say; a Horse-started game under
+             fifteen Horses takes its need back, up to the fifteen. With a
+             person at the game, or from the sixteenth Horse, `seatsNeeded`
+             is returned exactly as the paces left it. Before the one-a-cycle
+             rule beside a seated person and the fleet budget below, which
+             still bound it. */
+          seatsNeeded = horseStartPacedSeats({
+            wanted: seatsWantedBeforePace,
+            paced: seatsNeeded,
+            census: horseStartCensus,
+          });
           // NEVER snap-join two horses onto a table with a human seated (Dan
           // 2026-12-13): whenever any human is at the table (opening ramp or
           // steady state), add at most 1 horse per cycle so arrivals feel real.
@@ -5963,13 +6148,15 @@ export class HorseFleetManager {
               this.notifyCashTableWoken(String(table.id));
             }
             if (hourly.startsGame) {
-              hourlyAutonomousStarted = true;
+              if (!horseStarted) hourlyAutonomousStarted = true;
               varietyStartedHere = true;
               invalidateHourlyDrainCandidateCache();
             }
             seated++;
             totalSeated++;
             seatBudget--;
+            /* The game's fifteen counts this Horse now (HorseStartedGamePace). */
+            noteHorseStartSeated(horseStartCensuses, table);
             // The chair is gone from its game (HorseLastChair).
             openChairsLeft.set(
               lastChairKey,
@@ -6721,6 +6908,11 @@ export class HorseFleetManager {
           this.cycleGameLoad = null;
           this.overrunTicks = 0;
           this.seeding = false;
+          /* A ruled pool lost a player while this pass ran: pass again now. */
+          if (this.lightningRefillOwed) {
+            this.lightningRefillOwed = false;
+            this.scheduleLightningRefill();
+          }
         }
       }
     }

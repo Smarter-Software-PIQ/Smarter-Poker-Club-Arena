@@ -4,7 +4,7 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 199
+# active: 202
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -280,6 +280,34 @@
 #     ruled Lightning game inside its 17:00-23:00 Chicago window (Dan
 #     2026-12-17) and pages when one is below 15 players or 2 tables. It
 #     repairs nothing. The argument is in that header.
+# 2026-12-18: 199 -> 200 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   ca-hetzner-network-watch-1m  * * * * *  scheduled by migration
+#     20261218173638 a_hetzner_suspension_is_paged_in_two_minutes: pages
+#     EngineUnreachableFromOutside after 2 minutes of failed outside health
+#     probes, naming whether Hetzner has blocked the servers' public IPs (the
+#     2026-12-18 account suspension went 5.5 hours unexplained), and warns when
+#     the ops Mac's Hetzner reading goes silent. It repairs nothing. The
+#     argument is in that header.
+# 2026-12-18: 200 -> 201 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   lightning-prime-time-live-alert-5m  */5 21-23 * * *  scheduled by migration
+#     20261219003307 lightning_prime_time_calls_its_players: from 16:55 to
+#     17:30 Chicago (CST and CDT) calls each real player once a day when a
+#     ruled Lightning game is actually running (Dan 2026-12-17, 5-11 PM
+#     prime time); every other tick returns at once and writes nothing.
+# 2026-12-19: 201 -> 202 active, retained-inactive unchanged at 2. ONE IS ADDED:
+#   lightning-experience-rollup-5m  3-58/5 * * * *  scheduled by migration
+#     20261219003904 a_lightning_evening_is_measured_by_its_people: records
+#     what PEOPLE met in the ruled Lightning games (first hand after joining,
+#     waits between hands, leaving inside five minutes) and each game's hands
+#     and wagered per minute for the nightly report, and warns when people are
+#     not served inside the 17:00-23:00 Chicago window. It repairs nothing
+#     and moves no money. The argument is in that header.
+# 2026-12-19: 202 active unchanged, schedule updated:
+#   lightning-prime-time-live-alert-5m  */5 21-23 * * * -> */5 14-17,21-23 * * *
+#     altered via cron.alter_job by migration
+#     20261219193500 lightning_daily_half_one_ten_am_to_one_am: reaches
+#     09:55-10:30 Chicago (CST and CDT) for the 10:00-01:00 daily Lightning
+#     window (Dan 2026-12-19 13:26 Chicago) while keeping 16:55-17:30 covered.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -329,6 +357,7 @@ ca-guard-defs-hourly	25 * * * *
 ca-guard-integrity-daily	15 * * * *
 ca-hand-fact-projection-receipts-retention	1-56/5 * * * *
 ca-hand-facts-prune-daily	40 5 * * *
+ca-hetzner-network-watch-1m	* * * * *
 ca-horse-claim-due-minute	1-59/2 * * * *
 ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *
@@ -417,7 +446,9 @@ index-usage-snapshot-prune-daily	17 5 * * *
 invoice-unpaid-reminders-daily	0 15,16 * * *
 leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
+lightning-experience-rollup-5m	3-58/5 * * * *
 lightning-prime-time-check-5m	1-56/5 * * * *
+lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
 managed-game-schedules-minute	* * * * *
 monthly-club-pnl	15 * 1-7 * *
 pgrst-reload-watchdog	6,21,36,51 * * * *

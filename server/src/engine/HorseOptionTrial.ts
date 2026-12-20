@@ -84,7 +84,7 @@ export type OptionTrialSide = 'ip' | 'oop';
  * Options that can never be in a trial: the main thread's response validation reads their value from the switch
  * configuration it delivered (responseValidation.ts), or a main-thread reader decides on them (the opponent HUD
  * store, run-it-twice, the math core's worker-failure doors), or the worker's observer read view takes them from the
- * switch alone (readViewOpts: styleLongShownMemory, holdemProfileCompletenessCap). Neither sees a trial, so an ON-arm decision would be
+ * switch alone (readViewOpts: styleLongShownMemory, holdemProfileCompletenessCap, styleEvidenceIsTheSameOnEveryWorker). Neither sees a trial, so an ON-arm decision would be
  * refused or misread. Kept equal to the names those readers use by optionTrialRefusedNamesAreComplete.law.test.ts,
  * and to the database's own list (the migration).
  */
@@ -114,6 +114,7 @@ export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
   'plo6RiverFacingBetIsCompositionPriced',
+  'styleEvidenceIsTheSameOnEveryWorker',
   'styleLongShownMemory',
 ]);
 

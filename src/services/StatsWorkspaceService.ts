@@ -148,6 +148,20 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+export const STATS_WORKSPACE_COLUMNS = {
+  reports:
+    'id, idempotency_key, title, source_kind, source_version, body, evidence, club_id, range_days, updated_at',
+  leaks:
+    'id, report_id, leak_key, title, severity, status, snapshot, evidence_hand_ids, updated_at',
+  goals: 'id, title, metric_key, direction, baseline, target, status, ends_at, updated_at',
+  goalProgress: 'id, goal_id, measured_value, measured_at, evidence',
+  collections: 'id, name, description, updated_at',
+  collectionHands: 'hand_id, added_at',
+  preferences: 'dashboard_layout, privacy_presentation_mode',
+  alertRules:
+    'id, name, metric_key, comparator, threshold, enabled, cooldown_minutes, updated_at, last_evaluated_at, last_value, last_triggered_at',
+} as const;
+
 export const statsWorkspaceService = {
   async loadPreferences(): Promise<WorkspaceResult<StatsWorkspacePreferences>> {
     try {
@@ -155,7 +169,7 @@ export const statsWorkspaceService = {
       if (!session.ok) return session;
       const { data, error } = await supabase
         .from('ca_stats_workspace_preferences')
-        .select('dashboard_layout, privacy_presentation_mode')
+        .select(STATS_WORKSPACE_COLUMNS.preferences)
         .maybeSingle();
       if (error) throw error;
       return {
@@ -180,33 +194,36 @@ export const statsWorkspaceService = {
         [
           supabase
             .from('ca_stats_workspace_reports')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.reports)
             .order('updated_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
           supabase
             .from('ca_stats_workspace_leaks')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.leaks)
             .order('updated_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
           supabase
             .from('ca_stats_workspace_goals')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.goals)
             .order('updated_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
           supabase
             .from('ca_stats_workspace_goal_progress')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.goalProgress)
             .order('measured_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
           supabase
             .from('ca_stats_workspace_collections')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.collections)
             .order('updated_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
-          supabase.from('ca_stats_workspace_preferences').select('*').maybeSingle(),
+          supabase
+            .from('ca_stats_workspace_preferences')
+            .select(STATS_WORKSPACE_COLUMNS.preferences)
+            .maybeSingle(),
           supabase
             .from('ca_stats_workspace_alert_rules')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.alertRules)
             .order('updated_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT),
         ]
@@ -224,7 +241,7 @@ export const statsWorkspaceService = {
         async (collection) =>
           await supabase
             .from('ca_stats_workspace_collection_hands')
-            .select('*')
+            .select(STATS_WORKSPACE_COLUMNS.collectionHands)
             .eq('collection_id', collection.id)
             .order('added_at', { ascending: false })
             .limit(WORKSPACE_FETCH_LIMIT)
