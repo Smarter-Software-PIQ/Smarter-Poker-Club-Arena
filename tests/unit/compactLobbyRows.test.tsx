@@ -106,7 +106,9 @@ describe('compact lobby selection is a pre-commit detail step', () => {
   });
   it('makes the whole row selectable without invoking a purchase action', () => {
     const { list, onSelect, writers } = mount();
-    fireEvent.click(within(list).getByText(game.stakesLabel!));
+    const stakes = within(list).getByText(`${game.stakesLabel} Stakes`);
+    expect(stakes.closest('td')?.getAttribute('data-label')).toBe('Stakes');
+    fireEvent.click(stakes);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(game);
     for (const writer of Object.values(writers)) expect(writer).not.toHaveBeenCalled();
   });
