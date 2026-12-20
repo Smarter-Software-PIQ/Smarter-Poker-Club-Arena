@@ -48,7 +48,7 @@ import {
   reraisedOpenerSizeClass,
 } from './HorseHoldemTournamentOpenerReraise.js';
 import { RERAISED_OPENER_RANGES } from './HorseHoldemTournamentReraisedOpener.data.js';
-import INDEP from './aHoldemTournamentReraisedOpenerIsPricedBySize.indep.fixture.json';
+import INDEP from './aHoldemTournamentReraisedOpenerIsPricedBySize.indep.json';
 import {
   BASE_MODS,
   BASE_STYLE,
@@ -80,7 +80,7 @@ beforeAll(async () => {
 });
 afterEach(() => HorseMind.reset());
 
-/** The independent calculation (rangefix24/job/indep.py output, held in the sibling .indep.fixture.json). */
+/** The independent calculation (rangefix24/job/indep.py output, held in the sibling .indep.json; not real hands). */
 interface IndepSpot {
   spot: {
     pot: number;
