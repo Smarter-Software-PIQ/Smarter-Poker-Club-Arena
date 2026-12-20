@@ -1,0 +1,22 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentReraisedOpenerIsPricedBySize (do not edit by hand)",
+  "option": "holdemTournamentReraisedOpenerIsPricedBySize",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_reraised_opener_all_in",
+      "holdem_tournament_reraised_opener_call",
+      "holdem_tournament_reraised_opener_fold",
+      "holdem_tournament_reraised_opener_kept_seen",
+      "holdem_tournament_reraised_opener_priced_seen",
+      "holdem_tournament_reraised_opener_prize_zone_seen",
+      "holdem_tournament_reraised_opener_replaced_raise_seen",
+      "holdem_tournament_reraised_opener_stood_aside_seen",
+      "holdem_tournament_reraised_opener_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}
