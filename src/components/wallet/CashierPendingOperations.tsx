@@ -1,9 +1,11 @@
+import { CASHIER_SEND_REVIEW_MS } from '../../services/CashierDurableRecovery';
 import { useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { resolveClubUUIDStrict } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
 import {
   clearCashierWalletOperation,
+  closeFailedWalletSend,
   isCashierWalletOperationInFlight,
   readCashierWalletRecoveryState,
   readDurableCashierWalletOperations,
@@ -23,19 +25,15 @@ import { isEntityId } from '../../utils/entityId';
  * server has settled:
  *
  * - A success receipt means the chips moved: the key is retired.
- * - No receipt, and the reservation is older than SETTLED_AFTER_MS: nothing
- *   moved. Every Cashier money door writes its receipt in the same
- *   transaction as the chip movement (fn_cashier_exact_intent_finish inside
- *   the wrapper), and no request can stay open anywhere near that long, so a
- *   key with no receipt by then belongs to a request that rolled back or was
- *   refused. Retiring a key never moves chips.
+ * - Aged sends require a server decision under the original operation lock.
+ *   Never treat elapsed time or a missing receipt alone as a refusal.
  * - A key this tab still has on the wire is never touched, however old.
  * - Anything younger, or any read that fails, is kept for the next visit.
  *
  * It renders nothing. Interrupted transfers in the current session still raise
  * the Transfer Recovery alert where the operator can act on them.
  */
-export const SETTLED_AFTER_MS = 30 * 60 * 1000;
+export const SETTLED_AFTER_MS = CASHIER_SEND_REVIEW_MS;
 
 export async function sweepCashierWalletOperations(
   clubId: string,
@@ -65,10 +63,29 @@ export async function sweepCashierWalletOperations(
         (receipt: { operation_id?: string; receipt?: { success?: boolean } }) =>
           receipt.operation_id === row.operationId && receipt.receipt?.success === true
       );
+      const closed =
+        row.action.endsWith('_send') &&
+        data.operations.some(
+          (entry: {
+            operation_id?: string;
+            receipt?: { success?: boolean; closed_without_send?: boolean };
+          }) =>
+            entry.operation_id === row.operationId &&
+            entry.receipt?.success === false &&
+            entry.receipt.closed_without_send === true
+        );
       if (recorded) {
         await clearCashierWalletOperation(row);
         result.recorded++;
+      } else if (closed) {
+        await clearCashierWalletOperation(row);
+        result.settled++;
       } else if (Number.isFinite(row.createdAt) && now - row.createdAt >= SETTLED_AFTER_MS) {
+        if (row.action.endsWith('_send')) {
+          if (await closeFailedWalletSend(row, 'aged')) result.settled++;
+          else result.kept++;
+          continue;
+        }
         await clearCashierWalletOperation(row);
         result.settled++;
       } else result.kept++;

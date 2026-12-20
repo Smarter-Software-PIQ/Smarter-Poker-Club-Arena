@@ -47,6 +47,17 @@ function recoveryReply(name: string, args: Record<string, any>) {
   };
   let data: unknown;
   switch (name.split('_').at(-1)) {
+    case 'send': {
+      const match = [...durableRows].find(
+        ([key, saved]) =>
+          key.startsWith(scope) &&
+          identity(saved) === args.p_identity &&
+          (saved.operationId || Object.values(saved.opIds)[0]) === args.p_operation_id
+      );
+      data = !!match;
+      if (match) durableRows.delete(match[0]);
+      break;
+    }
     case 'read':
       data = [...durableRows]
         .filter(([key]) => key.startsWith(scope))
@@ -3806,3 +3817,91 @@ describe('Cashier request and ticket decisions', () => {
     expect(rpc.mock.calls.filter(([name]) => name === 'fn_request_chips')).toEqual([]);
   });
 });
+
+it.each(['57014', 'P0001'])(
+  'closes a single rolled back send only after the database fences its original key (%s)',
+  async (code) => {
+    state.batch = async () => ({ data: null, error: { code } });
+    mountCashier();
+    await synchronized();
+    await openSendOut('25', 1);
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
+    const receipt = await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+    expect(receipt).toHaveTextContent('Refused');
+    const submits = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
+    expect(submits).toHaveLength(1);
+    const args = submits[0].args;
+    expect(
+      state.rpcCalls.find((call) => call.name === 'fn_cashier_browser_recovery_close_send')?.args
+    ).toMatchObject({
+      p_kind: 'transfer',
+      p_identity: args.p_batch_id,
+      p_operation_id: (args.p_items as { op_id: string }[])[0].op_id,
+      p_reason: code,
+    });
+    expect(durableRows.size).toBe(0);
+    expect(cashierJournal.readCashierTransferRecovery(USER_ID, CLUB_A)).toBeNull();
+  }
+);
+
+it.each(['aged', 'closed mirror', 'lost close reply'])(
+  'restores an %s send without resending or reporting payment',
+  async (mode) => {
+    const op = '55555555-5555-4555-8555-555555555555';
+    const saved = {
+      ...priorTicket,
+      kind: 'send' as const,
+      source: 'agent_wallet' as const,
+      destinations: { [PLAYER_IDS[0]]: 'player_wallet' as const },
+      opIds: { [PLAYER_IDS[0]]: op },
+    };
+    if (mode === 'closed mirror') expect(writeCashierTransferRecovery(saved)).toBe(true);
+    else await cashierJournal.reserveDurableCashierTransfer(saved);
+    state.rpcCalls = [];
+    const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+    const checked = vi.fn();
+    vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+      if (name === 'fn_cashier_recovery_receipts' && mode === 'closed mirror') {
+        return Promise.resolve({
+          data: {
+            tickets: [],
+            operations: [
+              { operation_id: op, receipt: { success: false, closed_without_send: true } },
+            ],
+          },
+          error: null,
+        }) as never;
+      }
+      if (name === 'fn_cashier_browser_recovery_close_send') {
+        checked(args);
+        if (mode === 'lost close reply') return Promise.reject(new Error('offline')) as never;
+      }
+      return backend(name, args);
+    });
+    mountCashier();
+    await synchronized();
+    if (mode !== 'closed mirror')
+      await waitFor(() =>
+        expect(checked).toHaveBeenCalledWith(
+          expect.objectContaining({ p_reason: 'aged', p_operation_id: op })
+        )
+      );
+    if (mode === 'lost close reply') {
+      expect(durableRows.size).toBe(1);
+      expect(readCashierTransferRecoveries(USER_ID, CLUB_A)[0].submissionId).toBe(
+        saved.submissionId
+      );
+    } else {
+      await waitFor(() => expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toHaveLength(0));
+      expect(durableRows.size).toBe(0);
+      expect(screen.queryByRole('button', { name: 'Review And Retry' })).toBeNull();
+    }
+    expect(batchWrites()).toHaveLength(0);
+    expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_browser_recovery_reserve')).toBe(
+      false
+    );
+    expect(toastMocks.success).not.toHaveBeenCalledWith(
+      expect.stringMatching(/receipt.*confirmed/i)
+    );
+  }
+);

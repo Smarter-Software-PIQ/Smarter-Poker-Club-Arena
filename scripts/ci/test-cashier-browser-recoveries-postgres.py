@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Actual PG17 qualification of actor-scoped browser-independent recovery."""
-import copy, hashlib, json, os, shutil, subprocess, tempfile, uuid
+import copy, hashlib, json, os, re, shutil, subprocess, tempfile, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
@@ -96,6 +96,82 @@ try:
  assert q("SELECT bool_and(NOT has_function_privilege('authenticated',oid,'EXECUTE')) FROM pg_proc WHERE proname IN ('fn_cashier_browser_recovery_valid','fn_cashier_browser_recovery_canonical');")=='t'
  assert q("SELECT NOT fn_cashier_browser_recovery_valid('"+A+"','"+C+"','wallet','x',jsonb_build_object('payload',repeat('x',16777217)));")=='t'
  print('PASS: PG17 recovery legacy identity, concurrent reservation, immutable intent/operation IDs, failure narrowing, stale compare-delete, auth/role loss, malformed boundaries, size, RLS and authenticated-only ACLs; no funds or expiry')
+ # Load the real idempotency gate and transaction guard in isolation.
+ original=next((ROOT/'supabase/migrations').glob('20261004124327_*.sql')).read_text()
+ q(original[original.index('CREATE TABLE public.cashier_rpc_operation_intents'):original.index('CREATE FUNCTION public.fn_cashier_member_is_active')])
+ q("""CREATE TABLE chip_transactions(metadata jsonb,transaction_type text);
+ CREATE TABLE chip_requests(op_id uuid);
+ CREATE FUNCTION fn_caller_session_is_live() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;""")
+ q(original[original.index('CREATE FUNCTION public.fn_cashier_exact_intent_begin'):original.index('CREATE FUNCTION public.fn_cashier_exact_intent_finish')])
+ q(original[original.index('CREATE FUNCTION public.fn_cashier_operation_intent_guard'):original.index('REVOKE ALL ON FUNCTION public.fn_cashier_operation_intent_guard')])
+ migration=(ROOT/'supabase/migrations/20261220202948_close_unposted_cashier_sends_under_the_retry_lock.sql').read_text()
+ # Prove the parent allows the same old browser to re-create an acknowledged key.
+ assert call('ack',scope('wallet',wk)+[lit(draft['operationId'])])=='t'
+ assert reserve('wallet',wk,draft)==draft
+ # Rehearse the scoped legacy adoption with synthetic reservations in this private cluster only.
+ pairs=re.findall(r"\('([a-f0-9-]+)'::uuid,'([a-f0-9-]+)'::uuid\)",migration)
+ assert len(pairs)==5 and len(set(pairs))==5
+ club=re.search(r"r.club_id='([a-f0-9-]+)'::uuid",migration)[1]
+ for identity,operation in pairs:
+  wallet=identity==operation
+  envelope=dict(operationId=operation,action='fn_promo_wallet_send') if wallet else dict(kind='send',targetIds=T[:1],opIds={T[0]:operation})
+  q(f"INSERT INTO cashier_browser_recoveries VALUES ('{A}','{club}','{'wallet' if wallet else 'transfer'}','{identity}','{identity}',{js(envelope)},now()-interval '1 day');")
+ q(migration)
+ assert q(f"SELECT count(*) FROM cashier_browser_recoveries WHERE club_id='{club}';")=='0'
+ assert q(f"SELECT count(*) FROM cashier_rpc_operation_intents WHERE club_id='{club}' AND action='cashier_send_closed' AND receipt->>'success'='false';")=='5'
+ def close(kind,identity,op,reason='aged',actor=A):
+  return call('close_send',[lit(A),lit(C),lit(kind),lit(identity),lit(op),lit(reason)],actor)
+ op=draft['operationId']
+ denied(lambda:close('wallet',op,op,actor=B))
+ denied(lambda:q(f"SET ROLE authenticated;SELECT fn_cashier_close_unposted_send('{A}','{C}','wallet','{op}','{op}','aged');"))
+ assert close('wallet',op,op)=='f','client timestamp alone must not authorize closure'
+ assert close('wallet',op,B,'57014')=='f'
+ assert close('wallet',op,op,'unknown')=='f'
+ q("UPDATE cashier_browser_recoveries SET created_at=now()-interval '1 hour';")
+ # A different live transaction holds the same lock as the money RPC.
+ with subprocess.Popen([PG/'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-h',sock,'-U','postgres','-d','postgres'],text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as owner:
+  owner.stdin.write(f"BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('cashier-exact-intent:{op}',0)); SELECT 'locked';\n")
+  owner.stdin.flush()
+  try:
+   assert owner.stdout.readline().strip()=='' and owner.stdout.readline().strip()=='locked'
+   assert close('wallet',op,op)=='f'
+  finally:owner.communicate('ROLLBACK;\n',timeout=5)
+ assert close('wallet',op,op)=='t' and close('wallet',op,op)=='f'
+ assert call('read',[lit(A),lit(C),lit('wallet')])=='[]'
+ denied(lambda:reserve('wallet',wk,draft))
+ assert reserve('wallet',wk,w)==w
+ denied(lambda:reserve('wallet',wk,draft))
+ assert json.loads(call('read',[lit(A),lit(C),lit('wallet')]))==[w]
+ def late_retry(op):
+  response=json.loads(q(f"SET request.jwt.claim.sub='{A}';SELECT fn_cashier_exact_intent_begin('agent_wallet_send','{C}','{op}','{{}}');"))
+  assert response['state']=='return' and response['response']['success']==False
+  denied(lambda:q(f"""SET request.jwt.claim.sub='{A}';INSERT INTO chip_transactions VALUES(jsonb_build_object('op_id','{op}'),'agent_wallet_send');"""))
+ late_retry(op)
+ single={**e,'targetIds':T[:1],'failures':e['failures'][:1]}
+ for field in ['opIds','destinations','targetAmounts']:single[field]={T[0]:e[field][T[0]]}
+ sk=key(single);sid=single['submissionId'];sop=single['opIds'][T[0]]
+ assert reserve('transfer',k,e)==e
+ assert close('transfer',sid,sop,'P0001')=='f','never discard a partial batch'
+ assert call('ack',scope('transfer',k)+[lit(sid)])=='t'
+ assert reserve('transfer',sk,single)==single
+ q(f"INSERT INTO chip_requests VALUES ('{sop}');")
+ assert close('transfer',sid,sop,'P0001')=='f'
+ q(f"DELETE FROM chip_requests; INSERT INTO chip_transactions VALUES(jsonb_build_object('op_id','{sop}'),'agent_wallet_send');")
+ assert close('transfer',sid,sop,'57014')=='f'
+ q("DELETE FROM chip_transactions;")
+ with ThreadPoolExecutor(max_workers=2) as pool:
+  assert sorted(pool.map(lambda code:close('transfer',sid,sop,code),['57014','P0001']))==['f','t']
+ late_retry(sop)
+ denied(lambda:reserve('transfer',sk,single))
+ assert q("SELECT count(*) FROM chip_transactions;")=='0'
+ assert q(f"SELECT count(*) FROM cashier_rpc_operation_intents WHERE club_id='{C}' AND action='cashier_send_closed' AND receipt @> '{{\"success\":false,\"closed_without_send\":true}}' AND completed_at IS NOT NULL;")=='2'
+ paid=w['operationId']
+ q(f"""INSERT INTO cashier_rpc_operation_intents(operation_id,actor_user_id,club_id,action,operation_intent,intent_fingerprint,receipt)
+ VALUES('{paid}','{A}','{C}','agent_wallet_send','{{}}',md5('{{}}'),'{{"success":true}}');""")
+ assert close('wallet',paid,paid,'57014')=='f'
+ assert q(f"SELECT receipt->>'success' FROM cashier_rpc_operation_intents WHERE operation_id='{paid}';")=='true'
+ assert json.loads(call('read',[lit(A),lit(C),lit('wallet')]))==[w]
+ print('PASS: no-send closure, actual send gate and trigger, lock contention, late replay, paid and legacy protection, exact owner and stale tabs')
 finally:
  if started:run([PG/'pg_ctl','-D',cluster/'data','-m','fast','-w','stop'])
  shutil.rmtree(cluster)
