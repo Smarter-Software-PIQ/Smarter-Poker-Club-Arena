@@ -890,7 +890,7 @@ describe('all required live-table subjects must pass before certification', () =
     expect(
       step(TABLE_WORKFLOW, 'Upload the report when something is wrong on production')
     ).toContain("steps.live_coverage.outputs.complete != 'true'");
-    expect(LIVE_TABLE).toContain("const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const");
+    expect(LIVE_TABLE).toContain("const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const");
     expect(LIVE_TABLE).toContain(titles[3]);
   });
 });

@@ -171,7 +171,7 @@ const CASH_PROGRESS_CANDIDATES = 8;
 const PRESENTATION_DEADLINE_MS = 3_000;
 /** Time to read the in-page journal; the accepted window stays PRESENTATION_DEADLINE_MS. */
 const PRESENTATION_READ_SLACK_MS = 10_000;
-const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const;
+const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const;
 
 /**
  * Production was running nothing this case could observe. Not a defect on the
@@ -795,6 +795,7 @@ async function selectProgressingTournamentTable(
      * a field that is in its add-on period, on a break or about to break.
      */
     hudReader?: BoardReader;
+    naturalStarts?: boolean;
     /** Boards this case already watched to a natural ending. */
     excludeTableIds?: readonly string[];
     /** The case's one fixed deadline; selection may spend only what remains of it. */
@@ -1000,7 +1001,35 @@ async function selectProgressingTournamentTable(
 
   // A publisher can finish while natural tournament tables are still resuming.
   // Wait only for the same live-table prerequisites, before freezing identities.
-  const readinessPollBudgetMs = pollBudgetMs();
+  // A full, explicitly pinned observation may reach the lobby a few minutes
+  // before the last seat fills. Admit one real listing on the first selection
+  // only. Its schedule cannot establish liveness or extend a stalled board.
+  const leadMs =
+    options.naturalStarts &&
+    options.boardReader &&
+    gameFormat !== 'mtt' &&
+    !excluded.size &&
+    !baselines.length &&
+    classifyMissingTournamentSubject({
+      rows: lastScopedHealth.tableLiveness,
+      gameFormat,
+      clubIds: [CLUB_ID, UNION_ID],
+      minimumStableSeats,
+      maxGameplaySilenceMs: MAX_GAMEPLAY_SILENCE_MS,
+    }).verdict !== 'stalled'
+      ? await options.boardReader.nextStartLeadMs(gameFormat, [CLUB_ID, UNION_ID])
+      : 0;
+  const originalTimeout = testInfo.timeout;
+  const admissionAt = Date.now();
+  if (leadMs > 0) {
+    testInfo.setTimeout(originalTimeout + leadMs);
+    options.deadline += leadMs;
+    await testInfo.attach(`${gameFormat}-natural-start-admission`, {
+      body: JSON.stringify({ admissionAt, leadMs }),
+      contentType: 'application/json',
+    });
+  }
+  const readinessPollBudgetMs = pollBudgetMs() + leadMs;
   const readinessReadDeadline = Math.min(
     options.deadline,
     Date.now() + Math.max(1, readinessPollBudgetMs - 1_000)
@@ -1032,7 +1061,7 @@ async function selectProgressingTournamentTable(
                 ? ' whose tournament can yield an eligible natural HUD clock (running, not on a break, ' +
                   'not in its add-on period, not accelerated, next levels playable)'
                 : '') +
-              ` inside ${CAUSAL_HAND_TIMEOUT_MS}ms` +
+              ` inside ${readinessPollBudgetMs}ms` +
               (excluded.size
                 ? ` (${excluded.size} board(s) already ended naturally this case)`
                 : ''),
@@ -1102,11 +1131,17 @@ async function selectProgressingTournamentTable(
           ? ', and none whose tournament can yield an eligible natural HUD clock (running, not on ' +
             'a break, not in its add-on period, not accelerated, next levels playable)'
           : '') +
-        `, inside ${CAUSAL_HAND_TIMEOUT_MS}ms`,
+        `, inside ${readinessPollBudgetMs}ms`,
       evidence
     );
   }
 
+  if (leadMs > 0) {
+    // An earlier board must not donate unused admission time to gameplay.
+    const used = Math.min(leadMs, Math.max(0, Date.now() - admissionAt));
+    options.deadline -= leadMs - used;
+    testInfo.setTimeout(originalTimeout + used);
+  }
   let after = before;
   let beforeTable: EngineTableLiveness | null = null;
   let afterTable: EngineTableLiveness | null = null;
@@ -1480,14 +1515,16 @@ async function observeTournamentBoard(
     tag: string;
   }
 ): Promise<void> {
-  const { caseStartedAt, observationDeadline, boardReader, hudReader, watched, tag } = clock;
+  const { caseStartedAt, boardReader, hudReader, watched, tag } = clock;
   let hudClock: HudClock | undefined;
   const selected = await selectProgressingTournamentTable(request, gameFormat, testInfo, {
     boardReader,
     hudReader,
     excludeTableIds: watched,
-    deadline: observationDeadline,
+    deadline: clock.observationDeadline,
+    naturalStarts: process.env.E2E_NATURAL_STARTS === 'true',
   });
+  const observationDeadline = caseStartedAt + testInfo.timeout;
   const { candidate, evidence } = selected;
   watched.push(candidate.id);
   if (hudReader)
@@ -2643,6 +2680,12 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     });
   }
 
+  // Observe short, scarce boards first. Neither a four-phone sweep nor
+  // waiting for a natural MTT level should consume a heads-up game's lifetime.
+  const [sng, spin, mtt] = TOURNAMENT_FORMATS;
+  registerTournament(sng);
+  registerTournament(spin);
+
   // A phone's screen and viewport must agree before the table captures its
   // stable 600px canvas. Resizing a fixed iPhone screen mid-table fabricated
   // a different scale and stale height at 430px; it was not that phone.
@@ -2960,7 +3003,9 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     });
   }
 
-  for (const gameFormat of TOURNAMENT_FORMATS) {
+  registerTournament(mtt);
+
+  function registerTournament(gameFormat: (typeof TOURNAMENT_FORMATS)[number]) {
     test(`an already-running ${gameFormat.toUpperCase()} table stays realtime and recovers one owner`, async ({
       page,
       request,

@@ -90,8 +90,18 @@ describe('the production realtime certificate covers every live-game lane', () =
     expect(() => remainingObservationMs(Infinity, startedAt)).toThrow('mandatory causal proof');
   });
 
+  it('admits short tournaments before variable layout and HUD work', () => {
+    const seats = spec.indexOf('registerTournament(sng)');
+    const spin = spec.indexOf('registerTournament(spin)');
+    const layouts = spec.indexOf('for (const phoneWidth');
+    expect(seats).toBeGreaterThan(-1);
+    expect(spin).toBeGreaterThan(seats);
+    expect(layouts).toBeGreaterThan(spin);
+    expect(spec.indexOf('registerTournament(mtt)')).toBeGreaterThan(layouts);
+  });
+
   it('runs MTT, Spin and Sit & Go through the same read-only WebKit contract', () => {
-    expect(spec).toContain("const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const");
+    expect(spec).toContain("const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const");
     expect(spec).toContain('certifyReadOnlyTournamentFormat(page, request, testInfo, gameFormat)');
     expect(spec).toContain('selectProgressingTournamentTable(request, gameFormat, testInfo, {');
     expect(spec).toContain('journal.waitForCausalHandCycle(');
