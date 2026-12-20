@@ -16,9 +16,13 @@ async function openLobby(page: Page) {
   const offer = diamondEntryRead(page);
   await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
   await prepareCashLobbyActions(page);
-  await expect(page.getByRole('button', { name: 'Cash Games', exact: true })).toBeVisible();
-  await settleDiamondSpinsOffer(page, offer);
+  // DOMContentLoaded can still be the Arena loading shell. Let the shared
+  // section opener wait for the real control before checking the open lobby.
   await openLobbyGameSection(page, 'ALL');
+  await settleDiamondSpinsOffer(page, offer);
+  const cash = page.getByRole('button', { name: 'Cash Games', exact: true });
+  await expect(cash).toBeVisible();
+  await expect(cash).toHaveAttribute('aria-expanded', 'true');
 }
 
 // This case observes audited reserved-fixture note events in two mounted views. No raw socket

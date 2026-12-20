@@ -64,3 +64,19 @@ it('waits for target authority before testing the editor and records the editor 
   expect(browser).toContain('pathname: new URL(editor.url()).pathname, detailStatus');
   expect(browser).toContain('await editor.close()');
 });
+
+it('uses the lobby readiness gate before inspecting the cash section on a cold load', () => {
+  const browser = readFileSync('tests/e2e/production-row-channel-owners.spec.ts', 'utf8');
+  const lobby = browser.slice(
+    browser.indexOf('async function openLobby('),
+    browser.indexOf('test(')
+  );
+  const prepared = lobby.indexOf('await prepareCashLobbyActions(page)');
+  const opened = lobby.indexOf("await openLobbyGameSection(page, 'ALL')");
+  const checked = lobby.indexOf('await expect(');
+  expect(prepared).toBeGreaterThan(0);
+  expect(opened).toBeGreaterThan(prepared);
+  expect(checked).toBeGreaterThan(opened);
+  expect(lobby).toContain("toHaveAttribute('aria-expanded', 'true')");
+  expect(lobby).not.toContain('waitForTimeout');
+});
