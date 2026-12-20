@@ -123,7 +123,13 @@ it('rechecks a queued phone candidate before opening without crediting an empty 
   const admission = LIVE_TABLE.slice(start, open);
   expect(admission).toContain('readEngineHealth(request, { candidateTableIds: [candidate.id] })');
   expect(admission).toContain('entry.tableId === candidate.id');
-  expect(admission).toContain('current?.seated === 0');
+  // 156320197674: six seats, then the exact-id query returned [] before
+  // the 375px navigation. An omitted field remains a broken read.
+  expect(LIVE_TABLE).toContain('Array.isArray(health.tableLiveness)');
+  expect(LIVE_TABLE).toContain('health returned an unrequested table');
+  expect(admission).toContain('fresh.tableLiveness.length === 0 || current?.seated === 0');
+  expect(admission).toContain("current ? 'empty' : 'unregistered'");
+  expect(admission).toMatch(/await testInfo\.attach[\s\S]*continue;/);
   expect(admission).not.toContain('capacities.add(');
   expect(LIVE_TABLE.indexOf('capacities.add(capacity)', open)).toBeGreaterThan(
     LIVE_TABLE.indexOf('await certifyMobileLiveTableLayout(', open)
