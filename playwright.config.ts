@@ -6,8 +6,11 @@ const isCI = !!process.env.CI;
 // CSS Beat general shard 6 runs the image-heavy observer geometry cases.
 // Both attempts of run 49145976804 exhausted their existing 60s case budgets
 // at four workers. Bound this shard's concurrency without changing coverage.
-const cssBeatObserverShard =
-  process.env.CSS_BEAT_GREP?.startsWith('^(?!') && process.argv.includes('--shard=6/10');
+// Shard 9 mounts the real table repeatedly. With four workers, WebKit
+// reported visible pages waiting over ten seconds per frame (50616427179).
+const cssBeatImageShard =
+  process.env.CSS_BEAT_GREP?.startsWith('^(?!') &&
+  (process.argv.includes('--shard=6/10') || process.argv.includes('--shard=9/10'));
 /**
  * Club Arena is served under a BASE PATH (/hub/club-arena/), so specs navigate
  * with RELATIVE paths — goto('cashier'), not goto('/cashier'). An absolute path
@@ -58,7 +61,7 @@ export default defineConfig({
    */
   workers: process.env.PLAYWRIGHT_WORKERS
     ? Number(process.env.PLAYWRIGHT_WORKERS)
-    : isCI && cssBeatObserverShard
+    : isCI && cssBeatImageShard
       ? 2
       : isCI
         ? Math.max(4, Math.floor(cpus().length / 2))
