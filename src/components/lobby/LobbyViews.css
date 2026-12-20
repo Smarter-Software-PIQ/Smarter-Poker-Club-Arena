@@ -12,6 +12,10 @@
 .arena-workspace[data-lobby-view='detail'] {
   --lobby-mast: url('./console-art/membership-golden-eagle.webp');
 }
+.arena-workspace[data-lobby-view].lobby-board {
+  max-width: 1100px;
+  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
 .arena-workspace[data-lobby-view] .arena-workspace-mast {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -305,10 +309,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 7px 0;
 }
-.arena-workspace[data-lobby-view].lobby-board {
-  max-width: 1100px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
 .arena-workspace[data-lobby-view] :is(.lobby-tabs, .lobby-links).arena-switch {
   display: flex;
   flex-wrap: wrap;
@@ -360,8 +360,9 @@
   padding: 0;
   min-width: 0;
 }
-.arena-workspace[data-lobby-view].admin-page
-  :is(.admin-page-header, .admin-page-title, .admin-header-actions) {
+.arena-workspace[data-lobby-view].admin-page .admin-page-header,
+.arena-workspace[data-lobby-view].admin-page .admin-page-title,
+.arena-workspace[data-lobby-view].admin-page .admin-header-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;

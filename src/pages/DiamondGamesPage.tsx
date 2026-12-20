@@ -75,7 +75,7 @@ import { PLINKO_MAX_DROPS, PLINKO_MIN_DROPS } from '../utils/bonusGameBudget';
 import { CHOICE_MODE, CHOICE_PAYOUT_VERSION, roadLadder } from '../utils/diamondChoiceMath';
 import { PLINKO_TABLES, diamondBonusFloor, plinkoTableForFloor } from '../utils/diamondBonusPayout';
 import { DIAMOND_GAME_TITLES } from '../utils/diamondGameTitles';
-import styles from './diamondGames.module.css';
+import styles from './DiamondGamesPage.module.css';
 
 type GameKey = 'wheel' | 'plinko' | 'crash' | 'crossing' | 'mines';
 

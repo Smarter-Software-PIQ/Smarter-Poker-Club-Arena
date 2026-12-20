@@ -48,9 +48,9 @@
     gap: 8px;
     font-family: var(--lobby-font);
   }
-  .stats-page.stats-lobby[data-stats-section]
-    .stats-content
-    :is(.stats-workbench-surface, .stats-workspace__section, .charts-section),
+  .stats-page.stats-lobby[data-stats-section] .stats-content .stats-workbench-surface,
+  .stats-page.stats-lobby[data-stats-section] .stats-content .stats-workspace__section,
+  .stats-page.stats-lobby[data-stats-section] .stats-content .charts-section,
   .stats-page.stats-lobby[data-stats-section] .stats-content [id^='workspace-'] {
     scroll-margin-top: calc(var(--header-height, 64px) + 12px);
   }
@@ -279,9 +279,9 @@
     text-align: left;
     justify-self: start;
   }
-  .stats-page.stats-lobby[data-stats-section]
-    .stats-content
-    :is(.hand-list, .stats-workspace, .trophy-grid) {
+  .stats-page.stats-lobby[data-stats-section] .stats-content .hand-list,
+  .stats-page.stats-lobby[data-stats-section] .stats-content .stats-workspace,
+  .stats-page.stats-lobby[data-stats-section] .stats-content .trophy-grid {
     counter-reset: rows;
     min-width: 0;
   }
