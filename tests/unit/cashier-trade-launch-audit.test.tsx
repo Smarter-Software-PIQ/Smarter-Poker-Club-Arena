@@ -92,7 +92,7 @@ const state = vi.hoisted(() => ({
   agentWallet: 500,
   myRole: 'owner',
   myBalance: 250,
-  promoFloat: 300,
+  promoFloat: 300 as number | null,
   promoRemaining: null as null | number,
   /** Per player overrides of promoRemaining, by user id. */
   promoRemainingBy: {} as Record<string, number>,
@@ -991,64 +991,74 @@ describe('G-08: the Trade amount is read on its spelling, not by Number()', () =
 });
 
 describe('S-06: the batch-send reason is the same on every retry', () => {
-  it('sends a constant reason, never a display name or a UUID; op_id is the identity (G-07)', async () => {
-    state.roster = [player(0, 10, 'Mutable Alias')];
-    state.agentWallet = 5000;
-    let attempt = 0;
-    state.batch = (args) => {
-      attempt += 1;
-      const items = args.p_items as Array<{ user_id: string }>;
-      return Promise.resolve({
-        data: {
-          success: true,
-          results:
-            attempt === 1 ? [] : items.map((item) => ({ user_id: item.user_id, success: true })),
-        },
-        error: null,
+  it.each(['agent_wallet', 'promo_wallet'] as const)(
+    'retains %s and a constant reason, never a display name or a UUID; op_id is the identity (G-07)',
+    async (wallet) => {
+      state.roster = [player(0, 10, 'Mutable Alias')];
+      state.agentWallet = 5000;
+      let attempt = 0;
+      state.batch = (args) => {
+        attempt += 1;
+        const items = args.p_items as Array<{ user_id: string }>;
+        return Promise.resolve({
+          data: {
+            success: true,
+            results:
+              attempt === 1 ? [] : items.map((item) => ({ user_id: item.user_id, success: true })),
+          },
+          error: null,
+        });
+      };
+      mountCashier();
+      await synchronized();
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
+      launchCashierAction('Send Out');
+      const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+      fireEvent.click(sendChoice(dialog, wallet));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
+        target: { value: '10' },
       });
-    };
-    mountCashier();
-    await synchronized();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
-    launchCashierAction('Send Out');
-    await screen.findByRole('dialog', { name: /Send Out/ });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
-      target: { value: '10' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
-    await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
-    expect(attempt).toBe(1);
-    expect(screen.getByRole('button', { name: transferSubmitName })).toBeDisabled();
-    const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
-    vi.mocked(supabase.rpc).mockImplementation((name, args) =>
-      name === 'fn_cashier_recovery_receipts'
-        ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
-        : readReceipts(name, args)
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-    const original = await screen.findByRole('dialog', { name: 'Send Out' });
-    fireEvent.click(within(original).getByRole('button', { name: transferSubmitName }));
-    await waitFor(() => expect(attempt).toBe(2));
+      fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
+      await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+      expect(attempt).toBe(1);
+      expect(screen.getByRole('button', { name: transferSubmitName })).toBeDisabled();
+      const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+        name === 'fn_cashier_recovery_receipts'
+          ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
+          : readReceipts(name, args)
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+      const original = await screen.findByRole('dialog', { name: 'Send Out' });
+      expect(sendChoice(original, wallet)).toHaveAttribute('aria-pressed', 'true');
+      expect(sendChoice(original, 'agent_wallet')).toBeDisabled();
+      expect(sendChoice(original, 'promo_wallet')).toBeDisabled();
+      expect(within(original).getByText(/Wallet Locked For This Transfer/)).toBeVisible();
+      fireEvent.click(within(original).getByRole('button', { name: transferSubmitName }));
+      await waitFor(() => expect(attempt).toBe(2));
 
-    const batches = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
-    expect(batches).toHaveLength(2);
-    const [first, second] = batches.map(
-      (call) => (call.args.p_items as Array<{ reason: string; op_id: string }>)[0]
-    );
-    expect(first.reason).toBe('Cashier Send Out');
-    expect(first.reason).not.toContain('Mutable Alias');
-    expect(first.reason).not.toContain(String(batches[0].args.p_batch_id));
-    expect(first.reason).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    expect(second.reason).toBe(first.reason);
-    expect(first.op_id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-    );
-    expect(second.op_id).toBe(first.op_id);
-    expect(batches[1].args.p_batch_id).toBe(batches[0].args.p_batch_id);
-    expect(TRADE).toContain("const CASHIER_SEND_OUT_REASON = 'Cashier Send Out';");
-    expect(TRADE).toContain('reason: CASHIER_SEND_OUT_REASON,');
-  });
+      const batches = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
+      expect(batches).toHaveLength(2);
+      const [first, second] = batches.map(
+        (call) => (call.args.p_items as Array<{ reason: string; op_id: string; source: string }>)[0]
+      );
+      expect(first.source).toBe(wallet);
+      expect(second.source).toBe(wallet);
+      expect(first.reason).toBe('Cashier Send Out');
+      expect(first.reason).not.toContain('Mutable Alias');
+      expect(first.reason).not.toContain(String(batches[0].args.p_batch_id));
+      expect(first.reason).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+      expect(second.reason).toBe(first.reason);
+      expect(first.op_id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      );
+      expect(second.op_id).toBe(first.op_id);
+      expect(batches[1].args.p_batch_id).toBe(batches[0].args.p_batch_id);
+      expect(TRADE).toContain("const CASHIER_SEND_OUT_REASON = 'Cashier Send Out';");
+      expect(TRADE).toContain('reason: CASHIER_SEND_OUT_REASON,');
+    }
+  );
 });
 
 describe('P-16: money on the page is summed in cents', () => {
@@ -1421,10 +1431,7 @@ it.each(['self-send', 'bank-claim'] as const)(
       }),
       { target: { value: '10' } }
     );
-    if (action === 'self-send')
-      fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-        target: { value: 'club_bank' },
-      });
+    if (action === 'self-send') fireEvent.click(sendChoice(dialog, 'club_bank'));
     const confirm = within(dialog).getByRole('button', {
       name: action === 'self-send' ? /^Send .+ Chips$/ : 'Claim Back',
       exact: true,
@@ -1643,15 +1650,11 @@ it('Phase 4: shows the selected identity, separate player balance and actual sen
     '500'
   );
   const funding = within(dialog).getByRole('region', { name: 'From Your Agent Wallet' });
-  const source = within(funding).getByRole('combobox', { name: 'Send From' });
+  const source = within(funding).getByRole('button', { name: /From Your Agent Wallet.*500\.00/ });
   expect(source.parentElement).toBe(funding);
-  const fundingFace = funding.cloneNode(true) as HTMLElement;
-  fundingFace.querySelector('select')!.remove();
-  expect(fundingFace.textContent).toContain('From Your Agent Wallet');
-  expect(fundingFace.textContent?.match(/500\.00/g)).toHaveLength(1);
-  expect(
-    within(source).getByRole('option', { name: 'From Your Agent Wallet: 500.00' })
-  ).toBeInTheDocument();
+  expect(source).toHaveAttribute('aria-pressed', 'true');
+  expect(funding.textContent).toContain('From Your Agent Wallet');
+  expect(funding.textContent?.match(/500\.00/g)).toHaveLength(1);
   expect(dialog).not.toHaveTextContent('Amount Per Player');
   launchCashierAction('Send Ticket', dialog);
   dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
@@ -2530,6 +2533,32 @@ it.each(['player', 'agent', 'owner'])(
   }
 );
 
+function sendChoice(dialog: HTMLElement, wallet: string) {
+  const group = within(dialog).getByRole('group', { name: 'Send From' });
+  const choice = within(group)
+    .getAllByRole('button')
+    .find((button) => button.getAttribute('value') === wallet);
+  if (!choice) throw new Error('Missing Send From choice ' + wallet);
+  return choice;
+}
+
+it('shows each Send From choice directly and never falls back to Agent when Promo is unread', async () => {
+  state.myRole = 'agent';
+  state.promoFloat = null;
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('5', 1);
+  const promo = sendChoice(dialog, 'promo_wallet');
+  expect(promo).toHaveAccessibleName(/From Your Promo Wallet.*Unavailable/);
+  fireEvent.click(promo);
+  expect(promo).toHaveAttribute('aria-pressed', 'true');
+  expect(within(dialog).getByText(/Total: 5 From Your Promo Wallet/)).toBeVisible();
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'false');
+  expect(within(dialog).getByText(/Your Promo Wallet Balance Is Unavailable/)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeDisabled();
+  expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
+});
+
 it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as const)(
   'Send Out binds selected %s source, balance and recipient promo wallet',
   async (source) => {
@@ -2537,14 +2566,15 @@ it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as c
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('5', 1);
-    const sourceSelect = within(dialog).getByRole('combobox', { name: 'Send From' });
-    expect(sourceSelect).toHaveValue('agent_wallet');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() =>
-      expect(
-        within(sourceSelect).getByRole('option', { name: /From The Main Bank: 1,000\.00/ })
-      ).toBeInTheDocument()
+      expect(sendChoice(dialog, 'club_bank')).toHaveAccessibleName(/From The Main Bank.*1,000\.00/)
     );
-    fireEvent.change(sourceSelect, { target: { value: source } });
+    const choice = sendChoice(dialog, source);
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'false');
+    expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
     fireEvent.change(
       within(dialog).getByRole('combobox', { name: 'Recipient Wallet For Player 1' }),
       { target: { value: 'promo_wallet' } }
@@ -2563,10 +2593,10 @@ it('Send Out gives an agent only their own sending wallets', async () => {
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('5', 1);
-  const source = within(dialog).getByRole('combobox', { name: 'Send From' });
-  expect(within(source).getAllByRole('option')).toHaveLength(3);
-  expect(source).toHaveValue('agent_wallet');
-  expect(within(source).queryByRole('option', { name: /Main Bank/ })).toBeNull();
+  const source = within(dialog).getByRole('group', { name: 'Send From' });
+  expect(within(source).getAllByRole('button')).toHaveLength(3);
+  expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
+  expect(within(source).queryByRole('button', { name: /Main Bank/ })).toBeNull();
 });
 
 it('keeps each batch recipient identity, selected wallet and current balance together', async () => {
@@ -2940,17 +2970,20 @@ it.each(
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Someone Else' } });
     fireEvent.click(screen.getByRole('button', { name: 'Transfer Between My Wallets' }));
     const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
-    const source = within(dialog).getByRole('combobox', { name: 'Send From' });
+    const source = within(dialog).getByRole('group', { name: 'Send From' });
     const destination = within(dialog).getByRole('combobox', {
       name: 'Recipient Wallet For My Account',
     });
-    expect(source).toHaveValue('agent_wallet');
+    expect(sendChoice(dialog, 'agent_wallet')).toHaveAttribute('aria-pressed', 'true');
     expect(destination).toHaveValue('player_wallet');
-    expect(within(source).queryByRole('option', { name: /Your Promo Wallet/ })).toBeNull();
-    fireEvent.change(source, { target: { value: 'player_wallet' } });
+    expect(within(source).queryByRole('button', { name: /Your Promo Wallet/ })).toBeNull();
+    expect(
+      within(dialog).getByText(/Your Promo Wallet Cannot Fund Your Own Account/)
+    ).toBeVisible();
+    fireEvent.click(sendChoice(dialog, 'player_wallet'));
     expect(destination).toHaveValue('agent_wallet');
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
-    fireEvent.change(source, { target: { value: sourceWallet } });
+    fireEvent.click(sendChoice(dialog, sourceWallet));
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '5' } });
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
@@ -3226,9 +3259,7 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 8);
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-      target: { value: 'promo_wallet' },
-    });
+    fireEvent.click(sendChoice(dialog, 'promo_wallet'));
     const below = await within(dialog).findByTitle('Promo Allowance Below This Send');
     expect(below).toHaveTextContent(
       'Can Not Receive Their Amount: Player 2 (4 Remaining), Player 3 (4 Remaining), Player 4 (4 Remaining), Player 5 (4 Remaining), Player 6 (4 Remaining), And 2 More.'
@@ -3245,9 +3276,7 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 1);
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send From' }), {
-      target: { value: 'promo_wallet' },
-    });
+    fireEvent.click(sendChoice(dialog, 'promo_wallet'));
     expect(await within(dialog).findByTitle('Promo Allowance Remaining')).toHaveTextContent(
       'Player 1 Can Still Receive 5 Of 50 Promo Chips.'
     );

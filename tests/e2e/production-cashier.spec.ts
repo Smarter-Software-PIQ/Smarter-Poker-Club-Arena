@@ -437,6 +437,21 @@ test.describe('Production Cashier Certification', () => {
     await expect(
       transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
     ).toBeVisible();
+    // Exercise the actual control, without submitting a transfer.
+    const choices = transferDialog.getByRole('group', { name: 'Send From' });
+    const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
+    const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
+    expect((await promo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (testInfo.project.use.hasTouch) await promo.tap();
+    else await promo.click();
+    await expect(promo).toHaveAttribute('aria-pressed', 'true');
+    await expect(agent).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      transferDialog.getByRole('region', { name: 'From Your Promo Wallet' })
+    ).toBeVisible();
+    await expect(singleAmount).toHaveValue('0.20');
+    await agent.click();
+    await expect(agent).toHaveAttribute('aria-pressed', 'true');
     const confirm = transferDialog.getByRole('button', { name: 'Send 0.20 Chips', exact: true });
     const close = transferDialog.getByRole('button', { name: 'Close', exact: true });
     await confirm.focus();
