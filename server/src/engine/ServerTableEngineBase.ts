@@ -8449,9 +8449,13 @@ export abstract class ServerTableEngineBase {
    * ServerTableEngineSeating.completionPresentation), keyed by occupancy id.
    * While an occupancy is here no seat move may carry it to another table:
    * its player asked to leave, and the next-hand sweep is about to cash it
-   * out. When that cash-out lands, releaseDepartedSeats announces it.
+   * out. When that cash-out lands, releaseDepartedSeats announces it
+   * unless the hold only transfers payment from a late settlement sweep.
    */
-  protected heldDepartures: Map<string, { userId: string; seatNumber: number }> = new Map();
+  protected heldDepartures: Map<
+    string,
+    { userId: string; seatNumber: number; settlementOnly?: boolean }
+  > = new Map();
   /**
    * Occupancies in `heldDepartures` whose `leave_pending = true` flag is
    * confirmed durable in the database (either `requestSeatDeparture` resolved
@@ -8512,6 +8516,9 @@ export abstract class ServerTableEngineBase {
       const held = this.heldDepartures?.get(occupancyId);
       if (held && held.userId === leftUserId) {
         this.heldDepartures.delete(occupancyId);
+        // An ordinary mid-hand leave already sent seat_left. Only the
+        // presentation hold owes the announcement on receipt.
+        if (held.settlementOnly) continue;
         this.hub?.emitEvent(this.tableId, {
           type: 'seat_left',
           table_id: this.tableId,
