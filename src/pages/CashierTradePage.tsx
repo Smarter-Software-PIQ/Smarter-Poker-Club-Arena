@@ -117,6 +117,10 @@ import {
 } from '../services/ClubWeeklyAccountingReader';
 import { resolveClubUUID, isUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+import {
+  closeUnpostedCashierSend,
+  CASHIER_SEND_REVIEW_MS,
+} from '../services/CashierDurableRecovery';
 import { cashierReasonCode, recordCashierOperation } from '../services/CashierOperationsTelemetry';
 import {
   cashierReceiptText,
@@ -514,6 +518,21 @@ function savedTicketKey(saved: CashierTransferRecovery, userId: string): string 
     : `ticket:${saved.clubId}:${saved.submissionId}:${userId}:${saved.targetAmounts?.[userId] ?? saved.amount}`;
 }
 
+async function closeSingleSend(saved: CashierTransferRecovery, reason: unknown) {
+  return (
+    saved.kind === 'send' &&
+    saved.targetIds.length === 1 &&
+    closeUnpostedCashierSend(
+      saved.userId,
+      saved.clubId,
+      'transfer',
+      saved.submissionId,
+      saved.opIds[saved.targetIds[0]],
+      reason
+    )
+  );
+}
+
 /** A receipt read is never a submission, even if no transaction is found. */
 async function readOriginalReceipts(saved: CashierTransferRecovery, current: () => boolean) {
   const confirmedTargets = new Map<string, string | undefined>();
@@ -554,6 +573,14 @@ async function readOriginalReceipts(saved: CashierTransferRecovery, current: () 
               (row: { ticket_key?: string }) => row.ticket_key === savedTicketKey(saved, id)
             );
       if (matches.length > 1) throw new Error('Duplicate Cashier Receipts');
+      if (
+        saved.kind === 'send' &&
+        saved.targetIds.length === 1 &&
+        matches.length === 1 &&
+        matches[0].receipt?.success === false &&
+        matches[0].receipt.closed_without_send === true
+      )
+        return 'closed_without_send' as const;
       if (matches.length === 1 && matches[0].receipt?.success === true) {
         if (
           saved.kind === 'ticket' &&
@@ -3029,10 +3056,20 @@ function CashierTradeWorkspace() {
     setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
     const current = () => live && isMounted.current && transferView.current === view;
     const confirmed = new Set<string>();
+    let closed = false;
     void restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
       if (!current()) throw new Error('Cashier View Changed');
       try {
         const receipts = await readOriginalReceipts(saved, current);
+        if (
+          receipts === 'closed_without_send' ||
+          (receipts.size === 0 &&
+            Date.now() - saved.createdAt >= CASHIER_SEND_REVIEW_MS &&
+            (await closeSingleSend(saved, 'aged')))
+        ) {
+          closed = true;
+          return true;
+        }
         if (!saved.failures.every(({ userId }) => receipts.has(userId))) return false;
         confirmed.add(saved.submissionId);
         return true;
@@ -3044,6 +3081,7 @@ function CashierTradeWorkspace() {
       .then((rows) => {
         if (!current()) return;
         setPendingRecovery(rows[0] ?? null);
+        if (closed) toast?.info?.('A Previous Send Was Closed Without Sending Chips');
         if (confirmed.size) {
           if (rows.some((row) => confirmed.has(row.submissionId)))
             toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
@@ -4028,6 +4066,23 @@ function CashierTradeWorkspace() {
           }
         } catch (e) {
           batchFailureReason ||= cashierReasonCode(e);
+          if (
+            !isPlatformFrozenError(e) &&
+            (await closeSingleSend(uncertainRecovery, (e as { code?: unknown } | null)?.code))
+          ) {
+            const target = chunk[0];
+            receiptById.get(target.userId)!.outcome = 'Refused';
+            failed.push({
+              userId: target.userId,
+              name: target.name,
+              message: 'Send Closed. No Chips Were Sent',
+            });
+            if (transferView.current === owningView) {
+              submissionIdRef.current = null;
+              opIdsRef.current = new Map();
+            }
+            continue;
+          }
           if (isPlatformFrozenError(e)) {
             /* The maintenance break, not a lost connection (2026-10-16). The
                retry keys are kept all the same: a repeat after the break can
@@ -4837,7 +4892,21 @@ function CashierTradeWorkspace() {
       receiptReview.current === review;
     let confirmedTargets: Map<string, string | undefined>;
     try {
-      confirmedTargets = await readOriginalReceipts(saved, reviewIsCurrent);
+      const original = await readOriginalReceipts(saved, reviewIsCurrent);
+      if (
+        original === 'closed_without_send' ||
+        (original.size === 0 &&
+          Date.now() - saved.createdAt >= CASHIER_SEND_REVIEW_MS &&
+          (await closeSingleSend(saved, 'aged')))
+      ) {
+        await clearDurableCashierTransfer(saved);
+        if (reviewIsCurrent()) {
+          setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
+          toast?.info?.('Send Closed. No Chips Were Sent');
+        }
+        return;
+      }
+      confirmedTargets = original;
     } catch (error) {
       reportError(error, 'CashierTradePage.Recovery_receipts');
       if (!reviewIsCurrent()) return;

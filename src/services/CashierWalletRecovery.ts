@@ -1,4 +1,4 @@
-import { durableRecovery } from './CashierDurableRecovery';
+import { closeUnpostedCashierSend, durableRecovery } from './CashierDurableRecovery';
 import { CASHIER_WALLET_RECOVERY_PREFIX } from '../lib/financialJournalKeys';
 import { uuid } from '../utils/uuid';
 
@@ -277,4 +277,21 @@ export async function readDurableCashierWalletOperations(
       UUID.test(row.operationId) &&
       /^[0-9a-f]{64}$/.test(row.digest)
   );
+}
+
+export async function closeFailedWalletSend(row: CashierWalletOperation, reason: unknown) {
+  if (
+    !row.action.endsWith('_send') ||
+    !(await closeUnpostedCashierSend(
+      row.userId,
+      row.clubId,
+      'wallet',
+      row.operationId,
+      row.operationId,
+      reason
+    ))
+  )
+    return false;
+  await clearCashierWalletOperation(row);
+  return true;
 }

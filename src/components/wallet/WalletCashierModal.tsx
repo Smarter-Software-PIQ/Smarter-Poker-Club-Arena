@@ -123,6 +123,7 @@ import { reportError } from '../../utils/errorReporter';
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  closeFailedWalletSend,
   releaseCashierWalletOperationInFlight,
 } from '../../services/CashierWalletRecovery';
 import { readCashierBalances } from '../../services/cashierBalanceRead';
@@ -1361,7 +1362,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else if (spendWallet === 'promo_wallet') {
         // Dan 2026-08-24: the promo wallet sends to a player wallet (as cash)
@@ -1377,7 +1382,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else if (spendWallet === 'agent_wallet') {
         /* THE AGENT WALLET IS AN ACCOUNT NOW. This used to call
@@ -1394,7 +1403,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       } else {
         const { data, error } = await supabase.rpc('fn_club_bank_send', {
@@ -1405,7 +1418,11 @@ export default function WalletCashierModal({
           p_reason: reason.trim() || null,
           p_op_id: opIdRef.current,
         });
-        if (error) throw error;
+        if (error) {
+          if (await closeFailedWalletSend(operation, error.code))
+            throw new CashierRefusal('Send Closed. No Chips Were Sent');
+          throw error;
+        }
         res = Array.isArray(data) ? data[0] : data;
       }
       // The RPCs return refusals as { success: false, error } rather than
