@@ -534,7 +534,11 @@ async function closeSingleSend(saved: CashierTransferRecovery, reason: unknown) 
 }
 
 /** A receipt read is never a submission, even if no transaction is found. */
-async function readOriginalReceipts(saved: CashierTransferRecovery, current: () => boolean) {
+async function readOriginalReceipts(
+  saved: CashierTransferRecovery,
+  current: () => boolean,
+  refused: Set<string>
+) {
   const confirmedTargets = new Map<string, string | undefined>();
   for (let offset = 0; offset < saved.targetIds.length; offset += 25) {
     const chunk = saved.targetIds.slice(offset, offset + 25);
@@ -575,12 +579,15 @@ async function readOriginalReceipts(saved: CashierTransferRecovery, current: () 
       if (matches.length > 1) throw new Error('Duplicate Cashier Receipts');
       if (
         saved.kind === 'send' &&
-        saved.targetIds.length === 1 &&
         matches.length === 1 &&
         matches[0].receipt?.success === false &&
         matches[0].receipt.closed_without_send === true
-      )
-        return 'closed_without_send' as const;
+      ) {
+        if (saved.targetIds.length === 1) return 'closed_without_send' as const;
+        const receipt = matches[0].receipt;
+        if (receipt.refused === true && receipt.op_id === saved.opIds[id]) refused.add(id);
+        continue;
+      }
       if (matches.length === 1 && matches[0].receipt?.success === true) {
         if (
           saved.kind === 'ticket' &&
@@ -3057,10 +3064,12 @@ function CashierTradeWorkspace() {
     const current = () => live && isMounted.current && transferView.current === view;
     const confirmed = new Set<string>();
     let closed = false;
+    let refusedCount = 0;
     void restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
       if (!current()) throw new Error('Cashier View Changed');
       try {
-        const receipts = await readOriginalReceipts(saved, current);
+        const refused = new Set<string>();
+        const receipts = await readOriginalReceipts(saved, current, refused);
         if (
           receipts === 'closed_without_send' ||
           (receipts.size === 0 &&
@@ -3070,8 +3079,10 @@ function CashierTradeWorkspace() {
           closed = true;
           return true;
         }
-        if (!saved.failures.every(({ userId }) => receipts.has(userId))) return false;
-        confirmed.add(saved.submissionId);
+        if (!saved.failures.every(({ userId }) => receipts.has(userId) || refused.has(userId)))
+          return false;
+        if (refused.size) refusedCount += refused.size;
+        else confirmed.add(saved.submissionId);
         return true;
       } catch (error) {
         if (current()) reportError(error, 'CashierTradePage.Recovery_receipts');
@@ -3082,6 +3093,10 @@ function CashierTradeWorkspace() {
         if (!current()) return;
         setPendingRecovery(rows[0] ?? null);
         if (closed) toast?.info?.('A Previous Send Was Closed Without Sending Chips');
+        if (refusedCount)
+          toast?.info?.(
+            `Previous Transfers Refused: ${refusedCount}. No Chips Were Sent For Those Requests`
+          );
         if (confirmed.size) {
           if (rows.some((row) => confirmed.has(row.submissionId)))
             toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
@@ -4891,8 +4906,9 @@ function CashierTradeWorkspace() {
       transferAuthorityEpoch.current === authority &&
       receiptReview.current === review;
     let confirmedTargets: Map<string, string | undefined>;
+    const refused = new Set<string>();
     try {
-      const original = await readOriginalReceipts(saved, reviewIsCurrent);
+      const original = await readOriginalReceipts(saved, reviewIsCurrent, refused);
       if (
         original === 'closed_without_send' ||
         (original.size === 0 &&
@@ -4919,7 +4935,7 @@ function CashierTradeWorkspace() {
     // again merely because receipt lookup returned no matching successful row.
     const pendingTargets = saved.failures
       .map((row) => row.userId)
-      .filter((id) => !confirmedTargets.has(id));
+      .filter((id) => !confirmedTargets.has(id) && !refused.has(id));
     const pendingIds = new Set(pendingTargets);
     setBatchReceipt((previous) => {
       const prior = new Map(
@@ -4936,7 +4952,7 @@ function CashierTradeWorkspace() {
         tournamentId: saved.tournamentId,
         rows: saved.targetIds.map((id) => {
           const known = confirmedTargets.has(id);
-          const priorRow = prior.get(id);
+          const priorRow = refused.has(id) ? undefined : prior.get(id);
           const pending = pendingIds.has(id);
           if (!known && priorRow && !pending) return priorRow;
           const transactionId = confirmedTargets.get(id) ?? priorRow?.transactionId;
@@ -4952,9 +4968,11 @@ function CashierTradeWorkspace() {
                 : SEND_DESTINATION_LABELS[saved.destinations?.[id] ?? 'player_wallet'],
             outcome: known
               ? 'Confirmed'
-              : pending
-                ? 'Outcome Needs Verification'
-                : 'Receipt Unavailable',
+              : refused.has(id)
+                ? 'Refused'
+                : pending
+                  ? 'Outcome Needs Verification'
+                  : 'Receipt Unavailable',
             reference:
               transactionId ??
               (saved.kind === 'send' ? saved.opIds[id] : savedTicketKey(saved, id)),
@@ -4970,6 +4988,10 @@ function CashierTradeWorkspace() {
       await clearDurableCashierTransfer(saved);
       if (!reviewIsCurrent()) return;
       setPendingRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
+      if (refused.size) {
+        toast?.info?.(`Transfers Refused: ${refused.size}. No Chips Were Sent For Those Requests`);
+        return;
+      }
       toast?.success?.(
         confirmedTargets.size === saved.targetIds.length
           ? 'Original Transfer Receipts Confirmed. No New Transfer Was Submitted'
@@ -5026,7 +5048,10 @@ function CashierTradeWorkspace() {
     setSelected(new Set(pendingTargets));
     if (saved.tournamentId) setTicketTournamentId(saved.tournamentId);
     if (saved.kind === 'ticket') setTicketSource(restoredTicketSource);
-    setTransferRecovery(saved);
+    setTransferRecovery({
+      ...saved,
+      failures: saved.failures.filter(({ userId }) => pendingIds.has(userId)),
+    });
     setPendingRecovery(saved);
     // Persisted recovery deliberately omits names and raw server messages.
     // Restore names only from the freshly authorized roster for this club.
@@ -5034,6 +5059,7 @@ function CashierTradeWorkspace() {
     setTransferFailures(
       saved.failures
         .filter((failure) => !confirmedTargets.has(failure.userId))
+        .filter((failure) => !refused.has(failure.userId))
         .map((failure) => ({
           ...failure,
           name: names.get(failure.userId) || 'Cashier Recipient',

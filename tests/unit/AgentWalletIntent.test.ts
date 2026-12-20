@@ -277,3 +277,41 @@ describe('cashier destination identity', () => {
     }
   );
 });
+const readReceipt = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: readReceipt } }));
+
+it.each(['refused', 'timeout', 'wrong key', 'incomplete', 'payment', 'duplicate'])(
+  'releases a send key only after exact terminal refusal (%s)',
+  async (mode) => {
+    const original = await reserveAgentWalletOperation(intent);
+    const id = original.operationId;
+    const row = {
+      operation_id: id,
+      receipt: {
+        op_id: mode === 'wrong key' ? targetId : id,
+        success: false,
+        refused: mode !== 'incomplete',
+        closed_without_send: true,
+        transaction_id: mode === 'payment' ? targetId : undefined,
+      },
+    };
+    readReceipt.mockReset();
+    if (mode === 'timeout') readReceipt.mockRejectedValueOnce(new Error('Offline'));
+    else
+      readReceipt.mockResolvedValueOnce({
+        data: { operations: mode === 'duplicate' ? [row, row] : [row] },
+        error: null,
+      });
+    const submit = vi.fn().mockRejectedValue(new Error('Original error'));
+    const send = runAgentWalletOperation(intent, submit);
+    expect(runAgentWalletOperation(intent, submit)).toBe(send);
+    await expect(send).rejects.toThrow('Original error');
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(readReceipt).toHaveBeenCalledWith('fn_cashier_recovery_receipts', {
+      p_club_id: clubId,
+      p_operation_ids: [id],
+      p_ticket_keys: [],
+    });
+    expect((await reserveAgentWalletOperation(intent)).operationId === id).toBe(mode !== 'refused');
+  }
+);
