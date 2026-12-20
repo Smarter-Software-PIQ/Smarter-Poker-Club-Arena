@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { measureMobileTapTargets } from '../support/mobileTapTargets';
+import { scrollToEleventhPlayer } from '../support/rosterScroll';
 import { rosterCardPitchFor } from '../../../src/lib/rosterCardPitch';
 
 const CSS = readFileSync(resolve(process.cwd(), 'src/pages/ClubMembersPage.css'), 'utf8');
@@ -610,3 +611,25 @@ for (const rosterLoadsLast of [false, true]) {
     });
   }
 }
+
+test('the roster reaches the actual eleventh player across mixed card heights', async ({
+  page,
+}) => {
+  const rows = Array.from(
+    { length: 20 },
+    (_, i) =>
+      `<div role="listitem" aria-posinset="${i + 1}" style="height:${i === 4 ? 188 : 131}px;margin-bottom:7px"></div>`
+  );
+  await page.setContent(
+    `<div class="members-viewport" style="height:696px;overflow-y:auto">${rows.join('')}</div>`
+  );
+  const viewport = page.locator('.members-viewport');
+  await viewport.evaluate(scrollToEleventhPlayer);
+  expect(
+    await viewport.evaluate((node) => {
+      const top = node.getBoundingClientRect().top;
+      const bounds = node.querySelector('[aria-posinset="11"]')!.getBoundingClientRect();
+      return bounds.top <= top && top < bounds.bottom;
+    })
+  ).toBe(true);
+});

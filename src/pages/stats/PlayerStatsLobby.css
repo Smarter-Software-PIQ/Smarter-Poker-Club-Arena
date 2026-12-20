@@ -152,6 +152,10 @@
     border-radius: 0;
     box-shadow: none;
   }
+  /* The range fills the rail. Only the section tabs need inset edges. */
+  .stats-page.stats-lobby.arena-workspace .stats-range-row {
+    padding-inline: 0;
+  }
   .stats-page.stats-lobby.arena-workspace .stats-range-row > button {
     min-width: 0;
   }
