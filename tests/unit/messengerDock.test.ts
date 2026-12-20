@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 // Portable implementation is byte-identical to the Hub's source, recorded in
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
+  dockAccount,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -14,6 +15,28 @@ import {
 } from '../../src/components/messenger/dock/messengerDock.mjs';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 describe('native Messenger dock', () => {
+  it('shows the account in an open DM without copying it to saved chat state', () => {
+    const conversation = {
+      id: id(1),
+      otherUser: { display_name: 'Cody' },
+      staffName: { viewerId: id(2), realName: 'Cody Example' },
+      pokerAlias: 'RiverAce',
+    };
+    expect(dockAccount(conversation, id(2))).toEqual({ name: 'Cody Example', alias: '@RiverAce' });
+    expect(dockAccount(conversation, id(3))).toEqual({ name: 'Cody', alias: '@RiverAce' });
+    expect(dockAccount({ ...conversation, pokerAlias: 'cody' }, id(3)).alias).toBeNull();
+    expect(dockAccount({ ...conversation, is_group: true, title: 'Players' })).toEqual({
+      name: 'Players',
+      alias: null,
+    });
+    expect(dockAccount({ id: id(2), otherUser: { display_name: 'Sky' } })).toEqual({
+      name: 'Sky',
+      alias: null,
+    });
+    expect(restoreDock(JSON.stringify([{ id: id(1), conversation }]))).toEqual([
+      { id: id(1), minimized: false },
+    ]);
+  });
   it('renders nothing idle and requires an explicit notice click to open a chat', () => {
     const chats = [];
     let notices = [];

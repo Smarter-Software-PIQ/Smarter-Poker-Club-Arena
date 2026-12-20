@@ -4,6 +4,22 @@ export const DOCK_STORAGE_PREFIX = 'sp-messenger-dock-v1:';
 export const DOCK_MAX_CHATS = 8;
 export const dockId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 export const dockName = conversation => conversation?.title || conversation?.otherUser?.display_name || conversation?.otherUser?.full_name || conversation?.otherUser?.username || 'Conversation';
+// Only the verified viewer may render the staff field. Keep the public
+// dockName for notifications, call controls and message previews.
+export function dockAccount(conversation, viewerId, fallback = dockName(conversation)) {
+  if (!conversation || conversation.is_group || conversation.isAccounting || conversation.otherUser?.is_club_identity) {
+    return { name: fallback, alias: null };
+  }
+  const staff = conversation.staffName;
+  const name = viewerId && staff?.viewerId === viewerId ? staff.realName : fallback;
+  const alias = conversation.pokerAlias?.replace(/^@/, '');
+  const distinct = alias && alias.toLowerCase() !== name.replace(/^@/, '').toLowerCase();
+  return { name, alias: distinct ? '@' + alias : null };
+}
+export function dockAccountLabel(conversation, viewerId, fallback) {
+  const { name, alias } = dockAccount(conversation, viewerId, fallback);
+  return alias ? `${name} ${alias}` : name;
+}
 export const isDockResolutionCurrent = (incoming, expected, current) => !incoming || expected === current;
 // Notices are ephemeral, authorized conversation projections, never restored
 // from storage. Dismissal changes presentation only, not the read watermark.
