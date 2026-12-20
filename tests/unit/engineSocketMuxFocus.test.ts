@@ -1,3 +1,4 @@
+import { isReadOnlySpectatorSocketType } from '../e2e/support/spectatorSocketRead';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 class FakeWebSocket {
@@ -87,6 +88,10 @@ describe('EngineSocketMux foreground/background SET_TABLE_FOCUS synchronization'
       { type: 'SET_TABLE_FOCUS', tableId: t1, focused: false },
       { type: 'SET_TABLE_FOCUS', tableId: t2, focused: true },
     ]);
+
+    for (const frame of focusFrames2) {
+      expect(isReadOnlySpectatorSocketType(frame.type, JSON.stringify(frame))).toBe(true);
+    }
 
     // Desktop tile view (`Set([t1, t2])`) restores t1 -> true
     engineSocketMux.syncFocusedTables(new Set([t1, t2]));

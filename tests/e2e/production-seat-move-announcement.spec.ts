@@ -231,7 +231,7 @@ test('the published table explains controlled seat moves without moving a player
         } catch {
           /* refused below */
         }
-        if (!isReadOnlySpectatorSocketType(type)) {
+        if (!isReadOnlySpectatorSocketType(type, message)) {
           writes.push({
             transport: 'websocket',
             operation: type || 'unreadable-frame',

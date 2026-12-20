@@ -234,7 +234,7 @@ test('one natural cash hand owes the full turn and river reveal', async ({
           } catch {
             /* refused below */
           }
-          if (!isReadOnlySpectatorSocketType(type)) {
+          if (!isReadOnlySpectatorSocketType(type, message)) {
             writes.push('socket-participation-refused');
             return;
           }
