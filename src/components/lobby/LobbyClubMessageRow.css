@@ -84,3 +84,14 @@
   outline: 2px solid #87d9ff;
   outline-offset: 2px;
 }
+
+/* Reserve the full hit area in the line so adjacent numbers and Edit never
+   compete for the same tap, even when the message wraps. */
+@media (any-pointer: coarse) {
+  .lobby-club-message__sms {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    min-height: 44px;
+  }
+}
