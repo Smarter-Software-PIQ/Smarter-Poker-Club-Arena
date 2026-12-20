@@ -426,6 +426,63 @@ test.describe('Production Create A Club Certificate', () => {
 
     expect(cleanupErrors, 'The Disposable Banner Image Must Be Removed').toEqual([]);
 
+    // Only the standalone club just created by this reserved owner. Verify
+    // both the durable settings document and a new, independently loaded page.
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    const membership = page.locator('.club-membership');
+    await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
+    const openDesign = async () => {
+      await page.getByRole('button', { name: 'Edit Lobby Design', exact: true }).click();
+      const editor = page.locator('#settings-lobby');
+      await expect(editor.getByRole('button', { name: 'Header', exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      return (name: string) => editor.getByRole('button', { name, exact: true }).click();
+    };
+    const choose = await openDesign();
+    await choose('Centered');
+    await choose('Skyline');
+    await choose('Cash Games');
+    await choose('Compact');
+    await choose('Blue Room');
+    await choose('Save Design');
+    await expect(page.locator('#settings-lobby')).toContainText('Lobby Design Saved', {
+      timeout: 30000,
+    });
+    const readDesign = async () => {
+      const { data, error } = await admin
+        .from('clubs')
+        .select('settings')
+        .eq('id', savedClubId!)
+        .single();
+      if (error) throw error;
+      return data.settings?.lobby_design;
+    };
+    expect(await readDesign()).toMatchObject({
+      header: { layout: 'centered', art: 'membership-skyline' },
+      cash: { layout: 'compact', art: 'sit-blue' },
+    });
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    await expect(membership).toHaveAttribute('data-header-art', 'membership-skyline', {
+      timeout: 30000,
+    });
+    await expect(membership).toHaveAttribute('data-header-layout', 'centered');
+    await expect(
+      page.locator('tr[data-cash-layout="compact"][data-board-scene="sit-blue"]:visible').first()
+    ).toBeVisible({ timeout: 30000 });
+    const resetDesign = await openDesign();
+    await resetDesign('Reset All');
+    await resetDesign('Save Design');
+    await expect(page.locator('#settings-lobby')).toContainText('Lobby Design Saved', {
+      timeout: 30000,
+    });
+    expect(await readDesign()).toBeUndefined();
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
+    await expect(page.locator('tr[data-cash-layout="panorama"]:visible').first()).toBeVisible({
+      timeout: 30000,
+    });
+
     // Prove the owner-facing lifecycle all the way through the published UI.
     // A pristine welcome club deliberately owns preloaded games and 100K of
     // opening capital, so the impact RPC must identify the guarded welcome

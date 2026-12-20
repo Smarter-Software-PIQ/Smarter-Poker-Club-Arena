@@ -645,6 +645,12 @@ async function assertExteriorLeds(
           heading: element.hasAttribute('data-game-heading'),
           titleText:
             element.querySelector('.lt-tournament-heading__name')?.textContent?.trim() ?? null,
+          scene: (element.hasAttribute('data-game-heading')
+            ? element
+            : element.previousElementSibling
+          )?.matches('[data-board-scene],[data-mtt-artwork]'),
+          illustrated: element.hasAttribute('data-mtt-artwork'),
+          photo: element.querySelector<HTMLImageElement>('.mtt-scene img')?.currentSrc,
           beforeFilter: before.filter,
           beforeArt: before.backgroundImage,
           afterFilter: after.filter,
@@ -678,7 +684,12 @@ async function assertExteriorLeds(
     expect(reading.beforeFilter, 'The silver/black frame art must remain untinted').toBe('none');
     expect(reading.actualColor, `Raw-source palette ${reading.id}`).toBe(expected.color);
     expect(reading.actualSides, `Raw-source LED zones ${reading.id}`).toBe(expected.sides);
-    if (expected.sides === 'none') {
+    if (reading.scene) {
+      expect(reading.afterDisplay).toBe('none');
+      if (reading.illustrated) expect(reading.photo).toBeTruthy();
+      else if (reading.heading) expect(reading.beforeArt).toContain('url(');
+      else expect(reading.beforeArt).not.toContain('url(');
+    } else if (expected.sides === 'none') {
       expect(reading.beforeArt).toContain('card-featured.png');
       expect(reading.afterDisplay).toBe('none');
     } else {
@@ -894,26 +905,15 @@ async function assertLobbyControlsInsidePaint(page: Page) {
     for (const family of families) expect(family.width / family.height).toBeCloseTo(1566 / 672, 2);
   }
   if (await page.evaluate(() => innerWidth === 393)) {
-    const reference = await page
-      .locator('.lobby-top__main > .lobby-top__identity, .lobby-top__main > .lobby-bbj')
-      .evaluateAll((cards) =>
-        cards.map((card) => {
-          const box = card.getBoundingClientRect();
-          return { width: box.width, height: box.height };
-        })
-      );
-    expect(
-      reference,
-      'The actual club identity and jackpot form the owner reference pair'
-    ).toHaveLength(2);
-    await test.info().attach('native-family-reference-pair.json', {
-      body: JSON.stringify({ families, reference }),
-      contentType: 'application/json',
-    });
-    for (let index = 0; index < 2; index++) {
-      expect(Math.abs(families[index].width - reference[index].width)).toBeLessThanOrEqual(1);
-      expect(Math.abs(families[index].height - reference[index].height)).toBeLessThanOrEqual(1);
-    }
+    const member = page.locator('.lobby-top__main > .club-membership');
+    const jackpot = page.locator('.lobby-top__main > .lobby-bbj');
+    await expect(member.locator('.lobby-player-wallet')).toBeVisible();
+    await expect(jackpot).toBeVisible();
+    const top = (await member.boundingBox())!;
+    const strip = (await jackpot.boundingBox())!;
+    expect(top.width).toBeGreaterThan(350);
+    expect(Math.abs(top.width - strip.width)).toBeLessThanOrEqual(1);
+    expect(strip.y).toBeGreaterThanOrEqual(top.y + top.height);
   }
   await expect
     .poll(
@@ -1041,7 +1041,9 @@ async function assertRegistrationInkInsideFrame(page: Page) {
         page.locator('tr[data-kind][data-id]:visible').evaluateAll((rows) =>
           rows.flatMap((row) => {
             const frame = row.getBoundingClientRect();
-            const panel = row.previousElementSibling?.hasAttribute('data-mtt-artwork');
+            const panel = row.previousElementSibling?.matches(
+              '[data-mtt-artwork],[data-board-scene]'
+            );
             const minimum = panel ? frame.top + 1 : frame.top + frame.width * 0.003 - 1;
             const maximum = panel ? frame.bottom - 1 : frame.top + frame.width * 0.102 + 1;
             return [...row.querySelectorAll('.lt-status,.lt-name__phase')].flatMap((label) => {

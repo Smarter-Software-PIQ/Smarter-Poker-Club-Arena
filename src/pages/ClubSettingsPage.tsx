@@ -4,7 +4,7 @@ import { writeClipboard } from '../lib/share';
  *  CLUB SETTINGS PAGE - Club Configuration
  */
 
-import { useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
+import { Suspense, useState, useEffect, useRef, useMemo, type ChangeEvent } from 'react';
 import { isClubStaff, type ClubRole } from '../types/clubRoles';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -21,6 +21,7 @@ import BBJThresholdPanel from '../components/bbj/BBJThresholdPanel';
 import SecondFactorSettings from '../components/security/SecondFactorSettings';
 import ClubStaffTwoFactorRule from '../components/security/ClubStaffTwoFactorRule';
 import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
@@ -203,6 +204,8 @@ interface ClubSettings {
   spins_enabled: boolean;
 }
 
+const ClubLobbyDesigner = lazyWithRetry(() => import('../components/club/ClubLobbyDesigner'));
+
 export default function ClubSettingsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -264,6 +267,20 @@ export default function ClubSettingsPage() {
     setRakeCapText(settings.rake_cap < 0 ? '' : String(settings.rake_cap));
   }, [settings.rake_cap]);
   const [isOwner, setIsOwner] = useState(false);
+  const lobbyPanel = useRef<HTMLDetailsElement>(null);
+  const [editingLobby, setEditingLobby] = useState(false);
+  useEffect(() => {
+    if (
+      !loading &&
+      isOwner &&
+      clubUUID &&
+      window.location.hash === '#settings-lobby' &&
+      lobbyPanel.current
+    ) {
+      lobbyPanel.current.open = true;
+      lobbyPanel.current.scrollIntoView({ block: 'start' });
+    }
+  }, [loading, isOwner, clubUUID]);
   const originalSettings = useRef<ClubSettings | null>(null);
   // Bumped every time originalSettings.current is reassigned. changedFields
   // reads a ref, so without this a silent rebaseline (tab focus, realtime)
@@ -419,6 +436,7 @@ export default function ClubSettingsPage() {
     setSaving(false);
     setClubNumericId(null);
     setResolvedClubIdentity(null);
+    setEditingLobby(false);
     setClubCode(null);
     setIsOwner(false);
     setUserRole('player');
@@ -1454,6 +1472,16 @@ export default function ClubSettingsPage() {
       />
       <nav aria-label="Settings Sections" className="arena-switch arena-ops-keys settings-anchors">
         <a href="#settings-identity">Identity</a>
+        {isOwner && clubUUID && user && (
+          <a
+            href="#settings-lobby"
+            onClick={() => {
+              if (lobbyPanel.current) lobbyPanel.current.open = true;
+            }}
+          >
+            Lobby Design
+          </a>
+        )}
         <a href="#settings-privacy">Joining Policy</a>
         <a href="#settings-sharing">Invites</a>
         {canSeeAuditLog && <a href="#settings-history">Activity</a>}
@@ -1719,6 +1747,30 @@ export default function ClubSettingsPage() {
             </small>
           </div>
         </section>
+
+        {isOwner && clubUUID && user && (
+          <details
+            key={`${settingsScope}:${clubUUID}`}
+            ref={lobbyPanel}
+            id="settings-lobby"
+            className="arena-case arena-ops-case"
+            onToggle={(event) => {
+              if (event.currentTarget.open) setEditingLobby(true);
+            }}
+          >
+            <summary className="arena-ledger-row">Lobby Design · Header &amp; Cash Games</summary>
+            {editingLobby && (
+              <Suspense fallback={<p role="status">Loading Lobby Design...</p>}>
+                <ClubLobbyDesigner
+                  clubId={clubUUID}
+                  ownerId={user.id}
+                  clubName={savedClubName}
+                  clubNumber={clubNumericId}
+                />
+              </Suspense>
+            )}
+          </details>
+        )}
 
         {/* Privacy */}
         <section className="settings-section arena-case arena-ops-case">

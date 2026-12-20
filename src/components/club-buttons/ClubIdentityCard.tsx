@@ -1,3 +1,4 @@
+import { useLobbyHeaderDesign } from '../lobby/useLobbyDesign';
 import type { ReactNode } from 'react';
 import {
   COUNT_UNKNOWN,
@@ -253,12 +254,20 @@ function MembershipCard({
   wallet,
   className,
 }: ClubIdentityCardProps) {
-  const titleRef = useFitText<HTMLHeadingElement>(clubName, 1, 0.3);
+  const headerAttributes = useLobbyHeaderDesign();
+  const titleRef = useFitText<HTMLHeadingElement>(clubName, 1, 0.3, {
+    wrapBelow: 0.58,
+    maxLines: 2,
+  });
   const aliasRef = useFitText<HTMLElement>(pokerAlias, 1, 0.35);
   const count = countText(playersPlaying);
   const countRef = useFitText<HTMLSpanElement>(count, 1, 0.55);
   return (
-    <section className={`club-membership ${className ?? ''}`} aria-label={clubName}>
+    <section
+      {...headerAttributes}
+      className={`club-membership ${className ?? ''}`}
+      aria-label={clubName}
+    >
       <div className="club-membership__title">
         <span>Welcome To The</span>
         <div>

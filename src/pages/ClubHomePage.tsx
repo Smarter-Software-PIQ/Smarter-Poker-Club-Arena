@@ -194,6 +194,8 @@ import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersL
 import { useTaggedPlayersLobbyMarks } from '../components/lobby/useTaggedPlayersLobbyMarks';
 import type { NoteFilterValue } from '../hooks/useNoteFilter';
 import './ClubHomePage.css';
+import type { ReactNode } from 'react';
+import { ClubLobbyDesignProvider } from '../components/lobby/ClubLobbyDesignProvider';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
@@ -816,6 +818,37 @@ type UnionLookupResult = { data: { union_id?: string | null } | null; error: unk
 const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
 const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
 
+function ClubLobbyFrame({
+  club,
+  automatic,
+  children,
+}: {
+  club: ClubData;
+  automatic: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ClubLobbyDesignProvider settings={automatic ? undefined : club.settings}>
+      <div className="club-lobby-frame" data-membership={!automatic || undefined}>
+        {children}
+      </div>
+    </ClubLobbyDesignProvider>
+  );
+}
+
+function ClubJackpotAmount({ amount }: { amount: number }) {
+  const text =
+    amount > 0
+      ? amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '-';
+  const ref = useFitText<HTMLSpanElement>(text, 1, 0.3);
+  return (
+    <strong className="lobby-bbj__amount">
+      <span ref={ref}>{text}</span>
+    </strong>
+  );
+}
+
 const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
   initialGameType,
@@ -1023,7 +1056,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     [tournamentRows]
   );
   const [jackpotAmount, setJackpotAmount] = useState(0);
-  const jackpotRef = useFitText<HTMLSpanElement>(String(jackpotAmount), 1, 0.3);
   // Tapping the lobby jackpot opens the SAME view as tapping it at a table:
   // last 5 hits, qualifying hands per game, payout % per stakes (Dan 2026-08-18).
   const [bbjPoolId, setBbjPoolId] = useState<string | null>(null);
@@ -6208,7 +6240,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           on every device and broke the house no-emoji-in-source rule. All of
           them are inline SVG on currentColor now — see LobbyIcons.tsx.
       ═══════════════════════════════════════════════════════════════════ */}
-      <div className="club-lobby-frame" data-membership={!isAutomaticArena || undefined}>
+      <ClubLobbyFrame club={club} automatic={isAutomaticArena}>
         {isAutomaticArena && (
           <section className="club-mobile-welcome" aria-labelledby="club-mobile-welcome-title">
             <span>Welcome To The</span>
@@ -6342,16 +6374,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 {isAutomaticArena && diamondJackpot ? (
                   <DiamondJackpotReadout amount={diamondJackpot.main_balance} />
                 ) : (
-                  <strong className="lobby-bbj__amount">
-                    <span ref={jackpotRef}>
-                      {jackpotAmount > 0
-                        ? jackpotAmount.toLocaleString('en-US', {
-                            minimumFractionDigits: isAutomaticArena ? 0 : 2,
-                            maximumFractionDigits: isAutomaticArena ? 0 : 2,
-                          })
-                        : '-'}
-                    </span>
-                  </strong>
+                  <ClubJackpotAmount amount={jackpotAmount} />
                 )}
               </button>
             )}
@@ -6406,6 +6429,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   </a>
                 );
               })()}
+            {isOwner && !isAutomaticArena && (
+              <button
+                type="button"
+                className="club-membership-design"
+                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
+              >
+                Edit Lobby Design
+              </button>
+            )}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
@@ -7243,7 +7275,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               })()}
           </div>
         </section>
-      </div>
+      </ClubLobbyFrame>
 
       {/* ═══════════════════════════════════════════════════════════════════
           SELECTED GAME LOBBY — CasinoPlaque panel (renders ONLY for the

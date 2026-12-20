@@ -1716,8 +1716,9 @@ function AnnouncementsTab({ clubId }: { clubId: string }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB 5: CLUB SETTINGS
 // ═══════════════════════════════════════════════════════════════════════════════
-function SettingsTab({ clubId }: { clubId: string }) {
+export function SettingsTab({ clubId }: { clubId: string }) {
   const [settings, setSettings] = useState<Record<string, any>>({});
+  const [revision, setRevision] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -1730,7 +1731,7 @@ function SettingsTab({ clubId }: { clubId: string }) {
         const uuid = await resolveClubUUID(clubId);
         const { data, error } = await supabase
           .from('clubs')
-          .select('settings')
+          .select('settings, updated_at')
           .eq('id', uuid)
           .maybeSingle();
         if (error) {
@@ -1742,24 +1743,53 @@ function SettingsTab({ clubId }: { clubId: string }) {
           return;
         }
         if (isMounted.current) {
-          setSettings(data?.settings || {});
+          if (
+            !data?.updated_at ||
+            (data.settings != null &&
+              (typeof data.settings !== 'object' || Array.isArray(data.settings)))
+          ) {
+            setErr('Could Not Read Club Settings. Reload Before Saving.');
+          } else {
+            setSettings(data.settings ?? {});
+            setRevision(data.updated_at);
+          }
           setLoading(false);
         }
       } catch (err) {
         console.warn('[AdminDash/Settings] Load failed:', err);
-        if (isMounted.current) setLoading(false);
+        if (isMounted.current) {
+          setErr(safeErrorMessage(err));
+          setLoading(false);
+        }
       }
     })();
   }, [clubId]);
 
   const save = async () => {
+    if (processing || !revision) return;
     setProcessing(true);
     setErr(null);
     setMsg(null);
     try {
       const uuid = await resolveClubUUID(clubId);
-      const { error } = await supabase.from('clubs').update({ settings }).eq('id', uuid);
+      // This tab carries the whole settings document, including the lobby design.
+      // Refuse a stale snapshot instead of overwriting another editor's changes.
+      const { data, error } = await supabase
+        .from('clubs')
+        .update({ settings })
+        .eq('id', uuid)
+        .eq('updated_at', revision)
+        .select('updated_at')
+        .maybeSingle();
       if (error) throw error;
+      if (!data?.updated_at) {
+        if (isMounted.current) {
+          setRevision(null);
+          setErr('Club Settings Changed Or Access Was Removed. Reload Before Saving.');
+        }
+        return;
+      }
+      if (isMounted.current) setRevision(data.updated_at);
       masterBus.emit('CLUB_UPDATED', { clubId: uuid });
       if (isMounted.current) setMsg('Settings saved!');
     } catch (e: unknown) {
@@ -1822,7 +1852,7 @@ function SettingsTab({ clubId }: { clubId: string }) {
           </div>
           <button
             className="admin-btn admin-btn-primary"
-            disabled={processing}
+            disabled={processing || !revision}
             onClick={save}
             style={{ marginTop: '8px' }}
           >
@@ -3120,7 +3150,7 @@ function ClubAdminDashboard({
             onClose={() => setActiveTab('dashboard')}
           />
         )}
-        {activeTab === 'settings' && <SettingsTab clubId={clubId} />}
+        {activeTab === 'settings' && <SettingsTab key={clubId} clubId={clubId} />}
       </div>
     </StandardContentLayout>
   );

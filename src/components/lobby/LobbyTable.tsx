@@ -1,3 +1,4 @@
+import { useLobbyBoardDesign } from './useLobbyDesign';
 import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { lobbyLightningMarker } from './lobbyLightningMarker';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
@@ -1011,10 +1012,12 @@ function TournamentHeadingRow({
   onSelect: (entry: LobbyEntry) => void;
   onActivate: (entry: LobbyEntry) => void;
 }) {
+  const boardAttributes = useLobbyBoardDesign(entry, boardScene(entry));
   const inviteInHeading = sngInviteInHeading(entry);
   const heading =
     entry.kind === 'cash'
-      ? cashTitleLines(entry).headline
+      ? [isLightningCashRow(entry) && 'Lightning', entry.gameLabel].filter(Boolean).join(' ') ||
+        entry.name
       : entry.kind === 'mtt'
         ? mttTitleLine(entry)
         : entry.name;
@@ -1093,6 +1096,7 @@ function TournamentHeadingRow({
     <tr
       className={`lt-tournament-header ${tournamentRowClasses(entry)}${entry.featured ? ' is-featured' : ''}`}
       data-game-heading={entry.id}
+      {...boardAttributes}
       data-cash-style={cash ? (cashStyleLabel(entry) ?? undefined) : undefined}
       {...lobbyLedAttributes(entry)}
       data-cash-format={
@@ -1183,13 +1187,24 @@ function TournamentHeadingRow({
             ) : inviteInHeading ? (
               <InviteRowButton entry={entry} inviteCode={inviteCode} onFailed={onInviteFailed} />
             ) : (
-              plate
+              <CashStyleLine text={plate} />
             )}
           </strong>
         </span>
       </td>
     </tr>
   );
+}
+
+// Match the panorama to the game, so sorting and live counts never swap the art.
+function boardScene(entry: LobbyEntry) {
+  const omaha = /plo|omaha/i.test(entry.gameLabel);
+  if (entry.kind === 'spin') return omaha ? 'spin-red' : 'spin-blue';
+  if (entry.kind === 'sng') return omaha ? 'sit-green' : 'sit-blue';
+  if (entry.kind === 'mtt')
+    return /nightly|night/i.test(entry.name) ? 'satellite-sky' : 'satellite-orbit';
+  if (isLightningCashRow(entry)) return omaha ? 'vegas-fountains' : 'vegas-strip';
+  return entry.stakesValue < 1 ? 'vegas-lounge' : 'vegas-suite';
 }
 
 function CashStyleLine({ text, title = text }: { text: string; title?: string }) {
@@ -1306,12 +1321,13 @@ const COL_NAME: ColumnDef = {
   },
 };
 const COL_TNAME: ColumnDef = { ...COL_NAME, label: 'Tournament Name' };
-function CashStakesValue({ text }: { text: string | null }) {
-  const fitRef = useFitText<HTMLSpanElement>(text ?? '', 1, 0.5);
+function CashStakesValue({ text, stakes = false }: { text: string | null; stakes?: boolean }) {
+  const display = stakes && text ? `${text} Stakes` : text;
+  const fitRef = useFitText<HTMLSpanElement>(display ?? '', 1, 0.45);
   return (
     <span className="premium-cash-stakes-zone">
       <span ref={fitRef} className="premium-cash-stakes-value">
-        {text}
+        {display}
       </span>
     </span>
   );
@@ -1322,7 +1338,7 @@ const COL_STAKES: ColumnDef = {
   className: 'lt-col-num',
   sortable: true,
   sortValue: (e) => e.stakesValue,
-  render: (e) => (e.stakesLabel ? <CashStakesValue text={e.stakesLabel} /> : null),
+  render: (e) => (e.stakesLabel ? <CashStakesValue text={e.stakesLabel} stakes /> : null),
 };
 /* THE ORDER OF THE GAMES lives in ./variantRank (one table for this board and
    the page-level Sort By comparator); re-exported here for existing callers. */
@@ -1615,7 +1631,7 @@ const COL_COST: ColumnDef = {
   sortValue: (e) => (e.kind === 'cash' ? e.stakesValue : e.buyInValue),
   render: (e) =>
     e.kind === 'cash' ? (
-      <CashStakesValue text={e.stakesLabel} />
+      <CashStakesValue text={e.stakesLabel} stakes />
     ) : (
       <CashStakesValue text={e.buyInLabel} />
     ),

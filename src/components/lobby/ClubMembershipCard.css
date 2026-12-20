@@ -10,7 +10,8 @@
   border-bottom-color: #50748b;
 }
 [data-membership] .lobby-top__main {
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 7px;
   padding: 0;
 }
@@ -35,7 +36,7 @@
   position: absolute;
 }
 .club-membership__title {
-  inset: 6% 40% 63% 26%;
+  inset: 6% 30% 63% 26%;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -49,13 +50,27 @@
 .club-membership__title > div {
   margin-left: 1.5cqw;
 }
+/* Measure the text itself. A block filling a fractional-width slot can
+   round up to a constant scrollWidth even while the lettering shrinks. */
 .club-membership__title h1 {
+  width: max-content;
   margin: 0;
   font:
     900 calc(6.1cqw * var(--fit, 1))/1 'Roboto Condensed',
     sans-serif;
   letter-spacing: 0.057em;
   text-align: left;
+}
+.club-membership__title h1[data-fit-wrap='true'] {
+  width: auto;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-size: calc(4.4cqw * var(--fit, 1));
+  letter-spacing: 0.01em;
+}
+.club-membership__title:has([data-fit-wrap='true']) > span {
+  display: none;
 }
 .club-membership__playing {
   inset: 13% 3.8% 65% 75%;
@@ -81,13 +96,14 @@
   box-shadow: 0 0 0.65em #309aff;
 }
 .club-membership__member {
-  inset: 39% 33.5% 24% 32%;
+  inset: 39% 33.5% max(24%, 44px) 31%;
   display: grid;
-  grid-template-rows: 44% 28% 28%;
+  grid-template-rows: 40% 30% 30%;
   align-items: stretch;
   grid-template-columns: minmax(0, 1fr);
 }
 .club-membership__alias {
+  min-height: 0;
   display: flex;
   align-items: center;
 }
@@ -97,6 +113,7 @@
 }
 .club-membership__alias strong {
   display: block;
+  width: max-content;
   font:
     800 calc(4.3cqw * var(--fit, 1))/1 Inter,
     sans-serif;
@@ -106,13 +123,20 @@
   background: none;
   border: none;
   color: inherit;
-  width: max(44px, 7cqw);
+  width: max(24px, 7cqw);
+  position: relative;
   height: 44px;
   align-self: end;
   display: grid;
   align-content: end;
   padding: 0 0 1.2cqw;
   justify-items: center;
+}
+.club-membership__alias button::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  min-width: 44px;
 }
 .club-membership__alias svg {
   width: max(15px, 3.6cqw);
@@ -164,9 +188,9 @@
 }
 .club-membership .lobby-player-wallet {
   inset: auto 3% 0;
-  height: 21%;
+  height: max(44px, 21%);
   padding: max(0px, 44px - 8.6cqw) 1.5% 0 3%;
-  gap: 2.4cqw;
+  gap: 1.8cqw;
   border: none;
   box-shadow: none;
   background: transparent;
@@ -187,6 +211,8 @@
 }
 [data-membership] .lobby-top .lobby-bbj {
   background: url('./console-art/jackpot-strip.webp') center/100% 100% no-repeat;
+  flex: none;
+  width: 100%;
   aspect-ratio: 10;
   min-height: 44px;
 }
@@ -233,4 +259,19 @@
 [data-membership] :is(.lobby-club-message, .lobby-club-trivia-pill) svg {
   width: 24px;
   height: 24px;
+}
+
+[data-membership] .club-membership-design {
+  min-height: 44px;
+  color: #9ddfff;
+  border: 1px solid #6496bc;
+  border-radius: 9px;
+  background: linear-gradient(#10273f, #030c17);
+  font:
+    700 15px 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+[data-membership] .club-membership-design:focus-visible {
+  outline: 2px solid #8adcff;
 }
