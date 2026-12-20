@@ -489,6 +489,49 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
         "SELECT count(*) FROM profiles WHERE (is_horse OR status='deleted') AND arena_avatar_url IS NULL"
       )
     ).toBe('2');
+
+    // The paged Players search inherits avatar_url from this scoped function.
+    sql(`
+      ALTER TABLE public.profiles ADD COLUMN alias text, ADD COLUMN display_name text;
+      ALTER TABLE public.club_members ADD COLUMN chip_balance numeric;
+      CREATE FUNCTION public.fn_club_cashier_scope(uuid, uuid) RETURNS text LANGUAGE sql AS $$
+        SELECT CASE WHEN $2 = '20000000-0000-4000-8000-000000000001' THEN 'all' ELSE 'none' END
+      $$;
+      CREATE FUNCTION public.fn_club_active_cashier_edges(uuid) RETURNS TABLE(child uuid,parent uuid)
+        LANGUAGE sql AS $$ SELECT NULL::uuid, NULL::uuid WHERE false $$;
+      CREATE FUNCTION public.fn_cashier_member_is_active(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      CREATE FUNCTION public.fn_arena_name(text,text,text,text,text,text) RETURNS text LANGUAGE sql AS $$ SELECT $2 $$;
+      INSERT INTO public.club_members(club_id,user_id,role,chip_balance)
+        VALUES ('77777777-0000-4000-8000-000000000001','20000000-0000-4000-8000-00000000000c','player',0);
+    `);
+    sql(
+      extractCreateFunction(
+        'supabase/migrations/20261021172828_agent_wallet_can_fund_own_player_wallet.sql',
+        'fn_club_cashier_members'
+      )
+    );
+    const memberImage = (actor: number) =>
+      one(`
+      SET request.jwt.claim.sub='20000000-0000-4000-8000-00000000000${actor}';
+      SELECT coalesce((SELECT avatar_url FROM public.fn_club_cashier_members('77777777-0000-4000-8000-000000000001')), 'denied');
+    `)
+        .split('\n')
+        .at(-1);
+    expect(memberImage(1)).toBe('https://example.org/photo.jpg');
+    sql(
+      readFileSync(
+        resolve(
+          ROOT,
+          'supabase/migrations/20261220150019_cashier_players_use_the_poker_portrait.sql'
+        ),
+        'utf8'
+      )
+    );
+    expect(memberImage(1)).toBe(portrait('c'));
+    expect(memberImage(2)).toBe('denied');
+    expect(
+      one("SELECT md5(pg_get_functiondef('public.fn_club_cashier_members(uuid)'::regprocedure))")
+    ).toBe('b98c7036c4c17a2d7d79b103eeddc7bf');
   } finally {
     if (started) {
       try {

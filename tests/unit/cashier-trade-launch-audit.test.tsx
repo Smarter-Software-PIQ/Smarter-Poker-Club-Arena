@@ -550,6 +550,28 @@ beforeEach(async () => {
 });
 
 describe('large cashier roster stays complete and progressively rendered', () => {
+  it('shows the poker portrait in Players search and keeps an image if loading fails', async () => {
+    state.roster = [
+      {
+        ...player(0, 0, 'RiverSeat'),
+        username: 'riverseat',
+        avatar_url: '/avatars/table/free_lion@2x.webp',
+      },
+      player(1, 0),
+    ];
+    mountCashier();
+    await synchronized();
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'riverseat' } });
+    const link = await screen.findByRole('link', { name: 'Manage RiverSeat' });
+    const image = link.parentElement!.querySelector('img')!;
+    expect(image.getAttribute('src')).toContain('/avatars/table/free_lion@2x.webp');
+    fireEvent.error(image);
+    expect(image.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+    fireEvent.error(image);
+    expect(decodeURIComponent(image.src)).toContain('<path');
+    expect(decodeURIComponent(image.src)).not.toContain('<text');
+  });
+
   it('keeps every exact recipient and receipt across the 25-item server boundary', async () => {
     state.roster = Array.from({ length: 26 }, (_, index) => ({
       ...player(0, 100 - index, `Batch Player ${index}`),
