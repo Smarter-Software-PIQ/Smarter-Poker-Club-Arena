@@ -169,7 +169,8 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
     expect(img.getAttribute('src')).toBe(OFFLINE_POKER_AVATAR);
     handleAvatarImageError({ currentTarget: img });
     expect(img.getAttribute('src')).toBe(OFFLINE_POKER_AVATAR);
-    expect(img.src).not.toMatch(/^data:image\/svg\+xml,/);
+    expect(isLegacyLetterAvatarSvg(img.src)).toBe(false);
+    expect(decodeURIComponent(img.src)).toContain('<path');
   });
 
   it('forbids generateAvatarSvg, generateDefaultAvatar, and player-avatar-initials across all Club Arena UI source files', () => {

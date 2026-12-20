@@ -1,3 +1,4 @@
+import OFFLINE_POKER_AVATAR from '../../assets/offline-poker-avatar.webp?inline';
 import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
@@ -36,11 +37,7 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import {
-  getAvatarWithFallback,
-  getDefaultPokerAvatarUrl,
-  OFFLINE_POKER_AVATAR,
-} from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,

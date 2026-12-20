@@ -1,4 +1,3 @@
-import offlinePortrait from '../assets/offline-poker-avatar.webp?inline';
 import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
 
 /**
@@ -137,7 +136,12 @@ export function missingPokerAvatar(value?: string | null): boolean {
   );
 }
 
-export const OFFLINE_POKER_AVATAR = offlinePortrait;
+// Keep the entry lightweight. The table bundles the full offline portrait.
+export const OFFLINE_POKER_AVATAR =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#112746"/><path fill="#e2efff" d="M32 9C28 18 12 24 12 35A11 11 0 0 0 30 43L25 54H39L34 43A11 11 0 0 0 52 35C52 24 36 18 32 9Z"/></svg>'
+  );
 
 export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
 
