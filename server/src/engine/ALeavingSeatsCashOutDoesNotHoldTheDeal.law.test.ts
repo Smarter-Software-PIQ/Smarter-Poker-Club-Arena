@@ -410,6 +410,79 @@ describe("a leaving seat's cash-out does not hold the next deal", () => {
     }
   );
 
+  it.each([
+    [false, false, 313],
+    [false, true, 1490],
+    [true, true, 5001],
+    [true, false, 5001],
+  ] as const)(
+    'preserves one exit after settlement outlives the push (Lightning %s, held %s, elapsed %d)',
+    async (lightning, held, elapsed) => {
+      const money = mockDatabase({ ...SCENARIOS[0], latencyMs: 3986 });
+      const engine = continuingTable(lightning);
+      if (!held) {
+        engine.heldDepartures.clear();
+        engine.confirmedHeldLeavePending.clear();
+      }
+      // #62990841: the 5,563 ms rebuy outlasted the 5,250 ms push.
+      // A longer decision can use the entire rest before preparation starts.
+      await vi.advanceTimersByTimeAsync(elapsed);
+      const settlement = engine.readCashHandDepartures();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(money).toHaveLength(0);
+      expect((await settlement).departuresStillSettling).toBe(true);
+      expect(engine.canSkipRedundantPreDealLeaveSweep()).toBe(false);
+      await vi.advanceTimersByTimeAsync(Math.max(0, 1100 - elapsed));
+      await engine.prepareNextHand();
+      expect(await engine.takePreparedLeavePending()).toEqual([]);
+      expect(isDepartureCashoutInFlight(LEAVER.occupancy_id)).toBe(true);
+      await vi.advanceTimersByTimeAsync(220);
+      expect(money).toHaveLength(0);
+      engine.releaseManifestExits();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(money).toHaveLength(1);
+      await processLeavePending(TABLE, 'club');
+      await vi.advanceTimersByTimeAsync(3986);
+      expect(money).toHaveLength(1);
+      expect(engine.hasSettlementInFlight()).toBe(false);
+      expect(engine.seatedPlayers).toHaveLength(2);
+      expect(engine.hub.emitEvent).toHaveBeenCalledTimes(held ? 1 : 0);
+      expect(engine.heldDepartures.size).toBe(0);
+    }
+  );
+
+  it.each(['paused', 'idle', 'replaced', 'presettled', 'unknown mode'] as const)(
+    'keeps the ordinary settlement path when the next deal cannot own this exit (%s)',
+    async (reason) => {
+      const engine = continuingTable(false);
+      engine.heldDepartures.clear();
+      engine.confirmedHeldLeavePending.clear();
+      if (reason === 'paused') engine.isNextHandPaused = () => true;
+      if (reason === 'idle') engine.nextHandNotBeforeMs = null;
+      if (reason === 'replaced') engine.seatedPlayers[0].occupancy_id = 'replacement';
+      if (reason === 'presettled')
+        engine.heldDepartureCashouts.set(LEAVER.occupancy_id, Promise.resolve(true));
+      if (reason === 'unknown mode') engine.clusterLightningEnabled = null;
+      expect(engine.deferSettlementExitForDeal(LEAVER.user_id, LEAVER.occupancy_id)).toBe(false);
+      expect(engine.heldDepartures.size).toBe(0);
+      expect(engine.confirmedHeldLeavePending.size).toBe(0);
+    }
+  );
+
+  it('does not strand a late exit when the roster never reaches a manifest', async () => {
+    const money = mockDatabase(SCENARIOS[0]);
+    const engine = continuingTable(false);
+    await vi.advanceTimersByTimeAsync(5001);
+    const sweep = engine.takePreparedLeavePending();
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(money).toHaveLength(0);
+    expect(await sweep).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(money).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(engine.hasSettlementInFlight()).toBe(false);
+  });
+
   it.each(['retired', 'replaced', 'withdrawn', 'clock'] as const)(
     'does not send a queued departure after its authority changes (%s)',
     async (reason) => {
