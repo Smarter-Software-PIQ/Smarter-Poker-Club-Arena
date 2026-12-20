@@ -15,6 +15,8 @@ const peer = (id = recipient) => ({
 });
 const writes: Record<string, unknown>[] = [];
 let approved = true;
+let chips = 0;
+let refuse = false;
 const db = {
   auth: {
     getSession: async () => ({ data: { session: { user: { id: viewer }, access_token: 'test' } } }),
@@ -29,8 +31,29 @@ const db = {
             return { data: { authorized: true, club_id: KINGS_CLUB_UUID, club_treasury: 500 } };
           if (name === 'fn_cashier_recipient_wallet_balances')
             return {
-              data: [{ user_id: recipient, agent_wallet: 100, promo_wallet: 20, player_wallet: 0 }],
+              data: [
+                { user_id: recipient, agent_wallet: 100, promo_wallet: 20, player_wallet: chips },
+              ],
             };
+          if (name === 'fn_club_wallet_claim_back') {
+            writes.push(args);
+            if (refuse) return { data: { success: false } };
+            chips -= Number(args.p_amount);
+            return {
+              data: {
+                success: true,
+                op_id: args.p_op_id,
+                transaction_id: viewer,
+                amount: args.p_amount,
+                source: args.p_source,
+                destination: args.p_destination,
+                returned_amount: args.p_amount,
+                credit_repaid: 0,
+                holder_balance_after: chips,
+                destination_balance_after: 510,
+              },
+            };
+          }
           expect(name).toBe('fn_club_bank_send');
           writes.push(args);
           return {
@@ -61,6 +84,8 @@ function chat(conversation = peer(), actor = viewer) {
 beforeEach(() => {
   writes.length = 0;
   approved = true;
+  chips = 0;
+  refuse = false;
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('navigator', {
     locks: { request: async (_key: string, _opts: unknown, fn: () => unknown) => fn() },
@@ -95,6 +120,8 @@ it('hides transfers for another viewer, a self chat, a group and a stale peer', 
   ]) {
     view.rerender(chat(row));
     expect(screen.queryByText('Send Chips')).toBeNull();
+    expect(screen.queryByText('Claim Back')).toBeNull();
+    expect(screen.queryByTitle('Refresh Kings Club Balance')).toBeNull();
   }
 });
 it('closes on thread changes and refuses revoked access', async () => {
@@ -133,4 +160,58 @@ it('requires an amount and a wallet, pins the DM and submits once on double clic
   });
   fireEvent.click(screen.getByText('Done'));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('shows the current player balance, refreshes on demand and after a single immediate claim', async () => {
+  render(chat());
+  await screen.findByText('0 Chips');
+  chips = 12.25;
+  fireEvent.click(screen.getByTitle('Refresh Kings Club Balance'));
+  await screen.findByText('12.25 Chips');
+  fireEvent.click(screen.getByText('Claim Back'));
+  const confirm = (await screen.findByText('Confirm Claim Back')) as HTMLButtonElement;
+  const amount = screen.getByLabelText('Amount');
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(amount, { target: { value: '12.26' } });
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'player_wallet' } });
+  expect(confirm.disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('Exceeds');
+  expect(writes).toHaveLength(0);
+  fireEvent.change(amount, { target: { value: '10' } });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await screen.findByText('10 Chips Claimed Back · Player Wallet');
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    p_from_user_id: recipient,
+    p_source: 'player_wallet',
+    p_destination: 'club_bank',
+    p_op_id: expect.any(String),
+    p_amount: 10,
+  });
+  fireEvent.click(screen.getByText('Done'));
+  await screen.findByText('2.25 Chips');
+  approved = false;
+  fireEvent.click(screen.getByTitle('Refresh Kings Club Balance'));
+  await screen.findByText('Unavailable');
+  expect(screen.queryByText('2.25 Chips')).toBeNull();
+});
+
+it('never claims unavailable chips after a server refusal or leaves a balance on a different chat', async () => {
+  chips = 35;
+  refuse = true;
+  const view = render(chat());
+  await screen.findByText('35 Chips');
+  fireEvent.click(screen.getByText('Claim Back'));
+  const confirm = await screen.findByText('Confirm Claim Back');
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'player_wallet' } });
+  fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '20' } });
+  fireEvent.click(confirm);
+  await screen.findByText(/Claim Declined/);
+  expect(screen.queryByText('Confirm Claim Back')).toBeNull();
+  expect(screen.queryByText(/Chips Claimed Back/)).toBeNull();
+  view.rerender(chat(peer('30000000-0000-4000-8000-000000000003')));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('35 Chips')).toBeNull();
+  await screen.findByText('Unavailable');
 });

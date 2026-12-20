@@ -38,6 +38,7 @@ export interface AgentWalletIntent {
     | 'self_stake'
     | 'agent_send'
     | 'club_bank_send'
+    | 'club_bank_claim'
     | 'cashout_request'
     | 'cashout_approve'
     | 'cashout_decline'
@@ -181,7 +182,7 @@ export function confirmedAgentWalletReceipt(
   destination: AgentWalletDestination = 'player_wallet'
 ): boolean {
   // Cashout receipts have a separate strict event/document contract in CashoutService.
-  if (kind.startsWith('cashout_')) return false;
+  if (kind === 'club_bank_claim' || kind.startsWith('cashout_')) return false;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const r = value as Record<string, unknown>;
   const balance = kind === 'self_stake' ? r.player_wallet_after : r.recipient_balance_after;
