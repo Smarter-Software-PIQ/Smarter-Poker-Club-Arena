@@ -4,6 +4,8 @@
    route that renders it. The words
    wrap rather than clip: a message is written to be read in full. */
 .lobby-club-message {
+  position: relative;
+  isolation: isolate;
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -47,6 +49,9 @@
   color: #89939b;
 }
 .lobby-club-message__edit {
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   padding: 3px 10px;
   border: 1px solid #87d9ff;
   border-radius: 999px;
@@ -56,10 +61,26 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.lobby-club-message--editable {
-  cursor: pointer;
+/* Stretch Edit across the rest of the plate without nesting a link in a button. */
+.lobby-club-message__edit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
 }
-.lobby-club-message--editable:focus-visible {
+.lobby-club-message__sms {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 24px;
+  color: #87d9ff;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lobby-club-message__edit:focus-visible::after,
+.lobby-club-message__sms:focus-visible {
   outline: 2px solid #87d9ff;
   outline-offset: 2px;
 }
