@@ -18,3 +18,5 @@ The permit, tournament admission and break tests cover the real dealing loop, a 
 - Removing the accidental presentation delay exposed immediate retries when Diamond pricing failed. An unreadable price still deals nothing. The dealer releases the seat lock before using the existing initial error interval.
 
 No alert threshold, intentional animation, tournament break, settlement, payout or admission requirement changed. The measurements above are from the predecessor. The timing tests isolate these mechanisms and cannot establish the fleet's latency after release.
+
+The moved-seat check also exposed that a local entry marker could overrule a transfer. The transferred seat now excludes the live entry post at billing and clears the marker on actual admission. The separate obligation to pay blinds missed while sitting out is preserved.

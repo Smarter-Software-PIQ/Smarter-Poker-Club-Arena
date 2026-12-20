@@ -5077,7 +5077,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // Consume only the obligations handed to this controller. A player
         // can request entry during the read between preparation and start.
         for (const p of players) {
+          if (p.entry_hold === 'moved')
+            this.persistEntryHold(p.user_id, { hold: null, agreed: false });
           const userId = p.user_id;
+          // A move never incurs an entry post. A separate missed-blind
+          // obligation remains valid until the controller actually uses it.
+          if (p.entry_hold === 'moved') this.postingBBToEnter.delete(p.user_id);
           if (entryCharges.bbOnlyPosts.some(({ seat }) => seat === p.seat_number)) {
             this.postingBBToEnter.delete(userId);
             this.returningFromSitout.delete(userId);
@@ -5085,8 +5090,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           } else if (entryCharges.deadBlinds.some(({ seat }) => seat === p.seat_number)) {
             this.returningFromSitout.delete(userId);
           }
-          if (p.entry_hold === 'moved')
-            this.persistEntryHold(p.user_id, { hold: null, agreed: false });
         }
         // Retire legacy tournament arrival markers without billing them.
         if (this.mustPostBB.size > 0) {
@@ -7859,7 +7862,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * post wins: a seat posting to enter has never been dealt here, so it has
    * missed nothing. Tournaments bill neither.
    */
-  protected entryChargeSeats(players: ReadonlyArray<{ user_id: string; seat_number: number }>): {
+  protected entryChargeSeats(
+    players: ReadonlyArray<{ user_id: string; seat_number: number; entry_hold?: string | null }>
+  ): {
     deadBlinds: { seat: number }[];
     bbOnlyPosts: { seat: number }[];
   } {
@@ -7867,12 +7872,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const bbOnlyPosts: { seat: number }[] = [];
     if (!this.isTournamentTable() && this.postingBBToEnter.size > 0) {
       for (const p of players) {
+        if (p.entry_hold === 'moved') continue;
         if (this.postingBBToEnter.has(p.user_id)) bbOnlyPosts.push({ seat: p.seat_number });
       }
     }
     if (!this.isTournamentTable() && this.returningFromSitout.size > 0) {
       for (const p of players) {
-        if (this.returningFromSitout.has(p.user_id) && !this.postingBBToEnter.has(p.user_id)) {
+        if (
+          this.returningFromSitout.has(p.user_id) &&
+          (p.entry_hold === 'moved' || !this.postingBBToEnter.has(p.user_id))
+        ) {
           deadBlinds.push({ seat: p.seat_number });
         }
       }

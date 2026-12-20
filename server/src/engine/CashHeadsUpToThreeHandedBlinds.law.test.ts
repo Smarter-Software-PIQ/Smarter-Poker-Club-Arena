@@ -451,3 +451,25 @@ it('does not spend a cash entry requested after the controller roster is fixed',
   expect(next?.posts).toContain(5);
   expect(e.postingBBToEnter.has('u5')).toBe(false);
 });
+
+it('a move survives a canceled deal and clears a stale entry post only on admission', async () => {
+  const e = cashTable();
+  e.lastButtonSeat = 4;
+  e.seatedPlayers = [1, 2, 3, 4, 5].map(row);
+  e.dealtInUserIds = new Set(['u1', 'u2', 'u3', 'u4']);
+  e.seatedPlayers[3].entry_hold = 'moved';
+  e.postingBBToEnter.add('u4');
+  const persisted = vi.spyOn(e, 'persistEntryHold');
+  e.fetchTimeBankExtras = () => {
+    throw new Error('interrupted');
+  };
+  await expect(e.dealHand(e.seatedPlayers)).rejects.toThrow('interrupted');
+  expect(e.postingBBToEnter.has('u4')).toBe(true);
+  expect(persisted).not.toHaveBeenCalled();
+  const next = await hand(e);
+  expect(next?.dealt).toContain(4);
+  expect(next?.posts).not.toContain(4);
+  expect(e.postingBBToEnter.has('u4')).toBe(false);
+  expect(persisted).toHaveBeenCalledOnce();
+  expect(persisted).toHaveBeenCalledWith('u4', { hold: null, agreed: false });
+});
