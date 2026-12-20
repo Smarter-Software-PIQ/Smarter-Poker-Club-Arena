@@ -22,6 +22,18 @@ Independent: separate floor, separate arming, separate switch, no shared state. 
 
 Per hand (decision record rule receipts): `entry_floor_read` (the windows were laid), `entry_floor_read_differs` (one of the three reads returned a value different from today's for a seated player: the guard's change marker), `entry_floor_read_seeding`. Counters (only while on): `entry_read_floor_seeded`, `entry_read_floor_seed_stopped_{budget,query,page}`, `entry_read_floor_armed_after_ready`, `entry_read_floor_learn_unavailable`, `entry_read_floor_read_unavailable`.
 
+## Evidence
+
+Not graded. Replay-only grade (an input option cannot be evaluated by the live shadow stage). Bars (BARS-B.md): B0 flag-off 0 differences and an off boot that reads nothing; B1 invariance law; B2 counted once, no double count; B3 as of the decision; B4 boot and memory; B5 cost; B6 prediction (each read's window beats today's read on hands from the window); B7 chips per game from the decision on, people-present line required; B8 receipts; B9 rules. Window: hands from 2026-12-21 00:00 Central (or this pull request's head commit time if later); at least 2 full Central days.
+
+## Replay
+
+- Replay: NOT RUN (not graded yet: the window opens 2026-12-21 00:00 Central; replay-only grade job in the lane folder `plo-lead16-01BNteGa/styleB24/job`)
+
+## Tests
+
+`server/src/engine/horseDecision/observerEntryReadsTheFloorRecordWindowed.law.test.ts` (bars B1-B5, the arming and a static check); `server/src/engine/horseDecision/AFixedLimitProbeSwitchIsLive.law.test.ts` lists the floor as a decision-worker caller of the observer learning.
+
 ## Grade
 
 Replay-only (an input option cannot be evaluated by the live shadow stage). One grade on hands from 2026-12-21 00:00 Central, bars B0-B9 of BARS-B.md; job `plo-lead16-01BNteGa/styleB24/job`. Trials refuse the option (the read view takes it from the switch alone).

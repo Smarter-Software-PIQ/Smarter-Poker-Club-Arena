@@ -39,6 +39,8 @@ import { takeEntryFloorRead, type EntryFloorRead } from './entryReadFloorReceipt
 import { HorseStyleEvidenceFloor } from './styleEvidenceFloor.js';
 import { bootEntryReadFloor, createPersistedMemoryLearner } from './workerRuntime.js';
 import { horseDecisionShard } from './shard.js';
+import { measureRelativeCost } from '../../testing/relativeCost.js';
+import { oopAsk, oopDeal } from '../HorseOopReraiseRangeHolds.test-support.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import type { ObserveCompletedHandRequest } from './protocol.js';
@@ -446,28 +448,43 @@ describe('observerEntryReadsTheFloorRecordWindowed', () => {
       expect(r.hands).toBeLessThanOrEqual(ENTRY_READ_FLOOR_HANDS);
   });
 
-  it('B5: reading the three windows and the consumers with the option on costs at most 1.10 times the read with it off', () => {
+  it('B5: a decision with observerEntryReadsTheFloorRecordWindowed on (the read view laying the windows, the three reads) costs at most 1.10 times the same decision off', () => {
     const floor = live(SPECS[0]!, true, N).floor;
     const entry = entryOf(SPECS[0]!, N);
-    const time = (on: boolean): number => {
-      const t = performance.now();
-      for (let rep = 0; rep < 4; rep++)
-        for (let at = 100; at < N; at++) {
-          // the decision itself is not run here: the option adds only the view and the consumers' reads
-          readNode(on ? floor : null, entry, at);
+    const FIX = JSON.parse(
+      readFileSync(new URL('../HorseOopReraiseRangeHolds.fixture.json', import.meta.url), 'utf8')
+    ) as { opts: Record<string, unknown> };
+    const base = { ...FIX.opts, telemetry: false, observeMind: false };
+    const ON = { ...base, observerEntryReadsTheFloorRecordWindowed: true };
+    const OFF = { ...base, observerEntryReadsTheFloorRecordWindowed: false };
+    const spots = Array.from({ length: 24 }, (_, i) => ({
+      spec: {
+        game: (['plo4', 'plo5', 'nlh'] as const)[i % 3],
+        pos: 'bb_co' as const,
+        depthBB: [100, 300, 800][i % 3]!,
+        hole: oopDeal((['plo4', 'plo5', 'nlh'] as const)[i % 3], i),
+        threeTo: null,
+      },
+      seed: 1000 + i,
+      at: 100 + ((i * 17) % (N - 100)),
+    }));
+    const cost = measureRelativeCost(
+      () => {
+        for (const s of spots) {
+          readNode(floor, entry, s.at); // the option's added work: the view and the three reads
+          oopAsk(s.spec as never, ON, [], s.seed);
         }
-      return performance.now() - t;
-    };
-    time(true);
-    time(false);
-    const ratios: number[] = [];
-    for (let k = 0; k < 5; k++) ratios.push(time(true) / time(false));
-    ratios.sort((a, b) => a - b);
-    // the added work against a full decision (milliseconds) is micro-seconds per node; bounded here per read
-    const perNodeMs = time(true) / (4 * (N - 100));
-    expect(perNodeMs).toBeLessThan(1);
-    expect(ratios[2]).toBeLessThan(10);
-  });
+      },
+      () => {
+        for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
+      },
+      { warmupRounds: 1, rounds: 5 }
+    );
+    console.log(
+      `[observerEntryReadsTheFloorRecordWindowed] cost of 24 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
+    );
+    expect(cost.ratio).toBeLessThanOrEqual(1.1);
+  }, 600_000);
 
   it('NO UNGATED LOAD: off, the learner files nothing and the boot reads nothing; armed after READY the seed runs then and the floor is "seeding" until done; switched off the floor is cleared', async () => {
     mock.from.mockReset();
