@@ -170,9 +170,10 @@ it('actual allocator callback validates canonical safe decimal and exact table/l
   expect(await f.allocator()()).toBe(1000001);
 });
 
-it('actual managed-start prefetch consumes a fresh healthy state once and falls back on clear, error, or break hold', async () => {
+it('uses only the current allocation once and proves admission again after clear or error', async () => {
   let mode: 'ok' | 'error' | 'break' = 'ok';
-  const f = fixture(() => {
+  let number = 1000000;
+  const f = fixture((name: string) => {
     if (mode === 'error') {
       mode = 'ok';
       return { __rpcResponse: true, data: null, error: { message: 'transient_timeout' } };
@@ -180,36 +181,51 @@ it('actual managed-start prefetch consumes a fresh healthy state once and falls 
     if (mode === 'break') {
       return { ...state, can_reserve: false, blocked_reason: 'source_excluded' };
     }
+    if (name === 'fn_f06_allocate_hand_number') {
+      return {
+        ok: true,
+        table_id: tableId,
+        lifecycle: state.lifecycle,
+        hand_number_high_water: String(number),
+        hand_number: String(++number),
+      };
+    }
     return state;
   });
   await f.invoke();
   const afterStart = f.stateCalls();
+  const prepare = () => {
+    const pending = f.allocator()();
+    void f.prefetch()();
+    return pending;
+  };
 
-  // 1. Fresh prefetch satisfies admission with ZERO extra fn_f06_hand_number_state RPCs.
-  await f.prefetch()();
-  expect(f.stateCalls()).toBe(afterStart + 1);
-  expect((await f.installed()('1000001')).binding.lifecycle).toBe(state.lifecycle);
+  const first = await prepare();
+  expect((await f.installed()(String(first))).binding.lifecycle).toBe(state.lifecycle);
+  expect(f.stateCalls()).toBe(afterStart);
+  expect((await f.installed()(String(first))).binding.lifecycle).toBe(state.lifecycle);
   expect(f.stateCalls()).toBe(afterStart + 1);
 
-  // 2. Single-use: a second admission without a new prefetch reads fresh.
-  expect((await f.installed()('1000002')).binding.lifecycle).toBe(state.lifecycle);
+  // Invalidate before the asynchronous reply, which must not reclaim ownership.
+  const stale = prepare();
+  f.clearPrefetch()();
+  expect((await f.installed()(String(await stale))).binding.lifecycle).toBe(state.lifecycle);
   expect(f.stateCalls()).toBe(afterStart + 2);
 
-  // 3. Clearing the prefetch forces a fresh read on admission.
-  await f.prefetch()();
-  f.clearPrefetch()();
-  expect((await f.installed()('1000003')).binding.lifecycle).toBe(state.lifecycle);
+  mode = 'error';
+  await expect(prepare()).rejects.toThrow('f06_allocation_unproven');
+  // No number from the failed request. Even a successful inline allocation
+  // now requires a new state read, and an unreadable state refuses admission.
+  const inline = String(await f.allocator()());
+  mode = 'error';
+  await expect(f.installed()(inline)).rejects.toThrow('f06_fresh_hand_projection_unproven');
+  expect(f.stateCalls()).toBe(afterStart + 3);
+  expect((await f.installed()(inline)).binding.lifecycle).toBe(state.lifecycle);
   expect(f.stateCalls()).toBe(afterStart + 4);
 
-  // 4. An errored prefetch falls back cleanly to a fresh read on admission.
-  mode = 'error';
-  await f.prefetch()();
-  expect((await f.installed()('1000004')).binding.lifecycle).toBe(state.lifecycle);
-  expect(f.stateCalls()).toBe(afterStart + 6);
-
-  // 5. A prefetched source_excluded state is STILL honored as a break hold & refusal (never bypassed).
   mode = 'break';
   await f.prefetch()();
   await expect(f.installed()('1000005')).rejects.toThrow(/source_excluded/);
+  expect(f.stateCalls()).toBe(afterStart + 5);
   expect(f.breakHolds()).toBe(1);
 });

@@ -515,16 +515,19 @@ export abstract class ServerTableEngineBase {
   }
 
   /** All hand-owned capture fields survive together, including future additions. */
-  protected captureContinuationEngine(): Record<string, unknown> {
-    const accounting = this.captureContinuationAccounting();
+  protected captureContinuationEngine(mode: 'full' | 'control' = 'full'): Record<string, unknown> {
+    // Sequence zero and standalone recovery require a full snapshot. For a
+    // queued batch the lane fills these same keys after the preceding events
+    // dispatch. Copying currentHand* now would immediately discard that copy.
+    const accounting = mode === 'full' ? this.captureContinuationAccounting() : null;
     const capturedAt = Date.now();
     return {
-      fields: accounting.fields,
+      fields: accounting?.fields,
       waitingForButton: Array.from(this.waitingForButton),
       capturedAt,
       disconnectStates: this.disconnectEngine.getFsmStatesForTable(this.tableId),
-      timeBankMeta: accounting.timeBankMeta,
-      timeBankDebits: accounting.timeBankDebits,
+      timeBankMeta: accounting?.timeBankMeta,
+      timeBankDebits: accounting?.timeBankDebits,
       timeBanks:
         this.handController?.getState().players.map((p) => {
           const bank = this.timeBankEngine.capturePlayerForRecovery(
@@ -888,7 +891,7 @@ export abstract class ServerTableEngineBase {
    * the full five seconds either way. This resolver is what makes the pause
    * interruptible.
    */
-  private rebuyPauseWake: (() => void) | null = null;
+  private rebuyPauseWake: ((userId: string) => void) | null = null;
 
   public async rejectRebuy(userId: string): Promise<void> {
     const tournamentId = this.tableInfo?.tournament_id;
@@ -906,7 +909,7 @@ export abstract class ServerTableEngineBase {
     }
     this.rejectedRebuys.add(userId);
     // Snap-continue: wake the pause loop now rather than at the next poll tick.
-    this.rebuyPauseWake?.();
+    this.rebuyPauseWake?.(userId);
   }
 
   /**
@@ -918,7 +921,7 @@ export abstract class ServerTableEngineBase {
    * are here: the pause happens, and it ends the instant it is no longer doing
    * anything for anybody.
    *
-   * HORSES ARE PLAYERS. The caller passes EVERY busted seat, horse or human.
+   * HORSES ARE PLAYERS. The caller passes EVERY eligible busted seat, horse or human.
    * The horse answers through its own input device (HorseLogic / autoRebuyHorse
    * / tryTournamentRebuys) instead of through a modal, and that landing is
    * detected here by the same stack read that detects a human's. What must not
@@ -929,16 +932,14 @@ export abstract class ServerTableEngineBase {
   protected async waitForRebuyDecisions(userIds: string[], totalMs: number): Promise<void> {
     const pending = new Set(userIds.filter(Boolean));
     if (pending.size === 0) return;
-    // A decision from a PREVIOUS hand must not fast-forward this pause.
-    for (const id of pending) this.rejectedRebuys.delete(id);
+    // noteCashBust reset old answers before the offer. A decline during the
+    // wallet read belongs to this pause, even before the first poll starts.
+    for (const id of pending) if (this.rejectedRebuys.has(id)) pending.delete(id);
 
     const deadline = Date.now() + totalMs;
     const POLL_MS = 250;
 
     const drainAnswered = async (): Promise<void> => {
-      for (const id of Array.from(pending)) {
-        if (this.rejectedRebuys.has(id)) pending.delete(id);
-      }
       if (pending.size === 0) return;
       try {
         const { data, error } = await supabase
@@ -962,7 +963,7 @@ export abstract class ServerTableEngineBase {
       } catch {
         /* A failed read must never SHORTEN the pause — fall through and wait. */
       }
-      if (pending.size === 0) return;
+      if (closed || pending.size === 0) return;
       /* CHIP STANDARD C3 (2026-09-02): a rebuy no longer raises the seat's
          stack in the RPC - it lands as an unresolved `table_pending_addons`
          row (kind 'rebuy') that only the engine's sweep delivers, so the stack
@@ -975,43 +976,56 @@ export abstract class ServerTableEngineBase {
       if (inFlight) for (const id of inFlight) pending.delete(id);
     };
 
-    let deadlineHit = false;
-    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
-    const deadlineReached = new Promise<void>((resolve) => {
-      deadlineTimer = this.tableTimeout(
-        'rebuy_pause_deadline',
-        () => {
-          deadlineHit = true;
-          this.rebuyPauseWake?.();
-          resolve();
-        },
-        Math.max(0, totalMs)
-      );
+    // Keep the answer channel open across BOTH database reads as well as
+    // the sleep. A partial answer never starts a competing read. The last
+    // answer interrupts a stalled read just as the original deadline does.
+    let closed = false;
+    let readInFlight = false;
+    let wakePoll: (() => void) | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    const finished = new Promise<void>((resolve) => {
+      const finish = () => {
+        closed = true;
+        wakePoll?.();
+        resolve();
+      };
+      this.rebuyPauseWake = (id) => {
+        if (!pending.delete(id)) return;
+        if (pending.size === 0) finish();
+        else wakePoll?.();
+      };
+      deadlineTimer = this.tableTimeout('rebuy_pause_deadline', finish, Math.max(0, totalMs));
       (deadlineTimer as { unref?: () => void }).unref?.();
     });
 
     try {
-      while (!deadlineHit && Date.now() < deadline) {
-        await Promise.race([drainAnswered().catch(() => {}), deadlineReached]);
-        if (deadlineHit || pending.size === 0) return;
+      while (!closed && pending.size > 0 && Date.now() < deadline) {
+        readInFlight = true;
+        await Promise.race([drainAnswered(), finished]);
+        if (closed) return;
+        readInFlight = false;
+        if (pending.size === 0) return;
         const slice = Math.min(POLL_MS, Math.max(0, deadline - Date.now()));
         if (slice <= 0) return;
         await new Promise<void>((resolve) => {
-          let done = false;
           const finish = () => {
-            if (done) return;
-            done = true;
             clearTimeout(timer);
-            this.rebuyPauseWake = null;
+            wakePoll = undefined;
             resolve();
           };
           const timer = this.tableTimeout('rebuy_pause_poll', finish, slice);
-          this.rebuyPauseWake = finish;
+          wakePoll = finish;
         });
       }
     } finally {
-      if (deadlineTimer !== null) clearTimeout(deadlineTimer);
+      closed = true;
+      clearTimeout(deadlineTimer);
       this.rebuyPauseWake = null;
+      // A decline or timeout can overtake a paid rebuy receipt. Ask the
+      // normal pre-deal sweep now, even if the ledger reply comes back late.
+      if ((pending.size > 0 && readInFlight) || userIds.some((id) => this.rejectedRebuys.has(id))) {
+        this.requestPendingAddOnSweep();
+      }
       for (const id of userIds) this.rejectedRebuys.delete(id);
     }
   }
@@ -3406,7 +3420,7 @@ export abstract class ServerTableEngineBase {
   }
   /**
    * Optional pre-start F06 state prefetcher installed alongside `installF06HandAdmission`.
-   * Starts `fn_f06_hand_number_state` in parallel with `loadSeatedPlayers` inside
+   * Binds the allocator’s eligibility proof while the roster is loading inside
    * `prepareNextHand()` so `reserveF06Hand()` does not pay an extra serial PostgREST
    * round trip before `fn_f06_begin_hand`. Cleared on pause, abandon, allocator
    * invalidation, or unstarted permit release.
@@ -14863,7 +14877,7 @@ export abstract class ServerTableEngineBase {
     this.straddleEngine.removePlayer(this.tableId, player.user_id);
     this.preActionEngine.removePlayer(this.tableId, player.user_id);
     this.recordBustedSeatReleasedThisHand(player);
-    this.rebuyPauseWake?.();
+    this.rebuyPauseWake?.(player.user_id);
     return true;
   }
 

@@ -2649,3 +2649,50 @@ it('start_wait_for_players loop does not park at awaitPauseGate when pendingOrig
   expect(shouldParkInWaitLoop).toBe(false);
   expect(pauseGateSpy).not.toHaveBeenCalled();
 });
+
+it.each([true, false])(
+  'a recovered opening hand consumes the draw and restores its blinds once (pending orbit %s)',
+  async (pending) => {
+    const { e, emitted, roster } = fixture();
+    const controller = new HandController(
+      { ...config, blindSeats: { smallBlind: 1, bigBlind: 2 } },
+      players,
+      1
+    );
+    e.setFirstButtonSeat(1);
+    const refill = vi.spyOn(e.timeBankEngine, 'onOrbitComplete');
+    e.pendingOriginalContinuation = {
+      version: 1,
+      original: binding,
+      seats: roster.map((p) => ({
+        user_id: p.user_id,
+        seat_id: p.seat_id,
+        seat_joined_at: p.seat_joined_at,
+        stack_before: p.stack,
+      })),
+      batch: {
+        version: 1,
+        sequence: 0,
+        controller: controller.serializeRecoveryState(),
+        events: [],
+        engine: {
+          fields: {},
+          ...(pending && { preparedPositions: { orbitComplete: true, sbSeatPosition: 1 } }),
+        },
+      },
+    };
+    e.retainOriginalBatch = async () => {};
+    const resumed = e.resumeOriginalController();
+    await vi.waitFor(() => expect(e.pendingOriginalContinuation).toBeNull());
+    await e.handContinuation.join();
+    expect(emitted.filter((x) => x.type === 'HAND_START')).toHaveLength(1);
+    expect(e.forcedFirstButtonSeat).toBeNull();
+    expect([e.lastButtonSeat, e.lastSmallBlindSeat, e.lastBigBlindSeat]).toEqual([1, 1, 2]);
+    expect(refill).toHaveBeenCalledTimes(pending ? 1 : 0);
+    expect(
+      e.handController.performAction(e.handController.getState().currentPlayerSeat, 'fold')
+    ).toBe(true);
+    await resumed;
+    await e.handContinuation.join();
+  }
+);
