@@ -70,6 +70,9 @@ import type {
   StyleEvidenceArmNames,
   StyleEvidenceBootReport,
 } from './ReplayStyleEvidenceArms.js';
+import type { ReplayEntryReadFloor } from './ReplayEntryReadFloor.js';
+import { HorseMind } from '../engine/HorseMind.js';
+import { takeEntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
 import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
 import {
   clearDecisionHud,
@@ -395,6 +398,12 @@ export interface MemoryInputs {
    * arm reads the replay memory's own style maps, as before.
    */
   styleEvidence?: ReplayStyleEvidenceArms | null;
+  /**
+   * observerEntryReadsTheFloorRecordWindowed (horse-memory-replay.ts --entry-floor; ReplayEntryReadFloor): an arm whose
+   * options turn the option on reads the entry-read floor's windows as of the decision, laid beside the replay memory's
+   * sandbox. Needs `history`. Absent: no arm reads a floor window.
+   */
+  entryFloor?: ReplayEntryReadFloor | null;
 }
 export interface MemoryMode {
   memory: 'on' | 'off';
@@ -528,6 +537,10 @@ export interface ReplayLine {
   /** with style evidence arms: the floor hands learned so far, and for each floor arm whether a row it read
    *  differs from each own-tables arm's rows (and whether its view was complete as of the decision) */
   styleEvidenceLearned?: number;
+  /** with the entry-read floor: the floor hands learned so far, and for each arm that read it the players with a
+   *  window and whether any of the three reads differs from the replay memory's own (the change marker, bar B8) */
+  entryFloorLearned?: number;
+  entryFloor?: Record<string, { players: number; differs: boolean }>;
   styleEvidence?: Record<string, { differs: Record<string, boolean>; asOfComplete: boolean }>;
   arms?: Record<
     string,
@@ -676,6 +689,13 @@ export function replayJob(
       }
       if (opts.memory.betRead && t !== null)
         line.betReadLearned = opts.memory.betRead.learnThrough(t, hand.handId);
+      const entryFloor = opts.memory.entryFloor ?? null;
+      if (entryFloor) {
+        if (!history || t === null)
+          throw new Error('the entry-read floor needs the memory-on replay and the decision time');
+        entryFloor.learnThrough(t, hand.handId);
+        line.entryFloorLearned = entryFloor.learned;
+      }
       const styleEvidence = opts.memory.styleEvidence ?? null;
       if (styleEvidence) {
         if (!history || t === null)
@@ -734,10 +754,40 @@ export function replayJob(
             differs: styleArm.differs,
             asOfComplete: styleArm.asOfComplete !== false,
           };
+        // observerEntryReadsTheFloorRecordWindowed: an arm with the option on reads the floor windows as of the decision
+        const entryArm =
+          entryFloor && history && set.observerEntryReadsTheFloorRecordWindowed === 'on'
+            ? entryFloor.viewFor(
+                (st.gs as unknown as { players: Array<{ user_id: string }> }).players.map(
+                  (p) => p.user_id
+                ),
+                hand.variant,
+                st.pn.mode === 'cash' ? 'cash' : 'tournament',
+                t!
+              )
+            : null;
+        if (entryArm && history) {
+          const ids = (st.gs as unknown as { players: Array<{ user_id: string }> }).players.map(
+            (p) => p.user_id
+          );
+          const differs = HorseMind.runInSandbox(
+            { ...history.sandbox, entryFloorReads: entryArm },
+            () => HorseMind.entryFloorReadDiffersFor(ids)
+          );
+          takeEntryFloorRead();
+          (line.entryFloor ??= {})[arm] = { players: entryArm.size, differs };
+        }
+        const armSandbox = history
+          ? {
+              ...history.sandbox,
+              ...(styleArm ? { styleMaps: styleArm.maps } : {}),
+              ...(entryArm ? { entryFloorReads: entryArm } : {}),
+            }
+          : null;
         try {
           r = history
             ? replayAtWithMemory(
-                styleArm ? { sandbox: { ...history.sandbox, styleMaps: styleArm.maps } } : history,
+                styleArm || entryArm ? { sandbox: armSandbox! } : history,
                 st,
                 prof,
                 opts.seeds,

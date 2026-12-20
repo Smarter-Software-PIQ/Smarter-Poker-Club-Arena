@@ -6592,6 +6592,34 @@ export class HorseMind {
     return windowed;
   }
 
+  /**
+   * observerEntryReadsTheFloorRecordWindowed, OFFLINE ONLY (the grade replay's change marker, ReplayEntryReadFloor): inside
+   * a sandbox carrying entryFloorReads, whether any of the three reads (fold-vs-aggression, the vpip rate on the row the
+   * callers read, the probe tally) of any of `userIds` differs from today's. Reads only; no production caller.
+   */
+  static entryFloorReadDiffersFor(userIds: readonly string[]): boolean {
+    const floor = this.entryFloorReads;
+    if (!floor) return false;
+    const reads = (): string =>
+      JSON.stringify(
+        userIds.map((u) => {
+          const s = this.readStats(u);
+          return [
+            this.foldVsAggressionRate(u),
+            s && s.hands >= 8 ? this.vpipRateOf(u, s) : null,
+            this.probeTallyOf(u, this.stats.get(u)),
+          ];
+        })
+      );
+    const withFloor = reads();
+    this.entryFloorReads = null;
+    try {
+      return reads() !== withFloor;
+    } finally {
+      this.entryFloorReads = floor;
+    }
+  }
+
   /** Today's fold-vs-aggression read of one row (the observer entry's), unchanged. */
   private static foldVsAggressionRateToday(
     s: OpponentStats | undefined,

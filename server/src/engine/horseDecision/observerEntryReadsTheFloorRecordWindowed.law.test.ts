@@ -539,6 +539,8 @@ describe('observerEntryReadsTheFloorRecordWindowed', () => {
     };
     walk(src);
     expect(importers.sort()).toEqual([
+      // the grade replay (offline; never loaded by the engine)
+      'benchmark/ReplayEntryReadFloor.ts',
       'engine/horseDecision/observerReads.ts',
       'engine/horseDecision/workerRuntime.ts',
     ]);
