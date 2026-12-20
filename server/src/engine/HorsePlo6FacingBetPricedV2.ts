@@ -88,6 +88,7 @@ import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
 import { RANK_VALUES } from './PokerEngine.js';
 import { realizationFactor } from './GtoFacingDefenseV32.js';
+import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 export type Plo6V2Street = 'flop' | 'turn' | 'river';
 
@@ -874,7 +875,8 @@ function evalMultiwayRiverV2(
     }
   }
 
-  const rnd = stream(seedOf(hole, board, dead));
+  const seed = seedOf(hole, board, dead);
+  const rnd = stream(seed);
   const P = PLO6_V2_MW_RIVER_POOL;
   const n = 6;
   const cards = new Int8Array(P * n);
@@ -907,11 +909,18 @@ function evalMultiwayRiverV2(
   const fieldCount = Array.from({ length: others }, (_, f) =>
     Math.max(1, Math.min(P, Math.round(clampShare(f < A ? always[f] : callerShareSix) * P)))
   );
-  const walks = Array.from({ length: others + 2 }, () => rnd());
+  // The bettor's two walks (value region, other holdings). Every other player draws from his own seeded
+  // stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
+  const walks = [rnd(), rnd()];
+  const fieldDraws = omahaFieldDraws('plo6V2River', seed, others, A);
   const used = new Uint8Array(m);
   const draw = (w: number, from: number, count: number): number => {
-    const i = Math.floor(walks[w] * count);
+    const at = walks[w];
     walks[w] = (walks[w] + WALK) % 1;
+    return pickAt(at, from, count);
+  };
+  const pickAt = (at: number, from: number, count: number): number => {
+    const i = Math.floor(at * count);
     const tries = Math.min(count, 320);
     for (let t = 0; t < tries; t++) {
       const p = order[from + ((i + t) % count)];
@@ -939,6 +948,7 @@ function evalMultiwayRiverV2(
 
   for (let s = 0; s < PLO6_V2_MW_RIVER_SETS; s++) {
     const isValue = s % 2 === 0;
+    fieldDraws.next(walks[isValue ? 0 : 1], isValue);
     const p = isValue ? draw(0, 0, vc) : draw(1, vc, P - vc);
     if (p < 0) continue;
     mark(p, 1);
@@ -946,7 +956,7 @@ function evalMultiwayRiverV2(
     let drawn = 0;
     let whole = true;
     for (let k = 0; k < others; k++) {
-      const g = draw(2 + k, 0, fieldCount[k]);
+      const g = pickAt(fieldDraws.unit[k], 0, fieldCount[k]);
       if (g < 0) {
         whole = false;
         break;
