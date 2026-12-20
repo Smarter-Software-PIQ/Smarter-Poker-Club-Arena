@@ -1399,15 +1399,16 @@
 .has-premium-chassis .lt-mtt-panel > :is(.compact-lobby__title, .lt-name__line1) {
   display: contents;
 }
-.has-premium-chassis
-  tr[data-mtt-artwork]
-  .mtt-scene
-  > :is(img, .mtt-overlay, .mtt-badge, .mtt-medallion),
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > img[src],
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-overlay,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-badge,
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-medallion,
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene::before,
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
   grid-area: 1 / 1 / 2 / 2;
 }
-.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > :is(img, .mtt-overlay),
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > img[src],
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene > .mtt-overlay,
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene::before,
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
   inset: 0;
