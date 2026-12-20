@@ -1,5 +1,9 @@
 /* Keep each membership area on its painted plate. The centered layout gives
    the full name the top line. Compact puts the share action beside the title. */
+.club-membership[data-header-layout='centered'] {
+  /* The playing count shares the right column with Share and the wallet. */
+  min-height: 188px;
+}
 .club-membership[data-header-layout='centered'] .club-membership__title {
   inset: 5% 4% 64% 27%;
   text-align: center;
@@ -16,7 +20,7 @@
   justify-content: center;
 }
 .club-membership[data-header-layout='centered'] .club-membership__share {
-  inset: 52% 3% 30% 67%;
+  top: 61%;
 }
 .club-membership[data-header-layout='compact'] {
   aspect-ratio: 3.4;
@@ -29,7 +33,7 @@
   display: none;
 }
 .club-membership[data-header-layout='compact'] .club-membership__share {
-  inset: 11% 3% 69% 67%;
+  top: 21%;
 }
 .club-membership[data-header-layout='compact'] .club-membership__playing {
   inset: 40% 4% 25% 67%;

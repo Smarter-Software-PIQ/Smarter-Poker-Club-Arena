@@ -153,7 +153,14 @@
   font-size: calc(max(11px, 2.45cqw) * var(--fit, 1));
 }
 .club-membership__share {
-  inset: 48% 3% 34% 67%;
+  /* Reserve the full hit box above the wallet even at the minimum card
+     height. The blue face can remain compact independently of the button. */
+  inset: min(57%, 100% - 68px) 3% auto 67%;
+  height: max(44px, 18%);
+  transform: translateY(-50%);
+  border: none;
+  background: none;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -165,6 +172,16 @@
     sans-serif;
   letter-spacing: 0.045em;
   text-transform: uppercase;
+}
+.club-membership__share::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin-block: auto;
+  height: min(100%, max(27px, 6.2cqw));
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: -1;
   border: 1px solid #599fff;
   border-radius: 1.5cqw;
   background: linear-gradient(#1456d4, #042eaa 48%, #001361);
@@ -172,13 +189,6 @@
     inset 0 1px 2px #a8e2ff,
     inset 0 -1px 3px #075aff,
     0 4px 10px #000;
-}
-.club-membership__share::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  transform: translateY(-50%);
-  height: max(44px, 100%);
 }
 .club-membership__share svg {
   width: 3.3cqw;
