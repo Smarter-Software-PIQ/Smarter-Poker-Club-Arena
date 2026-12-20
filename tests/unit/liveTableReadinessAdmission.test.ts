@@ -48,12 +48,12 @@ describe('live-table readiness starts only admitted health reads', () => {
     expect(() => failure.rethrowIfPresent()).toThrow(transportError);
   });
 
-  it('wires admission before the operational wrapper in the real unchanged-budget poll', () => {
+  it('wires admission before the operational wrapper in the bounded readiness poll', () => {
     const spec = readFileSync(
       join(__dirname, '../e2e/production-live-table-realtime.spec.ts'),
       'utf8'
     );
-    const start = spec.indexOf('const readinessPollBudgetMs = pollBudgetMs();');
+    const start = spec.indexOf('const readinessPollBudgetMs = pollBudgetMs() + leadMs;');
     const readiness = spec.slice(start, spec.indexOf('let after = before;', start));
     expect(readiness).toContain('if (!readinessReadCanStart(readinessReadDeadline)) return 0;');
     expect(readiness.indexOf('if (!readinessReadCanStart')).toBeLessThan(

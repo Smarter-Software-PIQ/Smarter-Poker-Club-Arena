@@ -1,3 +1,5 @@
+import { NATURAL_START_LIMIT_MS } from './e2e/support/tournamentHudWitness';
+import { execFileSync } from 'node:child_process';
 import { workflowJobBudget } from './productionJobBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -233,6 +235,37 @@ describe('the existing certification waits only for its engine maintenance bound
     expect(GAMEPLAY_WAIT_MS - elapsed).toBeGreaterThan(15_000 + 5_000);
   });
 
+  it('reserves the exclusive natural observation window only for a full pinned run', () => {
+    const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
+    const budget = workflowJobBudget(workflow, 'live-table-e2e');
+    expect(NATURAL_START_LIMIT_MS.sng + NATURAL_START_LIMIT_MS.spin).toBe(
+      (budget.optIn - budget.ordinary) * 60_000
+    );
+    const job = parse(workflow).jobs['live-table-e2e'];
+    expect(job['timeout-minutes']).toContain(
+      "toJSON(github.event.client_payload.natural_starts) == 'true'"
+    );
+    expect(
+      job.steps.find((step: { id: string }) => step.id === 'continuity').env.E2E_NATURAL_STARTS
+    ).toContain("toJSON(github.event.client_payload.natural_starts) == 'true'");
+    const guard = workflow.match(/node -e '([^']+Natural starts require[^']+)'/)![1];
+    const check = (payload: object) =>
+      execFileSync(process.execPath, ['-e', guard], {
+        env: {
+          EVENT_ACTION: 'run-post-deploy-e2e',
+          CLIENT_NAVIGATION_PAYLOAD: JSON.stringify(payload),
+        },
+        stdio: 'pipe',
+      });
+    const exact = { natural_starts: true, engine_sha: SHA };
+    expect(() => check(exact)).not.toThrow();
+    expect(() => check({ engine_sha: SHA })).not.toThrow();
+    expect(() => check({ natural_starts: true })).toThrow();
+    expect(() => check({ ...exact, natural_starts: 'true' })).toThrow();
+    expect(() => check({ ...exact, mobile_multirun: true })).toThrow();
+    expect(() => check({ ...exact, tournament_only: true })).toThrow();
+  });
+
   it.each([false, true])(
     'leaves time for every real-hand case and cleanup with multirun %s',
     (multirun) => {
@@ -256,8 +289,9 @@ describe('the existing certification waits only for its engine maintenance bound
       const tournamentCount = formats?.match(/'[^']+'/g)?.length ?? 0;
       expect(tournamentCount).toBeGreaterThan(0);
       expect(formats).toContain("'mtt'");
-      // Every tournament case starts at 300s + 90s. Spin and SNG never grow
-      // past it. The MTT alone may grow further, AFTER recovery, to whatever
+      // Every tournament case starts at 300s + 90s. Spin and SNG may only use
+      // the separately reserved opt-in lead for initial admission.
+      // The MTT alone may grow further, AFTER recovery, to whatever
       // its own real clock needs (mttCaseTimeoutMs) - never a fixed guess, and
       // never past the certifiable level cap plus the unchanged 60s reserve.
       expect(suite).toContain('testInfo.setTimeout(testInfo.timeout + CAUSAL_HAND_TIMEOUT_MS)');

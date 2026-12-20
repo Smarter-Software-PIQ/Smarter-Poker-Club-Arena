@@ -518,6 +518,10 @@ export function hudEventObservationMs(clock: HudClock, deadline: number, now = D
 }
 
 /** A separate LOCAL session of the existing reserved fixture, never a service/owner read. */
+// Share the existing exclusive 22-minute natural observation allowance.
+// The least frequent format goes first, then Spin can use the longer window.
+export const NATURAL_START_LIMIT_MS = { sng: 6 * 60_000, spin: 16 * 60_000 } as const;
+
 export async function createHudClockReader() {
   const email = process.env.SP_EMAIL || '';
   if (!email.startsWith('ca-customization-cert-postdeploy-') || !email.endsWith('@example.invalid'))
@@ -565,6 +569,30 @@ export async function createHudClockReader() {
     qualifications,
     qualificationBatches,
     discoveries,
+    async nextStartLeadMs(format: 'sng' | 'spin', fixtureClubIds: string[]): Promise<number> {
+      const seats = format === 'sng' ? 2 : 3;
+      const now = Date.now();
+      const limit = NATURAL_START_LIMIT_MS[format];
+      const { data: rows, error: readError } = await client
+        .from('tournaments')
+        .select('start_time')
+        .in('club_id', fixtureClubIds)
+        .eq('tournament_type', format.toUpperCase())
+        .eq('status', 'REGISTERING')
+        .eq('max_players', seats)
+        .eq('current_players', seats - 1)
+        .gt('start_time', new Date(now).toISOString())
+        .lte('start_time', new Date(now + limit).toISOString())
+        .order('start_time')
+        .limit(1);
+      if (readError || !Array.isArray(rows))
+        throw new Error('Cannot read natural tournament starts', { cause: readError });
+      if (!rows.length) return 0;
+      const starts = Date.parse(rows[0].start_time);
+      if (!Number.isFinite(starts) || starts <= now || starts > now + limit)
+        throw new Error('Invalid natural tournament start');
+      return Math.max(0, Math.min(limit, starts - Date.now()));
+    },
     refusalEvidence() {
       return {
         latestDiscovery: discoveries.at(-1) ?? null,
