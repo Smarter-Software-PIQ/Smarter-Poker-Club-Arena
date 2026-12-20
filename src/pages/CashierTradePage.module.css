@@ -2228,7 +2228,7 @@ arrow says the direction in force. */
   cursor: pointer;
 }
 /* The same ink as the roster's "522 Available" line (Dan 2026-10-16). */
-.cashoutLabel,
+.cashoutButton .cashoutLabel,
 .cashoutBalance {
   color: var(--ink-muted);
   font-size: 13px;

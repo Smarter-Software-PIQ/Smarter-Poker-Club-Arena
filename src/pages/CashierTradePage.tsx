@@ -5439,13 +5439,13 @@ function CashierTradeWorkspace() {
                 >
                   Wallet Balances <TransferGlyph icon="down" />
                 </button>
-                {managementClaims && (
+                {managementClaims && roleResolved && (
                   <button
                     type="button"
                     aria-label={`Cash Out Requests ${cashoutQueueStatus}`}
                     onClick={() => setShowCashoutQueue(true)}
                   >
-                    <span>Cash Out Requests</span>
+                    <span className={styles.cashoutLabel}>Cash Out Requests</span>
                     <strong>
                       {pendingCashouts.unavailable
                         ? 'Unavailable'

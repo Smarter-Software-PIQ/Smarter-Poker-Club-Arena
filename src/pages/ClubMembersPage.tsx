@@ -1715,8 +1715,10 @@ export default function ClubMembersPage() {
         <div className="members-console__heading">
           <h2 id="members-directory-title">Find A Player</h2>
           <span className="members-result-count" aria-live="polite">
-            {matchingDirectory &&
-              `${filteredTotal.toLocaleString()} ${filteredTotal === 1 ? 'Result' : 'Results'}`}
+            {loading && !hasVerifiedDirectory
+              ? 'Loading...'
+              : matchingDirectory &&
+                `${filteredTotal.toLocaleString()} ${filteredTotal === 1 ? 'Result' : 'Results'}`}
           </span>
         </div>
 
