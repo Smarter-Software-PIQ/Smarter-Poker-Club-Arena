@@ -253,7 +253,7 @@ describe('The gate reads the profile row, not the session stub', () => {
   });
 });
 
-describe('Default poker avatar is Shadow Ninja when none is selected', () => {
+describe('A skipped poker avatar uses the player’s assigned portrait', () => {
   it.each(['Player12345678a', 'Player4821'])('cannot finish with placeholder %s', (username) => {
     mocks.user = { ...mocks.user, id: '12345678-abcd-4def-8000-000000000000', username };
     const onComplete = vi.fn();
@@ -266,9 +266,9 @@ describe('Default poker avatar is Shadow Ninja when none is selected', () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it('previews and persists /avatars/table/free_ninja@2x.webp if the user joins without choosing an avatar', async () => {
+  it('previews and persists /avatars/table/free_knight@2x.webp if the user joins without choosing an avatar', async () => {
     mocks.user = {
-      id: 'user-new',
+      id: '10000000-0000-4000-8000-000000000002',
       username: 'NewShark',
       display_name: 'New Shark',
       avatar_url: null,
@@ -279,15 +279,15 @@ describe('Default poker avatar is Shadow Ninja when none is selected', () => {
     render(<CompleteProfileModal isOpen onComplete={onComplete} />);
 
     const preview = screen.getByAltText('Your Avatar') as HTMLImageElement;
-    expect(preview.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+    expect(preview.getAttribute('src')).toContain('/avatars/table/free_knight@2x.webp');
     expect(preview.getAttribute('src')).not.toMatch(/^data:image\/svg\+xml/);
 
     fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
 
     await waitFor(() => expect(mocks.setUserAvatar).toHaveBeenCalledTimes(1));
     expect(mocks.setUserAvatar).toHaveBeenCalledWith(
-      'user-new',
-      '/avatars/table/free_ninja@2x.webp'
+      '10000000-0000-4000-8000-000000000002',
+      '/avatars/table/free_knight@2x.webp'
     );
     expect(onComplete).toHaveBeenCalledTimes(1);
   });

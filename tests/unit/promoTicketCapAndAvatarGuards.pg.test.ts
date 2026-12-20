@@ -271,6 +271,10 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
     `);
     expect(promoResult).toContain('PROMO_CAP_PROOF_OK');
 
+    // A legacy initial from before the original Ninja guard.
+    sql(
+      "INSERT INTO profiles(id,arena_avatar_url) VALUES ('20000000-0000-4000-8000-00000000000e','S');"
+    );
     // Install Phase 40 trg_validate_home_url_fields AND 20261212181941 trg_profiles_default_ninja_avatar
     // together to prove:
     //  1. Unsafe URLs on avatar_url (javascript:, SSRF IP) STILL raise SQLSTATE 22023 via trg_validate_home_url_fields;
@@ -410,6 +414,81 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
         "SELECT COALESCE(avatar_url, 'NULL') || '|' || COALESCE(arena_avatar_url, 'NULL') FROM public.profiles WHERE id = '10000000-0000-4000-8000-000000000005'"
       )
     ).toBe('NULL|NULL');
+    // Use the real signup metadata branch from the previous installation.
+    const birth = readFileSync(
+      resolve(
+        ROOT,
+        'supabase/migrations/20261212181834_default_ninja_avatar_on_profile_birth_and_backfill.sql'
+      ),
+      'utf8'
+    );
+    const metadata =
+      birth
+        .slice(
+          birth.indexOf(
+            "CASE\n            WHEN NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url'"
+          )
+        )
+        .split('END,$n$')[0] + 'END';
+    sql(`
+      CREATE TABLE public.user_avatars(user_id uuid PRIMARY KEY);
+      CREATE FUNCTION public.handle_new_user() RETURNS trigger LANGUAGE plpgsql AS $birth$
+      BEGIN
+        INSERT INTO public.profiles(id, created_at, arena_avatar_url) VALUES(NEW.id, now(), ${metadata});
+        RETURN NEW;
+      END $birth$;
+      CREATE TRIGGER signup AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+      INSERT INTO auth.users(id,raw_user_meta_data) VALUES
+        ('20000000-0000-4000-8000-00000000000c','{}'),
+        ('20000000-0000-4000-8000-00000000000d','{}');
+      INSERT INTO public.user_avatars VALUES ('20000000-0000-4000-8000-00000000000d');
+      UPDATE profiles SET avatar_url = 'https://example.org/photo.jpg' WHERE id='20000000-0000-4000-8000-00000000000c';
+    `);
+    const portrait = (suffix: string) =>
+      one(
+        `SELECT arena_avatar_url FROM profiles WHERE id='20000000-0000-4000-8000-00000000000${suffix}'`
+      );
+    expect(portrait('c')).toContain('free_ninja');
+    sql(
+      readFileSync(
+        resolve(
+          ROOT,
+          'supabase/migrations/20261220143139_assign_missing_poker_portraits_from_the_free_library.sql'
+        ),
+        'utf8'
+      )
+    );
+    expect(portrait('c')).toBe('/avatars/table/free_lion@2x.webp');
+    expect(portrait('d')).toBe('/avatars/table/free_ninja@2x.webp');
+    expect(portrait('e')).toBe('/avatars/table/free_wizard@2x.webp');
+    expect(
+      one("SELECT avatar_url FROM profiles WHERE id='20000000-0000-4000-8000-00000000000c'")
+    ).toBe('https://example.org/photo.jpg');
+    sql(
+      readFileSync(
+        resolve(
+          ROOT,
+          'supabase/migrations/20261220143306_route_omitted_arena_avatars_through_the_profile_guard.sql'
+        ),
+        'utf8'
+      )
+    );
+    sql(`
+      INSERT INTO auth.users(id,raw_user_meta_data) VALUES
+        ('20000000-0000-4000-8000-000000000001','{}'),
+        ('20000000-0000-4000-8000-000000000002','{"arena_avatar_url":"/avatars/table/free_ninja@2x.webp"}');
+      INSERT INTO profiles(id) VALUES ('20000000-0000-4000-8000-000000000003');
+      UPDATE profiles SET arena_avatar_url = '${esc(legacyEncodedLetterSvg)}' WHERE id='20000000-0000-4000-8000-00000000000c';
+    `);
+    expect(portrait('1')).toBe('/avatars/table/free_fox@2x.webp');
+    expect(portrait('2')).toBe('/avatars/table/free_ninja@2x.webp');
+    expect(portrait('3')).toBe('/avatars/table/free_cowboy@2x.webp');
+    expect(portrait('c')).toBe('/avatars/table/free_lion@2x.webp');
+    expect(
+      one(
+        "SELECT count(*) FROM profiles WHERE (is_horse OR status='deleted') AND arena_avatar_url IS NULL"
+      )
+    ).toBe('2');
   } finally {
     if (started) {
       try {
