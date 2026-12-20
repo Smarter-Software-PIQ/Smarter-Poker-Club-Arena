@@ -1233,7 +1233,7 @@ export default function UnionDashboardPage() {
         {/* Header */}
         <div className="admin-page-header">
           <div className="admin-page-title">
-            {union?.name || 'Union Dashboard'}
+            <h2>{union?.name || 'Union Dashboard'}</h2>
             {union?.code && (
               <span className="admin-badge" style={{ marginLeft: '12px' }}>
                 {union.code}

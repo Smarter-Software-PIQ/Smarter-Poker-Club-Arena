@@ -1821,8 +1821,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                 {/* Owner only, see the PRIVACY note on BASE_TABS */}
                 {showTab('hands') && isOwnProfile && hasData && (
                   <HandsTab
-                    onReviewHands={openHandEvidence}
                     scope={statsScope}
+                    onReviewHands={openHandEvidence}
                     clubId={selectedClubId}
                     panelResetKey={panelResetKey}
                     targetUserId={targetUserId}

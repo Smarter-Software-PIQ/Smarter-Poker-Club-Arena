@@ -407,3 +407,7 @@
   font: 700 13px/1.15 var(--lobby-font);
   color: var(--lobby-signal);
 }
+.arena-workspace[data-lobby-view].admin-page .admin-page-title > h2 {
+  margin: 0;
+  font: inherit;
+}

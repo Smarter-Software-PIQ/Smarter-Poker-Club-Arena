@@ -1,5 +1,3 @@
-@import './LobbyViews.css';
-
 /* The Arena workspaces use the same continuous, nine-slice metal as the MTT console.
    The frame decorates real controls and content, so it grows with the ledger. */
 .arena-workspace.arena-workspace {
