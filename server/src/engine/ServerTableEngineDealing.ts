@@ -1499,9 +1499,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // completionPresentation (Seating): the chair stays until its pot is pushed.
         if (!this.running) this.endCompletionPresentation();
         this.consecutiveErrors = 0;
-        // The last look after a rest finished inside dealHand refused the
-        // deal; its reserved permit was released there. Nothing was dealt,
-        // so there is no hand to present: go round. The next iteration's
+        // A refusal anywhere in preparation is not a completed hand. Replaying
+        // the previous display here would also re-arm its rest and run bust
+        // processing twice. Keep the original deadline. The next iteration's
         // pre-deal checks park the table through the owner's gate, so nothing
         // parks here, between dealHand and the hand-free broadcast (law:
         // a-break-never-starts-in-the-middle-of-a-hand).
@@ -1890,6 +1890,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             ? err.message
             : (err as any)?.message ||
               (typeof err === 'object' ? JSON.stringify(err) : String(err));
+        // The manager has already fenced this table for its durable break.
+        // Reach the pause gate immediately. Sleeping on the error ladder here
+        // delays the very park that the break is waiting for.
+        if (
+          (errMsg === 'f06_source_excluded_by_break' ||
+            errMsg === 'f06_begin_refused:source_excluded') &&
+          this.tournamentMovePauseOwners.size > 0 &&
+          this.f06PermitPhase() === 'none'
+        ) {
+          this.markProgress();
+          continue;
+        }
         // BUG-error reporting-7463185461 FIX: 'fetch failed' is the Node.js wording for
         // a transient Supabase network blip — same as browser's 'Failed to fetch'.
         // Both must be listed or they increment consecutiveErrors and fire error reporting.
@@ -2202,7 +2214,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   static readonly SEQ1_RETAIN_LEAD_MS = 900;
   private restFinishesInsideDeal = false;
   private restBlindRead: Promise<unknown> | null = null;
-  /** Set by dealHand when its post-rest last look refused the deal. */
+  /** During preparation: last-look refusal. On return: no controller started. */
   protected dealAbandonedAtRestEnd = false;
   /**
    * THE PREPARED HAND IS SAVED UNDER THE REST (hand delay, 2026-11-19).
@@ -2864,10 +2876,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.preparedLeavePending = budgetedSweep;
       }
       this.ensurePreparedHandNumber();
-      // PREFETCH F06 HAND-NUMBER STATE IN PARALLEL WITH ROSTER READ (2026-11-25,
-      // root cause #1): fn_f06_hand_number_state takes only (tournament, lease,
-      // table) and does not depend on loadSeatedPlayers or handNumber. Starting
-      // it here removes one full serial PostgREST RTT from reserveF06Hand().
+      // Bind the state read inside fn_f06_allocate_hand_number to this
+      // preparation while it overlaps the roster. A stale or invalidated
+      // allocation cannot supply the next attempt's admission proof.
       this.prefetchF06HandState();
       // Start the F06 tournament blind read in Wave 1 so it overlaps both
       // loadSeatedPlayers/fn_f06_hand_number_state AND fn_f06_begin_hand
@@ -3789,13 +3800,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.restFinishesAfterRetention = true;
         this.handPreparedUnderTheRest = true;
       }
-      this.handsDealtThisSession++;
       const handNumber = this.handCount;
       this.handCompleteCallbackNotifiedHandNumber = null;
       const handStartMs = Date.now(); // FIX 149: Capture hand start time for telemetry
       this.currentHandStartedAt = handStartMs;
+      // The prepared hand borrows this record. Only a start consumes it:
+      // a cancelled reservation or retained original still owes the next
+      // real hand the previous showdown, rebuy and runout facts.
       this.currentHandCadence = this.pendingPriorHandCadence;
-      this.pendingPriorHandCadence = null;
       // ENGINE RUNTIME SETTINGS (2026-11-19): the hand boundary. This hand reads this version to its end.
       this.currentHandRuntimeSettings = pinEngineRuntimeSettings(
         `table:${this.tableId}`,
@@ -5300,6 +5312,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         }
       } finally {
         if (this.f06HandPreparation === preparation) this.f06HandPreparation = null;
+        // Publish the outcome only AFTER permit cleanup. An unstarted attempt
+        // alone cannot authorize cancellation of an uncertain retained hand.
+        // This covers early roster, price, pause and controller refusals too.
+        this.dealAbandonedAtRestEnd = !handStarted;
       }
     }
   }
@@ -6087,6 +6103,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           const startExactController = () => {
             persistenceGeneration = this.beginTerminalBoundaryPersistence();
             attempt.started = true;
+            this.handsDealtThisSession++;
+            this.pendingPriorHandCadence = null;
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
             this.endParkedBetweenHands();

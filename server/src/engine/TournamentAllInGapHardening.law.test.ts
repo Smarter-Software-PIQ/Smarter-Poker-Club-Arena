@@ -198,8 +198,12 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
   it('TournamentManagerBase wires installF06HandStatePrefetch alongside installF06HandAdmission with age guard and fallback', () => {
     expect(MANAGER_BASE_SRC).toContain('installF06HandStatePrefetch?.(');
     expect(MANAGER_BASE_SRC).toContain('PREPARED_F06_HAND_STATE_MAX_AGE_MS');
-    expect(MANAGER_BASE_SRC).toContain("candidateData.blocked_reason === 'source_excluded'");
-    expect(MANAGER_BASE_SRC).toContain('if (!refreshed) {');
+    expect(MANAGER_BASE_SRC).toContain("latest.blocked_reason === 'source_excluded'");
+    expect(MANAGER_BASE_SRC).toContain('admission.handNumber === handNumber');
+    expect(MANAGER_BASE_SRC).toContain('age <= PREPARED_F06_HAND_STATE_MAX_AGE_MS');
+    expect(MANAGER_BASE_SRC).toMatch(
+      /if \(!exact\) \{\s+const refreshed = await readFreshHandState\(\);/
+    );
   });
 
   it('prepareTimeBankReads error or staleness falls back cleanly inline with zero unhandled rejection', async () => {

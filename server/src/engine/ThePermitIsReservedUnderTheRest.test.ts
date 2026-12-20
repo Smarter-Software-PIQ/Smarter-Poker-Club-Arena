@@ -137,6 +137,60 @@ describe('the F06 permit is reserved under the rest', () => {
 
   // A stop during fn_f06_begin_hand is the reservation's own fence
   // (f06_dealer_fenced, stop custody); every other owner is read here.
+  it.each([false, true])(
+    'parks during reservation without replaying a showdown or sleeping on a break (excluded=%s)',
+    async (excluded) => {
+      const f = fixture({
+        onBegin: () => f.engine.tournamentMovePauseOwners.add('move'),
+        refuseBegin: excluded ? { 1: 'source_excluded' } : {},
+      });
+      const e = f.engine;
+      const cadence = { hold_ms: 4750, rest_ms: 1500, rebuy_pause_ms: 0, bets_sweep_owed: true };
+      e.pendingPriorHandCadence = cadence;
+      e.currentHandShowdownResults = [{}, {}];
+      e.knownPlayerIds = new Set(f.seats.map((p) => p.user_id));
+      e.dealingLoopFirstIteration = false;
+      e.prepareNextHand = async () => f.seats;
+      e.startPreDealReadOverlap = () => {};
+      e.passOperatorFloorBoundary = async () => false;
+      e.adoptMovedPresence = async () => true;
+      e.restoreSitOutsFromSeats = () => {};
+      e.evictExpiredSitOuts = async () => {};
+      e.announcePendingSeatMoves = async () => true;
+      e.hasOpenBountyReveal = () => false;
+      e.awaitHandCompletionDisplay = vi.fn(async () => {});
+      e.broadcastCurrentState = vi.fn();
+      e.onPauseReady(() => {
+        e.running = false;
+        e.handForHandResolve?.();
+      });
+      e.armNextHandRest(1500);
+      const deadline = e.nextHandNotBeforeMs;
+      await runWithFakeTimers(e.dealingLoop());
+      expect(Date.now()).toBeLessThan(deadline);
+      expect(e.consecutiveErrors).toBe(0);
+      expect(f.cancels()).toBe(excluded ? 0 : 1);
+      expect(f.started).not.toHaveBeenCalled();
+      expect(e.awaitHandCompletionDisplay).not.toHaveBeenCalled();
+      expect(e.nextHandNotBeforeMs).toBe(deadline);
+      expect(e.pendingPriorHandCadence).toBe(cadence);
+    }
+  );
+
+  it.each(['cash', 'tournament'])(
+    'a stale %s roster never earns a completion hold',
+    async (mode) => {
+      const f = fixture();
+      if (mode === 'cash')
+        f.engine.tableInfo = { ...f.engine.tableInfo, game_type: 'cash', tournament_id: null };
+      f.engine.seatedPlayers = [];
+      await runWithFakeTimers(f.engine.dealHand(f.seats));
+      expect(f.engine.dealAbandonedAtRestEnd).toBe(true);
+      expect(f.beginAt).toHaveLength(0);
+      expect(f.started).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(HOLDS.filter(([name]) => name !== 'an engine stop'))(
     '%s standing at the reservation deals nothing, saves nothing and releases the permit exactly once',
     async (_name, hold) => {
@@ -146,6 +200,7 @@ describe('the F06 permit is reserved under the rest', () => {
       await runWithFakeTimers(f.engine.dealHand(f.seats));
       expect(f.started).not.toHaveBeenCalled();
       expect(f.retainedAt).toEqual([]);
+      expect(f.engine.dealAbandonedAtRestEnd).toBe(true);
       expect(f.cancels()).toBe(1);
       expect(f.retainedCancels()).toBe(0);
       expect([...f.db.values()].map((row) => row.state)).toEqual(['never_started']);
@@ -193,9 +248,13 @@ describe('the F06 permit is reserved under the rest', () => {
         if (n === 1) setTimeout(() => (f.engine.adminPauseLock = true), 100);
       },
     });
+    const cadence = { hold_ms: 4750, rest_ms: 1500, rebuy_pause_ms: 0, bets_sweep_owed: true };
+    f.engine.pendingPriorHandCadence = cadence;
     await runWithFakeTimers(f.armRestAndLead(1100));
     await runWithFakeTimers(f.engine.dealHand(f.seats));
     expect(f.started).not.toHaveBeenCalled();
+    expect(f.engine.pendingPriorHandCadence).toBe(cadence);
+    expect(f.engine.handsDealtThisSession).toBe(0);
     const calls = f.rpc.mock.calls.filter(([n]) => n === 'fn_f06_cancel_retained_prepared_hand');
     expect(calls).toHaveLength(2);
     expect(calls[1][1]).toEqual(calls[0][1]);
@@ -204,6 +263,9 @@ describe('the F06 permit is reserved under the rest', () => {
     expect(f.killed).not.toHaveBeenCalled();
     f.engine.adminPauseLock = false;
     await dealsTheNextHandWithFakeTimers(f);
+    expect(f.engine.currentHandCadence).toBe(cadence);
+    expect(f.engine.pendingPriorHandCadence).toBeNull();
+    expect(f.engine.handsDealtThisSession).toBe(1);
     expect([...f.db.values()].map((row) => row.state)).toEqual(['never_started', 'reserved']);
   });
 
