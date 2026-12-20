@@ -173,3 +173,18 @@ describe('native Messenger dock', () => {
     expect(css).toContain('dialog.dock-media-viewer::backdrop');
   });
 });
+
+it('routes a managed alias only for the verified viewer and matching account', () => {
+  const dm = {
+    pokerAlias: 'Ace',
+    otherUser: { id: id(4), username: 'Ace' },
+    kingsManager: { viewerId: id(1), playerId: id(4) },
+  };
+  expect(dockAccount(dm, id(1))).toHaveProperty(
+    'adminPath',
+    '/hub/club-arena/clubs/kings-club/members/' + id(4)
+  );
+  expect(dockAccount(dm, id(2))).not.toHaveProperty('adminPath');
+  expect(dockAccount({ ...dm, is_group: true }, id(1))).not.toHaveProperty('adminPath');
+  expect(dockAccount({ ...dm, otherUser: { id: id(5) } }, id(1))).not.toHaveProperty('adminPath');
+});

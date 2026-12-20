@@ -14,7 +14,15 @@ export function dockAccount(conversation, viewerId, fallback = dockName(conversa
   const name = viewerId && staff?.viewerId === viewerId ? staff.realName : fallback;
   const alias = conversation.pokerAlias?.replace(/^@/, '');
   const distinct = alias && alias.toLowerCase() !== name.replace(/^@/, '').toLowerCase();
-  return { name, alias: distinct ? '@' + alias : null };
+  const label = { name, alias: distinct ? '@' + alias : null };
+  // A link is only an entry point. Both destination screens verify access
+  // independently. Never reuse a previous viewer's or peer's routing hint.
+  const playerId = conversation.otherUser?.id;
+  if (alias && viewerId && conversation.kingsManager?.viewerId === viewerId &&
+      dockId(playerId) && conversation.kingsManager.playerId === playerId) {
+    return { ...label, adminPath: '/hub/club-arena/clubs/kings-club/members/' + playerId };
+  }
+  return label;
 }
 // View Profile is keyed by the public username. A legacy alias alone
 // can belong to a different account and must never become a destination.

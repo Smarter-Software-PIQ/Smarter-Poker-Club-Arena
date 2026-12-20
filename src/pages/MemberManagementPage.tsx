@@ -1159,6 +1159,26 @@ export default function MemberManagementPage() {
       </section>
 
       <div className="mm-ledger-grid" key={`ledger:${clubId}:${userId}:${user?.id}`}>
+        {resolvedClubId &&
+          memberUuid &&
+          user?.id &&
+          !sameMember(memberUuid, user.id) &&
+          sameMember(memberUuid, userId) &&
+          detailOwnerRef.current === walletScopeKey &&
+          !refreshFailed &&
+          myRoleLoaded &&
+          detail!.capabilities.can_view_financials &&
+          ((detail!.capabilities.access === 'staff' && isClubStaff(myRole)) ||
+            (detail!.capabilities.access === 'downline' && isAgentRole(myRole))) && (
+            <MemberCashierActions
+              key={`${walletScopeKey}:${myRole}`}
+              clubId={resolvedClubId}
+              memberId={memberUuid}
+              onCashier={() => navigate(`/clubs/${clubId}/cashier`)}
+              onRefresh={() => recordRefreshRef.current()}
+            />
+          )}
+
         {/* ── Cash out requested (Dan 2026-10-23): the request, and the pull ── */}
 
         {cashoutRequested && resolvedClubId && memberUuid && (
@@ -1601,6 +1621,44 @@ export default function MemberManagementPage() {
 /* ═══════════════════════════════════════════════════════════════════════════════
    HEADER
    ═══════════════════════════════════════════════════════════════════════════════ */
+
+// Use the same recipient-pinned transfer and receipt checks as role funding.
+// Opening a player record never creates a transaction or supplies an amount.
+export function MemberCashierActions({
+  clubId,
+  memberId,
+  onCashier,
+  onRefresh,
+}: {
+  clubId: string;
+  memberId: string;
+  onCashier: () => void;
+  onRefresh: () => void;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const scope = `${clubId}:${memberId}`;
+  return (
+    <>
+      <div className="mm-cashier-actions" role="group" aria-label="Player Transactions">
+        <button type="button" onClick={onCashier}>
+          Cashier
+        </button>
+        <button type="button" onClick={() => setTarget(scope)}>
+          Send Chips
+        </button>
+      </div>
+      {target === scope && (
+        <ChipTransferModal
+          isOpen
+          clubId={clubId}
+          recipientId={memberId}
+          onClose={() => setTarget(null)}
+          onTransferComplete={onRefresh}
+        />
+      )}
+    </>
+  );
+}
 
 function PageHeader({ onBack, club }: { onBack: () => void; club?: string }) {
   return (
