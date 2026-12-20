@@ -1100,6 +1100,7 @@
 }
 .members-simple-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;

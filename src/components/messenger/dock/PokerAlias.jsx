@@ -2,7 +2,7 @@ import { dockProfilePath } from './messengerDock.mjs';
 
 // When the display name already is the alias, link its single occurrence.
 export function PokerAlias({ conversation, account }) {
-  const path = dockProfilePath(conversation);
+  const path = account.adminPath || dockProfilePath(conversation);
   const text = account.alias || account.name;
   if (!path) return text;
   return (
@@ -10,7 +10,7 @@ export function PokerAlias({ conversation, account }) {
       href={'https://smarter.poker' + path}
       target="_blank"
       rel="noopener noreferrer"
-      title="Open Player Profile In A New Tab"
+      title={account.adminPath ? 'Manage Player In A New Tab' : 'Open Player Profile In A New Tab'}
       data-user-content
       style={{
         position: 'relative',

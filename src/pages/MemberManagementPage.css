@@ -1269,6 +1269,35 @@
   margin: 20px 0 0;
 }
 
+.mm-cashier-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mm-cashier-actions button {
+  min-height: 44px;
+  border: 1px solid #6c839c;
+  border-radius: 10px;
+  background: linear-gradient(#233d59, #101f31);
+  color: #fff;
+  font:
+    700 15px/1.2 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+
+.mm-cashier-actions button:last-child {
+  border-color: #83beff;
+  background: linear-gradient(#155dbd, #103d86);
+}
+
+.mm-cashier-actions button:focus-visible {
+  outline: 2px solid #a6d8ff;
+  outline-offset: 2px;
+}
+
 .mm-ledger-grid {
   display: grid;
   width: min(1180px, calc(100% - 24px));
