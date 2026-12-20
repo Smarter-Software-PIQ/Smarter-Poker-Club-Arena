@@ -16,7 +16,7 @@ No Limit Hold'em tournaments, preflop, not All-In-Or-Fold: the Horse made the on
 ## Prior anchor
 
 - Baseline: the engine's existing preflop answer; the option replaces it with a price at the node.
-- Population weight (`HorseHoldemTournamentReraisedOpener.data.ts`, hands 2026-11-23 to 2026-12-19 00:00 Chicago, before the grade window): each player counted once in a cell, 10 players and no player over 30%, pulled toward the parent with the weight of 20 players. Each re-raise is counted as the prior before card removal (the engine removes the Horse's cards itself). The call's realisation is fitted on calls with play left, on results with the all-in run-out luck removed. The tables pool every re-raiser (people are about 3% of re-raisers); the 4-bet line is measured on Horse re-raisers.
+- Population weight: `HorseHoldemTournamentReraisedOpener.data.ts`, hands 2026-11-23 to 2026-12-19 00:00 Chicago, before the grade window; each player counted once in a cell, 10 players and no player over 30%, pulled toward the parent with the weight of 20 players. Each re-raise is counted as the prior before card removal (the engine removes the Horse's cards itself). The call's realisation is fitted on calls with play left, on results with the all-in run-out luck removed. The tables pool every re-raiser (people are about 3% of re-raisers); the 4-bet line is measured on Horse re-raisers.
 - Own record: the re-raiser's own record stretch of the predecessor is kept unchanged (inert in both graded windows).
 - No unshown cards: at a decision the engine reads public actions, stacks and the deciding Horse's own cards against the measured tables.
 
@@ -26,7 +26,7 @@ Not graded. Pre-grade test B4d (declared in BARS-AMEND-2 before it was run): the
 
 ## Replay
 
-- Replay: run inside the one grade (the lane job replays every Horse decision on the clean line, every hand with a raise and a later raise off the clean line, and 1 in 25.6 of the rest).
+- Replay: NOT RUN (no audited set of opener-facing-a-re-raise decisions with both hands exists in the repo; the lane's one grade replays the window and the HVH-TRN2 set inside it)
 
 ## Tests
 

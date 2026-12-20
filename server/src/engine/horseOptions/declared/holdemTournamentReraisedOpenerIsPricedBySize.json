@@ -167,5 +167,8 @@
       },
       "b": {}
     }
-  ]
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentReraisedOpener.data.ts": "the generated size-keyed re-raise ranges (counted as the prior before card removal), fold to an all-in 4-bet, call realisation on luck-removed results and the measured 4-bet line (server/scripts/holdem-tournament-reraised-opener-fit/fit3.py: each player once, a dominated cell refused) the default-off holdemTournamentReraisedOpenerIsPricedBySize reads; read only through HorseHoldemTournamentOpenerReraise.ts"
+  }
 }
