@@ -758,6 +758,21 @@ jobs:
           timeout 30s gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" \
             | node scripts/ci/production-e2e-provenance.mjs publisher-run "$SOURCE_RUN_ID" "$SOURCE_TRIGGER_SHA" "$REPOSITORY_ID"
           bash scripts/ci/selected-revision-is-on-main.sh "$SOURCE_TRIGGER_SHA"
+      - name: Require an exclusive full observation for natural tournament starts
+        if: github.event_name == 'repository_dispatch'
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          CLIENT_NAVIGATION_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          # A full observation, exclusive of every other opt-in. The ordinary
+          # engine SHA type and protected ancestry checks still apply below.
+          node -e '
+            const p = JSON.parse(process.env.CLIENT_NAVIGATION_PAYLOAD);
+            if (Object.hasOwn(p,"natural_starts") &&
+                (process.env.EVENT_ACTION !== "run-post-deploy-e2e" ||
+                 p.natural_starts !== true || !Object.hasOwn(p,"engine_sha") ||
+                 Object.keys(p).length !== 2))
+              throw new Error("Natural starts require literal true and only an exact engine pin.");'
       # workflow_run.conclusion covers the whole publisher, including the
       # optional Capgo job. A Capgo failure after a verified web publish must
       # never suppress web E2E, so read the exact origin job and its proof step.
@@ -782,15 +797,6 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = repository_dispatch ]; then
-            # A full observation, exclusive of every other opt-in. The ordinary
-            # engine SHA type and protected ancestry checks still apply below.
-            node -e '
-              const p = JSON.parse(process.env.CLIENT_NAVIGATION_PAYLOAD);
-              if (Object.hasOwn(p,"natural_starts") &&
-                  (process.env.EVENT_ACTION !== "run-post-deploy-e2e" ||
-                   p.natural_starts !== true || !Object.hasOwn(p,"engine_sha") ||
-                   Object.keys(p).length !== 2))
-                throw new Error("Natural starts require literal true and only an exact engine pin.");'
             if node -e 'const p=JSON.parse(process.env.CLIENT_NAVIGATION_PAYLOAD || "null"); process.exit(p && Object.hasOwn(p,"natural_board_reveal") ? 0 : 1)'; then
               [ "$EVENT_ACTION" = run-post-deploy-e2e ] || exit 1
               node -e 'const p=JSON.parse(process.env.CLIENT_NAVIGATION_PAYLOAD); if (p.natural_board_reveal !== true || Object.keys(p).some(k => k !== "natural_board_reveal")) throw new Error("One literal natural-board mode and no other inputs are required.");'
