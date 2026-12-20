@@ -2322,7 +2322,11 @@ export async function createProductionE2EAccount({
   const suffix = `${Date.now()}-${randomUUID()}`;
   const email = `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
   const password = `Ca!${randomUUID()}aA7`;
-  const alias = `PostDeploy${suffix.slice(-8)}`;
+  // handle_new_user clips non-exact aliases to 15 characters, leaving
+  // just five hex digits after PostDeploy. Retired profiles can still own
+  // those names. Use the full 20-character exact signup contract so a
+  // conflict fails the insert atomically instead of stranding an auth user.
+  const alias = `PostDeploy${suffix.slice(-10)}`;
   let account;
 
   try {
@@ -2339,7 +2343,7 @@ export async function createProductionE2EAccount({
           user_metadata: {
             // First run exercises a sign-up without a chosen poker alias.
             // The database supplies its own unique handle and default avatar.
-            ...(!firstRun && { username: alias, poker_alias: alias }),
+            ...(!firstRun && { username: alias, poker_alias: alias, signup_exact_alias: true }),
             display_name: 'Post-Deploy Certification',
             full_name: 'Post-Deploy Certification',
           },

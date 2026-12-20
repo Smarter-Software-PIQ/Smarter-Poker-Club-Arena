@@ -286,6 +286,7 @@ describe('post-deploy production account', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith('/auth/v1/admin/users') && init?.method === 'POST') {
         const { user_metadata } = JSON.parse(String(init.body));
+        expect(user_metadata).not.toHaveProperty('signup_exact_alias');
         expect(user_metadata).not.toHaveProperty('poker_alias');
         expect(user_metadata).not.toHaveProperty('username');
         return Response.json({ id: USER_ID });
@@ -424,6 +425,12 @@ describe('post-deploy production account', () => {
             spectator ? { ca_certification_purpose: 'table-spectator' } : undefined
           );
           expect(metadata.user_metadata.ca_certification_purpose).toBeUndefined();
+          // handle_new_user truncates non-exact handles to 15 characters.
+          const { poker_alias, username, signup_exact_alias } = metadata.user_metadata;
+          expect(signup_exact_alias).toBe(true);
+          expect(poker_alias).toMatch(/^PostDeploy[0-9a-f]{10}$/);
+          expect(username).toBe(poker_alias);
+          expect(poker_alias).toBe('PostDeploy' + metadata.email.split('@')[0].slice(-10));
           return Response.json({ id: USER_ID });
         }
         if (url.includes('/rest/v1/rpc/fn_ca_stale_certification_accounts')) {
