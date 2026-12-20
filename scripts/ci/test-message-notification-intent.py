@@ -52,7 +52,9 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # 20261218140843 stamps _push on turned-off and bell-only rows so they never reach push_outbox.
               "20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql",
               "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql",
-              "20261219192232_social_messages_conv_live_newest_index.sql"]
+              "20261219192232_social_messages_conv_live_newest_index.sql",
+              # 20261220012922 copies older Settings-page offs into the bell switch once.
+              "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -482,6 +484,24 @@ try:
     on = send(onreq)
     check("turning New Messages back on delivers the next message unread",
           q(f"SELECT bool_and(NOT read AND data->>'turned_off' IS NULL) FROM notifications WHERE user_id='{B}' AND data->>'message_id'='{on['message_id']}';") == "t")
+    # 20261220012922: an "off" saved in a Settings-page column before the
+    # follow trigger existed becomes the bell switch. Seed one the way the old
+    # page left it (column false, switch empty, follow trigger not fired), then
+    # run the real migration again.
+    q(f"SELECT set_config('ca.notif_pref_sync','on',false); "
+      f"INSERT INTO user_notification_preferences(user_id, daily_mission_reminders) VALUES ('{C}', false) "
+      f"ON CONFLICT (user_id) DO UPDATE SET daily_mission_reminders = false; "
+      f"UPDATE notification_preferences SET push_type_prefs = '{{}}'::jsonb WHERE user_id='{C}';")
+    old_dm = q(f"SET ca.notif_pref_sync = 'on'; INSERT INTO notifications(user_id,type,title,message,data,read,is_read) "
+               f"VALUES ('{C}','daily_challenge','Daily Missions Are Live','x','{{}}'::jsonb,false,false) RETURNING id;").splitlines()[-1]
+    q(f"UPDATE notifications SET read=false, is_read=false WHERE id='{old_dm}';")
+    check("before the backfill an older Settings off is not yet a bell switch",
+          q(f"SELECT NOT public.fn_notification_pref_off((SELECT push_type_prefs FROM notification_preferences WHERE user_id='{C}')->'daily_challenge');") == "t")
+    q((MIG / "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql").read_text())
+    check("an older Settings off becomes the bell switch and its unread row is marked read",
+          q(f"SELECT (push_type_prefs->'daily_challenge') = 'false'::jsonb FROM notification_preferences WHERE user_id='{C}';") == "t" and
+          q(f"SELECT read AND is_read FROM notifications WHERE id='{old_dm}';") == "t")
+    q(f"SELECT public.set_push_type_pref('daily_challenge', true, '{C}');")
     callreq = request()
     call = send(callreq, content="[CALL_RECEIPT]fixture", preview=None)
     check("call receipt deliberately commits empty delivery IDs", call["notifications_committed"] is True and call["push_outbox_ids"] == [] and counts(callreq)["notices"] == 0)
