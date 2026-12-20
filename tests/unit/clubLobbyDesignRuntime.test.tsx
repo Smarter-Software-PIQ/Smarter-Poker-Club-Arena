@@ -131,13 +131,13 @@ describe('club lobby appearance', () => {
 
   it('leaves noncash board art alone, including inside the editor preview', () => {
     const { result } = renderHook(
-      () => useLobbyBoardDesign({ ...game('t', 'nlh'), kind: 'spin' }, 'spin-blue'),
+      () => useLobbyBoardDesign({ ...game('t', 'nlh'), kind: 'spin' }, 'spin-nlh'),
       {
         wrapper: ({ children }) => (
           <ClubLobbyDesignProvider design={design}>{children}</ClubLobbyDesignProvider>
         ),
       }
     );
-    expect(result.current).toEqual({ 'data-board-scene': 'spin-blue' });
+    expect(result.current).toEqual({ 'data-board-scene': 'spin-nlh' });
   });
 });
