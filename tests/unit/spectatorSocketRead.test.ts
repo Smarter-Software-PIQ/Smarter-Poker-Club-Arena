@@ -172,6 +172,13 @@ describe('production observer socket boundary', () => {
     }
   });
 
+  it('takes the id and displayed name from one render for both move proofs', () => {
+    const source = read('tests/e2e/production-seat-move-announcement.spec.ts');
+    expect(source).toContain('actor.evaluate(readSeatIdentity)');
+    expect(source).toContain('currentActor.evaluate(readSeatIdentity)');
+    expect(source).not.toMatch(/(?:actor|currentActor)\.getAttribute\('data-player-id'\)/);
+  });
+
   it('uses the real application foreground path without retaining a native backing socket', () => {
     const source = read('tests/e2e/production-seat-move-announcement.spec.ts');
     expect(source).toContain('await page.evaluate(requestObserverForegroundProbe)');
