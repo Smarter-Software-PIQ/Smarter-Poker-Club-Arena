@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), emit: vi.fn(), auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(async (_args: unknown) => ({ data: { operations: [], tickets: [] }, error: null })),
+  rpc: vi.fn(),
+  emit: vi.fn(),
+  auth: vi.fn(),
+}));
 vi.mock('../../src/lib/supabase', () => ({
-  supabase: { rpc: mocks.rpc },
+  supabase: {
+    rpc: (...args: unknown[]) =>
+      args[0] === 'fn_cashier_recovery_receipts' ? mocks.read(args[1]) : mocks.rpc(...args),
+  },
   getAuthUser: mocks.auth,
 }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mocks.emit } }));
@@ -65,6 +73,13 @@ describe.each(['self', 'send'])('canonical %s transfer', (kind) => {
     await expect(submit()).rejects.toThrow('response lost');
     expect(mocks.emit).not.toHaveBeenCalled();
     const operation = mocks.rpc.mock.calls[0][1].p_op_id;
+    expect(mocks.read).toHaveBeenCalledTimes(kind === 'send' ? 1 : 0);
+    if (kind === 'send')
+      expect(mocks.read).toHaveBeenCalledWith({
+        p_club_id: club,
+        p_operation_ids: [operation],
+        p_ticket_keys: [],
+      });
     mocks.rpc.mockResolvedValueOnce({ data: { ...receipt(), replayed: true }, error: null });
     await expect(submit()).resolves.toBe(true);
     expect(mocks.rpc.mock.calls[1][1].p_op_id).toBe(operation);
