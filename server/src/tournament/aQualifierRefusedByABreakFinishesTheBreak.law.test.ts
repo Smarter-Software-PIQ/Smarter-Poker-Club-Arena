@@ -168,6 +168,7 @@ describe('a qualifier settlement refused by a table break finishes the break', (
 
   it('a stale break cannot silence the settlement door indefinitely', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-20T03:04:17.677Z'));
     const { m } = qualifyingSatellite();
     m.rememberTournamentBreak(begun());
     rpc.settle.mockRejectedValue(

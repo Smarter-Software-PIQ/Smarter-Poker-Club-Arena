@@ -120,6 +120,7 @@ describe('a settlement refused the same way every sweep is an incident', () => {
 
   it('an exclusion racing the read pages only if persistent, other 55000 refusals still page immediately', async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T03:04:17.677Z'));
     const m = manager();
     const excluded = new SatelliteSettlementRefusedError('F06_SOURCE_EXCLUDED (55000)');
     await m.recordSatelliteSettlementRefusal(excluded, 16);
