@@ -902,6 +902,7 @@ import {
   setTournamentDockClosed,
 } from '../lib/tournamentDockStore';
 import { recordAddOnFunnelEvent } from '../lib/tournamentDiagnostics';
+import { ThrowAnimationContainer } from '../components/table/DeferredThrows';
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
 import LogThisHandControl from '../components/handdetail/LogThisHandControl';
 
@@ -909,11 +910,6 @@ import LogThisHandControl from '../components/handdetail/LogThisHandControl';
 const TournamentLobbyModal = lazyWithRetry(() =>
   import('../components/table/TournamentLobbyModal').then((m) => ({
     default: m.TournamentLobbyModal,
-  }))
-);
-const ThrowAnimationContainer = lazyWithRetry(() =>
-  import('../components/table/ThrowAnimation').then((m) => ({
-    default: m.ThrowAnimationContainer,
   }))
 );
 const HandDetailModal = lazyWithRetry(() =>
