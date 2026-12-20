@@ -1246,6 +1246,8 @@ test.describe('Production Kings Club Players', () => {
     await expect(record.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible({
       timeout: 45_000,
     });
+    // The shell heading also appears while the detail read is pending.
+    await expect(record.locator('#mm-player-name')).toBeVisible({ timeout: 45_000 });
     // Both settled: no read of either page still under way.
     await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
     await record.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
@@ -1261,12 +1263,11 @@ test.describe('Production Kings Club Players', () => {
     const rosterReads = count(page);
     const recordReads = count(record);
     // A rebuilt page loses this mark.
-    await page.evaluate(() => {
-      (document.querySelector('.club-members-page') as HTMLElement).dataset.idleMark = 'kept';
-    });
-    await record.evaluate(() => {
-      (document.querySelector('#mm-player-name') as HTMLElement).dataset.idleMark = 'kept';
-    });
+    const mark = (node: HTMLElement | SVGElement) => {
+      node.dataset.idleMark = 'kept';
+    };
+    await page.locator('.club-members-page').evaluate(mark);
+    await record.locator('#mm-player-name').evaluate(mark);
 
     await page.waitForTimeout(190_000);
 

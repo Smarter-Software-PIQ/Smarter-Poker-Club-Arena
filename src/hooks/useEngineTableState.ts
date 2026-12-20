@@ -189,7 +189,7 @@ export function useEngineTableState(
   const [lastError, setLastError] = useState<{ code?: number; reason?: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<Record<string, unknown> | null>(null);
   const [lastUserEvent, setLastUserEvent] = useState<Record<string, unknown> | null>(null);
-  const [, setFrameSeq] = useState<number>(0);
+  const [frameSeq, setFrameSeq] = useState<number>(0);
 
   type QueuedDiscreteFrame = {
     kind: 'event' | 'user';
@@ -224,7 +224,9 @@ export function useEngineTableState(
   enqueueDiscreteFrameRef.current = enqueueDiscreteFrame;
 
   // Drain queued discrete events in strict causal FIFO order across React commits
-  // without synchronous ReactDOM.flushSync layout thrashing.
+  // without synchronous ReactDOM.flushSync layout thrashing. A higher-priority
+  // paint (such as opening a panel) can commit before the socket update.
+  // Only the render carrying that update may release the following frame.
   useEffect(() => {
     if (queuedFramesRef.current.length > 0) {
       const next = queuedFramesRef.current.shift()!;
@@ -232,7 +234,7 @@ export function useEngineTableState(
     } else {
       frameInFlightRef.current = false;
     }
-  });
+  }, [frameSeq, deliverDiscreteFrame]);
 
   // Flush any deferred intermediate snapshot immediately on tab activation.
   useEffect(() => {

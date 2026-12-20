@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { countdownPlacementError } from './support/countdownFeltGeometry';
 import {
   verifyPublishedControllerSettings,
@@ -1383,6 +1384,15 @@ async function verifyPublishedLightning(
   expect(receiptToReadMs.length).toBeGreaterThanOrEqual(4);
   return receiptToReadMs;
 }
+
+// A maintenance screen intercepts taps and a parked fleet supplies no
+// live layout fixtures. Wait once, before accounts or observations begin.
+test.beforeAll(async () => {
+  if (CERTIFICATION_ENABLED) {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
 
 test.describe('published hero showdown celebrations', () => {
   test.skip(
