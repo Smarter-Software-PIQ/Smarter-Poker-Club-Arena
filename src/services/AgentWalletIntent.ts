@@ -1,3 +1,4 @@
+import type { SendSource } from '../utils/cashierSendWallets';
 import {
   createGenerationCoordinator,
   type PreparedOperation,
@@ -30,14 +31,53 @@ export function assertChipAmount(amount: number): void {
  */
 export type AgentWalletDestination = 'player_wallet' | 'agent_wallet' | 'promo_wallet';
 
+const sendRoutes = {
+  club_bank: { kind: 'club_bank_send', rpc: 'fn_club_bank_send', after: 'bank_after' },
+  agent_wallet: { kind: 'agent_send', rpc: 'fn_agent_wallet_send', after: 'agent_wallet_after' },
+  player_wallet: {
+    kind: 'player_send',
+    rpc: 'fn_cashier_player_wallet_send',
+    after: 'player_wallet_after',
+  },
+  promo_wallet: { kind: 'promo_send', rpc: 'fn_promo_wallet_send', after: 'sender_promo_after' },
+  club_promo_wallet: {
+    kind: 'club_promo_send',
+    rpc: 'fn_club_promo_wallet_send',
+    after: 'pot_after',
+  },
+} as const;
+
+// Promo RPCs interpret legacy 'agent_wallet' as a promo credit. Use the
+// explicit Cashier destinations for both the request and its receipt.
+function wireDestination(kind: AgentWalletIntent['kind'], destination: AgentWalletDestination) {
+  if (kind === 'promo_send' || kind === 'club_promo_send') {
+    if (destination === 'agent_wallet') return 'cashier_agent_wallet';
+    if (destination === 'promo_wallet') return 'cashier_promo_wallet';
+  }
+  return destination;
+}
+
+export function cashierSendRoute(source: SendSource, destination: AgentWalletDestination) {
+  if (
+    !Object.prototype.hasOwnProperty.call(sendRoutes, source) ||
+    !['agent_wallet', 'player_wallet', 'promo_wallet'].includes(destination)
+  )
+    throw new Error('Invalid Cashier Wallet');
+  const route = sendRoutes[source];
+  return {
+    kind: route.kind,
+    rpc: route.rpc,
+    destination: wireDestination(route.kind, destination),
+  };
+}
+
 export interface AgentWalletIntent {
   userId: string;
   clubId: string;
   targetId: string;
   kind:
     | 'self_stake'
-    | 'agent_send'
-    | 'club_bank_send'
+    | (typeof sendRoutes)[SendSource]['kind']
     | 'club_bank_claim'
     | 'cashout_request'
     | 'cashout_approve'
@@ -219,7 +259,9 @@ export function confirmedAgentWalletReceipt(
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const r = value as Record<string, unknown>;
   const balance = kind === 'self_stake' ? r.player_wallet_after : r.recipient_balance_after;
-  const sourceBalance = kind === 'club_bank_send' ? r.bank_after : r.agent_wallet_after;
+  if (kind === 'player_send' && r.source !== 'player_wallet') return false;
+  const route = Object.values(sendRoutes).find((entry) => entry.kind === kind);
+  const sourceBalance = kind === 'self_stake' ? r.agent_wallet_after : route && r[route.after];
   return (
     r.success === true &&
     typeof r.transaction_id === 'string' &&
@@ -231,7 +273,7 @@ export function confirmedAgentWalletReceipt(
     typeof balance === 'number' &&
     Number.isFinite(balance) &&
     balance >= 0 &&
-    (kind === 'self_stake' || r.destination === destination)
+    (kind === 'self_stake' || r.destination === wireDestination(kind, destination))
   );
 }
 

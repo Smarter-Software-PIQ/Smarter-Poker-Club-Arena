@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { readFileSync } from 'node:fs';
 import { readLobbyPreferenceOwner } from './support/lobbyPreferenceProof';
 import { isClubMemberOwnerJoin } from './support/rowChannelOwner';
@@ -9,6 +10,13 @@ import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import { missingFixtureError, proveCashSubjectAbsence } from './support/productionFixture';
 import { lobbyTabLabel } from './support/lobbyGameTabs';
+
+test.beforeAll(async () => {
+  if (process.env.E2E_REQUIRE_AUTH === '1') {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
 
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 test.use({ viewport: { width: 393, height: 852 }, trace: 'off', video: 'off', screenshot: 'off' });
