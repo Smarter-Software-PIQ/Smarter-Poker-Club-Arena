@@ -122,6 +122,8 @@ import {
   cashierReceiptText,
   clearCashierChipRequestOperation,
   copyCashierText,
+  readCashierTransferRecoveries,
+  readReservedCashierTransfers,
   readCashierTransferRecovery,
   readCashierTransferRecoveryBySubmission,
   readCashierOnlineState,
@@ -510,6 +512,61 @@ function savedTicketKey(saved: CashierTransferRecovery, userId: string): string 
   return saved.tournamentId
     ? tournamentTicketIdempotencyKey(saved.clubId, saved.submissionId, userId, saved.tournamentId)
     : `ticket:${saved.clubId}:${saved.submissionId}:${userId}:${saved.targetAmounts?.[userId] ?? saved.amount}`;
+}
+
+/** A receipt read is never a submission, even if no transaction is found. */
+async function readOriginalReceipts(saved: CashierTransferRecovery, current: () => boolean) {
+  const confirmedTargets = new Map<string, string | undefined>();
+  for (let offset = 0; offset < saved.targetIds.length; offset += 25) {
+    const chunk = saved.targetIds.slice(offset, offset + 25);
+    const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
+      p_club_id: saved.clubId,
+      p_operation_ids: saved.kind === 'send' ? chunk.map((id) => saved.opIds[id]) : [],
+      p_ticket_keys: saved.kind === 'ticket' ? chunk.map((id) => savedTicketKey(saved, id)) : [],
+    });
+    if (!current()) throw new Error('Cashier View Changed');
+    if (error) throw error;
+    if (!data || !Array.isArray(data.operations) || !Array.isArray(data.tickets))
+      throw new Error('Receipt Response Missing');
+    // A promo funded ticket's receipt is its promo send row, read by the
+    // same retry key through its own reader.
+    if (saved.kind === 'ticket' && saved.source === 'promo_wallet' && !saved.tournamentId) {
+      const { data: promoReceipts, error: promoReceiptsError } = await supabase.rpc(
+        'fn_cashier_promo_ticket_receipts',
+        {
+          p_club_id: saved.clubId,
+          p_ticket_keys: chunk.map((id) => savedTicketKey(saved, id)),
+        }
+      );
+      if (!current()) throw new Error('Cashier View Changed');
+      if (promoReceiptsError) throw promoReceiptsError;
+      if (!promoReceipts || !Array.isArray(promoReceipts.tickets))
+        throw new Error('Receipt Response Missing');
+      data.tickets = [...data.tickets, ...promoReceipts.tickets];
+    }
+    for (const id of chunk) {
+      const matches =
+        saved.kind === 'send'
+          ? data.operations.filter(
+              (row: { operation_id?: string }) => row.operation_id === saved.opIds[id]
+            )
+          : data.tickets.filter(
+              (row: { ticket_key?: string }) => row.ticket_key === savedTicketKey(saved, id)
+            );
+      if (matches.length > 1) throw new Error('Duplicate Cashier Receipts');
+      if (matches.length === 1 && matches[0].receipt?.success === true) {
+        if (
+          saved.kind === 'ticket' &&
+          (!cashierLedgerUuid(matches[0].receipt.ticket_id) ||
+            !cashierTicketTransactionId(data, savedTicketKey(saved, id)))
+        )
+          throw new Error('Incomplete Ticket Receipt');
+        const transactionId = matches[0].receipt.transaction_id;
+        confirmedTargets.set(id, typeof transactionId === 'string' ? transactionId : undefined);
+      }
+    }
+  }
+  return confirmedTargets;
 }
 
 function newOpId(): string {
@@ -948,6 +1005,13 @@ function CashierTradeWorkspace() {
   const [pendingRecovery, setPendingRecovery] = useState<CashierTransferRecovery | null>(null);
   const [transferRecovery, setTransferRecovery] = useState<CashierTransferRecovery | null>(null);
   const receiptReview = useRef(0);
+  const repeatNotice = useRef<HTMLDivElement>(null);
+  const [repeatTicket, setRepeatTicket] = useState<{
+    signature: string;
+    tickets: string;
+    recipients: string;
+    approved: boolean;
+  } | null>(null);
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
   // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
@@ -2961,10 +3025,28 @@ function CashierTradeWorkspace() {
     let live = true;
     const view = transferView.current;
     setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
-    void restoreDurableCashierTransfers(user.id, clubUuid)
+    const current = () => live && isMounted.current && transferView.current === view;
+    const confirmed = new Set<string>();
+    void restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
+      if (!current()) throw new Error('Cashier View Changed');
+      try {
+        const receipts = await readOriginalReceipts(saved, current);
+        if (!saved.failures.every(({ userId }) => receipts.has(userId))) return false;
+        confirmed.add(saved.submissionId);
+        return true;
+      } catch (error) {
+        if (current()) reportError(error, 'CashierTradePage.Recovery_receipts');
+        throw error;
+      }
+    })
       .then((rows) => {
-        if (live && isMounted.current && transferView.current === view)
-          setPendingRecovery(rows[0] ?? null);
+        if (!current()) return;
+        setPendingRecovery(rows[0] ?? null);
+        if (confirmed.size) {
+          if (rows.some((row) => confirmed.has(row.submissionId)))
+            toast?.warning?.('Original Receipts Confirmed. Could Not Close Review. Do Not Resend');
+          else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
+        }
       })
       .catch((error) => reportError(error, 'CashierTradePage.Recovery_read'));
     return () => {
@@ -3360,6 +3442,18 @@ function CashierTradeWorkspace() {
     (!batchReceipt.intentSignature || batchReceipt.intentSignature === transferIntentSignature) &&
     restoringTransferRecoveryRef.current !== transferIntentSignature;
 
+  // Approval belongs only to these exact recipients, value, wallet and ticket IDs.
+  useEffect(() => setRepeatTicket(null), [transferIntentSignature, amountModal]);
+  const repeatReview =
+    amountModal === 'ticket' && repeatTicket?.signature === transferIntentSignature
+      ? repeatTicket
+      : null;
+
+  useEffect(() => {
+    if (repeatReview && !repeatReview.approved)
+      repeatNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [repeatReview]);
+
   const runTransfers = async (kind: 'send' | 'ticket') => {
     if (!user?.id || !clubUuid) return;
     if (!requireOnline()) return;
@@ -3518,6 +3612,83 @@ function CashierTradeWorkspace() {
       return;
     }
     if (busyRef.current) return; // a fast double-tap must not send twice
+    // A different wallet, ordering or subset can otherwise mint fresh keys for
+    // an unresolved payment. Only the explicit recovery form owns those keys.
+    const overlaps = (row: CashierTransferRecovery) => {
+      if (
+        row.kind !== kind ||
+        (kind === 'ticket' && row.tournamentId !== ticketTournament?.tournamentId)
+      )
+        return false;
+      const outstanding = new Set(row.failures.map((failure) => failure.userId));
+      const matches = (target: DownlineRow) =>
+        outstanding.has(target.userId) &&
+        parsedAmount.amounts[target.userId] === (row.targetAmounts?.[target.userId] ?? row.amount);
+      return kind === 'ticket' ? targets.some(matches) : targets.every(matches);
+    };
+    if (!transferRecovery) {
+      const pending = readCashierTransferRecoveries(user.id, clubUuid).find(overlaps);
+      if (pending) {
+        setPendingRecovery(pending);
+        toast?.error?.('Review The Original Receipt Before Sending This Amount Again');
+        return;
+      }
+    }
+    // Hold our own reservation while checking the other sessions and the live
+    // ticket book. A competing issue is then either still reserved or committed.
+    const checkTicketIssue = async (ownId: string) => {
+      const current = captureCashierActionView();
+      try {
+        const journal = await readReservedCashierTransfers(user.id, clubUuid);
+        if (!current()) return false;
+        const conflict = journal.find((row) => row.submissionId !== ownId && overlaps(row));
+        if (conflict && !transferRecovery) {
+          setPendingRecovery(conflict);
+          toast?.error?.('Review The Original Ticket Receipt Before Sending Again');
+          return false;
+        }
+        const matches: string[] = [];
+        const holders = new Set<string>();
+        for (let offset = 0; offset < targets.length; offset += 25) {
+          const { data, error } = await supabase
+            .from('tournament_tickets')
+            .select('id, holder_id')
+            .eq('club_id', clubUuid)
+            .eq('issued_by', user.id)
+            .eq('status', 'issued')
+            .eq('redemption_mode', 'wallet_chips')
+            .eq('value', value)
+            .in(
+              'holder_id',
+              targets.slice(offset, offset + 25).map((target) => target.userId)
+            );
+          if (!current()) return false;
+          if (error || !Array.isArray(data)) throw error || new Error('Ticket History Unavailable');
+          for (const row of data) {
+            matches.push(row.id);
+            holders.add(row.holder_id);
+          }
+        }
+        const tickets = JSON.stringify(matches.sort());
+        if (matches.length && (!repeatReview?.approved || repeatReview.tickets !== tickets)) {
+          setRepeatTicket({
+            signature: transferIntentSignature,
+            tickets,
+            recipients: targets
+              .filter((target) => holders.has(target.userId))
+              .map((target) => target.name)
+              .join(', '),
+            approved: false,
+          });
+          return false;
+        }
+        return true;
+      } catch (error) {
+        reportError(error, 'CashierTradePage.Existing_tickets');
+        if (current()) toast?.error?.('Could Not Check Existing Tickets. Nothing Was Sent');
+        return false;
+      }
+    };
     /**
      * IDEMPOTENCY (2026-08-24). busyRef stops a double-TAP, but it cannot stop
      * a double-CHARGE. The dangerous shape is a claim that COMMITTED on the
@@ -3628,6 +3799,38 @@ function CashierTradeWorkspace() {
       ) {
         busyRef.current = false;
         if (isMounted.current) setBusy(false);
+        return;
+      }
+      if (submissionId !== uncertainRecovery.submissionId) {
+        // Another tab has reserved this intent. Do not silently substitute
+        // its payment keys or turn a retry into a new issue.
+        setPendingRecovery(uncertainRecovery);
+        busyRef.current = false;
+        setBusy(false);
+        toast?.error?.('Review The Original Receipt Before Sending Again');
+        return;
+      }
+      if (
+        kind === 'ticket' &&
+        !ticketTournament &&
+        (!(await checkTicketIssue(submissionId)) ||
+          !isMounted.current ||
+          transferView.current !== reservationView ||
+          transferAuthorityEpoch.current !== reservationEpoch ||
+          submissionIdRef.current !== submissionId)
+      ) {
+        // Only this fresh, never-submitted reservation can be released here.
+        if (!transferRecovery) await clearDurableCashierTransfer(uncertainRecovery);
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
+        if (
+          !transferRecovery &&
+          transferView.current === reservationView &&
+          submissionIdRef.current === submissionId
+        ) {
+          submissionIdRef.current = null;
+          transferRecoveryScopeRef.current = null;
+        }
         return;
       }
       submissionId = uncertainRecovery.submissionId;
@@ -4630,51 +4833,9 @@ function CashierTradeWorkspace() {
       transferView.current === recoveryView &&
       transferAuthorityEpoch.current === authority &&
       receiptReview.current === review;
-    const confirmedTargets = new Map<string, string | undefined>();
+    let confirmedTargets: Map<string, string | undefined>;
     try {
-      for (let offset = 0; offset < saved.targetIds.length; offset += 25) {
-        const chunk = saved.targetIds.slice(offset, offset + 25);
-        const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
-          p_club_id: saved.clubId,
-          p_operation_ids: saved.kind === 'send' ? chunk.map((id) => saved.opIds[id]) : [],
-          p_ticket_keys:
-            saved.kind === 'ticket' ? chunk.map((id) => savedTicketKey(saved, id)) : [],
-        });
-        if (!reviewIsCurrent()) return;
-        if (error) throw error;
-        if (!data || !Array.isArray(data.operations) || !Array.isArray(data.tickets))
-          throw new Error('Receipt Response Missing');
-        // A promo funded ticket's receipt is its promo send row, read by the
-        // same retry key through its own reader.
-        if (saved.kind === 'ticket' && saved.source === 'promo_wallet' && !saved.tournamentId) {
-          const { data: promoReceipts, error: promoReceiptsError } = await supabase.rpc(
-            'fn_cashier_promo_ticket_receipts',
-            {
-              p_club_id: saved.clubId,
-              p_ticket_keys: chunk.map((id) => savedTicketKey(saved, id)),
-            }
-          );
-          if (!reviewIsCurrent()) return;
-          if (promoReceiptsError) throw promoReceiptsError;
-          if (!promoReceipts || !Array.isArray(promoReceipts.tickets))
-            throw new Error('Receipt Response Missing');
-          data.tickets = [...data.tickets, ...promoReceipts.tickets];
-        }
-        for (const id of chunk) {
-          const matches =
-            saved.kind === 'send'
-              ? data.operations.filter(
-                  (row: { operation_id?: string }) => row.operation_id === saved.opIds[id]
-                )
-              : data.tickets.filter(
-                  (row: { ticket_key?: string }) => row.ticket_key === savedTicketKey(saved, id)
-                );
-          if (matches.length === 1 && matches[0].receipt?.success === true) {
-            const transactionId = matches[0].receipt.transaction_id;
-            confirmedTargets.set(id, typeof transactionId === 'string' ? transactionId : undefined);
-          }
-        }
-      }
+      confirmedTargets = await readOriginalReceipts(saved, reviewIsCurrent);
     } catch (error) {
       reportError(error, 'CashierTradePage.Recovery_receipts');
       if (!reviewIsCurrent()) return;
@@ -7512,6 +7673,7 @@ function CashierTradeWorkspace() {
                           !isOnline ||
                           breakFrozen ||
                           batchNeedsReview(amountModal) ||
+                          (repeatReview !== null && !repeatReview.approved) ||
                           picked.length === 0 ||
                           hiddenSelectionIds.length > 0 ||
                           cashierAuthorityBlocked ||
@@ -7918,6 +8080,28 @@ function CashierTradeWorkspace() {
                       Total: {exactChipFigure(previewTotal)}
                       {amountModal === 'send' && ` From ${SEND_SOURCE_LABELS[sendSource]}`}
                     </div>
+                    {repeatReview && (
+                      <div ref={repeatNotice} role="alert" className={styles.repeatNotice}>
+                        <strong>
+                          You Already Issued A {exactChipFigure(ticketValue ?? 0)}-Chip Ticket
+                        </strong>
+                        <p>
+                          Still Unredeemed For {repeatReview.recipients}. Continuing Will Charge
+                          Your Wallet Again.
+                        </p>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={repeatReview.approved}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setRepeatTicket({ ...repeatReview, approved: event.target.checked })
+                            }
+                          />
+                          Issue Another Ticket
+                        </label>
+                      </div>
+                    )}
                     <div id="cashier-amount-validation" className={styles.modalHint} role="status">
                       {!isOnline
                         ? 'Reconnect To Continue. No New Transfer Can Be Submitted While Offline'
