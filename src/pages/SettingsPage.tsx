@@ -1848,9 +1848,9 @@ export default function SettingsPage() {
                 data-testid="settings-muted-push-types"
               >
                 <div className={styles.settingInfo}>
-                  <span className={styles.settingLabel}>Muted Notification Types</span>
+                  <span className={styles.settingLabel}>Turned Off Notification Types</span>
                   <span className={styles.settingDesc}>
-                    Re-Enable Categories You Turned Off From Notifications
+                    You Do Not Receive These. Turn One Back On Any Time.
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                     {mutedTargets.map((target: NotificationMuteTarget) => (

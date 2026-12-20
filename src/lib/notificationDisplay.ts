@@ -20,12 +20,13 @@ export interface NotificationCategory {
 }
 
 /* #SmarterCasinoRealism palette: seat calls are the one red light on the
-   desk, money is green felt, tournaments and distinctions are brass,
-   conversation and people are broadcast blue, the house is steel. */
+   desk, money is green felt, tournaments and distinctions are violet,
+   conversation and people are broadcast blue, the house is steel. Brass was
+   gold, and Dan's rule (2026-12-17) is no yellow or gold on smarter.poker. */
 export const NOTIFICATION_PALETTE = {
   SEAT: '#c6303f',
   MONEY: '#1f8f55',
-  BRASS: '#b8902f',
+  VIOLET: '#6d4fc4',
   BLUE: '#1e7fd0',
   STEEL: '#4c5f6d',
 } as const;
@@ -86,7 +87,7 @@ export function isOperationalTelemetryNotification(
 }
 
 function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matchedByType'> | null {
-  const { SEAT, MONEY, BRASS, BLUE, STEEL } = NOTIFICATION_PALETTE;
+  const { SEAT, MONEY, VIOLET, BLUE, STEEL } = NOTIFICATION_PALETTE;
   switch (key) {
     case 'seat_open':
     case 'table_invite':
@@ -102,14 +103,15 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'late_reg_closing':
     case 'nightly_invites':
     case 'daily_challenge':
-      return { glyph: 'trophy', bg: BRASS, dropdownIcon: 'T' };
+    case 'trivia_challenges':
+      return { glyph: 'trophy', bg: VIOLET, dropdownIcon: 'T' };
     case 'achievement':
     case 'vip':
     case 'personal_assistant_audit_complete':
     case 'personal_assistant_review_due':
     case 'personal_assistant_weekly_digest':
     case 'academy_reminder':
-      return { glyph: 'star', bg: BRASS, dropdownIcon: '★' };
+      return { glyph: 'star', bg: VIOLET, dropdownIcon: '★' };
     case 'new_message':
     case 'incoming_call':
     case 'missed_call':
@@ -132,7 +134,7 @@ function categoryFromCanonicalKey(key: string): Omit<NotificationCategory, 'matc
     case 'venue_alert':
     case 'venue_claim':
     case 'video_library_upload':
-      return { glyph: 'megaphone', bg: BRASS, dropdownIcon: '♛' };
+      return { glyph: 'megaphone', bg: VIOLET, dropdownIcon: '♛' };
     case 'system':
       return { glyph: 'bell', bg: STEEL, dropdownIcon: '◆' };
     default:
@@ -150,7 +152,7 @@ export function categoriseNotification(
   message?: string | null,
   data?: Record<string, unknown> | null
 ): NotificationCategory {
-  const { SEAT, MONEY, BRASS, BLUE, STEEL } = NOTIFICATION_PALETTE;
+  const { SEAT, MONEY, VIOLET, BLUE, STEEL } = NOTIFICATION_PALETTE;
   const t = (type || '').trim().toLowerCase();
 
   // 1. Operational and system alerts always wear the steel house bell, never a
@@ -191,7 +193,7 @@ export function categoriseNotification(
   }
 
   if (t.startsWith('tournament') || t.startsWith('late_reg') || t === 'nightly_invites') {
-    return { glyph: 'trophy', bg: BRASS, dropdownIcon: 'T', matchedByType: true };
+    return { glyph: 'trophy', bg: VIOLET, dropdownIcon: 'T', matchedByType: true };
   }
 
   if (
@@ -202,7 +204,7 @@ export function categoriseNotification(
     t.startsWith('personal_assistant') ||
     t === 'academy_reminder'
   ) {
-    return { glyph: 'star', bg: BRASS, dropdownIcon: '★', matchedByType: true };
+    return { glyph: 'star', bg: VIOLET, dropdownIcon: '★', matchedByType: true };
   }
 
   if (
@@ -231,7 +233,7 @@ export function categoriseNotification(
   }
 
   if (t.endsWith('announcement') || t === 'club_updates' || t === 'club') {
-    return { glyph: 'megaphone', bg: BRASS, dropdownIcon: '♛', matchedByType: true };
+    return { glyph: 'megaphone', bg: VIOLET, dropdownIcon: '♛', matchedByType: true };
   }
 
   // 3. Canonical mute-target taxonomy in notificationTypeMute.ts (covers every alias).
@@ -252,7 +254,7 @@ export function categoriseNotification(
     return { glyph: 'money', bg: MONEY, dropdownIcon: '◉', matchedByType: false };
   }
   if (msg.includes('tournament')) {
-    return { glyph: 'trophy', bg: BRASS, dropdownIcon: 'T', matchedByType: false };
+    return { glyph: 'trophy', bg: VIOLET, dropdownIcon: 'T', matchedByType: false };
   }
 
   return { glyph: 'bell', bg: STEEL, dropdownIcon: '○', matchedByType: false };

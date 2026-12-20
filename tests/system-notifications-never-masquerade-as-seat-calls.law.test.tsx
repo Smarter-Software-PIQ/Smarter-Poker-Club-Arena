@@ -61,17 +61,14 @@ vi.mock('../src/lib/subscribeRealtime', () => ({ subscribeRealtime: () => {} }))
 vi.mock('../src/lib/supabase', () => ({
   supabase: {
     auth: { getSession: fixture.getSession },
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          or: () => ({
-            order: () => ({
-              limit: async () => ({ data: fixture.supabaseFallbackRows, error: null }),
-            }),
-          }),
-        }),
-      }),
-    }),
+    /* A chainable query: the dropdown adds one .or() per exclusion (chat
+       messages, turned-off types), so the mock must not fix the chain length. */
+    from: () => {
+      const q: Record<string, unknown> = {};
+      for (const m of ['select', 'eq', 'or', 'order']) q[m] = () => q;
+      q.limit = async () => ({ data: fixture.supabaseFallbackRows, error: null });
+      return q;
+    },
   },
 }));
 

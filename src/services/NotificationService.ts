@@ -5,6 +5,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import { TURNED_OFF_EXCLUSION_OR } from '../lib/notificationTypeMute';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 import { formatNotificationDisplayText } from '../lib/notificationDisplay';
 import { supabase } from '../lib/supabase';
@@ -299,6 +300,7 @@ class NotificationServiceClass {
       )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
+      .or(TURNED_OFF_EXCLUSION_OR)
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {

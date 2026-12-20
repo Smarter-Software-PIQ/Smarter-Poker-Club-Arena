@@ -9,7 +9,7 @@
 }
 
 .notification-item.unread {
-  background: rgba(255, 215, 0, 0.05);
+  background: rgba(88, 166, 255, 0.05);
 }
 
 .notification-item.unread::before {
@@ -20,7 +20,7 @@
   transform: translateY(-50%);
   width: 6px;
   height: 6px;
-  background: #ffd700;
+  background: #58a6ff;
   border-radius: 50%;
 }
 
