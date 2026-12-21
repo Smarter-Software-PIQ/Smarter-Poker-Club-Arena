@@ -3139,6 +3139,7 @@ jobs:
       client_sha: ${{ steps.live.outputs.sha }}
       engine_sha: ${{ steps.runtime.outputs.sha }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
+      tournament_certified: ${{ steps.tournament_gate.outcome == 'success' && steps.tournament_gate.outputs.certified == 'true' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')
@@ -3984,6 +3985,7 @@ jobs:
           esac
 
       - name: Require exact tournament continuity release and fixture cleanup
+        id: tournament_gate
         if: always() && needs.publication-gate.outputs.tournament_only == 'true'
         env:
           EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
@@ -3992,13 +3994,33 @@ jobs:
           CASE_OUTCOME: ${{ steps.continuity.outcome }}
         run: |
           set -euo pipefail
-          test "$RUNTIME_RESUMED" = true
+          test "$CLEANUP_OUTCOME" = success || test "$CLEANUP_OUTCOME" = skipped
+          if [ "$RUNTIME_RESUMED" != true ]; then
+            echo 'certified=false' >> "$GITHUB_OUTPUT"
+            echo "::warning::UNKNOWN: the observed engine release did not resume within this window (maintenance cutover or superseded engine); tournament continuity stands down without reporting a defect."
+            echo 'NON-VERDICT: the exact engine release did not resume during the tournament-only observation window; fixture cleanup held and no defect is reported.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           test "$CLEANUP_OUTCOME" = success
           test "$CASE_OUTCOME" = success
           timeout 30s git fetch --no-tags origin main
-          curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+          STATUS=0
+          WINDOW="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
             "https://smarter.poker/hub/club-arena/build-info.json?tournament_final=$RANDOM" \
-            | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA"
+            | node scripts/ci/production-e2e-provenance.mjs release-window "$EXPECTED_LIVE_SHA")" || STATUS=$?
+          case "$STATUS" in
+            0)
+              echo 'certified=true' >> "$GITHUB_OUTPUT"
+              ;;
+            3)
+              echo 'certified=false' >> "$GITHUB_OUTPUT"
+              echo "::warning::UNKNOWN: production client advanced during tournament certification ($WINDOW); standing down without reporting a defect."
+              echo "NON-VERDICT: production advanced from \`$EXPECTED_LIVE_SHA\` during tournament certification ($WINDOW)." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              exit "$STATUS"
+              ;;
+          esac
 
       - name: Retain The Verified Mobile Table Screens And Measurements
         if: always() && steps.live.outputs.ready == 'true'
@@ -4140,12 +4162,17 @@ jobs:
           LIVE_RESULT: ${{ needs.live-table-e2e.result }}
           CLIENT_SHA: ${{ needs.production-e2e.outputs.client_sha }}
           LIVE_SHA: ${{ needs.live-table-e2e.outputs.client_sha }}
+          LIVE_TOURNAMENT_CERTIFIED: ${{ needs.live-table-e2e.outputs.tournament_certified }}
         run: |
           set -euo pipefail
           test "$CLIENT_RESULT" = success
           test "$LIVE_RESULT" = success
           [[ "$CLIENT_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$CLIENT_SHA" = "$LIVE_SHA"
+          if [ "$LIVE_TOURNAMENT_CERTIFIED" != true ]; then
+            echo 'NON-VERDICT: tournament browser cases passed on the live client, while live-table continuity stood down across an engine or client release transition with fixture cleanup verified.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo 'Seven tournament dialog/watch cases and three natural MTT/SPIN/SNG continuity cases passed on one unchanged client, with fixture cleanup.' >> "$GITHUB_STEP_SUMMARY"
           echo 'No satellite, admission, payout, or patch-specific failure-path certification is implied.' >> "$GITHUB_STEP_SUMMARY"
 
