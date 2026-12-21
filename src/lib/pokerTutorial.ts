@@ -2,9 +2,77 @@ import type { ClubWorkspaceValue } from '../contexts/ClubWorkspaceContext';
 import { IS_NATIVE_BUILD } from './appBase';
 import { supabase } from './supabase';
 
+export type InstallPlatform = 'iphone' | 'android';
+interface InstallLesson {
+  title: string;
+  steps: {
+    key: string;
+    img: string;
+    rect: number[];
+    label: string;
+    words: string;
+    ms: number;
+  }[];
+}
+
+// These lessons are public, read-only guides. A missing or malformed catalog
+// must never turn a manual install request into the first-login poker lesson.
+export async function loadInstallLesson(
+  platform: InstallPlatform,
+  signal: AbortSignal
+): Promise<InstallLesson> {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (signal.aborted) cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  const timer = window.setTimeout(cancel, 10000);
+  try {
+    const result = await fetch('/first-table/install.json?v=1', {
+      credentials: 'omit',
+      redirect: 'error',
+      signal: request.signal,
+    });
+    if (result.status !== 200) throw new Error('Installation guide unavailable');
+    const lesson: InstallLesson | undefined = (await result.json())?.[`arena-${platform}`];
+    const asset = /^install-[a-z0-9-]+$/;
+    if (
+      !lesson ||
+      typeof lesson.title !== 'string' ||
+      !lesson.title.trim() ||
+      !Array.isArray(lesson.steps) ||
+      !lesson.steps.length ||
+      !lesson.steps.every(
+        (step) =>
+          step &&
+          typeof step.key === 'string' &&
+          asset.test(step.key) &&
+          typeof step.img === 'string' &&
+          asset.test(step.img) &&
+          Array.isArray(step.rect) &&
+          step.rect.length === 4 &&
+          step.rect.every(Number.isFinite) &&
+          step.rect[2] > 0 &&
+          step.rect[3] > 0 &&
+          typeof step.label === 'string' &&
+          step.label.trim() &&
+          typeof step.words === 'string' &&
+          step.words.trim() &&
+          Number.isFinite(step.ms) &&
+          step.ms > 0
+      )
+    )
+      throw new Error('Invalid installation guide');
+    return lesson;
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 interface TutorialHost {
   open(options: {
     club: boolean;
+    lesson?: InstallLesson;
     signal: AbortSignal;
     claim?: () => Promise<boolean>;
     onClose: () => void;

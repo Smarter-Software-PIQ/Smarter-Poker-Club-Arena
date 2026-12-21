@@ -1,4 +1,7 @@
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
+import InstallGuideButtons from '../components/navigation/InstallGuideButtons';
+import PokerTutorial from '../components/navigation/PokerTutorial';
+import { canWatchTutorial, type InstallPlatform } from '../lib/pokerTutorial';
 /**
  *  PROMOTIONS PAGE: Club Promotions And Bonuses With Live Updates
  */
@@ -89,6 +92,8 @@ function PromotionsAccount({
     'active'
   );
   const [showReferral, setShowReferral] = useState(false);
+  const [guide, setGuide] = useState<InstallPlatform>();
+  useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
   const [claimedIds, setClaimedIds] = useState<Set<string>>(new Set());
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -460,6 +465,22 @@ function PromotionsAccount({
           Invite Friends
         </button>
       </div>
+
+      {user?.id && canWatchTutorial(location.pathname) && (
+        <>
+          <InstallGuideButtons busy={!!guide} onSelect={setGuide} />
+          {guide && (
+            <PokerTutorial
+              club={false}
+              install={guide}
+              onReplayEnd={(unavailable) => {
+                setGuide(undefined);
+                if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
+              }}
+            />
+          )}
+        </>
+      )}
 
       <section className="arena-case arena-ops-case" aria-label="Club Offers">
         <h2 className="arena-section-title">

@@ -241,12 +241,25 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
     const tutorialAt = MENU.indexOf('aria-label="Watch Tutorial"');
     expect(tutorialAt).toBeGreaterThan(railAt);
     expect(vipAt).toBeGreaterThan(tutorialAt);
+    const guidesAt = MENU.indexOf('<InstallGuideButtons');
+    expect(guidesAt).toBeGreaterThan(tutorialAt);
+    expect(vipAt).toBeGreaterThan(guidesAt);
     expect(MENU).toContain('<PokerTutorial');
     expect(MENU).toContain('With Geeves');
     expect(studioAt).toBeGreaterThan(vipAt);
     expect(profileAt).toBeGreaterThan(vipAt);
     expect(MENU.slice(railAt, vipAt)).not.toContain('className={styles.navItem}');
     expect(MENU.match(/<VipSignupPlate\b/g)).toHaveLength(1);
+  });
+
+  it('places the same install guides between the promotions shortcuts and offers', () => {
+    const page = read('src/pages/PromotionsPage.tsx');
+    const invite = page.indexOf('Invite Friends');
+    const guides = page.indexOf('<InstallGuideButtons');
+    expect(invite).toBeGreaterThan(-1);
+    expect(guides).toBeGreaterThan(invite);
+    expect(page.indexOf('aria-label="Club Offers"')).toBeGreaterThan(guides);
+    expect(page).toContain('<PokerTutorial');
   });
 
   it('reads the server answer and the live VIP state, never the one-shot profile read', () => {

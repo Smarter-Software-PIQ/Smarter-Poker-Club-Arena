@@ -7,6 +7,8 @@ import {
   claim,
   isClubLanding,
   loadHost,
+  loadInstallLesson,
+  type InstallPlatform,
 } from '../../lib/pokerTutorial';
 import { usePromptTurn } from '../../lib/promptLane';
 import { useUserStore } from '../../stores/useUserStore';
@@ -15,14 +17,15 @@ import { reportError } from '../../utils/errorReporter';
 
 interface Props {
   club: boolean;
-  // Supplied only for a deliberate menu replay. It never consumes admission.
+  install?: InstallPlatform;
+  // A deliberate replay or install guide never consumes admission.
   onReplayEnd?: (unavailable: boolean) => void;
 }
 
-export default function PokerTutorial({ club, onReplayEnd }: Props) {
+export default function PokerTutorial({ club, onReplayEnd, install }: Props) {
   const account = useUserStore((state) => state.user?.id);
   const { pathname, search, hash } = useLocation();
-  const replay = Boolean(onReplayEnd);
+  const replay = Boolean(onReplayEnd || install);
   const onEnd = useRef(onReplayEnd);
   onEnd.current = onReplayEnd;
   const [done, setDone] = useState(false);
@@ -76,7 +79,10 @@ export default function PokerTutorial({ club, onReplayEnd }: Props) {
     window.addEventListener('pointerdown', cancel, true);
     window.addEventListener('keydown', cancel, true);
     const start = async () => {
-      const host = await loadHost();
+      const [host, lesson] = await Promise.all([
+        loadHost(),
+        install ? loadInstallLesson(install, signal) : undefined,
+      ]);
       if (
         !current() ||
         document.querySelector(
@@ -87,6 +93,7 @@ export default function PokerTutorial({ club, onReplayEnd }: Props) {
       const opened = await host.open({
         club,
         signal,
+        lesson,
         onClose: cancel,
         ...(replay ? {} : { claim: () => claim(account, current) }),
       });
@@ -104,6 +111,6 @@ export default function PokerTutorial({ club, onReplayEnd }: Props) {
       session.abort();
       controller.current = null;
     };
-  }, [account, club, pathname, replay, turn.onScreen]);
+  }, [account, club, install, pathname, replay, turn.onScreen]);
   return null;
 }

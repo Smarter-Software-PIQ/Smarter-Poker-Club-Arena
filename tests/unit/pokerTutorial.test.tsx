@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PokerTutorial from '../../src/components/navigation/PokerTutorial';
+import InstallGuideButtons from '../../src/components/navigation/InstallGuideButtons';
 import PendingInviteForward from '../../src/components/home/PendingInviteForward';
 import {
   resetPromptLaneForTests,
@@ -291,5 +292,85 @@ describe('Poker Arena tutorial admission and replay', () => {
       </MemoryRouter>
     );
     await waitFor(() => expect(opened).toHaveBeenCalledWith(false));
+  });
+});
+
+describe('Install The Web App', () => {
+  const step = {
+    key: 'install-play-1',
+    img: 'install-play',
+    label: 'Watch With Geeves',
+    words: 'Test Instructions',
+    ms: 500,
+    rect: [20, 100, 140, 60],
+  };
+  const iphone = { title: 'iPhone Web App', steps: [step] };
+  const android = { title: 'Android Web App', steps: [step] };
+  const catalog = { 'arena-iphone': iphone, 'arena-android': android };
+  function lesson(install: 'iphone' | 'android', end = vi.fn()) {
+    return (
+      <MemoryRouter initialEntries={['/clubs/kings/promotions']}>
+        <PokerTutorial club={false} install={install} onReplayEnd={end} />
+      </MemoryRouter>
+    );
+  }
+  it.each([
+    ['iphone', 'iPhone', iphone],
+    ['android', 'Android', android],
+  ] as const)(
+    'opens the selected %s guide without the poker claim',
+    async (key, label, expected) => {
+      const select = vi.fn();
+      const controls = render(<InstallGuideButtons onSelect={select} />);
+      fireEvent.click(controls.getByRole('button', { name: label }));
+      expect(select).toHaveBeenCalledWith(key);
+      controls.rerender(<InstallGuideButtons busy onSelect={select} />);
+      fireEvent.click(controls.getByRole('button', { name: label }));
+      expect(select).toHaveBeenCalledOnce();
+      submit.mockResolvedValue({ status: 200, json: async () => catalog });
+      const end = vi.fn();
+      render(lesson(key, end));
+      await waitFor(() => expect(open).toHaveBeenCalledOnce());
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit).toHaveBeenCalledWith(
+        '/first-table/install.json?v=1',
+        expect.objectContaining({ redirect: 'error', credentials: 'omit' })
+      );
+      expect(open.mock.lastCall?.[0].lesson).toEqual(expected);
+      expect(open.mock.lastCall?.[0].claim).toBeUndefined();
+      expect(state.session).not.toHaveBeenCalled();
+      expect(localStorage.getItem(marker())).toBeNull();
+      act(() => open.mock.lastCall?.[0].onClose());
+      expect(end).toHaveBeenCalledWith(false);
+    }
+  );
+  it.each([
+    [404, catalog],
+    [200, { 'arena-iphone': iphone }],
+    [200, { 'arena-android': { ...android, steps: [] } }],
+    [200, { 'arena-android': { ...android, steps: [{ ...step, rect: [1, 2] }] } }],
+    [200, { 'arena-android': { ...android, steps: [{ ...step, img: '../bad' }] } }],
+  ])('fails closed on unavailable or invalid catalogs (%s)', async (status, data) => {
+    submit.mockResolvedValue({ status, json: async () => data });
+    const end = vi.fn();
+    render(lesson('android', end));
+    await waitFor(() => expect(end).toHaveBeenCalledWith(true));
+    expect(open).not.toHaveBeenCalled();
+    expect(state.session).not.toHaveBeenCalled();
+  });
+  it('aborts an unfinished guide on navigation and ignores late catalog data', async () => {
+    let respond!: (value: unknown) => void;
+    submit.mockReturnValueOnce(
+      new Promise((resolve) => {
+        respond = resolve;
+      })
+    );
+    const view = render(lesson('iphone'));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    const signal = submit.mock.calls[0][1].signal;
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+    await act(async () => respond({ status: 200, json: async () => catalog }));
+    expect(open).not.toHaveBeenCalled();
   });
 });

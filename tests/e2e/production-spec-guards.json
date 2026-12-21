@@ -5,6 +5,18 @@
     "tests/e2e/club-lobby.spec.ts": {
       "contracts": [
         {
+          "asserts": "The menu and promotions open the selected web app guide without consuming admission",
+          "sources": [
+            "src/components/navigation/InstallGuideButtons.tsx",
+            "src/components/navigation/InstallGuideButtons.module.css",
+            "src/components/navigation/HamburgerMenu.tsx",
+            "src/components/navigation/PokerTutorial.tsx",
+            "src/lib/pokerTutorial.ts",
+            "src/pages/PromotionsPage.tsx"
+          ],
+          "guards": ["tests/unit/pokerTutorial.test.tsx", "tests/unit/hamburgerMenuLaw.test.ts"]
+        },
+        {
           "asserts": "Watch Tutorial replays without admission, and the lobby opens the current club's promotions",
           "sources": [
             "src/components/navigation/HamburgerMenu.tsx",

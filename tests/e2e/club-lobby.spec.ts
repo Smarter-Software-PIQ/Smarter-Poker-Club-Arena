@@ -394,12 +394,34 @@ for (const width of [390, 1440]) {
       await press(skip);
       await expect(host).toHaveCount(0, { timeout: 10_000 });
       await expect(page).toHaveURL(before);
+      const watchInstall = async (platform: 'iPhone' | 'Android') => {
+        const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
+        const choice = guide.getByRole('button', { name: platform, exact: true });
+        await expect(choice).toBeInViewport();
+        expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        await press(choice);
+        const lesson = page.getByRole('dialog', {
+          name: platform + ' Web App Tutorial',
+          exact: true,
+        });
+        const skipGuide = lesson.getByRole('button', { name: 'Skip Tour', exact: true });
+        await expect(skipGuide).toBeInViewport({ timeout: 25_000 });
+        await expect(host).toHaveCount(1);
+        await press(skipGuide);
+        await expect(host).toHaveCount(0, { timeout: 10_000 });
+      };
+      await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
+      await watchInstall(mobile ? 'iPhone' : 'Android');
+      await expect(page).toHaveURL(before);
       await expect(promotions).toContainText('View Offers And Bonuses');
       await press(promotions);
       await expect(page).toHaveURL((url) => url.pathname.endsWith(`/clubs/${CLUB_ID}/promotions`));
       await expect(page.getByRole('region', { name: 'Club Offers', exact: true })).toBeVisible({
         timeout: 30_000,
       });
+      const offers = page.url();
+      await watchInstall(mobile ? 'Android' : 'iPhone');
+      await expect(page).toHaveURL(offers);
       expect(writes).toEqual([]);
     });
   });
