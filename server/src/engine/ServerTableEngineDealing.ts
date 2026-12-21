@@ -1441,6 +1441,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           continue;
         }
 
+        if (!this.isTournamentTable()) {
+          await this.refreshChangedCashManifest(activePlayers);
+          if (!this.lifecycleCanMutate()) return;
+        }
+
         // THE REST ENDS HERE (Dan 2026-09-07). Everything above this line
         // since the hand-free broadcast - the settlement barrier, the roster
         // read, the sweeps, the seat-move notice - ran under the armed rest;
@@ -2337,9 +2342,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let wokeByBoundary = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let resolveCurrentSleep: (() => void) | null = null;
-    const onBoundary = (): void => {
-      if (wokeByBoundary) return;
-      wokeByBoundary = true;
+    const wake = (): void => {
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;
@@ -2347,6 +2350,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const resolve = resolveCurrentSleep;
       resolveCurrentSleep = null;
       resolve?.();
+    };
+    const onBoundary = (): void => {
+      wokeByBoundary = true;
+      wake();
+    };
+    const manifest = this.preparedCashManifest;
+    let credited = false;
+    const onCredit = (seat: SeatedPlayer): void => {
+      if (!manifest?.players.includes(seat)) return;
+      credited = true;
+      wake();
     };
     const unsubscribe = subscribeSeatBoundaryChange(
       {
@@ -2374,8 +2388,24 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (this.hasPendingSeatBoundaryChange()) return true;
       const left = deadlineMs - Date.now();
       if (left > 0) {
-        await sleepInterruptible(left);
+        // A direct credit changes the immutable starting stack. Interrupt
+        // once per rest, keep the move subscription armed, and use only
+        // the time left on the original deadline. Later changes still face
+        // the locked roster and manifest check in dealHand.
+        if (manifest) this.wakeCashRestForCredit = onCredit;
+        try {
+          await sleepInterruptible(left);
+        } finally {
+          if (this.wakeCashRestForCredit === onCredit) this.wakeCashRestForCredit = undefined;
+        }
         if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+        if (credited && manifest) {
+          await this.refreshChangedCashManifest(manifest.players);
+          if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+          this.setLoopPhase('next_hand_rest');
+          await sleepInterruptible(deadlineMs - Date.now());
+          if (wokeByBoundary || this.hasPendingSeatBoundaryChange()) return true;
+        }
         const residue = deadlineMs - Date.now();
         if (residue > 0 && residue <= ServerTableEngineBase.NODE_TIMER_EARLY_WAKE_MAX_MS) {
           await sleepInterruptible(residue + ServerTableEngineBase.NODE_TIMER_EARLY_WAKE_MAX_MS);
@@ -3224,6 +3254,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * number that is never dealt; nothing reads a manifest without its hand.
    */
   private preparedCashManifest: {
+    players: readonly SeatedPlayer[];
     n: number;
     key: string;
     id: Promise<string | null>;
@@ -3318,7 +3349,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       INSTANCE_ID,
       lease.generation
     ).catch(() => null);
-    this.preparedCashManifest = { n, key, id };
+    this.preparedCashManifest = { n, key, id, players };
     // Capture this attempt's release. A stale response cannot open a later pass.
     const release = this.releaseManifestExits;
     if (release) this.detachTableWork('cash_manifest_exits', id.then(release, release));
@@ -3850,6 +3881,62 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       : this.getF06RetainedPermit();
   }
 
+  private revalidateDealRoster(players: readonly SeatedPlayer[]): SeatedPlayer[] {
+    return players.filter(
+      (p) =>
+        this.seatedPlayers.some(
+          (current) =>
+            current.user_id === p.user_id &&
+            current.seat_number === p.seat_number &&
+            current.occupancy_id === p.occupancy_id &&
+            (current.seat_id ?? null) === (p.seat_id ?? null) &&
+            !(typeof current.stack === 'number' && current.stack <= 0) &&
+            (current.leave_pending !== true ||
+              (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
+        ) &&
+        (this.isTournamentTable() ||
+          ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
+            this.isBlindedOff(p.user_id)) &&
+            !this.waitingForBB.has(p.user_id) &&
+            !this.isHeldForSwap(p.user_id) &&
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
+    );
+  }
+
+  // An announced must-move can finish after the first manifest was sent.
+  // Retire that immutable number once, while the original rest is still open.
+  // This is speculative only. The locked deal rechecks the entire original
+  // roster and discards even this replacement if another change intervened.
+  private async refreshChangedCashManifest(players: readonly SeatedPlayer[]): Promise<void> {
+    const deadline = this.nextHandNotBeforeMs;
+    if (
+      !this.preparedCashManifest ||
+      !this.preparedHandNumberValue ||
+      deadline === null ||
+      Date.now() >= deadline ||
+      this.isTournamentTable() ||
+      this.isNextHandPaused() ||
+      !this.lifecycleCanMutate() ||
+      this.hasPendingSeatBoundaryChange()
+    )
+      return;
+    const remaining = this.revalidateDealRoster(players);
+    if (remaining.length < this.minPlayersToDeal()) return;
+    this.retireHandNumberWithForeignManifest(remaining);
+    if (this.preparedHandNumberValue) return;
+    this.ensurePreparedHandNumber();
+    await this.settlePreparedHandNumber();
+    if (
+      !this.lifecycleCanMutate() ||
+      this.isNextHandPaused() ||
+      this.hasPendingSeatBoundaryChange() ||
+      this.nextHandNotBeforeMs !== deadline
+    )
+      return;
+    const current = this.revalidateDealRoster(players);
+    if (current.length >= this.minPlayersToDeal()) this.prepareCashHandManifest(current);
+  }
+
   protected async dealHand(players: SeatedPlayer[]): Promise<void> {
     this.dealAbandonedAtRestEnd = false;
     this.postHandLeaveSweepCleanForNextHand = false;
@@ -3878,25 +3965,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // The roster was selected before the between-hand rest and may now contain
       // a cashed-out, replaced-seat-generation, or unconfirmed-cashout occupancy
       // quarantined during the rest. Revalidate it while departures cannot run.
-      players = players.filter(
-        (p) =>
-          this.seatedPlayers.some(
-            (current) =>
-              current.user_id === p.user_id &&
-              current.seat_number === p.seat_number &&
-              current.occupancy_id === p.occupancy_id &&
-              (current.seat_id ?? null) === (p.seat_id ?? null) &&
-              !(typeof current.stack === 'number' && current.stack <= 0) &&
-              (current.leave_pending !== true ||
-                (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
-          ) &&
-          (this.isTournamentTable() ||
-            ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
-              this.isBlindedOff(p.user_id)) &&
-              !this.waitingForBB.has(p.user_id) &&
-              !this.isHeldForSwap(p.user_id) &&
-              !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
-      );
+      players = this.revalidateDealRoster(players);
       if (players.length < this.minPlayersToDeal()) return;
       if (!this.tableInfo) return;
 
