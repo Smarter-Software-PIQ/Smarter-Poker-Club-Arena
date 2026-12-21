@@ -26,7 +26,7 @@ type LinkedConsole = Readonly<{
   root: string;
   /** #SmarterDesign (Dan 2026-11-27): a routed page section prints in the
    *  arena workspace's thin chrome case, not the painted console. */
-  chassis?: 'arena';
+  chassis: 'arena';
 }>;
 
 const LINKED_CONSOLES: readonly LinkedConsole[] = [
@@ -42,6 +42,7 @@ const LINKED_CONSOLES: readonly LinkedConsole[] = [
     relativeUrl: `rate-audit?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Rate Audit Trail',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Agent Portal',
@@ -349,6 +350,9 @@ async function expectLinkedConsoleOutcome(page: Page, route: LinkedConsole): Pro
       await expect(page.getByText('Dispute Docket Unavailable', { exact: true })).toHaveCount(0);
       break;
     case 'Rate Audit Trail':
+      await expect(page.getByRole('region', { name: 'Rate Changes' })).toHaveClass(
+        /\barena-case\b/
+      );
       await expect(page.getByRole('group', { name: 'Rate Type' })).toBeVisible();
       await expect(page.getByRole('group', { name: 'Reading Window' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
