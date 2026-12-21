@@ -149,7 +149,13 @@ beforeEach(() => {
       columns = value;
       return q;
     };
+    let statuses: string[] | undefined;
+    q.in = (key: string, values: string[]) => {
+      if (key === 'status') statuses = values;
+      return q;
+    };
     q.eq = (key: string, value: string) => {
+      if (key === 'status') statuses = [value];
       if (key === 'club_id' && table === 'club_members') fixture.reads.push(value);
       return q;
     };
@@ -172,7 +178,7 @@ beforeEach(() => {
           table === 'club_members' && columns.includes('clubs:club_id')
             ? [{ club_id: fixture.club, role: fixture.role, chip_balance: 250, clubs: club }]
             : table === 'tournament_tickets'
-              ? fixture.tickets
+              ? fixture.tickets.filter((t) => !statuses || statuses.includes(String(t.status)))
               : [],
         error: null,
         count: table === 'tournament_tickets' ? fixture.tickets.length : 0,
