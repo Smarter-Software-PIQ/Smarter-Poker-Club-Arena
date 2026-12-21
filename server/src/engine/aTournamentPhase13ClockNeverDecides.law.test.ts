@@ -98,6 +98,11 @@ describe('the Phase 13 tournament clock is reached only by a shadow receipt', ()
     let t = 1_000;
     vi.spyOn(performance, 'now').mockImplementation(() => (t += 10));
   };
+  /** A clock that never moves: the 4 ms budget never runs out, whatever the machine's load (a CI runner under load
+   *  stopped the real clock on the 'unhurried' arm once: the very load dependence this law is about). */
+  const frozen = () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  };
   const decide = (mode: 'shadow' | 'candidate' | 'off') => {
     const s = jointPolicyFixture('nlh', 1, 'tournament', 'river');
     seedFastRandom(130999);
@@ -106,6 +111,7 @@ describe('the Phase 13 tournament clock is reached only by a shadow receipt', ()
   const act = (d: ReturnType<typeof decide>) => `${d.action}:${d.amount ?? ''}`;
 
   it('the fixture reaches the clock: an unhurried shadow receipt is evaluated', () => {
+    frozen();
     const d = decide('shadow');
     expect(d.jointPolicy?.fired, d.jointPolicy?.reason).toBe(true);
     expect(d.jointPolicy?.mode).toBe('shadow');
@@ -113,7 +119,9 @@ describe('the Phase 13 tournament clock is reached only by a shadow receipt', ()
   });
 
   it('a hurried shadow receipt stops on the budget and the action does not move', () => {
+    frozen();
     const calm = decide('shadow');
+    vi.restoreAllMocks();
     hurried();
     const rushed = decide('shadow');
     expect(rushed.jointPolicy?.utilityOwner).toBe('phase7_unavailable');
@@ -123,7 +131,9 @@ describe('the Phase 13 tournament clock is reached only by a shadow receipt', ()
   });
 
   it('a candidate receipt never reads the clock: evaluated to completion however hurried', () => {
+    frozen();
     const calm = decide('candidate');
+    vi.restoreAllMocks();
     hurried();
     const rushed = decide('candidate');
     expect(rushed.jointPolicy?.mode).toBe('candidate');
