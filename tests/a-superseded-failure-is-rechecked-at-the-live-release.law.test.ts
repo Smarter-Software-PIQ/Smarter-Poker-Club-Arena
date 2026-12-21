@@ -194,10 +194,14 @@ describe('a superseded failure is re-checked at the live release', () => {
       );
       writeFileSync(join(dir, 'playwright.config.ts'), '');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'one');
+      writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'one');
+      writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'one');
       git('add', '.');
       git('commit', '-qm', 'superseded');
       const expected = git('rev-parse', 'HEAD');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'two');
+      writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'two');
+      writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'two');
       git('commit', '-qam', 'live');
       const live = git('rev-parse', 'HEAD');
       // The classifier asks production; here it answers "superseded by live".
@@ -247,6 +251,8 @@ describe('a superseded failure is re-checked at the live release', () => {
       expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
       // A second publish can land between the preflight and the closing read.
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'three');
+      writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'three');
+      writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'three');
       git('commit', '-qam', 'second publish');
       const newer = git('rev-parse', 'HEAD');
       writeFileSync(
@@ -301,11 +307,14 @@ if [ -n "$SKIPPED" ]; then
   exit 0
 fi
 echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
-[ "$LIVE_SHA" = "${newer}" ] && [ "$(cat tests/e2e/a.spec.ts)" = three ] && [ -z "$REAL_DEFECT" ]
+[ "$LIVE_SHA" = "${newer}" ] && [ "$(cat tests/e2e/a.spec.ts)" = three ] && [ "$(cat scripts/ci/await-engine-gameplay.mjs)" = three ] && [ "$(cat scripts/ci/platform-freeze-window.mjs)" = three ] && [ -z "$REAL_DEFECT" ]
 `
       );
       expect(run({})).toBe(NON_VERDICT_EXIT);
       expect(readFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'utf8')).toBe('one');
+      for (const name of ['await-engine-gameplay', 'platform-freeze-window']) {
+        expect(readFileSync(join(dir, 'scripts/ci', name + '.mjs'), 'utf8')).toBe('one');
+      }
       expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
       expect(run({ DISAGREE: '1' })).toBe(1);
       expect(run({ SKIPPED: '1' })).toBe(1);

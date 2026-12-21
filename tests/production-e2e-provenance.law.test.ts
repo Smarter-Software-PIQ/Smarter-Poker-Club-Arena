@@ -232,7 +232,14 @@ describe('production E2E uses exact trusted provenance', () => {
     expect(
       live.slice(wait, live.indexOf('- name: Provision an isolated production E2E account'))
     ).toContain('node scripts/ci/await-engine-gameplay.mjs "$EXPECTED_ENGINE_SHA"');
-    expect(full.slice(0, full.indexOf('  live-table-e2e:'))).not.toContain('await-engine-gameplay');
+    // The two browser checkouts carry the schedule module imported by
+    // support. Only the live-table job may run the exact-engine CLI.
+    const client = full.slice(0, full.indexOf('  live-table-e2e:'));
+    expect(client.split('\n').filter((line) => line.includes('await-engine-gameplay'))).toEqual(
+      Array(2).fill(
+        '            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs'
+      )
+    );
   });
 
   it('admits only the exact running engine before browser fixture creation', () => {
@@ -684,6 +691,10 @@ describe('a retained runtime superseded before the browsers start', () => {
     return r.stdout.trim();
   };
   const commit = (cwd: string, label: string) => {
+    mkdirSync(join(cwd, 'scripts/ci'), { recursive: true });
+    for (const name of ['await-engine-gameplay', 'platform-freeze-window']) {
+      writeFileSync(join(cwd, 'scripts/ci', name + '.mjs'), label);
+    }
     writeFileSync(join(cwd, 'tests/e2e/spec.txt'), label);
     git(cwd, 'add', '-A');
     git(cwd, 'commit', '-q', '-m', label);
@@ -746,6 +757,9 @@ describe('a retained runtime superseded before the browsers start', () => {
         expect(readFileSync(join(repo, 'tests/e2e/support/auth.txt'), 'utf8')).toBe(
           expectedHarness
         );
+        expect(readFileSync(join(repo, 'scripts/ci/await-engine-gameplay.mjs'), 'utf8')).toBe(
+          expectedHarness
+        );
         if (live === later)
           expect(
             readFileSync(join(repo, 'src/components/lobby/LobbyFilterLabel.css'), 'utf8')
@@ -777,7 +791,10 @@ describe('a retained runtime superseded before the browsers start', () => {
         const forward = runAlign(step, later, here, retained, repo);
         expect(forward.status, forward.stderr + forward.stdout).toBe(0);
         expect(forward.output).toContain(`specs=${later}`);
-        git(repo, 'checkout', '-q', here, '--', 'tests/e2e');
+        for (const name of ['await-engine-gameplay', 'platform-freeze-window']) {
+          expect(readFileSync(join(repo, 'scripts/ci', name + '.mjs'), 'utf8')).toBe('later');
+        }
+        git(repo, 'checkout', '-q', here, '--', 'tests/e2e', 'scripts/ci');
 
         const exact = runAlign(step, retained, here, retained, repo);
         expect(exact.status, exact.stderr + exact.stdout).toBe(0);
