@@ -7,7 +7,7 @@
  * subject to 2x profit and 4x principal play-through.
  */
 
-export const PROMO_RULES_PATH = '/legal/tos#promo-play-through';
+export const PROMO_RULES_PATH = '/legal/promotions#promo-chips-play-through';
 
 export const FREEROLL_PROMO_DISCLOSURE =
   'Freeroll Winnings Are Awarded As Promo Chips (2x Profit / 4x Principal Play-Through Applies).';

@@ -171,11 +171,9 @@ afterEach(() => {
 });
 
 describe('published promo rules copy and /legal/promotions disclosures', () => {
-  it('appends freeroll, Free Buy, and leaderboard promo chip rules without altering sender terms or using banned dashes', () => {
+  it('keeps TOS promo terms intact without banned dashes and routes in-app rules links to /legal/promotions#promo-chips-play-through', () => {
     expect(PROMO_PLAY_THROUGH_TERMS.startsWith(PROMO_PLAY_THROUGH_SENDER_TERMS)).toBe(true);
-    expect(PROMO_PLAY_THROUGH_TERMS).toContain('All Freeroll And Free Buy Winnings');
-    expect(PROMO_PLAY_THROUGH_TERMS).toContain('Promo-Funded Leaderboard Prizes');
-    expect(PROMO_PLAY_THROUGH_TERMS).toContain('2x Profit And 4x Principal Play-Through');
+    expect(PROMO_RULES_PATH).toBe('/legal/promotions#promo-chips-play-through');
     for (const copy of [
       PROMO_PLAY_THROUGH_SENDER_TERMS,
       PROMO_PLAY_THROUGH_TERMS,
@@ -187,18 +185,25 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     }
   });
 
-  it('/legal/promotions states freeroll and leaderboard promo chip rules and links directly to /legal/tos#promo-play-through', () => {
-    render(
+  it('/legal/promotions renders anchored #promo-chips-play-through section with freeroll, leaderboard, and 2x/4x rules plus TOS cross-link', () => {
+    const { container } = render(
       <MemoryRouter initialEntries={['/legal/promotions']}>
         <PromotionsPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/All Freeroll And Free Buy Winnings/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Promo-Funded Leaderboard Awards Are Credited As Promo Chips/i)
-    ).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'Promo Play Through Rules' });
-    expect(link).toHaveAttribute('href', PROMO_RULES_PATH);
+    const anchoredSection = container.querySelector('#promo-chips-play-through');
+    expect(anchoredSection).not.toBeNull();
+    expect(anchoredSection?.textContent).toContain('Promo Chips And Play-Through Requirements');
+    expect(anchoredSection?.textContent).toContain(PROMO_PLAY_THROUGH_TERMS);
+    expect(anchoredSection?.textContent).toContain(
+      'All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 2x Profit And 4x Principal Play-Through Requirements.'
+    );
+    const tosCrossLink = screen.getByRole('link', {
+      name: 'Terms Of Service (Promo Play Through)',
+    });
+    expect(tosCrossLink).toHaveAttribute('href', '/legal/tos#promo-play-through');
+    const tournamentLink = screen.getByRole('link', { name: 'Promo Play Through Rules' });
+    expect(tournamentLink).toHaveAttribute('href', '/legal/tos#promo-play-through');
   });
 });
 
