@@ -35,6 +35,12 @@
 #   4. the full hands since --mix-since (shown cards, Horse cards, receipts, ca_hand_facts) for the
 #      valuation;
 #   5. the bounty events of the job's tournament hands (--tournaments), for --bounty-asof.
+#   (3b) the live decision records of the job hands: `ov` is pinned into each node, `or` is checked against the replay.
+# The replay reads, for each decision, the deciding Horse's own observer view (--observer-memory: the memory the live
+# worker decides in), not one memory of every people hand (inputs24, 2026-12-21: that memory held 12x to 54x the hands
+# the live decision held). The valuation first runs the SELF-CHECK: the arm that equals production replays every job
+# node and its actions are compared with the live ones; a replay that does not reproduce its own live arm gives
+# NOT JUDGEABLE with the input named, never a value (docs/horse-root-causes.d/the-replay-did-not-hold-what-the-live-worker-held.md).
 # Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof --betread-boots [--bounty-asof]
 # (seeds 1,7,42, nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
@@ -86,7 +92,9 @@ R=$OUT/replay; mkdir -p $R/hist $R/betread $R/ext $R/out $R/tmp $OUT/full
 export GUARD_DB_UNREACHABLE_MARK=$R/database-unreachable; rm -f "$GUARD_DB_UNREACHABLE_MARK"
 trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACHABLE: $(cat "$GUARD_DB_UNREACHABLE_MARK"). Nothing was judged; run again when the database answers." >&2; exit 76; fi; exit $rc' EXIT
 [ -n "$CACHE" ] && mkdir -p $CACHE/hist $CACHE/betread
-q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | grep -v '^SET$'; }
+# an empty answer is an answer (a week with no hand): grep's exit 1 on no line must not end the run under pipefail; a
+# failed read still does (pipefail keeps psql's own code, and the bounded reader's mark makes it 76)
+q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | { grep -v '^SET$' || true; }; }
 days() { python3 - "$1" "$2" <<'PY'
 import datetime as d, sys
 s = d.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00')).astimezone(d.timezone.utc).date() - d.timedelta(int(sys.argv[2]))
@@ -194,6 +202,50 @@ q "select jsonb_build_object(
   ) from hand_history h where h.has_human and $TSQL and h.game_variant in ($GV)
     and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/people.jsonl.gz
 echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
+# 3b. the live decision records of the job hands (inputs24, 2026-12-21): the record-only input fields the replay pins
+#     (`ov`, the Horse's own judged VPIP at a floored table, which the stored public node leaves out) or checks (`or`,
+#     the hands of each opponent the deciding memory held). Seats and counts only: no person id, no card.
+q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('o', e->'o', 's', e->'s',
+     'a', e->'a', 'or', e->'or', 'ov', e->'ov', 'w', e->'w', 'hi', e->'hi'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
+   from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
+   where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
+echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"
+# 3c. the opponent HUD the live PLO4/PLO5 decisions carried (omahaOpponentLifetimeHud; inputs24, 2026-12-21): every
+#     PLO4/PLO5 cash hand of every person dealt into a job hand, all time, public projection only (seats, stacks, public
+#     actions with pot and price, who showed and the hand name: never a card), one part per 7 days from the first such
+#     hand, and the stored population rows ('*'). The replay installs the packet as of each decision (--hud-asof). A
+#     Horse opponent's profile is built from these hands only (his Horse-only hands are not pulled): the self-check
+#     reports what that leaves unreproduced. Without it the river decisions that carried a live packet disagreed with
+#     live 12-13% beyond their own draws (Dec 21) and every PLO river verdict was NOT JUDGEABLE.
+mkdir -p $R/hud; rm -f $R/hud/part*.jsonl.gz
+HUDV="'plo4','plo5'"
+if [[ "$GV" == *plo4* || "$GV" == *plo5* ]]; then
+  PPL="select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl join profiles p on p.id::text = pl->>'userId'
+       where h.has_human and $TSQL and h.game_variant in ($HUDV) and h.created_at >= timestamptz '$SINCE' and not coalesce(p.is_horse, false)"
+  FIRST=$(q "select coalesce(to_char(min(h.created_at) at time zone 'UTC', 'YYYY-MM-DD'), '') from hand_history h where h.has_human and h.tournament_id is null
+     and h.game_variant in ($HUDV) and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))")
+  i=0
+  if [ -n "$FIRST" ]; then
+    for wk in $(python3 -c "import datetime as d,sys
+s=d.date.fromisoformat(sys.argv[1]); e=d.datetime.now(d.timezone.utc).date()
+while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
+      q "with ppl as ($PPL) select row_to_json(t) from (select h.id, h.created_at, h.ended_at, h.game_variant, h.tournament_id, h.bomb_pot, h.community_cards,
+           h.community_cards2, h.community_cards3, h.big_blind,
+           (select jsonb_agg(jsonb_build_object('seat', p->'seat', 'userId', p->>'userId', 'stack', p->'stack')) from jsonb_array_elements(h.players) p) players,
+           (select jsonb_agg(jsonb_build_object('seat', a->'seat', 'userId', a->>'userId', 'action', a->>'action', 'amount', a->'amount', 'stage', a->>'stage', 'dead', a->'dead',
+              'publicNode', case when a ? 'publicNode' then jsonb_build_object('pot', a->'publicNode'->'pot', 'toCall', a->'publicNode'->'toCall',
+                'currentBet', a->'publicNode'->'currentBet', 'seats', a->'publicNode'->'seats') end) order by o) from jsonb_array_elements(h.actions) with ordinality x(a, o)) actions,
+           (select jsonb_agg(jsonb_build_object('user_id', s->>'user_id', 'mucked', s->'mucked', 'hand_name', s->>'hand_name')) from jsonb_array_elements(coalesce(h.showdown, '[]'::jsonb)) s) showdown,
+           h.winners
+         from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ($HUDV)
+           and h.created_at >= timestamptz '$wk 00:00+00' and h.created_at < timestamptz '$wk 00:00+00' + interval '7 days'
+           and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in (select u from ppl))) t" | gzip > $R/hud/$(printf 'part%05d.jsonl.gz' $i)
+      i=$((i+1))
+    done
+  fi
+  q "select coalesce(jsonb_object_agg(p.family, p.profile), '{}'::jsonb) from opponent_hud_profiles p where p.user_id = '*' and p.family in ('plo4', 'plo5')" > $R/hud-population.json
+  echo "HUD rows $(for f in $R/hud/part*.jsonl.gz; do [ -e "$f" ] && gzip -dc "$f"; done | wc -l | tr -d ' ') in $i parts (people of the job's PLO4/PLO5 hands, all time)"
+fi
 
 # 4. the full hands for the valuation, since --mix-since (one file per Chicago day)
 MS=${MIX:-$SINCE}
@@ -236,12 +288,14 @@ if [ "$PULLONLY" = yes ]; then echo "pull only: done"; exit 0; fi
 
 # 6. job file, replay (off arm = production without the option and the options it pre-empts; fallback adds those
 #    back = production without the option; on adds the option too = production)
-( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out job-people.json )
+( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out job-people.json )
 export TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid EQUITY_GOVERNOR=off NODE_ENV=test
 log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
 if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else BOUNTY=""; fi
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
+    --observer-memory --observer-boots $R/boots.json \
+    $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json" ) \
     $BOUNTY --seeds 1,7,42 \
     ${EVERY:+--betread-every-hand "$EVERY"} --arms "$ARMS" ) > $log 2>&1 &
 pid=$!
