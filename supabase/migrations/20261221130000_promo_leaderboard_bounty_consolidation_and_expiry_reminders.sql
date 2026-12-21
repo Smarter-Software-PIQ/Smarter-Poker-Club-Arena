@@ -824,6 +824,15 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_untracked_leak_check(timestamptz) TO service_role;
 
+DO $exempt_check$
+BEGIN
+  IF to_regclass('public.ca_check_sweep_exemptions') IS NOT NULL THEN
+    INSERT INTO public.ca_check_sweep_exemptions (proname, reason) VALUES
+      ('fn_ca_promo_untracked_leak_check', 'On-demand and CI promo leak audit function; run by verification harness and operator audits rather than fn_ca_conservation_sweep.')
+    ON CONFLICT (proname) DO NOTHING;
+  END IF;
+END $exempt_check$;
+
 -- @probe-for: public.fn_ca_promo_record_leaderboard_winnings_grant
 DO $probe$
 DECLARE v_amt numeric;
