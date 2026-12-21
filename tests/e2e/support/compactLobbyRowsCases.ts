@@ -441,6 +441,16 @@ export function registerCompactLobbyRowsCases() {
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
         await serveFixtureArtwork(page, bundle);
+        const badges = [
+          ['rebuy', 'rebuy-addon-chip-stack-v1.webp', 'Rebuy + Add On'],
+          ['bounty', 'bounty-steel-target-v1.webp', 'Bounty'],
+          ['mystery', 'mystery-chest-cobalt-v1.webp', null],
+        ] as const;
+        for (const [, file] of badges) {
+          await page.route(`https://fixture.invalid/game-card-icons/${file}`, (route) =>
+            route.fulfill({ path: `public/game-card-icons/${file}` })
+          );
+        }
         await page.route('**/rpc/fn_mtt_lobby_entry_counts', (route) => {
           const ids: string[] = route.request().postDataJSON().p_tournament_ids;
           return route.fulfill({
@@ -483,6 +493,30 @@ export function registerCompactLobbyRowsCases() {
         // own frame and note rail independently of the four split-plaque rows.
         const artwork = table.locator('tr[data-mtt-artwork]');
         await expect(artwork).toHaveCount(4);
+        for (const [kind, file, label] of badges) {
+          const icon = artwork.locator(`[data-tournament-icon="${kind}"]`);
+          const image = icon.locator('img');
+          await expect(image).toHaveAttribute('src', `/game-card-icons/${file}`);
+          await image.evaluate((element: HTMLImageElement) => element.decode());
+          if (label) {
+            const caption = icon.locator('.lt-format-caption');
+            await expect(caption).toHaveText(label);
+            expect(
+              await caption.evaluate((element) => {
+                const labelBox = element.getBoundingClientRect();
+                const iconBox = element.parentElement!.getBoundingClientRect();
+                const imageBox = element.previousElementSibling!.getBoundingClientRect();
+                return (
+                  getComputedStyle(element).clipPath === 'none' &&
+                  imageBox.height > 0 &&
+                  imageBox.bottom <= labelBox.top &&
+                  labelBox.bottom <= iconBox.bottom + 1 &&
+                  element.scrollWidth <= element.clientWidth + 1
+                );
+              })
+            ).toBe(true);
+          }
+        }
         // Exercise the optional club badge on one of the actual row layouts.
         await artwork
           .first()
