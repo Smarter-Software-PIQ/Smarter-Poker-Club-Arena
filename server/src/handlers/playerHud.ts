@@ -21,8 +21,8 @@
  *   401  no valid session (authenticateRequest, exactly as every other engine handler; rollout 2, and rollout 1
  *        never answers it)
  *   429  more than PLAYER_HUD_RATE_LIMIT_MAX requests from one caller across the three routes inside
- *        PLAYER_HUD_RATE_LIMIT_WINDOW_MS (60 per 60 s: a player at four tables asking once a hand, with taps on
- *        the popup, stays far under it)
+ *        PLAYER_HUD_RATE_LIMIT_WINDOW_MS (60 per 60 s, computed in shared/playerHudRequestBudget.ts from the
+ *        client's own pace: 40 automatic reads of every open table together plus 20 for the viewer's taps)
  *   400  the body is unreadable or names no table (or no player)
  *   404  this engine holds no such table (`Table Not Ready`; a Lightning room between two hands included)
  *   403  the caller does not HOLD A SEAT at that table (services/playerHud/PlayerHudSeated.ts: an observer, a player
@@ -159,13 +159,22 @@ import {
   type PlayerHudViewerVerdict,
 } from '../services/playerHud/PlayerHudEntitlement.js';
 import {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+} from '../shared/playerHudRequestBudget.js';
+import {
   playerHudFormatOf,
   type PlayerHudTableRecord,
   type PlayerHudTournamentRow,
 } from '../services/playerHud/PlayerHudTable.js';
 
-export const PLAYER_HUD_RATE_LIMIT_MAX = 60;
-export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = 60_000;
+/**
+ * COMPUTED, NOT TYPED (2026-12-21): the cap is the client's own automatic pace plus the room left for the viewer's
+ * taps, both written once in shared/playerHudRequestBudget.ts, which the client imports too. Change the pace there
+ * and both sides move together. tests/client-request-pace.law.test.ts refuses a number typed here again.
+ */
+export const PLAYER_HUD_RATE_LIMIT_MAX = PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE;
+export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = PLAYER_HUD_BUDGET_WINDOW_MS;
 /** callers remembered by the limiter before finished windows are let go, and how many are looked at per request */
 export const PLAYER_HUD_RATE_LIMIT_CALLERS = 5_000;
 export const PLAYER_HUD_RATE_LIMIT_SWEEP = 16;

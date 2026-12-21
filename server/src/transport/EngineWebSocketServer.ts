@@ -52,6 +52,7 @@ import {
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
 import { isTrustedProxyPeer } from './trustedProxyPeer.js';
+import { admitTableFrame } from './inboundFrameRate.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -115,8 +116,8 @@ const HEARTBEAT_SCHEDULER_LATE_MS = 5_000;
  * the peer only ever sees 1006, so the reason never reaches a single client.
  */
 const TERMINATE_GRACE_MS = 250;
-const INBOUND_RATE_LIMIT = 30; // messages per second per connection
-const INBOUND_RATE_WINDOW_MS = 1_000;
+// The inbound frame rate lives in inboundFrameRate.ts (2026-12-21): past the steady rate a frame is dropped,
+// and only a flood closes the socket, because one close here darkens every table the socket carries.
 const MAX_INBOUND_MESSAGE_BYTES = 4 * 1024;
 /* The library's own ceiling, enforced while a message is still being received.
    The MAX_INBOUND_MESSAGE_BYTES check runs on the `message` event, which
@@ -429,6 +430,8 @@ interface ConnectionState {
   heartbeatGraceAt: number;
   inboundCount: number;
   inboundWindowStart: number;
+  /** First dropped frame of the current run of over-rate seconds (inboundFrameRate.ts); 0 when none. */
+  inboundOverSince?: number;
   /** Client address from the x-forwarded-for chain; null when unknown. */
   clientIp: string | null;
   /** Normalized device fingerprint from header or `?dfp=`; null when absent. */
@@ -1251,6 +1254,20 @@ export class EngineWebSocketServer {
     };
   }
 
+  private inboundFramesDropped = 0;
+  private inboundFloodCloses = 0;
+  /**
+   * Frames dropped past the steady inbound rate and sockets closed as floods since boot
+   * (inboundFrameRate.ts). Counts only; read on /ws-metrics so a burst that used to close a socket in
+   * silence is now a number somebody can see.
+   */
+  inboundRateStats(): { inboundFramesDropped: number; inboundFloodCloses: number } {
+    return {
+      inboundFramesDropped: this.inboundFramesDropped,
+      inboundFloodCloses: this.inboundFloodCloses,
+    };
+  }
+
   /**
    * Who is actually on the multiplexed socket, and how much is it carrying?
    *
@@ -1995,15 +2012,15 @@ export class EngineWebSocketServer {
 
   private onMessage(conn: ConnectionState, raw: RawData): void {
     if (!this.connectionCanWrite(conn)) return;
-    // Rate limit by sliding-window count.
-    const now = Date.now();
-    if (now - conn.inboundWindowStart >= INBOUND_RATE_WINDOW_MS) {
-      conn.inboundWindowStart = now;
-      conn.inboundCount = 0;
-    }
-    conn.inboundCount++;
-    if (conn.inboundCount > INBOUND_RATE_LIMIT) {
+    // Past the steady rate a frame is dropped unread; a sustained or outsized flood closes the socket.
+    const verdict = admitTableFrame(conn, Date.now());
+    if (verdict === 'close') {
+      this.inboundFloodCloses++;
       this.retireConnection(conn, CLOSE_RATE_LIMITED, 'rate-limited');
+      return;
+    }
+    if (verdict === 'drop') {
+      this.inboundFramesDropped++;
       return;
     }
 
