@@ -51,6 +51,7 @@ import {
   wagerAnchor,
   wagerRestPoint,
   retainedWagerCorrection,
+  restoringWagerWouldCoverNote,
   type WagerAnchor,
 } from '../lib/retainedWagerAnchor';
 
@@ -826,14 +827,28 @@ export function useProtectedCardLayout(
           if (stored.translation) translateWager(bet, stored.translation);
           // A raise's label width or an all-in sibling can change the CSS rest
           // point. Keep this contribution's actual scaler-relative centre.
-          const correction = retainedWagerCorrection(
-            stored.anchor,
-            bet.getBoundingClientRect(),
-            scaler.getBoundingClientRect(),
-            tableRenderScale(scaler),
-            wagerRestPoint(bet)
-          );
+          const live = bet.getBoundingClientRect();
+          const canvas = scaler.getBoundingClientRect();
+          const ratio = tableRenderScale(scaler);
+          const point = wagerRestPoint(bet);
+          const correction = retainedWagerCorrection(stored.anchor, live, canvas, ratio, point);
           if (!correction.x && !correction.y) continue;
+          // On a wide table clearSeatWagers can move the entire all-in
+          // row for a newly visible note. Restoring the old child anchor
+          // on the next pass would put the chips back across the button.
+          // Adopt the cleared spot only if the old one is now obstructed.
+          if (
+            stored.translation &&
+            bet.closest<HTMLElement>('.seat__wager-group')?.style.getPropertyValue('--bet-offset-x')
+          ) {
+            const notes = Array.from(scaler.querySelectorAll('.seat__note-marker'), (node) =>
+              node.getBoundingClientRect()
+            );
+            if (restoringWagerWouldCoverNote(live, correction, ratio, notes)) {
+              stored.anchor = wagerAnchor(live, canvas, ratio, point);
+              continue;
+            }
+          }
           const values = stored.offsets.map((value) => parseFloat(value) || 0);
           if (stored.translation) {
             stored.translation = [
