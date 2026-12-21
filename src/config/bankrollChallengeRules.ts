@@ -48,11 +48,11 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: 'No Transfers Or Deposits',
-    line: 'Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge, Except The One-Time 25 Chips From Accepting The $1 First Month Of VIP.',
+    line: `Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge, Except The One-Time 25 Chips From Accepting The ${vipUsd(1)} First Month Of VIP.`,
   },
   {
     title: 'No Diamond Purchases Or Gifts',
-    line: 'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge. Accepting The $1 First Month Of VIP Promo Is The Only Exception And Raises Your Target To 1,500 Chips.',
+    line: `Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge. Accepting The ${vipUsd(1)} First Month Of VIP Promo Is The Only Exception And Raises Your Target To 1,500 Chips.`,
   },
   {
     title: 'VIP Signup Promo Raises Target To 1,500',
