@@ -316,6 +316,8 @@ describe('Items 2 & 5: Transit-aware Promise.race overlap hedging on operator_fl
 
 describe('Items 3, 4, 7, & 9: Coalesced pre-deal rake warm-up, parallel cash-bust poll, high-priority allocation, and top_phase cadence', () => {
   it('Item 3: pre-warms expired cash refreshRakeConfig in startPreDealReadOverlap and coalesces concurrent readNextHandInputs call', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:10:00Z'));
     const e = makeTestEngine({ tournament: false, cluster: false });
     e.nextHandNotBeforeMs = Date.now() + 1500;
     e.lastRakeRefreshAtMs = 1; // expired past 60s TTL after initial boot load
@@ -411,6 +413,8 @@ describe('Items 3, 4, 7, & 9: Coalesced pre-deal rake warm-up, parallel cash-bus
   });
 
   it('Items 7 & 9: prepareNextHand starts high-priority allocation before deferred bank-the-win exits and awaitNextHandRest stamps top_phase onto cadence', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:15:00Z'));
     const e = makeTestEngine({ tournament: false, cluster: false });
     const events: string[] = [];
     let seenPriority: string | undefined;
