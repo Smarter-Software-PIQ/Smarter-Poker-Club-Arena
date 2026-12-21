@@ -159,13 +159,23 @@ function PromotionsAccount({
      fails, the ref link is shared exactly as before. Keyed to club and
      account so a link for one never shows on the other. */
   const inviteScope = `${clubId || ''}:${user?.id || ''}`;
-  const [shortInvite, setShortInvite] = useState<{ scope: string; url: string } | null>(null);
+  const [shortInvite, setShortInvite] = useState<{
+    scope: string;
+    url: string;
+  } | null>(null);
+  const [resolvedClub, setResolvedClub] = useState<{
+    scope: string;
+    uuid: string;
+  } | null>(null);
   useEffect(() => {
     if (!clubId || !user?.id) return;
     let alive = true;
     const scope = `${clubId}:${user.id}`;
     resolveClubUUID(clubId)
-      .then((uuid) => getMyInviteLink(uuid))
+      .then((uuid) => {
+        if (alive) setResolvedClub({ scope, uuid });
+        return getMyInviteLink(uuid);
+      })
       .then((link) => {
         if (alive) setShortInvite({ scope, url: link.shortUrl });
       })
@@ -174,6 +184,13 @@ function PromotionsAccount({
       alive = false;
     };
   }, [clubId, user?.id]);
+
+  const resolvedClubUuid =
+    resolvedClub && resolvedClub.scope === inviteScope
+      ? resolvedClub.uuid
+      : clubId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)
+        ? clubId
+        : null;
 
   // The short link needs no player number; only the old ref link does.
   const referralLink =
@@ -647,6 +664,7 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>
     </StandardContentLayout>
