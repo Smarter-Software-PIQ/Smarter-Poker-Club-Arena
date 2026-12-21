@@ -7,7 +7,6 @@
  * optional per-call latency, a begin hook and named begin refusals.
  */
 import { expect, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { F06HandPermit } from '../services/F06HandPermit.js';
 
@@ -26,6 +25,13 @@ type Row = {
   evidence_id: string | null;
 };
 
+// One reproducible identity sequence per test, including retries that
+// need a genuinely new permit for the same hand and table.
+let nextId = 0;
+export function nextFixtureId(): string {
+  return 'dddddddd-0000-4000-8000-' + String(++nextId).padStart(12, '0');
+}
+
 export const engines: any[] = [];
 export function disposeEngines(): void {
   for (const engine of engines.splice(0)) {
@@ -35,6 +41,7 @@ export function disposeEngines(): void {
     engine.preciseTimer.dispose();
     engine.engineTelemetry.dispose();
   }
+  nextId = 0;
   vi.restoreAllMocks();
   vi.clearAllMocks();
 }
@@ -102,11 +109,11 @@ export function fixture(
   };
   const seats = Array.from({ length: seatCount }, (_, i) => i + 1).map((seat) => ({
     seat_number: seat,
-    user_id: field ? randomUUID() : 'u' + seat,
+    user_id: field ? nextFixtureId() : 'u' + seat,
     username: 'Player ' + seat,
-    occupancy_id: field ? randomUUID() : 'occupancy-' + seat,
+    occupancy_id: field ? nextFixtureId() : 'occupancy-' + seat,
     stack: 1000,
-    seat_id: field ? randomUUID() : '00000000-0000-4000-8000-00000000000' + seat,
+    seat_id: field ? nextFixtureId() : '00000000-0000-4000-8000-00000000000' + seat,
     seat_joined_at: '2026-10-15T00:00:00.123456Z',
   }));
   engine.seatedPlayers = seats;
@@ -264,7 +271,7 @@ export function fixture(
             lease_generation: ids.lease_generation,
             table_id: tableId,
             lifecycle: ids.lifecycle,
-            permit_id: randomUUID(),
+            permit_id: nextFixtureId(),
             hand_number: handNumber,
             custody_id: ids.custody_id,
           },

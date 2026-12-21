@@ -8,7 +8,6 @@
  *      seated player sees only their own hole cards, never an opponent's, and
  *      railbirds/observers see zero private hole cards.
  */
-import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { EngineWebSocketServer } from '../transport/EngineWebSocketServer.js';
@@ -38,7 +37,7 @@ vi.mock('../services/engineAlerts.js', () => ({
   firingFingerprints: vi.fn(() => []),
 }));
 
-import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
+import { disposeEngines, fixture, nextFixtureId } from './f06RestDealFixture.test-support.js';
 
 afterEach(() => disposeEngines());
 
@@ -47,7 +46,13 @@ afterEach(() => disposeEngines());
 // which made every privacy assertion pass even with no cards dealt.
 function liveDeal(seatCount: number, hub: TableStateHub, cash = false) {
   const t = fixture({
-    field: { tableId: randomUUID(), tournamentId: randomUUID(), firstHand: 100, seatCount, cash },
+    field: {
+      tableId: nextFixtureId(),
+      tournamentId: nextFixtureId(),
+      firstHand: 100,
+      seatCount,
+      cash,
+    },
     rpcLatencyMs: 20,
   });
   t.engine.setHub(hub);
@@ -174,7 +179,7 @@ it('restores the same live hand to seated players and spectators after a mixed 6
     const viewers = field.flatMap(({ engine, tableId, seats, variant, format }) =>
       Array.from({ length: 10 }, (_, i) => {
         const seat = seats[i];
-        const user = seat?.user_id ?? randomUUID();
+        const user = seat?.user_id ?? nextFixtureId();
         const cards = engine
           .getTableState(user)
           .players.find((p: { user_id: string }) => p.user_id === user)?.cards;
