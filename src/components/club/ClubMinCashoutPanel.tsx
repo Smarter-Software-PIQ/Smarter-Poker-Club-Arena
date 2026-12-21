@@ -379,7 +379,7 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
                         {entry.settingKey === 'cashout_cooldown_hours'
                           ? 'Cash-Out Cooldown'
                           : 'Minimum Cash Out'}{' '}
-                        from {formatAuditChangeValue(entry, entry.oldValue)} to{' '}
+                        From {formatAuditChangeValue(entry, entry.oldValue)} to{' '}
                         {formatAuditChangeValue(entry, entry.newValue)}
                       </span>
                       <span style={{ opacity: 0.7 }}>

@@ -313,7 +313,7 @@ export default function UnionMinCashoutPanel({
                     }}
                   >
                     <span>
-                      <strong>{entry.actorName}</strong> changed Minimum Cash Out from{' '}
+                      <strong>{entry.actorName}</strong> Changed Minimum Cash Out from{' '}
                       {formatAuditValue(entry, entry.oldValue)} to{' '}
                       {formatAuditValue(entry, entry.newValue)}
                     </span>
