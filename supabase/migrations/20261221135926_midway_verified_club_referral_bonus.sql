@@ -24,6 +24,7 @@ CREATE TABLE smarter_private.midway_referral_devices (
   device_hash text PRIMARY KEY,
   referee_id uuid NOT NULL REFERENCES smarter_private.midway_referral_receipts(referee_id)
 );
+CREATE INDEX midway_referral_devices_referee_idx ON smarter_private.midway_referral_devices (referee_id);
 ALTER TABLE smarter_private.midway_referral_campaign ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarter_private.midway_referral_receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarter_private.midway_referral_devices ENABLE ROW LEVEL SECURITY;
