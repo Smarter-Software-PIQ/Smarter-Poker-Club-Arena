@@ -205,7 +205,12 @@ import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { isUUID, resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import {
+  isUUID,
+  resolveClubUUID,
+  resolveClubUUIDSync,
+  resolveKnownClubUUIDSync,
+} from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -2235,7 +2240,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
+    clubId ? resolveKnownClubUUIDSync(clubId) : null
   );
 
   useEffect(() => {
@@ -2805,7 +2810,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: Boolean(resolvedClubId && isUUID(resolvedClubId)) && !isAutomaticArena,
+    enabled: !!resolvedClubId && !isAutomaticArena && isUUID(resolvedClubId),
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──

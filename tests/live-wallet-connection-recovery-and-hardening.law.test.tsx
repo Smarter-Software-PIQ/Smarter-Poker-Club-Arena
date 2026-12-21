@@ -26,9 +26,10 @@
  *      death.
  *   5. Every private realtime topic (`club-roster-wallet:`, `member-record:`,
  *      `club-roster:`) normalizes dynamic UUIDs to `.toLowerCase()`,
- *      `resolveClubUUIDSync` resolves canonical club slugs (`kings-club` /
- *      `shark-club`) synchronously, and `ClubHomePage`, `ClubDashboard`, and
- *      `fetchLightningPrimeTime` validate `isUUID` before binding realtime
+ *      `resolveKnownClubUUIDSync` resolves canonical club slugs (`kings-club` /
+ *      `shark-club`) synchronously without short-circuiting `resolveClubUUIDStrict`,
+ *      and `ClubHomePage`, `ClubDashboard`, and `fetchLightningPrimeTime`
+ *      resolve canonical slugs / validate `isUUID` before binding realtime
  *      filters or calling UUID RPCs.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -220,7 +221,7 @@ import {
 import { __resetRealtimeTransportLossForTests } from '../src/lib/realtimeTransportLoss';
 import { postgresSyncHooks } from '../src/services/PostgresSyncHooks';
 import { masterBus } from '../src/core/MasterBus';
-import { resolveClubUUIDSync } from '../src/utils/clubIdResolver';
+import { resolveClubUUIDSync, resolveKnownClubUUIDSync } from '../src/utils/clubIdResolver';
 import { KINGS_CLUB_UUID } from '../src/lib/constants';
 import { fetchLightningPrimeTime, PRIME_TIME_CLOSED } from '../src/lightning/lightningPrimeTime';
 
@@ -436,9 +437,11 @@ describe('LAW: live wallet realtime channels self-recover, deduplicate degradati
     }
     expect(unlowercasedTopics).toEqual([]);
 
-    // Canonical club slugs resolve synchronously to KINGS_CLUB_UUID before hitting Postgres RPCs
-    expect(resolveClubUUIDSync('kings-club')).toBe(KINGS_CLUB_UUID);
-    expect(resolveClubUUIDSync('shark-club')).toBe(KINGS_CLUB_UUID);
+    // Canonical club slugs resolve synchronously via resolveKnownClubUUIDSync before hitting Postgres RPCs,
+    // while resolveClubUUIDSync stays unseeded until verified against `clubs` so resolveClubUUIDStrict runs its DB check.
+    expect(resolveKnownClubUUIDSync('kings-club')).toBe(KINGS_CLUB_UUID);
+    expect(resolveKnownClubUUIDSync('shark-club')).toBe(KINGS_CLUB_UUID);
+    expect(resolveClubUUIDSync('shark-club')).toBeNull();
 
     h.rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
     h.rpc.mockClear();

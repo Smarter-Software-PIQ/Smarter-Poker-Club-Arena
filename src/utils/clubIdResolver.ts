@@ -118,12 +118,22 @@ function persistMap(): void {
  * same tick they mount instead of waiting a roundtrip.
  */
 export function resolveClubUUIDSync(clubIdParam: string): string | null {
-  if (clubIdParam.toLowerCase() === 'shark-club' || clubIdParam.toLowerCase() === 'kings-club') {
-    return KINGS_CLUB_UUID;
-  }
   if (isUUID(clubIdParam)) return clubIdParam;
   loadPersistedMap();
   return uuidCache.get(clubIdParam) ?? null;
+}
+
+/**
+ * Synchronous canonical-or-cached UUID lookup for non-authorization lobby/RPC
+ * surfaces: returns `KINGS_CLUB_UUID` for the pinned `'kings-club'` /
+ * `'shark-club'` aliases (matching `resolveClubIdFilter`), any literal UUID, or
+ * a previously verified cache entry, without short-circuiting
+ * `resolveClubUUIDStrict`'s live `clubs` existence/permission check.
+ */
+export function resolveKnownClubUUIDSync(clubIdParam: string): string | null {
+  const filter = resolveClubIdFilter(clubIdParam);
+  if (filter.column === 'id' && typeof filter.value === 'string') return filter.value;
+  return resolveClubUUIDSync(clubIdParam);
 }
 
 /**
