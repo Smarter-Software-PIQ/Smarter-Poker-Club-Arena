@@ -182,6 +182,28 @@ describe('helpers', () => {
 });
 
 describe('ClubDataSimplePage', () => {
+  it('uses the matching Poker Spins scene in cards and leaves the ledger plain', async () => {
+    const games = ['NLH', 'PLO4', 'PLO5', 'PLO6'];
+    const rows = games.map((game) => ({
+      ...live.rows[0],
+      id: game,
+      kind: 'SPIN',
+      variant: 'SPIN',
+      name: '5 Chip Deep Stack Spin ' + game,
+    }));
+    rpcMock.mockResolvedValue({ data: { ...live, rows }, error: null });
+    render(<ClubDataSimplePage />);
+    const list = await screen.findByRole('list', { name: 'Games' });
+    for (const game of games) {
+      expect(
+        list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
+      ).toHaveTextContent('Spin ' + game);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Game Ledger' }));
+    expect(list).toHaveAttribute('data-view', 'ledger');
+    expect(list.querySelector('[data-board-scene]')).toBeNull();
+  });
+
   it('shows four ordered summary tiles even when the report includes reconciliation and BBJ', async () => {
     rpcMock.mockResolvedValue({
       data: {

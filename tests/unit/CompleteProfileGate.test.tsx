@@ -76,9 +76,17 @@ vi.mock('../../src/services/AvatarService', () => ({
 // only has to be a portalled, fixed-position surface so the stacking question is
 // the same one the browser asks.
 vi.mock('../../src/components/customization/AvatarGallery', () => ({
-  AvatarGallery: ({ isOpen, onClose }: any) =>
+  AvatarGallery: ({ isOpen, onClose, onAvatarChanged }: any) =>
     isOpen ? (
       <div data-testid="avatar-gallery">
+        <button
+          onClick={() => {
+            onAvatarChanged('/avatars/table/free_fox@2x.webp');
+            onClose();
+          }}
+        >
+          Choose Fox
+        </button>
         <button onClick={onClose}>Close Gallery</button>
       </div>
     ) : null,
@@ -264,6 +272,70 @@ describe('A skipped poker avatar uses the player’s assigned portrait', () => {
     fireEvent.submit(input.closest('form')!);
     expect(mocks.setUserAvatar).not.toHaveBeenCalled();
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('drops the old portrait as soon as the account changes', async () => {
+    mocks.profileRow.username = 'Player4821';
+    const { result, rerender } = renderHook((id: string) => useCompleteProfile({ id }), {
+      initialProps: 'user-1',
+    });
+    await waitFor(() => expect(result.current.showProfileModal).toBe(true));
+    expect(result.current.profileAvatar).toContain('free_samurai');
+    mocks.profileRow = {
+      username: 'Player4822',
+      arena_avatar_url: '/avatars/table/free_lion@2x.webp',
+    };
+    rerender('user-2');
+    expect(result.current.profileAvatar).toBeUndefined();
+    expect(result.current.showProfileModal).toBe(false);
+    await waitFor(() => expect(result.current.profileAvatar).toContain('free_lion'));
+  });
+
+  it('keeps a newer gallery choice over the initial profile without a duplicate save', async () => {
+    const done = vi.fn();
+    render(
+      <CompleteProfileModal
+        isOpen
+        onComplete={done}
+        profileAvatar={mocks.profileRow.arena_avatar_url}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Avatar/i }));
+    fireEvent.click(await screen.findByText('Choose Fox'));
+    expect(screen.getByAltText('Your Avatar')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_fox')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(mocks.setUser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ avatar_url: '/avatars/table/free_fox@2x.webp' })
+    );
+  });
+
+  it('keeps the confirmed poker portrait on an alias-only save before store hydration', async () => {
+    mocks.profileRow = {
+      username: 'Player4821',
+      arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
+    };
+    mocks.user = { ...mocks.user, avatar_url: null };
+    const { result } = renderHook(() => useCompleteProfile(mocks.user));
+    await waitFor(() => expect(result.current.profileStatus).toBe('incomplete'));
+    const done = vi.fn();
+    render(
+      <CompleteProfileModal isOpen onComplete={done} profileAvatar={result.current.profileAvatar} />
+    );
+    expect(screen.getByAltText('Your Avatar')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_samurai')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(mocks.setUser).toHaveBeenCalledWith(
+      expect.objectContaining({ avatar_url: mocks.profileRow.arena_avatar_url })
+    );
   });
 
   it('previews and persists /avatars/table/free_knight@2x.webp if the user joins without choosing an avatar', async () => {
