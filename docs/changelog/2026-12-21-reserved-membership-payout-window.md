@@ -12,3 +12,16 @@ changes. Check again after the channel cache interval before departure. Wait
 only for an active round within the existing bounded fixture allowance.
 Unreadable evidence and exhausted waits fail the check. Player traffic,
 accounting, locks, existing assertions and write retry rules are unchanged.
+
+## Keep the WebKit full-ring proof bounded
+
+In job 156747608683 both attempts at the 1024px nine-seat scene ran out
+of time while mounting the next chair. The same case in 156732911425
+spent 169 of 180 seconds on sixteen document loads, eight note transitions
+and eight resizes. It already ran in order on one worker.
+
+Keep every comparison and the cold start for each chair, with chairs 2 to
+5 and 6 to 9 in separate cases. Each side must show at least one slide,
+so one side cannot mask a miss on the other. Set the input once per
+document before loading React. This avoids accumulating competing chair
+assignments on each navigation. No change to browser timeouts or retry limits.
