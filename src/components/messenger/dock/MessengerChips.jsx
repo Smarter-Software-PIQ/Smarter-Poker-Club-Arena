@@ -85,12 +85,16 @@ function ChipAction({ db, viewer, recipient, alias }) {
     // A Cashier or Player Record transfer can finish with this chat open.
     // Recheck staff access and read the balance, never apply the event amount.
     const unsubscribe = masterBus.subscribe('BALANCE_UPDATED', ({ payload }) => {
-      if (
-        payload?.userId === recipient &&
-        (!payload.clubId || payload.clubId === KINGS_CLUB_UUID)
-      ) {
-        refresh();
-      }
+      // A direct transfer names the player. The club Cashier keeps userId
+      // for the operator and can confirm several recipients in a single batch.
+      const direct =
+        payload?.userId === recipient && (!payload.clubId || payload.clubId === KINGS_CLUB_UUID);
+      const affected =
+        payload?.userId === viewer &&
+        payload.clubId === KINGS_CLUB_UUID &&
+        Array.isArray(payload.affectedUserIds) &&
+        payload.affectedUserIds.includes(recipient);
+      if (direct || affected) refresh();
     });
     loadCashier(db, viewer, recipient, () => live, false)
       .then(({ row }) => {

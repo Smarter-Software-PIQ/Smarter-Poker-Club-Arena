@@ -1,3 +1,4 @@
+import { masterBus } from '../../src/core/MasterBus';
 import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
 /**
  * Club Arena Cashier launch audit (2026-10-09), Trade Cashier fixes.
@@ -2027,6 +2028,12 @@ it('sends exact individual amounts and resets the cashier after confirmation', a
   expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
     '2 Confirmed'
   );
+  expect(masterBus.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
+    source: 'cashier_trade',
+    clubId: CLUB_A,
+    userId: USER_ID,
+    affectedUserIds: PLAYER_IDS.slice(0, 2),
+  });
   expect(
     screen
       .getAllByRole('checkbox', { name: /^Include / })
@@ -2759,6 +2766,12 @@ describe('Simple And Advanced Action Recovery Audit', () => {
           expect.any(String)
         )
       );
+      expect(masterBus.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
+        source: 'cashier_trade_claim',
+        clubId: CLUB_A,
+        userId: USER_ID,
+        affectedUserIds: [recentSend.to_user_id],
+      });
     }
   );
 });
@@ -3097,6 +3110,14 @@ describe('management claims from the selected member wallet', () => {
       p_amount: Number(balance),
       p_from_user_id: PLAYER_IDS[0],
     });
+    await waitFor(() =>
+      expect(masterBus.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
+        source: 'cashier_trade_bank_claim',
+        clubId: CLUB_A,
+        userId: USER_ID,
+        affectedUserIds: [PLAYER_IDS[0]],
+      })
+    );
     const reservation = state.rpcCalls.find(
       (call) =>
         call.name === 'fn_cashier_browser_recovery_reserve' &&
@@ -3285,6 +3306,12 @@ it('warns instead of showing a green success toast when an owner claim collects 
     )
   );
   expect(toastMocks.success).not.toHaveBeenCalled();
+  expect(masterBus.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
+    source: 'cashier_trade_bank_claim',
+    clubId: CLUB_A,
+    userId: USER_ID,
+    affectedUserIds: [],
+  });
   // Modal stays open and pending claims auto-expand with the promo-lock note.
   expect(screen.getByRole('dialog', { name: 'Claim Back', exact: true })).toBeInTheDocument();
   expect(
@@ -3359,6 +3386,12 @@ it.each(['send', 'ticket'] as const)(
     expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
       '1 Confirmed'
     );
+    expect(masterBus.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
+      source: 'cashier_trade',
+      clubId: CLUB_A,
+      userId: USER_ID,
+      affectedUserIds: kind === 'send' ? [PLAYER_IDS[0]] : [],
+    });
     expect(screen.queryByText('Verify Pending Outcomes Before Resuming This Transfer.')).toBeNull();
     expect(screen.getAllByRole('checkbox', { name: /^Include / })).toHaveLength(2);
     for (const box of screen.getAllByRole('checkbox', { name: /^Include / }))
