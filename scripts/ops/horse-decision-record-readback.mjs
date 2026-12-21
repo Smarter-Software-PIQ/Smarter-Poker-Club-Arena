@@ -40,23 +40,30 @@ export const WATCH_RATE = 0.99;
 
 /** The declared fields and their class, read from the record source: [{ field, presence }]. Throws if absent. */
 export function declaredFields(sourceText) {
-  const m = /export const HORSE_DECISION_RECORD_FIELD_PRESENCE[\s\S]*?Object\.freeze\(\{([\s\S]*?)\}\)/.exec(sourceText);
+  const m =
+    /export const HORSE_DECISION_RECORD_FIELD_PRESENCE[\s\S]*?Object\.freeze\(\{([\s\S]*?)\}\)/.exec(
+      sourceText
+    );
   if (!m) throw new Error(`${RECORD_SOURCE}: HORSE_DECISION_RECORD_FIELD_PRESENCE not found`);
   const out = [];
   for (const line of m[1].split('\n')) {
     const f = /^\s*([a-z]{1,4}):\s*'(always|when_it_applies)',?\s*$/.exec(line);
     if (f) out.push({ field: f[1], presence: f[2] });
-    else if (line.trim() !== '') throw new Error(`${RECORD_SOURCE}: unreadable presence line "${line.trim()}"`);
+    else if (line.trim() !== '')
+      throw new Error(`${RECORD_SOURCE}: unreadable presence line "${line.trim()}"`);
   }
   if (out.length === 0) throw new Error(`${RECORD_SOURCE}: no declared field`);
   return out;
 }
 
 export function buildSql(fields, sinceMs, untilMs) {
-  for (const { field } of fields) if (!/^[a-z]{1,4}$/.test(field)) throw new Error(`bad field ${field}`);
+  for (const { field } of fields)
+    if (!/^[a-z]{1,4}$/.test(field)) throw new Error(`bad field ${field}`);
   const s = new Date(sinceMs).toISOString();
   const u = new Date(untilMs).toISOString();
-  const per = fields.map(({ field }) => `'${field}', count(*) FILTER (WHERE x ? 'o' AND x ? '${field}')`).join(', ');
+  const per = fields
+    .map(({ field }) => `'${field}', count(*) FILTER (WHERE x ? 'o' AND x ? '${field}')`)
+    .join(', ');
   return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'fields', (SELECT json_build_object(${per}) FROM e)) AS readback`;
 }
 
@@ -73,7 +80,14 @@ export function judge(fields, counts, { min = 200 } = {}) {
   if (decisions < min) [verdict, exit] = ['TOO FEW', EXIT_REPORT_TOO_FEW];
   else if (always.some((r) => r.n === 0)) [verdict, exit] = ['FAIL', EXIT_REPORT_ACT];
   else if (always.some((r) => r.rate < WATCH_RATE)) [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
-  return { verdict, exit, rows, decisions, hands: Number(counts?.hands ?? 0), cut: Number(counts?.cut ?? 0) };
+  return {
+    verdict,
+    exit,
+    rows,
+    decisions,
+    hands: Number(counts?.hands ?? 0),
+    cut: Number(counts?.cut ?? 0),
+  };
 }
 
 export function formatText(j, { sinceMs, untilMs }) {
@@ -87,13 +101,28 @@ export function formatText(j, { sinceMs, untilMs }) {
     '|---|---|---|---|',
     ...j.rows.map((r) => `| ${r.field} | ${r.presence} | ${r.n} | ${(100 * r.rate).toFixed(1)}% |`),
     '',
-    `VERDICT=${j.verdict}${j.verdict === 'FAIL' ? ` (stored on 0 decisions: ${j.rows.filter((r) => r.presence === 'always' && r.n === 0).map((r) => r.field).join(', ')})` : ''}`,
+    `VERDICT=${j.verdict}${
+      j.verdict === 'FAIL'
+        ? ` (stored on 0 decisions: ${j.rows
+            .filter((r) => r.presence === 'always' && r.n === 0)
+            .map((r) => r.field)
+            .join(', ')})`
+        : ''
+    }`,
   ];
   return lines.join('\n');
 }
 
 export function parseArgs(argv) {
-  const o = { since: null, until: null, min: 200, json: false, sql: false, fromJson: null, supabaseWorkdir: null };
+  const o = {
+    since: null,
+    until: null,
+    min: 200,
+    json: false,
+    sql: false,
+    fromJson: null,
+    supabaseWorkdir: null,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => {
@@ -137,7 +166,9 @@ export async function runCli(argv, deps = {}) {
     const now = deps.now ? deps.now() : Date.now();
     const untilMs = Math.min(o.until ?? now, o.since + MAX_HOURS * 3_600_000);
     if (untilMs <= o.since) throw new Error('--until must be after --since');
-    const fields = declaredFields(deps.recordSource ?? readFileSync(resolve(REPO_ROOT, RECORD_SOURCE), 'utf8'));
+    const fields = declaredFields(
+      deps.recordSource ?? readFileSync(resolve(REPO_ROOT, RECORD_SOURCE), 'utf8')
+    );
     const sql = buildSql(fields, o.since, untilMs);
     if (o.sql) {
       stdout(sql);
@@ -153,7 +184,11 @@ export async function runCli(argv, deps = {}) {
       if (!counts) throw new Error('unexpected query output');
     }
     const j = judge(fields, counts, { min: o.min });
-    stdout(o.json ? JSON.stringify({ sinceMs: o.since, untilMs, ...j }, null, 2) : formatText(j, { sinceMs: o.since, untilMs }));
+    stdout(
+      o.json
+        ? JSON.stringify({ sinceMs: o.since, untilMs, ...j }, null, 2)
+        : formatText(j, { sinceMs: o.since, untilMs })
+    );
     return j.exit;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);

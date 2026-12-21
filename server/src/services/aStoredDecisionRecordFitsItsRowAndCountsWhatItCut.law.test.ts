@@ -62,7 +62,13 @@ import {
 } from './HorseDecisionRecords.js';
 
 const HAND = '11111111-2222-3333-4444-888888888888';
-const META = { playedAt: '2026-12-20T20:00:00.000Z', hasHuman: false, tournament: false, gameVariant: 'nlh', bigBlind: 2 };
+const META = {
+  playedAt: '2026-12-20T20:00:00.000Z',
+  hasHuman: false,
+  tournament: false,
+  gameVariant: 'nlh',
+  bigBlind: 2,
+};
 const ROSTER = [{ userId: 'h1', isHorse: true }];
 
 /** A 96-character label (the longest horseDecisionRecordLabel keeps), distinct per i, never card-like. */
@@ -80,8 +86,12 @@ function largestCore(): Record<string, unknown> {
       b: -987654321.98,
       ba: 'all_in',
     })),
-    or: seats.slice(0, HORSE_DECISION_OPPONENT_RECORDS_MAX).map((s) => [s, HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX]),
-    cs: HORSE_DECISION_BUDGET_STOP_SITES.flatMap((site) => HORSE_DECISION_BUDGET_STOP_REASONS.map((r) => `${site}:${r}`)),
+    or: seats
+      .slice(0, HORSE_DECISION_OPPONENT_RECORDS_MAX)
+      .map((s) => [s, HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX]),
+    cs: HORSE_DECISION_BUDGET_STOP_SITES.flatMap((site) =>
+      HORSE_DECISION_BUDGET_STOP_REASONS.map((r) => `${site}:${r}`)
+    ),
     gs: 0.99,
     sk: 1,
   };
@@ -98,7 +108,9 @@ function largestNode(ordinal: number) {
       before: 'all_in',
       after: 'fold',
     })),
-    hudReadInstants: seats.slice(0, HORSE_DECISION_HUD_READ_INSTANTS_MAX).map((s) => [s, 8_640_000_000_000]),
+    hudReadInstants: seats
+      .slice(0, HORSE_DECISION_HUD_READ_INSTANTS_MAX)
+      .map((s) => [s, 8_640_000_000_000]),
     workerShard: HORSE_DECISION_WORKER_SHARD_MAX,
   };
 }
@@ -110,8 +122,21 @@ function largestEntry(ordinal: number): HorseDecisionRecordEntry {
 /** An entry of today's size (about 250 bytes). */
 function ordinaryEntry(ordinal: number): HorseDecisionRecordEntry {
   const e = horseDecisionRecordEntry(
-    { r: 'omaha_facing_bet', rt: ['reference', 'omaha_facing_bet'], or: [[3, 412], [5, 0]] },
-    { seat: 2, actionOrdinal: ordinal, executed: 'call', hudReadInstants: [[3, 1_766_260_000_000]], workerShard: 3 }
+    {
+      r: 'omaha_facing_bet',
+      rt: ['reference', 'omaha_facing_bet'],
+      or: [
+        [3, 412],
+        [5, 0],
+      ],
+    },
+    {
+      seat: 2,
+      actionOrdinal: ordinal,
+      executed: 'call',
+      hudReadInstants: [[3, 1_766_260_000_000]],
+      workerShard: 3,
+    }
   );
   if (e === null) throw new Error('refused');
   return e;
@@ -124,21 +149,54 @@ describe('a stored decision record fits its row and counts what it cut', () => {
   it('A: the byte count is the one Postgres prints (pinned on the production database, 2026-12-20)', () => {
     // octet_length(<value>::jsonb::text), read 2026-12-20 on project kuklfnapbkmacvwxktbh
     const pinned: Array<[unknown, number]> = [
-      [{ gs: 1e-7, c: 1e21, b: -2.5e-8, x: 'é"\\\n', y: [], z: {}, n: null, t: true, f: false }, 134],
+      [
+        { gs: 1e-7, c: 1e21, b: -2.5e-8, x: 'é"\\\n', y: [], z: {}, n: null, t: true, f: false },
+        134,
+      ],
       [{ k: 'r100x', u: 'chips', c: -123456789.12, b: -987654321.98, ba: 'all_in' }, 84],
-      [[[0, 8_640_000_000_000], [1, 8_640_000_000_000]], 40],
+      [
+        [
+          [0, 8_640_000_000_000],
+          [1, 8_640_000_000_000],
+        ],
+        40,
+      ],
       [['ab', 'cd'], 12],
       [{ o: 9999, s: 15 }, 20],
       [{ gs: 0.99, sk: 1, w: 63, fb: 1 }, 39],
-      [Object.fromEntries(['o', 's', 'a', 'd', 'fb', 'r', 'rt', 'op', 'ev', 'hi', 'or', 'cs', 'gs', 'sk', 'w'].map((k) => [k, 1])), 129],
+      [
+        Object.fromEntries(
+          ['o', 's', 'a', 'd', 'fb', 'r', 'rt', 'op', 'ev', 'hi', 'or', 'cs', 'gs', 'sk', 'w'].map(
+            (k) => [k, 1]
+          )
+        ),
+        129,
+      ],
       [{ cut: 99999 }, 14],
     ];
     for (const [v, bytes] of pinned) expect(horseDecisionJsonbTextBytes(v)).toBe(bytes);
     // every field of the largest entry, as jsonb_each printed it
     const e = largestEntry(9999) as unknown as Record<string, unknown>;
-    const field: Record<string, number> = { a: 8, cs: 230, d: 7, ev: 708, fb: 1, gs: 4, hi: 305, o: 4, op: 640, or: 215, r: 98, rt: 1200, s: 2, sk: 1, w: 2 };
+    const field: Record<string, number> = {
+      a: 8,
+      cs: 230,
+      d: 7,
+      ev: 708,
+      fb: 1,
+      gs: 4,
+      hi: 305,
+      o: 4,
+      op: 640,
+      or: 215,
+      r: 98,
+      rt: 1200,
+      s: 2,
+      sk: 1,
+      w: 2,
+    };
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
-    for (const [k, bytes] of Object.entries(field)) expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
+    for (const [k, bytes] of Object.entries(field))
+      expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
     expect(horseDecisionJsonbTextBytes(e)).toBe(3539);
   });
 
@@ -147,7 +205,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     const row = horseDecisionRecordRow(HAND, META, pending(entries), ROSTER);
     expect(row).not.toBeNull();
     const d = row!.decisions;
-    expect(horseDecisionJsonbTextBytes(d)).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(horseDecisionJsonbTextBytes(d)).toBeLessThanOrEqual(
+      HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+    );
     const last = d[d.length - 1];
     expect(isMarker(last)).toBe(true);
     const kept = d.slice(0, -1);
@@ -160,7 +220,12 @@ describe('a stored decision record fits its row and counts what it cut', () => {
   it('C: 450 noted decisions: 400 kept in the list, 50 counted, the count survives the copy and reaches the row', () => {
     const list: PendingHorseDecisionRecord[] = [];
     for (let i = 0; i < 450; i++)
-      noteHorseDecisionRecord(list, 'h1', { r: 'reference' }, { seat: 1, actionOrdinal: i, executed: 'fold' });
+      noteHorseDecisionRecord(
+        list,
+        'h1',
+        { r: 'reference' },
+        { seat: 1, actionOrdinal: i, executed: 'fold' }
+      );
     expect(list.length).toBe(HORSE_DECISION_RECORDS_PER_HAND_MAX);
     expect(list[list.length - 1].cut).toBe(50);
     expect(list.slice(0, -1).every((p) => p.cut === undefined)).toBe(true);
@@ -171,10 +236,12 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     const last = row.decisions[row.decisions.length - 1];
     expect(isMarker(last)).toBe(true);
     expect(row.decisions.length - 1 + (last as { cut: number }).cut).toBe(450);
-    expect(horseDecisionJsonbTextBytes(row.decisions)).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(horseDecisionJsonbTextBytes(row.decisions)).toBeLessThanOrEqual(
+      HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+    );
   });
 
-  it('D: an ordinary hand (37 decisions of today\'s size) is stored exactly as before, with no marker', () => {
+  it("D: an ordinary hand (37 decisions of today's size) is stored exactly as before, with no marker", () => {
     const entries = Array.from({ length: 37 }, (_, i) => ordinaryEntry(i));
     const row = horseDecisionRecordRow(HAND, META, pending(entries), ROSTER)!;
     expect(row.decisions).toEqual(entries);
@@ -183,7 +250,12 @@ describe('a stored decision record fits its row and counts what it cut', () => {
 
   it('E: the writer counts cut decisions apart from written ones', async () => {
     resetHorseDecisionRecordsWriterForTest();
-    await writeHorseDecisionRecords(HAND, META, pending(Array.from({ length: 60 }, (_, i) => largestEntry(i))), ROSTER);
+    await writeHorseDecisionRecords(
+      HAND,
+      META,
+      pending(Array.from({ length: 60 }, (_, i) => largestEntry(i))),
+      ROSTER
+    );
     const t = horseDecisionRecordsTally() as unknown as Record<string, number>;
     expect(t.decisionsWritten).toBe(18);
     expect(t.decisionsCut).toBe(42);

@@ -20,7 +20,12 @@ import {
   HORSE_DECISION_RECORD_FIELD_PRESENCE,
 } from '../engine/HorseDecisionRecord.js';
 // @ts-expect-error a plain .mjs ops script, no types
-import { buildSql, declaredFields, judge, RECORD_SOURCE } from '../../../scripts/ops/horse-decision-record-readback.mjs';
+import {
+  buildSql,
+  declaredFields,
+  judge,
+  RECORD_SOURCE,
+} from '../../../scripts/ops/horse-decision-record-readback.mjs';
 
 type Field = { field: string; presence: string };
 const source = readFileSync(resolve(__dirname, '../../..', RECORD_SOURCE), 'utf8');
@@ -28,26 +33,51 @@ const fields = declaredFields(source) as Field[];
 
 describe('the record-field read-back reads every declared field', () => {
   it('A: the script reads exactly the declared fields, each with its class', () => {
-    expect(fields.map((f) => f.field).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
+    expect(fields.map((f) => f.field).sort()).toEqual(
+      [...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort()
+    );
     for (const f of fields)
-      expect(f.presence).toBe(HORSE_DECISION_RECORD_FIELD_PRESENCE[f.field as keyof typeof HORSE_DECISION_RECORD_FIELD_PRESENCE]);
-    expect(fields.filter((f) => f.presence === 'always').map((f) => f.field).sort()).toEqual(['a', 'o', 'or', 'r', 's', 'w']);
+      expect(f.presence).toBe(
+        HORSE_DECISION_RECORD_FIELD_PRESENCE[
+          f.field as keyof typeof HORSE_DECISION_RECORD_FIELD_PRESENCE
+        ]
+      );
+    expect(
+      fields
+        .filter((f) => f.presence === 'always')
+        .map((f) => f.field)
+        .sort()
+    ).toEqual(['a', 'o', 'or', 'r', 's', 'w']);
   });
 
   it('B: FAIL on a field at 0 (the Dec 19-20 build), WATCH under 99%, TOO FEW under the minimum, else PASS', () => {
     const all = (n: number, over: Record<string, number> = {}) =>
-      Object.fromEntries(fields.map((f) => [f.field, over[f.field] ?? (f.presence === 'always' ? n : 0)]));
+      Object.fromEntries(
+        fields.map((f) => [f.field, over[f.field] ?? (f.presence === 'always' ? n : 0)])
+      );
     // the build of Dec 20 1:00 PM (before #13805): or and w on no decision
-    const dec20 = judge(fields, { hands: 1362, decisions: 12000, fields: all(12000, { or: 0, w: 0 }) });
+    const dec20 = judge(fields, {
+      hands: 1362,
+      decisions: 12000,
+      fields: all(12000, { or: 0, w: 0 }),
+    });
     expect([dec20.verdict, dec20.exit]).toEqual(['FAIL', 11]);
     expect(judge(fields, { hands: 9379, decisions: 95110, fields: all(95110) }).exit).toBe(0);
-    expect(judge(fields, { hands: 900, decisions: 9000, fields: all(9000, { w: 8800 }) }).exit).toBe(10);
+    expect(
+      judge(fields, { hands: 900, decisions: 9000, fields: all(9000, { w: 8800 }) }).exit
+    ).toBe(10);
     expect(judge(fields, { hands: 10, decisions: 80, fields: all(80) }).exit).toBe(14);
   });
 
   it('C: one SELECT, counts only', () => {
-    const sql = buildSql(fields, Date.parse('2026-12-21T01:00:40Z'), Date.parse('2026-12-21T02:00:00Z')) as string;
-    expect(sql.startsWith('WITH r AS (SELECT decisions FROM public.ca_horse_decision_records')).toBe(true);
+    const sql = buildSql(
+      fields,
+      Date.parse('2026-12-21T01:00:40Z'),
+      Date.parse('2026-12-21T02:00:00Z')
+    ) as string;
+    expect(
+      sql.startsWith('WITH r AS (SELECT decisions FROM public.ca_horse_decision_records')
+    ).toBe(true);
     expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|ALTER|hand_id|user_id)\b/i);
     expect(sql).toMatch(/SELECT json_build_object\('hands'/);
   });

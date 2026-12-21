@@ -296,7 +296,9 @@ describe('every Horse decision keeps its record, and the record changes nothing'
     expect(horseDecisionTextHasCard('pf_branch:Jc Th')).toBe(true);
     // what survives is the honest part of the record
     expect((row!.decisions[0] as HorseDecisionRecordEntry).r).toBe('rule:omahaFacingBetEv');
-    expect((row!.decisions[0] as HorseDecisionRecordEntry).op).toEqual(['omahaFacingBetEv:call>fold']);
+    expect((row!.decisions[0] as HorseDecisionRecordEntry).op).toEqual([
+      'omahaFacingBetEv:call>fold',
+    ]);
     expect((row!.decisions[1] as HorseDecisionRecordEntry).r).toBe('unrecorded');
     expect((row!.decisions[1] as HorseDecisionRecordEntry).rt).toBeUndefined();
     expect(text).not.toContain(HORSE);
@@ -380,7 +382,9 @@ describe('every Horse decision keeps its record, and the record changes nothing'
       );
     expect(big.length).toBe(HORSE_DECISION_RECORDS_PER_HAND_MAX);
     const twice = horseDecisionRecordRow(HAND, META, [...list, ...list], ROSTER);
-    expect(new Set(twice!.decisions.map((d) => (d as HorseDecisionRecordEntry).o)).size).toBe(twice!.decisions.length);
+    expect(new Set(twice!.decisions.map((d) => (d as HorseDecisionRecordEntry).o)).size).toBe(
+      twice!.decisions.length
+    );
     expect(buildHorseDecisionRecordCore(null as never)).toEqual({ r: 'unrecorded' });
   });
 

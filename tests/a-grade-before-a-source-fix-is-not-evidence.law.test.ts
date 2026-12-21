@@ -18,7 +18,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { evaluatePreflight, parseAuthorityDocEvidence } from '../scripts/ops/horse-option-switch-lib.mjs';
+import {
+  evaluatePreflight,
+  parseAuthorityDocEvidence,
+} from '../scripts/ops/horse-option-switch-lib.mjs';
 import { resolveSourceFix } from '../scripts/ops/horse-option-switch.mjs';
 import {
   SOURCE_FIXES_FILE,
@@ -55,14 +58,22 @@ describe('a grade before a source fix is not evidence', () => {
     const users = (readdirSync(engine, { recursive: true }) as string[])
       .map((r) => r.split('\\').join('/'))
       .filter((f) => f.endsWith('.ts') && !/\.test\.ts$|\.d\.ts$/.test(f))
-      .filter((f) => /from\s+['"]\.{1,2}\/(?:[\w/]*\/)?HorseOmahaFieldDraws\.js['"]/.test(readFileSync(join(engine, f), 'utf8')))
+      .filter((f) =>
+        /from\s+['"]\.{1,2}\/(?:[\w/]*\/)?HorseOmahaFieldDraws\.js['"]/.test(
+          readFileSync(join(engine, f), 'utf8')
+        )
+      )
       .map((f) => `server/src/engine/${f}`);
-    expect([...fix.files].sort()).toEqual(['server/src/engine/HorseOmahaFieldDraws.ts', ...users].sort());
+    expect([...fix.files].sort()).toEqual(
+      ['server/src/engine/HorseOmahaFieldDraws.ts', ...users].sort()
+    );
   });
 
   it('C: no named option claims Evidence MET on a grade that does not post-date the fix', () => {
     const claims = named.filter(
-      (o) => parseAuthorityDocEvidence(read(doc(o))) === 'met' && gradePredatesFixReason(o, read(doc(o)), fixes) !== null
+      (o) =>
+        parseAuthorityDocEvidence(read(doc(o))) === 'met' &&
+        gradePredatesFixReason(o, read(doc(o)), fixes) !== null
     );
     expect(claims).toEqual([]);
   });
@@ -71,12 +82,23 @@ describe('a grade before a source fix is not evidence', () => {
     expect(named.length).toBe(7);
     for (const o of named) {
       const sf = resolveSourceFix(o, read);
-      expect(sf.reason, o).toMatch(/does not post-date the source fix omaha-field-draws-are-independent/);
+      expect(sf.reason, o).toMatch(
+        /does not post-date the source fix omaha-field-draws-are-independent/
+      );
       for (const state of ['on', 'on_shadow'])
-        expect(preflight(o, state, sf).failures.map((f) => f.code), `${o} ${state}`).toContain('GRADE_PREDATES_SOURCE_FIX');
-      expect(preflight(o, 'shadow', sf).failures.map((f) => f.code)).not.toContain('GRADE_PREDATES_SOURCE_FIX');
-      expect(preflight(o, 'shadow', sf).warnings.map((w) => w.code)).toContain('GRADE_PREDATES_SOURCE_FIX');
-      expect(preflight(o, 'on', sf, true).failures.map((f) => f.code)).not.toContain('GRADE_PREDATES_SOURCE_FIX');
+        expect(
+          preflight(o, state, sf).failures.map((f) => f.code),
+          `${o} ${state}`
+        ).toContain('GRADE_PREDATES_SOURCE_FIX');
+      expect(preflight(o, 'shadow', sf).failures.map((f) => f.code)).not.toContain(
+        'GRADE_PREDATES_SOURCE_FIX'
+      );
+      expect(preflight(o, 'shadow', sf).warnings.map((w) => w.code)).toContain(
+        'GRADE_PREDATES_SOURCE_FIX'
+      );
+      expect(preflight(o, 'on', sf, true).failures.map((f) => f.code)).not.toContain(
+        'GRADE_PREDATES_SOURCE_FIX'
+      );
     }
     // a fresh grade after the merge day admits it; one on the merge day or before does not
     const o = named[0];

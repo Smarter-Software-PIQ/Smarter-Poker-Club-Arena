@@ -9,18 +9,28 @@
 // merged. Used by scripts/ops/horse-option-switch.mjs (the switch's preflight) and
 // tests/a-grade-before-a-source-fix-is-not-evidence.law.test.ts.
 export const SOURCE_FIXES_FILE = 'docs/horse-source-fixes.json';
-const GRADED = /^- Graded-Code: sha256 [0-9a-f]{64}; files [^;]+; graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b/m;
+const GRADED =
+  /^- Graded-Code: sha256 [0-9a-f]{64}; files [^;]+; graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b/m;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The fixes of docs/horse-source-fixes.json, checked for shape (throws on a malformed file). */
 export function parseSourceFixes(text) {
   const j = JSON.parse(String(text));
   if (j?.schema !== 'horse-source-fixes/v1' || !Array.isArray(j.fixes))
-    throw new Error(`${SOURCE_FIXES_FILE}: expected schema horse-source-fixes/v1 with a fixes list`);
+    throw new Error(
+      `${SOURCE_FIXES_FILE}: expected schema horse-source-fixes/v1 with a fixes list`
+    );
   for (const f of j.fixes) {
     if (typeof f?.id !== 'string' || !Number.isInteger(f.pr) || !DATE.test(String(f.merged)))
-      throw new Error(`${SOURCE_FIXES_FILE}: a fix needs id, pr and merged (YYYY-MM-DD): ${JSON.stringify(f).slice(0, 120)}`);
-    if (!Array.isArray(f.files) || f.files.length === 0 || !Array.isArray(f.options) || f.options.length === 0)
+      throw new Error(
+        `${SOURCE_FIXES_FILE}: a fix needs id, pr and merged (YYYY-MM-DD): ${JSON.stringify(f).slice(0, 120)}`
+      );
+    if (
+      !Array.isArray(f.files) ||
+      f.files.length === 0 ||
+      !Array.isArray(f.options) ||
+      f.options.length === 0
+    )
       throw new Error(`${SOURCE_FIXES_FILE}: fix ${f.id} needs files and options`);
   }
   return j.fixes;

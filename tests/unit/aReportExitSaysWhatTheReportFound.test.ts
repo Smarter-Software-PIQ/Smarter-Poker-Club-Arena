@@ -28,7 +28,16 @@ const NODE_OR_SHELL = [1, 2, 9, 13, 126, 127];
 
 describe('a report exit says what the report found', () => {
   it('every code is distinct and none is a code Node or the shell gives by itself', () => {
-    const codes = [EXIT_CLEAN, EXIT_REPORT_FLAGS, EXIT_REPORT_ACT, EXIT_REPORT_INCOMPLETE, EXIT_REPORT_TOO_FEW, EXIT_USAGE, EXIT_FAILED, EXIT_DB_UNREACHABLE];
+    const codes = [
+      EXIT_CLEAN,
+      EXIT_REPORT_FLAGS,
+      EXIT_REPORT_ACT,
+      EXIT_REPORT_INCOMPLETE,
+      EXIT_REPORT_TOO_FEW,
+      EXIT_USAGE,
+      EXIT_FAILED,
+      EXIT_DB_UNREACHABLE,
+    ];
     expect(new Set(codes).size).toBe(codes.length);
     for (const c of codes) {
       expect(NODE_OR_SHELL).not.toContain(c);
