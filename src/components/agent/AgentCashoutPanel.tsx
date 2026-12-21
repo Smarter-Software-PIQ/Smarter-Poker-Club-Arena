@@ -54,6 +54,12 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { formatRelativeShort } from '@/lib/date';
+import { sumChips } from '../../utils/cashierAmount';
+import { formatWalletChips } from '../../utils/format';
+import {
+  fetchPlayerCashoutVerification,
+  type PlayerCashoutVerification,
+} from '../../lib/clubMinCashout';
 import { titleCase } from '../../utils/titleCase';
 import './AgentCashoutPanel.css';
 import { reportError } from '../../utils/errorReporter';
@@ -149,6 +155,13 @@ function AgentCashoutContent({
   const [processing, setProcessing] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
+  const [openVerifications, setOpenVerifications] = useState<ReadonlySet<string>>(() => new Set());
+  const [verificationLoading, setVerificationLoading] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [verificationData, setVerificationData] = useState<
+    Record<string, PlayerCashoutVerification | null>
+  >({});
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   /**
@@ -516,6 +529,40 @@ function AgentCashoutContent({
   const handleReject = (cashout: CashoutRequest, reason?: string) =>
     processCashout(cashout, 'reject', reason);
 
+  const handleToggleVerification = async (cashout: CashoutRequest) => {
+    const isOpen = openVerifications.has(cashout.id);
+    if (isOpen) {
+      setOpenVerifications((prev) => {
+        const next = new Set(prev);
+        next.delete(cashout.id);
+        return next;
+      });
+      return;
+    }
+    setOpenVerifications((prev) => new Set(prev).add(cashout.id));
+    if (
+      Object.prototype.hasOwnProperty.call(verificationData, cashout.id) ||
+      verificationLoading.has(cashout.id)
+    ) {
+      return;
+    }
+    setVerificationLoading((prev) => new Set(prev).add(cashout.id));
+    try {
+      const result = await fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId);
+      if (isCurrent()) {
+        setVerificationData((prev) => ({ ...prev, [cashout.id]: result }));
+      }
+    } finally {
+      if (isCurrent()) {
+        setVerificationLoading((prev) => {
+          const next = new Set(prev);
+          next.delete(cashout.id);
+          return next;
+        });
+      }
+    }
+  };
+
   if (loading || !rowsScope.current?.()) {
     return (
       <Frame
@@ -669,6 +716,67 @@ function AgentCashoutContent({
                   <strong>Note For Agent</strong>
                   <br />
                   {cashout.playerNote}
+                </div>
+              )}
+
+              <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                <button
+                  type="button"
+                  className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                  data-testid={`acp-verify-toggle-${cashout.id}`}
+                  onClick={() => void handleToggleVerification(cashout)}
+                >
+                  {openVerifications.has(cashout.id) ? 'Hide Breakdown' : 'Verified Breakdown'}
+                </button>
+              </div>
+
+              {openVerifications.has(cashout.id) && (
+                <div className="acp-verify" data-testid={`acp-verify-strip-${cashout.id}`}>
+                  {verificationLoading.has(cashout.id) ? (
+                    <span className="acp-verify-status">Loading Verified Breakdown...</span>
+                  ) : verificationData[cashout.id] ? (
+                    (() => {
+                      const v = verificationData[cashout.id]!;
+                      return (
+                        <div className="acp-verify-grid">
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Wallet</span>
+                            <span className="acp-verify-val">{formatWalletChips(v.wallet)}</span>
+                          </span>
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Cashable</span>
+                            <span className="acp-verify-val">{formatWalletChips(v.cashable)}</span>
+                          </span>
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Promo Locked</span>
+                            <span className="acp-verify-val">
+                              {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
+                            </span>
+                          </span>
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Play-Through</span>
+                            <span className="acp-verify-val">{Math.round(v.percent)}%</span>
+                          </span>
+                          <span className="acp-verify-cell">
+                            <span className="acp-verify-label">Pending Rakeback</span>
+                            <span className="acp-verify-val">
+                              {formatWalletChips(v.pendingRakeback)}
+                            </span>
+                          </span>
+                          {v.integrityHeld > 0 && (
+                            <span className="acp-verify-cell">
+                              <span className="acp-verify-label">Review Hold</span>
+                              <span className="acp-verify-val">
+                                {formatWalletChips(v.integrityHeld)}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <span className="acp-verify-status">Verified Breakdown Unavailable</span>
+                  )}
                 </div>
               )}
 

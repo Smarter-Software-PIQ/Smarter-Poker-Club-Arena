@@ -1,0 +1,120 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentIcmClocksAreSharedPerTable",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker icm24 2026-12-21 (big-field prize-pressure cost). Default off (read === true). No Limit Hold'em tournament decisions priced by Monte Carlo (more than 10 live): the Phase 7 utility's action estimator (and Phase 13 / continuation, which reuse its input) reads ONE table-shared clock population per table field snapshot, and the icmRisk survival premium (bubbleFactor without table indices) ONE all-player population per field size, instead of one population per deciding seat (the seed held the seat index: icm24 profile 8.4 Phase 7 builds and 7.6 icmRisk builds per hand, one per deciding seat, 4-5 ms of a 13.5 ms decision at 201-800 left). Same trial rule and caps (MC_MAX_TRIALS 1200, MC_MIN_TRIALS 96, MC_TARGET_CLOCK_DRAWS 240000), same exact path at 10 or fewer, same 60-player bluff limit (never holdemTournamentIcmCacheIsTableShared, never its 200 limit or hand snapshot pin). A decision changes only where the Monte Carlo clocks differ (measured noise 0.57% of big-field decisions over 4 clock seeds, n 10,712). Cash, PLO and every other phase untouched.",
+    "since": "2026-12-21",
+    "receipts": [
+      {
+        "key": "holdem_tournament_icm_clocks_shared_per_table_seen",
+        "consumer": "HorseLogic withIcmClocksSharedDecision (holdemTournamentIcmClocksAreSharedPerTable)",
+        "note": "a table-shared clock population served this NLH tournament decision (holdemTournamentIcmClocksAreSharedPerTable)",
+        "since": "2026-12-21"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_icm_clocks_shared_per_table_decided"]
+  },
+  "costLaw": "engine/aHoldemTournamentIcmClocksAreSharedPerTableIsFast.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["holdem_tournament_icm_clocks_shared_per_table_"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_icm_clocks_shared_per_table",
+      "seats": 6,
+      "stackBB": 17,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 2000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentIcmClocksAreSharedPerTable": true
+      },
+      "b": {}
+    }
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "decisionRecordIdentity": [
+        1,
+        "holdemTournamentIcmClocksAreSharedPerTable: the per-hand rule receipt is written only when the live decision has a record identity; reads the identity, decides nothing"
+      ]
+    }
+  }
+}

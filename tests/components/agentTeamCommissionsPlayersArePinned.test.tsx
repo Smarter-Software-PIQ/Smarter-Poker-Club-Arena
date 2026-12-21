@@ -1098,6 +1098,7 @@ describe("the player record's Cash Out Requested panel", () => {
       {
         "controls": [
           "button|Refresh",
+          "button|Verified Breakdown",
           "button|Approve Cashout (disabled)",
           "button|Reject (disabled)",
           "button|Send To Notice Board",
@@ -1108,12 +1109,14 @@ describe("the player record's Cash Out Requested panel", () => {
             "8h Ago",
             "18,400.50",
           ],
-          "hooks": [],
+          "hooks": [
+            "data-testid=acp-verify-toggle-req-1",
+          ],
         },
         "regions": [
           "h2||",
         ],
-        "text": "Cash Out Requested Pending Cashouts 1 Refresh King Fish 8h Ago 18,400.50 Chips Approve Cashout Reject Send To Notice Board Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player.",
+        "text": "Cash Out Requested Pending Cashouts 1 Refresh King Fish 8h Ago 18,400.50 Chips Verified Breakdown Approve Cashout Reject Send To Notice Board Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player.",
       }
     `);
   });

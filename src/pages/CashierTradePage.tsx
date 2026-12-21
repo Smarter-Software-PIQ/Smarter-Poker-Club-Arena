@@ -846,7 +846,7 @@ function CashierTradeWorkspace() {
   /** Claim Back list guard (launch audit 2026-10-09, P-03): bumped with the rest. */
   const reversibleSeqRef = useRef(0);
 
-  const [search, setSearch] = usePlayerPreference('CashierTradePage:search', '');
+  const [search, setSearch] = useState('');
   const rosterSearchRef = useRef<HTMLInputElement>(null);
   const [roleFilter, setRoleFilter] = usePlayerPreference('CashierTradePage:roleFilter', 'all');
   const [groupByRole, setGroupByRole] = usePlayerPreference('CashierTradePage:groupByRole', false);
@@ -861,7 +861,7 @@ function CashierTradeWorkspace() {
   const [visibleCount, setVisibleCount] = useState(25);
 
   const [records, setRecords] = useState<TradeRecordRow[]>([]);
-  const [recordQuery, setRecordQuery] = usePlayerPreference('CashierTradePage:recordQuery', '');
+  const [recordQuery, setRecordQuery] = useState('');
   const [recordDirection, setRecordDirection] = usePlayerPreference<'all' | 'in' | 'out'>(
     'CashierTradePage:recordDirection',
     'all'

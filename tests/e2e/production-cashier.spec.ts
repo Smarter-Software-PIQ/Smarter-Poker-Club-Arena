@@ -1462,7 +1462,7 @@ test.describe('Production Cashier Certification', () => {
     expect(money.club_promo_wallet).not.toBeNull();
     const expectedPromo = Number(money.club_promo_wallet);
     expect(Number.isFinite(expectedPromo)).toBe(true);
-    const promoDialog = page.getByRole('dialog', { name: 'PROMO WALLET Cashier', exact: true });
+    const promoDialog = page.getByRole('dialog', { name: 'Promo Wallet Cashier', exact: true });
     const promoFigure = promoDialog.locator('.cbc-bank strong');
     const printedPromo = expectedPromo.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -1503,7 +1503,7 @@ test.describe('Production Cashier Certification', () => {
     const ownNumber = String(ownRows[0].player_number || '');
     expect(typeof ownName === 'string' && ownName.trim().length > 0).toBe(true);
     expect(ownNumber).toMatch(/^\d+$/);
-    const agentDialog = page.getByRole('dialog', { name: 'AGENT WALLET Cashier', exact: true });
+    const agentDialog = page.getByRole('dialog', { name: 'Agent Wallet Cashier', exact: true });
     await agentDialog.getByRole('tab', { name: 'Claim Back', exact: true }).click();
     const ownWalletRead = page.waitForResponse(
       (response) =>

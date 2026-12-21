@@ -246,7 +246,10 @@ export function UnionWalletModal({
   const isMounted = useIsMounted();
   const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   useEffect(() => {
-    if (!isOpen) setOwnerClaimsAutoExpand(0);
+    if (!isOpen) {
+      setOwnerClaimsAutoExpand(0);
+      setSearch('');
+    }
   }, [isOpen]);
   const [mode, setMode] = useState<Mode>('send');
   /** The amount sheet over the desk: open for a send or a pull, else closed. */

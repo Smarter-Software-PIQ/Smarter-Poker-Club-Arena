@@ -285,7 +285,7 @@ export default function RakeSnapshotPanel({
     (savedScope === 'club' && clubCrumb)
       ? savedScope
       : available[0];
-  const [search, setSearch] = usePlayerPreference('rakeSnapshot.search', '', preferenceContext);
+  const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = usePlayerPreference<RakeSortKey>(
     'rakeSnapshot.sort',
