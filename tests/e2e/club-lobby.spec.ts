@@ -20,7 +20,7 @@ import { lobbyTabLabel } from './support/lobbyGameTabs';
  * SIGNED OUT this file skips, exactly like the other authenticated specs:
  * expectRoute() calls test.skip() the moment it lands on /auth.
  */
-import { test, expect, type Page, type Response } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Response } from '@playwright/test';
 import { expectRoute } from './routes/utils';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
@@ -338,6 +338,92 @@ test.describe('Club lobby', () => {
     ).toBeLessThan(4);
   });
 });
+
+// The production suite owns an authenticated, isolated account. Follow the
+// public controls and the real Hub host. Never enter a table or claim an offer.
+for (const width of [390, 1440]) {
+  test.describe(`Poker Tutorial At ${width}px`, () => {
+    const mobile = width === 390;
+    test.use({
+      viewport: { width, height: mobile ? 844 : 900 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+
+    test(`Watch Tutorial, install guides and Club Promotions at ${width}px`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const press = (button: Locator) => (mobile ? button.tap() : button.click());
+      const dialog = page.getByRole('dialog', { name: 'Poker Arena Tutorial', exact: true });
+      const skip = dialog.getByRole('button', { name: 'Skip Tour', exact: true });
+      const host = page.locator('[data-first-table]');
+      const promotions = page.getByTestId('club-lobby-promotions-pill');
+      const offer = diamondEntryRead(page);
+      await page.addLocatorHandler(
+        dialog,
+        async () => {
+          await press(skip);
+          await expect(host).toHaveCount(0, { timeout: 10_000 });
+        },
+        { times: 1 }
+      );
+      await page.goto(LOBBY, { waitUntil: 'domcontentloaded' });
+      await prepareCashLobbyActions(page);
+      await expect(promotions).toBeVisible({ timeout: 45_000 });
+      await settleDiamondSpinsOffer(page, offer);
+      await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
+      const watch = page.getByRole('button', { name: 'Watch Tutorial', exact: true });
+      await expect(watch).toBeInViewport();
+      await page.removeLocatorHandler(dialog);
+      const writes: string[] = [];
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (
+          path === '/api/hub/claim-tutorial' ||
+          /\/(fn_cash_game_join|atomic_table_buyin|fn_lightning_join|fn_lightning_buy_in)$/.test(
+            path
+          )
+        )
+          writes.push(path);
+      });
+      const before = page.url();
+      await press(watch);
+      await expect(skip).toBeInViewport({ timeout: 25_000 });
+      await expect(host).toHaveCount(1);
+      await press(skip);
+      await expect(host).toHaveCount(0, { timeout: 10_000 });
+      await expect(page).toHaveURL(before);
+      const watchInstall = async (platform: 'iPhone' | 'Android') => {
+        const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
+        const choice = guide.getByRole('button', { name: platform, exact: true });
+        await expect(choice).toBeInViewport();
+        expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        await press(choice);
+        const lesson = page.getByRole('dialog', {
+          name: platform + ' Web App Tutorial',
+          exact: true,
+        });
+        const skipGuide = lesson.getByRole('button', { name: 'Skip Tour', exact: true });
+        await expect(skipGuide).toBeInViewport({ timeout: 25_000 });
+        await expect(host).toHaveCount(1);
+        await press(skipGuide);
+        await expect(host).toHaveCount(0, { timeout: 10_000 });
+      };
+      await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
+      await watchInstall(mobile ? 'iPhone' : 'Android');
+      await expect(page).toHaveURL(before);
+      await expect(promotions).toContainText('View Offers And Bonuses');
+      await press(promotions);
+      await expect(page).toHaveURL((url) => url.pathname.endsWith(`/clubs/${CLUB_ID}/promotions`));
+      await expect(page.getByRole('region', { name: 'Club Offers', exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      const offers = page.url();
+      await watchInstall(mobile ? 'Android' : 'iPhone');
+      await expect(page).toHaveURL(offers);
+      expect(writes).toEqual([]);
+    });
+  });
+}
 
 // This is the ordinary must-move game, distinct from Lightning. Read only:
 // opening a card and refreshing it must never admit a player or buy chips.

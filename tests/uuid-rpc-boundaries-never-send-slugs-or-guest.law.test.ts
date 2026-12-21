@@ -32,6 +32,7 @@ import {
   PRIME_TIME_CLOSED,
   fetchLightningPrimeTime,
   isLightningClubUuid,
+  resolveLightningClubUuid,
 } from '../src/lightning/lightningPrimeTime';
 import { fetchTournamentResult } from '../src/services/tournamentResult';
 
@@ -44,11 +45,13 @@ afterEach(() => {
 });
 
 describe('UUID RPC & query boundaries never send route slugs or guest sentinels', () => {
-  it('fetchLightningPrimeTime rejects slugs without calling Supabase or reportError, and accepts valid UUIDs', async () => {
+  it('fetchLightningPrimeTime resolves known slugs to UUID, rejects unknown slugs without calling Supabase or reportError, and accepts valid UUIDs', async () => {
     const validUuid = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
     expect(isLightningClubUuid(validUuid)).toBe(true);
-    for (const bad of ['kings-club', 'midway-union', 'poker-club-3be9560c-80638', '', '   ']) {
+    expect(resolveLightningClubUuid('kings-club')).toBe(validUuid);
+    for (const bad of ['midway-union', 'poker-club-3be9560c-80638', 'not-a-uuid', '', '   ']) {
       expect(isLightningClubUuid(bad)).toBe(false);
+      expect(resolveLightningClubUuid(bad)).toBeNull();
       const res = await fetchLightningPrimeTime(bad);
       expect(res).toEqual(PRIME_TIME_CLOSED);
     }
@@ -56,9 +59,14 @@ describe('UUID RPC & query boundaries never send route slugs or guest sentinels'
     expect(reportError).not.toHaveBeenCalled();
 
     rpc.mockResolvedValueOnce({ data: { in_window: false, games: [] }, error: null });
-    await fetchLightningPrimeTime(validUuid);
+    await fetchLightningPrimeTime('kings-club');
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: validUuid });
+
+    rpc.mockResolvedValueOnce({ data: { in_window: false, games: [] }, error: null });
+    await fetchLightningPrimeTime(validUuid);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenLastCalledWith('fn_lightning_prime_time_lobby', { p_club_id: validUuid });
   });
 
   it('ClubHomePage passes resolved club.id (UUID) to LightningPrimeTimeBanner', () => {

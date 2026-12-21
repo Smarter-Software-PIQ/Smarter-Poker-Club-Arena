@@ -12,8 +12,9 @@
  * Once per browser session: a player who backs out of the join page to look
  * around is not pushed into it again.
  */
-import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import PokerTutorial from '../navigation/PokerTutorial';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { getPendingClubInvite } from '../../services/ClubInviteService';
 import { reportError } from '../../utils/errorReporter';
 
@@ -21,6 +22,11 @@ export const PENDING_INVITE_SHOWN_KEY = 'sp-pending-invite-forwarded';
 
 export default function PendingInviteForward() {
   const navigate = useNavigate();
+  const { search, hash } = useLocation();
+  // A join/create link consumes its query before the invitation read finishes.
+  // Remember that intent so the tutorial cannot displace the requested action.
+  const [plainArrival] = useState(!search && !hash);
+  const [inviteCleared, setInviteCleared] = useState(false);
 
   useEffect(() => {
     // Once per browser session, and only spent on a real answer: the database
@@ -28,7 +34,10 @@ export default function PendingInviteForward() {
     // read tries again on the next visit. The key is shared with the World
     // Hub's forwarder on the same origin, so neither bounces a player back.
     try {
-      if (window.sessionStorage.getItem(PENDING_INVITE_SHOWN_KEY)) return;
+      if (window.sessionStorage.getItem(PENDING_INVITE_SHOWN_KEY)) {
+        setInviteCleared(true);
+        return;
+      }
     } catch {
       /* storage unavailable: still forward once for this mount */
     }
@@ -36,11 +45,18 @@ export default function PendingInviteForward() {
     getPendingClubInvite()
       .then((pending) => {
         try {
-          window.sessionStorage.setItem(PENDING_INVITE_SHOWN_KEY, pending ? pending.clubId : 'checked');
+          window.sessionStorage.setItem(
+            PENDING_INVITE_SHOWN_KEY,
+            pending ? pending.clubId : 'checked'
+          );
         } catch {
           /* ignore */
         }
-        if (!alive || !pending) return;
+        if (!alive) return;
+        if (!pending) {
+          setInviteCleared(true);
+          return;
+        }
         navigate(pending.inAppPath);
       })
       .catch((err) => reportError(err, 'PendingInviteForward.read'));
@@ -49,5 +65,5 @@ export default function PendingInviteForward() {
     };
   }, [navigate]);
 
-  return null;
+  return plainArrival && inviteCleared ? <PokerTutorial club={false} /> : null;
 }

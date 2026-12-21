@@ -175,8 +175,10 @@ describe('the banner shows only what the server says is running, 17:00 to 23:00'
     rpc.mockResolvedValue({ data: OPEN, error: null });
     const onJoin = vi.fn();
 
-    // A URL slug like "kings-club" must NEVER hit fn_lightning_prime_time_lobby (22P02).
-    const slugRender = render(<LightningPrimeTimeBanner clubId="kings-club" onJoin={onJoin} />);
+    // An unknown URL slug like "poker-club-3be9560c-80638" must NEVER hit fn_lightning_prime_time_lobby (22P02).
+    const slugRender = render(
+      <LightningPrimeTimeBanner clubId="poker-club-3be9560c-80638" onJoin={onJoin} />
+    );
     await act(async () => {
       await Promise.resolve();
     });

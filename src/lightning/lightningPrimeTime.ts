@@ -10,6 +10,7 @@
  * (ends_at, read with serverNow()), and decides when to ask again.
  */
 import { supabase } from '../lib/supabase';
+import { resolveKnownClubUUIDSync } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
 
 export interface PrimeTimeGame {
@@ -108,18 +109,27 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
 }
 
-const CLUB_UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CLUB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** fn_lightning_prime_time_lobby takes p_club_id uuid; slugs like "kings-club" always 22P02. */
+/** fn_lightning_prime_time_lobby takes p_club_id uuid; raw slugs always 22P02. */
 export function isLightningClubUuid(value: unknown): value is string {
   return typeof value === 'string' && CLUB_UUID_RE.test(value.trim());
 }
 
+/** Resolve known slugs (e.g. "kings-club") to UUID, rejecting any remaining non-UUID slug. */
+export function resolveLightningClubUuid(clubId: unknown): string | null {
+  if (typeof clubId !== 'string') return null;
+  const trimmed = clubId.trim();
+  if (!trimmed) return null;
+  const resolved = resolveKnownClubUUIDSync(trimmed) ?? trimmed;
+  return isLightningClubUuid(resolved) ? resolved.trim() : null;
+}
+
 export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTimeState> {
-  if (!isLightningClubUuid(clubId)) return PRIME_TIME_CLOSED;
+  const resolvedClubId = resolveLightningClubUuid(clubId);
+  if (!resolvedClubId) return PRIME_TIME_CLOSED;
   const { data, error } = await supabase.rpc('fn_lightning_prime_time_lobby', {
-    p_club_id: clubId.trim(),
+    p_club_id: resolvedClubId,
   });
   if (error) {
     reportError(error, 'lightningPrimeTime.fetch');
