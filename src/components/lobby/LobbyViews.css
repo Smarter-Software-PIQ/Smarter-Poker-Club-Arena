@@ -16,7 +16,8 @@
   max-width: 1100px;
   padding-bottom: calc(100px + env(safe-area-inset-bottom));
 }
-.arena-workspace[data-lobby-view] .arena-workspace-mast {
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast:not(:where([data-layout='player-management'])) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: clamp(112px, 23vw, 174px);
@@ -27,14 +28,18 @@
   box-shadow: none;
   align-items: stretch;
 }
-.arena-workspace[data-lobby-view] .arena-workspace-mast::before,
-.arena-workspace[data-lobby-view] .arena-workspace-mast::after,
 .arena-workspace[data-lobby-view]
-  .arena-workspace-mast
+  .arena-workspace-mast:not(:where([data-layout='player-management']))::before,
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast:not(:where([data-layout='player-management']))::after,
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast:not(:where([data-layout='player-management']))
   > :is(.arena-mast-medallion, .arena-mast-panorama) {
   display: none;
 }
-.arena-workspace[data-lobby-view] .arena-mast-lettering {
+.arena-workspace[data-lobby-view]
+  :where(.arena-workspace-mast:not([data-layout='player-management']))
+  .arena-mast-lettering {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr minmax(40%, auto) minmax(22%, auto);
@@ -42,7 +47,10 @@
   padding: 0;
   width: 100%;
 }
-.arena-workspace[data-lobby-view] .arena-mast-lettering > span {
+.arena-workspace[data-lobby-view]
+  :where(.arena-workspace-mast:not([data-layout='player-management']))
+  .arena-mast-lettering
+  > span {
   align-self: end;
   margin: 8px 14% 0 28%;
   color: #8ce8ff;
@@ -50,7 +58,10 @@
   font: 900 clamp(12px, 3cqi, 16px)/1.2 var(--lobby-font);
   letter-spacing: 0.14em;
 }
-.arena-workspace[data-lobby-view] .arena-mast-lettering > h1 {
+.arena-workspace[data-lobby-view]
+  :where(.arena-workspace-mast:not([data-layout='player-management']))
+  .arena-mast-lettering
+  > h1 {
   margin: 4px 14% 7px 28%;
   width: auto;
   font: 900 clamp(20px, 6.3cqi, 40px)/1.03 var(--lobby-font);
@@ -58,7 +69,10 @@
   transform: skew(-9deg);
   text-wrap: balance;
 }
-.arena-workspace[data-lobby-view] .arena-mast-lettering > small {
+.arena-workspace[data-lobby-view]
+  :where(.arena-workspace-mast:not([data-layout='player-management']))
+  .arena-mast-lettering
+  > small {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -70,18 +84,28 @@
   color: var(--lobby-signal);
   font: 700 clamp(12px, 2.8cqi, 15px)/1.15 var(--lobby-font);
 }
-.arena-workspace[data-lobby-view] .arena-mast-lettering > small > span + span {
+.arena-workspace[data-lobby-view]
+  :where(.arena-workspace-mast:not([data-layout='player-management']))
+  .arena-mast-lettering
+  > small
+  > span
+  + span {
   color: #c8dfef;
   text-align: right;
 }
-.arena-workspace[data-lobby-view] .arena-workspace-mast > .ca-page-help {
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast:not(:where([data-layout='player-management']))
+  > .ca-page-help {
   width: 44px;
   height: 44px;
   top: 1px;
   right: 4px;
   padding: 7px;
 }
-.arena-workspace[data-lobby-view] .arena-workspace-mast > .ca-page-help img {
+.arena-workspace[data-lobby-view]
+  .arena-workspace-mast:not(:where([data-layout='player-management']))
+  > .ca-page-help
+  img {
   width: 30px;
   height: 30px;
 }

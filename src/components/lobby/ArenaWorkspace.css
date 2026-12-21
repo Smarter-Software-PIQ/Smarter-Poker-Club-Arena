@@ -342,7 +342,6 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
-.arena-workspace .arena-mast-size-title,
 .arena-workspace .arena-workspace-mast h1 {
   display: block;
   margin: 3px 0 4px;
@@ -372,13 +371,18 @@
     sans-serif;
 }
 
+/* Player Management and its subpages share the directory's spade and rim. */
+.arena-workspace .arena-workspace-mast[data-layout='player-management'] {
+  min-height: 0;
+  height: clamp(90px, 26.5vw, 142px);
+  padding: 0;
+  background: #02060b;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+}
 .arena-workspace-mast[data-layout='player-management']::before,
 .arena-workspace-mast[data-layout='player-management']::after {
   content: none;
-}
-.arena-workspace-mast[data-layout='player-management'] > .arena-mast-medallion,
-.arena-mast-size-guide {
-  visibility: hidden;
 }
 .arena-mast-split {
   position: absolute;
@@ -388,53 +392,46 @@
   display: grid;
   align-items: center;
 }
-.arena-mast-split::before {
+.arena-workspace .arena-mast-split::before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: -4% auto auto -1%;
   z-index: -1;
-  box-sizing: border-box;
-  border: 1px solid transparent;
-  /* Only the empty felt stretches. The 424px portrait panel and 18px right
-     edge keep the artwork's original proportions at every header height. */
-  border-image: url('./console-art/player-management-split.webp') 0 18 0 424 fill / 0 4.97cqh 0
-    117.13cqh stretch;
+  width: min(100%, 370cqh);
+  height: 134%;
+  background: url('./console-art/membership-obsidian-spade.webp') center/100% 100%;
+  mask-image:
+    linear-gradient(90deg, black 70%, transparent 100%),
+    linear-gradient(180deg, transparent 3%, black 6% 70%, transparent 74%);
+  mask-composite: intersect;
 }
 .arena-workspace .arena-mast-split .arena-mast-lettering {
   container-type: inline-size;
-  margin-inline: 118cqh clamp(10px, 2.4cqw, 32px);
+  margin-inline: min(29%, 110cqh) 39px;
   padding: 0;
 }
-@container (max-width: 520px) {
-  .arena-mast-split .arena-mast-lettering {
-    position: relative;
-    top: clamp(0px, calc(65px - 50cqh), 14px);
-  }
-}
 .arena-workspace .arena-mast-split .arena-mast-lettering > span {
-  color: #75d5fc;
-  font-size: clamp(10px, 4.6cqi, 18px);
-  font-style: italic;
-  letter-spacing: 0.12em;
-  max-width: calc(100% - 48px);
+  max-width: 100%;
+  color: #74dfff;
+  font:
+    750 10px/1.25 Inter,
+    sans-serif;
+  letter-spacing: 0.21em;
 }
 .arena-workspace .arena-mast-split h1 {
   margin: 4px 0 0;
   white-space: nowrap;
   overflow-wrap: normal;
-  font-size: clamp(12px, 10.2cqi, min(39cqh, 56px));
-  letter-spacing: -0.035em;
+  font:
+    italic 900 clamp(14px, 11cqi, 36px)/1.1 'Roboto Condensed',
+    sans-serif;
+  letter-spacing: -0.025em;
   color: #e9f0f6;
-  background: linear-gradient(#fff 17%, #dce2e7 45%, #a2aebc 72%, #f5f8fa);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
   text-shadow: none;
   filter: drop-shadow(0 1px 1px #000);
 }
 @media (forced-colors: active) {
   .arena-workspace .arena-mast-split h1 {
-    -webkit-text-fill-color: CanvasText;
     filter: none;
   }
   .arena-workspace .arena-workspace-mast h1 {
