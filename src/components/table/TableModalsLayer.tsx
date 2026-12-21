@@ -495,6 +495,7 @@ export interface TableModalsLayerProps {
     walletBalance: number;
     endsAtMs: number | null;
     timeRemaining: number;
+    isFreeBuy?: boolean;
   };
   /** Optional hoisted add-on break notice from TablePage (avoids duplicate hook subscription). */
   addOnBreakNotice?: ReturnType<typeof useTournamentAddOnBreak>;
@@ -1608,6 +1609,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           onPlayDiamonds={onPlayDiamonds}
           onTopUpAccount={onTopUpAccount}
           tournamentId={tournamentId ?? null}
+          isFreeBuy={addOnPeriod.isFreeBuy === true}
         />
       )}
 

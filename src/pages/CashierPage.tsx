@@ -403,6 +403,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     cashoutConfirm.show && isCashoutStartCurrent(cashoutConfirm.start ?? null);
   const [showCashoutModal, setShowCashoutModal] = useState(false);
   const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
+  const [pendingRakeback, setPendingRakeback] = useState<number>(0);
 
   // Send confirmation for high-value transfers (≥10K)
   const [sendConfirm, setSendConfirm] = useState<{
@@ -624,6 +625,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     setCashoutConfirm({ show: false, value: 0 });
     setShowCashoutModal(false);
     setClubMinCashout(null);
+    setPendingRakeback(0);
     setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
     setLoadingContext(true);
     setContextError(null);
@@ -685,6 +687,39 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     if (!clubId || !user?.id) return;
     loadPendingCashouts();
   }, [clubId, user?.id, action, isCashoutCurrent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Read-only pending weekly rakeback total so cash-out views keep it separate from cashable chips.
+  useEffect(() => {
+    if ((action !== 'cashout' && !showCashoutModal) || tableId || !user?.id || !resolvedClubId)
+      return;
+    let active = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('rakeback_periods')
+          .select('rakeback_earned')
+          .eq('user_id', user.id)
+          .eq('club_id', resolvedClubId)
+          .eq('status', 'pending')
+          .limit(50);
+        if (!active || !isMounted.current) return;
+        if (error) {
+          reportError(error, 'CashierPage.loadPendingRakeback');
+          return;
+        }
+        const total = (Array.isArray(data) ? data : []).reduce((sum, row) => {
+          const earned = Number((row as { rakeback_earned?: unknown })?.rakeback_earned);
+          return Number.isFinite(earned) && earned > 0 ? sum + earned : sum;
+        }, 0);
+        setPendingRakeback(Math.round(total * 100) / 100);
+      } catch (err) {
+        reportError(err, 'CashierPage.loadPendingRakeback');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [action, showCashoutModal, tableId, user?.id, resolvedClubId, isMounted]);
 
   // NOTE: WALLET_REFRESHED is handled by the combined subscriber at line ~710
   // (removed duplicate subscription that was here)
@@ -3442,6 +3477,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                       )}
                     </div>
                   )}
+                  {action === 'cashout' && !tableId && pendingRakeback > 0 && (
+                    <div className="sc-copy sc-ink--muted" data-testid="cashier-pending-rakeback">
+                      Pending Weekly Rakeback: {formatWalletChips(pendingRakeback)} (Not Yet
+                      Credited To Wallet)
+                    </div>
+                  )}
 
                   <div className={styles.formGroup} hidden={tableRouteOnly}>
                     <label className="sc-label sc-ink--blue" htmlFor="cashier-amount">
@@ -3718,6 +3759,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           // Per-club chips, matching what request-cashout.js actually checks.
           currentBalance={myClubChips}
           minCashout={clubMinCashout}
+          pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
           onComplete={() => {
             loadBalances(user.id);
             loadPendingCashouts();

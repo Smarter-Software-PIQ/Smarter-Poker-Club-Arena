@@ -29,6 +29,7 @@ import {
   MIDWAY_MTT_SERVER_UPDATE_POPUP_MESSAGE,
   readTournamentStartHoldStatus,
 } from './useTournamentStartHold';
+import { isFreerollTournamentLike } from '../lib/freerollPromoDisclosure';
 
 /**
  * How hard we look for the seat the server was meant to give us.
@@ -94,6 +95,8 @@ export interface RegisterTournamentParams {
    */
   club_id?: string | null;
   union_id?: string | null;
+  free_buy?: boolean | null;
+  tournament_type?: string | null;
 }
 
 export function useTournamentRegistration(onHold?: () => void) {
@@ -243,6 +246,18 @@ export function useTournamentRegistration(onHold?: () => void) {
         tournamentTicketId: entryTicket?.id ?? null,
         promoChipBuyIn: entryTicket?.promoChipBuyIn === true,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
+        isFreeroll: isFreerollTournamentLike({
+          buy_in_amount: t.buy_in_amount,
+          free_buy:
+            t.free_buy ??
+            (t.artworkTournament as { free_buy?: boolean | null } | undefined)?.free_buy ??
+            (ticketBook?.applies ? true : null),
+          tournament_type:
+            t.tournament_type ??
+            (t.artworkTournament as { tournament_type?: string | null } | undefined)
+              ?.tournament_type ??
+            null,
+        }),
       });
       if (!confirmed) {
         registeringRef.current = false;

@@ -111,6 +111,7 @@ class Fake(BaseHTTPRequestHandler):
                 "unsubscribe": "fn_lead_capture_unsubscribe",
                 "stats": "fn_lead_capture_stats",
                 "welcome_claim": "fn_lead_capture_welcome_claim",
+                "welcome_unclaim": "fn_lead_capture_welcome_unclaim",
                 "bounce": "fn_lead_capture_bounce",
                 "day_status": "fn_lead_capture_day_status",
                 "followup_due": "fn_lead_capture_followup_due",
@@ -161,6 +162,10 @@ def rpc(self, fn, a):
         return self.reply(200, {"result": {"leads": len(c), "on_list": sum(D["list"].get(norm(x["p_email"])) is True for x in c),
                                 "unsubscribed": sum(D["list"].get(norm(x["p_email"])) is False for x in c),
                                 "no_email": sum(norm(x["p_email"]) is None for x in c), "with_account": len(D.get("accounts", {}))}})
+    if fn == "fn_lead_capture_welcome_unclaim":
+        lid = a.get("p_lead_id")
+        D.setdefault("welcomed", set()).discard(lid)
+        return self.reply(200, {"result": True})
     if fn == "fn_lead_capture_welcome_claim":
         lid = a.get("p_lead_id")
         if lid in D.get("welcomed", set()):
@@ -1298,5 +1303,61 @@ assert lw.signup_link_problem(cfg_ua) is None
 ua_srv.shutdown()
 assert ua_seen and "bot" in ua_seen[0].lower() and lw.VERSION in ua_seen[0], ua_seen
 ok("signup_link_problem sends a versioned bot User-Agent so /i/ZG9YGMZ click_count is never inflated")
+
+# 49 v7.3 selftest passes under FAST_LEAD_FETCH=on (even right after a recent test_leads check)
+fresh()
+S.update(leads=[lead(4901, "Existing Real", "real49@gmail.com")], tests=[lead(4902, "Old Test", "t@fb.com", ad=None)])
+run("once", FAST_LEAD_FETCH="on")
+st_out = run("selftest", FAST_LEAD_FETCH="on")
+assert "Lead watcher self-test PASSED" in st_out and "SELF-TEST PASSED" in (Path(home) / "selftest_result.txt").read_text(), st_out
+ok("selftest succeeds under FAST_LEAD_FETCH=on even immediately after a normal check")
+
+# 50 v7.3 welcome_unclaim releases DB claim on SMTP failure so lead retries cleanly instead of permanently burning claim
+fresh()
+S.update(leads=[lead(5001, "Retry Welcome", "retry50@gmail.com")], tests=[], mail=[])
+db_env = dict(MAILENV, SUPABASE_URL=f"http://127.0.0.1:{srv.server_port}", SUPABASE_PUBLISHABLE_KEY="pk", LEAD_SYNC_KEY=SYNC_KEY, LIST_SYNC="on")
+run("once", **dict(db_env, SMTP_PORT="1"))
+assert S["mail"] == [] and "5001" not in S["db"]["welcomed"], f"failed SMTP must unclaim 5001, got {S['db']['welcomed']}"
+run("once", **db_env)
+assert [m[0] for m in S["mail"]] == ["retry50@gmail.com"], S["mail"]
+ok("SMTP failure calls welcome_unclaim so leads retry cleanly when mail recovers instead of burning the claim")
+
+# 51 v7.3 IMAP hardening: multi-line STOP + HTML-only STOP honored, 4xx delay DSN never permanently suppresses, checks.log masks email PII
+ml_stop = email.message_from_bytes(reply_mail("ml@example.com", "Re: Welcome", "Hi there,\nPlease unsubscribe me from these emails."), policy=email.policy.default)
+assert lw.wants_stop(ml_stop) is True
+html_stop = email.message_from_string("From: h@example.com\r\nSubject: Re: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<div>Hello</div><div>Please remove me</div>", policy=email.policy.default)
+assert lw.wants_stop(html_stop) is True
+delay_dsn = email.message_from_string("From: mailer-daemon@mx.example\r\nSubject: Delivery Status Notification (Delay)\r\nContent-Type: text/plain\r\n\r\nAction: delayed\r\nStatus: 4.4.1\r\nFinal-Recipient: rfc822; validlead@gmail.com\r\nDelivery is delayed, will keep trying.\r\n", policy=email.policy.default)
+assert lw.extract_bounced_email(delay_dsn, "mailer-daemon@mx.example") is None
+hard_dsn = email.message_from_string("From: mailer-daemon@mx.example\r\nSubject: Delivery Status Notification (Failure)\r\nContent-Type: text/plain\r\n\r\nAction: failed\r\nStatus: 5.1.1\r\nFinal-Recipient: rfc822; deadaddr@gmail.com\r\n550 User unknown.\r\n", policy=email.policy.default)
+assert lw.extract_bounced_email(hard_dsn, "mailer-daemon@mx.example") == "deadaddr@gmail.com"
+assert "secret@gmail.com" not in lw._mask_email("secret@gmail.com") and "@gmail.com" in lw._mask_email("secret@gmail.com")
+ok("multi-line and HTML-only STOP opt-outs work, 4xx delay DSNs never suppress valid leads, and checks.log masks emails")
+
+# 52 v7.3 parse_alert_log_lead strips quality badges from Phone, last_check_time ignores WATCHDOG/skipped lines and respects CST/CDT fold
+fresh()
+Path(home, "alerts.log").write_text("[lead 5201] logged now\nName: Intl Lead\nPhone: +441234567890 [Intl Phone (+441...)]\nEmail: intl@example.com\nAd: Ad X\n\n")
+prev_home = lw.HOME
+lw.HOME = Path(home)
+try:
+    parsed_log = lw.parse_alert_log_lead("5201")
+    assert parsed_log["phone"] == "+441234567890", parsed_log
+    Path(home, "checks.log").write_text(
+        "2026-11-01 01:30:00 CST | ok | forms 1 | leads found 0 | new 0 | alerted 0\n"
+        "2026-11-01 01:35:00 CST | skipped: the previous check is still running\n"
+        "2026-11-01 01:40:00 CST | WATCHDOG: test\n"
+    )
+    lct = lw.last_check_time()
+    assert lct is not None and lct.minute == 30 and lct.fold == 1, lct
+finally:
+    lw.HOME = prev_home
+ok("parse_alert_log_lead strips phone quality badges, and last_check_time handles DST CST fold=1 while ignoring WATCHDOG/skipped lines")
+
+# 53 v7.3 personal_signup_url called once per lead (cached for welcome email)
+fresh()
+S.update(leads=[lead(5301, "Once Mint", "once53@gmail.com")], tests=[], mail=[])
+run("once", **dict(db_env, PREFILL_LINK_API=f"http://127.0.0.1:{srv.server_port}/api/internal/lead-prefill-link"))
+assert S["prefill_calls"] == 1, f"expected exactly 1 prefill call (cached for welcome), got {S['prefill_calls']}"
+ok("personal_signup_url is minted once per lead (cached across SMS alert and welcome email)")
 
 print(f"\nALL {len(passed)} GROUPS PASSED")

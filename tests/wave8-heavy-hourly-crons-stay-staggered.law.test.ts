@@ -74,9 +74,9 @@ describe('heavy hourly crons stay staggered for 2XL I/O headroom', () => {
     ).not.toBe(hourlyMinute(crons.get('refresh-player-stats-hourly')));
   });
 
-  it('keeps sp_prune_hand_history_10m at 1-minute cadence instead of 30 seconds', () => {
+  it('keeps sp_prune_hand_history_10m on a staggered 10-minute off-:00 cadence instead of 30s or every-minute :00 collision', () => {
     const crons = loadCronMap();
-    expect(crons.get('sp_prune_hand_history_10m')).toBe('* * * * *');
+    expect(crons.get('sp_prune_hand_history_10m')).toBe('1-51/10 * * * *');
   });
 
   it('still refuses the collisions it was written against', () => {

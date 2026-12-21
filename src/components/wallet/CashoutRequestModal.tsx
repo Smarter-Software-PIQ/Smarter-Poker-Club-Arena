@@ -31,6 +31,8 @@ import {
 import { formatRelativeShort } from '@/lib/date';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { PromoPlayThroughProgress } from './PromoPlayThroughProgress';
+import type { PromoPlayThroughSummary } from '../../services/PromoPlayThroughService';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
 import { fireVibration } from '../../utils/vibrationGate';
@@ -134,6 +136,7 @@ interface CashoutRequestModalProps {
   clubId: string;
   currentBalance: number | null;
   minCashout?: number | null;
+  pendingRakeback?: number | null;
   onComplete?: () => void;
 }
 
@@ -150,6 +153,7 @@ function CashoutRequestContent({
   clubId,
   currentBalance,
   minCashout,
+  pendingRakeback,
   onComplete,
 }: CashoutRequestModalProps) {
   const toast = useOptionalToast();
@@ -166,6 +170,7 @@ function CashoutRequestContent({
   const rowsCurrent = useRef<(() => boolean) | null>(null);
   const rowsScope = useRef<(() => boolean) | null>(null);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
+  const [promoSummary, setPromoSummary] = useState<PromoPlayThroughSummary | null>(null);
   const visiblePendingCashouts = rowsScope.current?.() ? pendingCashouts : [];
   const [loadingPending, setLoadingPending] = useState(true);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -500,6 +505,31 @@ function CashoutRequestContent({
     typeof minCashout === 'number' && Number.isFinite(minCashout) && minCashout > 0
       ? minCashout
       : null;
+  const promoLocked = promoSummary
+    ? promoSummary.wallet_locked !== undefined || promoSummary.wallet_profit_locked !== undefined
+      ? (promoSummary.wallet_locked ?? 0) + (promoSummary.wallet_profit_locked ?? 0)
+      : typeof promoSummary.locked === 'number' && Number.isFinite(promoSummary.locked)
+        ? promoSummary.locked
+        : 0
+    : 0;
+  const hasPromoLocked = Number.isFinite(promoLocked) && promoLocked > 0;
+  const availableCashable =
+    promoSummary &&
+    typeof promoSummary.cashable === 'number' &&
+    Number.isFinite(promoSummary.cashable)
+      ? promoSummary.cashable
+      : balanceAvailable
+        ? currentBalance
+        : null;
+  const showEligibilitySummary = hasPromoLocked || effectiveMinCashout !== null;
+  const cashableShortfall =
+    effectiveMinCashout !== null &&
+    availableCashable !== null &&
+    availableCashable < effectiveMinCashout
+      ? Math.round((effectiveMinCashout - availableCashable) * 100) / 100
+      : null;
+  const hasPendingRakeback =
+    typeof pendingRakeback === 'number' && Number.isFinite(pendingRakeback) && pendingRakeback > 0;
   const belowMinHint =
     effectiveMinCashout !== null && preparedAmount.ok && preparedAmount.amount < effectiveMinCashout
       ? `Minimum Cash Out Is ${formatWalletChips(effectiveMinCashout)} Chips.`
@@ -569,7 +599,11 @@ function CashoutRequestContent({
         >
           {/* The receipt checks print unstyled markup; this hook types it on
               the glass (display: contents, so it adds no box and no gap). */}
-          <PromoPlayThroughProgress clubId={clubId} cashoutRequested />
+          <PromoPlayThroughProgress
+            clubId={clubId}
+            cashoutRequested
+            onSummaryChange={setPromoSummary}
+          />
           <div className="cro-receipts">
             <CashoutReceiptChecks checks={receiptChecks} />
           </div>
@@ -577,20 +611,81 @@ function CashoutRequestContent({
           {/* The balance every check on this sheet is made against. Exact, and
               never abbreviated: it is the ceiling the request is measured by.
               An unreadable balance says so; it never prints as zero. */}
-          <div className="cro-row">
-            <span className="sc-label sc-ink--blue">Balance</span>
-            <strong className={`cro-value ${balanceAvailable ? 'sc-ink--silver' : 'sc-ink--red'}`}>
-              {balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}
-            </strong>
-          </div>
-
-          {effectiveMinCashout !== null && (
-            <div className="cro-row" data-testid="cashout-min-row">
-              <span className="sc-label sc-ink--blue">Minimum Cash Out</span>
-              <strong className="cro-value sc-ink--silver">
-                {formatWalletChips(effectiveMinCashout)} Chips
+          {showEligibilitySummary ? (
+            <div className="cro-eligibility" data-testid="cashout-eligibility-summary">
+              <div className="cro-row">
+                <span className="sc-label sc-ink--blue">Wallet Balance</span>
+                <strong
+                  className={`cro-value ${balanceAvailable ? 'sc-ink--silver' : 'sc-ink--red'}`}
+                >
+                  {balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}
+                </strong>
+              </div>
+              {hasPromoLocked && (
+                <div className="cro-row" data-testid="cashout-promo-locked-row">
+                  <span className="sc-label sc-ink--blue">Promo Locked</span>
+                  <strong className="cro-value sc-ink--silver">
+                    {formatWalletChips(promoLocked)} Chips
+                  </strong>
+                </div>
+              )}
+              <div className="cro-row" data-testid="cashout-available-row">
+                <span className="sc-label sc-ink--blue">Available To Cash Out</span>
+                <strong
+                  className={`cro-value ${availableCashable !== null ? 'sc-ink--silver' : 'sc-ink--red'}`}
+                >
+                  {availableCashable !== null
+                    ? `${formatWalletChips(availableCashable)} Chips`
+                    : 'Unavailable'}
+                </strong>
+              </div>
+              {effectiveMinCashout !== null && (
+                <div className="cro-row" data-testid="cashout-min-row">
+                  <span className="sc-label sc-ink--blue">Minimum Cash Out</span>
+                  <strong className="cro-value sc-ink--silver">
+                    {formatWalletChips(effectiveMinCashout)} Chips
+                  </strong>
+                </div>
+              )}
+              {cashableShortfall !== null &&
+                cashableShortfall > 0 &&
+                effectiveMinCashout !== null && (
+                  <p
+                    className="sc-copy sc-copy--center sc-ink--red cro-note"
+                    data-testid="cashout-shortfall-note"
+                  >
+                    {formatWalletChips(cashableShortfall)} More Cashable Chips Needed To Reach The{' '}
+                    {formatWalletChips(effectiveMinCashout)} Minimum.
+                  </p>
+                )}
+              {hasPromoLocked && (
+                <p className="sc-copy sc-copy--center cro-note">
+                  <PromoRulesInlineLink
+                    label="View Promo Play-Through Rules"
+                    className="cro-promo-link"
+                  />
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="cro-row">
+              <span className="sc-label sc-ink--blue">Balance</span>
+              <strong
+                className={`cro-value ${balanceAvailable ? 'sc-ink--silver' : 'sc-ink--red'}`}
+              >
+                {balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}
               </strong>
             </div>
+          )}
+
+          {hasPendingRakeback && (
+            <p
+              className="sc-copy sc-copy--center sc-ink--muted cro-note"
+              data-testid="cashout-pending-rakeback"
+            >
+              Pending Weekly Rakeback: {formatWalletChips(pendingRakeback)} (Not Yet Credited To
+              Wallet)
+            </p>
           )}
 
           {/* LOADING STATE. `loadingPending` was declared, set true, set false,
