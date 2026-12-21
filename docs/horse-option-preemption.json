@@ -101,6 +101,9 @@
             "entry_floor_read_seeding",
             "entry_floor_read",
             "entry_floor_read_differs",
+            "floor_pfr_read_seeding",
+            "floor_pfr_read",
+            "floor_pfr_read_differs",
             "omaha_record_own_cell_decided",
             "holdem_style_read_kept_in_bounty_decided",
             "omaha_presumption_measured_decided"
@@ -110,6 +113,7 @@
             "ownPublicHistoryIsAsOfItsRead",
             "styleEvidenceIsTheSameOnEveryWorker",
             "observerEntryReadsTheFloorRecordWindowed",
+            "preflopRaiseReadsTheFloorRecordWindowed",
             "omahaRecordReadsItsOwnCell",
             "holdemStyleReadsStayInBountyEvents",
             "omahaPresumptionReadsHisRecord"
@@ -479,6 +483,7 @@
         "ownPublicHistoryIsAsOfItsRead",
         "styleEvidenceIsTheSameOnEveryWorker",
         "observerEntryReadsTheFloorRecordWindowed",
+        "preflopRaiseReadsTheFloorRecordWindowed",
         "omahaRecordReadsItsOwnCell",
         "holdemStyleReadsStayInBountyEvents",
         "omahaPresumptionReadsHisRecord"
