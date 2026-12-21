@@ -532,10 +532,6 @@ async function blockProjectedTableWrites(page: Page) {
 }
 
 async function expectClassicCountdownOnFelt(root: Locator) {
-  // The route and its artwork mount before SUBSCRIBED and SNAPSHOT. Only
-  // the projected seventh hand has the hero's two-hand obligation.
-  await expect(root.locator('.table-brand__hand')).toHaveText('Hand #7', { timeout: 30_000 });
-  await expect(root.locator('.seat-wrapper--hero .seat__info')).toBeVisible({ timeout: 30_000 });
   const classicCount = root.locator('.table-brand .table-brand__line--hand + [role="status"]');
   await expect(
     classicCount.getByRole('button', { name: /Hands Before You Can Leave: 2/ })

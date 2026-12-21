@@ -1,3 +1,5 @@
+import JackpotFilmWorker from './jackpotFilm.worker.ts?worker';
+
 // A software WebGL renderer can spend seconds compiling the first jackpot
 // frame. Keep that work off the thread which paints the hand and expires the
 // payout notice. The visible canvas stays on the page so sharing still works.
@@ -14,7 +16,7 @@ export function startJackpotFilm(
   if (!sink) return;
   let worker: Worker;
   try {
-    worker = new Worker(new URL('./jackpotFilm.worker.ts', import.meta.url), { type: 'module' });
+    worker = new JackpotFilmWorker();
   } catch {
     // Embedded web views and strict worker policies retain the original film.
     return;

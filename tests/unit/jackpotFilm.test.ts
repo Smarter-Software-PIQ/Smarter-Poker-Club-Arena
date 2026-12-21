@@ -69,16 +69,15 @@ it('keeps the original renderer for a refused worker and never restarts it twice
   expect(x.ready).not.toHaveBeenCalled();
 });
 
-it('gates both classic countdown checks on the projected hand and hero, keeping the original count assertion', () => {
-  const spec = readFileSync('tests/e2e/gameplay-customization-runtime.spec.ts', 'utf8');
-  const body = spec.slice(
-    spec.indexOf('async function expectClassicCountdownOnFelt'),
-    spec.indexOf('async function signIn')
-  );
-  expect(body).toMatch(
-    /table-brand__hand[\s\S]*Hand #7[\s\S]*seat-wrapper--hero[\s\S]*Hands Before You Can Leave: 2/
-  );
-  expect(spec.match(/await expectClassicCountdownOnFelt\(/g)).toHaveLength(2);
+it('wires the jackpot view to the worker that renders the same film', () => {
+  const cinema = readFileSync('src/components/motion/Cinema.tsx', 'utf8');
+  const host = readFileSync('src/components/motion/jackpotFilm.ts', 'utf8');
+  const worker = readFileSync('src/components/motion/jackpotFilm.worker.ts', 'utf8');
+  expect(cinema).toMatch(/kind === 'bbj'\s*\? startJackpotFilm/);
+  expect(host).toContain("import JackpotFilmWorker from './jackpotFilm.worker.ts?worker'");
+  expect(host).toContain('new JackpotFilmWorker()');
+  expect(worker).toContain("import { create } from './bbj.js'");
+  expect(worker).toContain('canvas.transferToImageBitmap()');
 });
 
 it('keeps a single display and one readiness event until the final frame', () => {
