@@ -163,7 +163,8 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.ts": "the default-off short-stack re-shove priced with over-calls (PLO lead-24 reshove22, 2026-12-21, holdemTournamentShortStackReshoveIsPricedWithOverCalls): fold, call or all in for a Horse not in a blind facing one open at 25bb or less, on its own measured tables"
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.ts": "the default-off short-stack re-shove priced with over-calls (PLO lead-24 reshove22, 2026-12-21, holdemTournamentShortStackReshoveIsPricedWithOverCalls): fold, call or all in for a Horse not in a blind facing one open at 25bb or less, on its own measured tables",
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": "the generated measured opening and flat-call ranges per hand class, call realisation, first answer to a re-shove by role, opener seat, chips to add and stack share, over-call, and the computed multiway all-in table (server/scripts/holdem-tournament-short-stack-reshove-fit/fit22.py, emgen.py, gen22_data.py: each player once, a dominated cell refused) the default-off holdemTournamentShortStackReshoveIsPricedWithOverCalls reads; read only through HorseHoldemTournamentShortStackReshoveOverCalls.ts"
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {

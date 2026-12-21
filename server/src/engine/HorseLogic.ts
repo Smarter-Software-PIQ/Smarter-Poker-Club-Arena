@@ -15193,9 +15193,9 @@ function holdemShortStackReshoveOverCallsFinal(
         )
       ),
   });
+  const rs = reshoveOcOfLastDecision();
+  const why = reshoveOcUnpricedOfLastDecision();
   if (tele) {
-    const rs = reshoveOcOfLastDecision();
-    const why = reshoveOcUnpricedOfLastDecision();
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'unpriced') noteFire('holdem_tournament_reshove_oc_unpriced_seen');
     if (why === 'bounty_stand_down')
