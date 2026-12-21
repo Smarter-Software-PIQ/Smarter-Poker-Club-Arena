@@ -52,6 +52,14 @@ const tables: Record<string, Rec> = { ...registry.tables, ...declared };
 const fits = MEASURED_TABLE_FITS as Record<string, Record<string, any>>;
 const fitTables = new Set(Object.values(fits).map((f) => f.table));
 
+/**
+ * The SEAL of the frozen list as the law shipped it (#13899, 2026-12-21 noon): the sha256 of its 38 sorted paths. The list
+ * may only shrink, so it must stay a subset of the sealed paths, and a table added to it fails here. On 2026-12-21 a
+ * client PR (#13898) added the new re-shove over-calls table to the list and raised its ceiling to 39 to turn main green;
+ * the table got its fit instead (fitfix24) and the seal keeps a waiver from passing as an edit of this file alone: a new
+ * table needs a fit (scripts/ops/horse-measured-table-fits.mjs), never a place on this list. NEVER EDIT THE SEAL.
+ */
+const FROZEN_WITHOUT_FIT_SEAL = 'f57ad7f9bd8a901f94767045fab0dcba0e4fe4bcaf20829ee653e29e29a4a033';
 /** The priced tables with no repository fit on 2026-12-21. SHRINK ONLY. */
 const FROZEN_WITHOUT_FIT = [
   'src/engine/HorseHoldemFlopFirstBetPeopleFold.json',
@@ -66,7 +74,47 @@ const FROZEN_WITHOUT_FIT = [
   'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
   'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
-  'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
+  'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts',
+  'src/engine/HorseOmahaFacingBetRangeTables.json',
+  'src/engine/HorseOmahaMultiwayRiverFold.perPlayer.data.ts',
+  'src/engine/HorseOmahaOpenerThreeBetRealisedPrice.data.ts',
+  'src/engine/HorseOmahaPeopleFold.perPlayer.data.ts',
+  'src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts',
+  'src/engine/HorseOmahaPeopleRaiseFold.perPlayer.data.ts',
+  'src/engine/HorseOmahaReraisedFlopRealisedPrice.data.ts',
+  'src/engine/HorseOmahaRiverPotPrior.perPlayer.data.ts',
+  'src/engine/HorseOmahaThinValueContinuingRange.data.ts',
+  'src/engine/HorseOmahaTurnLinePeoplePrior.perPlayer.data.ts',
+  'src/engine/HorseOmahaTurnPotPrior.perPlayer.data.ts',
+  'src/engine/HorseOmahaV38PeopleFoldTables.json',
+  'src/engine/HorsePlo6RiverBluffTables.json',
+  'src/engine/HorsePlo6RiverBluffV2Tables.json',
+  'src/engine/HorsePlo6RiverFacingCompositionTables.json',
+  'src/engine/HorsePlo6RiverShownRangeTables.json',
+  'src/engine/HorsePostflopValueContinuingRanges.data.ts',
+  'src/engine/HorsePreflopPricedNeverRolled.data.ts',
+  'src/engine/HorseTournamentDueAddOns.data.ts',
+  'src/engine/HorseTournamentFinalAddOnShare.data.ts',
+  'src/engine/omahaMathCore/playbookTexture.v2-pooled.json',
+  'src/engine/omahaMathCore/preflopRealization.v2-pooled.json',
+  'src/engine/omahaMathCore/preflopTables.v2-pooled.json',
+  'src/engine/omahaMathCore/publicTables.v4-pooled.json',
+  'src/engine/opponentRecord/OpponentWagerReadConstants.json',
+];
+/** The frozen list as sealed on 2026-12-21 (FROZEN_WITHOUT_FIT_SEAL). Never edited: FROZEN_WITHOUT_FIT shrinks instead. */
+const SEALED_FROZEN_WITHOUT_FIT: readonly string[] = [
+  'src/engine/HorseHoldemFlopFirstBetPeopleFold.json',
+  'src/engine/HorseHoldemPeopleFlopFoldTables.json',
+  'src/engine/HorseHoldemRiverChopAndRaiseTables.json',
+  'src/engine/HorseHoldemRiverRaisePeopleTables.json',
+  'src/engine/HorseHoldemTournamentJamByRole.data.ts',
+  'src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts',
+  'src/engine/HorseHoldemTournamentOpenerReraise.data.ts',
+  'src/engine/HorseHoldemTournamentPeopleFoldTables.json',
+  'src/engine/HorseHoldemTournamentRejamRange.data.ts',
+  'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
+  'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
+  'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
   'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts',
   'src/engine/HorseOmahaFacingBetRangeTables.json',
   'src/engine/HorseOmahaMultiwayRiverFold.perPlayer.data.ts',
@@ -127,7 +175,21 @@ describe('every priced table is reproducible from the repository', () => {
     expect(gained, 'a listed table now has a fit: remove it from FROZEN_WITHOUT_FIT').toEqual([]);
     for (const t of FROZEN_WITHOUT_FIT)
       expect(tables[t], `${t} is no longer a measured table: remove it`).toBeTruthy();
-    expect(FROZEN_WITHOUT_FIT.length).toBeLessThanOrEqual(39);
+    expect(FROZEN_WITHOUT_FIT.length).toBeLessThanOrEqual(38);
+  });
+
+  it('A2: the frozen list only shrinks: it is a subset of the sealed list of 2026-12-21', () => {
+    expect(SEALED_FROZEN_WITHOUT_FIT.length).toBe(38);
+    expect(
+      createHash('sha256')
+        .update([...SEALED_FROZEN_WITHOUT_FIT].sort().join('\n'))
+        .digest('hex'),
+      'the seal of the frozen list never changes'
+    ).toBe(FROZEN_WITHOUT_FIT_SEAL);
+    expect(
+      FROZEN_WITHOUT_FIT.filter((t) => !SEALED_FROZEN_WITHOUT_FIT.includes(t)),
+      'a table added to the frozen list: give it a repository fit instead'
+    ).toEqual([]);
   });
 
   it('B: every fit is complete (record, generator, pull, dated window)', () => {
