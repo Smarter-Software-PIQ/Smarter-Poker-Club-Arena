@@ -54,9 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_club_referral_rake_claims_club_referrer
 
 ALTER TABLE public.club_referral_rake_claims ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE public.club_referral_rake_claims FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.club_referral_rake_claims TO authenticated;
-GRANT ALL ON TABLE public.club_referral_rake_claims TO service_role;
+REVOKE ALL ON TABLE public.club_referral_rake_claims FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.club_referral_rake_claims TO authenticated, service_role;
 
 DROP POLICY IF EXISTS club_referral_rake_claims_select_own ON public.club_referral_rake_claims;
 CREATE POLICY club_referral_rake_claims_select_own
