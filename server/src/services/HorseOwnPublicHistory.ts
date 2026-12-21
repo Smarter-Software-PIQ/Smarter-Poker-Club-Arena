@@ -12,7 +12,10 @@ import {
 } from '../engine/horseDecision/riverNodeSidecar.js';
 import { supabase } from './supabase/client.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
-import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import {
   horseObserverReadContextIsValid,
   horseObserverReadContextKey,
@@ -338,17 +341,20 @@ async function fetchRawHorseOwnPublicHistory(
       let window = structuredClone(data.window) as HorseOwnPublicHistoryWindow;
       let categoryEnrichmentOk = true;
       try {
-        const { data: rows, error: categoryError } = await supabase
-          .from('hand_history')
-          .select(
-            'id,game_variant,showdown,community_cards2,community_cards3,rit_boards,public_memory_domain'
-          )
-          .in(
-            'id',
-            packet.hands.map((h) => h.handId)
-          )
-          .limit(64)
-          .abortSignal(deadline);
+        const { data: rows, error: categoryError } = await runWithBackgroundDbContinuation(
+          async () =>
+            await supabase
+              .from('hand_history')
+              .select(
+                'id,game_variant,showdown,community_cards2,community_cards3,rit_boards,public_memory_domain'
+              )
+              .in(
+                'id',
+                packet.hands.map((h) => h.handId)
+              )
+              .limit(64)
+              .abortSignal(deadline!)
+        );
         if (categoryError || !Array.isArray(rows)) throw Error('public categories unavailable');
         const byId = new Map(rows.map((row) => [row.id, row]));
         for (const hand of window.hands) {
@@ -391,15 +397,18 @@ async function fetchRawHorseOwnPublicHistory(
         ['nlh', 'plo4', 'plo5', 'plo6'].includes(baseContext.variant)
       ) {
         try {
-          const { data: sidecar, error: nodeError } = await supabase
-            .rpc('fn_horse_multiway_river_nodes_v1', {
-              p_observer: baseContext.observerId,
-              p_variant: baseContext.variant,
-              p_dealt_count: baseContext.dealtCount,
-              p_before: before,
-              p_hands: riverNodeBindings(window),
-            })
-            .abortSignal(deadline);
+          const { data: sidecar, error: nodeError } = await runWithBackgroundDbContinuation(
+            async () =>
+              await supabase
+                .rpc('fn_horse_multiway_river_nodes_v1', {
+                  p_observer: baseContext.observerId,
+                  p_variant: baseContext.variant,
+                  p_dealt_count: baseContext.dealtCount,
+                  p_before: before,
+                  p_hands: riverNodeBindings(window),
+                })
+                .abortSignal(deadline!)
+          );
           const enriched = nodeError ? null : attachRiverNodeSidecar(window, sidecar, Date.now());
           if (enriched?.status === 'captured') window = enriched.window;
           else noteFire('horse_river_nodes_unavailable');

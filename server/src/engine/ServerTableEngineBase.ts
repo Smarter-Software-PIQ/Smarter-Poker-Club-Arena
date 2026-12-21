@@ -1343,10 +1343,11 @@ export abstract class ServerTableEngineBase {
         !isMaintenanceFrozen()
       ) {
         ServerTableEngineBase.floorReadOverlap = true;
-        selected = read();
+        const second = read();
+        selected = Promise.race([first, second]);
         this.detachTableWork(
           'operator_floor_overlap',
-          Promise.allSettled([first, selected]).then(() => {
+          Promise.allSettled([first, second]).then(() => {
             ServerTableEngineBase.floorReadOverlap = false;
           })
         );

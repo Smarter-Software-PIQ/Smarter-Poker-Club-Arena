@@ -969,6 +969,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // one 20-player batch, then back to the queue. A 165-entry field in
           // a sixty-second window needs the whole budget of each admission.
           for (let pass = 0; pass < 10; pass++) {
+            await this.serveParkedBoundaryBalanceWithinSweep?.();
+            if (sweepStopped()) return;
             this.lastAddOnOfferAt = Date.now();
             await this.tryTournamentAddOns();
             if (sweepStopped()) return;
@@ -1048,6 +1050,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // The same wake carries entries accepted after a launch cohort was
       // captured. Keep it pending until every one of them holds a chair.
       if (lateRegistrationWake) {
+        await this.serveParkedBoundaryBalanceWithinSweep?.();
+        if (sweepStopped()) return;
         this.noteEliminationSweepStep('seatAcceptedEntrantsAwaitingChairs');
         if (!(await this.seatAcceptedEntrantsAwaitingChairs('engine.manager_wake'))) return;
         if (sweepStopped()) return;
@@ -1055,6 +1059,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       recoveryStage: {
         if (this.eliminationSweepCursor.nextStage > 0) break recoveryStage;
+        await this.serveParkedBoundaryBalanceWithinSweep?.();
+        if (sweepStopped()) return;
         // CHIP-CAP INPUTS (2026-08-31): entrants + rebuys/add-ons granted, so
         // capLevelToTournamentChips knows how many chips the event has issued.
         // Throttled to once a minute — the cap only needs to be roughly right,
@@ -2542,6 +2548,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       expansionStage: {
         if (this.eliminationSweepCursor.nextStage > 6) break expansionStage;
+        await this.serveParkedBoundaryBalanceWithinSweep?.();
+        if (sweepStopped()) return;
         // FIX 155: Check if new tables need to be created during rebuy/late-reg period
         this.noteEliminationSweepStep('checkDynamicTableExpansion');
         if (!isMaintenanceFrozen() && !(await this.checkDynamicTableExpansion())) return;
@@ -2551,6 +2559,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       handForHandStage: {
         if (this.eliminationSweepCursor.nextStage > 7) break handForHandStage;
+        await this.serveParkedBoundaryBalanceWithinSweep?.();
+        if (sweepStopped()) return;
         // ── HAND-FOR-HAND BUBBLE MODE ──
         // Multi-table tournaments only (not Spin/SNG single-table)
         if (this.tableEngines.size > 1 && this.tournamentCache) {
