@@ -5818,8 +5818,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
         },
       };
+      this.cashBreachSpan?.enter('deal_retain_original');
       try {
-        this.cashBreachSpan?.enter('deal_retain_original');
         await this.retainOriginalBatch(
           original,
           seats,
