@@ -787,6 +787,9 @@ test('the bust exit lands before the busted seat is seen: the offer still opens'
     await bust(page, engine, fx, 'exit-first');
     await confirmRebuy(page);
     await expect.poll(() => fx.rebuys, { timeout: 15_000 }).toBe(1);
+    // The mock counts the write before the browser receives its receipt.
+    // Prove the page accepted it before testing a post-payment duplicate.
+    await expect(page.locator('[aria-labelledby="rebuy-modal-title"]')).toBeHidden();
     // A stale copy of the bust exit, after paying and before the seat shows:
     // it belongs to the bust just paid for and must change nothing.
     engine.seatLeft('busted_awaiting_rebuy_decision');
@@ -797,6 +800,46 @@ test('the bust exit lands before the busted seat is seen: the offer still opens'
     await expect(rebuyConfirm(page)).toBeHidden();
     expect(fx.rebuys, 'one purchase').toBe(1);
   } finally {
+    engine.dispose();
+  }
+});
+
+test('a duplicate bust exit and deal before the rebuy receipt recover on resync', async ({
+  page,
+}) => {
+  test.skip(EXPECT_DEFECT, 'the card defect is witnessed by the in-order case');
+  const fx = freshFixture();
+  const engine = await openTable(page, fx);
+  let release!: () => void;
+  const receipt = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await bust(page, engine, fx, 'exit-first');
+    // Commit the same fixture purchase, holding only its HTTP response.
+    const purchase = backend(fx).rpc.process_tournament_rebuy;
+    await page.route('**/rest/v1/rpc/process_tournament_rebuy*', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const answer = purchase(route.request().postDataJSON());
+      await receipt;
+      await route.fulfill({ json: answer.body, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await confirmRebuy(page);
+    await expect.poll(() => fx.rebuys, { timeout: 15_000 }).toBe(1);
+    engine.seatLeft('busted_awaiting_rebuy_decision');
+    engine.publish(201, 'playing');
+    engine.handStarted(201);
+    engine.deal(201, AFTER_REBUY);
+    const dialog = page.locator('[aria-labelledby="rebuy-modal-title"]');
+    await expect(dialog).toBeVisible();
+    const before = engine.resyncs;
+    release();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => engine.resyncs).toBeGreaterThan(before);
+    await expectHolding(page, /ace/, /three|3/);
+    expect(fx.rebuys, 'one purchase').toBe(1);
+  } finally {
+    release();
     engine.dispose();
   }
 });

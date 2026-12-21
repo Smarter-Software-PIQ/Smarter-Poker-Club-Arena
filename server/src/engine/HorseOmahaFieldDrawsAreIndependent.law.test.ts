@@ -40,6 +40,7 @@ import { omahaFlopEvCounts, omahaFlopEvCountsResetCache } from './HorseOmahaFlop
 import { plo6FacingBetPricedV2 } from './HorsePlo6FacingBetPricedV2.js';
 import { plo6MultiwayTurnJoint } from './HorsePlo6MultiwayTurnField.js';
 import { plo6MultiwayRiverVerdict } from './HorsePlo6RiverDefence.js';
+import { PLO6_SHOWN_SETS, plo6ShownMultiwayEquity } from './HorsePlo6RiverShownRange.js';
 
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'] as const;
 const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
@@ -374,6 +375,44 @@ describe('LAW: a multiway Omaha field is drawn from its own streams, never from 
     expect(createHash('sha256').update(JSON.stringify(res)).digest('hex')).toBe(
       'ccbb1dd943106569d54ed75500f80dddf212906757a44f50c49fcb95451173c4'
     );
+  });
+
+  // The sixth sampler draws twice for each set. Its two streams have the
+  // same slot numbers, so compare them separately instead of keying by slot.
+  it('PLO6 shown-hand river draws keep both streams independent and reproducible', () => {
+    const deal = dealer(1962);
+    // Broad synthetic ranges keep enough disjoint hands available even
+    // when two players have to be drawn from the same range.
+    const first = [1, 2, 3, 4, 5, 6, 7, 8].map((weight) => weight / 36);
+    const second = [...first].reverse();
+    for (const { always, behind } of SHAPES) {
+      const { hole, board } = deal(6, 5);
+      const run = (hist: readonly number[]) =>
+        traced(() => plo6ShownMultiwayEquity(hole, board, [], hist, always.length, behind));
+      const a = run(first);
+      const b = run(second);
+      expect(a.result).not.toBeNull();
+      expect(b.result).not.toBeNull();
+      expect(a.recs).toHaveLength(2 * PLO6_SHOWN_SETS);
+      expect(
+        a.recs.every(
+          (r) =>
+            r.source === 'plo6ShownRiver' &&
+            r.inCount === always.length &&
+            r.field.length === always.length + behind
+        )
+      ).toBe(true);
+      expect(drawsArePure(a.recs)).toBe(true);
+      const seeds = new Set(a.recs.map((r) => r.seed));
+      expect(seeds.size).toBe(2);
+      for (const seed of seeds) {
+        const stream = a.recs.filter((r) => r.seed === seed);
+        expect(stream).toHaveLength(PLO6_SHOWN_SETS);
+        expect(independent(stream, 5)).toBe(true);
+      }
+      expect(b.recs).toEqual(a.recs);
+      expect(run(first).result).toEqual(a.result);
+    }
   });
 
   it('each role and slot has its own sub-seed and stream', () => {
