@@ -16,8 +16,10 @@
  *   and showdown cards: a local evidence folder only); --replay-root reads the replay path's output
  *   (horse-live-options-replay.sh --out) and values its changed decisions with the same code; --decisions keeps every
  *   valued decision in the --json output.
- * Exit 0 no option WATCH or ROLLBACK-FLAG (v2: ROLLBACK-CANDIDATE), 1 one is, 64 bad arguments, 70 a failed read,
- * 76 the database did not answer (a connection failure, tried 3 times: horse-guard-db-retry.mjs): not a result.
+ * Exit (scripts/ops/ops-report-exit-codes.mjs, harden24 2026-12-20): 0 the report is written and no option is WATCH
+ * or ROLLBACK; 10 written, an option is WATCH; 11 written, an option is ROLLBACK-FLAG (v2: ROLLBACK-CANDIDATE);
+ * 64 bad arguments, 70 a failed read, 76 the database did not answer (a connection failure, tried 3 times:
+ * horse-guard-db-retry.mjs): no report. Until Dec 20 a WATCH exited 1, the code Node gives a crash.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -30,6 +32,7 @@ import {
   withBoundedRetry,
 } from './horse-guard-db-retry.mjs';
 import { writeFileSync } from 'node:fs';
+import { reportExit } from './ops-report-exit-codes.mjs';
 import {
   GUARD_DAYS,
   buildGuardSql,
@@ -166,7 +169,10 @@ export function runCli(argv, deps = {}) {
         )
       );
     else stdout(formatGuardText(rows, { untilMs, days: o.days, replays }));
-    return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-FLAG') ? 1 : 0;
+    return reportExit({
+      act: rows.some((r) => r.verdict === 'ROLLBACK-FLAG'),
+      flags: rows.some((r) => r.verdict === 'WATCH'),
+    });
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
     return e instanceof DatabaseUnreachableError ? EXIT_DB_UNREACHABLE : EXIT_FAILED;
@@ -331,7 +337,10 @@ export function runV2(o, { stdout, stderr, deps }) {
       );
       if (o.json) writeFileSync(o.mdOut, `${buf.join('\n')}\n`);
     }
-    return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
+    return reportExit({
+      act: rows.some((r) => r.verdict === 'ROLLBACK-CANDIDATE'),
+      flags: rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')),
+    });
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
     return e instanceof DatabaseUnreachableError ? EXIT_DB_UNREACHABLE : EXIT_FAILED;

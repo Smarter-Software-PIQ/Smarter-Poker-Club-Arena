@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { webcrypto } from 'node:crypto';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), emit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(async (_args: unknown) => ({ data: { operations: [], tickets: [] }, error: null })), rpc: vi.fn(), emit: vi.fn() }));
 const ids = vi.hoisted(() => ({
   actor: '10000000-0000-4000-8000-000000000001',
   club: '20000000-0000-4000-8000-000000000001',
@@ -50,12 +50,11 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
-    // Presence (ruling 25) is its own door; the money rpcs this test counts
-    // are everything else.
+    // Count receipt reads separately from money RPCs and presence.
     rpc: (...args: unknown[]) =>
       args[0] === 'fn_profile_presence'
         ? Promise.resolve({ data: [], error: null })
-        : mocks.rpc(...args),
+        : args[0] === 'fn_cashier_recovery_receipts' ? mocks.read(args[1]) : mocks.rpc(...args),
     from: (table: string) => {
       let selection = '';
       const query: Record<string, unknown> = {};
@@ -92,6 +91,7 @@ vi.mock('../../src/lib/supabase', () => ({
 import AgentDashboardPage from '../../src/pages/AgentDashboardPage';
 
 beforeEach(() => {
+  mocks.read.mockClear();
   mocks.rpc.mockReset();
   mocks.emit.mockClear();
   localStorage.clear();
@@ -188,6 +188,8 @@ describe.each(['transfer', 'prepaid'])('dashboard %s retry', (flow) => {
     });
     await waitFor(() => expect(screen.getByText(/The Cashier Did Not Confirm/)).toBeTruthy());
     expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(mocks.read).toHaveBeenCalledWith(expect.objectContaining({p_operation_ids:[mocks.rpc.mock.calls[0][1].p_op_id]}));
     const original = mocks.rpc.mock.calls[0][1].p_op_id;
     fireEvent.click(submitButton());
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));

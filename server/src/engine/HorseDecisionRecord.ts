@@ -42,6 +42,76 @@ import type {
 export const HORSE_DECISION_RECORDS_TABLE = 'ca_horse_decision_records';
 /** One hand keeps at most this many decision records (a hand has far fewer Horse decisions). */
 export const HORSE_DECISION_RECORDS_PER_HAND_MAX = 400;
+/**
+ * THE STORED ROW FITS ITS TABLE, AND WHAT DOES NOT FIT IS COUNTED (2026-12-20, PLO lead-24 worker harden24). RECORD ONLY.
+ *
+ * The table's check (migration 20261214035854) holds `decisions` to 1..400 elements and
+ * `octet_length(decisions::text) <= 65536`. Before this date the row step kept the first 400 records and sent the
+ * row whatever its size: a hand whose records came to more than 65,536 bytes as the database prints them was
+ * refused whole (write_failed: every decision of that hand lost), and records past the 400th were dropped with no
+ * trace, in the hand's list (noteHorseDecisionRecord) and in the row step. Measured 2026-12-20 on the build with
+ * #13805: the largest entry 559 bytes, the largest hand 37 decisions (373,362 stored hands since Dec 14), so about
+ * 117 decisions of that size, or fewer of larger ones (route trail 12 labels, 8 receipts, 15 HUD seats each), would
+ * have lost a whole hand. No-limit and pot-limit hands have no raise cap, so such a hand is rare, not impossible.
+ *
+ * NOW: the row keeps the hand's records in order while they fit both limits as Postgres will print them
+ * (horseDecisionJsonbTextBytes, pinned against the database's own octet_length), and when any record is left out
+ * (past the 400th, or past the byte limit) the LAST element is the marker `{ "cut": n }`: n Horse decisions of this
+ * hand are not stored. A record is never shortened and no field is dropped from a kept record.
+ */
+export const HORSE_DECISION_RECORDS_ROW_BYTES_MAX = 65_536;
+/** The last element of a row that could not keep every record: how many of the hand's Horse decisions it left out. */
+export interface HorseDecisionRecordCutMarker {
+  readonly cut: number;
+}
+/** Room kept for the marker and its separator: `, {"cut": 99999}` is 16 bytes. */
+const CUT_MARKER_RESERVE_BYTES = 24;
+
+/**
+ * The bytes of `value` as Postgres prints it as jsonb text (`decisions::text`, which the table's check measures):
+ * `": "` after a key and `", "` between elements, strings escaped as JSON escapes them, a number in plain decimal
+ * (jsonb never prints an exponent). Undefined object values are skipped as JSON.stringify skips them.
+ */
+export function horseDecisionJsonbTextBytes(value: unknown): number {
+  if (value === null || value === undefined) return 4;
+  if (typeof value === 'boolean') return value ? 4 : 5;
+  if (typeof value === 'number') return jsonbNumberBytes(value);
+  if (typeof value === 'string') return Buffer.byteLength(JSON.stringify(value), 'utf8');
+  if (Array.isArray(value)) {
+    if (value.length === 0) return 2;
+    let n = 2 + 2 * (value.length - 1);
+    for (const v of value) n += horseDecisionJsonbTextBytes(v === undefined ? null : v);
+    return n;
+  }
+  if (typeof value === 'object') {
+    const keys = Object.keys(value as object).filter(
+      (k) => (value as Record<string, unknown>)[k] !== undefined
+    );
+    if (keys.length === 0) return 2;
+    let n = 2 + 2 * (keys.length - 1);
+    for (const k of keys)
+      n +=
+        Buffer.byteLength(JSON.stringify(k), 'utf8') +
+        2 +
+        horseDecisionJsonbTextBytes((value as Record<string, unknown>)[k]);
+    return n;
+  }
+  return 4;
+}
+
+function jsonbNumberBytes(v: number): number {
+  if (!Number.isFinite(v)) return 4; // JSON.stringify writes null
+  const text = String(v);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+  if (!m) return text.length;
+  // plain decimal of mantissa x 10^exp, as numeric prints it
+  const sign = m[1].length;
+  const digits = m[2] + (m[3] ?? '');
+  const exp = Number(m[4]) - (m[3] ?? '').length; // value = digits x 10^exp
+  if (exp >= 0) return sign + digits.length + exp;
+  const frac = -exp;
+  return sign + (digits.length > frac ? digits.length + 1 : 2 + frac);
+}
 /** The route trail of one decision. */
 export const HORSE_DECISION_ROUTE_TRAIL_MAX = 12;
 /** The option receipts of one decision. */
@@ -157,6 +227,11 @@ export interface HorseDecisionRecordEntry {
 export interface PendingHorseDecisionRecord {
   readonly userId: string;
   readonly entry: HorseDecisionRecordEntry;
+  /**
+   * On the hand's last kept record only: how many more Horse decisions of this hand were noted after its list was
+   * full (HORSE_DECISION_RECORDS_PER_HAND_MAX). The row step adds them to its own cut count; never written as is.
+   */
+  readonly cut?: number;
 }
 
 /** One row of public.ca_horse_decision_records. */
@@ -167,7 +242,8 @@ export interface HorseDecisionRecordRow {
   tournament: boolean;
   game_variant: string;
   big_blind: number;
-  decisions: HorseDecisionRecordEntry[];
+  /** the hand's records in order; when any was left out, the last element is the cut marker */
+  decisions: Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker>;
 }
 
 const LABEL = /^[a-z][A-Za-z0-9_:>./-]{0,95}$/;
@@ -732,10 +808,17 @@ export function noteHorseDecisionRecord(
   node: Parameters<typeof horseDecisionRecordEntry>[1]
 ): void {
   try {
-    if (!Array.isArray(list) || list.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) return;
+    if (!Array.isArray(list)) return;
     if (typeof userId !== 'string' || userId.length === 0) return;
     const entry = horseDecisionRecordEntry(core, node);
-    if (entry !== null) list.push({ userId, entry });
+    if (entry === null) return;
+    if (list.length < HORSE_DECISION_RECORDS_PER_HAND_MAX) {
+      list.push({ userId, entry });
+      return;
+    }
+    // full: the decision is not kept, and it is counted on the last kept record (the row writes the count)
+    const last = list[list.length - 1];
+    list[list.length - 1] = { ...last, cut: cutCount(last?.cut) + 1 };
   } catch {
     /* a record is evidence; it never endangers the action being taken */
   }
@@ -747,10 +830,19 @@ export function horseDecisionRecordsCopy(list: unknown): PendingHorseDecisionRec
     if (!Array.isArray(list) || list.length === 0) return undefined;
     return (list as PendingHorseDecisionRecord[])
       .slice(0, HORSE_DECISION_RECORDS_PER_HAND_MAX)
-      .map((p) => ({ userId: p.userId, entry: p.entry }));
+      .map((p) =>
+        cutCount(p.cut) > 0
+          ? { userId: p.userId, entry: p.entry, cut: cutCount(p.cut) }
+          : { userId: p.userId, entry: p.entry }
+      );
   } catch {
     return undefined;
   }
+}
+
+/** A cut count read back from a pending record: a whole number of at least 0, else 0. */
+function cutCount(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
 }
 
 const VARIANT = /^[a-z0-9_]{1,32}$/;
@@ -828,6 +920,37 @@ const ENTRY_FIELD_INPUTS: {
   },
 };
 
+/**
+ * WHICH DECLARED FIELDS EVERY STORED ENTRY CARRIES (2026-12-20, harden24). RECORD ONLY; read by the production
+ * read-back scripts/ops/horse-decision-record-readback.mjs, which a record-field PR must pass on the live build before
+ * it is called done (docs/horse-root-causes.d/a-record-field-pr-stored-nothing-for-two-days.md):
+ *   always           every Horse decision record carries it (o, s, a, r; or: the deciding worker's opponent record
+ *                    sizes, one pair per live opponent; w: the deciding shard, passed by every call site). The
+ *                    read-back FAILS when one of these is stored on 0 decisions since the build booted.
+ *   when_it_applies  carried only when the decision had it (a fallback, a route trail, a receipt, an EV, a HUD
+ *                    packet, a stopped evaluation, a governor scale, a skipped shadow stage). Reported, never failed.
+ * Mapped over every key of the entry, so a new field does not compile until it is classed here.
+ */
+export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
+  readonly [K in keyof HorseDecisionRecordEntry]-?: 'always' | 'when_it_applies';
+} = Object.freeze({
+  o: 'always',
+  s: 'always',
+  a: 'always',
+  d: 'when_it_applies',
+  fb: 'when_it_applies',
+  r: 'always',
+  rt: 'when_it_applies',
+  op: 'when_it_applies',
+  ev: 'when_it_applies',
+  hi: 'when_it_applies',
+  or: 'always',
+  cs: 'when_it_applies',
+  gs: 'when_it_applies',
+  sk: 'when_it_applies',
+  w: 'always',
+});
+
 /** Every key a stored entry may carry, in the order they are declared. */
 export const HORSE_DECISION_RECORD_ENTRY_FIELDS = Object.freeze(
   Object.keys(ENTRY_FIELD_INPUTS)
@@ -853,6 +976,37 @@ export function horseDecisionRecordEntryInputs(
   } catch {
     return null;
   }
+}
+
+/**
+ * The hand's records as the row stores them: all of them when they fit the table's check (at most 400 elements and
+ * HORSE_DECISION_RECORDS_ROW_BYTES_MAX bytes as Postgres prints them) and nothing was cut before; otherwise the
+ * records that fit, in order, and the cut marker `{ cut: n }` as the last element (n = every record of the hand not
+ * stored: left out here plus `cutBefore`, noted after the hand's list was full). Never shortens a record.
+ */
+export function horseDecisionRecordsThatFit(
+  entries: readonly HorseDecisionRecordEntry[],
+  cutBefore = 0
+): Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker> {
+  const sizes = entries.map((e) => horseDecisionJsonbTextBytes(e));
+  const total = 2 + sizes.reduce((a, b) => a + b, 0) + 2 * Math.max(0, entries.length - 1);
+  if (
+    cutBefore === 0 &&
+    entries.length <= HORSE_DECISION_RECORDS_PER_HAND_MAX &&
+    total <= HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+  )
+    return [...entries];
+  const kept: Array<HorseDecisionRecordEntry | HorseDecisionRecordCutMarker> = [];
+  let bytes = 2;
+  for (let i = 0; i < entries.length; i++) {
+    if (kept.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX - 1) break;
+    const add = sizes[i] + (kept.length > 0 ? 2 : 0);
+    if (bytes + add > HORSE_DECISION_RECORDS_ROW_BYTES_MAX - CUT_MARKER_RESERVE_BYTES) break;
+    kept.push(entries[i]);
+    bytes += add;
+  }
+  kept.push({ cut: entries.length - kept.length + cutBefore });
+  return kept;
 }
 
 /**
@@ -886,18 +1040,20 @@ export function horseDecisionRecordRow(
         ? new Date(meta.playedAt)
         : null;
     if (played === null || !Number.isFinite(played.getTime())) return null;
-    const decisions: HorseDecisionRecordEntry[] = [];
+    const rebuiltAll: HorseDecisionRecordEntry[] = [];
     const ordinals = new Set<number>();
+    let cut = 0;
     for (const p of records) {
-      if (decisions.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) break;
       if (!p || typeof p !== 'object' || !horses.has(p.userId)) continue;
+      cut += cutCount(p.cut);
       const inputs = horseDecisionRecordEntryInputs(p.entry);
       const rebuilt = inputs === null ? null : horseDecisionRecordEntry(inputs.core, inputs.node);
       if (rebuilt === null || ordinals.has(rebuilt.o)) continue;
       ordinals.add(rebuilt.o);
-      decisions.push(rebuilt);
+      rebuiltAll.push(rebuilt);
     }
-    if (decisions.length === 0) return null;
+    if (rebuiltAll.length === 0) return null;
+    const decisions = horseDecisionRecordsThatFit(rebuiltAll, cut);
     return {
       hand_id: handId,
       played_at: played.toISOString(),

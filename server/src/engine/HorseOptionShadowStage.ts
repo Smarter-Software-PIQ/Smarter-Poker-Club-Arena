@@ -203,579 +203,593 @@ function premiumFourBetOneSizeEligible(
 }
 
 /** Declared options' stage entries (their declaration's "shadowStage"; data only, no eligibility function). */
-const DECLARED_SHADOW_STAGE: readonly (readonly [string, OptionShadowStageEntry])[] = DECLARED_OPTIONS.flatMap(
-  (d) =>
+const DECLARED_SHADOW_STAGE: readonly (readonly [string, OptionShadowStageEntry])[] =
+  DECLARED_OPTIONS.flatMap((d) =>
     d.shadowStage
       ? [
           [
             d.name,
             Object.freeze({
               games: Object.freeze([...d.shadowStage.games]) as readonly OptionShadowStageGame[],
-              ...(d.shadowStage.streets ? { streets: Object.freeze([...d.shadowStage.streets]) } : {}),
-              ...(d.shadowStage.companions ? { companions: Object.freeze([...d.shadowStage.companions]) } : {}),
+              ...(d.shadowStage.streets
+                ? { streets: Object.freeze([...d.shadowStage.streets]) }
+                : {}),
+              ...(d.shadowStage.companions
+                ? { companions: Object.freeze([...d.shadowStage.companions]) }
+                : {}),
             }),
           ] as const,
         ]
       : []
-);
+  );
 
-export const OPTION_SHADOW_STAGE: OptionShadowStageTable = withDeclaredEntries('OPTION_SHADOW_STAGE', {
-  // OPPONENT-HUD-9 2026-11-21: the lifetime-HUD consumer re-decides postflop (its only scope) while the store option is
-  // on and has attached the packet; with the store off no packet exists and the re-decision reads "same" (no reads).
-  omahaOpponentLifetimeHudDecides: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-    companions: Object.freeze(['omahaOpponentLifetimeHud']),
-  }),
-  // PLO lead-16 stackoff 2026-12-08: the presumption reads his own preflop raise record (postflop only; the lifetime
-  // packet is read when the store option has attached it, else the worker's counters)
-  omahaPresumptionReadsHisRecord: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells
-  omahaPreflopReadIsPricedFromLifetime: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-    companions: Object.freeze(['omahaOpponentLifetimeHud']),
-  }),
-  omahaBetSizeIsPricedForTheRange: PLO4_PLO5,
-  omahaRiverCheckedToBetIsMeasured: PLO4_PLO5,
-  omahaRiverFirstToActBetIsPriced: PLO4_PLO5,
-  omahaFlopBetIsPricedOnHisResponse: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaFourBetFoldPricedCall: PLO4_PLO5,
-  // PLO lead-6 2026-11-24: preflop facing a 3-bet or more only
-  omahaReraisedPotCallIsPriced: PLO4_PLO5,
-  omahaReraisedPotReraiseIsPriced: PLO4_PLO5,
-  // lead-8 lane preflop 2026-11-27: preflop facing a 3-bet or more only
-  omahaReraisedPotFoldReraiseIsPriced: PLO4_PLO5,
-  // lead-8 lane limprr 2026-11-27: preflop only (a first-in limp, and the Horse's own limp facing one raise)
-  omahaLimpReraiseVsIsoRaiser: PLO4_PLO5,
-  // PLO-OWNER lead-11 lane aces 2026-11-29: preflop only (a call of aces facing a 3-bet or more)
-  omahaAcesReraiseWhenCommitted: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-    // RARE-SPOT ADMISSION (lead-12 INFRA 2026-12-01): eligible where its own rule would turn the answered call
-    eligible: acesCallEligible,
-  }),
-  // PLO-OWNER lead-11 lane aces-folds 2026-11-29: preflop only (a fold of aces facing a 3-bet or more, heads-up)
-  omahaAcesFoldReraisesWhenCommitted: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-    // PAIR (lead-12 2026-12-01): it acts only with the call rule on
-    companions: Object.freeze(['omahaAcesReraiseWhenCommitted']),
-    // RARE-SPOT ADMISSION (lead-12 INFRA 2026-12-01): about 1 in 2,400 preflop picks; eligible where its own rule
-    // would turn the answered fold (aces, facing a 3-bet or more, heads-up, the commit zone)
-    eligible: acesFoldEligible,
-  }),
-  // PLO-OWNER lead-13 worker PREFLOP 2026-12-02: preflop only, the Horse opened and faces one 3-bet
-  omahaOpenerFacingThreeBetRealisedPrice: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-  }),
-  // PLO-LEAD-6 2026-11-24: acts only preflop, facing one open out of position
-  omahaOopReraiseRangeHoldsVsReraise: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-  }),
-  // PLO-LEAD-6 2026-11-24: the same spot, reading the opener's own record
-  omahaOopReraiseRangeReadsOpenerRecord: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-  }),
-  // PLO lead-7 2026-11-26: the position term of the priced call of a re-raise, preflop only
-  omahaReraisedPositionVsEveryoneToAct: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop']),
-  }),
-  omahaStabDefenceIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  // PLO-OWNER lead-6 2026-11-24: each acts only on the postflop streets listed (the facing-bet verdicts and the
-  // multiway value bet), so none is re-decided preflop or on another street.
-  omahaFacingBetRangeIsMeasuredByLine: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaFacingBetIndifferenceCalls: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaFlopRealizationIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaFacingBetMinimumDefencePrior: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaFacingBetPriorIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  // PLO lead-17 defend-v2 2026-12-10: the shown-strength facing-bet defence (inside omahaFacingBetEv's verdict)
-  omahaFacingBetDefenceIsShownStrengthPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-    companions: Object.freeze(['omahaFacingBetEv']),
-  }),
-  // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
-  omahaFacingBetIsDefendedAtIndifference: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-    companions: Object.freeze(['omahaFacingBetEv']),
-  }),
-  omahaFlopPressureCapIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaFlopFacingBetEquityIsPeoplePriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  // lead-14 BOMBPOT 2026-12-03 + X-C1: PLO5 two-board cash bomb pots, facing a wager on every street
-  omahaBombPotFacingBetIsPriced: Object.freeze({
-    games: Object.freeze(['plo5_bomb_pot'] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaReraisedFlopFoldIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaReraisedFlopFoldIsRealisedPrice: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  // lead-11 lane l11-river 2026-11-29: the heads-up single-raised turn value bet priced beside the check (turn only)
-  omahaStrongHandCheckIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-  }),
-  omahaFacingBetFieldIsJoint: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaMultiwayFieldIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaPeoplePriorCountsHiddenBets: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  omahaRiverRecordCountsMuckedBets: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-    companions: Object.freeze(['omahaFacingBetEv', 'omahaFacingBetPriorIsPeopleMeasured']),
-  }),
-  omahaHiddenBetsArePricedAsGiveUps: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-    // PAIR (lead-12 2026-12-01): it acts only with A and B on
-    companions: Object.freeze([
-      'omahaPeoplePriorCountsHiddenBets',
-      'omahaTurnFacingBetPriorIsLineSplit',
-    ]),
-  }),
-  omahaRiverBetPriorIsPotTypeSplit: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaRiverBetPriorReadsHisFrequency: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // 2026-12-06 horse-recency: PLO4/PLO5 cash recency & regime-shift adaptation
-  omahaOwnRecordIsRecencyWeighted: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaRiverFreqIsRecencyBlended: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-    companions: Object.freeze(['omahaFacingBetEv', 'omahaFacingBetPriorIsPeopleMeasured']),
-  }),
-  omahaRiverOpeningIsRecencyAndRaisePriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-    companions: Object.freeze([
-      'omahaRiverValueBetInPositionIsPriced',
-      'omahaRiverBluffIsPricedOnBlockers',
-      'omahaRiverBluffIsPricedOnPeopleFolds',
-    ]),
-  }),
-  // 2026-12-06 horse-recency-wave2: PLO4/PLO5 cash size-tell, HUD recency, realization, elasticity, seat-rel
-  omahaSmallBetRangeIsProtected: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  omahaHudReadsAreRecencyBlended: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop', 'flop', 'turn', 'river']),
-    companions: Object.freeze(['omahaOpponentLifetimeHud']),
-  }),
-  omahaDeepTurnRealizationIsDynamic: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-    companions: Object.freeze(['omahaFacingBetEv']),
-  }),
-  // PLO lead-18 worker turn-gap 2026-12-10: the final turn call against all-ins (inside omahaFacingBetEv's verdict)
-  omahaTurnCallAgainstAnAllInIsFinal: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-    companions: Object.freeze(['omahaFacingBetEv']),
-  }),
-  omahaBetSizeReadsFoldElasticity: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaSeatRelativeAggressionIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['preflop', 'flop']),
-  }),
-  // 2026-12-06 Mandate #1: game-agnostic core math-EV determinism across PLO4/PLO5 cash and NLH cash/Lightning/tournaments
-  horseCoreEvIsDeterministic: Object.freeze({
-    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
-  }),
-  // 2026-12-04 lead-14 PREFLOPROLL: no preflop coin flips in PLO4/PLO5/NLH cash (tables and Lightning), preflop only
-  preflopDecisionIsDeterministic: Object.freeze({
-    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning'] as const),
-    streets: Object.freeze(['preflop']),
-  }),
-  omahaRiverCheckedTurnBetReadsHisLineFrequency: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // lead-14 2026-12-04 (lane AGGREAD): the facing-wager call priced two-sided on his lifetime wager frequency
-  opponentWagerFrequencyPricesTheCall: Object.freeze({
-    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning'] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaFacingBetOwnRecordPricesBothWays: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaFacingBetOwnRecordPosteriorPrices: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaMultiwayCallNeedsNutShare: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaBareOverpairContinuationIsPeoplePriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaGiveUpPricedTurnCallIsAtIndifference: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-  }),
-  omahaTurnCheckedFlopRecordIsLineCell: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-  }),
-  // lead-15 FIND15 2026-12-05: token-price facing-bet equity on a node-keyed stream (PLO4/PLO5, every postflop street)
-  omahaCheapCallEquityIsNodeKeyed: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaPeopleTablesArePerPlayer: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaRiverFacingBetPriorIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaFacingBetTablesArePerPlayer: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaTurnBetPriorIsPotTypeSplit: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-    // PAIR (lead-12 2026-12-01): it acts only inside #12116's price (heads-up) and B's (multiway)
-    companions: Object.freeze(['omahaFacingBetPriorIsPeopleMeasured']),
-  }),
-  omahaRecordReadsItsOwnCell: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaTurnFacingBetPriorIsLineSplit: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn']),
-    // PAIR (lead-12 2026-12-01): it acts only with A on
-    companions: Object.freeze(['omahaPeoplePriorCountsHiddenBets']),
-  }),
-  omahaMultiwayRiverBetPriorIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // omahaMultiwayValueBetIsPriced: UNSTAGED 2026-12-11 (coordinator ruling on #13153). Its own pricing reads tail
-  // 2.04-2.08 on CI against the tail law's bar of 2, so it is held off-only (HorseOptionSwitch.ts) and an off-only
-  // option takes no shadow. Re-stage it here when its cost is cut (reuse one joint sample across bet sizes and caller
-  // counts, with a regrade proof): aStagedOmahaOptionHasNoSlowTail then measures it again before any switch row.
-  omahaRiverBetFoldIsHisRecord: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaRiverBetFoldIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaRiverBetCheckIsHisRecord: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // PLO-OWNER lead-7 2026-11-26: each acts only on a heads-up river check (nothing to call)
-  omahaRiverValueBetInPositionIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaRiverBluffIsPricedOnBlockers: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // PLO-OWNER lead-7 lane plo-bluffs 2026-11-26: acts only on a heads-up check with nothing to call (its two turn
-  // siblings were retired off-only 2026-11-29 and leave the stage)
-  omahaRiverBluffIsPricedOnRangeAdvantage: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // PLO-OWNER lead-9 lane underbluff 2026-11-27: acts only on a multiway river check with nothing to call
-  omahaMultiwayRiverBluffIsPricedOnBlockers: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaFourWayPlusRiverBluffIsPricedOnBlockers: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  // PLO-OWNER lead-11 lane bluff 2026-11-29: acts only on a decision with nothing to call where a bluff roll yields
-  omahaRiverBluffRollIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-    // PAIR (lead-12 2026-12-01): it acts only with its math leg on, so its shadow re-decides with C true
-    companions: Object.freeze(['omahaRiverBluffIsPricedOnPeopleFolds']),
-  }),
-  omahaFlopTurnBluffIsLinePriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  // PLO-OWNER lead-12 lane value 2026-12-01: the raise prices facing a wager (flop, turn, river)
-  omahaRaiseFoldIsPeopleMeasured: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaRiverBluffIsPricedOnPeopleFolds: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaFlopTurnBluffRollIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  // PLO-OWNER lead-12 lane random 2026-12-01: the persona and plan rolls (nothing to call, flop/turn)
-  // PLO-OWNER lead-12 worker FACERAISE 2026-12-01: a heads-up flop/turn fold facing a raise of the Horse's own wager
-  omahaRaisedOwnBetReadsRaiserRecord: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  omahaBarrelPlanRollIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  // PLO-OWNER lead-14 lane MCSEED 2026-12-04: every postflop Monte Carlo estimate seeded by the node (HorseEval
-  // ESTIMATE_SITE); staged in every game and street it acts in so the slow-tail laws time it node by node
-  horseEstimatesAreSeededPerNode: Object.freeze({
-    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  // PLO-OWNER lead-12 VALUE2 2026-12-01: the V7 thin-value roll (nothing to call, heads-up flop/turn)
-  omahaThinValueBetIsPricedOnContinuingRange: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  // PLO-OWNER lead-13 RANDVAL 2026-12-03: the value-class rolls (heads-up, every street, nothing to call or facing a wager)
-  omahaValueRollIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  omahaRiverTripsBoardBoatIsNotNutClass: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaFlopRaiseIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaCbetRaiseIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop']),
-  }),
-  omahaBigBetSizeIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
-  // PLO-OWNER lead-5 2026-11-22: the first acts only on the turn and river facing a wager, the second only on
-  // the river (the boat stage it follows is a river stage), so neither is re-decided on another street.
-  omahaPricedRaiseNeverMakesNonNutRaise: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
-  }),
-  omahaLateFlattenedCallIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['river']),
-  }),
-  omahaBigDrawBetIsPricedOnHisResponse: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn']),
-  }),
-  omahaMathCorePlo5Flop: Object.freeze({
-    games: Object.freeze([5] as const),
-    streets: Object.freeze(['flop']),
-    companions: Object.freeze(['omahaMathCore']),
-  }),
-  // PLO-OWNER lead-6 2026-11-24 (HOLD'EM SHADOW): the hold'em options meant to be trialled, each in the games and
-  // streets it acts in (its switch scope). Open branches add theirs here, one line each.
-  // NLH cash (table and Lightning), heads-up postflop
-  holdemValueAndCallsArePriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['flop', 'turn', 'river']
-  ),
-  // hold'em tournaments: preflop all-in calls and postflop calls facing a jam (every street)
-  holdemTournamentAllInCallIsPriced: holdemStage(['nlh_tournament']),
-  // hold'em tournaments preflop: a blind facing a non-all-in open (heads-up and three or more dealt) and a non-all-in
-  // re-raise after the Horse's own raise or a committing raise (the raise defence wiring acts preflop only)
-  holdemTournamentHeadsUpBigBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
-  holdemTournamentBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
-  holdemTournamentCommittedRaiseIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-17 nlh-rejam 2026-12-10: the preflop all-in call against a re-jam, read from the measured re-jam range
-  holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
-  holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
-  holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
-  holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
-  holdemTournamentShortHandedBlindsReadTheOpener: holdemStage(['nlh_tournament'], ['preflop']),
-  // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
-  holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
-  // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold
-  holdemTournamentFirstBetIsPricedOnPeople: holdemStage(['nlh_tournament'], ['flop', 'turn']),
-  // lead-15 FIND15 2026-12-05: NLH preflop premium 4-bet over a 3-bet at the one rule-2 size.
-  // RARE-SPOT ADMISSION (2026-12-08): ~0.13% of NLH preflop picks (QQ+/AK facing exactly a 3-bet), so admit ahead
-  // of Horse-only/backlog skips using HorseHoldemPremiumAggression's own pure predicate.
-  holdemPremiumFourBetIsOneSize: Object.freeze({
-    games: Object.freeze(['nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
-    streets: Object.freeze(['preflop']),
-    eligible: premiumFourBetOneSizeEligible,
-  }),
-  // 2026-12-06 registration: deterministic EV monster slowplay pricing replacing V2-slowplay coin flip (NLH flop/turn)
-  horseSlowplayIsPriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning', 'nlh_tournament'],
-    ['flop', 'turn']
-  ),
-  holdemTournamentTurnBluffIsPriced: holdemStage(['nlh_tournament'], ['turn']),
-  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
-  holdemTournamentPostflopParityIsPriced: holdemStage(
-    ['nlh_tournament'],
-    ['flop', 'turn', 'river']
-  ),
-  // 2026-12-10 PLO lead-17 nlh-phase2: the style reads kept in NLH bounty events (every street; tournaments only)
-  holdemStyleReadsStayInBountyEvents: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  holdemTournamentShortStackAndBountyIsPriced: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  // 2026-12-10 PLO lead-17 nlh-sat2: satellite context completion (every street) and the seat-equity gate (preflop),
-  // decided once (satelliteSeatEquityDecidesBeforeChips, its graded record, is held OFF-ONLY)
-  // 2026-12-10 PLO lead-17 nlh-sat3: the same, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce held
-  // OFF-ONLY)
-  satelliteSeatEquityDecidesExactly: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  holdemTournamentIcmCacheIsTableShared: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  holdemTournamentAggressionIsPriced: holdemStage(['nlh_tournament'], ['flop', 'turn', 'river']),
-  // 2026-12-10 PLO lead-17 nlh-phase2: satellite all-ins priced on seat equity (the three all-in owners; tournaments only)
-  satelliteAllInIsPricedOnSeatEquity: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  satelliteSeatHolderAllInIsPricedOnSeatEquity: holdemStage(
-    ['nlh_tournament'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
-  cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),
-  // plo-lead7 2026-11-25: the opening side of NLH cash, heads-up, not facing a wager (value: every postflop street;
-  // bluff: turn and river)
-  holdemOpeningValueBetIsPriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['flop', 'turn', 'river']
-  ),
-  holdemOpeningBluffIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn', 'river']),
-  // plo-lead7 2026-11-26: the first bet of the turn or river against two or more opponents (NLH cash)
-  holdemMultiwayOpeningBluffIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn', 'river']),
-  holdemMultiwayOpeningValueBetIsPriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['turn', 'river']
-  ),
-  // lead-8 2026-11-27: the NLH cash heads-up river bluff priced on people's river fold (river only)
-  holdemRiverBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['river']),
-  // lead-9 2026-11-27: a fold facing the first bet of a heads-up NLH cash river re-priced on people's river bets
-  holdemRiverFacingBetPriorIsPeopleMeasured: holdemStage(['nlh_cash', 'nlh_lightning'], ['river']),
-  // lead-11 2026-11-29: inside the river facing-bet prior's price, the margin is the error of the price's mean
-  holdemRiverFacingBetMarginIsPeopleMeanError: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['river']
-  ),
-  // lead-9 2026-11-27: the NLH cash heads-up turn bluff after a checked flop priced on people's turn fold (turn only)
-  holdemTurnBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn']),
-  // 2026-12-03 lead-14 VALUE-RANDVAL: the flop c-bet roll and the heads-up pure-bluff roll, every street (NLH cash only)
-  holdemBluffRollIsPricedOnPeople: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['flop', 'turn', 'river']
-  ),
-  // 2026-12-03 lead-14 NLHFLOP: the NLH cash heads-up flop first bet (five flop coin flips) priced; flop only
-  holdemFlopFirstBetIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['flop']),
-  // lead-10 2026-11-28: a fold facing a heads-up NLH cash turn stab after a checked flop priced with a river plan, and
-  // the plan's river call facing that bettor's river bet
-  holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['turn', 'river']
-  ),
-  // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & facing-raise defence with recency
-  holdemFacingBetIsTwoSidedAndRecencyPriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['turn', 'river']
-  ),
-  // 2026-12-08 PLO lead-16 holdem-honest-v2: the facing bet or raise priced on the bettor's own evidence, turn planned
-  holdemFacingBetIsPlannedOnOwnEvidence: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['turn', 'river']
-  ),
-  // 2026-12-06 NLH cash Wave-2 adaptation parity: preflop EV light 3-bet, all-lines turn bluffs, elasticity, small-bet,
-  // deep turn realization and seat-relative IP/OOP aggression
-  holdemCashAdaptationParityIsPriced: holdemStage(
-    ['nlh_cash', 'nlh_lightning'],
-    ['preflop', 'flop', 'turn', 'river']
-  ),
-  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
-}, DECLARED_SHADOW_STAGE);
+export const OPTION_SHADOW_STAGE: OptionShadowStageTable = withDeclaredEntries(
+  'OPTION_SHADOW_STAGE',
+  {
+    // OPPONENT-HUD-9 2026-11-21: the lifetime-HUD consumer re-decides postflop (its only scope) while the store option is
+    // on and has attached the packet; with the store off no packet exists and the re-decision reads "same" (no reads).
+    omahaOpponentLifetimeHudDecides: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+      companions: Object.freeze(['omahaOpponentLifetimeHud']),
+    }),
+    // PLO lead-16 stackoff 2026-12-08: the presumption reads his own preflop raise record (postflop only; the lifetime
+    // packet is read when the store option has attached it, else the worker's counters)
+    omahaPresumptionReadsHisRecord: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells
+    omahaPreflopReadIsPricedFromLifetime: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+      companions: Object.freeze(['omahaOpponentLifetimeHud']),
+    }),
+    omahaBetSizeIsPricedForTheRange: PLO4_PLO5,
+    omahaRiverCheckedToBetIsMeasured: PLO4_PLO5,
+    omahaRiverFirstToActBetIsPriced: PLO4_PLO5,
+    omahaFlopBetIsPricedOnHisResponse: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaFourBetFoldPricedCall: PLO4_PLO5,
+    // PLO lead-6 2026-11-24: preflop facing a 3-bet or more only
+    omahaReraisedPotCallIsPriced: PLO4_PLO5,
+    omahaReraisedPotReraiseIsPriced: PLO4_PLO5,
+    // lead-8 lane preflop 2026-11-27: preflop facing a 3-bet or more only
+    omahaReraisedPotFoldReraiseIsPriced: PLO4_PLO5,
+    // lead-8 lane limprr 2026-11-27: preflop only (a first-in limp, and the Horse's own limp facing one raise)
+    omahaLimpReraiseVsIsoRaiser: PLO4_PLO5,
+    // PLO-OWNER lead-11 lane aces 2026-11-29: preflop only (a call of aces facing a 3-bet or more)
+    omahaAcesReraiseWhenCommitted: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+      // RARE-SPOT ADMISSION (lead-12 INFRA 2026-12-01): eligible where its own rule would turn the answered call
+      eligible: acesCallEligible,
+    }),
+    // PLO-OWNER lead-11 lane aces-folds 2026-11-29: preflop only (a fold of aces facing a 3-bet or more, heads-up)
+    omahaAcesFoldReraisesWhenCommitted: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+      // PAIR (lead-12 2026-12-01): it acts only with the call rule on
+      companions: Object.freeze(['omahaAcesReraiseWhenCommitted']),
+      // RARE-SPOT ADMISSION (lead-12 INFRA 2026-12-01): about 1 in 2,400 preflop picks; eligible where its own rule
+      // would turn the answered fold (aces, facing a 3-bet or more, heads-up, the commit zone)
+      eligible: acesFoldEligible,
+    }),
+    // PLO-OWNER lead-13 worker PREFLOP 2026-12-02: preflop only, the Horse opened and faces one 3-bet
+    omahaOpenerFacingThreeBetRealisedPrice: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+    }),
+    // PLO-LEAD-6 2026-11-24: acts only preflop, facing one open out of position
+    omahaOopReraiseRangeHoldsVsReraise: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+    }),
+    // PLO-LEAD-6 2026-11-24: the same spot, reading the opener's own record
+    omahaOopReraiseRangeReadsOpenerRecord: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+    }),
+    // PLO lead-7 2026-11-26: the position term of the priced call of a re-raise, preflop only
+    omahaReraisedPositionVsEveryoneToAct: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop']),
+    }),
+    omahaStabDefenceIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    // PLO-OWNER lead-6 2026-11-24: each acts only on the postflop streets listed (the facing-bet verdicts and the
+    // multiway value bet), so none is re-decided preflop or on another street.
+    omahaFacingBetRangeIsMeasuredByLine: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaFacingBetIndifferenceCalls: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaFlopRealizationIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaFacingBetMinimumDefencePrior: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaFacingBetPriorIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    // PLO lead-17 defend-v2 2026-12-10: the shown-strength facing-bet defence (inside omahaFacingBetEv's verdict)
+    omahaFacingBetDefenceIsShownStrengthPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+      companions: Object.freeze(['omahaFacingBetEv']),
+    }),
+    // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
+    omahaFacingBetIsDefendedAtIndifference: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+      companions: Object.freeze(['omahaFacingBetEv']),
+    }),
+    omahaFlopPressureCapIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaFlopFacingBetEquityIsPeoplePriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    // lead-14 BOMBPOT 2026-12-03 + X-C1: PLO5 two-board cash bomb pots, facing a wager on every street
+    omahaBombPotFacingBetIsPriced: Object.freeze({
+      games: Object.freeze(['plo5_bomb_pot'] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaReraisedFlopFoldIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaReraisedFlopFoldIsRealisedPrice: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    // lead-11 lane l11-river 2026-11-29: the heads-up single-raised turn value bet priced beside the check (turn only)
+    omahaStrongHandCheckIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+    }),
+    omahaFacingBetFieldIsJoint: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaMultiwayFieldIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaPeoplePriorCountsHiddenBets: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    omahaRiverRecordCountsMuckedBets: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+      companions: Object.freeze(['omahaFacingBetEv', 'omahaFacingBetPriorIsPeopleMeasured']),
+    }),
+    omahaHiddenBetsArePricedAsGiveUps: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+      // PAIR (lead-12 2026-12-01): it acts only with A and B on
+      companions: Object.freeze([
+        'omahaPeoplePriorCountsHiddenBets',
+        'omahaTurnFacingBetPriorIsLineSplit',
+      ]),
+    }),
+    omahaRiverBetPriorIsPotTypeSplit: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaRiverBetPriorReadsHisFrequency: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // 2026-12-06 horse-recency: PLO4/PLO5 cash recency & regime-shift adaptation
+    omahaOwnRecordIsRecencyWeighted: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaRiverFreqIsRecencyBlended: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+      companions: Object.freeze(['omahaFacingBetEv', 'omahaFacingBetPriorIsPeopleMeasured']),
+    }),
+    omahaRiverOpeningIsRecencyAndRaisePriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+      companions: Object.freeze([
+        'omahaRiverValueBetInPositionIsPriced',
+        'omahaRiverBluffIsPricedOnBlockers',
+        'omahaRiverBluffIsPricedOnPeopleFolds',
+      ]),
+    }),
+    // 2026-12-06 horse-recency-wave2: PLO4/PLO5 cash size-tell, HUD recency, realization, elasticity, seat-rel
+    omahaSmallBetRangeIsProtected: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    omahaHudReadsAreRecencyBlended: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop', 'flop', 'turn', 'river']),
+      companions: Object.freeze(['omahaOpponentLifetimeHud']),
+    }),
+    omahaDeepTurnRealizationIsDynamic: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+      companions: Object.freeze(['omahaFacingBetEv']),
+    }),
+    // PLO lead-18 worker turn-gap 2026-12-10: the final turn call against all-ins (inside omahaFacingBetEv's verdict)
+    omahaTurnCallAgainstAnAllInIsFinal: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+      companions: Object.freeze(['omahaFacingBetEv']),
+    }),
+    omahaBetSizeReadsFoldElasticity: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaSeatRelativeAggressionIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['preflop', 'flop']),
+    }),
+    // 2026-12-06 Mandate #1: game-agnostic core math-EV determinism across PLO4/PLO5 cash and NLH cash/Lightning/tournaments
+    horseCoreEvIsDeterministic: Object.freeze({
+      games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
+    }),
+    // 2026-12-04 lead-14 PREFLOPROLL: no preflop coin flips in PLO4/PLO5/NLH cash (tables and Lightning), preflop only
+    preflopDecisionIsDeterministic: Object.freeze({
+      games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning'] as const),
+      streets: Object.freeze(['preflop']),
+    }),
+    omahaRiverCheckedTurnBetReadsHisLineFrequency: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // lead-14 2026-12-04 (lane AGGREAD): the facing-wager call priced two-sided on his lifetime wager frequency
+    opponentWagerFrequencyPricesTheCall: Object.freeze({
+      games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning'] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaFacingBetOwnRecordPricesBothWays: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaFacingBetOwnRecordPosteriorPrices: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaMultiwayCallNeedsNutShare: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaBareOverpairContinuationIsPeoplePriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaGiveUpPricedTurnCallIsAtIndifference: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+    }),
+    omahaTurnCheckedFlopRecordIsLineCell: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+    }),
+    // lead-15 FIND15 2026-12-05: token-price facing-bet equity on a node-keyed stream (PLO4/PLO5, every postflop street)
+    omahaCheapCallEquityIsNodeKeyed: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaPeopleTablesArePerPlayer: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaRiverFacingBetPriorIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaFacingBetTablesArePerPlayer: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaTurnBetPriorIsPotTypeSplit: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+      // PAIR (lead-12 2026-12-01): it acts only inside #12116's price (heads-up) and B's (multiway)
+      companions: Object.freeze(['omahaFacingBetPriorIsPeopleMeasured']),
+    }),
+    omahaRecordReadsItsOwnCell: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaTurnFacingBetPriorIsLineSplit: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn']),
+      // PAIR (lead-12 2026-12-01): it acts only with A on
+      companions: Object.freeze(['omahaPeoplePriorCountsHiddenBets']),
+    }),
+    omahaMultiwayRiverBetPriorIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // omahaMultiwayValueBetIsPriced: UNSTAGED 2026-12-11 (coordinator ruling on #13153). Its own pricing reads tail
+    // 2.04-2.08 on CI against the tail law's bar of 2, so it is held off-only (HorseOptionSwitch.ts) and an off-only
+    // option takes no shadow. Re-stage it here when its cost is cut (reuse one joint sample across bet sizes and caller
+    // counts, with a regrade proof): aStagedOmahaOptionHasNoSlowTail then measures it again before any switch row.
+    omahaRiverBetFoldIsHisRecord: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaRiverBetFoldIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaRiverBetCheckIsHisRecord: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // PLO-OWNER lead-7 2026-11-26: each acts only on a heads-up river check (nothing to call)
+    omahaRiverValueBetInPositionIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaRiverBluffIsPricedOnBlockers: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // PLO-OWNER lead-7 lane plo-bluffs 2026-11-26: acts only on a heads-up check with nothing to call (its two turn
+    // siblings were retired off-only 2026-11-29 and leave the stage)
+    omahaRiverBluffIsPricedOnRangeAdvantage: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // PLO-OWNER lead-9 lane underbluff 2026-11-27: acts only on a multiway river check with nothing to call
+    omahaMultiwayRiverBluffIsPricedOnBlockers: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaFourWayPlusRiverBluffIsPricedOnBlockers: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    // PLO-OWNER lead-11 lane bluff 2026-11-29: acts only on a decision with nothing to call where a bluff roll yields
+    omahaRiverBluffRollIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+      // PAIR (lead-12 2026-12-01): it acts only with its math leg on, so its shadow re-decides with C true
+      companions: Object.freeze(['omahaRiverBluffIsPricedOnPeopleFolds']),
+    }),
+    omahaFlopTurnBluffIsLinePriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    // PLO-OWNER lead-12 lane value 2026-12-01: the raise prices facing a wager (flop, turn, river)
+    omahaRaiseFoldIsPeopleMeasured: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaRiverBluffIsPricedOnPeopleFolds: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaFlopTurnBluffRollIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    // PLO-OWNER lead-12 lane random 2026-12-01: the persona and plan rolls (nothing to call, flop/turn)
+    // PLO-OWNER lead-12 worker FACERAISE 2026-12-01: a heads-up flop/turn fold facing a raise of the Horse's own wager
+    omahaRaisedOwnBetReadsRaiserRecord: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    omahaBarrelPlanRollIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    // PLO-OWNER lead-14 lane MCSEED 2026-12-04: every postflop Monte Carlo estimate seeded by the node (HorseEval
+    // ESTIMATE_SITE); staged in every game and street it acts in so the slow-tail laws time it node by node
+    horseEstimatesAreSeededPerNode: Object.freeze({
+      games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    // PLO-OWNER lead-12 VALUE2 2026-12-01: the V7 thin-value roll (nothing to call, heads-up flop/turn)
+    omahaThinValueBetIsPricedOnContinuingRange: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    // PLO-OWNER lead-13 RANDVAL 2026-12-03: the value-class rolls (heads-up, every street, nothing to call or facing a wager)
+    omahaValueRollIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    omahaRiverTripsBoardBoatIsNotNutClass: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaFlopRaiseIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaCbetRaiseIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop']),
+    }),
+    omahaBigBetSizeIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn', 'river']),
+    }),
+    // PLO-OWNER lead-5 2026-11-22: the first acts only on the turn and river facing a wager, the second only on
+    // the river (the boat stage it follows is a river stage), so neither is re-decided on another street.
+    omahaPricedRaiseNeverMakesNonNutRaise: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['turn', 'river']),
+    }),
+    omahaLateFlattenedCallIsPriced: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['river']),
+    }),
+    omahaBigDrawBetIsPricedOnHisResponse: Object.freeze({
+      games: Object.freeze([4, 5] as const),
+      streets: Object.freeze(['flop', 'turn']),
+    }),
+    omahaMathCorePlo5Flop: Object.freeze({
+      games: Object.freeze([5] as const),
+      streets: Object.freeze(['flop']),
+      companions: Object.freeze(['omahaMathCore']),
+    }),
+    // PLO-OWNER lead-6 2026-11-24 (HOLD'EM SHADOW): the hold'em options meant to be trialled, each in the games and
+    // streets it acts in (its switch scope). Open branches add theirs here, one line each.
+    // NLH cash (table and Lightning), heads-up postflop
+    holdemValueAndCallsArePriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['flop', 'turn', 'river']
+    ),
+    // hold'em tournaments: preflop all-in calls and postflop calls facing a jam (every street)
+    holdemTournamentAllInCallIsPriced: holdemStage(['nlh_tournament']),
+    // hold'em tournaments preflop: a blind facing a non-all-in open (heads-up and three or more dealt) and a non-all-in
+    // re-raise after the Horse's own raise or a committing raise (the raise defence wiring acts preflop only)
+    holdemTournamentHeadsUpBigBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
+    holdemTournamentBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
+    holdemTournamentCommittedRaiseIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
+    // lead-17 nlh-rejam 2026-12-10: the preflop all-in call against a re-jam, read from the measured re-jam range
+    holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
+    // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
+    holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
+    // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
+    holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
+    // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
+    holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
+    // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
+    holdemTournamentShortHandedBlindsReadTheOpener: holdemStage(['nlh_tournament'], ['preflop']),
+    // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
+    holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
+    // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold
+    holdemTournamentFirstBetIsPricedOnPeople: holdemStage(['nlh_tournament'], ['flop', 'turn']),
+    // lead-15 FIND15 2026-12-05: NLH preflop premium 4-bet over a 3-bet at the one rule-2 size.
+    // RARE-SPOT ADMISSION (2026-12-08): ~0.13% of NLH preflop picks (QQ+/AK facing exactly a 3-bet), so admit ahead
+    // of Horse-only/backlog skips using HorseHoldemPremiumAggression's own pure predicate.
+    holdemPremiumFourBetIsOneSize: Object.freeze({
+      games: Object.freeze(['nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
+      streets: Object.freeze(['preflop']),
+      eligible: premiumFourBetOneSizeEligible,
+    }),
+    // 2026-12-06 registration: deterministic EV monster slowplay pricing replacing V2-slowplay coin flip (NLH flop/turn)
+    horseSlowplayIsPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning', 'nlh_tournament'],
+      ['flop', 'turn']
+    ),
+    holdemTournamentTurnBluffIsPriced: holdemStage(['nlh_tournament'], ['turn']),
+    // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
+    holdemTournamentPostflopParityIsPriced: holdemStage(
+      ['nlh_tournament'],
+      ['flop', 'turn', 'river']
+    ),
+    // 2026-12-10 PLO lead-17 nlh-phase2: the style reads kept in NLH bounty events (every street; tournaments only)
+    holdemStyleReadsStayInBountyEvents: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    holdemTournamentShortStackAndBountyIsPriced: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    // 2026-12-10 PLO lead-17 nlh-sat2: satellite context completion (every street) and the seat-equity gate (preflop),
+    // decided once (satelliteSeatEquityDecidesBeforeChips, its graded record, is held OFF-ONLY)
+    // 2026-12-10 PLO lead-17 nlh-sat3: the same, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce held
+    // OFF-ONLY)
+    satelliteSeatEquityDecidesExactly: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    holdemTournamentIcmCacheIsTableShared: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    holdemTournamentAggressionIsPriced: holdemStage(['nlh_tournament'], ['flop', 'turn', 'river']),
+    // 2026-12-10 PLO lead-17 nlh-phase2: satellite all-ins priced on seat equity (the three all-in owners; tournaments only)
+    satelliteAllInIsPricedOnSeatEquity: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    satelliteSeatHolderAllInIsPricedOnSeatEquity: holdemStage(
+      ['nlh_tournament'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
+    cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),
+    // plo-lead7 2026-11-25: the opening side of NLH cash, heads-up, not facing a wager (value: every postflop street;
+    // bluff: turn and river)
+    holdemOpeningValueBetIsPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['flop', 'turn', 'river']
+    ),
+    holdemOpeningBluffIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn', 'river']),
+    // plo-lead7 2026-11-26: the first bet of the turn or river against two or more opponents (NLH cash)
+    holdemMultiwayOpeningBluffIsPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['turn', 'river']
+    ),
+    holdemMultiwayOpeningValueBetIsPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['turn', 'river']
+    ),
+    // lead-8 2026-11-27: the NLH cash heads-up river bluff priced on people's river fold (river only)
+    holdemRiverBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['river']),
+    // lead-9 2026-11-27: a fold facing the first bet of a heads-up NLH cash river re-priced on people's river bets
+    holdemRiverFacingBetPriorIsPeopleMeasured: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['river']
+    ),
+    // lead-11 2026-11-29: inside the river facing-bet prior's price, the margin is the error of the price's mean
+    holdemRiverFacingBetMarginIsPeopleMeanError: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['river']
+    ),
+    // lead-9 2026-11-27: the NLH cash heads-up turn bluff after a checked flop priced on people's turn fold (turn only)
+    holdemTurnBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn']),
+    // 2026-12-03 lead-14 VALUE-RANDVAL: the flop c-bet roll and the heads-up pure-bluff roll, every street (NLH cash only)
+    holdemBluffRollIsPricedOnPeople: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['flop', 'turn', 'river']
+    ),
+    // 2026-12-03 lead-14 NLHFLOP: the NLH cash heads-up flop first bet (five flop coin flips) priced; flop only
+    holdemFlopFirstBetIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['flop']),
+    // lead-10 2026-11-28: a fold facing a heads-up NLH cash turn stab after a checked flop priced with a river plan, and
+    // the plan's river call facing that bettor's river bet
+    holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['turn', 'river']
+    ),
+    // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & facing-raise defence with recency
+    holdemFacingBetIsTwoSidedAndRecencyPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['turn', 'river']
+    ),
+    // 2026-12-08 PLO lead-16 holdem-honest-v2: the facing bet or raise priced on the bettor's own evidence, turn planned
+    holdemFacingBetIsPlannedOnOwnEvidence: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['turn', 'river']
+    ),
+    // 2026-12-06 NLH cash Wave-2 adaptation parity: preflop EV light 3-bet, all-lines turn bluffs, elasticity, small-bet,
+    // deep turn realization and seat-relative IP/OOP aggression
+    holdemCashAdaptationParityIsPriced: holdemStage(
+      ['nlh_cash', 'nlh_lightning'],
+      ['preflop', 'flop', 'turn', 'river']
+    ),
+    // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  },
+  DECLARED_SHADOW_STAGE
+);
 
 /**
  * THE PRICED OPTIONS THAT ARE NOT STAGED, AND WHY (2026-11-24). A registered option whose name says it is priced and
@@ -789,6 +803,8 @@ const PLO6 =
 const EVERY_GAME =
   'acts in every game: an entry would have to list every game, and its re-decision cost is not measured outside hold-em';
 export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Object.freeze({
+  // 2026-12-20 PLO lead-24 plo6river24: PLO6 river facing-bet price on what PLO6 bettors show (default OFF)
+  plo6RiverFacingBetIsPricedOnShownHands: PLO6,
   tokenCallPrice: EVERY_GAME,
   callDeductionPricing: EVERY_GAME,
   omahaPreflopReraiseDefencePricedInPosition: PREDATES,

@@ -172,6 +172,91 @@ try:
  assert q(f"SELECT receipt->>'success' FROM cashier_rpc_operation_intents WHERE operation_id='{paid}';")=='true'
  assert json.loads(call('read',[lit(A),lit(C),lit('wallet')]))==[w]
  print('PASS: no-send closure, actual send gate and trigger, lock contention, late replay, paid and legacy protection, exact owner and stale tabs')
+ # The old finish returned a refusal but left its key spendable. Exercise the
+ # actual gate, completion function, Player Wallet writer and insert trigger.
+ q(original[original.index('CREATE FUNCTION public.fn_cashier_exact_intent_finish'):original.index('REVOKE ALL ON FUNCTION public.fn_cashier_exact_intent_begin')])
+ q("""CREATE TABLE chip_ledger(idempotency_key text);
+ CREATE TABLE accounting_cashier_events(op_id uuid);
+ CREATE TABLE clubs(id uuid);
+ ALTER TABLE club_members ADD COLUMN chip_balance numeric DEFAULT 0;
+ CREATE FUNCTION fn_club_bank_role(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'agent'::text $$;
+ CREATE FUNCTION fn_club_cashier_can_transact(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;""")
+ q(f"INSERT INTO clubs VALUES ('{C}'); INSERT INTO club_members VALUES ('{C}','{B}','active','player',0);")
+ def as_actor(sql,actor=A):return q(f"SET request.jwt.claim.sub='{actor}';"+sql)
+ def gate(key,action='agent_wallet_send',actor=A):
+  return json.loads(as_actor(f"SELECT fn_cashier_exact_intent_begin('{action}','{C}','{key}','{{}}');",actor))
+ def finish(key,reply,actor=A):
+  return json.loads(as_actor(f"SELECT fn_cashier_exact_intent_finish('{key}',{js(reply)});",actor))
+ no=dict(success=False,error='Insufficient balance',error_code='insufficient')
+ old=str(uuid.uuid4())
+ assert gate(old)['state']=='proceed' and finish(old,no)==no and gate(old)['state']=='proceed'
+ migration=(ROOT/'supabase/migrations/20261220223912_record_final_cashier_send_refusals_and_block_late_payments.sql').read_text()
+ # Rehearse the production file unchanged on an empty sample, then exercise
+ # the same eight-way transition with synthetic business fingerprints.
+ q(migration.replace('\nCOMMIT;','\nROLLBACK;'))
+ rows=re.findall(r"\('([a-f0-9-]{36})'::uuid,'([a-f0-9]{32})'\)",migration)
+ assert len(rows)==len(set(rows))==8
+ legacy_club=re.search(r"held.club_id IS DISTINCT FROM '([a-f0-9-]+)'",migration)[1]
+ sample=migration
+ for index,(key,fingerprint) in enumerate(rows):
+  action='agent_wallet_send' if index<3 else 'promo_wallet_send'
+  body=js(dict(actor=A,club=legacy_club,action=action,amount=index+1))
+  actual=q(f"""INSERT INTO cashier_rpc_operation_intents(operation_id,actor_user_id,club_id,action,operation_intent,intent_fingerprint)
+   VALUES('{key}','{A}','{legacy_club}','{action}',{body},md5(({body})::text)) RETURNING intent_fingerprint;""")
+  sample=sample.replace(fingerprint,actual)
+ denied(lambda:q(migration)) # changed intent
+ last=max(key for key,_ in rows)
+ q(f"INSERT INTO accounting_cashier_events VALUES ('{last}');")
+ denied(lambda:q(sample))
+ assert q(f"SELECT count(*) FROM cashier_rpc_operation_intents WHERE club_id='{legacy_club}' AND receipt IS NULL;")=='8'
+ q('DELETE FROM accounting_cashier_events;')
+ q(sample)
+ assert q(f"SELECT count(*) FROM cashier_rpc_operation_intents WHERE club_id='{legacy_club}' AND completed_at IS NOT NULL AND receipt->>'success'='false' AND receipt->>'refused'='true' AND receipt->>'op_id'=operation_id::text;")=='8'
+ assert q(f"SELECT receipt IS NULL FROM cashier_rpc_operation_intents WHERE operation_id='{old}';")=='t'
+ assert q("SELECT md5(pg_get_functiondef('fn_cashier_player_wallet_send(uuid,uuid,numeric,text,text,uuid)'::regprocedure));")=='497b942e39b5a63a0fbba70459a2e0bd'
+ denied(lambda:q(f"SET ROLE authenticated;SELECT fn_cashier_refuse_send('{old}','{A}',{js(no)});"))
+ denied(lambda:finish(old,no,B))
+ denied(lambda:finish(old,{}))
+ denied(lambda:finish(old,dict(success=False,transaction_id=B)))
+ q(f"INSERT INTO chip_ledger VALUES ('agent_send:{old}');")
+ denied(lambda:finish(old,no))
+ q('DELETE FROM chip_ledger;')
+ assert finish(old,no)['refused']
+ assert gate(old)['response']['success']==False
+ for action,tx_type in [('agent_wallet_send','agent_wallet_send'),('promo_wallet_send','promo_wallet_send'),('club_bank_send','club_bank_send'),('club_promo_send','club_promo_send'),('cashier_player_send','peer_transfer')]:
+  key=str(uuid.uuid4())
+  assert gate(key,action)['state']=='proceed'
+  refused=finish(key,no)
+  assert refused==dict(no,op_id=key,refused=True,closed_without_send=True)
+  with ThreadPoolExecutor(max_workers=3) as pool:
+   replies=list(pool.map(lambda _:gate(key,action),range(3)))
+  assert all(row==dict(state='return',response=dict(refused,replayed=True)) for row in replies)
+  assert 'error_code' not in gate(key,action,B)['response']
+  denied(lambda:finish(key,dict(success=True)))
+  denied(lambda:as_actor(f"INSERT INTO chip_transactions VALUES(jsonb_build_object('op_id','{key}'),'{tx_type}');"))
+  assert gate(key,action)['response']['error_code']=='insufficient'
+ # A real Player Wallet refusal cannot become a payout when funds arrive.
+ player_key=str(uuid.uuid4())
+ def player_send():
+  return json.loads(as_actor(f"SET ROLE authenticated; SELECT fn_cashier_player_wallet_send('{C}','{B}',5,'player_wallet','test','{player_key}');"))
+ assert player_send()['error']=='Insufficient Player Wallet Balance'
+ q(f"UPDATE club_members SET chip_balance=100 WHERE user_id='{A}';")
+ assert player_send()==dict(success=False,error='Insufficient Player Wallet Balance',closed_without_send=True,refused=True,op_id=player_key,replayed=True)
+ assert q("SELECT count(*) FROM chip_transactions;")=='0'
+ assert q("SELECT sum(chip_balance) FROM club_members;")=='100'
+ # A successful send is equally final. Other workflows keep their own rules.
+ ok=str(uuid.uuid4())
+ assert gate(ok)['state']=='proceed'
+ insert=f"INSERT INTO chip_transactions VALUES(jsonb_build_object('op_id','{ok}'),'agent_wallet_send');"
+ as_actor(insert)
+ assert finish(ok,dict(success=True))['success']
+ denied(lambda:as_actor(insert))
+ denied(lambda:finish(ok,no))
+ assert gate(ok)['response']==dict(success=True,replayed=True)
+ claim=str(uuid.uuid4())
+ assert gate(claim,'club_bank_claim')['state']=='proceed'
+ assert finish(claim,no)==no and gate(claim,'club_bank_claim')['state']=='proceed'
+ print('PASS: refusal reproduced on parent, atomic eight-way closure, exact replay and late insert fences for five sources, restored funds, ACLs, paid sends, non-send compatibility')
 finally:
  if started:run([PG/'pg_ctl','-D',cluster/'data','-m','fast','-w','stop'])
  shutil.rmtree(cluster)

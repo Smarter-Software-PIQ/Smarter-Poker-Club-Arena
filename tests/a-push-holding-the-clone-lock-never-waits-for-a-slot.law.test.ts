@@ -52,19 +52,35 @@ function fakePush(
 ) {
   const lock = join(dir, 'clone-push-lock');
   const log = join(dir, `${name}.log`);
+  // Two children can start on opposite sides of a whole second. Keep elapsed
+  // times for budgets, but use one append-only trace for cross-process order.
+  const events = join(dir, 'events');
   const script = `
     . "${LIB}"
     t0=$(date +%s)
-    note() { echo "$1 $(( $(date +%s) - t0 ))" >> "${log}"; }
+    note() {
+      echo "${name}:$1" >> "${events}"
+      echo "$1 $(( $(date +%s) - t0 ))" >> "${log}"
+    }
+    await_step() {
+      local tries=0
+      until grep -Fxq "$1" "${events}" 2>/dev/null; do
+        tries=$((tries+1))
+        if [ "$tries" -gt 300 ]; then note step_timeout; exit 10; fi
+        sleep 0.05
+      done
+    }
     take_lock() { i=0; until mkdir "${lock}" 2>/dev/null; do sleep 0.1; i=$((i+1)); [ $i -gt 300 ] && { note lock_timeout; exit 9; }; done; note lock; }
     if [ "${order}" = lock-first ]; then
       take_lock
-      sleep 0.6
+      await_step A:slot
       HQ_OWNER_PID=$$ HQ_LOCK_HOLDER=1 hq_acquire "agent-push ${name}"
+      note "$HQ_STATE"
       note slot
     else
-      sleep 0.3
+      await_step B:lock
       HQ_OWNER_PID=$$ hq_acquire "agent-push ${name}"
+      note "$HQ_STATE"
       note slot
       take_lock
     fi
@@ -97,20 +113,30 @@ describe('a push holding the clone push lock never waits for a heavy slot', () =
   it('1. the cycle: B holds the lock, A holds the only slot; B is admitted at once and both finish', async () => {
     const b = fakePush('B', 'lock-first');
     const a = fakePush('A', 'slot-first');
-    expect(await done(b)).toBe(0);
-    expect(await done(a)).toBe(0);
+    expect(await Promise.all([done(b), done(a)])).toEqual([0, 0]);
     const B = steps('B');
     const A = steps('A');
     expect(B.slot).toBeLessThanOrEqual(2); // admitted at once, not after the 8 s queue budget
-    expect(A.lock).toBeGreaterThanOrEqual(B.pushed);
+    const events = readFileSync(join(dir, 'events'), 'utf8').trim().split('\n');
+    // The order of cleanup after releasing the lock can vary independently.
+    expect(events.filter((event) => !event.endsWith(':done'))).toEqual([
+      'B:lock',
+      'A:admitted',
+      'A:slot',
+      'B:admitted',
+      'B:slot',
+      'B:pushed',
+      'A:lock',
+      'A:pushed',
+    ]);
     expect(A.done).toBeLessThanOrEqual(6);
   });
 
   it('1b. control: with the admission off (the old behaviour) the same two pushes stall until the wait budget', async () => {
     const b = fakePush('B', 'lock-first', { CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS: 'off' });
     const a = fakePush('A', 'slot-first', { CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS: 'off' });
-    await done(b);
-    await done(a);
+    expect(await Promise.all([done(b), done(a)])).toEqual([0, 0]);
+    expect(steps('B')).toHaveProperty('timeout');
     expect(steps('B').slot).toBeGreaterThanOrEqual(7); // held until CA_HEAVY_QUEUE_MAX_WAIT (8 s)
   });
 
