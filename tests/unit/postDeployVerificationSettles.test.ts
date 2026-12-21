@@ -1,8 +1,10 @@
+import type { Page } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   ACCESS_CHECK_STATUS_TEXT,
   awaitAccessDecision,
+  observeRosterDestination,
   type AccessCheckPage,
 } from '../e2e/support/settledRoute';
 import { isEngineCutoverHandshake } from '../e2e/support/engineCutoverConsole';
@@ -72,6 +74,57 @@ describe('the fit baseline follows authoritative roster preference hydration', (
     return page;
   }
 
+  it.each(['players', 'player-sessions', 'clubs/id/members'])(
+    'waits for the same club slug on %s, even when its response body finishes late',
+    async (route) => {
+      const id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
+      const uuid = initial.replace('kings-club', id);
+      const on = vi.fn();
+      const off = vi.fn();
+      const page = {
+        on,
+        off,
+        url: vi.fn().mockReturnValueOnce(uuid).mockReturnValue(initial),
+        waitForURL: vi.fn(),
+        waitForTimeout: vi.fn(async () => {
+          await on.mock.calls[1][1]({
+            ok: () => true,
+            url: () =>
+              'https://example.test/rest/v1/clubs?select=slug%2Cunion_id%2Cis_union&id=eq.' + id,
+            json: async () => [{ slug: 'kings-club', is_union: false }],
+          });
+        }),
+      };
+      const settle = observeRosterDestination(page as unknown as Page, route);
+      await settle!();
+      expect(page.waitForTimeout).toHaveBeenCalledOnce();
+      expect(off).toHaveBeenCalledWith('response', on.mock.calls[1][1]);
+    }
+  );
+
+  it('refuses a different club slug even when its roster is ready', async () => {
+    const id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
+    const uuid = initial.replace('kings-club', id);
+    const on = vi.fn();
+    const frame = { url: () => uuid };
+    const page = {
+      mainFrame: () => frame,
+      on,
+      off: vi.fn(),
+      waitForURL: vi.fn(),
+      url: () => initial,
+    };
+    const settle = observeRosterDestination(page as unknown as Page, 'players');
+    on.mock.calls[0][1](frame);
+    await on.mock.calls[1][1]({
+      ok: () => true,
+      url: () => 'https://example.test/rest/v1/clubs?select=slug,union_id,is_union&id=eq.' + id,
+      json: async () => ({ slug: 'different-club', is_union: false }),
+    });
+    await expect(settle!()).rejects.toThrow('navigated while settling');
+    expect(page.off).toHaveBeenCalledWith('framenavigated', on.mock.calls[0][1]);
+  });
+
   it('waits for workspace readiness and its restored canonical sort before baseline capture', async () => {
     const page = roster([
       { url: initial, busy: true },
@@ -101,6 +154,9 @@ describe('the fit baseline follows authoritative roster preference hydration', (
 
   it('retains the serving audit call and refuses query or path changes after baseline capture', () => {
     const source = readFileSync('tests/e2e/mobile-fit-audit.spec.ts', 'utf8');
+    expect(source).toMatch(
+      /observeRosterDestination\(page, route\)[\s\S]*page\.goto\([\s\S]*await rosterDestination\?\.\(\);[\s\S]*await awaitAccessDecision/
+    );
     expect(source.indexOf('await awaitAccessDecision(page, route)')).toBeLessThan(
       source.indexOf('const destinationUrl = page.url()')
     );

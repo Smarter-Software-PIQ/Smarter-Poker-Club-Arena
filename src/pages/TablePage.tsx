@@ -3399,7 +3399,7 @@ function LiveTablePage({
         }
         return {
           ...prev,
-          players: p,
+          players: tableIsAnonymousRef.current ? p : seatIdentityOverridesRef.current.bootstrap(p),
           heroSeat: nextHeroSeat,
           maxPlayers: Math.max(prev.maxPlayers, p.length),
         };
@@ -3640,6 +3640,7 @@ function LiveTablePage({
     } else {
       setAppliedExitSnapshot({ snapshot: engineSnapshot, tableId, userId });
     }
+    tableIsAnonymousRef.current = mapped.isAnonymous;
     setTableIsAnonymous(mapped.isAnonymous);
     setTableAnonymity(mapped.isAnonymous === true);
     /* Identity resolution BEFORE the card/status merge below: the engine owns
@@ -20663,7 +20664,9 @@ function LiveTablePage({
               }
               return {
                 ...prev,
-                players: updatedPlayers as typeof prev.players,
+                players: tableIsAnonymousRef.current
+                  ? updatedPlayers
+                  : seatIdentityOverridesRef.current.bootstrap(updatedPlayers),
                 heroSeat: resolvedHeroSeat,
                 // The ring must be able to draw every row we just built, or the
                 // seats exist in state and render nowhere (2026-08-31 audit).
@@ -21320,22 +21323,16 @@ function LiveTablePage({
       // The subscription is already off at an anonymous table; this covers a
       // delivery that raced the first snapshot (reconcile fires on subscribe).
       if (tableIsAnonymousRef.current) return;
+      // Snapshot mapping runs before React commits its queued state changes.
+      // Record the delivery now so the next deal-time copy sees it too.
+      const current = tableStateRef.current.players.find((p) => p?.id === change.userId);
+      if (!current) return;
+      const next = seatIdentityOverridesRef.current.record(change, current);
       setTableState((prev) => {
         const idx = prev.players.findIndex((p) => p?.id === change.userId);
         if (idx === -1) return prev;
         const existing = prev.players[idx];
         if (!existing) return prev;
-
-        /* Undefined means the event did not touch that field; null means the
-           player explicitly removed it - mergeSeatIdentity inside `record`
-           keeps both meanings apart. The override is what stops the next
-           engine broadcast repainting the copy it took at deal time over this
-           (Dan 2026-09-07: the old/new bounce). */
-        const next = seatIdentityOverridesRef.current.record(change, {
-          avatar: existing.avatar,
-          frame: existing.frame,
-          aura: existing.aura,
-        });
 
         /* No-op guard. Realtime echoes the hero's own write back to them, and a
            `profiles` UPDATE fires for any column — a chip balance, a last-seen

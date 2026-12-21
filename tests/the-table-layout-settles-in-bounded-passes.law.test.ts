@@ -126,6 +126,11 @@ describe('the table layout settles in a bounded number of passes', () => {
     expect(settle).toMatch(
       /test\.describe\(\(\) => \{\s*test\.describe\.configure\(\{ mode: 'default' \}\);\s*for \(const vp of \[\s*\{ label: 'small desktop'/
     );
+    // A quiet geometry sample must have crossed a browser layout frame,
+    // even when background timers keep firing without any frame callbacks.
+    expect(settle).toMatch(
+      /await new Promise<void>\(\(resolve\) => requestAnimationFrame\(\(\) => resolve\(\)\)\);\s*await frame\(\);\s*const now = snapshot\(\);/
+    );
     // The motion budget itself is unchanged.
     expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
   });
