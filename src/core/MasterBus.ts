@@ -2206,6 +2206,78 @@ class MasterBusCore {
   // #4: CHANNEL HEALTH MONITOR — Auto-detect dead channels
   // ═══════════════════════════════════════════════════════════════════════════
 
+  private pendingRecoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private deferredWakeRecoveries = new Set<string>();
+  private recoveryWakeListenersArmed = false;
+
+  private armRecoveryWakeListeners(): void {
+    if (this.recoveryWakeListenersArmed || typeof window === 'undefined') return;
+    this.recoveryWakeListenersArmed = true;
+    const flushDeferred = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const keys = [...this.deferredWakeRecoveries];
+      this.deferredWakeRecoveries.clear();
+      keys.forEach((key) => this.scheduleChannelRecovery(key));
+    };
+    window.addEventListener('online', flushDeferred);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', flushDeferred);
+    }
+  }
+
+  /**
+   * Event-driven recovery owned by MasterBus (single recovery loop): when an
+   * active channel reports CHANNEL_ERROR, TIMED_OUT, or CLOSED, schedule a
+   * jittered (~1.0-1.5s) eviction and factory resubscribe rather than waiting
+   * up to 30-60s for the periodic health sweep.
+   */
+  scheduleChannelRecovery(key: string): void {
+    if (!this.channelFactoryRegistry.has(key)) return;
+    this.armRecoveryWakeListeners();
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      this.deferredWakeRecoveries.add(key);
+      return;
+    }
+    if (this.pendingRecoveryTimers.has(key)) return;
+    const delayMs = 1_000 + Math.round(Math.random() * 500);
+    const timer = setTimeout(() => {
+      this.pendingRecoveryTimers.delete(key);
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
+        this.deferredWakeRecoveries.add(key);
+        return;
+      }
+      const factory = this.channelFactoryRegistry.get(key);
+      if (!factory) return;
+      const current = this.channelRegistry.get(key);
+      const state = (current as any)?.state;
+      const retired = Boolean((current as any)?.__retiredByRealtimeFailure);
+      if (current && (state === 'joined' || state === 'joining') && !retired) return;
+      if (current) this.forceRemoveRegisteredChannel(key);
+      try {
+        factory();
+      } catch (e) {
+        reportError(e, 'MasterBus.Recovery_failed_for_key');
+      }
+    }, delayMs);
+    this.pendingRecoveryTimers.set(key, timer);
+  }
+
+  cancelChannelRecovery(key: string): void {
+    const timer = this.pendingRecoveryTimers.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.pendingRecoveryTimers.delete(key);
+    }
+    this.deferredWakeRecoveries.delete(key);
+  }
+
   /**
    * Periodically checks channel health. Removes channels in CLOSED or
    * CHANNEL_ERROR state from the registry to prevent stale references.
@@ -2217,12 +2289,16 @@ class MasterBusCore {
       // Hidden background tabs have OS-throttled sockets; wait until visible
       // rather than churning dead-channel recovery loops every 30s in the dark.
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const deadChannels: string[] = [];
 
       this.channelRegistry.forEach((channel, key) => {
         const state = (channel as any).state;
-        if (state !== 'closed' && state !== 'errored') this.criticalDeadNoticed.delete(key);
-        if (state === 'closed' || state === 'errored') {
+        const retiredByFailure = Boolean((channel as any).__retiredByRealtimeFailure);
+        if (state !== 'closed' && state !== 'errored' && !retiredByFailure) {
+          this.criticalDeadNoticed.delete(key);
+        }
+        if (state === 'closed' || state === 'errored' || retiredByFailure) {
           console.warn(`[BUS HEALTH] Dead channel detected: "${key}" (state: ${state})`);
           deadChannels.push(key);
           // Emit REALTIME_DISCONNECTED so ConnectionIndicator shows offline
@@ -2362,6 +2438,7 @@ class MasterBusCore {
 
   /** Remove a channel factory */
   removeChannelFactory(key: string): void {
+    this.cancelChannelRecovery(key);
     this.channelFactoryRegistry.delete(key);
   }
 

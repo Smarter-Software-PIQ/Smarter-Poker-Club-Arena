@@ -1051,6 +1051,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   useEffect(() => {
     if (isOpen) setShowDeviceCheck(false);
   }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setSearchQuery('');
+  }, [isOpen]);
 
   const togglePinnedPath = (path: string) => {
     const nextPinnedPaths = pinnedPaths.includes(path)

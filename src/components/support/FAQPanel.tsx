@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * ❓ FAQ PANEL — Help & Rules
@@ -9,7 +8,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
  * - Search bar
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import './FAQPanel.css';
 
 export interface FAQItem {
@@ -48,8 +47,12 @@ export const DEFAULT_FAQS: FAQItem[] = [
 ];
 
 export function FAQPanel({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const [search, setSearch] = usePlayerPreference('faq.search', '', 'global');
+  const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) setSearch('');
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

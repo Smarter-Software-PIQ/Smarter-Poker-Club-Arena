@@ -29,6 +29,9 @@ export async function subscribeRealtime(
           // this failed binding through the public API; its existing owner
           // retains recovery and creates the replacement. No second loop.
           retired = true;
+          (
+            channel as RealtimeChannel & { __retiredByRealtimeFailure?: boolean }
+          ).__retiredByRealtimeFailure = true;
           void channel.unsubscribe(supabase.realtime.timeout).catch(() => {
             // The owner still receives the original failure below.
           });
@@ -38,10 +41,9 @@ export async function subscribeRealtime(
     }
   } catch (error) {
     if (!signal.aborted) {
-      callback(
-        'CHANNEL_ERROR',
-        error instanceof Error ? error : new Error('Realtime admission failed')
-      );
+      const err = error instanceof Error ? error : new Error('Realtime admission failed');
+      (err as Error & { realtimeAdmissionFailed?: boolean }).realtimeAdmissionFailed = true;
+      callback('CHANNEL_ERROR', err);
     }
   }
 }

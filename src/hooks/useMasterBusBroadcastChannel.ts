@@ -101,6 +101,18 @@ function acquireBroadcastTopic(
   const backoff = createResubscribeScheduler();
   let disarmAuthRetry: (() => void) | null = null;
 
+  const requestBusRecovery = (status: string, err?: Error) => {
+    if (!alive || isRealtimeTopicRefusal(err)) return;
+    // A pre-subscribe auth/session sign-in rejection waits on armAuthRetry()
+    // (TOKEN_REFRESHED / SIGNED_IN / online) rather than timer-looping.
+    const admissionAuthFailure =
+      Boolean(
+        (err as { realtimeAdmissionFailed?: boolean } | undefined)?.realtimeAdmissionFailed
+      ) && !isRealtimeTransportLoss(status, err);
+    if (admissionAuthFailure) return;
+    masterBus.scheduleChannelRecovery?.(channelName);
+  };
+
   const owner: BroadcastTopicOwner = {
     key,
     channelName,
@@ -129,6 +141,7 @@ function acquireBroadcastTopic(
     },
     teardown() {
       alive = false;
+      masterBus.cancelChannelRecovery?.(channelName);
       backoff.cancel();
       admission?.abort();
       disarmAuthRetry?.();
@@ -162,6 +175,7 @@ function acquireBroadcastTopic(
 
   const subscribeChannel = () => {
     if (!alive) return;
+    masterBus.cancelChannelRecovery?.(channelName);
     const generation = ++subscriptionGeneration;
     admission?.abort();
     if (owner.channel) masterBus.removeRegisteredChannel(channelName, owner.channel);
@@ -206,6 +220,7 @@ function acquireBroadcastTopic(
         if (!alive || generation !== subscriptionGeneration) return;
         owner.lastStatus = status;
         if (status === 'SUBSCRIBED') {
+          masterBus.cancelChannelRecovery?.(channelName);
           disarmAuthRetry?.();
           noteRealtimeTransportRecovered();
           refusalReported = false;
@@ -213,6 +228,7 @@ function acquireBroadcastTopic(
         }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           backoff.noteFailure(generation);
+          requestBusRecovery(status, err);
         }
         if (status === 'CHANNEL_ERROR') armAuthRetry();
 
@@ -251,6 +267,7 @@ function acquireBroadcastTopic(
   };
 
   const startSubscription = () => {
+    masterBus.cancelChannelRecovery?.(channelName);
     backoff.run(() => void subscribeChannel());
   };
 
@@ -316,7 +333,7 @@ export function useMasterBusBroadcastChannel({
       consumerErrorRef.current?.(...args);
     } finally {
       const message = degradedToastRef.current;
-      if (message && channelName && claimDegradedToast(channelName)) {
+      if (message && channelName && claimDegradedToast(channelName, message)) {
         try {
           showDegradedToast(message, channelName);
         } catch (toastError) {

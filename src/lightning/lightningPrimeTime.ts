@@ -108,9 +108,13 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
 }
 
+import { resolveKnownClubUUIDSync } from '../utils/clubIdResolver';
+
 export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTimeState> {
+  if (!clubId || !clubId.trim()) return PRIME_TIME_CLOSED;
+  const resolvedClubId = resolveKnownClubUUIDSync(clubId) ?? clubId;
   const { data, error } = await supabase.rpc('fn_lightning_prime_time_lobby', {
-    p_club_id: clubId,
+    p_club_id: resolvedClubId,
   });
   if (error) {
     reportError(error, 'lightningPrimeTime.fetch');
