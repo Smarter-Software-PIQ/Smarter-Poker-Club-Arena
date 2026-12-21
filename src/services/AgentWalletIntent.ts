@@ -193,6 +193,34 @@ export async function completeAgentWalletOperation(
   }
 }
 
+// A failed call alone never releases an identity. Only a final refusal read
+// from the actor's own receipt permits a later, deliberately new submission.
+async function releaseRefusedSend(intent: AgentWalletIntent, operation: AgentWalletOperation) {
+  if (!intent.kind.endsWith('_send')) return;
+  try {
+    const { supabase } = await import('../lib/supabase');
+    const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
+      p_club_id: intent.clubId,
+      p_operation_ids: [operation.operationId],
+      p_ticket_keys: [],
+    });
+    if (error || !Array.isArray(data?.operations) || data.operations.length !== 1) return;
+    const row = data.operations[0];
+    if (
+      row?.operation_id === operation.operationId &&
+      row.receipt?.op_id === operation.operationId &&
+      row.receipt.success === false &&
+      row.receipt.refused === true &&
+      row.receipt.closed_without_send === true &&
+      row.receipt.transaction_id == null
+    ) {
+      await completeAgentWalletOperation(operation);
+    }
+  } catch {
+    // Receipt lookup unavailable. Preserve the original key and submission error.
+  }
+}
+
 // Coalesce the complete request, not only storage reservation. Otherwise a fast
 // acknowledgement can clear the ID before another overlapping digest resolves.
 const submissions = new Map<string, Promise<true>>();
@@ -219,9 +247,14 @@ export function runAgentWalletOperation(
   if (pending) return pending;
   const request = (async () => {
     const operation = await reserveAgentWalletOperation(intent);
-    await submit(operation);
-    await completeAgentWalletOperation(operation);
-    return true as const;
+    try {
+      await submit(operation);
+      await completeAgentWalletOperation(operation);
+      return true as const;
+    } catch (error) {
+      await releaseRefusedSend(intent, operation);
+      throw error;
+    }
   })().finally(() => {
     if (submissions.get(scope) === request) submissions.delete(scope);
   });
