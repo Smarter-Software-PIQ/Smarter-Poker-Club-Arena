@@ -9,28 +9,40 @@ type ReadResult = { data: unknown; error: Error | null };
 const mocks = vi.hoisted(() => ({
   results: {} as Record<ReadKey, ReadResult>,
   reportError: vi.fn(),
+  tournamentPage: vi.fn(),
 }));
 
 function queryFor(key: ReadKey): any {
   let historical = false;
+  let statuses: string[] = [];
+  let unionId: string | undefined;
   const chain: any = new Proxy(
     {},
     {
       get: (_target, property) => {
+        if (property === 'eq' && key === 'tournaments') {
+          return (column: string, value: string) => {
+            if (column === 'union_id') unionId = value;
+            return chain;
+          };
+        }
         if (property === 'in' && key === 'tournaments') {
-          return () => {
-            historical = true;
+          return (column: string, values: string[]) => {
+            if (column === 'status') statuses = values;
+            historical = statuses.includes('COMPLETED');
             return chain;
           };
         }
         if (property === 'range') {
-          return (from: number, to: number) =>
-            Promise.resolve({
+          return (from: number, to: number) => {
+            if (key === 'tournaments') mocks.tournamentPage(unionId, statuses, from, to);
+            return Promise.resolve({
               ...mocks.results[key],
               data: Array.isArray(mocks.results[key].data)
                 ? (mocks.results[key].data as unknown[]).slice(from, to + 1)
                 : mocks.results[key].data,
             });
+          };
         }
         if (property === 'then') {
           return (resolve: (value: ReadResult) => unknown) =>
@@ -195,5 +207,11 @@ describe('Union Games complete tournament board', () => {
     expect(card).toHaveTextContent('10 Bounty');
     expect(card).toHaveTextContent('Freezeout');
     expect(screen.getByText('Future Event 1000')).toBeInTheDocument();
+    // The archive must not be scanned to discover active rows. Preserve the
+    // union restriction and the full nonterminal set on every request.
+    const active = ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED'];
+    expect(mocks.tournamentPage.mock.calls).toEqual(
+      Array.from({ length: 6 }, (_, i) => ['union-id', active, i * 200, i * 200 + 199])
+    );
   });
 });
