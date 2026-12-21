@@ -997,6 +997,8 @@
   flex: 1 1 auto;
 }
 
+.wcm .sc--sd .wdesk__more,
+.wcm .sc--sd .promo-progress__retry,
 .wcm
   .sc--sd
   :is(
@@ -1008,8 +1010,6 @@
     .cbc-mint,
     .cbc-export,
     .cbc-source button,
-    .wdesk__more,
-    .promo-progress__retry,
     .diamond-wallet-modal__custody-balances button
   ) {
   min-height: 44px;
