@@ -86,7 +86,7 @@ BEGIN
      OR (SELECT count(*) FROM jsonb_array_elements(v_catalog) e
           WHERE (e->>'id')::uuid = ANY(v_feeders)
             AND e->>'union_id' = v_union::text AND (e->>'active')::boolean
-            AND e#>>'{config,satelliteTargetName}' = v_old_name) <> 2 THEN
+            AND e->'config'->>'satelliteTargetName' = v_old_name) <> 2 THEN
     RAISE EXCEPTION 'MIDWAY_MYSTERY_CATALOG_PREIMAGE_CHANGED';
   END IF;
 
@@ -94,7 +94,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.tournament_schedules WHERE union_id = v_union)
      AND (SELECT count(*) FROM public.tournament_schedules s
            JOIN jsonb_array_elements(v_catalog) e ON e->>'id' = s.id::text
-          WHERE (s.id = v_series OR s.id = ANY(v_feeders)) AND (to_jsonb(s) - 'config') @> (e - 'config')
+          WHERE (s.id = v_series OR s.id = ANY(v_feeders)) AND NOT EXISTS (
+              SELECT 1 FROM jsonb_each(e) AS field(key, value)
+               WHERE key <> 'config' AND (to_jsonb(s)->key) IS DISTINCT FROM value)
             AND s.config @> ((e->'config') - ARRAY['blindStructure','lateRegistrationLevels','rebuyLevels'])) <> 3 THEN
     RAISE EXCEPTION 'MIDWAY_MYSTERY_BOARD_PREIMAGE_CHANGED';
   END IF;
@@ -111,7 +113,7 @@ BEGIN
              jsonb_set(e, '{config,satelliteTargetName}', to_jsonb(v_name), false)
            ELSE e END ORDER BY ord)
     INTO v_catalog
-    FROM jsonb_array_elements(v_catalog) WITH ORDINALITY t(e, ord);
+    FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) WITH ORDINALITY t(e, ord);
 
   EXECUTE format($ddl$
     CREATE OR REPLACE FUNCTION public.fn_ca_midway_weekly_catalog()
@@ -126,21 +128,23 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.tournament_schedules WHERE union_id = v_union)
      AND (SELECT count(*) FROM public.tournament_schedules s
            JOIN jsonb_array_elements(v_catalog) e ON e->>'id' = s.id::text
-          WHERE (s.id = v_series OR s.id = ANY(v_feeders)) AND (to_jsonb(s) - 'config') @> (e - 'config')
+          WHERE (s.id = v_series OR s.id = ANY(v_feeders)) AND NOT EXISTS (
+              SELECT 1 FROM jsonb_each(e) AS field(key, value)
+               WHERE key <> 'config' AND (to_jsonb(s)->key) IS DISTINCT FROM value)
             AND s.config @> ((e->'config') - ARRAY['blindStructure','lateRegistrationLevels','rebuyLevels'])) <> 3 THEN
     RAISE EXCEPTION 'MIDWAY_MYSTERY_BOARD_POSTIMAGE_MISMATCH';
   END IF;
 
   IF (SELECT jsonb_object_agg(f.target, f.starts)
-        FROM (SELECT e#>>'{config,satelliteTargetName}' AS target,
+        FROM (SELECT e->'config'->>'satelliteTargetName' AS target,
                      sum(jsonb_array_length(e->'start_times_utc')) AS starts
                 FROM jsonb_array_elements(v_catalog) e
-               WHERE (e->>'active')::boolean AND e#>>'{config,type}' = 'satellite'
+               WHERE (e->>'active')::boolean AND e->'config'->>'type' = 'satellite'
                  AND e->'days_of_week' = '[0,1,2,3,4,5,6]'::jsonb
                GROUP BY 1) f)
        IS DISTINCT FROM '{"Nightly 35K (NLH)": 12, "Sunday 200 Deep Stack": 4, "100 Chip Mystery Bounty (NLH)": 12}'::jsonb
      OR (SELECT count(*) FROM jsonb_array_elements(v_catalog) e
-          WHERE (e->>'active')::boolean AND (e#>>'{config,type}' = 'satellite' OR e->>'name' ILIKE '%satellite%')) <> 8
+          WHERE (e->>'active')::boolean AND (e->'config'->>'type' = 'satellite' OR e->>'name' ILIKE '%satellite%')) <> 8
      OR (SELECT count(*) FROM jsonb_array_elements(v_catalog) e
           WHERE (e->>'active')::boolean
             AND e->>'id' IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')) <> 2 THEN
@@ -181,8 +185,8 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
      WHERE e->>'id' = 'a70c1028-2100-4000-9000-000000000001'
-       AND e#>>'{config,guaranteedPrize}' = '40000'
-       AND e#>>'{config,midwayWeeklyTerms,guaranteed_prize}' = '40000'
+       AND e->'config'->>'guaranteedPrize' = '40000'
+       AND e->'config'->'midwayWeeklyTerms'->>'guaranteed_prize' = '40000'
   ) THEN RAISE EXCEPTION 'probe_midway_mystery_40k_missing'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
