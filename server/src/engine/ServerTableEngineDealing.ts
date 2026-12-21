@@ -1441,6 +1441,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           continue;
         }
 
+        if (!this.isTournamentTable()) {
+          await this.refreshCashManifestAfterMoves(activePlayers);
+          if (!this.lifecycleCanMutate()) return;
+        }
+
         // THE REST ENDS HERE (Dan 2026-09-07). Everything above this line
         // since the hand-free broadcast - the settlement barrier, the roster
         // read, the sweeps, the seat-move notice - ran under the armed rest;
@@ -3850,6 +3855,62 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       : this.getF06RetainedPermit();
   }
 
+  private revalidateDealRoster(players: readonly SeatedPlayer[]): SeatedPlayer[] {
+    return players.filter(
+      (p) =>
+        this.seatedPlayers.some(
+          (current) =>
+            current.user_id === p.user_id &&
+            current.seat_number === p.seat_number &&
+            current.occupancy_id === p.occupancy_id &&
+            (current.seat_id ?? null) === (p.seat_id ?? null) &&
+            !(typeof current.stack === 'number' && current.stack <= 0) &&
+            (current.leave_pending !== true ||
+              (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
+        ) &&
+        (this.isTournamentTable() ||
+          ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
+            this.isBlindedOff(p.user_id)) &&
+            !this.waitingForBB.has(p.user_id) &&
+            !this.isHeldForSwap(p.user_id) &&
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
+    );
+  }
+
+  // An announced must-move can finish after the first manifest was sent.
+  // Retire that immutable number once, while the original rest is still open.
+  // This is speculative only. The locked deal rechecks the entire original
+  // roster and discards even this replacement if another change intervened.
+  private async refreshCashManifestAfterMoves(players: readonly SeatedPlayer[]): Promise<void> {
+    const deadline = this.nextHandNotBeforeMs;
+    if (
+      !this.preparedCashManifest ||
+      !this.preparedHandNumberValue ||
+      deadline === null ||
+      Date.now() >= deadline ||
+      this.isTournamentTable() ||
+      this.isNextHandPaused() ||
+      !this.lifecycleCanMutate() ||
+      this.hasPendingSeatBoundaryChange()
+    )
+      return;
+    const remaining = this.revalidateDealRoster(players);
+    if (remaining.length < this.minPlayersToDeal()) return;
+    this.retireHandNumberWithForeignManifest(remaining);
+    if (this.preparedHandNumberValue) return;
+    this.ensurePreparedHandNumber();
+    await this.settlePreparedHandNumber();
+    if (
+      !this.lifecycleCanMutate() ||
+      this.isNextHandPaused() ||
+      this.hasPendingSeatBoundaryChange() ||
+      this.nextHandNotBeforeMs !== deadline
+    )
+      return;
+    const current = this.revalidateDealRoster(players);
+    if (current.length >= this.minPlayersToDeal()) this.prepareCashHandManifest(current);
+  }
+
   protected async dealHand(players: SeatedPlayer[]): Promise<void> {
     this.dealAbandonedAtRestEnd = false;
     this.postHandLeaveSweepCleanForNextHand = false;
@@ -3878,25 +3939,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // The roster was selected before the between-hand rest and may now contain
       // a cashed-out, replaced-seat-generation, or unconfirmed-cashout occupancy
       // quarantined during the rest. Revalidate it while departures cannot run.
-      players = players.filter(
-        (p) =>
-          this.seatedPlayers.some(
-            (current) =>
-              current.user_id === p.user_id &&
-              current.seat_number === p.seat_number &&
-              current.occupancy_id === p.occupancy_id &&
-              (current.seat_id ?? null) === (p.seat_id ?? null) &&
-              !(typeof current.stack === 'number' && current.stack <= 0) &&
-              (current.leave_pending !== true ||
-                (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
-          ) &&
-          (this.isTournamentTable() ||
-            ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
-              this.isBlindedOff(p.user_id)) &&
-              !this.waitingForBB.has(p.user_id) &&
-              !this.isHeldForSwap(p.user_id) &&
-              !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
-      );
+      players = this.revalidateDealRoster(players);
       if (players.length < this.minPlayersToDeal()) return;
       if (!this.tableInfo) return;
 
