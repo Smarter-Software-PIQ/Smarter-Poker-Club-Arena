@@ -1,7 +1,9 @@
 import { supabase } from './supabase';
 import {
+  invalidateUserPagePreferenceCache,
   notePagePreferenceRevision,
   pagePreferenceRevision,
+  readUserPagePreferenceCoalesced,
   savePagePreference,
 } from './pagePreferenceSave';
 import {
@@ -167,12 +169,14 @@ export async function loadRosterWorkspace(viewer: string, club: string): Promise
   let workspace = readRosterWorkspace(viewer, club) ?? defaultRosterWorkspace();
   try {
     const { data, error } = (await awaitPreferenceSave(
-      supabase
-        .from('user_page_preferences')
-        .select('value, revision')
-        .eq('user_id', viewer)
-        .eq('preference_key', `roster:workspace:${club}`)
-        .maybeSingle()
+      readUserPagePreferenceCoalesced(viewer, `roster:workspace:${club}`, () =>
+        supabase
+          .from('user_page_preferences')
+          .select('value, revision')
+          .eq('user_id', viewer)
+          .eq('preference_key', `roster:workspace:${club}`)
+          .maybeSingle()
+      )
     )) as { data?: { value: unknown; revision?: unknown } | null; error: unknown };
     if (error) throw error;
     if (data) notePagePreferenceRevision(viewer, `roster:workspace:${club}`, data.revision);
@@ -196,6 +200,7 @@ export function writeRosterWorkspace(
   if (previous && JSON.stringify(previous) === JSON.stringify(safe)) return;
   const revisionKey = rosterWorkspaceKey(viewer, club);
   workspaceRevisions.set(revisionKey, (workspaceRevisions.get(revisionKey) ?? 0) + 1);
+  invalidateUserPagePreferenceCache(viewer, `roster:workspace:${club}`);
   cacheWorkspace(viewer, club, safe);
   const id = beginTableSettingIntent(
     viewer,
