@@ -1,0 +1,13 @@
+{
+  "_owner": "agent/antigravity/feat/union-min-cashout-guards-and-operator-health",
+  "tables": ["ca_cashout_settings_audit"],
+  "functions": [
+    "fn_cashout_settings_audit_history",
+    "fn_union_min_cashout_setting",
+    "fn_set_union_min_cashout",
+    "fn_club_effective_cashout_cooldown_hours",
+    "fn_set_club_cashout_cooldown",
+    "fn_ca_promo_operator_health_summary",
+    "fn_cashier_player_cashout_verification"
+  ]
+}

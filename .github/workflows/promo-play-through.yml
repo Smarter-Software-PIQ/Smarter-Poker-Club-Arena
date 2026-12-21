@@ -126,8 +126,10 @@ jobs:
             tests/fixtures/promo-obligation-earning-matrix/**
             scripts/ci/test-hot-path-no-history-scans.py
             scripts/ci/test-freeroll-winnings-promo-chips.py
+            scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py
             tests/hot-path-never-scans-promo-history.law.test.ts
             tests/freeroll-winnings-are-promo-chips.law.test.ts
+            tests/promo-zero-untracked-leak-and-hardening.law.test.ts
             tests/promo-play-through-is-a-required-proof.law.test.ts
         shell: bash
         run: |
@@ -300,6 +302,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-freeroll-winnings-promo-chips.py --output artifacts/freeroll-winnings-promo-chips
+      - name: Promo hardening closes leaderboard payouts, consolidates PKO freeroll bounties, silences horse spam, and sends expiry reminders
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py --output artifacts/promo-leaderboard-bounty-expiry-hardening
       - name: Promo fee sweep skips idle accounts and short-circuits hand_atomic_commits (6efe4260)
         if: steps.relevant.outputs.run == 'true'
         env:

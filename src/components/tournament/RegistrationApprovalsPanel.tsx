@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  REGISTRATION APPROVALS PANEL (2026-08-23 — parity follow-up)
@@ -80,7 +79,7 @@ function RegistrationApprovalScope({
   const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [nameById, setNameById] = useState<Record<string, string>>({});
-  const [search, setSearch] = usePlayerPreference('registrationApprovals.search', '', clubId);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const mountedRef = useIsMounted();

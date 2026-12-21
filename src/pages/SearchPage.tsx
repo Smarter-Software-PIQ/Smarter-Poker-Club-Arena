@@ -389,18 +389,7 @@ export default function SearchPage() {
     searchParams.has('type') || searchParams.has('tab')
       ? getSearchCategory(searchParams.get('type') || searchParams.get('tab'))
       : savedCategory;
-  const [savedQuery, saveQuery] = usePlayerPreference('SearchPage:query', '');
-  const [urlQuery, setUrlQuery] = useState<string | null>(() =>
-    searchParams.has('q') ? queryFromUrl : null
-  );
-  const query = urlQuery ?? savedQuery;
-  const setQuery = useCallback(
-    (value: string) => {
-      setUrlQuery(value);
-      saveQuery(value);
-    },
-    [saveQuery]
-  );
+  const [query, setQuery] = useState(() => (searchParams.has('q') ? queryFromUrl : ''));
   const [snapshot, setSnapshot] = useState<SearchSnapshot>(EMPTY_SNAPSHOT);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -426,7 +415,7 @@ export default function SearchPage() {
   }, []);
 
   useEffect(() => {
-    if (searchParams.has('q')) setUrlQuery(queryFromUrl);
+    if (searchParams.has('q')) setQuery(queryFromUrl);
   }, [queryFromUrl, searchParams]);
 
   useEffect(() => {

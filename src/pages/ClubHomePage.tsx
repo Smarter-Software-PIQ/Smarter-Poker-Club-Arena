@@ -205,7 +205,12 @@ import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import {
+  isUUID,
+  resolveClubUUID,
+  resolveClubUUIDSync,
+  resolveKnownClubUUIDSync,
+} from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -2236,7 +2241,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
+    clubId ? resolveKnownClubUUIDSync(clubId) : null
   );
 
   useEffect(() => {
@@ -2430,9 +2435,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       setResolvedClubId(null);
       return;
     }
+    let cancelled = false;
     resolveClubUUID(clubId)
-      .then(setResolvedClubId)
+      .then((uuid) => {
+        if (!cancelled) setResolvedClubId(uuid);
+      })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
+    return () => {
+      cancelled = true;
+    };
   }, [clubId]);
 
   /* Saved Advanced Filters are keyed per club, so they can only be read once
@@ -2797,10 +2808,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useMasterBusChannel({
     channelName: clubId ? `club-members-${clubId}` : null,
     table: 'club_members',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
+    filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: !!resolvedClubId && !isAutomaticArena,
+    enabled: !!resolvedClubId && !isAutomaticArena && isUUID(resolvedClubId),
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──
@@ -4122,17 +4133,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        later edit cannot accidentally filter the unstamped state. */
     const tables = boardTables;
 
-    /* Advanced Filters apply to the tab they were saved on. On ALL there is no
-       single tab to read, so they do not apply. Fixed-limit has its own explicit
-       Include Limit control and is off by default (owner November 3). */
-    const advType = gameType === 'ALL' ? null : (gameType as FilterGameType);
-    const advSpec = advType && advType !== 'ALL' ? FILTER_SPECS[advType] : undefined;
-    const advValue = advType ? advFilters[advType] : undefined;
+    /* Advanced Filters apply to the active cash tab, including ALL (Dan 2026-12-21).
+       Fixed-limit stays opt-in on ALL unless Include Limit is toggled or the player
+       explicitly selects a fixed-limit game chip in ALL filters. */
+    const advType = gameType as FilterGameType;
+    const advSpec = FILTER_SPECS[advType];
+    const advValue = advFilters[advType];
+    const explicitFixedLimit =
+      gameType === 'ALL' && Boolean(advValue?.games.some((key) => isFixedLimitVariant(key)));
 
     const rows = tables.filter((table) => {
       if (!cashBoardVisible(table as unknown as LobbyTableRow, showEmptyTables)) return false;
       if (gameType !== 'ALL' && cashKind(table) !== gameType) return false;
-      if (!cashVariantVisible(table.game_variant, gameType, includeFixedLimit)) return false;
+      if (
+        !cashVariantVisible(table.game_variant, gameType, includeFixedLimit || explicitFixedLimit)
+      )
+        return false;
 
       if (gameType === 'ALL' && cashStatusFilter === 'RUNNING') {
         const status = String(table.status).toUpperCase();
@@ -4209,7 +4225,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
    * same answer, so it is computed once here rather than twice in the markup.
    */
   const narrowing = useMemo(() => {
-    const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+    const fSpec =
+      gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
     const fVal = advFilters[gameType as FilterGameType];
     const allStatusFiltered = gameType === 'ALL' && allStatusFilter !== 'ALL';
     const filtered =
@@ -4222,7 +4239,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       tabbed: gameType !== 'ALL',
       any: filtered || gameType !== 'ALL' || favoritesOnly,
     };
-  }, [gameType, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
+  }, [gameType, showsCash, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
 
   /**
    * Clear EVERY narrowing at once.
@@ -6195,12 +6212,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     <button
       type="button"
       className={`game-bar__filter-btn ${(() => {
-        if (gameType === 'ALL') {
-          return sortKey !== 'recommended' || includeFixedLimit || showEmptyTables ? 'is-set' : '';
-        }
-        const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+        const fSpec =
+          gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
         const fVal = advFilters[gameType as FilterGameType];
-        const isFilt = fSpec && fVal && isFilterActive(fSpec, fVal);
+        const isFilt = Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
+        if (gameType === 'ALL') {
+          return isFilt || sortKey !== 'recommended' || includeFixedLimit || showEmptyTables
+            ? 'is-set'
+            : '';
+        }
         return isFilt || sortKey !== 'recommended' || (showsCash && showEmptyTables)
           ? 'is-set'
           : '';
@@ -6943,7 +6963,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               initialType={gameType as FilterGameType}
               allowedTypes={
                 gameSection === 'cash'
-                  ? (CASH_TYPES as FilterGameType[])
+                  ? ([gameType] as FilterGameType[])
                   : (TOURNAMENT_TYPES as FilterGameType[])
               }
               onClose={() => {
@@ -6968,7 +6988,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   ? SORT_OPTIONS.filter((option) => option.key !== 'starting_soon')
                   : SORT_OPTIONS
               }
-              sortOnly={gameType === 'ALL'}
+              sortOnly={gameType === 'ALL' && !showsCash}
               noteVisibility={
                 notedFilter.options.length > 0
                   ? {

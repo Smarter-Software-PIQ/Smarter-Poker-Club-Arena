@@ -127,7 +127,7 @@ export default function PlayerNotesPanel({
   /** Whether a row for this opponent existed when the editor opened. */
   const existingNoteRef = useRef(false);
   const accountRequestRef = useRef(0);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('playerNotes.search', '', 'global');
+  const [searchQuery, setSearchQuery] = useState('');
   const [librarySort, setLibrarySort] = usePlayerPreference<LibrarySort>(
     'playerNotes.librarySort',
     'updated',
