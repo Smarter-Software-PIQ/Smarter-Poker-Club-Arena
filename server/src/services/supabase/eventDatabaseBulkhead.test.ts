@@ -1284,6 +1284,52 @@ describe("an event's change lane (2026-12-18)", () => {
     expect(eventDbAdmissionPriority(rpc('fn_f06_begin_hand'), 'midhand')).toBe('midhand');
   });
 
+  it.each([
+    ['fn_move_tournament_player', undefined, false, true],
+    ['fn_eliminate_tournament_player_atomic', 'high', false, true],
+    ['process_tournament_rebuy', 'high', false, false],
+    ['fn_move_tournament_player', undefined, true, false],
+  ] as const)(
+    'ranks the next admissible call across saturated events (%s, scope %s, earlier scan %s)',
+    async (name, scope, earlierScan, laneWins) => {
+      const bulkhead = quiet();
+      // Both events are active. B has more slots, so its next hand must yield
+      // to A on an equal rank. Only the call actually up next can claim high.
+      const a = Array.from({ length: ALL_EVENTS_DB_MAX_IN_FLIGHT - EVENT_DB_MAX_IN_FLIGHT }, () =>
+        ask(bulkhead, 'a', undefined, 'high')
+      );
+      const b = Array.from({ length: EVENT_DB_MAX_IN_FLIGHT }, () =>
+        ask(bulkhead, 'b', undefined, 'high')
+      );
+      expect(bulkhead.snapshot().totalInFlight).toBe(ALL_EVENTS_DB_MAX_IN_FLIGHT);
+      const scan = earlierScan ? ask(bulkhead, 'a') : undefined;
+      await vi.advanceTimersByTimeAsync(1);
+      const lane = ask(
+        bulkhead,
+        'a',
+        undefined,
+        eventDbAdmissionPriority(rpc(name), scope),
+        classifyEventDbConcurrencyLane(rpc(name))
+      );
+      const hand = ask(bulkhead, 'b', undefined, 'high');
+      expect(lane.permit).toBeNull();
+      expect(hand.permit).toBeNull();
+      bulkhead.release(b[0].permit!, 'ok');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lane.permit !== null).toBe(laneWins);
+      expect(hand.permit !== null).toBe(!laneWins);
+      expect(scan?.permit ?? null).toBeNull();
+      expect(bulkhead.snapshot().totalInFlight).toBe(ALL_EVENTS_DB_MAX_IN_FLIGHT);
+      expect(bulkhead.snapshot().nonHighInFlight).toBe(0);
+      for (const call of [...a, ...b.slice(1)]) bulkhead.release(call.permit!, 'ok');
+      await vi.advanceTimersByTimeAsync(0);
+      for (const call of [lane, hand, scan]) {
+        if (call) bulkhead.release(call.permit!, 'ok');
+      }
+      expect(bulkhead.snapshot().totalInFlight).toBe(0);
+    }
+  );
+
   it('serves a parked seat move before purchases that parked earlier, moves in arrival order', async () => {
     const bulkhead = quiet();
     const order: string[] = [];
@@ -1292,12 +1338,17 @@ describe("an event's change lane (2026-12-18)", () => {
     );
     expect(held.every((c) => c.sync)).toBe(true);
     const track = (label: string, priority: EventDbPriority) =>
-      (bulkhead.acquire('mtt-35k', undefined, priority, 'serialized_rebuy') as Promise<EventDbPermit>).then(
-        (p) => {
-          order.push(label);
-          return p;
-        }
-      );
+      (
+        bulkhead.acquire(
+          'mtt-35k',
+          undefined,
+          priority,
+          'serialized_rebuy'
+        ) as Promise<EventDbPermit>
+      ).then((p) => {
+        order.push(label);
+        return p;
+      });
     const p1 = track('purchase-1', 'normal');
     const p2 = track('purchase-2', 'normal');
     const m1 = track('move-1', 'high');
@@ -1314,8 +1365,12 @@ describe("an event's change lane (2026-12-18)", () => {
   it("never holds more of one event's lane than its bound, moves included", async () => {
     const bulkhead = quiet();
     const calls = [
-      ...Array.from({ length: 4 }, () => ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy')),
-      ...Array.from({ length: 4 }, () => ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy')),
+      ...Array.from({ length: 4 }, () =>
+        ask(bulkhead, 'mtt-35k', undefined, 'high', 'serialized_rebuy')
+      ),
+      ...Array.from({ length: 4 }, () =>
+        ask(bulkhead, 'mtt-35k', undefined, 'normal', 'serialized_rebuy')
+      ),
     ];
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.filter((c) => c.permit !== null)).toHaveLength(EVENT_DB_REBUY_MAX_IN_FLIGHT);

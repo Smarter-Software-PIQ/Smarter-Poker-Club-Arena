@@ -210,6 +210,7 @@ import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
+import KingsClubLobbyOfferStrip from '../components/club/KingsClubLobbyOfferStrip';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
@@ -6392,6 +6393,13 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               message={club.lobby_message}
               canEdit={noticeEditable}
             />
+            {!isAutomaticArena && (
+              <KingsClubLobbyOfferStrip
+                clubId={club.id}
+                clubNumber={club.club_id}
+                userId={currentUser?.id}
+              />
+            )}
             {!isAutomaticArena && currentUser?.id && (
               <ClubPromotions
                 key={club.id + currentUser.id}

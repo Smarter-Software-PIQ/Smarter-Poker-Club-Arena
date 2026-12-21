@@ -1,4 +1,8 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
+import {
+  invalidatePloLightningPostHumanDemandCache,
+  readPloLightningPostHumanDemandCoalesced,
+} from './ploLightningPostHumanDemandCache.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
   invalidateHourlyDrainCandidateCache,
@@ -791,6 +795,7 @@ export class HorseFleetManager {
   /** A cash chair was vacated (cash-out committed). See lightningPrimeTables. */
   seatVacated(tableId: string): void {
     if (!this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     if (!this.lightningPrimeTables.has(tableId)) return;
     this.lightningRefillsAsked++;
     if (this.seeding) {
@@ -1404,6 +1409,7 @@ export class HorseFleetManager {
 
     // This is the synchronous ownership fence. No await may precede it.
     this.isRunning = false;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     onCashSeatCommitted(null);
     onCashSeatVacated(null);
     if (this.lightningRefillTimer) clearTimeout(this.lightningRefillTimer);
@@ -1864,6 +1870,7 @@ export class HorseFleetManager {
    */
   rescueLoneHumanOnArrival(tableId: string): void {
     if (!tableId || !this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     if (this.loneHumanRescueInFlight.has(tableId)) return;
     const nowMs = Date.now();
     const minDelayMs = Math.max(
@@ -3810,7 +3817,9 @@ export class HorseFleetManager {
         cashPlanLightningGames
       );
       const ploDemand = await readPloLightningDemand(() =>
-        supabase.rpc('fn_plo_lightning_post_human_demand')
+        readPloLightningPostHumanDemandCoalesced(supabase, () =>
+          supabase.rpc('fn_plo_lightning_post_human_demand')
+        )
       );
       /* A game's second table follows its Main 1 (Dan 2026-11-06). */
       const cashPlanSecondTables = horseCashPlanSecondTables(
@@ -7359,7 +7368,9 @@ export class HorseFleetManager {
         cashPlanLightningGames
       );
       const ploDemand = await readPloLightningDemand(() =>
-        supabase.rpc('fn_plo_lightning_post_human_demand')
+        readPloLightningPostHumanDemandCoalesced(supabase, () =>
+          supabase.rpc('fn_plo_lightning_post_human_demand')
+        )
       );
       /* A game's second table follows its Main 1 (Dan 2026-11-06). */
       const cashPlanSecondTables = horseCashPlanSecondTables(
