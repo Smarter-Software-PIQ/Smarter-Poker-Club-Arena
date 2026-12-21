@@ -2814,9 +2814,7 @@ export class LightningHandHost {
         bankUsable,
         random: this.random,
       });
-      const hasHumanParticipant = [...this.participants.values()].some(
-        (participant) => participant.isHorse === false
-      );
+      const hasHumanParticipant = this.hasHumanParticipant();
       const hasRoomViewer =
         typeof this.deps.hub.hasSubscribers === 'function' &&
         [...this.watching.values()].some((roomId) => this.deps.hub.hasSubscribers!(roomId));
