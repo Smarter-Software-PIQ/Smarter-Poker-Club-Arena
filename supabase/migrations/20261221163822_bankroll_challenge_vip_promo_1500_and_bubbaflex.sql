@@ -1042,7 +1042,7 @@ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_union constant uuid := 'fade0000-0000-0000-0000-000000000001';
-  v_row public.vip_signup_promo_awards%ROWTYPE;
+  v_row record;
   v_entry record;
   v_profile record;
   v_review text;
