@@ -40,6 +40,7 @@ import { omahaFlopEvCounts, omahaFlopEvCountsResetCache } from './HorseOmahaFlop
 import { plo6FacingBetPricedV2 } from './HorsePlo6FacingBetPricedV2.js';
 import { plo6MultiwayTurnJoint } from './HorsePlo6MultiwayTurnField.js';
 import { plo6MultiwayRiverVerdict } from './HorsePlo6RiverDefence.js';
+import { plo6ShownVerdict } from './HorsePlo6RiverShownRange.js';
 
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'] as const;
 const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
@@ -141,10 +142,22 @@ function dependence(
   return { chi2, df: (Q - 1) * (Q - 1), zMax };
 }
 const independent = (recs: Rec[], Q: number): boolean => {
-  if (recs.filter((r) => r.value).length < 100) return false;
-  for (let slot = 0; slot < recs[0].field.length; slot++) {
-    const d = dependence(recs, slot, Q);
-    if (!(d.chi2 < d.df + 6 * Math.sqrt(2 * d.df) && d.zMax < 4.5)) return false;
+  const bySeed = new Map<number, Rec[]>();
+  for (const r of recs) {
+    let bucket = bySeed.get(r.seed);
+    if (!bucket) {
+      bucket = [];
+      bySeed.set(r.seed, bucket);
+    }
+    bucket.push(r);
+  }
+  if (bySeed.size === 0) return false;
+  for (const group of bySeed.values()) {
+    if (group.filter((r) => r.value).length < 100) return false;
+    for (let slot = 0; slot < group[0].field.length; slot++) {
+      const d = dependence(group, slot, Q);
+      if (!(d.chi2 < d.df + 6 * Math.sqrt(2 * d.df) && d.zMax < 4.5)) return false;
+    }
   }
   return true;
 };
@@ -284,6 +297,14 @@ function cases(d: number): Case[] {
         return plo6FacingBetPricedV2(hero, gs, { rake: 0, inPosition: true, realization: 0.9 });
       },
     },
+    {
+      source: 'plo6ShownRiver',
+      Q: 5,
+      run: (share) => {
+        const { hero, gs } = riverState(r6.hole, r6.board, share < 0.4 ? 30 : 75, behind6);
+        return plo6ShownVerdict(hero, gs);
+      },
+    },
   ];
 }
 const DECISIONS = 6;
@@ -304,7 +325,14 @@ describe('LAW: a multiway Omaha field is drawn from its own streams, never from 
         seen.set(c.source, (seen.get(c.source) ?? 0) + 1);
         expect(drawsArePure(recs)).toBe(true);
       }
-    for (const s of ['flop', 'shown', 'plo6Turn', 'plo6River', 'plo6V2River'] as const)
+    for (const s of [
+      'flop',
+      'shown',
+      'plo6Turn',
+      'plo6River',
+      'plo6V2River',
+      'plo6ShownRiver',
+    ] as const)
       expect(seen.get(s) ?? 0).toBeGreaterThanOrEqual(3);
   });
 
@@ -315,9 +343,9 @@ describe('LAW: a multiway Omaha field is drawn from its own streams, never from 
         const a = traced(() => c.run(0.25)).recs;
         const b = traced(() => c.run(0.6)).recs;
         if (a.length === 0 || b.length === 0) continue;
-        const bySlot = new Map(b.map((x) => [x.slot, x.field.join(',')]));
+        const bySlot = new Map(b.map((x) => [`${x.seed}|${x.slot}`, x.field.join(',')]));
         for (const x of a) {
-          const y = bySlot.get(x.slot);
+          const y = bySlot.get(`${x.seed}|${x.slot}`);
           if (y !== undefined) {
             expect(y).toBe(x.field.join(','));
             compared++;
