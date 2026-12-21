@@ -139,6 +139,7 @@ import { isClusterHaltedSample } from './NextHandGap.js';
 import {
   cashDealGap,
   CASH_NEXT_HAND_LIMIT_MS,
+  overNextHandCadence,
   CashNextHandSpan,
   reportCashNextHandBreach,
 } from './CashDealGap.js';
@@ -2135,7 +2136,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.handCount,
         this.loopPhase,
         monotonicMs,
-        this.isTournamentTable() ? 'tournament' : 'cash'
+        this.isTournamentTable() ? 'tournament' : 'cash',
+        { restMs, holdOvershootMs }
       );
     } catch {
       this.postHandCompletionStamp = null;
@@ -5332,10 +5334,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           at: startAtMs,
         });
       }
-      if (breachSpan && breachEnd && breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS) {
+      if (
+        breachSpan &&
+        breachEnd &&
+        (breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS ||
+          (!breachSpan.excluded && overNextHandCadence(breachEnd.gapMs, breachSpan.cadence)))
+      ) {
         reportCashNextHandBreach({
           tableId: this.tableId,
           ...this.nextHandBreachIdentity(breachSpan),
+          cadence: breachSpan.cadence,
           handNumber: breachSpan.handNumber,
           nextHandNumber: handNumber,
           outcome: 'dealt',

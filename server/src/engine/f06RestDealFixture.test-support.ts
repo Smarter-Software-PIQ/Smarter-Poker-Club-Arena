@@ -47,7 +47,17 @@ export function fixture(
     failCancelBeforeCommit?: boolean;
     onBegin?: (call: number) => void;
     refuseBegin?: Record<number, string>;
-    /** Simulated round-trip time for every F06 RPC and the seq-0 retention. */
+    /** An independent dealer in a multi-table field. */
+    field?: {
+      tableId: string;
+      tournamentId: string;
+      firstHand: number;
+      seatCount: number;
+      cash?: boolean;
+    };
+    /** Send each RPC and both saved batches through the field's common queue. */
+    roundTrip?: (rpcName: string) => Promise<void>;
+    /** Simulated round-trip time when no shared queue is used. */
     rpcLatencyMs?: number;
     /** Retained-cancel replies to lose (1-based call numbers). */
     loseRetainedCancelReply?: number;
@@ -55,13 +65,23 @@ export function fixture(
     refuseRetainedCancel?: boolean;
   } = {}
 ) {
+  const { field } = opts;
+  const tableId = field?.tableId ?? ids.table_id;
+  const tournamentId = field?.tournamentId ?? ids.tournament_id;
+  const seatCount = field?.seatCount ?? 3;
+  const latency = (rpcName: string) => {
+    if (opts.roundTrip) return opts.roundTrip(rpcName);
+    return opts.rpcLatencyMs
+      ? new Promise<void>((resolve) => setTimeout(resolve, opts.rpcLatencyMs))
+      : Promise.resolve();
+  };
   const engine = new ServerTableEngine(
-    ids.table_id,
+    tableId,
     opts.stoppedCustody
       ? {
           scope: 'tournament',
           verified: true,
-          tournamentId: ids.tournament_id,
+          tournamentId,
           generation: ids.lease_generation,
           proofDeadlineMonotonicMs: performance.now() + 30_000,
         }
@@ -70,28 +90,28 @@ export function fixture(
   engines.push(engine);
   expect(engine.claimProcessOwnership()).toBe(true);
   engine.tableInfo = {
-    id: ids.table_id,
+    id: tableId,
     game_variant: 'nlh',
-    game_type: 'tournament',
-    tournament_id: ids.tournament_id,
-    max_players: 3,
+    game_type: field?.cash ? 'cash' : 'tournament',
+    tournament_id: field?.cash ? null : tournamentId,
+    max_players: seatCount,
     small_blind: 10,
     big_blind: 20,
     ante: 0,
     ante_enabled: false,
   };
-  const seats = [1, 2, 3].map((seat) => ({
+  const seats = Array.from({ length: seatCount }, (_, i) => i + 1).map((seat) => ({
     seat_number: seat,
-    user_id: 'u' + seat,
+    user_id: field ? randomUUID() : 'u' + seat,
     username: 'Player ' + seat,
-    occupancy_id: 'occupancy-' + seat,
+    occupancy_id: field ? randomUUID() : 'occupancy-' + seat,
     stack: 1000,
-    seat_id: '00000000-0000-4000-8000-00000000000' + seat,
+    seat_id: field ? randomUUID() : '00000000-0000-4000-8000-00000000000' + seat,
     seat_joined_at: '2026-10-15T00:00:00.123456Z',
   }));
   engine.seatedPlayers = seats;
   // The sequence consumes a number even when a prepared hand never starts.
-  let nextHandNumber = 100;
+  let nextHandNumber = field?.firstHand ?? 100;
   engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
@@ -104,7 +124,7 @@ export function fixture(
   const capsules = new Map<string, number>();
   engine.retainOriginalBatch = vi.fn(async (original: any, _seats: unknown, batch: any) => {
     retainedAt.push(Date.now());
-    if (opts.rpcLatencyMs) await new Promise((r) => setTimeout(r, opts.rpcLatencyMs));
+    if (opts.roundTrip || opts.rpcLatencyMs) await latency('fn_f06_retain_hand_continuation');
     const row = db.get(String(original.permit_id));
     if (!row || row.state !== 'reserved') throw new Error('HAND_CONTINUATION_ORIGINAL_UNPROVEN');
     capsules.set(row.permit_id, Number(batch.sequence));
@@ -143,9 +163,9 @@ export function fixture(
   const db = new Map<string, Row>();
   const reply = (row: Row) => ({
     ...row,
-    tournament_id: ids.tournament_id,
+    tournament_id: tournamentId,
     generation: ids.lease_generation,
-    table_id: ids.table_id,
+    table_id: tableId,
     lifecycle: ids.lifecycle,
     custody_id: ids.custody_id,
   });
@@ -153,10 +173,8 @@ export function fixture(
   const beginAt: number[] = [];
   let cancelCalls = 0;
   let retainedCancelCalls = 0;
-  const latency = () =>
-    opts.rpcLatencyMs ? new Promise((r) => setTimeout(r, opts.rpcLatencyMs)) : Promise.resolve();
   const rpc = vi.fn(async (name: string, input: Record<string, unknown>) => {
-    await latency();
+    await latency(name);
     const permitId = String(input.p_permit_id);
     if (name === 'fn_f06_begin_hand') {
       beginCalls += 1;
@@ -233,27 +251,28 @@ export function fixture(
   if (opts.stoppedCustody)
     engine.installF06Allocator(
       ids.custody_id,
-      async () => 100,
+      async () => field?.firstHand ?? 100,
       () => true,
       ids.lifecycle
     );
-  engine.installF06HandAdmission(
-    (handNumber: string) =>
-      new F06HandPermit(
-        {
-          tournament_id: ids.tournament_id,
-          lease_generation: ids.lease_generation,
-          table_id: ids.table_id,
-          lifecycle: ids.lifecycle,
-          permit_id: randomUUID(),
-          hand_number: handNumber,
-          custody_id: ids.custody_id,
-        },
-        rpc,
-        () => true,
-        () => allowStart.value
-      )
-  );
+  if (!field?.cash)
+    engine.installF06HandAdmission(
+      (handNumber: string) =>
+        new F06HandPermit(
+          {
+            tournament_id: tournamentId,
+            lease_generation: ids.lease_generation,
+            table_id: tableId,
+            lifecycle: ids.lifecycle,
+            permit_id: randomUUID(),
+            hand_number: handNumber,
+            custody_id: ids.custody_id,
+          },
+          rpc,
+          () => true,
+          () => allowStart.value
+        )
+    );
   engine.running = true;
   const reserved = () => [...db.values()].filter((row) => row.state === 'reserved');
   /** Deal, see the hand start, then let the fixture's hand wait go. */
