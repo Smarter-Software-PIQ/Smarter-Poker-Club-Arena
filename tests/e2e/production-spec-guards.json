@@ -5,6 +5,11 @@
     "tests/e2e/club-lobby.spec.ts": {
       "contracts": [
         {
+          "asserts": "The production lobby certificate requires every case exactly once including both tutorial sizes",
+          "sources": ["scripts/ci/lobby-certificate-coverage.mjs"],
+          "guards": ["tests/unit/lobbyCertificateCoverage.test.ts"]
+        },
+        {
           "asserts": "The menu and promotions open the selected web app guide without consuming admission",
           "sources": [
             "src/components/navigation/InstallGuideButtons.tsx",

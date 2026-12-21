@@ -350,9 +350,7 @@ for (const width of [390, 1440]) {
       hasTouch: mobile,
     });
 
-    test('Watch Tutorial opens and returns to the same lobby, then Club Promotions opens its offers', async ({
-      page,
-    }) => {
+    test(`Watch Tutorial, install guides and Club Promotions at ${width}px`, async ({ page }) => {
       test.setTimeout(120_000);
       const press = (button: Locator) => (mobile ? button.tap() : button.click());
       const dialog = page.getByRole('dialog', { name: 'Poker Arena Tutorial', exact: true });
