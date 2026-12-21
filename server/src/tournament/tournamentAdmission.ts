@@ -26,7 +26,7 @@ interface AdmissionSingleFlightState {
 }
 
 const inFlightByClient = new WeakMap<object, AdmissionSingleFlightState>();
-let fallbackAdmissionState: AdmissionSingleFlightState = {
+const fallbackAdmissionState: AdmissionSingleFlightState = {
   rpcRef: undefined,
   lastObservedSpyCalls: 0,
   inFlightByKey: new Map(),

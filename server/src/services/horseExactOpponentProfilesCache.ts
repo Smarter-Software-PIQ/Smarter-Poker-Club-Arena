@@ -80,7 +80,7 @@ function createEmptyClientState(rpcRef: unknown): ExactProfilesClientState {
   };
 }
 
-let fallbackNonObjectState: ExactProfilesClientState = createEmptyClientState(undefined);
+const fallbackNonObjectState: ExactProfilesClientState = createEmptyClientState(undefined);
 
 function isObjectKey(value: unknown): value is object {
   return (typeof value === 'object' && value !== null) || typeof value === 'function';
@@ -220,13 +220,22 @@ function awaitEntryWithCallerSignal(
 
     callerSignal.addEventListener('abort', onAbort, { once: true });
 
-    entry.promise.then((outcome) => {
-      callerSignal.removeEventListener('abort', onAbort);
-      if (settled) return;
-      settled = true;
-      entry.waiters = Math.max(0, entry.waiters - 1);
-      resolve(outcome);
-    });
+    void entry.promise.then(
+      (outcome) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        resolve(outcome);
+      },
+      (error: unknown) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        resolve({ kind: 'transport_error', error });
+      }
+    );
   });
 }
 
@@ -303,71 +312,70 @@ export async function readExactHorseOpponentProfilesCoalesced(params: {
   const controller = new AbortController();
   const sharedSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(1500)]);
 
-  let entryRef!: InFlightExactProfilesEntry;
-  const promise: Promise<ExactProfilesSharedOutcome> =
-    (async (): Promise<ExactProfilesSharedOutcome> => {
-      let rawData: unknown;
-      try {
-        const transportPromise = executeTransport(sharedSignal);
-        const spyCallsAfterInvoke = getSpyCallCount(rpcRef);
-        if (spyCallsAfterInvoke !== null) {
-          state.lastObservedSpyCalls = spyCallsAfterInvoke;
-        }
-        rawData = await transportPromise;
-      } catch (error) {
-        return { kind: 'transport_error', error };
-      } finally {
-        const latestSpyCalls = getSpyCallCount(rpcRef);
-        if (latestSpyCalls !== null && latestSpyCalls > state.lastObservedSpyCalls) {
-          state.lastObservedSpyCalls = latestSpyCalls;
-        }
-      }
-
-      const validated = validateProfiles(rawData);
-      if (validated === null) {
-        return { kind: 'invalid_receipt' };
-      }
-
-      if (
-        validated.length > 0 &&
-        ttlMs > 0 &&
-        state.epoch === requestEpoch &&
-        globalInvalidationEpoch === requestEpoch &&
-        state.rpcRef === rpcRef &&
-        userEpochsStillValid(requestUserEpochs)
-      ) {
-        const completedAtMs = Date.now();
-        state.cachedByKey.delete(cacheKey);
-        state.cachedByKey.set(cacheKey, {
-          userEpochs: requestUserEpochs,
-          profiles: cloneExactOpponentProfiles(validated),
-          storedAtMs: completedAtMs,
-          expiresAtMs: completedAtMs + ttlMs,
-        });
-        while (state.cachedByKey.size > HORSE_EXACT_OPPONENT_PROFILES_CACHE_MAX_ENTRIES) {
-          const oldestKey = state.cachedByKey.keys().next().value;
-          if (oldestKey === undefined) break;
-          state.cachedByKey.delete(oldestKey);
-        }
-      }
-
-      return {
-        kind: 'ok',
-        profiles: validated,
-      };
-    })().finally(() => {
-      if (state.inFlightByKey.get(cacheKey) === entryRef) {
-        state.inFlightByKey.delete(cacheKey);
-      }
-    });
-
-  entryRef = {
+  const entryRef: InFlightExactProfilesEntry = {
     userEpochs: requestUserEpochs,
     rpcRef,
     waiters: 0,
     controller,
-    promise,
+    promise: Promise.resolve({ kind: 'invalid_receipt' }),
   };
+
+  entryRef.promise = (async (): Promise<ExactProfilesSharedOutcome> => {
+    let rawData: unknown;
+    try {
+      const transportPromise = executeTransport(sharedSignal);
+      const spyCallsAfterInvoke = getSpyCallCount(rpcRef);
+      if (spyCallsAfterInvoke !== null) {
+        state.lastObservedSpyCalls = spyCallsAfterInvoke;
+      }
+      rawData = await transportPromise;
+    } catch (error) {
+      return { kind: 'transport_error', error };
+    } finally {
+      const latestSpyCalls = getSpyCallCount(rpcRef);
+      if (latestSpyCalls !== null && latestSpyCalls > state.lastObservedSpyCalls) {
+        state.lastObservedSpyCalls = latestSpyCalls;
+      }
+    }
+
+    const validated = validateProfiles(rawData);
+    if (validated === null) {
+      return { kind: 'invalid_receipt' };
+    }
+
+    if (
+      validated.length > 0 &&
+      ttlMs > 0 &&
+      state.epoch === requestEpoch &&
+      globalInvalidationEpoch === requestEpoch &&
+      state.rpcRef === rpcRef &&
+      userEpochsStillValid(requestUserEpochs)
+    ) {
+      const completedAtMs = Date.now();
+      state.cachedByKey.delete(cacheKey);
+      state.cachedByKey.set(cacheKey, {
+        userEpochs: requestUserEpochs,
+        profiles: cloneExactOpponentProfiles(validated),
+        storedAtMs: completedAtMs,
+        expiresAtMs: completedAtMs + ttlMs,
+      });
+      while (state.cachedByKey.size > HORSE_EXACT_OPPONENT_PROFILES_CACHE_MAX_ENTRIES) {
+        const oldestKey = state.cachedByKey.keys().next().value;
+        if (oldestKey === undefined) break;
+        state.cachedByKey.delete(oldestKey);
+      }
+    }
+
+    return {
+      kind: 'ok',
+      profiles: validated,
+    };
+  })().finally(() => {
+    if (state.inFlightByKey.get(cacheKey) === entryRef) {
+      state.inFlightByKey.delete(cacheKey);
+    }
+  });
+
   state.inFlightByKey.set(cacheKey, entryRef);
 
   const outcome = await awaitEntryWithCallerSignal(state, cacheKey, entryRef, callerSignal);
