@@ -3,7 +3,7 @@
 counts and the computed multiway table only: no card, no hand, no player). Usage: gen22_data.py fit22.json em.json out.data.ts"""
 import json, sys
 P = json.load(open(sys.argv[1])); M = json.load(open(sys.argv[2])); C = P['counts']
-assert M['classes'] == json.load(open(__import__('os').path.dirname(__import__('os').path.abspath(__file__)) + '/ref/engine_eq.json'))['classes']
+assert M['classes'] == json.load(open(__import__('os').environ.get('RESHOVE_ENGINE_EQ') or __import__('os').path.dirname(__import__('os').path.abspath(__file__)) + '/ref/engine_eq.json'))['classes']
 B = lambda b: 'true' if b else 'false'
 f6 = lambda x: ('%.6f' % x).rstrip('0').rstrip('.') if x else '0'
 o = ['/**',

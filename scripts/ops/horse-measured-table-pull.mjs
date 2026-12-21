@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pullSql as nlhActionsSql } from './holdem-people-river-fold-fit.mjs';
 import { multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
+import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = (p) =>
@@ -76,7 +77,8 @@ order by h.created_at`;
 
 /**
  * kind -> { sql(fromIso, toIso), rows(result) -> page rows, pageHours, cards }. cards says which cards a row may
- * carry ('none' or 'shown': showdown entries with mucked = false only).
+ * carry ('none'; 'shown': showdown entries with mucked = false only; 'horse-own': a Horse's own dealt cards, is_horse
+ * re-joined in the database, never a person's).
  */
 export const PULL_KINDS = Object.freeze({
   'nlh-actions': {
@@ -140,7 +142,23 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 1,
     cards: 'shown',
   },
+  'nlh-tournament-reshove': {
+    what: "NLH tournament hands, 3+ dealt, preflop folds then a first-in raise: compact public rows, per-seat facts and a Horse's own cards only (server/scripts/holdem-tournament-short-stack-reshove-fit/export.sql; people's cards never selected)",
+    sql: (a, b) => reshoveSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 3,
+    cards: 'horse-own',
+  },
 });
+
+/** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
+ *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
+export function reshoveSql(from, to) {
+  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/export.sql')
+    .replaceAll('__FROM__', from)
+    .replaceAll('__TO__', to)
+    .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));
+}
 
 /** The page boundaries of a window: [[fromIso, toIso], ...] of at most pageHours each. */
 export function pagesOf(from, to, pageHours) {
