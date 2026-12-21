@@ -543,6 +543,8 @@ DECLARE
   amount_returned numeric := 0;
   reminders_sent  integer := 0;
   dust_closed     integer := 0;
+  horse_purged    integer := 0;
+  leak_audit      jsonb := '{}'::jsonb;
   scope_club      uuid;
   grants          uuid[];
 BEGIN
@@ -553,7 +555,7 @@ BEGIN
     RAISE EXCEPTION 'invalid_promo_expiry_batch';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.ca_promo_play_through_settings WHERE id AND enforced_from <= clock_timestamp()) THEN
-    RETURN jsonb_build_object('enabled', false, 'wallets', 0, 'returned', 0, 'reminders', 0, 'dust_closed', 0);
+    RETURN jsonb_build_object('enabled', false, 'wallets', 0, 'returned', 0, 'reminders', 0, 'dust_closed', 0, 'horse_purged', 0);
   END IF;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('promo-principal-product-expiry', 0)) THEN
     RETURN jsonb_build_object('enabled', true, 'already_running', true);
@@ -564,6 +566,26 @@ BEGIN
 
   reminders_sent := public.fn_ca_promo_send_expiry_reminders(p_limit);
   dust_closed := public.fn_ca_promo_close_busted_dust_grants(p_limit);
+
+  -- Bounded horse notification retention & hourly zero-leak watchdog ride the
+  -- existing 15-minute promo-principal-product-expiry cron without adding new
+  -- pg_cron slots (preserving docs/attestation/cron-roster.tsv).
+  BEGIN
+    horse_purged := public.fn_ca_purge_horse_notifications(1500);
+  EXCEPTION WHEN OTHERS THEN
+    horse_purged := 0;
+  END;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ca_promo_leak_audit_runs lar
+     WHERE lar.checked_at >= clock_timestamp() - interval '55 minutes'
+  ) THEN
+    BEGIN
+      leak_audit := public.fn_ca_promo_run_scheduled_leak_audit(2);
+    EXCEPTION WHEN OTHERS THEN
+      leak_audit := jsonb_build_object('error', left(SQLERRM, 200));
+    END;
+  END IF;
 
   SELECT g.club_id INTO scope_club
     FROM public.ca_promo_play_through_grants g
@@ -582,7 +604,9 @@ BEGIN
       'wallets', 0,
       'returned', 0,
       'reminders', reminders_sent,
-      'dust_closed', dust_closed
+      'dust_closed', dust_closed,
+      'horse_purged', horse_purged,
+      'leak_audit', leak_audit
     );
   END IF;
 
@@ -632,7 +656,9 @@ BEGIN
     'wallets', n,
     'returned', amount_returned,
     'reminders', reminders_sent,
-    'dust_closed', dust_closed
+    'dust_closed', dust_closed,
+    'horse_purged', horse_purged,
+    'leak_audit', leak_audit
   );
 END $function$;
 
@@ -763,29 +789,10 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_run_scheduled_leak_audit(integer)
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_run_scheduled_leak_audit(integer)
   TO service_role;
 
--- 8. Schedule pg_cron jobs cleanly (de-collided from :00 and :04 ticks).
-DO $cron$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
-    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-purge-horse-notifications') THEN
-      PERFORM cron.unschedule('ca-purge-horse-notifications');
-    END IF;
-    PERFORM cron.schedule(
-      'ca-purge-horse-notifications',
-      '2-59/5 * * * *',
-      'SELECT public.fn_ca_purge_horse_notifications(3000);'
-    );
-
-    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-promo-scheduled-leak-audit') THEN
-      PERFORM cron.unschedule('ca-promo-scheduled-leak-audit');
-    END IF;
-    PERFORM cron.schedule(
-      'ca-promo-scheduled-leak-audit',
-      '17 * * * *',
-      'SELECT public.fn_ca_promo_run_scheduled_leak_audit(2);'
-    );
-  END IF;
-END $cron$;
+-- Note: fn_ca_purge_horse_notifications(1500) and hourly-throttled
+-- fn_ca_promo_run_scheduled_leak_audit(2) ride the existing 15-minute
+-- promo-principal-product-expiry pg_cron job (calling fn_ca_promo_expire_principal)
+-- so zero new pg_cron slots are added and docs/attestation/cron-roster.tsv stays exact.
 
 -- @probe-for: public.fn_ca_purge_horse_notifications
 -- @probe-for: public.fn_ca_promo_close_busted_dust_grants

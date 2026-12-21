@@ -77,7 +77,7 @@ describe('promo play-through Phase 2 hardening, PR-time credit classification, l
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.fn_ca_purge_horse_notifications(');
     expect(sql).toContain("interval '24 hours'");
     expect(sql).toContain("interval '1 hour'");
-    expect(sql).toContain("'ca-purge-horse-notifications'");
+    expect(sql).toContain('public.fn_ca_purge_horse_notifications(');
   });
 
   it('prioritizes human players ahead of AI Horses in sp_ca_promo_profit_hourly_sweep while preserving post-act cache sync and lockdown', () => {
@@ -111,7 +111,7 @@ describe('promo play-through Phase 2 hardening, PR-time credit classification, l
       'CREATE OR REPLACE FUNCTION public.fn_ca_promo_run_scheduled_leak_audit('
     );
     expect(sql).toContain('public.fn_ca_promo_untracked_leak_check(');
-    expect(sql).toContain("'ca-promo-scheduled-leak-audit'");
+    expect(expireBody).toContain('public.fn_ca_promo_run_scheduled_leak_audit(');
   });
 
   it('places concurrent cashout_requests indexes before BEGIN and sets HOT-update reloptions on ca_promo_fee_state_cache', () => {

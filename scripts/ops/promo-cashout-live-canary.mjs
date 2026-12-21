@@ -94,9 +94,7 @@ async function main() {
                AND j.jobname IN (
                  'ca-promo-profit-hourly-sweep',
                  'promo-principal-product-expiry',
-                 'cashout-overdue-owner-notify',
-                 'ca-purge-horse-notifications',
-                 'ca-promo-scheduled-leak-audit'
+                 'cashout-overdue-owner-notify'
                )
           )
         )::text;
@@ -111,7 +109,7 @@ async function main() {
       record('db_horse_promo_notifs_1h', Number(db.horse_promo_notifs_1h) === 0, String(db.horse_promo_notifs_1h));
       record(
         'db_active_crons',
-        Array.isArray(db.active_crons) && db.active_crons.length >= 5,
+        Array.isArray(db.active_crons) && db.active_crons.length >= 3,
         JSON.stringify(db.active_crons)
       );
       record(
