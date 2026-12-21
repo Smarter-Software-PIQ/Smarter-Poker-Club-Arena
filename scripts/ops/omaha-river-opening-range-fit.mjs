@@ -41,6 +41,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { observationCollector } from './measured-table-observations.mjs';
 
 export const BIN_EDGES = [0, 0.01, 0.03, 0.07, 0.13, 0.2, 0.35, 0.55, 1];
 export const WEAK_EDGE = 0.2;
@@ -59,7 +60,10 @@ const engine = (f) => new URL(`../../server/src/engine/${f}`, import.meta.url).h
  * The fit itself, pure on its inputs: `rows` the pull rows, `horses` the Horse account ids. Returns the tables
  * (without version / source dates when `version` is omitted).
  */
-export async function fitRiverOpeningRanges(rows, horses, version = 'test', games = ['plo4', 'plo5']) {
+export async function fitRiverOpeningRanges(rows, horses, version = 'test', games = ['plo4', 'plo5'], observe = null) {
+  // observe (refit24 2026-12-21; optional, changes no output): observe(cell, unit, p) once per cell entry, p the
+  // shown strength or null; unit = the person for people's cells, the hand for the Horses' own (heroCells, 'hero|'
+  // prefix): the per-cell error of a refit is clustered by that unit (scripts/ops/horse-measured-table-fits.mjs).
   // `games` (plo6-bluff 2026-12-08): the games fit; PLO6 (six shown cards) is fit only when asked for
   // (scripts/ops/plo6-river-bluff-fit.mjs). The default is the PLO4/PLO5 table exactly as before.
   const GAMES = new Set(games);
@@ -105,6 +109,7 @@ export async function fitRiverOpeningRanges(rows, horses, version = 'test', game
   const rates = new Map();
   const rate = (k, u, hit) => {
     if (HORSE.has(u)) return;
+    if (observe) observe(`rates|${k}`, `person:${u}`, hit ? 1 : 0, true);
     const c = rates.get(k) ?? { n: 0, k: 0 };
     c.n++;
     if (hit) c.k++;
@@ -157,6 +162,13 @@ export async function fitRiverOpeningRanges(rows, horses, version = 'test', game
       const fam = famOf(u);
       const hole = shown.get(u);
       const p = hole ? strength(hole, board) : null;
+      if (observe) {
+        const [kind, game] = key.split('|');
+        const pre = HORSE.has(u) ? 'hero|' : '';
+        const unit = HORSE.has(u) ? `hand:${h.id}` : `person:${u}`;
+        observe(`${pre}${game}|${kind}`, unit, p);
+        observe(`${pre}${game}|${kind}|${prev}`, unit, p);
+      }
       for (const k of [key, `${key}|${prev}`]) {
         const c = cell(fam, k);
         c.n++;
@@ -258,8 +270,12 @@ async function main() {
     try { r = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
     if (Array.isArray(r)) for (const h of r) rows.push(h);
   }
-  const tables = await fitRiverOpeningRanges(rows, horses, arg('version'));
+  // --observations-out <file> (refit24): the per-person / per-hand tallies of every cell, for the refit's error
+  const oi = argv.indexOf('--observations-out');
+  const obs = oi >= 0 ? observationCollector(WEAK_EDGE) : null;
+  const tables = await fitRiverOpeningRanges(rows, horses, arg('version'), undefined, obs?.observe);
   writeFileSync(resolve(arg('out')), JSON.stringify(tables, null, 1) + '\n');
+  if (obs) writeFileSync(resolve(argv[oi + 1]), JSON.stringify(obs.toJSON()) + '\n');
   const sum = (o) => Object.fromEntries(Object.entries(o).map(([k, c]) => [k, [c.n, c.shown, c.hist.map((x) => x.toFixed(3)).join(' ')]]));
   console.log(JSON.stringify({ source: tables.source, rates: tables.rates, cells: sum(tables.cells), heroCells: sum(tables.heroCells) }, null, 1));
 }

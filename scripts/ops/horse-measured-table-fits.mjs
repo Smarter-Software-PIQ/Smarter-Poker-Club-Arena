@@ -1,0 +1,820 @@
+// EVERY TABLE A LIVE HORSE OPTION PRICES ON IS REPRODUCIBLE FROM THE REPOSITORY (PLO lead-24 worker refit24, 2026-12-21).
+//
+// WHY. A measured table is a picture of play in its fit window (docs/horse-root-causes.d/measured-tables-go-stale.md).
+// On Dec 20 stale24 found 22 of 54 tables recorded no fit window, only 4 could be re-read by a script, and the rest had
+// been fitted by hand from lane folders (HorseOmahaPeopleRaiseFold.data.ts by a lane script that no longer exists), so
+// nobody re-read a table after it shipped and nobody could say whether a table still showed the play it prices.
+//
+// WHAT. MEASURED_TABLE_FITS names, for every measured table an ON or shadow option prices on, the repository fit script
+// that regenerates it, the read-only pull it reads (scripts/ops/horse-measured-table-pull.mjs), its original fit window
+// (declared, or recovered from the hand count it records), the unit its error is clustered by (person for a people
+// table: each player counted once, the one-player-share rule applied; hand for a table of the Horses' own play or a
+// pooled table), how to read its cells as one number each, and where the per-cell error of a refit comes from.
+// scripts/ops/horse-measured-table-refit.mjs (a refit proposal, scratch only) and
+// scripts/ops/horse-measured-table-drift.mjs (the drift read) both run refitTable below. The reproduction of each
+// table on its original window is recorded in docs/horse-measured-table-reproductions.json.
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { observedCells } from './measured-table-observations.mjs';
+
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
+/** A people cell whose largest player holds more than this share of its answers is not a population estimate. */
+export const ONE_PLAYER_SHARE_MAX = 1 / 3;
+const WEAK_BINS = [5, 6, 7]; // bins at strength >= 0.2 of the edges [0, .01, .03, .07, .13, .2, .35, .55, 1]
+
+// ---------------------------------------------------------------------------------------------- cells, one number each
+/** Leaves of a nested table: objects carrying a count (n / shown) and at least one of `fields`, by dotted path. */
+export function leafCells(root, fields, { countField = null } = {}) {
+  const out = {};
+  const walk = (o, path) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) {
+      o.forEach((x, i) => walk(x, [...path, String(i)]));
+      return;
+    }
+    const n = Number(o[countField ?? ('n' in o ? 'n' : 'shown')]);
+    const hit = fields.filter((f) => typeof o[f] === 'number');
+    if (Number.isFinite(n) && hit.length) {
+      for (const f of hit) out[`${path.join('.')}#${f}`] = { value: o[f], n };
+      return;
+    }
+    for (const k of Object.keys(o)) walk(o[k], [...path, k]);
+  };
+  walk(root, []);
+  return out;
+}
+
+const weakOfHist = (hist) => {
+  const s = hist.reduce((a, b) => a + b, 0);
+  return s > 0 ? WEAK_BINS.reduce((a, i) => a + (hist[i] ?? 0), 0) / s : null;
+};
+const histCells = (cells, prefix = '') =>
+  Object.fromEntries(
+    Object.entries(cells ?? {})
+      .filter(([, c]) => Array.isArray(c?.hist))
+      .map(([k, c]) => [`${prefix}${k}`, { value: weakOfHist(c.hist), n: Number(c.shown) || 0 }])
+      .filter(([, c]) => c.value !== null)
+  );
+const foldShares = (cells) =>
+  Object.fromEntries(
+    Object.entries(cells ?? {})
+      .filter(([, c]) => c && Number(c.n) > 0)
+      .map(([k, c]) => [k, { value: Number(c.fold) / Number(c.n), n: Number(c.n) }])
+  );
+const notTopOfRegions = (cells, top = 3) =>
+  Object.fromEntries(
+    Object.entries(cells ?? {})
+      .map(([k, h]) => {
+        const s = h.reduce((a, b) => a + b, 0);
+        return [k, { value: s > 0 ? h.slice(top).reduce((a, b) => a + b, 0) / s : null, n: s }];
+      })
+      .filter(([, c]) => c.value !== null)
+  );
+
+// ------------------------------------------------------------------------------------------------ per-cell error
+/** Binomial error per cell with the HAND as the unit (a table of the Horses' own play or a pooled table). */
+export const byHand = (cells) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => [
+      k,
+      {
+        n: c.n,
+        players: c.n,
+        value: c.value,
+        se: c.n > 1 ? Math.sqrt(Math.max(c.value * (1 - c.value), 1 / (4 * c.n)) / c.n) : null,
+        unit: 'hand',
+      },
+    ])
+  );
+
+/**
+ * The error of a people cell from the fit's per-person file (scripts/ops/people-per-player-fit-lib.mjs: n, or shown
+ * where the cell counts shown bets, is the effective number of observations of a bootstrap over people, bettors the people, topWeight / top3Weight the largest
+ * one / three people's share of the cell, merged when the cell was dominated). refitCells: the refit's live-shape
+ * cells (the value compared); perPlayerCells: the same paths in the per-player file.
+ */
+export function byPersonFromPerPlayer(refitCells, perPlayerRoot, fields) {
+  const pp = {};
+  const walk = (o, path) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    if ('bettors' in o || 'merged' in o) {
+      for (const f of fields)
+        if (typeof o[f] === 'number') pp[`${path.join('.')}#${f}`] = { ...o, v: o[f] };
+      return;
+    }
+    for (const k of Object.keys(o)) walk(o[k], [...path, k]);
+  };
+  walk(perPlayerRoot, []);
+  const out = {};
+  for (const [k, c] of Object.entries(refitCells)) {
+    const p = pp[k];
+    const nEff = Number(p?.n ?? p?.shown);
+    if (!p || !(nEff > 0) || !Number.isFinite(p.bettors)) {
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'person',
+        why: 'no per-person error',
+      };
+      continue;
+    }
+    const v = Math.min(Math.max(p.v, 0), 1);
+    const dominated =
+      p.merged === true ||
+      p.topWeight > ONE_PLAYER_SHARE_MAX ||
+      p.top3Weight > 2 * ONE_PLAYER_SHARE_MAX;
+    out[k] = {
+      n: c.n,
+      players: p.bettors,
+      value: c.value,
+      se: Math.sqrt(Math.max(v * (1 - v), 1 / (4 * nEff)) / nEff),
+      topShare: p.topWeight,
+      dominated,
+      unit: 'person',
+    };
+  }
+  return out;
+}
+
+/** The error of a fit that records each cell's per-person error itself (players, topWeight, se). */
+const byPersonInTable = (cells, root, seOf) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [part, key] = k.split(':');
+      const t = root?.[part]?.[key];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.players) || 0,
+          value: c.value,
+          se: t ? seOf(t) : null,
+          topShare: t?.topWeight ?? null,
+          dominated: Number(t?.topWeight) > ONE_PLAYER_SHARE_MAX,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
+/** Per-cell error from an observations file (measured-table-observations.mjs): person cells, and 'hero|' hand cells. */
+function byObservations(refitCells, obs) {
+  const o = observedCells(obs);
+  const out = {};
+  for (const [k, c] of Object.entries(refitCells)) {
+    const r = o[k];
+    const hand = k.startsWith('hero|');
+    if (!r) {
+      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: hand ? 'hand' : 'person' };
+      continue;
+    }
+    out[k] = {
+      n: c.n,
+      players: r.players,
+      value: c.value,
+      se: r.se,
+      topShare: hand ? null : r.topShare,
+      dominated: hand ? false : r.topShare > ONE_PLAYER_SHARE_MAX,
+      unit: hand ? 'hand' : 'person',
+    };
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------------------------------------- loading a table
+/** A table file as an object: JSON parsed, or a .data.ts module's exports (imported through a scratch .mts copy). */
+export async function loadTableFile(file, scratchDir) {
+  const text = readFileSync(file, 'utf8');
+  if (file.endsWith('.json')) return JSON.parse(text);
+  mkdirSync(scratchDir, { recursive: true });
+  const copy = join(scratchDir, `load-${Date.now()}-${Math.random().toString(36).slice(2)}.mts`);
+  copyFileSync(file, copy);
+  return { ...(await import(pathToFileURL(copy).href)) };
+}
+
+// --------------------------------------------------------------------------------------------------- the fits
+const pagesOf = (dir) =>
+  readdirSync(dir)
+    .filter((x) => x.endsWith('.json'))
+    .sort()
+    .map((x) => join(dir, x));
+const rowsOfPages = (dir) => pagesOf(dir).flatMap((f) => JSON.parse(readFileSync(f, 'utf8')));
+const ndjsonGz = (rows) => gzipSync(rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+const node = (args, cwd = 'root') => ({ cwd, cmd: process.execPath, args });
+const tsx = (args) => ({
+  cwd: 'server',
+  cmd: join(REPO_ROOT, 'server/node_modules/.bin/tsx'),
+  args,
+});
+const nodeTsx = (args) => ({
+  cwd: 'server',
+  cmd: process.execPath,
+  args: ['--import', 'tsx', ...args],
+});
+
+const FBPP_OUT = 'HorseOmahaFacingBetPeoplePrior.data.ts';
+const fbppSteps = (ctx) => [
+  tsx([
+    'scripts/omaha-facing-bet-people-prior-fit.ts',
+    join(ctx.work, FBPP_OUT),
+    ...pagesOf(ctx.pages),
+  ]),
+];
+const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
+
+/**
+ * id -> fit. table: the server-relative table; kind: the pull; unit: the error unit; whose: as the registry;
+ * originalWindow: { from, to, how } or { unknown }; generator: the repository fit script; steps(ctx): the commands
+ * (ctx: { pages, work, horses, from, to }); prepare(ctx): page conversion; output: the refit file in ctx.work;
+ * cells(table): { cell: { value, n } }; recent(ctx, refit, cells): { cell: { n, players, value, se, topShare,
+ * dominated, unit } }; rowAdapter: a drift-lib adapter whose answers give the per-person error directly.
+ */
+export const MEASURED_TABLE_FITS = Object.freeze({
+  'holdem-facing-bet-people-prior': {
+    table: 'src/engine/HorseHoldemFacingBetPeoplePriorTables.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+    originalWindow: {
+      from: '2026-10-22T00:00:00Z',
+      to: '2026-11-27T23:00:00Z',
+      how: 'the table source.from / source.to (first and last hand read: 2026-10-22 00:02Z .. 2026-11-27 22:49Z); the cash hands with a person seated from 2026-10-22 00:00Z to 2026-11-27 23:00Z count exactly the 11,331 cash hands it records',
+    },
+    prepare: (ctx) => {
+      mkdirSync(join(ctx.work, 'in'), { recursive: true });
+      writeFileSync(join(ctx.work, 'in', 'pages.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages)));
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => notTopOfRegions(t.cells),
+    rowAdapter: 'holdem-facing-bet-people-prior',
+  },
+  'holdem-people-river-fold': {
+    table: 'src/engine/HorseHoldemPeopleRiverFoldTables.json',
+    kind: 'nlh-actions',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-river-fold-fit.mjs',
+    originalWindow: {
+      from: '2026-10-01T00:00:00Z',
+      to: '2026-11-27T00:00:00Z',
+      how: 'the table source.from / source.to are the first and last hand USED (2026-10-01 18:30Z .. 2026-11-26 20:02Z); the pull window is taken as the whole days around them (its 18,911 hands read match no window of the pull as it is written today)',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-river-fold-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => foldShares(t.cells),
+    rowAdapter: 'holdem-people-river-fold',
+  },
+  'holdem-people-turn-fold': {
+    table: 'src/engine/HorseHoldemPeopleTurnFoldTables.json',
+    kind: 'nlh-actions',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-turn-fold-fit.mjs',
+    originalWindow: {
+      from: '2026-10-01T00:00:00Z',
+      to: '2026-11-27T00:00:00Z',
+      how: 'the same pull as the river table (the same 18,911 hands read); first and last hand used 2026-10-01 17:43Z .. 2026-11-26 15:25Z',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-turn-fold-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => foldShares(t.cells),
+    rowAdapter: 'holdem-people-turn-fold',
+  },
+  'holdem-tournament-raise-defence-priors': {
+    table: 'src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts',
+    kind: 'nlh-tournament-preflop',
+    unit: 'hand',
+    generator: 'server/scripts/holdem-tournament-raise-defence-fit.ts',
+    originalWindow: {
+      from: '2026-11-23T16:00:00Z',
+      to: '2026-11-24T08:00:00Z',
+      how: 'the header names the export files x_23_16 .. x_24_06 (eight 2-hour windows); the month is November (the generator merged 2026-11-25); checked by the hand count it records (46,705 read)',
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-raise-defence-fit.ts',
+        join(ctx.work, 'out.data.ts'),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.data.ts',
+    cells: (m) => leafCells(m.HOLDEM_TOURNAMENT_RAISE_DEFENCE_PRIORS, ['p']),
+    recent: (ctx, refit, cells) => byHand(cells),
+  },
+  'omaha-defend-prior': {
+    table: 'src/engine/HorseOmahaDefendPrior.data.ts',
+    kind: 'plo-raw',
+    unit: 'person',
+    generator: 'server/scripts/omaha-defend-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-15T00:00:00Z',
+      to: '2026-11-20T00:00:00Z',
+      how: "the table's until (2026-11-20) and its hand count: 23,556 = every PLO4/PLO5 cash hand with a person seated from the first (2026-10-15) to until",
+    },
+    prepare: (ctx) => {
+      mkdirSync(join(ctx.work, 'raw'), { recursive: true });
+      writeFileSync(join(ctx.work, 'raw', 'raw-window.jsonl.gz'), ndjsonGz(rowsOfPages(ctx.pages)));
+      writeFileSync(join(ctx.work, 'job.json'), JSON.stringify({ hands: [] }));
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/omaha-defend-prior-fit.ts',
+        join(ctx.work, 'out.data.ts'),
+        '--raw',
+        join(ctx.work, 'raw'),
+        '--until',
+        ctx.to,
+        '--job',
+        join(ctx.work, 'job.json'),
+      ]),
+    ],
+    output: 'out.data.ts',
+    cells: (m) => {
+      const t = m.OMAHA_DEFEND_PRIOR_DATA;
+      const out = {};
+      for (const part of ['cells', 'record'])
+        for (const [k, c] of Object.entries(t?.[part] ?? {}))
+          out[`${part}:${k}`] = { value: c.nonValue, n: c.shown };
+      return out;
+    },
+    recent: (ctx, refit, cells) =>
+      byPersonInTable(cells, refit.OMAHA_DEFEND_PRIOR_DATA, (t) => t.se),
+    notReproduced:
+      'range (quantiles of the Horses\u2019 hand strength at real nodes) is measured from a replay job with the Horses\u2019 dealt cards, not from a pull; the refit carries cells and record only',
+  },
+  'omaha-facing-bet-people-prior': {
+    table: 'src/engine/HorseOmahaFacingBetPeoplePrior.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'server/scripts/omaha-facing-bet-people-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-27T00:00:00Z',
+      to: '2026-11-26T19:00:00Z',
+      how: 'recovered: the authority doc gives "26,823 hands Oct 27 to Nov 26"; the export rows from 2026-10-27 00:00Z count exactly 26,823 to 2026-11-26 19:00Z',
+    },
+    steps: fbppSteps,
+    output: FBPP_OUT,
+    shared: 'omaha-facing-bet-people-prior',
+    cells: (m) => leafCells(m.OMAHA_FACING_BET_PEOPLE_PRIOR_DATA, ['share', 'core', 'bottom']),
+    recent: async (ctx, refit, cells) =>
+      byPersonFromPerPlayer(
+        cells,
+        (await loadTableFile(join(ctx.work, ppFile(FBPP_OUT)), join(ctx.work, 'load')))
+          .OMAHA_FACING_BET_PEOPLE_PRIOR_PER_PLAYER,
+        ['share', 'core', 'bottom']
+      ),
+  },
+  'omaha-people-prior-hidden': {
+    table: 'src/engine/HorseOmahaPeoplePriorHidden.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'server/scripts/omaha-facing-bet-people-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-27T00:00:00Z',
+      to: '2026-11-26T19:00:00Z',
+      how: 'the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)',
+    },
+    steps: fbppSteps,
+    output: 'HorseOmahaPeoplePriorHidden.data.ts',
+    shared: 'omaha-facing-bet-people-prior',
+    cells: (m) => leafCells(m.OMAHA_PEOPLE_PRIOR_HIDDEN_DATA, ['share'], { countField: 'shown' }),
+    recent: async (ctx, refit, cells) =>
+      byPersonFromPerPlayer(
+        cells,
+        (
+          await loadTableFile(
+            join(ctx.work, 'HorseOmahaPeoplePriorHidden.perPlayer.data.ts'),
+            join(ctx.work, 'load')
+          )
+        ).OMAHA_PEOPLE_PRIOR_HIDDEN_PER_PLAYER,
+        ['share']
+      ),
+  },
+  'omaha-river-pot-prior': {
+    table: 'src/engine/HorseOmahaRiverPotPrior.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'server/scripts/omaha-facing-bet-people-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-27T00:00:00Z',
+      to: '2026-11-26T19:00:00Z',
+      how: 'the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)',
+    },
+    steps: fbppSteps,
+    output: 'HorseOmahaRiverPotPrior.data.ts',
+    shared: 'omaha-facing-bet-people-prior',
+    cells: (m) => leafCells(m.OMAHA_RIVER_POT_PRIOR_DATA, ['core', 'bottom', 'nonTop20']),
+    recent: async (ctx, refit, cells) =>
+      byPersonFromPerPlayer(
+        cells,
+        (
+          await loadTableFile(
+            join(ctx.work, 'HorseOmahaRiverPotPrior.perPlayer.data.ts'),
+            join(ctx.work, 'load')
+          )
+        ).OMAHA_RIVER_POT_PRIOR_PER_PLAYER,
+        ['core', 'bottom', 'nonTop20']
+      ),
+  },
+  'omaha-turn-pot-prior': {
+    table: 'src/engine/HorseOmahaTurnPotPrior.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'server/scripts/omaha-facing-bet-people-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-27T00:00:00Z',
+      to: '2026-11-26T19:00:00Z',
+      how: 'the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)',
+    },
+    steps: fbppSteps,
+    output: 'HorseOmahaTurnPotPrior.data.ts',
+    shared: 'omaha-facing-bet-people-prior',
+    // two exports: the turn pot-type cells and the paired-river cells (each its own path prefix)
+    cells: (m) =>
+      leafCells(
+        { turn: m.OMAHA_TURN_POT_PRIOR_DATA, pairedRiver: m.OMAHA_TURN_POT_PAIRED_RIVER_DATA },
+        ['share']
+      ),
+    recent: async (ctx, refit, cells) => {
+      const pp = await loadTableFile(
+        join(ctx.work, 'HorseOmahaTurnPotPrior.perPlayer.data.ts'),
+        join(ctx.work, 'load')
+      );
+      return byPersonFromPerPlayer(
+        cells,
+        {
+          turn: pp.OMAHA_TURN_POT_PRIOR_PER_PLAYER,
+          pairedRiver: pp.OMAHA_TURN_POT_PAIRED_RIVER_PER_PLAYER,
+        },
+        ['share']
+      );
+    },
+  },
+  'omaha-turn-line-people-prior': {
+    table: 'src/engine/HorseOmahaTurnLinePeoplePrior.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'server/scripts/omaha-turn-line-people-prior-fit.ts',
+    originalWindow: {
+      from: '2026-10-27T04:00:00Z',
+      to: '2026-11-26T03:00:00Z',
+      how: 'recovered: the only window of whole hours from Oct 26-28 whose export rows count the 26,016 hands it records',
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/omaha-turn-line-people-prior-fit.ts',
+        join(ctx.work, 'HorseOmahaTurnLinePeoplePrior.data.ts'),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'HorseOmahaTurnLinePeoplePrior.data.ts',
+    cells: (m) => leafCells(m.OMAHA_TURN_LINE_PEOPLE_PRIOR_DATA, ['share', 'hiddenShare']),
+    recent: async (ctx, refit, cells) =>
+      byPersonFromPerPlayer(
+        cells,
+        (
+          await loadTableFile(
+            join(ctx.work, 'HorseOmahaTurnLinePeoplePrior.perPlayer.data.ts'),
+            join(ctx.work, 'load')
+          )
+        ).OMAHA_TURN_LINE_PEOPLE_PRIOR_PER_PLAYER,
+        ['share', 'hiddenShare']
+      ),
+  },
+  'omaha-multiway-river-fold': {
+    table: 'src/engine/HorseOmahaMultiwayRiverFoldTables.json',
+    kind: 'plo-multiway',
+    unit: 'person',
+    generator: 'scripts/ops/omaha-multiway-river-fold-fit.mjs',
+    originalWindow: {
+      from: '2026-10-28T06:35:54Z',
+      to: '2026-11-27T04:51:41Z',
+      how: 'the table source.from / source.to (first and last hand read)',
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/omaha-multiway-river-fold-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => foldShares(t.cells),
+    rowAdapter: 'omaha-multiway-river-fold',
+  },
+  'omaha-opening-bluff-range': {
+    table: 'src/engine/HorseOmahaOpeningBluffRangeTables.json',
+    kind: 'plo-actions',
+    unit: 'person (cells) / hand (heroCells)',
+    generator: 'scripts/ops/omaha-opening-bluff-range-fit.mjs',
+    originalWindow: {
+      from: '2026-11-19T18:00:00Z',
+      to: '2026-11-26T17:48:11Z',
+      how: 'the table source.from / source.to (first and last hand read; 201,898 read)',
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/omaha-opening-bluff-range-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--horses',
+        ctx.horses,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--observations-out',
+        join(ctx.work, 'obs.json'),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => ({ ...histCells(t.cells), ...histCells(t.heroCells, 'hero|') }),
+    recent: (ctx, refit, cells) =>
+      byObservations(cells, JSON.parse(readFileSync(join(ctx.work, 'obs.json'), 'utf8'))),
+  },
+  'omaha-people-fold': {
+    table: 'src/engine/HorseOmahaPeopleFoldTables.json',
+    kind: 'plo-actions',
+    unit: 'person',
+    generator: 'scripts/ops/omaha-people-fold-fit.mjs',
+    originalWindow: {
+      from: '2026-11-19T18:00:00Z',
+      to: '2026-11-26T17:48:11Z',
+      how: 'the table source.from / source.to (first and last hand read; 201,898 read)',
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/omaha-people-fold-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--horses',
+        ctx.horses,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => foldShares(t.cells),
+    rowAdapter: 'omaha-people-fold',
+  },
+  'omaha-people-raise-fold': {
+    table: 'src/engine/HorseOmahaPeopleRaiseFold.data.ts',
+    kind: 'plo-people-export',
+    unit: 'person',
+    generator: 'scripts/ops/omaha-people-raise-fold-fit.mjs',
+    originalWindow: {
+      from: '2026-10-27T00:00:00Z',
+      to: '2026-12-01T15:00:00Z',
+      how: 'the table header: "hand_history 2026-10-27 to 2026-12-01 15:00Z"',
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/omaha-people-raise-fold-fit.mjs',
+        'fit',
+        '--export',
+        pagesOf(ctx.pages).join(','),
+        '--out',
+        join(ctx.work, 'out.json'),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => {
+      const c = t.cells ?? t.OMAHA_PEOPLE_RAISE_FOLD_CELLS ?? {};
+      return Object.fromEntries(
+        Object.entries(c)
+          .filter(([, v]) => Number(v[0]) > 0)
+          .map(([k, v]) => [k, { value: Number(v[1]) / Number(v[0]), n: Number(v[0]) }])
+      );
+    },
+    rowAdapter: 'omaha-people-raise-fold',
+  },
+  'omaha-river-opening-range': {
+    table: 'src/engine/HorseOmahaRiverOpeningRangeTables.json',
+    kind: 'plo-actions',
+    unit: 'person (cells, rates) / hand (heroCells)',
+    generator: 'scripts/ops/omaha-river-opening-range-fit.mjs',
+    originalWindow: {
+      from: '2026-11-19T18:00:00Z',
+      to: '2026-11-26T17:48:11Z',
+      how: 'the table source.from / source.to (first and last hand read; 201,898 read)',
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/omaha-river-opening-range-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--horses',
+        ctx.horses,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--observations-out',
+        join(ctx.work, 'obs.json'),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => ({
+      ...histCells(t.cells),
+      ...histCells(t.heroCells, 'hero|'),
+      ...Object.fromEntries(
+        Object.entries(t.rates ?? {}).map(([k, c]) => [`rates|${k}`, { value: c.rate, n: c.n }])
+      ),
+    }),
+    recent: (ctx, refit, cells) =>
+      byObservations(cells, JSON.parse(readFileSync(join(ctx.work, 'obs.json'), 'utf8'))),
+  },
+  'omaha-shown-defence': {
+    table: 'src/engine/HorseOmahaShownDefence.data.ts',
+    kind: 'plo-raw',
+    unit: 'person',
+    generator: 'server/scripts/omaha-shown-defence-fit.ts',
+    originalWindow: {
+      from: '2026-10-15T00:00:00Z',
+      to: '2026-11-28T00:00:00Z',
+      how: "the table's until (2026-11-28); its rows are every PLO4/PLO5 cash hand with a person seated from the first (2026-10-15), as the defended prior's",
+    },
+    prepare: (ctx) => {
+      mkdirSync(join(ctx.work, 'raw'), { recursive: true });
+      writeFileSync(join(ctx.work, 'raw', 'raw-window.jsonl.gz'), ndjsonGz(rowsOfPages(ctx.pages)));
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/omaha-shown-defence-fit.ts',
+        join(ctx.work, 'out.data.ts'),
+        '--raw',
+        join(ctx.work, 'raw'),
+        '--until',
+        ctx.to,
+      ]),
+    ],
+    output: 'out.data.ts',
+    cells: (m) => {
+      const t = m.OMAHA_SHOWN_DEFENCE_DATA;
+      const out = {};
+      for (const [k, c] of Object.entries(t?.cells ?? {})) {
+        const v = weakOfHist(c.hist);
+        if (v !== null) out[`cells:${k}`] = { value: v, n: c.shown };
+      }
+      for (const [k, c] of Object.entries(t?.record ?? {}))
+        out[`record:${k}`] = { value: c.nonValue, n: c.shown };
+      return out;
+    },
+    recent: (ctx, refit, cells) =>
+      byPersonInTable(cells, refit.OMAHA_SHOWN_DEFENCE_DATA, (t) => {
+        if (Number.isFinite(t.se)) return t.se;
+        if (!Array.isArray(t.cov)) return null;
+        const B = t.hist.length;
+        let v = 0;
+        for (const i of WEAK_BINS) for (const j of WEAK_BINS) v += t.cov[i * B + j] ?? 0;
+        return v > 0 ? Math.sqrt(v) : null;
+      }),
+    notReproduced:
+      'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
+  },
+});
+
+/** The fit of a server-relative table path, or null. */
+export function fitOfTable(table) {
+  for (const [id, f] of Object.entries(MEASURED_TABLE_FITS))
+    if (f.table === table) return { id, ...f };
+  return null;
+}
+
+function run(step, log) {
+  const cwd = step.cwd === 'server' ? join(REPO_ROOT, 'server') : REPO_ROOT;
+  const r = spawnSync(step.cmd, step.args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+    env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS ?? '--max-old-space-size=12000' },
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `fit step failed (${step.args.slice(0, 2).join(' ')}): ${String(r.stderr || r.stdout).slice(-800)}`
+    );
+  log(`ran ${step.args.find((a) => /fit/.test(a)) ?? step.args[0]}`);
+}
+
+/**
+ * Regenerate one table on pulled pages into ctx.work (scratch; never under server/src). Returns { file, table,
+ * cells, recent }: the refit file, its parsed content, its cells as numbers, and each cell's error (recent).
+ * rowRecent (optional): the per-person cells of the fit's row adapter, computed by the caller from the same pages.
+ */
+export async function refitTable(id, ctx, { log = () => {}, rowRecent = null } = {}) {
+  const fit = MEASURED_TABLE_FITS[id];
+  if (!fit) throw new Error(`no fit for ${id}`);
+  const work = resolve(ctx.work);
+  if (work.startsWith(join(REPO_ROOT, 'server')) || work.includes('/server/src/'))
+    throw new Error(`a refit is written to scratch, never under server/: ${work}`);
+  mkdirSync(work, { recursive: true });
+  const c = { ...ctx, work, version: ctx.version ?? `refit-${ctx.from}-${ctx.to}` };
+  const file = join(work, fit.output);
+  if (!(ctx.reuse && existsSync(file))) {
+    fit.prepare?.(c);
+    for (const s of fit.steps(c)) run(s, log);
+  }
+  const table = await loadTableFile(file, join(work, 'load'));
+  const cells = fit.cells(table);
+  let recent;
+  if (fit.recent) recent = await fit.recent(c, table, cells);
+  else if (rowRecent) recent = rowRecent;
+  else recent = null;
+  return { file, table, cells, recent };
+}
+
+/** The stored table's cells as numbers. */
+export async function storedCells(id, scratch) {
+  const fit = MEASURED_TABLE_FITS[id];
+  return fit.cells(await loadTableFile(join(REPO_ROOT, 'server', fit.table), scratch));
+}
+
+/**
+ * The reproduction of a stored table by its refit on the original window, cell by cell: equal when the value agrees
+ * to the stored rounding (tolerance tol) and the count agrees. { equal, differ: [{ cell, stored, refit }], onlyStored,
+ * onlyRefit }.
+ */
+export function reproductionOf(stored, refit, tol = 5e-4) {
+  const out = { cells: 0, equal: 0, differ: [], onlyStored: [], onlyRefit: [] };
+  for (const k of Object.keys(stored).sort()) {
+    out.cells += 1;
+    const r = refit[k];
+    if (!r) {
+      out.onlyStored.push(k);
+      continue;
+    }
+    const s = stored[k];
+    if (
+      Math.abs(s.value - r.value) <= tol &&
+      Math.abs(s.n - r.n) <= Math.max(1e-9, Math.abs(s.n) * 1e-4)
+    )
+      out.equal += 1;
+    else
+      out.differ.push({
+        cell: k,
+        stored: { value: s.value, n: s.n },
+        refit: { value: r.value, n: r.n },
+      });
+  }
+  for (const k of Object.keys(refit).sort()) if (!stored[k]) out.onlyRefit.push(k);
+  return out;
+}
