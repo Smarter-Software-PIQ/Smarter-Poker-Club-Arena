@@ -170,5 +170,20 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts": "the generated per-hand-class re-raise ranges (exact opener position, opener-hand association beta, counted as the prior before card removal) and the call realisation on luck-removed results (server/scripts/holdem-tournament-reraised-opener-fit/fit6.py: each player once, a dominated cell refused) the default-off holdemTournamentReraisedOpenerIsPricedByHandClass reads; read only through HorseHoldemTournamentOpenerReraise.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts": {
+      "options": ["holdemTournamentReraisedOpenerIsPricedByHandClass"],
+      "whose": "pooled",
+      "measures": "every re-raiser's hand class behind ONE re-raise of a first-in non-all-in open in no-limit hold'em tournaments (by all-in or not, depth, seat, size, the opener's exact position), each re-raiser counted once; and the call realisation on luck-removed results",
+      "fitWindow": {
+        "from": "2026-11-23",
+        "to": "2026-12-19",
+        "recorded": "its generated header: created 2026-11-23T06:37:58Z to 2026-12-19T05:58:52Z (fit cut 2026-12-19 00:00 Chicago)"
+      },
+      "horseShare": 0.961,
+      "horseShareRecorded": "the predecessor table of the same export (HorseHoldemTournamentReraisedOpener.data.ts): 1,041 re-raisers, 41 of them people, by players",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    }
   }
 }
