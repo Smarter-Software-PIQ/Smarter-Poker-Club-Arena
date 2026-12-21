@@ -60,5 +60,20 @@
   "omahaClass": {
     "cls": "outside",
     "note": "PLO6 (cash river facing a wager priced on what PLO6 bettors show, players counted once, PLO6 only; default off)"
+  },
+  "measuredTables": {
+    "src/engine/HorsePlo6RiverShownRangeTables.json": {
+      "options": ["plo6RiverFacingBetIsPricedOnShownHands"],
+      "whose": "pooled",
+      "measures": "the strength of PLO6 cash river wagers answered heads-up by a call and shown at showdown, by kind (first wager / raise), size and turn line, every bettor unlabelled, each player counted once",
+      "fitWindow": {
+        "from": "2026-11-01",
+        "to": "2026-12-20",
+        "recorded": "its authority doc: fit on Nov 1 - Dec 20 2026 (7,387 wagers, 1,347 read)"
+      },
+      "horseShare": 0.955,
+      "horseShareRecorded": "the fit input of plo6river24 (fit/side2.txt): 7,056 of 7,387 wagers by Horses",
+      "playChangedBy": ["^(omaha|plo)"]
+    }
   }
 }

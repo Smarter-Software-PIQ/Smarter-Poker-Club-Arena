@@ -1,0 +1,938 @@
+{
+  "schema": "horse-measured-tables/v1",
+  "note": "EVERY MEASURED TABLE A HORSE OPTION PRICES ON, WITH ITS FIT WINDOW AND WHOSE PLAY IT MEASURES (PLO lead-24 worker stale24, 2026-12-20; docs/horse-root-causes.d/measured-tables-go-stale.md). The tables that existed on 2026-12-20, recorded from each table file (its source window or generated header), its authority doc, or unknown with the reason. FROZEN: a new table is never added here; it is declared in its option declaration (server/src/engine/horseOptions/declared/<option>.json, field measuredTables). options: the options that price on it (from the reference-decision-source declarations and the modules that import it). whose: people / people-answering / horses / pooled / mixed (scripts/ops/horse-measured-tables-lib.mjs). playChangedBy: option-name patterns whose switch changes change the measured play (the switch check 11c reads them). drift: the adapter of scripts/ops/horse-measured-table-drift.mjs.",
+  "frozen": [
+    "src/engine/GtoPublicHist215FeatureDescriptor.json",
+    "src/engine/GtoPublicHist215FeatureDescriptorV2.json",
+    "src/engine/HorseHoldemChangeAwareReadTables.json",
+    "src/engine/HorseHoldemFacingBetPeoplePriorTables.json",
+    "src/engine/HorseHoldemFlopFirstBetPeopleFold.json",
+    "src/engine/HorseHoldemPeopleFlopFoldTables.json",
+    "src/engine/HorseHoldemPeopleRiverFoldTables.json",
+    "src/engine/HorseHoldemPeopleTurnFoldTables.json",
+    "src/engine/HorseHoldemPreflopClassEquity.data.ts",
+    "src/engine/HorseHoldemPreflopExactEquity.data.ts",
+    "src/engine/HorseHoldemRiverChopAndRaiseTables.json",
+    "src/engine/HorseHoldemRiverRaisePeopleTables.json",
+    "src/engine/HorseHoldemTournamentJamByRole.data.ts",
+    "src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts",
+    "src/engine/HorseHoldemTournamentOpenerReraise.data.ts",
+    "src/engine/HorseHoldemTournamentPeopleFoldTables.json",
+    "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts",
+    "src/engine/HorseHoldemTournamentRaiseDefenceSolved.data.ts",
+    "src/engine/HorseHoldemTournamentRejamRange.data.ts",
+    "src/engine/HorseHoldemTournamentReraisedOpener.data.ts",
+    "src/engine/HorseHoldemTournamentShortStackReshove.data.ts",
+    "src/engine/HorseNashPushFold.data.ts",
+    "src/engine/HorseNashPushFoldV2.data.ts",
+    "src/engine/HorseOmahaDefendPrior.data.ts",
+    "src/engine/HorseOmahaFacingBetPeoplePrior.data.ts",
+    "src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts",
+    "src/engine/HorseOmahaFacingBetRangeTables.json",
+    "src/engine/HorseOmahaMultiwayRiverFold.perPlayer.data.ts",
+    "src/engine/HorseOmahaMultiwayRiverFoldTables.json",
+    "src/engine/HorseOmahaOpenerThreeBetRealisedPrice.data.ts",
+    "src/engine/HorseOmahaOpeningBluffRangeTables.json",
+    "src/engine/HorseOmahaPeopleFold.perPlayer.data.ts",
+    "src/engine/HorseOmahaPeopleFoldTables.json",
+    "src/engine/HorseOmahaPeoplePriorHidden.data.ts",
+    "src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts",
+    "src/engine/HorseOmahaPeopleRaiseFold.data.ts",
+    "src/engine/HorseOmahaPeopleRaiseFold.perPlayer.data.ts",
+    "src/engine/HorseOmahaReraisedFlopRealisedPrice.data.ts",
+    "src/engine/HorseOmahaRiverOpeningRangeTables.json",
+    "src/engine/HorseOmahaRiverPotPrior.data.ts",
+    "src/engine/HorseOmahaRiverPotPrior.perPlayer.data.ts",
+    "src/engine/HorseOmahaShownDefence.data.ts",
+    "src/engine/HorseOmahaThinValueContinuingRange.data.ts",
+    "src/engine/HorseOmahaTurnLinePeoplePrior.data.ts",
+    "src/engine/HorseOmahaTurnLinePeoplePrior.perPlayer.data.ts",
+    "src/engine/HorseOmahaTurnPotPrior.data.ts",
+    "src/engine/HorseOmahaTurnPotPrior.perPlayer.data.ts",
+    "src/engine/HorseOmahaV38PeopleFoldTables.json",
+    "src/engine/HorsePlo6RiverBluffTables.json",
+    "src/engine/HorsePlo6RiverBluffV2Tables.json",
+    "src/engine/HorsePlo6RiverFacingCompositionTables.json",
+    "src/engine/HorsePostflopValueContinuingRanges.data.ts",
+    "src/engine/HorsePreflopEliteClassQuantiles.data.ts",
+    "src/engine/HorsePreflopPricedNeverRolled.data.ts",
+    "src/engine/HorseRunItTwicePeople.data.ts",
+    "src/engine/HorseTournamentDueAddOns.data.ts",
+    "src/engine/HorseTournamentFinalAddOnShare.data.ts",
+    "src/engine/omahaMathCore/playbookTexture.v2-pooled.json",
+    "src/engine/omahaMathCore/preflopRealization.v2-pooled.json",
+    "src/engine/omahaMathCore/preflopStrength.v1.json",
+    "src/engine/omahaMathCore/preflopTables.v2-pooled.json",
+    "src/engine/omahaMathCore/publicTables.v4-pooled.json",
+    "src/engine/opponentRecord/OpponentRecordConstants.json",
+    "src/engine/opponentRecord/OpponentWagerReadConstants.json"
+  ],
+  "tables": {
+    "src/engine/GtoPublicHist215FeatureDescriptor.json": {
+      "options": [],
+      "notMeasured": "feature descriptor (names and order of the public-history features): a schema, no measured value"
+    },
+    "src/engine/GtoPublicHist215FeatureDescriptorV2.json": {
+      "options": [],
+      "notMeasured": "feature descriptor V2 (names and order of the public-history features): a schema, no measured value"
+    },
+    "src/engine/HorseHoldemChangeAwareReadTables.json": {
+      "options": ["holdemFlopTurnCallReadsTheBettorChangeAware"],
+      "notMeasured": "tuning constants of the change-aware read (floor, half-life, thin-opportunity count): set by the lane, not a fit of player behaviour"
+    },
+    "src/engine/HorseHoldemFacingBetPeoplePriorTables.json": {
+      "options": [
+        "holdemFacingBetIsTwoSidedAndRecencyPriced",
+        "holdemFlopTurnCallReadsTheBettorChangeAware",
+        "holdemRiverFacingBetPriorIsPeopleMeasured"
+      ],
+      "whose": "people",
+      "measures": "the people-only river first-bet table behind HorseHoldemFacingBetPeoplePrior.ts (bets by people only, shown cards only; scripts/ops/holdem-people-facing-bet-prior-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-10-22",
+        "to": "2026-11-27",
+        "recorded": "HorseHoldemFacingBetPeoplePriorTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-28",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseHoldemFlopFirstBetPeopleFold.json": {
+      "options": ["holdemBluffRollIsPricedOnPeople", "holdemFlopFirstBetIsPriced"],
+      "whose": "people-answering",
+      "measures": "people's measured fold and raise to a heads-up NLH cash flop first wager by preflop line and size band (a copy of the table fitted for holdemBluffRollIsPricedOnPeople, Oct 1 - Nov 22), read by holdemFlopFirstBetIsPriced",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-11-21",
+        "recorded": "its source.window and version nlh-flop-people-20261001-20261122"
+      },
+      "generatedOn": "2026-12-07",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemPeopleFlopFoldTables.json": {
+      "options": ["holdemBluffRollIsPricedOnPeople"],
+      "whose": "people-answering",
+      "measures": "people's measured fold to a heads-up NLH cash flop first wager by preflop line and size (scripts/ops/holdem-people-flop-fold-fit.mjs), read by holdemBluffRollIsPricedOnPeople",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-11-21",
+        "recorded": "its source.window and version"
+      },
+      "generatedOn": "2026-12-07",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemPeopleRiverFoldTables.json": {
+      "options": ["holdemRiverBluffIsPricedOnPeople"],
+      "whose": "people-answering",
+      "measures": "the people-only river fold table behind HorseHoldemPeopleRiverFold.ts (answers by people only; scripts/ops/holdem-people-river-fold-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-11-26",
+        "recorded": "HorseHoldemPeopleRiverFoldTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-27",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "drift": "holdem-people-river-fold"
+    },
+    "src/engine/HorseHoldemPeopleTurnFoldTables.json": {
+      "options": ["holdemCashAdaptationParityIsPriced", "holdemTurnBluffIsPricedOnPeople"],
+      "whose": "people-answering",
+      "measures": "the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-11-26",
+        "recorded": "HorseHoldemPeopleTurnFoldTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-27",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "drift": "holdem-people-turn-fold"
+    },
+    "src/engine/HorseHoldemPreflopClassEquity.data.ts": {
+      "options": [
+        "holdemTournamentBlindDefenceIsPriced",
+        "holdemTournamentCommittedRaiseIsPriced",
+        "holdemTournamentHeadsUpBigBlindDefenceIsPriced"
+      ],
+      "notMeasured": "preflop class-vs-class all-in equity from 20,000 seeded boards per pair: simulation, no hands read"
+    },
+    "src/engine/HorseHoldemPreflopExactEquity.data.ts": {
+      "options": ["horsePreflopIsPricedNeverRolled", "satelliteSeatEquityDecidesExactly"],
+      "notMeasured": "exact 169x169 preflop equity by full board enumeration: combinatorics, no hands read"
+    },
+    "src/engine/HorseHoldemRiverChopAndRaiseTables.json": {
+      "options": ["holdemRiverChopBetAndRaiseCallArePriced"],
+      "whose": "people",
+      "measures": "the fitted table the default-off river chop-bet and raise-call price reads (server/scripts/holdem-river-chop-and-raise-fit/fit.py, holdemRiverChopBetAndRaiseCallArePriced): people's shown river raises in NLH before 2026-12-14, each player c",
+      "fitWindow": {
+        "from": "2026-10-15",
+        "to": "2026-12-14",
+        "recorded": "HorseHoldemRiverChopAndRaiseTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-12-14",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseHoldemRiverRaisePeopleTables.json": {
+      "options": ["holdemRiverRaiseIsPricedWithTies"],
+      "whose": "people",
+      "measures": "the fitted table the default-off river raise price reads (server/scripts/holdem-river-raise-people-fit/fit.py, holdemRiverRaiseIsPricedWithTies): people's shown river raises in NLH cash 2026-10-15 to 2026-11-20, each player counted once, a ",
+      "fitWindow": {
+        "from": "2026-10-15",
+        "to": "2026-11-20",
+        "recorded": "HorseHoldemRiverRaisePeopleTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-12-13",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
+      "options": ["holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"],
+      "whose": "pooled",
+      "measures": "the measured jam range by role, depth and players behind (each player once, 20 players, 30% cap), with each hand class's equity against the cell and its standard error; generated by server/scripts/holdem-tournament-jam-by-role-fit; read onl",
+      "fitWindow": {
+        "from": "2026-12-06",
+        "to": "2026-12-18",
+        "recorded": "its generated header: 2026-12-06 20:45Z to 12-13 20:45Z and 12-14 06:00Z to 12-18 06:00Z"
+      },
+      "generatedOn": "2026-12-18",
+      "horseShare": 0.95,
+      "horseShareRecorded": "lead-24 record (bounty4 jam tables about 95% Horse jams)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts": {
+      "options": ["holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds"],
+      "whose": "pooled",
+      "measures": "the generated measured fold of an opener to a blind's all-in re-raise by his players behind and the price the jam lays him (server/scripts/holdem-tournament-opener-fold-to-jam-fit/fit.py: public actions only, each player once, a dominated c",
+      "fitWindow": {
+        "from": "2026-11-20",
+        "to": "2026-12-10",
+        "recorded": "HorseHoldemTournamentOpenerFoldToJam.data.ts generated header"
+      },
+      "generatedOn": "2026-12-13",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": {
+      "options": [
+        "holdemTournamentOpenerFacingReraiseIsPriced",
+        "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+        "holdemTournamentReraisedOpenerIsPricedBySize"
+      ],
+      "whose": "pooled",
+      "measures": "the generated measured re-raise ranges, fold to an all-in 4-bet and call realisation (server/scripts/holdem-tournament-opener-reraise-fit/fit.py: each player once, a dominated cell refused) the default-off opener-facing-a-re-raise price rea",
+      "fitWindow": {
+        "from": "2026-11-23",
+        "to": "2026-12-14",
+        "recorded": "HorseHoldemTournamentOpenerReraise.data.ts generated header"
+      },
+      "generatedOn": "2026-12-14",
+      "horseShare": 0.968,
+      "horseShareRecorded": "its header: 1,033 re-raisers, 33 of them people (by players)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentPeopleFoldTables.json": {
+      "options": ["holdemTournamentFirstBetIsPricedOnPeople"],
+      "whose": "people-answering",
+      "measures": "people's measured fold and raise to a Horse's heads-up first bet of a street in NLH tournaments by street and size band (scripts/ops/holdem-tournament-people-fold-fit.mjs), read by holdemTournamentFirstBetIsPricedOnPeople",
+      "fitWindow": {
+        "from": "2026-10-01",
+        "to": "2026-11-26",
+        "recorded": "HorseHoldemTournamentPeopleFoldTables.json version"
+      },
+      "generatedOn": "2026-12-05",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
+      "options": [
+        "holdemTournamentBlindDefenceIsPriced",
+        "holdemTournamentBlindDefenceIsRobustlyPriced",
+        "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+        "holdemTournamentCommittedRaiseIsPriced",
+        "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+        "holdemTournamentShortHandedBlindsArePriced",
+        "holdemTournamentShortHandedBlindsReadTheOpener",
+        "holdemTournamentShortStackAndBountyIsPriced"
+      ],
+      "whose": "pooled",
+      "measures": "the fitted population priors the default-off hold'em tournament raise defence reads (server/scripts/holdem-tournament-raise-defence-fit.ts)",
+      "fitWindow": {
+        "unknown": "its header names the export files x_23_16 .. x_24_06 (two days of 2-hour windows) but not the month; the generator merged 2026-11-25, so the window ends on or before that day"
+      },
+      "generatedOn": "2026-11-25",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefenceSolved.data.ts": {
+      "options": [
+        "holdemTournamentBlindDefenceIsPriced",
+        "holdemTournamentBlindDefenceIsRobustlyPriced",
+        "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+        "holdemTournamentCommittedRaiseIsPriced",
+        "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+        "holdemTournamentShortHandedBlindsArePriced",
+        "holdemTournamentShortHandedBlindsReadTheOpener"
+      ],
+      "notMeasured": "chip-EV equilibrium of the open/defend/re-raise game solved by CFR+: no hands read"
+    },
+    "src/engine/HorseHoldemTournamentRejamRange.data.ts": {
+      "options": [
+        "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool",
+        "holdemTournamentOpenerFacingReraiseIsPriced",
+        "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+        "holdemTournamentRejamCallReadsMeasuredRange",
+        "holdemTournamentRejamCallReadsPrecomputedRange",
+        "holdemTournamentReraisedOpenerIsPricedBySize"
+      ],
+      "whose": "pooled",
+      "measures": "the generated table of shown re-jams, each player counted once, by depth, seat and first-raise size (server/scripts/holdem-tournament-rejam-range-fit/fit.py) the default-off measured re-jam range reads",
+      "fitWindow": {
+        "from": "2026-11-08",
+        "to": "2026-12-02",
+        "recorded": "HorseHoldemTournamentRejamRange.data.ts generated header"
+      },
+      "generatedOn": "2026-12-10",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentReraisedOpener.data.ts": {
+      "options": [
+        "holdemTournamentOpenerFacingReraiseIsPriced",
+        "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+        "holdemTournamentReraisedOpenerIsPricedBySize"
+      ],
+      "whose": "pooled",
+      "measures": "the generated size-keyed re-raise ranges (counted as the prior before card removal), fold to an all-in 4-bet, call realisation on luck-removed results and the measured 4-bet line (server/scripts/holdem-tournament-reraised-opener-fit/fit3.py",
+      "fitWindow": {
+        "from": "2026-11-23",
+        "to": "2026-12-19",
+        "recorded": "HorseHoldemTournamentReraisedOpener.data.ts generated header"
+      },
+      "generatedOn": "2026-12-20",
+      "horseShare": 0.961,
+      "horseShareRecorded": "its header: 1,041 re-raisers, 41 of them people (by players)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseHoldemTournamentShortStackReshove.data.ts": {
+      "options": [
+        "holdemTournamentShortStackReshoveIsPriced",
+        "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer"
+      ],
+      "whose": "pooled",
+      "measures": "the generated measured opening and flat-call ranges, call realisation and fold to a re-shove (server/scripts/holdem-tournament-short-stack-reshove-fit/fit.py: each player once, a dominated cell refused) the default-off short-stack re-shove ",
+      "fitWindow": {
+        "from": "2026-11-29",
+        "to": "2026-12-14",
+        "recorded": "HorseHoldemTournamentShortStackReshove.data.ts generated header"
+      },
+      "generatedOn": "2026-12-14",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseNashPushFold.data.ts": {
+      "options": [
+        "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+        "holdemTournamentPrizePressureIsPricedPerDecision",
+        "nashCallVsJam"
+      ],
+      "notMeasured": "Nash push/fold thresholds solved by server/scripts/nash-push-fold/solve.py: an equilibrium, no hands read"
+    },
+    "src/engine/HorseNashPushFoldV2.data.ts": {
+      "options": [
+        "holdemTournamentAllInCallIsPriced",
+        "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+        "holdemTournamentPrizePressureIsPricedPerDecision",
+        "horsePreflopIsPricedNeverRolled",
+        "nashCallVsJam",
+        "satelliteSeatEquityDecidesExactly"
+      ],
+      "notMeasured": "Nash push/fold V2 jam and call thresholds solved by solve.py --v2: an equilibrium, no hands read"
+    },
+    "src/engine/HorseOmahaDefendPrior.data.ts": {
+      "options": [
+        "omahaFacingBetDefenceIsShownStrengthPriced",
+        "omahaFacingBetEv",
+        "omahaFacingBetIsDefendedAtIndifference"
+      ],
+      "whose": "mixed",
+      "measures": "the table of the defended facing-bet price, generated by server/scripts/omaha-defend-prior-fit.ts (people's shown turn and river wagers by street, line and size, each player counted once; people's lifetime shown record in the lifetime HUD's",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-10, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-10",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaFacingBetPeoplePrior.data.ts": {
+      "options": [
+        "omahaBareOverpairContinuationIsPeoplePriced",
+        "omahaBombPotFacingBetIsPriced",
+        "omahaFacingBetEv",
+        "omahaFacingBetOwnRecordPricesBothWays",
+        "omahaFacingBetPriorIsPeopleMeasured",
+        "omahaFlopFacingBetEquityIsPeoplePriced",
+        "omahaFlopPressureCapIsPriced",
+        "omahaFlopRaiseIsPriced",
+        "omahaMultiwayFieldIsPeopleMeasured",
+        "omahaMultiwayRiverBetPriorIsPeopleMeasured",
+        "omahaOwnRecordIsRecencyWeighted",
+        "omahaRecordReadsItsOwnCell",
+        "omahaReraisedFlopFoldIsPriced",
+        "omahaRiverFacingBetPriorIsPeopleMeasured",
+        "omahaTurnFacingBetPriorIsLineSplit",
+        "opponentWagerFrequencyPricesTheCall"
+      ],
+      "whose": "people",
+      "measures": "the people-only PLO4/PLO5 cash facing-bet population, generated by server/scripts/omaha-facing-bet-people-prior-fit.ts (people's bets, people's answers, cards people showed; no Horse play, no HUD population rows)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-27, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-27",
+      "horseShare": 0,
+      "horseShareRecorded": "its filters: bettor and responder are people",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people",
+      "measures": "the generated per-player facing-bet people cells (omahaPeopleTablesArePerPlayer; people-only export, same filters as HorseOmahaFacingBetPeoplePrior.data.ts, fitted per person by scripts/ops/people-per-player-fit-lib.mjs)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": 0,
+      "horseShareRecorded": "the same filters as the live table",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaFacingBetRangeTables.json": {
+      "options": [
+        "omahaFacingBetFieldIsJoint",
+        "omahaFacingBetIndifferenceCalls",
+        "omahaFacingBetMinimumDefencePrior",
+        "omahaFacingBetRangeIsMeasuredByLine",
+        "omahaFlopRealizationIsPriced",
+        "omahaMultiwayCallNeedsNutShare",
+        "omahaMultiwayValueBetIsPriced"
+      ],
+      "whose": "pooled",
+      "measures": "the measured PLO4/PLO5 cash bettor and caller strength tables, continue rates, field fold-through, later bet rates and the F6 minimum-defence air floors (scripts/ops/omaha-facing-bet-range-fit.mjs; PLO-OWNER lead-6 2026-11-24)",
+      "fitWindow": {
+        "from": "2026-11-17",
+        "to": "2026-11-24",
+        "recorded": "HorseOmahaFacingBetRangeTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-26",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaMultiwayRiverFold.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people-answering",
+      "measures": "the generated per-player multiway river fold cells (omahaPeopleTablesArePerPlayer; scripts/ops/omaha-multiway-river-fold-fit.mjs on the people export, the answering person counted once)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaMultiwayRiverFoldTables.json": {
+      "options": [
+        "omahaFourWayPlusRiverBluffIsPricedOnBlockers",
+        "omahaMultiwayRiverBluffIsPricedOnBlockers"
+      ],
+      "whose": "people-answering",
+      "measures": "the people-only multiway river fold table behind HorseOmahaMultiwayRiverBluff.ts (answers by people only, public actions only; scripts/ops/omaha-multiway-river-fold-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-10-28",
+        "to": "2026-11-27",
+        "recorded": "HorseOmahaMultiwayRiverFoldTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-28",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"],
+      "drift": "omaha-multiway-river-fold"
+    },
+    "src/engine/HorseOmahaOpenerThreeBetRealisedPrice.data.ts": {
+      "options": ["omahaOpenerFacingThreeBetRealisedPrice"],
+      "whose": "horses",
+      "measures": "the measured realised-chip residual table of the opener facing a 3-bet (PLO-OWNER lead-13 worker PREFLOP 2026-12-02; Horse continues against people's 3-bets, the Horses' own stored cards), read only by HorseOmahaOpenerThreeBetRealisedPrice.",
+      "fitWindow": {
+        "from": "2026-11-20",
+        "to": "2026-12-01",
+        "recorded": "HorseOmahaOpenerThreeBetRealisedPrice.data.ts generated header"
+      },
+      "generatedOn": "2026-12-03",
+      "horseShare": 1,
+      "horseShareRecorded": "its header: Horse decisions facing a person 3-bet",
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaOpeningBluffRangeTables.json": {
+      "options": [
+        "omahaRiverBluffIsPricedOnBlockers",
+        "omahaRiverBluffIsPricedOnRangeAdvantage",
+        "omahaTurnBluffIsPricedOnBlockers",
+        "omahaTurnBluffIsPricedOnRangeAdvantage"
+      ],
+      "whose": "mixed",
+      "measures": "the measured PLO4/PLO5 cash heads-up turn and river ranges by role, line and board texture, shown hands only, showdown bias corrected by strata of the player own action (scripts/ops/omaha-opening-bluff-range-fit.mjs; PLO-OWNER lead-7 lane p",
+      "fitWindow": {
+        "from": "2026-11-19",
+        "to": "2026-11-26",
+        "recorded": "HorseOmahaOpeningBluffRangeTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-26",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaPeopleFold.perPlayer.data.ts": {
+      "options": [
+        "horseBluffIsPricedNeverRolled",
+        "omahaFacingBetTablesArePerPlayer",
+        "omahaPeopleTablesArePerPlayer"
+      ],
+      "whose": "people-answering",
+      "measures": "the generated per-player people fold cells (omahaPeopleTablesArePerPlayer; scripts/ops/omaha-people-fold-fit.mjs on the people export, the answering person counted once)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaPeopleFoldTables.json": {
+      "options": [
+        "omahaRiverBetFoldIsPeopleMeasured",
+        "omahaRiverBluffIsPricedOnBlockers",
+        "omahaRiverBluffIsPricedOnRangeAdvantage",
+        "omahaTurnBluffIsPricedOnBlockers",
+        "omahaTurnBluffIsPricedOnRangeAdvantage"
+      ],
+      "whose": "people-answering",
+      "measures": "the people-only fold table behind HorseOmahaPeopleFold.ts (answers by people only; scripts/ops/omaha-people-fold-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-11-19",
+        "to": "2026-11-26",
+        "recorded": "HorseOmahaPeopleFoldTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-26",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"],
+      "drift": "omaha-people-fold"
+    },
+    "src/engine/HorseOmahaPeoplePriorHidden.data.ts": {
+      "options": [
+        "omahaBareOverpairContinuationIsPeoplePriced",
+        "omahaFacingBetEv",
+        "omahaFacingBetPriorIsPeopleMeasured",
+        "omahaFlopFacingBetEquityIsPeoplePriced",
+        "omahaFlopPressureCapIsPriced",
+        "omahaHiddenBetsArePricedAsGiveUps",
+        "omahaPeoplePriorCountsHiddenBets",
+        "omahaReraisedFlopFoldIsPriced",
+        "omahaReraisedFlopFoldIsRealisedPrice",
+        "omahaRiverBetPriorIsPotTypeSplit",
+        "omahaRiverBetPriorReadsHisFrequency",
+        "omahaRiverCheckedTurnBetReadsHisLineFrequency",
+        "omahaRiverFreqIsRecencyBlended",
+        "omahaTurnBetPriorIsPotTypeSplit"
+      ],
+      "whose": "people",
+      "measures": "the generated hidden-bet split cells read by HorseOmahaPeoplePriorHidden.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-27, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-27",
+      "horseShare": 0,
+      "horseShareRecorded": "the same people-only export",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people",
+      "measures": "the generated per-player hidden split cells (omahaPeopleTablesArePerPlayer; same export and fit as HorseOmahaPeoplePriorHidden.data.ts, fitted per person)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaPeopleRaiseFold.data.ts": {
+      "options": [
+        "horseCoreEvIsDeterministic",
+        "omahaBigBetCallsArePriced",
+        "omahaDrawRaiseIsPriced",
+        "omahaFlopRaiseIsPriced",
+        "omahaLateFlattenedCallIsPriced",
+        "omahaNoDrawRaiseOutOfPosition",
+        "omahaOopTurnBarrelIsPriced",
+        "omahaPairedBoardBetIsPriced",
+        "omahaPressureIsPriced",
+        "omahaPricedInLightning",
+        "omahaPricedMix",
+        "omahaPricedPriorsByOpponentKind",
+        "omahaPricedRaiseNeverMakesNonNutRaise",
+        "omahaRaiseEvCountsLossesOnce",
+        "omahaRaiseFoldIsPeopleMeasured",
+        "omahaSampledRaiseIsPricedAtEverySize",
+        "omahaTurnRiverRaiseIsPriced",
+        "omahaUnderpairMultiwayIsPriced"
+      ],
+      "whose": "people-answering",
+      "measures": "the people-only fold-to-raise cells (PLO-OWNER lead-12 lane value 2026-12-01; people's first answers to postflop raises, public actions only), read only by HorseOmahaPeopleRaiseFold.ts (omahaRaiseFoldIsPeopleMeasured, default OFF)",
+      "fitWindow": {
+        "from": "2026-10-27",
+        "to": "2026-12-01",
+        "recorded": "HorseOmahaPeopleRaiseFold.data.ts generated header"
+      },
+      "generatedOn": "2026-12-01",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaPeopleRaiseFold.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people-answering",
+      "measures": "the generated per-player fold-to-a-raise cells (omahaPeopleTablesArePerPlayer; scripts/ops/omaha-people-raise-fold-fit.mjs on the people export, the answering person counted once)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaReraisedFlopRealisedPrice.data.ts": {
+      "options": ["omahaReraisedFlopFoldIsRealisedPrice"],
+      "whose": "horses",
+      "measures": "the realised call value of each re-raised flop class (PLO5), generated by the FLOP3B fit from people-present hands; read only by HorseOmahaReraisedFlopRealisedPrice.ts (omahaReraisedFlopFoldIsRealisedPrice, default OFF)",
+      "fitWindow": {
+        "from": "2026-11-18",
+        "to": "2026-11-27",
+        "recorded": "HorseOmahaReraisedFlopRealisedPrice.data.ts generated header"
+      },
+      "generatedOn": "2026-12-03",
+      "horseShare": 1,
+      "horseShareRecorded": "its header: the Horses' own calls",
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaRiverOpeningRangeTables.json": {
+      "options": [
+        "omahaFourWayPlusRiverBluffIsPricedOnBlockers",
+        "omahaMultiwayRiverBluffIsPricedOnBlockers",
+        "omahaRiverBluffIsPricedOnBlockers",
+        "omahaRiverValueBetInPositionIsPriced"
+      ],
+      "whose": "mixed",
+      "measures": "the measured PLO4/PLO5 cash heads-up river opening ranges (a checker after his river check, the in-position player before the river action), shown hands only, showdown bias corrected (scripts/ops/omaha-river-opening-range-fit.mjs; PLO-OWNER",
+      "fitWindow": {
+        "from": "2026-11-19",
+        "to": "2026-11-26",
+        "recorded": "HorseOmahaRiverOpeningRangeTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-11-26",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaRiverPotPrior.data.ts": {
+      "options": [
+        "omahaFacingBetEv",
+        "omahaFacingBetPriorIsPeopleMeasured",
+        "omahaRiverBetPriorIsPotTypeSplit"
+      ],
+      "whose": "people",
+      "measures": "the generated pot-type river cells read by HorseOmahaRiverPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-28, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-28",
+      "horseShare": 0,
+      "horseShareRecorded": "the same people-only export",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaRiverPotPrior.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people",
+      "measures": "the generated per-player river pot type cells (omahaPeopleTablesArePerPlayer; same export and fit as HorseOmahaRiverPotPrior.data.ts, fitted per person)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaShownDefence.data.ts": {
+      "options": ["omahaFacingBetDefenceIsShownStrengthPriced", "omahaFacingBetEv"],
+      "whose": "mixed",
+      "measures": "the table of the shown-strength facing-bet defence, generated by server/scripts/omaha-shown-defence-fit.ts (strength histograms of people's shown turn and river wagers by street, line and size, each player counted once, with their jackknife",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-10, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-10",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaThinValueContinuingRange.data.ts": {
+      "options": [
+        "omahaSmallBetRangeIsProtected",
+        "omahaThinValueBetIsPricedOnContinuingRange",
+        "omahaValueRollIsPriced"
+      ],
+      "whose": "people-answering",
+      "measures": "the people-only answer cells and line realization factors (PLO-OWNER lead-12 VALUE2 2026-12-01; people's answers to a Horse's heads-up first wager, public actions, and the deciding Horse's own cards for realization), read only by HorseOmaha",
+      "fitWindow": {
+        "from": "2026-10-27",
+        "to": "2026-11-24",
+        "recorded": "HorseOmahaThinValueContinuingRange.data.ts generated header"
+      },
+      "generatedOn": "2026-12-05",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorseOmahaTurnLinePeoplePrior.data.ts": {
+      "options": ["omahaTurnFacingBetPriorIsLineSplit"],
+      "whose": "people",
+      "measures": "the people-only turn cells by flop line, generated by server/scripts/omaha-turn-line-people-prior-fit.ts; read only by HorseOmahaTurnLinePeoplePrior.ts (omahaTurnFacingBetPriorIsLineSplit, default OFF)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-27, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-27",
+      "horseShare": 0,
+      "horseShareRecorded": "its filters: the bettor is a person",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaTurnLinePeoplePrior.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people",
+      "measures": "the generated per-player turn line cells (omahaPeopleTablesArePerPlayer; same export and fit as HorseOmahaTurnLinePeoplePrior.data.ts, fitted per person)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaTurnPotPrior.data.ts": {
+      "options": [
+        "omahaFacingBetEv",
+        "omahaFacingBetPriorIsPeopleMeasured",
+        "omahaTurnBetPriorIsPotTypeSplit"
+      ],
+      "whose": "people",
+      "measures": "the generated re-raised pot turn cells read by HorseOmahaTurnPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-01, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-01",
+      "horseShare": 0,
+      "horseShareRecorded": "the same people-only export",
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaTurnPotPrior.perPlayer.data.ts": {
+      "options": ["omahaFacingBetTablesArePerPlayer", "omahaPeopleTablesArePerPlayer"],
+      "whose": "people",
+      "measures": "the generated per-player turn pot type cells (omahaPeopleTablesArePerPlayer; same export and fit as HorseOmahaTurnPotPrior.data.ts, fitted per person)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-08, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorseOmahaV38PeopleFoldTables.json": {
+      "options": ["omahaFlopTurnBluffIsLinePriced"],
+      "whose": "people-answering",
+      "measures": "the people-only heads-up flop/turn fold table behind HorseOmahaV38PeopleFold.ts (answers by people only, public actions only; scripts/ops/omaha-v38-people-fold-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-10-28",
+        "to": "2026-11-29",
+        "recorded": "HorseOmahaV38PeopleFoldTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-12-01",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorsePlo6RiverBluffTables.json": {
+      "options": ["plo6RiverBluffIsPricedOnPeopleFolds"],
+      "whose": "people-answering",
+      "measures": "the people-only PLO6 river fold and range table behind HorsePlo6RiverBluff.ts (people answering Horse bets, people's shown hands; dominated cells refused; scripts/ops/plo6-river-bluff-fit.mjs)",
+      "fitWindow": {
+        "from": "2026-11-10",
+        "to": "2026-12-08",
+        "recorded": "HorsePlo6RiverBluffTables.json source.from / source.to"
+      },
+      "generatedOn": "2026-12-08",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorsePlo6RiverBluffV2Tables.json": {
+      "options": ["plo6RiverBluffIsPricedOnPeopleFoldsV2"],
+      "whose": "people-answering",
+      "measures": "the people-only per-player fold table behind HorsePlo6RiverBluffV2.ts (each player counted once; dominated cells refused; scripts/ops/plo6-river-bluff-v2-fit.mjs)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-10, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-10",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/HorsePlo6RiverFacingCompositionTables.json": {
+      "options": ["plo6RiverFacingBetIsCompositionPriced"],
+      "whose": "people",
+      "measures": "the people-only composition table behind HorsePlo6RiverFacingComposition.ts (shown river wagers, each player counted once, dominated cells refused; scripts/ops/plo6-river-facing-composition-fit.mjs)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-12-10, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-12-10",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/HorsePostflopValueContinuingRanges.data.ts": {
+      "options": ["horsePostflopIsPricedNeverRolled"],
+      "whose": "people-answering",
+      "measures": "the measured people continuing ranges the default-off horsePostflopIsPricedNeverRolled value price reads (hold'em showdown hands 2026-11-17 to 2026-12-08 06:00Z, each person once, dominance refused; built by scripts/build-postflop-value-con",
+      "fitWindow": {
+        "from": "2026-11-17",
+        "to": "2026-12-08",
+        "recorded": "HorsePostflopValueContinuingRanges.data.ts generated header"
+      },
+      "generatedOn": "2026-12-14",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorsePreflopEliteClassQuantiles.data.ts": {
+      "options": ["preflopDecisionIsDeterministic", "v7Preflop"],
+      "notMeasured": "strength quantiles of each Omaha elite class over 200,000 uniformly dealt hands: simulation, no hands read"
+    },
+    "src/engine/HorsePreflopPricedNeverRolled.data.ts": {
+      "options": ["horsePreflopIsPricedNeverRolled"],
+      "whose": "pooled",
+      "measures": "the measured preflop fold / raise shares and realised net of horsePreflopIsPricedNeverRolled (hands Nov 16 - Dec 14 03:28Z, each player once, cells over 30% refused)",
+      "fitWindow": {
+        "from": "2026-11-16",
+        "to": "2026-12-14",
+        "recorded": "HorsePreflopPricedNeverRolled.data.ts generated header"
+      },
+      "generatedOn": "2026-12-14",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseRunItTwicePeople.data.ts": {
+      "options": [],
+      "whose": "people-answering",
+      "measures": "see the generated header of the table file",
+      "fitWindow": {
+        "from": "2026-08-22",
+        "to": "2026-11-21",
+        "recorded": "HorseRunItTwicePeople.data.ts generated header"
+      },
+      "generatedOn": "2026-12-05",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseTournamentDueAddOns.data.ts": {
+      "options": ["holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool"],
+      "whose": "pooled",
+      "measures": "the measured add-on take rate by event class (each player once, 30% cap), generated from server/scripts/holdem-tournament-add-on-rate-fit/fit.sql; read only by HorseTournamentDueAddOns (holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool)",
+      "fitWindow": {
+        "from": "2026-11-29",
+        "to": "2026-12-14",
+        "recorded": "its generated header: add-on periods started on or after 2026-11-29 00:00 and ended before 2026-12-14 00:00 Chicago"
+      },
+      "generatedOn": "2026-12-17",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/HorseTournamentFinalAddOnShare.data.ts": {
+      "options": ["holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"],
+      "whose": "pooled",
+      "measures": "the measured final add-ons per entry-or-rebuy by event class (each event once, 8 events, 30% cap), generated from server/scripts/holdem-tournament-final-add-on-share-fit/fit.sql; read only by HorseHoldemTournamentExactHead (holdemTournament",
+      "fitWindow": {
+        "from": "2026-11-29",
+        "to": "2026-12-18",
+        "recorded": "its generated header: add-on periods from 2026-11-29 06:00Z to before 2026-12-18 12:00Z"
+      },
+      "generatedOn": "2026-12-18",
+      "horseShare": null,
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+    },
+    "src/engine/omahaMathCore/playbookTexture.v2-pooled.json": {
+      "options": ["omahaMathCore"],
+      "whose": "pooled",
+      "measures": "lane PLAYBOOK board-texture fold table (provenance public_actions), every responder pooled (lane CORE-POOLED)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-21",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/omahaMathCore/preflopRealization.v2-pooled.json": {
+      "options": ["omahaMathCore"],
+      "whose": "pooled",
+      "measures": "lane PREFLOP-EV preflop realization table: imported, not read by the core until the lead admits its provenance (PREFLOP_REALIZATION_ADMITTED)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-21",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/omahaMathCore/preflopStrength.v1.json": {
+      "options": [],
+      "notMeasured": "Omaha preflop hand strength by enumeration (omahaMathCore v1): no player behaviour"
+    },
+    "src/engine/omahaMathCore/preflopTables.v2-pooled.json": {
+      "options": ["omahaMathCore"],
+      "whose": "pooled",
+      "measures": "lane PREFLOP-EV public preflop action frequencies (no hole cards), every player pooled (lane CORE-POOLED)",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-21",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/omahaMathCore/publicTables.v4-pooled.json": {
+      "options": ["omahaMathCore"],
+      "whose": "pooled",
+      "measures": "the math core public tables (provenance public_actions / showdown_only), every player pooled (lane CORE-POOLED): response frequencies to wagers, wager frequencies, shown non-value shares, preflop action frequencies, fold facing a raise; no ",
+      "fitWindow": {
+        "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
+      },
+      "generatedOn": "2026-11-21",
+      "horseShare": null,
+      "playChangedBy": ["^(omaha|plo)"]
+    },
+    "src/engine/opponentRecord/OpponentRecordConstants.json": {
+      "options": [],
+      "whose": "people",
+      "measures": "the one opponent record's measured constants (K, context and game agreement and offsets; people only, fit window Nov 4-20 2026)",
+      "fitWindow": {
+        "from": "2026-11-04",
+        "to": "2026-11-20",
+        "recorded": "OpponentRecordConstants.json version"
+      },
+      "generatedOn": "2026-12-07",
+      "horseShare": null,
+      "playChangedBy": []
+    },
+    "src/engine/opponentRecord/OpponentWagerReadConstants.json": {
+      "options": ["opponentWagerFrequencyPricesTheCall"],
+      "whose": "people",
+      "measures": "the wager read's measured constants (people's rate and composition cells, composition-frequency slope, fold to a raise, cross-game carry; people only, fit window Nov 4-20 2026)",
+      "fitWindow": {
+        "from": "2026-11-04",
+        "to": "2026-11-20",
+        "recorded": "OpponentWagerReadConstants.json version"
+      },
+      "generatedOn": "2026-12-07",
+      "horseShare": 0,
+      "horseShareRecorded": "its version: people only",
+      "playChangedBy": []
+    }
+  }
+}

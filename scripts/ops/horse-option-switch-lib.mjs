@@ -11,7 +11,6 @@ export const CONFIG_ALARM_FEATURES = Object.freeze([
   'option_switch_config_stale_seen',
 ]);
 
-
 // HOLD THE LAST GOOD READ (2026-12-13, server/src/engine/HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS): a worker
 // whose configuration is unreadable or stale keeps its last good read for at most CONFIG_HOLD_MAX_MINUTES and counts
 // these receipts at every check. They share the option_switch_config_ prefix on purpose: every reader that treats
@@ -1195,6 +1194,7 @@ export function evaluatePreflight(input) {
     whitelistStates = undefined,
     perOptionStageCounters = false,
     sourceFix = null,
+    staleTables = null,
   } = input;
 
   const failures = [];
@@ -1334,10 +1334,10 @@ export function evaluatePreflight(input) {
           typeof authorityEvidence === 'string' && authorityEvidence.startsWith('scope_wider:')
             ? `The authority file for "${option}" states "Evidence MET" for ${authorityEvidence.split(':')[2]} only, but the published runtime setting ${authorityEvidence.split(':')[1]} lets it act in ${authorityEvidence.split(':')[3]}: publish that scope first (scripts/runtime-settings-publish.ts), then switch`
             : authorityEvidence === 'not_met'
-            ? `The authority file for "${option}" states "Evidence NOT MET"; it cannot be switched ${targetState} until its status paragraph states "Evidence MET" (with a passing replay row)`
-            : authorityEvidence === 'unreadable'
-              ? `The authority file for "${option}" could not be read; state "${targetState}" needs a file whose status paragraph states "Evidence MET"`
-              : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
+              ? `The authority file for "${option}" states "Evidence NOT MET"; it cannot be switched ${targetState} until its status paragraph states "Evidence MET" (with a passing replay row)`
+              : authorityEvidence === 'unreadable'
+                ? `The authority file for "${option}" could not be read; state "${targetState}" needs a file whose status paragraph states "Evidence MET"`
+                : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
       });
     }
   }
@@ -1352,9 +1352,33 @@ export function evaluatePreflight(input) {
     if (sourceFix.reason && EVIDENCE_REQUIRED_STATES.includes(targetState))
       failures.push({ code: 'GRADE_PREDATES_SOURCE_FIX', reason: sourceFix.reason });
     else if (sourceFix.reason && targetState === 'shadow')
-      warnings.push({ code: 'GRADE_PREDATES_SOURCE_FIX', reason: `${sourceFix.reason} (shadow is allowed: it gathers that evidence)` });
+      warnings.push({
+        code: 'GRADE_PREDATES_SOURCE_FIX',
+        reason: `${sourceFix.reason} (shadow is allowed: it gathers that evidence)`,
+      });
     else if (sourceFix.unreadable && targetState !== 'off')
       warnings.push({ code: 'SOURCE_FIXES_UNREADABLE', reason: sourceFix.unreadable });
+  }
+
+  // 11c. A TABLE OLDER THAN THE PLAY IT MEASURES (stale24, 2026-12-20; horse-measured-tables-lib.mjs). Every measured
+  // table records its fit window and the options whose changes change the play it measures. When an option goes on,
+  // on_shadow or shadow while a table it prices on was fitted before the newest recorded change to that play (a switch
+  // change of a matching option, or a recorded source fix), or its window is not recorded, the table may price play
+  // that no longer exists (the PLO6 river table: Horses won 0.151 of river wagers in its first fit week and 0.25-0.26
+  // since Nov 29). Each such table is a warning AND needs --ack-stale-table <table> (after its drift read,
+  // scripts/ops/horse-measured-table-drift.mjs): never a silent pass. A rollback and off are exempt.
+  // staleTables: { rows: [{ table, reason }], ack: [table, ...] } from the CLI, or { unreadable: string }.
+  if (staleTables && !isRollback && targetState !== 'off') {
+    if (staleTables.unreadable)
+      warnings.push({ code: 'MEASURED_TABLES_UNREADABLE', reason: staleTables.unreadable });
+    for (const row of staleTables.rows ?? []) {
+      warnings.push({ code: 'MEASURED_TABLE_OLDER_THAN_ITS_PLAY', reason: row.reason });
+      if (!(staleTables.ack ?? []).includes(row.table))
+        failures.push({
+          code: 'STALE_TABLE_NOT_ACKNOWLEDGED',
+          reason: `${row.reason}. Read its drift first (node scripts/ops/horse-measured-table-drift.mjs --table ${row.table}), then pass --ack-stale-table ${row.table} to switch on what that read showed`,
+        });
+    }
   }
 
   // 12. The database's own whitelist (public.ca_horse_option_whitelist, read through
@@ -1539,9 +1563,14 @@ export function parseAlarmBaselineJson(raw) {
 
 /** The live decision workers the engine reports on /health (liveHorseDecision.workerCount, else its workers list), or null. */
 export function engineDecisionWorkerCount(health) {
-  const lane = health && typeof health === 'object' && !health.error ? health.liveHorseDecision : null;
+  const lane =
+    health && typeof health === 'object' && !health.error ? health.liveHorseDecision : null;
   if (!lane || typeof lane !== 'object') return null;
-  const n = Number.isInteger(lane.workerCount) ? lane.workerCount : Array.isArray(lane.workers) ? lane.workers.length : null;
+  const n = Number.isInteger(lane.workerCount)
+    ? lane.workerCount
+    : Array.isArray(lane.workers)
+      ? lane.workers.length
+      : null;
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
@@ -1550,7 +1579,8 @@ export function engineDecisionWorkerCount(health) {
  * Never 0: an explicit 0 is refused by evaluatePickup, and an engine that reports 0 or nothing falls back.
  */
 export function resolvePickupMinWorkers({ flag = null, health = null } = {}) {
-  if (flag !== null && flag !== undefined) return { minWorkers: Number(flag), source: '--min-workers' };
+  if (flag !== null && flag !== undefined)
+    return { minWorkers: Number(flag), source: '--min-workers' };
   const n = engineDecisionWorkerCount(health);
   if (n !== null) return { minWorkers: n, source: 'engine /health liveHorseDecision.workerCount' };
   return {
@@ -1736,6 +1766,7 @@ export function parseCliArgs(argv) {
     minWorkers: null, // verify-pickup: null = the engine's own worker count (resolvePickupMinWorkers)
     alarmBaseline: {},
     now: '',
+    ackStaleTable: [],
   };
 
   const valueFlags = new Map([
@@ -1754,6 +1785,7 @@ export function parseCliArgs(argv) {
     ['--min-workers', 'minWorkers'],
     ['--alarm-baseline', 'alarmBaseline'],
     ['--now', 'now'],
+    ['--ack-stale-table', 'ackStaleTable'],
   ]);
 
   const boolFlags = new Map([
@@ -1784,6 +1816,14 @@ export function parseCliArgs(argv) {
         flags[key] = num;
       } else if (key === 'alarmBaseline') {
         flags[key] = parseAlarmBaselineJson(val);
+      } else if (key === 'ackStaleTable') {
+        flags[key] = [
+          ...flags[key],
+          ...String(val)
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean),
+        ];
       } else {
         flags[key] = val;
       }
@@ -1912,7 +1952,8 @@ export function parseAuthorityDocEvidenceGames(text) {
   i++;
   while (i < lines.length && /^\s*$/.test(lines[i])) i++;
   const out = [];
-  while (i < lines.length && !/^\s*$/.test(lines[i]) && !lines[i].startsWith('#')) out.push(lines[i++]);
+  while (i < lines.length && !/^\s*$/.test(lines[i]) && !lines[i].startsWith('#'))
+    out.push(lines[i++]);
   let plain = out.join(' ').replace(/\*/g, '');
   for (let prev = null; prev !== plain; ) {
     prev = plain;
@@ -1920,13 +1961,16 @@ export function parseAuthorityDocEvidenceGames(text) {
   }
   const gamesOf = (re) => {
     const g = new Set();
-    for (const m of plain.matchAll(re)) for (const x of m[1].matchAll(/PLO([45])/g)) g.add(Number(x[1]));
+    for (const m of plain.matchAll(re))
+      for (const x of m[1].matchAll(/PLO([45])/g)) g.add(Number(x[1]));
     return g;
   };
   const met = gamesOf(/Evidence MET for ([^.;]*)/g);
   const not = gamesOf(/Evidence NOT MET for ([^.;]*)/g);
-  if (/\bEvidence NOT MET\b(?! for PLO[45])/.test(plain)) return { evidence: 'not_met', games: null };
-  if (/\bEvidence MET\b(?! for PLO[45])/.test(plain) && not.size === 0) return { evidence: 'met', games: null };
+  if (/\bEvidence NOT MET\b(?! for PLO[45])/.test(plain))
+    return { evidence: 'not_met', games: null };
+  if (/\bEvidence MET\b(?! for PLO[45])/.test(plain) && not.size === 0)
+    return { evidence: 'met', games: null };
   if (met.size > 0) {
     const games = [...met].filter((g) => !not.has(g)).sort();
     if (games.length === 0) return { evidence: 'not_met', games: null };
@@ -2125,7 +2169,8 @@ export function buildStyleConfigReceiptsSql() {
 export function summarizeStyleConfigReceipts(rows, nowUtc) {
   const by = new Map();
   for (const row of rows ?? []) {
-    if (!row || typeof row.feature !== 'string' || !row.feature.startsWith(STYLE_CONFIG_PREFIX)) continue;
+    if (!row || typeof row.feature !== 'string' || !row.feature.startsWith(STYLE_CONFIG_PREFIX))
+      continue;
     const fires = Number(row.fires ?? 0);
     if (!Number.isFinite(fires) || fires <= 0) continue;
     by.set(row.feature, { fires, lastAt: row.last_at ?? null });
@@ -2168,7 +2213,9 @@ export function summarizeStyleConfigReceipts(rows, nowUtc) {
   const heldText = held
     ? `${held.fires} worker check(s), oldest held read <= ${oldest ?? '?'} min, last ${held.lastAt}`
     : '';
-  const expiredText = expired ? `${expired.fires} worker check(s) past the bound, last ${expired.lastAt}` : '';
+  const expiredText = expired
+    ? `${expired.fires} worker check(s) past the bound, last ${expired.lastAt}`
+    : '';
   const holdText = {
     none: 'none',
     holding: `HOLDING LAST GOOD NOW (${heldText}): the style options play the last configuration read; a style switch write does not reach them until the table reads again`,
@@ -2177,7 +2224,9 @@ export function summarizeStyleConfigReceipts(rows, nowUtc) {
     expired_earlier: `a hold expired earlier and the style options ran off (${expiredText})${held ? `; held: ${heldText}` : ''}`,
     unknown: `UNKNOWN: a hold receipt has no readable time (${heldText || expiredText})`,
   }[hold];
-  const alarmText = alarms.length ? alarms.map((a) => `${a.feature}=${a.fires}`).join(', ') : 'none (0)';
+  const alarmText = alarms.length
+    ? alarms.map((a) => `${a.feature}=${a.fires}`).join(', ')
+    : 'none (0)';
   return {
     hold,
     heldChecks: held?.fires ?? 0,
