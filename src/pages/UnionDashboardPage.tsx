@@ -319,10 +319,7 @@ export default function UnionDashboardPage() {
     }[]
   >([]);
   const [rosterLoading, setRosterLoading] = useState(false);
-  const [rosterSearch, setRosterSearch] = usePlayerPreference(
-    'UnionDashboardPage:rosterSearch',
-    ''
-  );
+  const [rosterSearch, setRosterSearch] = useState('');
   const [clubs, setClubs] = useState<EnrichedClub[]>([]);
 
   /* THE JACKPOT TILE FOLLOWS THE SHARED POLL (BBJ phase 3.2, 2026-09-06).
@@ -413,8 +410,8 @@ export default function UnionDashboardPage() {
   const [clawbackForm, setClawbackForm] = useState({ target: '', amount: '', reason: '' });
 
   // Search / Filter
-  const [clubSearch, setClubSearch] = usePlayerPreference('UnionDashboardPage:clubSearch', '');
-  const [agentSearch, setAgentSearch] = usePlayerPreference('UnionDashboardPage:agentSearch', '');
+  const [clubSearch, setClubSearch] = useState('');
+  const [agentSearch, setAgentSearch] = useState('');
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState<Record<string, string>>({});
@@ -428,7 +425,7 @@ export default function UnionDashboardPage() {
   const [annClub, setAnnClub] = useState('');
 
   // Admin search
-  const [adminSearch, setAdminSearch] = usePlayerPreference('UnionDashboardPage:adminSearch', '');
+  const [adminSearch, setAdminSearch] = useState('');
   const [adminResults, setAdminResults] = useState<
     { id: string; display_name?: string; username?: string }[]
   >([]);

@@ -115,12 +115,24 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
 export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTimeState> {
   const trimmed = typeof clubId === 'string' ? clubId.trim() : '';
   if (!trimmed) return PRIME_TIME_CLOSED;
-  const resolvedClubId = isUUID(trimmed)
-    ? trimmed
-    : 'resolveClubUUID' in clubIdResolverModule &&
-        typeof clubIdResolverModule.resolveClubUUID === 'function'
-      ? await clubIdResolverModule.resolveClubUUID(trimmed)
-      : trimmed;
+  const knownSync =
+    'resolveKnownClubUUIDSync' in clubIdResolverModule &&
+    typeof clubIdResolverModule.resolveKnownClubUUIDSync === 'function'
+      ? clubIdResolverModule.resolveKnownClubUUIDSync(trimmed)
+      : null;
+  let resolvedClubId: string = knownSync ?? trimmed;
+  if (!isUUID(resolvedClubId)) {
+    if (
+      'resolveClubUUID' in clubIdResolverModule &&
+      typeof clubIdResolverModule.resolveClubUUID === 'function'
+    ) {
+      try {
+        resolvedClubId = await clubIdResolverModule.resolveClubUUID(trimmed);
+      } catch {
+        return PRIME_TIME_CLOSED;
+      }
+    }
+  }
   if (!isUUID(resolvedClubId)) return PRIME_TIME_CLOSED;
   const { data, error } = await supabase.rpc('fn_lightning_prime_time_lobby', {
     p_club_id: resolvedClubId,

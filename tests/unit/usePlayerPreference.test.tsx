@@ -115,9 +115,9 @@ it('keeps failed account saves pending across remount and refuses another accoun
   act(() => useUserStore.setState({ user: { id: 'preference-b' } as any }));
   expect(second.result.current[0]).toBe('all');
 });
-it('flushes one final search value instead of writing every keystroke', async () => {
+it('flushes one final debounced preference value instead of writing every keystroke', async () => {
   vi.useFakeTimers();
-  const { result, unmount } = renderHook(() => usePlayerPreference('history:search', ''), {
+  const { result, unmount } = renderHook(() => usePlayerPreference('history:view', ''), {
     wrapper,
   });
   act(() => {

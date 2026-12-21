@@ -205,7 +205,12 @@ import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import {
+  isUUID,
+  resolveClubUUID,
+  resolveClubUUIDSync,
+  resolveKnownClubUUIDSync,
+} from '../utils/clubIdResolver';
 const activeClubHomeTableChannelKeys = new Set<string>();
 let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
@@ -2230,9 +2235,16 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       // Drop the factory FIRST. Removing the channel while its factory is
       // still registered is an invitation for the health monitor to rebuild
       // the one we are deliberately tearing down.
-      masterBus.removeChannelFactory(channelKey);
-      if (activeChannel) {
-        masterBus.removeRegisteredChannel(channelKey, activeChannel);
+      if (channelKey === `club-tables-${clubId}`) {
+        masterBus.removeChannelFactory(`club-tables-${clubId}`);
+        if (activeChannel) {
+          masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
+        }
+      } else {
+        masterBus.removeChannelFactory(channelKey);
+        if (activeChannel) {
+          masterBus.removeRegisteredChannel(channelKey, activeChannel);
+        }
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2243,7 +2255,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
+    clubId ? resolveKnownClubUUIDSync(clubId) : null
   );
 
   useEffect(() => {
@@ -2437,9 +2449,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       setResolvedClubId(null);
       return;
     }
+    let cancelled = false;
     resolveClubUUID(clubId)
-      .then(setResolvedClubId)
+      .then((uuid) => {
+        if (!cancelled) setResolvedClubId(uuid);
+      })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
+    return () => {
+      cancelled = true;
+    };
   }, [clubId]);
 
   /* Saved Advanced Filters are keyed per club, so they can only be read once
@@ -2804,10 +2822,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useMasterBusChannel({
     channelName: clubId ? `club-members-${clubId}` : null,
     table: 'club_members',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
+    filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: !!resolvedClubId && !isAutomaticArena,
+    enabled: !!resolvedClubId && !isAutomaticArena && isUUID(resolvedClubId),
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──

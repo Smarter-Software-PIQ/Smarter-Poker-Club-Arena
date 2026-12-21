@@ -40,6 +40,10 @@ import {
   isInBackgroundDbLane,
   type BackgroundDbPermit,
 } from './backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  type CashAndServiceDbAttempt,
+} from './cashAndServiceDbMetrics.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -592,6 +596,8 @@ function createBoundedServiceClient(
               : null;
           let permit: EventDbPermit | null = null;
           let backgroundPermit: BackgroundDbPermit | null = null;
+          let cashServiceAttempt: CashAndServiceDbAttempt | null = null;
+          let cashServiceFailed = false;
           let eventOutcome: EventDbOutcome = 'neutral';
           // The database answered this attempt (any status under 500): only such
           // an attempt measures the round trip for the background bulkhead.
@@ -612,6 +618,8 @@ function createBoundedServiceClient(
             } else if (backgroundSource !== null) {
               const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
               backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
+            } else if (bounded) {
+              cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
             sentAt = performance.now();
             const operation = measureLightningFoldFetch(async (timing) => {
@@ -747,6 +755,7 @@ function createBoundedServiceClient(
               // (dbReplyMetrics.ts) and rethrown unchanged.
               recordDbAttemptFailure(error);
               if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              cashServiceFailed = true;
               throw error;
             }
           } finally {
@@ -755,6 +764,14 @@ function createBoundedServiceClient(
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
             if (backgroundPermit)
               backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
+            if (cashServiceAttempt) {
+              cashAndServiceDbMetrics.onEnd(
+                cashServiceAttempt,
+                backgroundAnswered,
+                cashServiceFailed,
+                sentAt > 0 ? performance.now() - sentAt : undefined
+              );
+            }
           }
         };
 

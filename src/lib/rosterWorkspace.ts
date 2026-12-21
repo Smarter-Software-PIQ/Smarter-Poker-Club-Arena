@@ -83,8 +83,7 @@ function decodeWorkspace(value: unknown): RosterWorkspace | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (
-    typeof v.search !== 'string' ||
-    v.search.length > 120 ||
+    (v.search !== undefined && (typeof v.search !== 'string' || v.search.length > 120)) ||
     typeof v.filter !== 'string' ||
     !FILTERS.includes(v.filter) ||
     typeof v.sort !== 'string' ||
@@ -95,8 +94,10 @@ function decodeWorkspace(value: unknown): RosterWorkspace | null {
     new Set(v.columns).size !== v.columns.length
   )
     return null;
+  // Typed search text is strictly transient per visit (owner direction, 2026-12-21):
+  // filter, sort, and columns persist, while any legacy stored search resets to ''.
   return {
-    search: v.search,
+    search: '',
     filter: v.filter as RosterFilter,
     sort: v.sort as RosterSort,
     columns: [...v.columns] as RosterColumn[],
@@ -107,15 +108,9 @@ export function readRosterWorkspace(viewer: string, club: string): RosterWorkspa
   const pendingWorkspace = pending && decodeWorkspace(pending.value);
   if (pendingWorkspace) return pendingWorkspace;
   try {
+    sessionStorage.removeItem(rosterSearchKey(viewer, club));
     const raw = sessionStorage.getItem(rosterWorkspaceKey(viewer, club));
-    if (!raw) {
-      const legacy = sessionStorage.getItem(rosterSearchKey(viewer, club));
-      if (!legacy || legacy.length > 1024) return null;
-      const search = JSON.parse(legacy);
-      return typeof search === 'string' && search.length <= 120
-        ? { ...defaultRosterWorkspace(), search }
-        : null;
-    }
+    if (!raw) return null;
     if (raw.length > 2048) return null;
     const value = JSON.parse(raw);
     if (![1, 2, WORKSPACE_VERSION].includes(value?.version)) return null;

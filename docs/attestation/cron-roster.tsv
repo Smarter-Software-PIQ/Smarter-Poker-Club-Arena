@@ -315,6 +315,8 @@
 #   host-heartbeat-check            */5 * * * *     -> 2-57/5 * * * *
 #   cleanup-hole-cards              0 */6 * * *     -> 23 */6 * * *
 #   home-view-log-prune             0 3 * * *       -> 11 3 * * *
+# 2026-12-21: active count unchanged at 202. Wave 2 staggered 6 remaining top-of-hour (:00)
+#   daily/weekly jobs via cron.alter_job (migration 20261221124932).
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -390,7 +392,7 @@ ca-ratchet-watch-hourly	16 * * * *
 ca-resolve-cleared-incidents-hourly	23 * * * *
 ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
-ca-revenue-digest-weekly	0 13 * * 1
+ca-revenue-digest-weekly	33 13 * * 1
 ca-settle-outstanding-owner-wallet-claims	* * * * *
 ca-settlement-correctness-30m	15 * * * *
 ca-stats-witness-audit-15m	18,48 * * * *
@@ -430,13 +432,13 @@ gto-v31-round-stall-check-hourly	17 * * * *
 gto-v31-serving-binding-check-hourly	19 * * * *
 hand-gap-unintended-delay-watch-5m	1-59/5 * * * *
 home-game-auto-complete	17 * * * *
-home-game-recap-prompt	0 10 * * *
+home-game-recap-prompt	21 10 * * *
 home-game-reminders-6h-1h	9,24,39,54 * * * *
-home-games-recurring-generate	0 5 * * *
-home-group-stale-sweep	0 2 * * *
-home-groups-quality-refresh	0 4 * * *
+home-games-recurring-generate	11 5 * * *
+home-group-stale-sweep	22 2 * * *
+home-groups-quality-refresh	49 4 * * *
 home-groups-vitality-refresh	15 4 * * *
-home-host-pending-nudge	0 9 * * *
+home-host-pending-nudge	19 9 * * *
 home-member-strike-decay	30 4 * * *
 home-trending-refresh	14,29,44,59 * * * *
 home-view-log-prune	11 3 * * *

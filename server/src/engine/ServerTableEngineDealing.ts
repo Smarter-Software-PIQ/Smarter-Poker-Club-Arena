@@ -215,10 +215,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     );
     if (!this.isTournamentTable()) {
       if (!this.hasDeferredBankTheWin()) {
-        this.startPreparedPendingSeatMoves((work) =>
-          this.timeCashPrepareBranch('pending_seat_moves', work)
+        this.startPreparedPendingSeatMoves(
+          (work) => this.timeCashPrepareBranch('pending_seat_moves', work),
+          this.nextHandNotBeforeMs
         );
       }
+      this.startPreparedRakeConfig(
+        (work) => this.timeCashPrepareBranch('refresh_rake', work),
+        this.nextHandNotBeforeMs
+      );
       if (this.tableInfo?.nit_game === true) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
@@ -2492,6 +2497,22 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       } as const;
       nextHandGap.record(sample);
       EngineMetrics.observeNextHandGapMetrics(sample);
+      if (this.pendingPriorHandCadence) {
+        let topPhase: string | undefined;
+        let topPhaseMs = 0;
+        for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
+          if (phase === 'next_hand_rest' || phase === 'rebuy_pause') continue;
+          const rounded = Math.round(ms);
+          if (rounded > topPhaseMs) {
+            topPhaseMs = rounded;
+            topPhase = phase;
+          }
+        }
+        if (topPhase && topPhaseMs > 0) {
+          this.pendingPriorHandCadence.top_phase = topPhase;
+          this.pendingPriorHandCadence.top_phase_ms = topPhaseMs;
+        }
+      }
     }
     // Cash next-hand start (Dan 2026-11-05): the clock keeps running through
     // dealHand's own awaits and stops at the controller start. Preserve the
@@ -2935,6 +2956,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.restFinishesInsideDeal = false;
     const releaseSeatBoundary = await this.acquireSeatBoundary();
     try {
+      // Launch hand-number pre-allocation and F06 state binding immediately at
+      // boundary entry (with explicit high bulkhead priority) so allocation
+      // overlaps runDeferredBankTheWinExits(), leave_pending, and load_seats.
+      this.ensurePreparedHandNumber();
+      // Bind the state read inside fn_f06_allocate_hand_number to this
+      // preparation while it overlaps the roster. A stale or invalidated
+      // allocation cannot supply the next attempt's admission proof.
+      this.prefetchF06HandState();
       // A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15): a horse that
       // banked the win in the hand just presented leaves now, before the roster
       // read, through the same door settlement would have used.
@@ -3067,11 +3096,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         );
         this.preparedLeavePending = budgetedSweep;
       }
-      this.ensurePreparedHandNumber();
-      // Bind the state read inside fn_f06_allocate_hand_number to this
-      // preparation while it overlaps the roster. A stale or invalidated
-      // allocation cannot supply the next attempt's admission proof.
-      this.prefetchF06HandState();
       // Start the F06 tournament blind read in Wave 1 so it overlaps both
       // loadSeatedPlayers/fn_f06_allocate_hand_number AND fn_f06_begin_hand
       // (startRestBlindRead deduplicates against awaitNextHandRestLead; 1e532243).
@@ -3116,7 +3140,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   protected ensurePreparedHandNumber(): void {
     if (this.preparedHandNumber !== null) return;
     const issuerEpoch = this.allocatorMeasurement?.capture();
-    const prepare = () => this.allocateGlobalHandNumber();
+    const prepare = () => runWithEventDbPriority('high', () => this.allocateGlobalHandNumber());
     const allocation = this.allocatorMeasurement
       ? this.allocatorMeasurement.job('preparation', issuerEpoch!, prepare)
       : prepare();
@@ -7286,15 +7310,21 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         .filter((p) => !this.bustRebuyVerdicts.has(p.user_id))
         .map((p) => p.user_id);
       if (unjudged.length > 0) {
-        wallets = await readSeatWalletBalances(this.tableId, unjudged);
         /* A SEAT FOUND AT ZERO IS NOT A NEW BUST (2026-11-10). After a
            restart or a cutover this engine never saw the hand that emptied
            the seat. The accepted-hand record did, so the window resumes from
-           that hand rather than starting again from first sight. */
+           that hand rather than starting again from first sight. Dispatch the
+           read-only accepted-hand lookup concurrently with the wallet balance
+           read so stand_up_busted_players pays 1 RTT (~145 ms) instead of 2
+           serial RTTs (~295 ms), while keeping BOTH strictly before
+           usersWithPendingLedgerChips below. */
         const unseen = broke.filter(
           (p) => !this.bustRebuyVerdicts.has(p.user_id) && !this.witnessedCashBusts.has(p.user_id)
         );
-        if (unseen.length > 0) await this.resumeBustWindowsFromRecord(unseen);
+        [wallets] = await Promise.all([
+          readSeatWalletBalances(this.tableId, unjudged),
+          unseen.length > 0 ? this.resumeBustWindowsFromRecord(unseen) : Promise.resolve(),
+        ]);
       }
     }
 
