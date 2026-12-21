@@ -1435,7 +1435,12 @@ import {
   type PpnrNode,
   type PpnrSite,
 } from './HorsePreflopPricedNeverRolled.js';
-import { anteOrbitCostBB } from './AnteMath.js';
+import { anteOrbitCostBB, bigBlindAnteTotal } from './AnteMath.js';
+import {
+  nextHandForcedBets,
+  shortStackOpenJamPrizeFactor,
+  type ShortOpenJamPrizeOpponent,
+} from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 import {
   SATELLITE_SEAT_EQUITY_FIELD_MAX,
   SATELLITE_SEAT_EQUITY_NOISE,
@@ -4292,6 +4297,132 @@ let opponentPrizeEquityLast: number | null = null;
 export function opponentPrizeEquityFactorOfLastRead(): number | null {
   return opponentPrizeEquityLast;
 }
+/**
+ * holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF; PLO lead-24 worker shortstack24, 2026-12-21;
+ * HorseHoldemTournamentShortStackOpenJamPrize.ts). The open jam of HorseLogic Case A (folded to the Horse at 15 bb or less,
+ * the V71 chip push/fold table) read at the prize factor of the players actually behind: each one's pairwise
+ * Malmuth-Harville factor over the whole field, the fold charged the chips the Horse has posted in this hand and the forced
+ * bets of its next hand, weighted by each one's chip-Nash call share; read through the V2 table and never above the chip
+ * answer (the option only removes jams the prize price rejects). Null where it does not price (option off is never asked;
+ * no trusted complete context, a satellite, All-In-Or-Fold, two or fewer left, no stack slot for the Horse or a player
+ * behind, no payout weight, late registration / re-entry / rebuy still open, a factor of 1): the chip answer stands exactly. Pending state per decision: the chip answer
+ * and the priced one, for the per-hand rule receipt at the roll.
+ */
+let shortOpenJamPrizePending: { off: number; on: number; factor: number } | null = null;
+/** Exported for the option's law (aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts: every input
+ *  it reads moves the price); the engine calls it only from Case A with the switch on. */
+export function shortOpenJamPrizeOfLastDecision(): {
+  off: number;
+  on: number;
+  factor: number;
+} | null {
+  return shortOpenJamPrizePending;
+}
+export function shortOpenJamPrizeJamProbability(
+  gs: HorseGameStateV2,
+  player: SeatPlayer,
+  hand: string | null,
+  behind: number,
+  depthBB: number,
+  anteBB: number,
+  chipJam: number | null,
+  opts: HorseDecideOpts
+): number | null {
+  shortOpenJamPrizePending = null;
+  if (chipJam === null || !hand || !(chipJam > 0)) return null;
+  if (gs.allInOrFold === true) return null;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.contextStatus !== 'complete' || t.satellite === true) return null;
+  // an open field (late registration, re-entry or rebuy still open): a bust can be bought back and the field is not
+  // settled, so the bust is not priced at a finishing place; the chip answer stands
+  if (t.lateRegistrationOpen === true || t.reentryOpen === true || t.rebuyOpen === true)
+    return null;
+  if (!((t.playersLeft ?? 0) > 2)) return null;
+  const weight = Math.min(1, payoutWeightOfPools(t));
+  if (!(weight > 0)) return null;
+  if (
+    !Array.isArray(t.stacks) ||
+    t.stacks.length < 3 ||
+    !Array.isArray(t.payoutPct) ||
+    t.payoutPct.length < 1 ||
+    !t.stackByUser
+  )
+    return null;
+  const bb = gs.bigBlind;
+  if (!(bb > 0)) return null;
+  const heroChips = player.stack + player.bet;
+  const inputs = realIcmInputs(gs, t, heroChips, player.user_id);
+  if (!inputs) return null;
+  const v13 = opts.v13 !== false;
+  const opponents: ShortOpenJamPrizeOpponent[] = [];
+  const used = new Set<number>([inputs.heroIdx]);
+  for (const p of gs.players) {
+    if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+    const chips = p.stack + p.bet;
+    if (!(chips > 0)) continue;
+    const observed = Object.hasOwn(t.stackByUser, p.user_id) ? t.stackByUser[p.user_id] : undefined;
+    if (typeof observed !== 'number' || !Number.isFinite(observed) || !(observed > 0)) return null;
+    const idx = inputs.stacks.findIndex((v, k) => !used.has(k) && Math.abs(v - observed) <= 0.005);
+    if (idx < 0) return null;
+    used.add(idx);
+    const b = preflopPlayersBehind(p.seat, gs, v13);
+    if (b === null) return null;
+    opponents.push({ idx, chips, kind: b === 0 ? 'bb' : b === 1 ? 'sb' : 'open' });
+  }
+  if (opponents.length === 0) return null;
+  const census = gs.dealtSeatIds !== undefined;
+  const order = dealtSeatOrder(
+    player.seat,
+    gs.dealerSeat,
+    census ? horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds) : gs.players,
+    v13,
+    census || gs.tournament?.schemaVersion === 1
+  );
+  if (!order) return null;
+  const nextCost = nextHandForcedBets({
+    order,
+    seat: player.seat,
+    smallBlind: gs.smallBlind ?? bb / 2,
+    bigBlind: bb,
+    ante: gs.ante ?? 0,
+    bigBlindAnte: gs.bigBlindAnte === true,
+    bigBlindAnteTotal:
+      gs.bigBlindAnte === true ? bigBlindAnteTotal(gs.ante ?? 0, order.length, bb) : 0,
+  });
+  let priced: ReturnType<typeof shortStackOpenJamPrizeFactor>;
+  try {
+    priced = shortStackOpenJamPrizeFactor({
+      stacks: inputs.stacks,
+      payouts: inputs.payouts,
+      heroIdx: inputs.heroIdx,
+      heroChips,
+      foldCostChips: Math.max(0, player.bet) + nextCost,
+      opponents,
+      behind,
+      anteBB,
+      bigBlind: bb,
+      payoutWeight: weight,
+      seatOwner: player.user_id,
+    });
+  } catch {
+    return null;
+  }
+  if (telemetryOn(opts)) noteFire('holdem_tournament_short_open_jam_prize_priced_seen');
+  shortOpenJamPrizePending = priced ? { off: chipJam, on: chipJam, factor: priced.factor } : null;
+  if (!priced || !(priced.factor > 1 + 1e-9)) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_short_open_jam_prize_chip_seen');
+    return null;
+  }
+  const v2 = nashV2JamProbability({ hand, behind, depthBB, anteBB, bubble: priced.factor });
+  if (v2 === null) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_short_open_jam_prize_unpriced_seen');
+    return null;
+  }
+  const on = Math.min(v2, chipJam);
+  shortOpenJamPrizePending = { off: chipJam, on, factor: priced.factor };
+  return on;
+}
+
 /**
  * The Horse's bubble factor against ONE opponent (option on only; null off, outside the pay-jump zone, in a
  * satellite (nlh-sat's lane), where the context cannot place both players, or below OPPONENT_PRIZE_EQUITY_MIN_FACTOR).
@@ -29255,6 +29386,7 @@ export class HorseLogic {
     huDefendToPricePending = null;
     nearNutFlatExceptionUsed = false;
     clearReshovePending();
+    shortOpenJamPrizePending = null;
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
     horseSlowplayPricedPending = null;
@@ -33279,6 +33411,22 @@ export class HorseLogic {
           // bubble factor against the deepest stack that can call it, for the chips the two can contest, with the
           // fold valued after the forced bets of one orbit (folding first in is not free; a short stack's runway is
           // short). Null (off, outside the zone, under 1.05) keeps the V71 answer below exactly.
+          // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF, lead-24 shortstack24): the jam at the
+          // prize factor of the players behind with the fold charged its waiting cost; never above the chip answer; null keeps
+          // every reader below exactly as it was.
+          if (opts.holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost === true) {
+            const priced71 = shortOpenJamPrizeJamProbability(
+              gs,
+              player,
+              hand,
+              behind71,
+              depth71,
+              ante71,
+              nashJamProbability({ hand, behind: behind71, depthBB: depth71, anteBB: ante71 }),
+              opts
+            );
+            if (priced71 !== null) return priced71;
+          }
           if (opts[OPPONENT_PRIZE_EQUITY_OPTION] === true && deepestPlayer71 !== null) {
             const heroChips71 = player.stack + player.bet;
             const opp71 = opponentPayJumpFactor(
@@ -33373,16 +33521,19 @@ export class HorseLogic {
                 : advice!.action === 'push'
                   ? advice!.freq
                   : 1 - advice!.freq;
-            if (
-              ppnr
-                ? (ppnrNashPushFires(player, gs, opts) ?? pushProb >= 0.5)
-                : opts.horseCoreEvIsDeterministic === true || pfDet
-                  ? pushProb >= 0.5
-                  : fastRandom() < pushProb
-            ) {
+            // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost: the roll is drawn exactly as before (one draw,
+            // same place); it is kept so the per-hand receipt can say whether the chip answer would have jammed.
+            const ppnrFires71 = ppnr ? ppnrNashPushFires(player, gs, opts) : null;
+            const det71 = opts.horseCoreEvIsDeterministic === true || pfDet;
+            const roll71 = ppnr || det71 ? Number.NaN : fastRandom();
+            const jamAt71 = (p: number): boolean =>
+              ppnr ? (ppnrFires71 ?? p >= 0.5) : det71 ? p >= 0.5 : roll71 < p;
+            const prizeJam71 = nash71 !== null ? shortOpenJamPrizePending : null;
+            if (jamAt71(pushProb)) {
               notePhase6Route('solver', 'chart_open_jam');
               return { action: 'all_in', thinkTime: 0 };
             }
+            const prizeFolded71 = prizeJam71 !== null && jamAt71(prizeJam71.off);
             // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
             // priced with the heads of the players behind the Horse covers (never rolled; the roll above is the
             // chart's own and is drawn exactly as with the option off). It becomes the jam only where
@@ -33516,12 +33667,25 @@ export class HorseLogic {
               }
             }
             // SB folding still surrenders the small blind; check when free.
+            const notPrizeFold71 = (out: HorseDecision): HorseDecision => {
+              // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost: the chip answer jammed on this roll and
+              // the prize price did not: the option changed this decision (per-hand rule receipt at the change site)
+              if (prizeFolded71 && telemetryOn(opts)) {
+                noteFire('holdem_tournament_short_open_jam_prize_fold');
+                noteDecisionRuleReceipt(
+                  'holdem_tournament_short_open_jam_prize_fold',
+                  { action: 'all_in', amount: null },
+                  { action: out.action, amount: null }
+                );
+              }
+              return out;
+            };
             if (toCall <= 0) {
               notePhase6Route('solver', 'chart_open_jam');
-              return { action: 'check', thinkTime: 0 };
+              return notPrizeFold71({ action: 'check', thinkTime: 0 });
             }
             notePhase6Route('solver', 'chart_open_jam');
-            return { action: 'fold', thinkTime: 0 };
+            return notPrizeFold71({ action: 'fold', thinkTime: 0 });
           }
         }
       }
