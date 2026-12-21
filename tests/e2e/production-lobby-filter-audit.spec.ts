@@ -2813,17 +2813,16 @@ test('sticky lobby controls and cross-tab sorting remain accessible and durable'
   expect(bountyGeometry.width).toBeGreaterThanOrEqual(0.1);
   expect(bountyGeometry.inside && bountyGeometry.clearOfTitle).toBe(true);
   expect(bountyGeometry.filter).toBe('none');
-  await expect(
-    bounty.locator('[data-lobby-symbol="target"] [data-lobby-art="target"]')
-  ).toHaveCount(1);
-  await bounty.locator('[data-atlas-width]').evaluate(async (element) => {
-    const url = getComputedStyle(element).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
-    if (!url || !url.includes('rocket.webp'))
-      throw new Error('The actual rocket target artwork is missing');
-    const art = new Image();
-    art.src = url;
-    await art.decode();
-  });
+  const bountyArt = bounty.locator('[data-lobby-symbol="bounty"] img');
+  await expect(bountyArt).toBeVisible();
+  await expect(bountyArt).toHaveAttribute(
+    'src',
+    /\/game-card-icons\/bounty-steel-target-v1\.webp$/
+  );
+  await bountyArt.evaluate((element: HTMLImageElement) => element.decode());
+  const bountyCaption = bounty.locator('[data-lobby-symbol="bounty"] .lt-format-caption');
+  await expect(bountyCaption).toBeVisible();
+  await expect(bountyCaption).toHaveText('Bounty');
   await testInfo.attach('lobby-white-copy-bounty-phone.png', {
     body: await page.screenshot(),
     contentType: 'image/png',
