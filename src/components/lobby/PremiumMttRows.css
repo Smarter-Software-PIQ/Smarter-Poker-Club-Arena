@@ -1781,6 +1781,8 @@
   letter-spacing: 0.01em;
 }
 .has-premium-chassis tbody tr[data-board-scene][data-kind='cash'] .premium-lobby-title-fit {
+  /* Italic glyphs extend beyond their measured advance, especially the H in NLH. */
+  overflow: visible;
   text-align: left;
   font-size: calc(clamp(20px, 5.65cqw, 44px) * var(--fit, 1));
 }
