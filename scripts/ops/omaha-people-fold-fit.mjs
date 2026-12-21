@@ -140,7 +140,7 @@ export function lineOf(d, prev, u) {
  * for scripts/ops/horse-measured-table-drift-lib.mjs (stale24, 2026-12-20), which re-reads this table's cells on
  * recent hands with each answering person counted once; the fit below files exactly these answers.
  */
-export function peopleFoldAnswersOf(d, horses) {
+export function peopleFoldAnswersOf(d, HORSE) {
   const out = [];
   for (const st of ['turn', 'river']) {
     const sd = d.filter((x) => x.street === st);
@@ -151,7 +151,7 @@ export function peopleFoldAnswersOf(d, horses) {
     if (b.streetLevel !== 0 || b.live !== 2 || !(b.pot > 0) || !(b.amt > 0)) continue;
     const r = sd[i + 1];
     // people only: a responder in the Horse list, or an answer the Horse policy made, never enters a cell
-    if (!r || r.u === b.u || horses.has(r.u) || r.origin === 'horse_policy') continue;
+    if (!r || r.u === b.u || HORSE.has(r.u) || r.origin === 'horse_policy') continue;
     out.push({
       street: st,
       u: r.u,
