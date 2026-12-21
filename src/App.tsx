@@ -82,7 +82,11 @@ import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
-import { ProfileAccountSync } from './hooks/useProfileAccountSync';
+const ProfileAccountSync = lazyWithRetry(() =>
+  import('./hooks/useProfileAccountSync').then((m) => ({
+    default: m.ProfileAccountSync,
+  }))
+);
 import ClubBottomNav from './components/club/ClubBottomNav';
 import {
   shouldShowClubFooterForVisitor,
@@ -682,7 +686,9 @@ function FullApp() {
           <MaintenanceClockSync />
         </Suspense>
         <HeaderAppearanceSync />
-        <ProfileAccountSync />
+        <Suspense fallback={null}>
+          <ProfileAccountSync />
+        </Suspense>
         {/* The signed-in player's presence heartbeat, mounted once: without it a
           person using only the arena read offline everywhere while a horse could
           read online (src/lib/presenceHeartbeat.ts). */}

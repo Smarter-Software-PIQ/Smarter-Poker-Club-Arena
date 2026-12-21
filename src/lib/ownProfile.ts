@@ -30,6 +30,7 @@
  * Writes are unchanged: UPDATE on these columns is still granted, so the
  * owner edits their own row with `.update(...).eq('id', id)` as before.
  */
+import { masterBus } from '../core/MasterBus';
 import { supabase } from './supabase';
 
 /** The columns of public.profiles only their owner and platform staff read. */
@@ -53,9 +54,385 @@ export const PRIVATE_PROFILE_COLUMNS = [
   'poker_near_me_preferences',
 ] as const;
 
-/** The owner door: the signed-in player's own profile row, filtered by id. */
-export function ownProfile(userId: string) {
+export const OWN_PROFILE_CACHE_TTL_MS = 2_000;
+const OWN_PROFILE_CACHE_MAX_USERS = 16;
+
+export interface OwnProfileOptions {
+  /** Force an uncached PostgREST read after an explicit server invalidation signal. */
+  fresh?: boolean;
+}
+
+const CANONICAL_SOURCE_COLUMNS = [
+  'id',
+  'username',
+  'display_name',
+  'alias',
+  'display_name_preference',
+  'use_real_name',
+  'first_name',
+  'last_name',
+  'full_name',
+  'avatar_url',
+  'arena_avatar_url',
+  'use_avatar_as_profile_pic',
+  'tier',
+  'is_vip',
+  'vip_tier',
+  'vip_expires_at',
+  'created_at',
+  'player_number',
+  'diamonds',
+  'login_streak',
+  'bio',
+  'player_tags',
+  'settings',
+] as const;
+
+const CANONICAL_SOURCE_COLUMN_SET = new Set<string>(CANONICAL_SOURCE_COLUMNS);
+
+const CANONICAL_OWN_PROFILE_SELECT = [
+  ...CANONICAL_SOURCE_COLUMNS,
+  'profile_theme:settings->theme',
+  'achievement_notifications:settings->achievementNotifications',
+  'settlement_alerts:settings->settlementAlerts',
+].join(',');
+
+interface SelectSpec {
+  alias: string;
+  sourceCol: string;
+  jsonOp?: '->' | '->>';
+  jsonKey?: string;
+}
+
+interface CachedOwnProfileEntry {
+  row: Record<string, unknown>;
+  fetchedAt: number;
+}
+
+interface InFlightOwnProfileEntry {
+  promise: Promise<{ data: Record<string, unknown> | null; error: unknown }>;
+  controller: AbortController;
+  waiters: Set<symbol>;
+}
+
+interface RpcScopeState {
+  generation: number;
+  cache: Map<string, CachedOwnProfileEntry>;
+  inFlight: Map<string, InFlightOwnProfileEntry>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+const rpcScopes = new WeakMap<Function, RpcScopeState>();
+const activeScopes = new Set<RpcScopeState>();
+
+const INVALIDATING_BUS_EVENTS = new Set<string>([
+  'AUTH_STATE_CHANGED',
+  'PROFILE_UPDATED',
+  'BALANCE_UPDATED',
+  'WALLET_REFRESHED',
+  'DIAMOND_BALANCE_CHANGED',
+  'DIAMOND_SPENT',
+  'DIAMONDS_UPDATED',
+  'VIP_STATUS_CHANGED',
+  'ENTITLEMENTS_CHANGED',
+  'SETTINGS_UPDATED',
+  'SETTINGS_CHANGED',
+  'DAILY_REWARD_CLAIMED',
+  'MISSION_CLAIMED',
+  'WHEEL_SPIN_RESULT',
+]);
+
+function getRpcScope(rpcFn: unknown): RpcScopeState | null {
+  if (typeof rpcFn !== 'function') return null;
+  let scope = rpcScopes.get(rpcFn);
+  if (!scope) {
+    scope = {
+      generation: 0,
+      cache: new Map(),
+      inFlight: new Map(),
+    };
+    rpcScopes.set(rpcFn, scope);
+    activeScopes.add(scope);
+  }
+  return scope;
+}
+
+/**
+ * Synchronously evict cached ownProfile rows (for a specific userId or all users)
+ * and bump generation so any pre-mutation in-flight response cannot populate the L1 cache.
+ */
+export function invalidateOwnProfileCache(userId?: string): void {
+  for (const scope of activeScopes) {
+    scope.generation += 1;
+    if (userId) {
+      scope.cache.delete(userId);
+      scope.inFlight.delete(userId);
+    } else {
+      scope.cache.clear();
+      scope.inFlight.clear();
+    }
+  }
+}
+
+const onMasterBusEvent = (entry: { type: string; payload?: unknown }): void => {
+  if (!entry || !INVALIDATING_BUS_EVENTS.has(entry.type)) return;
+  const payload = (entry.payload ?? null) as { userId?: unknown; source?: unknown } | null;
+  // ProfileAccountSync announces the boot row it just read with source 'profile-account';
+  // ignore that non-mutation echo so sibling boot readers still share the fresh cache.
+  if (
+    payload?.source === 'profile-account' &&
+    (entry.type === 'SETTINGS_UPDATED' ||
+      entry.type === 'DIAMOND_BALANCE_CHANGED' ||
+      entry.type === 'PROFILE_UPDATED')
+  ) {
+    return;
+  }
+  if (entry.type === 'AUTH_STATE_CHANGED') {
+    invalidateOwnProfileCache();
+    return;
+  }
+  if (typeof payload?.userId === 'string' && payload.userId.length > 0) {
+    invalidateOwnProfileCache(payload.userId);
+  } else {
+    invalidateOwnProfileCache();
+  }
+};
+
+function hasLiveMasterBusInvalidation(): boolean {
+  const onEventFn = (masterBus as unknown as { onEvent?: unknown })?.onEvent;
+  if (typeof onEventFn !== 'function' || 'mock' in onEventFn) return false;
+  // MasterBusCore stores onEvent callbacks in a Set, so registering the stable
+  // module handler is O(1) idempotent and automatically recovers after masterBus.reset().
+  masterBus.onEvent(onMasterBusEvent);
+  return true;
+}
+
+const SELECT_TOKEN_RE =
+  /^([a-zA-Z_][a-zA-Z0-9_]*)(?::([a-zA-Z_][a-zA-Z0-9_]*))?(?:(->>?)([a-zA-Z_][a-zA-Z0-9_]*))?$/;
+
+function parseSelectSpecs(columns: string | undefined): SelectSpec[] | null {
+  if (!columns || typeof columns !== 'string') return null;
+  const trimmed = columns.trim();
+  if (!trimmed || trimmed.includes('*') || trimmed.includes('(')) return null;
+  const parts = trimmed.split(',');
+  const specs: SelectSpec[] = [];
+  for (const part of parts) {
+    const token = part.trim();
+    if (!token) return null;
+    const match = SELECT_TOKEN_RE.exec(token);
+    if (!match) return null;
+    const [, first, second, jsonOp, jsonKey] = match;
+    const alias = first;
+    const sourceCol = second ?? first;
+    if (!CANONICAL_SOURCE_COLUMN_SET.has(sourceCol)) return null;
+    specs.push({
+      alias,
+      sourceCol,
+      jsonOp: jsonOp as '->' | '->>' | undefined,
+      jsonKey,
+    });
+  }
+  return specs.length > 0 ? specs : null;
+}
+
+function projectOwnProfileRow(
+  rawRow: Record<string, unknown>,
+  specs: readonly SelectSpec[]
+): Record<string, unknown> {
+  const projected: Record<string, unknown> = {};
+  for (const spec of specs) {
+    if (spec.jsonKey) {
+      if (spec.alias in rawRow) {
+        projected[spec.alias] = rawRow[spec.alias];
+      } else {
+        const container = rawRow[spec.sourceCol];
+        const nested =
+          container && typeof container === 'object' && !Array.isArray(container)
+            ? (container as Record<string, unknown>)[spec.jsonKey]
+            : undefined;
+        projected[spec.alias] =
+          nested === undefined
+            ? null
+            : spec.jsonOp === '->>' && nested !== null
+              ? String(nested)
+              : nested;
+      }
+    } else if (spec.sourceCol in rawRow) {
+      projected[spec.alias] = rawRow[spec.sourceCol];
+    } else if (spec.alias in rawRow) {
+      projected[spec.alias] = rawRow[spec.alias];
+    } else {
+      projected[spec.alias] = null;
+    }
+  }
+  return projected;
+}
+
+function abortReasonOf(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+}
+
+function rawOwnProfileDoor(userId: string) {
   return supabase.rpc('get_my_full_profile').eq('id', userId);
+}
+
+function executeCoalescedOwnProfileRead(
+  scope: RpcScopeState,
+  userId: string,
+  specs: readonly SelectSpec[],
+  callerSignal: AbortSignal | null
+): Promise<{ data: Record<string, unknown> | null; error: unknown }> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(abortReasonOf(callerSignal));
+  }
+
+  const now = Date.now();
+  const cached = scope.cache.get(userId);
+  if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
+    return Promise.resolve({
+      data: projectOwnProfileRow(cached.row, specs),
+      error: null,
+    });
+  }
+
+  let entry = scope.inFlight.get(userId);
+  if (!entry) {
+    const controller = new AbortController();
+    const generationAtStart = scope.generation;
+    const waiters = new Set<symbol>();
+
+    let query: any = rawOwnProfileDoor(userId).select(CANONICAL_OWN_PROFILE_SELECT);
+    if (typeof query?.abortSignal === 'function') {
+      query = query.abortSignal(controller.signal);
+    }
+
+    const promise = Promise.resolve(query.maybeSingle()).then((res: any) => {
+      const error = res?.error ?? null;
+      const data =
+        !error && res?.data && typeof res.data === 'object' && !Array.isArray(res.data)
+          ? (res.data as Record<string, unknown>)
+          : null;
+      if (!error && data && scope.generation === generationAtStart) {
+        scope.cache.set(userId, { row: data, fetchedAt: Date.now() });
+        if (scope.cache.size > OWN_PROFILE_CACHE_MAX_USERS) {
+          const oldestKey = scope.cache.keys().next().value;
+          if (oldestKey !== undefined) scope.cache.delete(oldestKey);
+        }
+      }
+      return { data, error };
+    });
+
+    const created: InFlightOwnProfileEntry = { promise, controller, waiters };
+    entry = created;
+    scope.inFlight.set(userId, created);
+
+    void promise
+      .finally(() => {
+        if (scope.inFlight.get(userId) === created) {
+          scope.inFlight.delete(userId);
+        }
+      })
+      .catch(() => {
+        /* Handled per waiter below. */
+      });
+  }
+
+  const activeEntry = entry;
+  const waiterId = Symbol('ownProfileWaiter');
+  activeEntry.waiters.add(waiterId);
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onCallerAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.waiters.delete(waiterId);
+      if (activeEntry.waiters.size === 0) {
+        if (scope.inFlight.get(userId) === activeEntry) {
+          scope.inFlight.delete(userId);
+        }
+        activeEntry.controller.abort();
+      }
+      reject(abortReasonOf(callerSignal!));
+    };
+
+    if (callerSignal) {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+
+    activeEntry.promise.then(
+      (res) => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        activeEntry.waiters.delete(waiterId);
+        if (res.error || !res.data) {
+          resolve({ data: null, error: res.error });
+          return;
+        }
+        resolve({
+          data: projectOwnProfileRow(res.data, specs),
+          error: null,
+        });
+      },
+      (err) => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        activeEntry.waiters.delete(waiterId);
+        reject(err);
+      }
+    );
+  });
+}
+
+/** The owner door: the signed-in player's own profile row, filtered by id. */
+export function ownProfile(
+  userId: string,
+  options?: OwnProfileOptions
+): ReturnType<typeof rawOwnProfileDoor> {
+  if (!userId) {
+    return rawOwnProfileDoor(userId);
+  }
+  if (options?.fresh) {
+    invalidateOwnProfileCache(userId);
+    return rawOwnProfileDoor(userId);
+  }
+  const rpcFn = (supabase as unknown as { rpc?: unknown })?.rpc;
+  const scope = hasLiveMasterBusInvalidation() ? getRpcScope(rpcFn) : null;
+  if (!scope) {
+    return rawOwnProfileDoor(userId);
+  }
+
+  const buildChain = (columns: string | undefined, signal: AbortSignal | null): any => {
+    const specs = columns !== undefined ? parseSelectSpecs(columns) : null;
+    const fallback = () => {
+      let q: any = rawOwnProfileDoor(userId);
+      if (columns !== undefined) q = q.select(columns);
+      if (signal && typeof q?.abortSignal === 'function') q = q.abortSignal(signal);
+      return q;
+    };
+    return {
+      select(nextColumns?: string) {
+        return buildChain(nextColumns ?? '*', signal);
+      },
+      abortSignal(nextSignal: AbortSignal) {
+        return buildChain(columns, nextSignal);
+      },
+      maybeSingle() {
+        if (!specs) return fallback().maybeSingle();
+        return executeCoalescedOwnProfileRead(scope, userId, specs, signal);
+      },
+      single() {
+        return fallback().single();
+      },
+      then(onfulfilled?: (value: unknown) => unknown, onrejected?: (reason: unknown) => unknown) {
+        return fallback().then(onfulfilled, onrejected);
+      },
+    };
+  };
+
+  return buildChain(undefined, null) as ReturnType<typeof rawOwnProfileDoor>;
 }
 
 /**
