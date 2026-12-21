@@ -33,8 +33,8 @@ import { formatWalletChips } from '../../utils/format';
  * both wallets. The operation ID binds that pair and survives a lost response.
  */
 
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { useIsMounted } from '../../hooks/useIsMounted';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { masterBus } from '../../core/MasterBus';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
@@ -83,15 +83,34 @@ interface ChipTransferModalProps {
   onTransferComplete?: () => void;
 }
 
-export default function ChipTransferModal({
+export default function ChipTransferModal(props: ChipTransferModalProps) {
+  const { user } = useAuthUser();
+  if (!props.isOpen || !user?.id) return null;
+  // A draft, late read or confirmation belongs to one open account and target.
+  return (
+    <TransferForm
+      key={JSON.stringify([user.id, props.clubId, props.recipientId])}
+      {...props}
+      user={user}
+    />
+  );
+}
+
+function TransferForm({
+  user,
   isOpen,
   onClose,
   clubId,
   recipientId,
   onTransferComplete,
-}: ChipTransferModalProps) {
-  const isMounted = useIsMounted();
-  const { user } = useAuthUser();
+}: ChipTransferModalProps & { user: { id: string } }) {
+  const isMounted = useRef(false);
+  useLayoutEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
   const toast = useToast();
 
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -623,7 +642,7 @@ export default function ChipTransferModal({
       return;
     }
     if (!user?.id) return;
-    if (transferInFlightRef.current) return;
+    if (transferInFlightRef.current || success) return;
     transferInFlightRef.current = true;
 
     setIsLoading(true);
@@ -651,7 +670,19 @@ export default function ChipTransferModal({
           amount: transferAmount,
         },
         async (operation) => {
-          const { data: sendData, error: sendError } = await supabase.rpc(route.rpc, {
+          // A club lookup or another tab's reservation can outlive a login.
+          // Bind this request to the reviewed actor after both waits.
+          const { data, error } = await supabase.auth.getSession();
+          const session = data?.session;
+          if (
+            !isMounted.current ||
+            error ||
+            !session?.access_token ||
+            session.user?.id !== user.id
+          ) {
+            throw new Error('Account Changed. Close And Reopen The Transfer.');
+          }
+          const request = supabase.rpc(route.rpc, {
             p_club_id: resolvedForSend,
             p_to_user_id: selectedRecipient,
             p_amount: transferAmount,
@@ -659,9 +690,22 @@ export default function ChipTransferModal({
             p_reason: description,
             p_op_id: operation.operationId,
           });
+          const { data: sendData, error: sendError } = await request
+            .setHeader('Authorization', 'Bearer ' + session.access_token)
+            .abortSignal(AbortSignal.timeout(30000));
           if (sendError) throw sendError;
           if (!confirmedAgentWalletReceipt(sendData, transferAmount, kind, destination)) {
             throw new Error(sendData?.error || 'The Cashier Did Not Confirm That Transfer');
+          }
+          // Publish only the invalidation. An old receipt is not a current balance.
+          try {
+            masterBus.emit('BALANCE_UPDATED', {
+              source: 'cashier',
+              clubId: resolvedForSend,
+              userId: selectedRecipient,
+            });
+          } catch (failure) {
+            reportError(failure, 'ChipTransferModal.balance_refresh');
           }
           const drawn = Number(sendData.credit_drawn ?? 0) || 0;
           const drawnNote = drawn > 0 ? ` (${drawn.toLocaleString()} On Credit)` : '';
@@ -687,9 +731,9 @@ export default function ChipTransferModal({
 
       // Refresh sender balance, and the recipient's wallets beside the choice.
       setBalanceRefresh((n) => n + 1);
-      await loadSenderInfo();
+      void loadSenderInfo();
 
-      if (onTransferComplete) onTransferComplete();
+      onTransferComplete?.();
 
       successCloseTimerRef.current = setTimeout(() => {
         onClose();
@@ -704,7 +748,9 @@ export default function ChipTransferModal({
     transferInFlightRef.current = false;
   };
 
+  const locked = isLoading || !!success;
   const handleClose = () => {
+    if (transferInFlightRef.current) return;
     if (successCloseTimerRef.current) {
       clearTimeout(successCloseTimerRef.current);
       successCloseTimerRef.current = null;
@@ -768,6 +814,7 @@ export default function ChipTransferModal({
             type="button"
             className="close-btn"
             onClick={handleClose}
+            disabled={isLoading}
             aria-label="Close"
           >
             X
@@ -804,7 +851,7 @@ export default function ChipTransferModal({
               id="chip-transfer-source"
               className="player-select"
               value={source}
-              disabled={isLoading || !senderKnown}
+              disabled={locked || !senderKnown}
               onChange={(e) => {
                 setSelectedSource(e.target.value as SendSource);
                 setError(null);
@@ -852,7 +899,7 @@ export default function ChipTransferModal({
                     role="radio"
                     aria-checked={previewDestination === wallet}
                     className={previewDestination === wallet ? 'is-on' : undefined}
-                    disabled={isLoading}
+                    disabled={locked}
                     onClick={() => setChosenWallet(wallet)}
                   >
                     {walletOptionLabel(
@@ -874,6 +921,7 @@ export default function ChipTransferModal({
                 id="chip-transfer-search"
                 type="text"
                 placeholder="Search Member, Role Or (You)..."
+                disabled={locked}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -891,6 +939,7 @@ export default function ChipTransferModal({
                 <div className="loading-text">Loading...</div>
               ) : (
                 <select
+                  disabled={locked}
                   value={selectedRecipient}
                   onChange={(e) => setSelectedRecipient(e.target.value)}
                   className="player-select"
@@ -936,23 +985,29 @@ export default function ChipTransferModal({
               <input
                 id="chip-transfer-amount"
                 type="number"
+                disabled={locked}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0"
                 min="0"
                 max={senderBalance ?? undefined}
-                step="1"
+                step="0.01"
               />
             </div>
             <div className="quick-amounts">
               {quickAmounts.map((val) => (
-                <button key={val} type="button" onClick={() => setAmount(String(val))}>
+                <button
+                  key={val}
+                  disabled={locked}
+                  type="button"
+                  onClick={() => setAmount(String(val))}
+                >
                   {val.toLocaleString()}
                 </button>
               ))}
               <button
                 type="button"
-                disabled={senderBalance === null}
+                disabled={locked || senderBalance === null}
                 onClick={() => setAmount(String(senderBalance ?? 0))}
               >
                 Max
@@ -991,6 +1046,7 @@ export default function ChipTransferModal({
             <input
               id="chip-transfer-note"
               type="text"
+              disabled={locked}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="E.G., Weekly Allocation, Player Funding..."
@@ -1006,7 +1062,7 @@ export default function ChipTransferModal({
             className="transfer-btn"
             onClick={handleTransfer}
             disabled={
-              isLoading ||
+              locked ||
               !selectedRecipient ||
               !amount ||
               !senderKnown ||

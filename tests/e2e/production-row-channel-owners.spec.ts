@@ -1,7 +1,11 @@
 import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { readFileSync } from 'node:fs';
 import { readLobbyPreferenceOwner } from './support/lobbyPreferenceProof';
-import { isClubMemberOwnerJoin } from './support/rowChannelOwner';
+import {
+  isClubMemberOwnerJoin,
+  isExpectedMemberUpdate,
+  type ExpectedMemberUpdate,
+} from './support/rowChannelOwner';
 import { isReadOnlySpectatorSocketType } from './support/spectatorSocketRead';
 import { test, expect, type Page } from '@playwright/test';
 import { openLobbyGameSection } from './support/lobbyGameSections';
@@ -54,7 +58,12 @@ test('both club views keep receiving rows and one survives the other unmounting'
     return stamp;
   };
   const publishedClient = await readPublishedClient();
-  const owners = new Map<string, { ref: string; joined: boolean; updates: number }>();
+  let nextSocketId = 0;
+  let expectedUpdate: ExpectedMemberUpdate | null = null;
+  const owners = new Map<
+    string,
+    { ref: string; joined: boolean; updates: number; socketId: number }
+  >();
   const frame = (raw: string | Buffer) => {
     try {
       const value = JSON.parse(String(raw));
@@ -67,24 +76,30 @@ test('both club views keep receiving rows and one survives the other unmounting'
   };
   page.on('websocket', (socket) => {
     if (!new URL(socket.url()).hostname.endsWith('.supabase.co')) return;
+    const socketId = ++nextSocketId;
     socket.on('framesent', ({ payload }) => {
       const item = frame(payload);
       if (!item) return;
       if (isClubMemberOwnerJoin(item.topic, item.event, item.payload, CLUB_ID))
-        owners.set(item.topic, { ref: String(item.ref), joined: false, updates: 0 });
-      if (item.event === 'phx_leave' && owners.has(item.topic)) owners.delete(item.topic);
+        owners.set(item.topic, { ref: String(item.ref), joined: false, updates: 0, socketId });
+      if (item.event === 'phx_leave' && owners.get(item.topic)?.socketId === socketId)
+        owners.delete(item.topic);
+    });
+    socket.on('close', () => {
+      for (const [topic, owner] of owners) if (owner.socketId === socketId) owners.delete(topic);
     });
     socket.on('framereceived', ({ payload }) => {
       const item = frame(payload);
       const owner = owners.get(item?.topic);
-      if (!owner) return;
+      if (!owner || owner.socketId !== socketId) return;
       if (
         item.event === 'phx_reply' &&
         String(item.ref) === owner.ref &&
         item.payload?.status === 'ok'
       )
         owner.joined = true;
-      if (item.event === 'postgres_changes') owner.updates++;
+      if (owner.joined && isExpectedMemberUpdate(item.event, item.payload, expectedUpdate))
+        owner.updates++;
     });
   });
   const participation: string[] = [];
@@ -280,10 +295,20 @@ test('both club views keep receiving rows and one survives the other unmounting'
     await nickname.press('Tab');
     const response = await receipt;
     expect(response.ok()).toBe(true);
-    expect((await response.json()).success).toBe(true);
+    const result = await response.json();
+    expect(result.success).toBe(true);
+    if (expectedUpdate) {
+      expect(result.replayed).toBe(false);
+      expect(result.nickname === expectedUpdate.nickname).toBe(true);
+    }
   };
   try {
-    await saveNickname(`Row Owner First ${Date.now()}`);
+    expectedUpdate = {
+      clubId: CLUB_ID,
+      userId: target.id,
+      nickname: `Row Owner First ${Date.now()}`,
+    };
+    await saveNickname(expectedUpdate.nickname);
     await expect
       .poll(
         () =>
@@ -293,6 +318,8 @@ test('both club views keep receiving rows and one survives the other unmounting'
         { timeout: 30_000 }
       )
       .toBe(true);
+    expectedUpdate = null;
+    const retainedOwner = owners.get(retainedTopic)!;
     const both = [...owners.values()].map((owner) => ({
       joined: owner.joined,
       updates: owner.updates,
@@ -305,11 +332,20 @@ test('both club views keep receiving rows and one survives the other unmounting'
     await expect(page).toHaveURL(new RegExp(`/table/${subject.tableId}(?:[?#]|$)`));
     await expect.poll(() => owners.size).toBe(1);
     expect(owners.has(retainedTopic)).toBe(true);
-    const afterUnmount = owners.get(retainedTopic)!.updates;
-    await saveNickname(`Row Owner Remaining ${Date.now()}`);
+    expect(owners.get(retainedTopic) === retainedOwner).toBe(true);
+    const afterUnmount = retainedOwner.updates;
+    expectedUpdate = {
+      clubId: CLUB_ID,
+      userId: target.id,
+      nickname: `Row Owner Remaining ${Date.now()}`,
+    };
+    await saveNickname(expectedUpdate.nickname);
     await expect
-      .poll(() => owners.get(retainedTopic)!.updates, { timeout: 30_000 })
+      .poll(() => retainedOwner.updates, { timeout: 30_000 })
       .toBeGreaterThan(afterUnmount);
+    expectedUpdate = null;
+    expect(owners.size).toBe(1);
+    expect(owners.get(retainedTopic) === retainedOwner).toBe(true);
     expect(participation).toEqual([]);
     expect(await readPublishedClient()).toEqual(publishedClient);
     await info.attach('row-owner-natural-delivery.json', {
@@ -328,6 +364,7 @@ test('both club views keep receiving rows and one survives the other unmounting'
     });
   } finally {
     try {
+      expectedUpdate = null;
       await saveNickname(originalNickname);
     } finally {
       await editor.close();

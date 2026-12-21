@@ -347,6 +347,11 @@ beforeEach(async () => {
       call.filters.push([key, value]);
       return builder;
     });
+    let before: string | undefined;
+    builder.lt = vi.fn((_key: string, value: string) => {
+      before = value;
+      return builder;
+    });
     builder.limit = vi.fn((cap: number) => {
       call.cap = cap;
       return builder;
@@ -398,7 +403,15 @@ beforeEach(async () => {
       } else if (table === 'chip_requests') {
         value = { data: state.chipRequests.slice(0, call.cap), error: null };
       } else if (table === 'tournament_tickets') {
-        value = { data: state.tickets, error: null };
+        const listing = call.columns.includes('redemption_mode');
+        const active = call.filters.some(([key, val]) => key === 'status' && val === 'issued');
+        const rows = state.tickets.filter(
+          (t) =>
+            (!listing || (t.status === 'issued') === active) &&
+            (!before || String(t.id) < before) &&
+            call.filters.every(([key, val]) => key !== 'holder_id' || t.holder_id === val)
+        );
+        value = { data: rows.slice(0, call.cap), count: rows.length, error: null };
       } else if (table === 'chip_transactions') {
         value = { data: state.recentMoves, error: null };
       } else if (table === 'profiles') {
@@ -582,6 +595,7 @@ beforeEach(async () => {
           results: items.map((item, index) => ({
             user_id: item.user_id,
             success: true,
+            source: 'promo_wallet',
             ticket_id: `55555555-5555-4555-8555-55555555555${index}`,
           })),
         },
@@ -1550,7 +1564,17 @@ it.each(['local', 'server', 'promo'])(
       localStorage.clear();
     }
     state.rpcCalls = [];
-    stubTicketLookup([priorTicketReceipt], location === 'promo');
+    stubTicketLookup(
+      location === 'promo'
+        ? [
+            {
+              ...priorTicketReceipt,
+              receipt: { ...priorTicketReceipt.receipt, source: 'promo_wallet' },
+            },
+          ]
+        : [priorTicketReceipt],
+      location === 'promo'
+    );
     mountCashier();
     await synchronized();
     await waitFor(() => expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toHaveLength(0));
@@ -1561,6 +1585,37 @@ it.each(['local', 'server', 'promo'])(
     expect(screen.queryByRole('button', { name: 'Review And Retry' })).toBeNull();
     expect(batchWrites()).toHaveLength(0);
     expect(toastMocks.success).toHaveBeenCalledWith(expect.stringMatching(/receipt.*confirmed/i));
+  }
+);
+
+it.each(['cash only', 'wrong wallet', 'both wallets'])(
+  'keeps the promo ticket pending on a %s receipt collision without issuing again',
+  async (collision) => {
+    await cashierJournal.reserveDurableCashierTransfer({ ...priorTicket, source: 'promo_wallet' });
+    localStorage.clear();
+    if (collision !== 'wrong wallet') stubTicketLookup([priorTicketReceipt]);
+    stubTicketLookup(
+      collision === 'cash only'
+        ? []
+        : [
+            {
+              ...priorTicketReceipt,
+              receipt: {
+                ...priorTicketReceipt.receipt,
+                source: collision === 'both wallets' ? 'promo_wallet' : 'player_wallet',
+              },
+            },
+          ],
+      true
+    );
+    mountCashier();
+    await synchronized();
+    await screen.findByRole('button', { name: 'Review And Retry' });
+    expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.submissionId).toBe(
+      priorTicket.submissionId
+    );
+    expect(durableRows.size).toBe(1);
+    expect(batchWrites()).toHaveLength(0);
   }
 );
 
@@ -3588,6 +3643,23 @@ describe('Tickets tab names a promo funded ticket', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Tickets/ }));
     return screen.findByRole('tabpanel', { name: /Tickets/ });
   }
+
+  it('keeps older held tickets redeemable past a hundred more recent outgoing tickets', async () => {
+    state.tickets = [
+      ...Array.from({ length: 100 }, (_, i) =>
+        ticket(`b0000000-0000-4000-8000-${100000000101 - i}`, {})
+      ),
+      ticket('a0000000-0000-4000-8000-000000000001', {
+        holder_id: USER_ID,
+        issued_by: PLAYER_IDS[0],
+        created_at: '2026-11-10T18:00:00Z',
+      }),
+    ];
+    const panel = await openTickets();
+    expect(await within(panel).findByRole('button', { name: 'Redeem' })).toBeEnabled();
+    expect(panel).toHaveTextContent('1 Ready');
+    expect(panel).toHaveTextContent('Sent By You, Unused100');
+  });
 
   it('labels an issued promo ticket and says its cancel returns to the Promo Wallet', async () => {
     state.tickets = [

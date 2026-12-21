@@ -6,7 +6,7 @@ import vegasSuite from '../../components/lobby/console-art/vegas-suite.webp';
 import vegasLounge from '../../components/lobby/console-art/vegas-lounge.webp';
 import sitBlue from '../../components/lobby/console-art/sit-blue.webp';
 import sitGreen from '../../components/lobby/console-art/sit-green.webp';
-import spinBlue from '../../components/lobby/console-art/spin-blue.webp';
+import { pokerSpinSceneForGame } from '../../components/lobby/pokerSpinScene';
 import satelliteSky from '../../components/lobby/console-art/satellite-sky.webp';
 import cashBolt from '../../components/lobby/console-art/cash-bolt.webp';
 import cashSpade from '../../components/lobby/console-art/cash-spade.webp';
@@ -275,7 +275,8 @@ function kindLabel(row: ClubDataRow): string {
 
 // A screen row carries the original game name and variant, not the live table.
 function gameArtwork(row: ClubDataRow) {
-  if (row.kind === 'SPIN') return { image: spinBlue, icon: spinChip };
+  if (row.kind === 'SPIN')
+    return { scene: pokerSpinSceneForGame(row.variant, row.name), icon: spinChip };
   if (row.kind === 'SNG') return { image: sitGreen, icon: sitChip };
   if (row.kind === 'SATELLITE' || /\bsatellite\b/i.test(row.name))
     return { image: satelliteSky, icon: satelliteChip };
@@ -1217,8 +1218,9 @@ export default function ClubDataSimplePage({
                   <img className={styles.gameIcon} src={art.icon} alt="" loading="lazy" />
                   <div
                     className={styles.rowTitle}
+                    data-board-scene={ledger ? undefined : art.scene}
                     style={
-                      ledger
+                      ledger || art.scene
                         ? undefined
                         : {
                             backgroundImage: `linear-gradient(90deg, #000e, #0009 42%, transparent 74%), url("${art.image}")`,

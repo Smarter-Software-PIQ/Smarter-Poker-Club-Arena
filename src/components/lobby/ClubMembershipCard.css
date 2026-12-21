@@ -50,6 +50,17 @@
 .club-membership__title > div {
   margin-left: 1.5cqw;
 }
+/* The signature background has a crown at the left and a spade at the right. */
+.club-membership:is([data-header-layout='signature'], :not([data-header-layout]))
+  .club-membership__title {
+  inset: 5% 36% 64% 32%;
+  letter-spacing: 0.18em;
+}
+.club-membership:is([data-header-layout='signature'], :not([data-header-layout]))
+  .club-membership__title
+  > div {
+  margin-left: 0;
+}
 /* Measure the text itself. A block filling a fractional-width slot can
    round up to a constant scrollWidth even while the lettering shrinks. */
 .club-membership__title h1 {

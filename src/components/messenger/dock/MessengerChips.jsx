@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { reportError } from '../../../utils/errorReporter';
+import { masterBus } from '../../../core/MasterBus';
+import { KINGS_CLUB_UUID } from '../../../lib/constants';
 import { createPortal } from 'react-dom';
 import {
   claimChips,
@@ -74,11 +77,21 @@ function ChipAction({ db, viewer, recipient, alias }) {
   useEffect(() => {
     // The dialog reads a fresh snapshot of its own. Recheck on return,
     // including dismissal after an interrupted or unconfirmed transfer.
+    setBalance(null);
     if (mode) return;
     let live = true;
     const refresh = () => setRevision((n) => n + 1);
     window.addEventListener('focus', refresh);
-    setBalance(null);
+    // A Cashier or Player Record transfer can finish with this chat open.
+    // Recheck staff access and read the balance, never apply the event amount.
+    const unsubscribe = masterBus.subscribe('BALANCE_UPDATED', ({ payload }) => {
+      if (
+        payload?.userId === recipient &&
+        (!payload.clubId || payload.clubId === KINGS_CLUB_UUID)
+      ) {
+        refresh();
+      }
+    });
     loadCashier(db, viewer, recipient, () => live, false)
       .then(({ row }) => {
         if (!live) return;
@@ -92,6 +105,7 @@ function ChipAction({ db, viewer, recipient, alias }) {
     return () => {
       live = false;
       window.removeEventListener('focus', refresh);
+      unsubscribe();
     };
   }, [db, viewer, recipient, mode, revision]);
 
@@ -223,6 +237,15 @@ function Transfer({ db, viewer, recipient, alias, claim, close }) {
         await claimChips(db, viewer, recipient, current, cashier, amount, wallet, claimInto);
       else await sendChips(db, viewer, recipient, current, cashier, amount, wallet, source);
       setPhase('done');
+      try {
+        masterBus.emit('BALANCE_UPDATED', {
+          source: 'cashier',
+          clubId: KINGS_CLUB_UUID,
+          userId: recipient,
+        });
+      } catch (failure) {
+        reportError(failure, 'MessengerChips.balance_refresh');
+      }
     } catch (failure) {
       if (failure?.message === 'Claim Refused' || failure?.message === 'Send Refused') {
         setPhase('refused');

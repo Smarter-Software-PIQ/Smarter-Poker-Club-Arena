@@ -409,7 +409,8 @@ class IdentityDNACore {
     const email = session.user.email;
     const metadata = session.user.user_metadata;
 
-    /* Set basic info from session — instant, no SDK calls.
+    /* Set basic info from session — instant, no SDK calls. Omit the social photo
+       so a token refresh cannot replace the saved poker portrait.
 
        THE JWT'S `full_name` IS A REAL NAME AND BELONGS IN `full_name` (Dan
        2026-09-03: "IT SHOULD SAY THE POKER ALIAS (KingFish) NOT DAN BEKAVAC").
@@ -424,7 +425,6 @@ class IdentityDNACore {
       username: email?.split('@')[0] || 'Player',
       display_name: metadata?.display_name || null,
       full_name: metadata?.full_name || null,
-      avatar_url: metadata?.avatar_url || null,
     });
   }
 

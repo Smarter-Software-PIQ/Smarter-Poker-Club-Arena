@@ -1,3 +1,4 @@
+import { cashierLedgerUuid } from './cashierReceiptHistory';
 import { parseTradeAmount, sumChips } from './cashierAmount';
 import { PLATFORM_FROZEN_MESSAGE } from './platformFrozen';
 
@@ -53,7 +54,8 @@ export const TICKET_LIMIT_MESSAGE =
 /** Match exactly one acknowledgement per requested recipient; ambiguity stays unknown. */
 export function cashierBatchAcknowledgement(
   results: unknown[],
-  userId: string
+  userId: string,
+  promoTicket = false
 ): {
   outcome: CashierBatchOutcome;
   reference?: string;
@@ -65,6 +67,15 @@ export function cashierBatchAcknowledgement(
   );
   if (matches.length !== 1) return { outcome: 'Outcome Needs Verification' };
   const row = matches[0] as Record<string, unknown>;
+  // A fresh issue returns the ticket UUID. A replay can also carry a ledger UUID.
+  if (
+    promoTicket &&
+    row.success === true &&
+    (row.source !== 'promo_wallet' ||
+      !cashierLedgerUuid(row.ticket_id) ||
+      (row.transaction_id !== undefined && !cashierLedgerUuid(row.transaction_id)))
+  )
+    return { outcome: 'Outcome Needs Verification' };
   if (row.success === true)
     return {
       outcome: 'Confirmed',

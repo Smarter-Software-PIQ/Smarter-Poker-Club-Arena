@@ -28,11 +28,13 @@ registerCompactLobbyRowsCases();
 import { registerGameLobbyCardCases } from './support/gameLobbyCardCases';
 registerGameLobbyCardCases();
 import { registerDiamondJackpotReadoutCases } from './helpers/diamond-jackpot-readout-cases';
+import { registerTournamentLobbyActionCases } from './support/tournamentLobbyActionCases';
 import { registerTournamentLobbyTabPanelHeightCases } from './css/tournamentLobbyTabPanelHeightCases';
 import { registerRankingNumbersReadabilityCases } from './css/rankingNumbersReadabilityCases';
 
 // The Tournament Lobby's tab rail stays one row, so its tab panel keeps real height.
 registerTournamentLobbyTabPanelHeightCases();
+registerTournamentLobbyActionCases();
 registerRankingNumbersReadabilityCases();
 
 // The live Diamond plaque is part of this existing, required lobby chrome suite.

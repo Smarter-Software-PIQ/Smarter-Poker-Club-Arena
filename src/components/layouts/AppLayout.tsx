@@ -70,6 +70,7 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
   const { showWelcome, isReady, acceptWelcome } = useClubArenaWelcome();
   const {
     showProfileModal,
+    profileAvatar,
     isReady: profileReady,
     profileStatus,
     finishProfile,
@@ -157,7 +158,12 @@ function AppLayoutContent({ staffReminder }: LayoutProps) {
       {/* Force Poker Alias Selection for Google Auth users */}
       {profileReady && showProfileModal && (
         <Suspense fallback={null}>
-          <CompleteProfileModal isOpen onComplete={finishProfile} />
+          <CompleteProfileModal
+            key={user?.id}
+            isOpen
+            onComplete={finishProfile}
+            profileAvatar={profileAvatar}
+          />
         </Suspense>
       )}
 

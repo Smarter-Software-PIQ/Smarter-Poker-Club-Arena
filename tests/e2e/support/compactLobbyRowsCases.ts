@@ -3,6 +3,72 @@ import { readFileSync } from 'node:fs';
 import { lobbyRowsBundle, serveFixtureArtwork } from './fixtureBundle';
 
 export function registerCompactLobbyRowsCases() {
+  test('phone lobby keeps the crown clear, MTT images painted and italic NLH intact', async ({
+    page,
+  }) => {
+    const bundle = await lobbyRowsBundle();
+    const sheets = [
+      'lobby/LobbyTable',
+      'lobby/CompactLobbyRows',
+      'tournament/MttArtwork',
+      'lobby/PremiumMttRows',
+      'lobby/ClubMembershipCard',
+      'lobby/ClubLobbyDesign',
+    ]
+      .map((name) => readFileSync(`src/components/${name}.css`, 'utf8'))
+      .join('\n');
+    await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+    await serveFixtureArtwork(page, bundle);
+    await page.route('**/roboto-condensed-latin.woff2', (route) =>
+      route.fulfill({
+        path: 'tests/e2e/fixtures/table-art/fonts/roboto-condensed-latin.woff2',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      })
+    );
+    await page.setViewportSize({ width: 320, height: 810 });
+    for (const kind of ['tournaments', 'cash']) {
+      await page.setContent(
+        `<base href="https://fixture.invalid/"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>@font-face{font-family:"Roboto Condensed";src:url(roboto-condensed-latin.woff2);font-weight:100 900}
+        *{box-sizing:border-box}body{margin:0 6px}${sheets}</style>
+        <body data-test-membership data-lobby-fixture="${kind}"><div id="root"></div></body>`
+      );
+      await page.addScriptTag({ content: bundle.script });
+      const table = page.locator('.compact-lobby');
+      if (kind === 'tournaments') {
+        const image = table.locator('.mtt-scene > img').first();
+        await expect(image).toBeVisible();
+        await image.evaluate((el: HTMLImageElement) => el.decode());
+        // A decoded image with empty CSS content still renders blank on WebKit.
+        await expect(image).toHaveCSS('content', 'normal');
+      } else {
+        const title = table.locator('.premium-lobby-title-fit').filter({ hasText: /^NLH$/ });
+        await expect(title).toHaveCSS('overflow', 'visible');
+        await page.evaluate(() => document.fonts.ready);
+        const card = page.locator('.club-membership');
+        for (const width of [320, 390, 430]) {
+          await page.setViewportSize({ width, height: 810 });
+          await expect(async () => {
+            const clear = await card.evaluate((element) => {
+              const { left, width } = element.getBoundingClientRect();
+              const title = element.querySelector('h1')!.getBoundingClientRect();
+              const alias = element
+                .querySelector('.club-membership__alias')!
+                .getBoundingClientRect();
+              // Crown and spade are painted into the membership background.
+              return (
+                title.left >= left + 0.31 * width &&
+                title.right <= left + 0.65 * width &&
+                title.bottom + 4 <= alias.top
+              );
+            });
+            expect(clear).toBe(true);
+          }).toPass({ timeout: 5000 });
+        }
+      }
+    }
+  });
+
   test('illustrated cash panels receive their own clicks on desktop and phone', async ({
     page,
   }) => {
