@@ -31,6 +31,13 @@ const ROOT = resolve(__dirname, '..', '..', '..');
 const record = (): PreemptionRecord =>
   JSON.parse(readFileSync(join(ROOT, PREEMPTION_RECORD), 'utf8')) as PreemptionRecord;
 const live = sourceChains(ROOT);
+const readSource = (f: string): string | null => {
+  try {
+    return readFileSync(join(ROOT, f), 'utf8');
+  } catch {
+    return null;
+  }
+};
 
 const OWNER: Record<string, string> = {
   first_rule_bet: 'optFirst',
@@ -147,6 +154,41 @@ describe('the chain reader (fixture source)', () => {
       ],
     };
     expect(recordProblems(backwards, chains).some((p) => /other way round/.test(p))).toBe(true);
+    // a declared deferral holds only while the later rule still stands aside in its own function
+    const SRC =
+      'function laterRule(d, opts) {\n  if (firstAnswers(opts) !== null) return d;\n  return d;\n}\n';
+    const site = {
+      file: 'f.ts',
+      function: 'laterRule',
+      text: 'if (firstAnswers(opts) !== null) return d;',
+    };
+    const defers = {
+      ...base,
+      sameStepOrder: declared,
+      preemptions: [
+        {
+          first: 'optFirst',
+          then: 'optLate',
+          spot: 'x',
+          full: true,
+          evidence: 'e',
+          measuredAt: 'd',
+          how: 'defers' as const,
+          site,
+        },
+      ],
+    };
+    expect(recordProblems(defers, chains, () => SRC)).toEqual([]);
+    expect(
+      recordProblems(defers, chains, () => SRC.replace('!== null', '=== undefined')).some((p) =>
+        /no longer stands aside/.test(p)
+      )
+    ).toBe(true);
+    expect(
+      recordProblems(defers, chains, () => 'const x = 1;').some((p) =>
+        /no function laterRule/.test(p)
+      )
+    ).toBe(true);
     // a new option inserted into the chain: the committed chains no longer equal the source's
     const moved = decisionChains(
       receiptCallsOf('fixture.ts', FIXTURE.replace("'late_rule_bet'", "'second_rule_bet'")).calls,
@@ -166,7 +208,7 @@ describe('docs/horse-option-preemption.json against the engine source', () => {
     expect(live.chains.length).toBeGreaterThan(3);
   });
   it('is exactly what the source says, every multi-option step declares its order, every pre-emption agrees with the source', () => {
-    expect(recordProblems(record(), live.chains)).toEqual([]);
+    expect(recordProblems(record(), live.chains, readSource)).toEqual([]);
   });
   it('knows the case that started it: people-folds acts before the range option on the heads-up river check', () => {
     expect(

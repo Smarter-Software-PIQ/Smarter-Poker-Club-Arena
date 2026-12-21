@@ -17,6 +17,13 @@ import {
 } from '../src/testing/horseOptionDecisionChains.js';
 
 const root = resolve(process.cwd(), '..');
+const readSource = (f: string): string | null => {
+  try {
+    return readFileSync(join(root, f), 'utf8');
+  } catch {
+    return null;
+  }
+};
 const file = join(root, PREEMPTION_RECORD);
 const old: PreemptionRecord = existsSync(file)
   ? (JSON.parse(readFileSync(file, 'utf8')) as PreemptionRecord)
@@ -31,7 +38,7 @@ const next: PreemptionRecord = {
   preemptions: old.preemptions ?? [],
 };
 if (process.argv.includes('--check')) {
-  const p = recordProblems(old, chains);
+  const p = recordProblems(old, chains, readSource);
   for (const x of p) console.log(`FAIL ${x}`);
   console.log(
     `${calls} receipt calls (${dynamic} with a forwarded key), ${chains.length} chains, ${multiOptionSteps(chains).length} multi-option steps: ${p.length ? 'NOT CLEAN' : 'clean'}`
@@ -39,7 +46,7 @@ if (process.argv.includes('--check')) {
   process.exit(p.length ? 1 : 0);
 }
 writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-const left = recordProblems(next, chains);
+const left = recordProblems(next, chains, readSource);
 console.log(
   `${PREEMPTION_RECORD}: ${chains.length} chains from ${calls} receipt calls (${dynamic} with a forwarded key)`
 );

@@ -7,8 +7,14 @@
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
-          "receipts": ["holdem_flop_first_bet_priced_bet", "holdem_bluff_roll_people_bet"],
-          "options": ["holdemFlopFirstBetIsPriced", "holdemBluffRollIsPricedOnPeople"]
+          "receipts": [
+            "holdem_flop_first_bet_priced_bet",
+            "holdem_bluff_roll_people_bet"
+          ],
+          "options": [
+            "holdemFlopFirstBetIsPriced",
+            "holdemBluffRollIsPricedOnPeople"
+          ]
         }
       ]
     },
@@ -146,7 +152,10 @@
             "omaha_bet_size_elasticity_changed",
             "omaha_seat_relative_aggression_changed"
           ],
-          "options": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"]
+          "options": [
+            "omahaBetSizeReadsFoldElasticity",
+            "omahaSeatRelativeAggressionIsPriced"
+          ]
         }
       ]
     },
@@ -155,52 +164,98 @@
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
-          "receipts": ["omaha_facing_bet_equity_call"],
+          "receipts": [
+            "omaha_facing_bet_equity_call"
+          ],
           "options": []
         },
         {
-          "receipts": ["omaha_aces_measured_reraise"],
-          "options": ["omahaAcesReraiseIsMeasured"]
+          "receipts": [
+            "omaha_aces_measured_reraise"
+          ],
+          "options": [
+            "omahaAcesReraiseIsMeasured"
+          ]
         },
         {
-          "receipts": ["omaha_aces_committed_reraise"],
-          "options": ["omahaAcesReraiseWhenCommitted"]
+          "receipts": [
+            "omaha_aces_committed_reraise"
+          ],
+          "options": [
+            "omahaAcesReraiseWhenCommitted"
+          ]
         },
         {
-          "receipts": ["omaha_aces_committed_fold_reraise"],
-          "options": ["omahaAcesFoldReraisesWhenCommitted"]
+          "receipts": [
+            "omaha_aces_committed_fold_reraise"
+          ],
+          "options": [
+            "omahaAcesFoldReraisesWhenCommitted"
+          ]
         },
         {
-          "receipts": ["omaha_range_measured_reraise"],
-          "options": ["omahaReraiseRangeIsMeasured"]
+          "receipts": [
+            "omaha_range_measured_reraise"
+          ],
+          "options": [
+            "omahaReraiseRangeIsMeasured"
+          ]
         },
         {
-          "receipts": ["omaha_rundown_measured_call"],
-          "options": ["omahaRundownReraiseRangeIsMeasured"]
+          "receipts": [
+            "omaha_rundown_measured_call"
+          ],
+          "options": [
+            "omahaRundownReraiseRangeIsMeasured"
+          ]
         },
         {
-          "receipts": ["omaha_rundown_trial_reraise"],
-          "options": ["omahaRundownReraiseRangeTrial"]
+          "receipts": [
+            "omaha_rundown_trial_reraise"
+          ],
+          "options": [
+            "omahaRundownReraiseRangeTrial"
+          ]
         },
         {
-          "receipts": ["omaha_cold_call_measured_fold"],
-          "options": ["omahaColdCallOutsideBigBlindIsMeasured"]
+          "receipts": [
+            "omaha_cold_call_measured_fold"
+          ],
+          "options": [
+            "omahaColdCallOutsideBigBlindIsMeasured"
+          ]
         },
         {
-          "receipts": ["omaha_open_measured_fold"],
-          "options": ["omahaOpenNeedsMeasuredStrength"]
+          "receipts": [
+            "omaha_open_measured_fold"
+          ],
+          "options": [
+            "omahaOpenNeedsMeasuredStrength"
+          ]
         },
         {
-          "receipts": ["omaha_opener_three_bet_realised_changed"],
-          "options": ["omahaOpenerFacingThreeBetRealisedPrice"]
+          "receipts": [
+            "omaha_opener_three_bet_realised_changed"
+          ],
+          "options": [
+            "omahaOpenerFacingThreeBetRealisedPrice"
+          ]
         },
         {
-          "receipts": ["omaha_river_first_to_act_bet_priced"],
-          "options": ["omahaRiverFirstToActBetIsPriced"]
+          "receipts": [
+            "omaha_river_first_to_act_bet_priced"
+          ],
+          "options": [
+            "omahaRiverFirstToActBetIsPriced"
+          ]
         },
         {
-          "receipts": ["omaha_river_checked_to_bet_measured"],
-          "options": ["omahaRiverCheckedToBetIsMeasured"]
+          "receipts": [
+            "omaha_river_checked_to_bet_measured"
+          ],
+          "options": [
+            "omahaRiverCheckedToBetIsMeasured"
+          ]
         },
         {
           "receipts": [
@@ -219,12 +274,20 @@
           ]
         },
         {
-          "receipts": ["plo6_river_bluff_priced_on_people_folds"],
-          "options": ["plo6RiverBluffIsPricedOnPeopleFolds"]
+          "receipts": [
+            "plo6_river_bluff_priced_on_people_folds"
+          ],
+          "options": [
+            "plo6RiverBluffIsPricedOnPeopleFolds"
+          ]
         },
         {
-          "receipts": ["plo6_river_bluff_priced_v2"],
-          "options": ["plo6RiverBluffIsPricedOnPeopleFoldsV2"]
+          "receipts": [
+            "plo6_river_bluff_priced_v2"
+          ],
+          "options": [
+            "plo6RiverBluffIsPricedOnPeopleFoldsV2"
+          ]
         },
         {
           "receipts": [
@@ -232,7 +295,9 @@
             "omaha_turn_bluff_priced_on_range",
             "omaha_river_bluff_priced_on_range"
           ],
-          "options": ["omahaRiverBluffIsPricedOnRangeAdvantage"]
+          "options": [
+            "omahaRiverBluffIsPricedOnRangeAdvantage"
+          ]
         },
         {
           "receipts": [
@@ -250,31 +315,57 @@
             "omaha_flop_raise_priced_called",
             "omaha_flop_raise_priced_folded"
           ],
-          "options": ["omahaFlopRaiseIsPriced"]
+          "options": [
+            "omahaFlopRaiseIsPriced"
+          ]
         },
         {
-          "receipts": ["omaha_small_bet_range_protected_changed"],
-          "options": ["omahaSmallBetRangeIsProtected"]
+          "receipts": [
+            "omaha_small_bet_range_protected_changed"
+          ],
+          "options": [
+            "omahaSmallBetRangeIsProtected"
+          ]
         },
         {
-          "receipts": ["omaha_river_trips_board_boat_called"],
-          "options": ["omahaRiverTripsBoardBoatIsNotNutClass"]
+          "receipts": [
+            "omaha_river_trips_board_boat_called"
+          ],
+          "options": [
+            "omahaRiverTripsBoardBoatIsNotNutClass"
+          ]
         },
         {
-          "receipts": ["omaha_river_current_nuts_call_floor"],
-          "options": ["omahaRiverCurrentNutsCallFloor"]
+          "receipts": [
+            "omaha_river_current_nuts_call_floor"
+          ],
+          "options": [
+            "omahaRiverCurrentNutsCallFloor"
+          ]
         },
         {
-          "receipts": ["omaha_strong_hand_check_priced"],
-          "options": ["omahaStrongHandCheckIsPriced"]
+          "receipts": [
+            "omaha_strong_hand_check_priced"
+          ],
+          "options": [
+            "omahaStrongHandCheckIsPriced"
+          ]
         },
         {
-          "receipts": ["omaha_four_bet_fold_priced_call"],
-          "options": ["omahaFourBetFoldPricedCall"]
+          "receipts": [
+            "omaha_four_bet_fold_priced_call"
+          ],
+          "options": [
+            "omahaFourBetFoldPricedCall"
+          ]
         },
         {
-          "receipts": ["holdem_cash_adaptation_parity_small_bet_changed"],
-          "options": ["holdemCashAdaptationParityIsPriced"]
+          "receipts": [
+            "holdem_cash_adaptation_parity_small_bet_changed"
+          ],
+          "options": [
+            "holdemCashAdaptationParityIsPriced"
+          ]
         }
       ]
     },
@@ -317,7 +408,10 @@
             "omaha_own_record_recency_changed",
             "omaha_raise_fold_people_measured_changed"
           ],
-          "options": ["omahaOwnRecordIsRecencyWeighted", "omahaRaiseFoldIsPeopleMeasured"]
+          "options": [
+            "omahaOwnRecordIsRecencyWeighted",
+            "omahaRaiseFoldIsPeopleMeasured"
+          ]
         }
       ]
     },
@@ -416,27 +510,46 @@
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
-          "receipts": ["vpip_floor_limp_raised_fold"],
-          "options": ["vpipFloorLimpFoldsToARaise"]
+          "receipts": [
+            "vpip_floor_limp_raised_fold"
+          ],
+          "options": [
+            "vpipFloorLimpFoldsToARaise"
+          ]
         },
         {
-          "receipts": ["lightning_vpip_floor_limp_only_limp"],
-          "options": ["lightningVpipFloorLimpOnly"]
+          "receipts": [
+            "lightning_vpip_floor_limp_only_limp"
+          ],
+          "options": [
+            "lightningVpipFloorLimpOnly"
+          ]
         },
         {
-          "receipts": ["omaha_limp_reraise_limped"],
-          "options": ["omahaLimpReraiseVsIsoRaiser"]
+          "receipts": [
+            "omaha_limp_reraise_limped"
+          ],
+          "options": [
+            "omahaLimpReraiseVsIsoRaiser"
+          ]
         },
         {
-          "receipts": ["omaha_limp_reraise_reraised"],
-          "options": ["omahaLimpReraiseVsIsoRaiser"]
+          "receipts": [
+            "omaha_limp_reraise_reraised"
+          ],
+          "options": [
+            "omahaLimpReraiseVsIsoRaiser"
+          ]
         }
       ]
     }
   ],
   "sameStepOrder": {
     "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet@holdem_flop_first_bet_priced_bet": {
-      "order": ["holdemFlopFirstBetIsPriced", "holdemBluffRollIsPricedOnPeople"],
+      "order": [
+        "holdemFlopFirstBetIsPriced",
+        "holdemBluffRollIsPricedOnPeople"
+      ],
       "why": "decidePostflop: two separate sites whose receipts both report the final bet (no option-off decision passed): the flop first-bet pricing runs at the flop opening site, the bluff roll at the later bluff site; source order."
     },
     "server/src/engine/HorseLogic.ts#holdem_river_people_bluff_bet@holdem_river_people_bluff_bet": {
@@ -495,7 +608,10 @@
       "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_size_elasticity_changed@omaha_bet_size_elasticity_changed": {
-      "order": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"],
+      "order": [
+        "omahaBetSizeReadsFoldElasticity",
+        "omahaSeatRelativeAggressionIsPriced"
+      ],
       "why": "legs of one computation in decidePostflop / decidePreflopV7Glue (size elasticity and seat-relative aggression both re-price one wager): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
     },
     "server/src/engine/HorseLogic.ts#omaha_facing_bet_equity_call@omaha_four_way_plus_river_bluff_priced_on_blockers": {
@@ -516,7 +632,10 @@
       "why": "omahaRiverOpeningBetRule (HorseOmahaRiverOpeningBet.ts evaluate): the in-position value bet is placed first; then the bluff verdict: the blocker bluff (kind 'bluff', bluffBest) is placed before the people-folds math leg (kind 'bluff_math'), so where both qualify the receipt and the bet are the blocker option's. Recency and size elasticity are not alternatives: they re-price the same evaluation (their receipts compare the evaluation without them)."
     },
     "server/src/engine/HorseLogic.ts#omaha_own_record_recency_changed#2@omaha_own_record_recency_changed": {
-      "order": ["omahaOwnRecordIsRecencyWeighted", "omahaRaiseFoldIsPeopleMeasured"],
+      "order": [
+        "omahaOwnRecordIsRecencyWeighted",
+        "omahaRaiseFoldIsPeopleMeasured"
+      ],
       "why": "legs of one computation in the flop raise rule (own-record recency and people-measured raise-fold both feed its fold price): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
     },
     "server/src/engine/HorseLogic.ts#omaha_own_record_recency_changed@omaha_own_record_recency_changed#1": {
@@ -588,6 +707,20 @@
       "full": true,
       "evidence": "riverrange24 + dead24 (2026-12-21): telemetry omaha_river_bluff_priced_on_range 34-198 a day Nov 27-Dec 3, none Dec 4-21 (people-folds ON Dec 3 4:22 PM CST); person-hand receipts 12, last Dec 3 1:55 PM; cross-build replay (live switches, 34,254 decisions) range ON vs OFF 0 differences, with people-folds OFF 16 differences; guard replay Dec 14-17 (5,142 people-hand nodes): of 6 nodes where people-folds bet, the range option makes the same bet in 2 when people-folds is off",
       "measuredAt": "2026-12-21"
+    },
+    {
+      "first": "omahaFacingBetEv",
+      "then": "omahaRiverMediumBetStrongHandCalls",
+      "spot": "PLO4/PLO5 cash river, a fold of two pair or better facing a 40-70% pot opening bet: the medium-bet call stands aside whenever the facing-bet EV answers the spot",
+      "full": false,
+      "evidence": "dead24 (2026-12-21): its receipts fired 1-11 a day Nov 15-20 and never since (FacingBetEv ON Nov 19 11:10 PM); cross-build replay (live switches, 34,254 decisions): medium-bet OFF vs live 2 differences (PLO5 cash river call>fold, spots FacingBetEv leaves unanswered in the harness), with FacingBetEv OFF 22 differences at 28 receipt nodes",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "omahaRiverMediumBetStrongHandCalls",
+        "text": "if (omahaFacingBetEvOf(player, gs, opts) !== null) return decision;"
+      }
     }
   ]
 }

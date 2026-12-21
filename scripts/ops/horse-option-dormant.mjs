@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readActedReceiptsTable, readDeclaredHorseOptions } from './horse-option-declarations.mjs';
 import {
+  ACTIVITY_RECEIPTS_FILE,
   DEFAULT_DAYS,
   ON_OPTIONS_SQL,
   dormantReport,
@@ -27,6 +28,15 @@ import { readReceiptRegistry } from './horse-live-options-report-lib.mjs';
 import { EXIT_FAILED, EXIT_USAGE, reportExit } from './ops-report-exit-codes.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** The activity receipts declared for options whose acted receipts do not show them acting ({} when absent). */
+export function readActivityReceipts(root = ROOT) {
+  try {
+    return JSON.parse(readFileSync(join(root, ACTIVITY_RECEIPTS_FILE), 'utf8')).options ?? {};
+  } catch {
+    return {};
+  }
+}
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 export function parseArgs(argv) {
@@ -67,7 +77,8 @@ export function readBundle({ query, untilMs, days, root = ROOT }) {
   const options = query(ON_OPTIONS_SQL);
   const receipts = ownReceipts(
     readActedReceiptsTable(root),
-    options.map((o) => o.option)
+    options.map((o) => o.option),
+    readActivityReceipts(root)
   );
   let telemetry = null;
   try {
@@ -138,7 +149,8 @@ export function run(
   }
   const receipts = ownReceipts(
     readActedReceiptsTable(root),
-    bundle.options.map((x) => x.option)
+    bundle.options.map((x) => x.option),
+    readActivityReceipts(root)
   );
   const rep = dormantReport({
     bundle,

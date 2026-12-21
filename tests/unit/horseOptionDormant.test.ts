@@ -13,7 +13,9 @@ import {
   personReceiptsSql,
   telemetrySql,
 } from '../../scripts/ops/horse-option-dormant-lib.mjs';
-import { run } from '../../scripts/ops/horse-option-dormant.mjs';
+import { readActivityReceipts, run } from '../../scripts/ops/horse-option-dormant.mjs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 const UNTIL = Date.parse('2026-12-21T06:00:00Z');
 const PF = 'omahaRiverBluffIsPricedOnPeopleFolds';
@@ -157,5 +159,63 @@ describe('the CLI exit codes', () => {
         },
       })
     ).toBe(70);
+  });
+});
+
+describe('the activity receipts the report also reads', () => {
+  const ROOT = resolve(__dirname, '../..');
+  const activity = readActivityReceipts(ROOT) as Record<string, { keys: string[]; why: string }>;
+  const engineText = (() => {
+    const out: string[] = [];
+    const walk = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (n.endsWith('.ts') && !n.includes('.test.')) out.push(readFileSync(p, 'utf8'));
+      }
+    };
+    walk(join(ROOT, 'server/src/engine'));
+    return out.join('\n');
+  })();
+  it('names registered options, each key a receipt the engine fires, each with its reason', () => {
+    const switchRows = JSON.parse(
+      readFileSync(join(ROOT, 'docs/horse-option-switch-state.json'), 'utf8')
+    ).rows;
+    expect(Object.keys(activity).length).toBeGreaterThan(0);
+    for (const [o, x] of Object.entries(activity)) {
+      expect(Object.hasOwn(switchRows, o), `${o} has no switch row`).toBe(true);
+      expect(x.why.length, o).toBeGreaterThan(20);
+      for (const k of x.keys)
+        expect(
+          engineText.includes(`'${k}'`),
+          `${o}: ${k} is fired nowhere in server/src/engine`
+        ).toBe(true);
+    }
+  });
+  it('an activity receipt makes an option ACTIVE that its acted receipts alone call NOT ACTED', () => {
+    const acted2 = { optStyle: { keys: ['opt_style_changed_action_seen'] } };
+    const b = {
+      ...bundle,
+      options: [{ option: 'optStyle', on_at: null }],
+      telemetry: [{ feature: 'opt_style_seen', last_day: '2026-12-20', n_window: 500 }],
+      person: [],
+      perHandOptions: [],
+    };
+    const plain = dormantReport({
+      bundle: b,
+      receipts: ownReceipts(acted2, ['optStyle']),
+      preemption: null,
+      days: 14,
+      untilMs: UNTIL,
+    });
+    const withActivity = dormantReport({
+      bundle: b,
+      receipts: ownReceipts(acted2, ['optStyle'], { optStyle: { keys: ['opt_style_seen'] } }),
+      preemption: null,
+      days: 14,
+      untilMs: UNTIL,
+    });
+    expect(plain.rows[0].verdict).toBe('NOT ACTED');
+    expect(withActivity.rows[0].verdict).toBe('ACTIVE');
   });
 });

@@ -279,11 +279,20 @@ def pair_counts(rows, norm, maj):
     return out if seen else None
 
 
-def split_by_seeds(hands, rows):
-    """the disagreeing hands -> (mixed, unanimous): a hand is mixed when the ON arm's seeds split at one of its nodes."""
+def split_by_seeds(hands, rows, acted=lambda r: False, norm=lambda k: k):
+    """the disagreeing hands -> (mixed, unanimous). Only the nodes that matter are read: on a street where the option
+    acted somewhere in the job (ON arm), a node where the ON arm plays other than the live hand recorded, where the
+    option acted, or where the seeds split and one of them plays other than the live hand. A hand is mixed when the ON
+    arm's seeds split at such a node (the action is drawn at random there: a replay cannot follow the live draw), and
+    unanimous otherwise (every seed plays the same there, so the replay's inputs differ from what the live worker held)."""
+    streets = {r.get('street') for r in rows if acted(r)}
     mixed = set()
     for r in rows:
-        if r.get('hand') in hands and len(((r.get('arms') or {}).get('on') or {}).get('kinds') or {}) > 1: mixed.add(r['hand'])
+        if r.get('hand') not in hands or (streets and r.get('street') not in streets): continue
+        kinds = ((r.get('arms') or {}).get('on') or {}).get('kinds') or {}
+        if len(kinds) < 2: continue
+        rec = norm(r.get('recorded'))
+        if any(norm(k) != rec for k in kinds) or acted(r): mixed.add(r['hand'])
     return sorted(mixed), sorted(set(hands) - mixed)
 
 
@@ -590,9 +599,10 @@ def value(a):
         res['verdict'] = dict(status='JUDGED', reason=rc['reason'])
     else:
         dis = set(rc.get('live_only') or []) | set(rc.get('replay_only') or []) | set(rc.get('wrong_action') or [])
-        mixed, unan = split_by_seeds(dis, JR)
+        _acted = lambda r: any(x in akeys or (apref and x.startswith(apref)) for x in ((r['arms'].get('on') or {}).get('receipts') or []))
+        mixed, unan = split_by_seeds(dis, JR, _acted, lambda k: {'bet': 'raise', 'allin': 'all_in'}.get(str(k), str(k)))
         why = (f"{rc['reason']}; of the {len(dis)} disagreeing hands in the job, {len(mixed)} have a node the replay's seeds split on "
-               f"(the decision mixes at random upstream of the option: a replay cannot follow the live draw) and {len(unan)} are the same on every seed "
+               f"at the node that matters (the action is drawn at random there: a replay cannot follow the live draw) and {len(unan)} are the same on every seed there "
                f"(the option's inputs in the replay differ from what the live worker held)") if dis else rc['reason']
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=why, mixed_hands=mixed, unanimous_hands=unan)
     lines.append(f"  VERDICT: {res['verdict']['status']}: {res['verdict']['reason']}")
@@ -674,7 +684,13 @@ def selftest():
     pc = pair_counts(rows, nm, mj)
     assert pc == dict(pair_changed=3, fallback_changed=1, covered=1, covered_hands=['c']), pc
     assert pair_counts([{'hand': 'a', 'arms': {'off': arm('check'), 'on': arm('raise')}}], nm, mj) is None
-    assert split_by_seeds({'a', 'b'}, [{'hand': 'a', 'arms': {'on': {'kinds': {'raise': 2, 'check': 1}}}}, {'hand': 'b', 'arms': {'on': arm('check')}}]) == (['a'], ['b'])
+    # only the option's streets are read, and a split there counts only where a seed plays other than the live hand
+    ac = lambda r: 'k' in (r['arms']['on'].get('receipts') or [])
+    rs = [{'hand': 'a', 'street': 'river', 'recorded': 'raise', 'arms': {'on': {'kinds': {'raise': 2, 'check': 1}}}},
+          {'hand': 'b', 'street': 'river', 'recorded': 'raise', 'arms': {'on': arm('check')}},
+          {'hand': 'c', 'street': 'preflop', 'recorded': 'call', 'arms': {'on': {'kinds': {'call': 2, 'fold': 1}}}},
+          {'hand': 'd', 'street': 'river', 'recorded': 'check', 'arms': {'on': {'kinds': {'raise': 3}, 'receipts': ['k']}}}]
+    assert split_by_seeds({'a', 'b', 'c', 'd'}, rs, ac) == (['a'], ['b', 'c', 'd']), split_by_seeds({'a', 'b', 'c', 'd'}, rs, ac)
     print('selftest ok')
 
 

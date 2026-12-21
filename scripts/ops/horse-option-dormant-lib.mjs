@@ -38,19 +38,23 @@ export const ON_OPTIONS_SQL = `SELECT s.option, (SELECT max(a.changed_at) FROM p
   WHERE a.option = s.option AND a.new_state = 'on') AS on_at FROM public.ca_horse_style_switch s WHERE s.state = 'on' ORDER BY s.option`;
 
 /**
- * Each option's acted receipts (keys and prefixes) and, of its keys, those another option also lists (`shared`): a
- * shared key counts for both, and the row says when only shared keys fired.
+ * Each option's acted receipts (keys and prefixes) plus its activity receipts (docs/horse-option-activity-receipts.json:
+ * receipts that show an option acting whose acted receipts do not), and, of its keys, those another option also lists
+ * (`shared`): a shared key counts for both, and the row says when only shared keys fired.
  */
-export function ownReceipts(actedTable, options) {
+export const ACTIVITY_RECEIPTS_FILE = 'docs/horse-option-activity-receipts.json';
+export function ownReceipts(actedTable, options, activity = {}) {
   const owners = new Map();
   for (const [o, x] of Object.entries(actedTable))
     for (const k of x?.keys ?? []) owners.set(k, [...(owners.get(k) ?? []), o]);
   const out = {};
   for (const o of options) {
     const x = actedTable[o];
-    const keys = [...(x?.keys ?? [])];
+    const extra = activity?.[o]?.keys ?? [];
+    const keys = [...new Set([...(x?.keys ?? []), ...extra])];
     out[o] = {
       keys,
+      activity: [...extra],
       prefixes: [...(x?.prefixes ?? [])],
       shared: keys.filter((k) => (owners.get(k) ?? []).length > 1),
       source: x?.source ?? 'unregistered',

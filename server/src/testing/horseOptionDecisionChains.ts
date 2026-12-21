@@ -323,7 +323,31 @@ export interface PreemptionRecord {
     full: boolean;
     evidence: string;
     measuredAt: string;
+    /** 'chain' (default): `first` is an earlier step of a decision chain. 'defers': `then`'s own rule stands aside
+     *  whenever `first` answers the spot; `site` names that rule (a function) and the text in it that stands aside. */
+    how?: 'chain' | 'defers';
+    site?: { file: string; function: string; text: string };
   }>;
+}
+
+/** The source text of a named function (declaration or const arrow) in a file, or null. */
+export function functionText(file: string, text: string, name: string): string | null {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  let found: string | null = null;
+  const visit = (n: ts.Node): void => {
+    if (found !== null) return;
+    if (ts.isFunctionDeclaration(n) && n.name?.text === name) found = n.getText(sf);
+    else if (
+      ts.isVariableDeclaration(n) &&
+      ts.isIdentifier(n.name) &&
+      n.name.text === name &&
+      n.initializer
+    )
+      found = n.initializer.getText(sf);
+    else ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /** Every engine source file (server/src/engine, recursive), tests and test support left out. */
@@ -411,7 +435,8 @@ export function multiOptionSteps(
  */
 export function recordProblems(
   record: PreemptionRecord,
-  chains: readonly DecisionChain[]
+  chains: readonly DecisionChain[],
+  readSource: (file: string) => string | null = () => null
 ): string[] {
   const p: string[] = [];
   if (record.schema !== PREEMPTION_SCHEMA)
@@ -438,11 +463,26 @@ export function recordProblems(
   for (const id of Object.keys(record.sameStepOrder ?? {}))
     if (!ids.has(id)) p.push(`sameStepOrder names ${id}, which is no longer a multi-option step`);
   for (const e of record.preemptions ?? []) {
-    const o = orderOf(chains, record.sameStepOrder ?? {}, e.first, e.then);
-    if (o !== -1)
-      p.push(
-        `declared pre-emption ${e.first} -> ${e.then}: the source ${o === 0 ? 'puts them on no common chain' : 'has them the other way round'}`
-      );
+    if (e.how === 'defers') {
+      const src = e.site ? readSource(e.site.file) : null;
+      const body = src !== null && e.site ? functionText(e.site.file, src, e.site.function) : null;
+      const flat = (x: string): string => x.replace(/\s+/g, ' ');
+      if (!e.site) p.push(`declared pre-emption ${e.first} -> ${e.then} (defers) names no site`);
+      else if (body === null)
+        p.push(
+          `declared pre-emption ${e.first} -> ${e.then}: no function ${e.site.function} in ${e.site.file}`
+        );
+      else if (!flat(body).includes(flat(e.site.text)))
+        p.push(
+          `declared pre-emption ${e.first} -> ${e.then}: ${e.site.function} no longer stands aside with "${e.site.text}"`
+        );
+    } else {
+      const o = orderOf(chains, record.sameStepOrder ?? {}, e.first, e.then);
+      if (o !== -1)
+        p.push(
+          `declared pre-emption ${e.first} -> ${e.then}: the source ${o === 0 ? 'puts them on no common chain' : 'has them the other way round'}`
+        );
+    }
     if (!e.evidence || !e.measuredAt)
       p.push(`declared pre-emption ${e.first} -> ${e.then} needs its evidence and measuredAt`);
   }
