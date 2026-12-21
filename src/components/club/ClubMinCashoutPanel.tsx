@@ -1,13 +1,13 @@
 /**
  * ===========================================================================
- *  CLUB SETTINGS - MINIMUM CASH OUT, COOLDOWN & AUDIT TRAIL
+ *  CLUB SETTINGS - MINIMUM CASH OUT, COOLDOWN, RISK CAPS, PRESETS & AUDIT
  * ===========================================================================
  *
  * The Midway Union standard minimum cashout is 50 chips, inherited by every
  * club in the union. A club's owner, co-owner or admin may set a custom
- * minimum cashout for their club (or 0 for no minimum), reset back to the
- * union/platform standard, configure a cashout cooldown in hours (0..168),
- * and inspect recent audit history. The database owns authority and enforcement.
+ * minimum cashout, cashout cooldown hours (0..168), club overrides for max
+ * cashout per request / daily cap / stale auto-return TTL, per-campaign promo
+ * presets, and inspect recent audit history. The database owns authority.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -24,11 +24,62 @@ import {
   type CashoutSettingsAuditEntry,
   type ClubMinCashoutSetting,
 } from '../../lib/clubMinCashout';
+import {
+  parseAutoExpireHoursInput,
+  parseCashoutCapInput,
+  readClubEffectiveCashoutCaps,
+  setClubCashoutRiskControls,
+  type ClubEffectiveCashoutCaps,
+} from '../../services/CashoutSettingsService';
+import {
+  PROMO_PRESET_KEYS,
+  readPromoCampaignPresets,
+  savePromoCampaignPreset,
+  type PromoCampaignPresetsSnapshot,
+} from '../../services/PromoOperatorAnalyticsService';
 
-function formatAuditChangeValue(entry: CashoutSettingsAuditEntry, val: number | null): string {
+function formatAuditChangeLabel(key: CashoutSettingsAuditEntry['settingKey']): string {
+  switch (key) {
+    case 'cashout_cooldown_hours':
+      return 'Cash-Out Cooldown';
+    case 'max_cashout_per_request':
+      return 'Max Cash Out Per Request';
+    case 'max_daily_cashout':
+      return 'Max Daily Cash Out';
+    case 'cashout_auto_expire_hours':
+      return 'Stale Auto-Return TTL';
+    case 'cashout_union_rescue_escalate':
+      return 'Union Rescue Escalation';
+    case 'promo_campaign_presets':
+      return 'Promo Campaign Preset';
+    default:
+      return 'Minimum Cash Out';
+  }
+}
+
+function formatAuditChangeValue(
+  entry: CashoutSettingsAuditEntry,
+  val: number | null,
+  raw?: unknown
+): string {
+  if (
+    entry.settingKey === 'promo_campaign_presets' ||
+    entry.settingKey === 'cashout_union_rescue_escalate'
+  ) {
+    if (raw === null || raw === undefined) return 'Unset';
+    return typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
+  }
   if (entry.settingKey === 'cashout_cooldown_hours') {
     if (val === null || val === 0) return 'No Cooldown (0h)';
     return `${val}h`;
+  }
+  if (entry.settingKey === 'cashout_auto_expire_hours') {
+    if (val === null || val === 0) return 'Disabled (0h)';
+    return `${val}h`;
+  }
+  if (entry.settingKey === 'max_cashout_per_request' || entry.settingKey === 'max_daily_cashout') {
+    if (val === null || val === 0) return 'Unlimited (0)';
+    return `${formatWalletChips(val)} Chips`;
   }
   if (val === null) return 'Standard';
   if (val === 0) return 'No Minimum (0)';
@@ -46,6 +97,23 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
   const [cooldownError, setCooldownError] = useState<string | null>(null);
   const [cooldownBusy, setCooldownBusy] = useState(false);
 
+  // Phase 2 Track B: Club Cash-Out Risk Controls Overrides
+  const [caps, setCaps] = useState<ClubEffectiveCashoutCaps | null>(null);
+  const [maxPerReqText, setMaxPerReqText] = useState('');
+  const [maxDailyText, setMaxDailyText] = useState('');
+  const [autoExpireText, setAutoExpireText] = useState('');
+  const [capsBusy, setCapsBusy] = useState(false);
+  const [capsError, setCapsError] = useState<string | null>(null);
+
+  // Phase 2 Track B: Club Per-Campaign Promo Presets
+  const [presetsSnapshot, setPresetsSnapshot] = useState<PromoCampaignPresetsSnapshot | null>(null);
+  const [selectedPresetKey, setSelectedPresetKey] = useState<string>('freeroll');
+  const [profitMultText, setProfitMultText] = useState('2');
+  const [principalMultText, setPrincipalMultText] = useState('4');
+  const [expiryDaysText, setExpiryDaysText] = useState('30');
+  const [presetBusy, setPresetBusy] = useState(false);
+  const [presetError, setPresetError] = useState<string | null>(null);
+
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<CashoutSettingsAuditEntry[]>([]);
@@ -56,21 +124,57 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
     setInputError(null);
     setCooldownText('0');
     setCooldownError(null);
+    setCaps(null);
+    setMaxPerReqText('');
+    setMaxDailyText('');
+    setAutoExpireText('');
+    setCapsError(null);
+    setPresetsSnapshot(null);
+    setPresetError(null);
     setAuditOpen(false);
     setAuditEntries([]);
     if (!clubId) return;
     let cancelled = false;
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc('fn_club_min_cashout_setting', {
-          p_club_id: clubId,
-        });
+        const [{ data, error }, loadedCaps, loadedPresets] = await Promise.all([
+          supabase.rpc('fn_club_min_cashout_setting', { p_club_id: clubId }),
+          readClubEffectiveCashoutCaps(clubId),
+          readPromoCampaignPresets('club', clubId),
+        ]);
         if (cancelled) return;
         const parsed = error ? null : parseClubMinCashoutSetting(data);
         setSetting(parsed);
         if (parsed) {
           setInputText(String(parsed.minCashout));
           setCooldownText(String(parsed.cashoutCooldownHours ?? 0));
+        }
+        if (loadedCaps) {
+          setCaps(loadedCaps);
+          setMaxPerReqText(
+            loadedCaps.clubMaxCashoutPerRequest !== null
+              ? String(loadedCaps.clubMaxCashoutPerRequest)
+              : String(loadedCaps.maxCashoutPerRequest)
+          );
+          setMaxDailyText(
+            loadedCaps.clubMaxDailyCashout !== null
+              ? String(loadedCaps.clubMaxDailyCashout)
+              : String(loadedCaps.maxDailyCashout)
+          );
+          setAutoExpireText(
+            loadedCaps.clubCashoutAutoExpireHours !== null
+              ? String(loadedCaps.clubCashoutAutoExpireHours)
+              : String(loadedCaps.cashoutAutoExpireHours)
+          );
+        }
+        if (loadedPresets) {
+          setPresetsSnapshot(loadedPresets);
+          const p = loadedPresets.presets.freeroll;
+          if (p) {
+            setProfitMultText(String(p.profitMultiplier));
+            setPrincipalMultText(String(p.principalMultiplier));
+            setExpiryDaysText(String(p.expiryDays));
+          }
         }
       } catch {
         if (!cancelled) setSetting(null);
@@ -80,6 +184,15 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
       cancelled = true;
     };
   }, [clubId]);
+
+  const handleSelectPresetKey = (nextKey: string) => {
+    setSelectedPresetKey(nextKey);
+    setPresetError(null);
+    const p = presetsSnapshot?.presets[nextKey];
+    setProfitMultText(String(p?.profitMultiplier ?? 2));
+    setPrincipalMultText(String(p?.principalMultiplier ?? 4));
+    setExpiryDaysText(String(p?.expiryDays ?? 30));
+  };
 
   const loadAudit = useCallback(async () => {
     if (!clubId) return;
@@ -196,6 +309,107 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
       return;
     }
     void applyCooldown(parsed.hours);
+  };
+
+  const applyRiskControls = async (resetToStandard = false) => {
+    if (!clubId || capsBusy) return;
+    let payload: {
+      maxPerRequest: number | null;
+      maxDaily: number | null;
+      autoExpireHours: number | null;
+    };
+    if (resetToStandard) {
+      payload = { maxPerRequest: null, maxDaily: null, autoExpireHours: null };
+    } else {
+      const pReq = parseCashoutCapInput(maxPerReqText);
+      if (!pReq.ok) {
+        setCapsError(pReq.error);
+        return;
+      }
+      const pDaily = parseCashoutCapInput(maxDailyText);
+      if (!pDaily.ok) {
+        setCapsError(pDaily.error);
+        return;
+      }
+      const pTtl = parseAutoExpireHoursInput(autoExpireText);
+      if (!pTtl.ok) {
+        setCapsError(pTtl.error);
+        return;
+      }
+      payload = {
+        maxPerRequest: pReq.amount,
+        maxDaily: pDaily.amount,
+        autoExpireHours: pTtl.hours,
+      };
+    }
+    setCapsBusy(true);
+    setCapsError(null);
+    try {
+      const res = await setClubCashoutRiskControls(clubId, payload);
+      if (!res.ok) {
+        setCapsError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      setCaps(res.caps);
+      setMaxPerReqText(String(res.caps.maxCashoutPerRequest));
+      setMaxDailyText(String(res.caps.maxDailyCashout));
+      setAutoExpireText(String(res.caps.cashoutAutoExpireHours));
+      masterBus.emit('CLUB_SETTINGS_UPDATED', { clubId });
+      toast.success(
+        resetToStandard
+          ? 'Club Risk Controls Reset To Union Standard'
+          : 'Club Cash-Out Risk Controls Saved'
+      );
+      if (auditOpen) void loadAudit();
+    } finally {
+      setCapsBusy(false);
+    }
+  };
+
+  const handleSavePreset = async () => {
+    if (!clubId || presetBusy) return;
+    const profit = Number(profitMultText);
+    const principal = Number(principalMultText);
+    const expiry = Number(expiryDaysText);
+    if (!Number.isFinite(profit) || profit < 1 || profit > 6) {
+      setPresetError('Profit Multiplier Must Be Between 1x And 6x.');
+      return;
+    }
+    if (!Number.isFinite(principal) || principal < 2 || principal > 8) {
+      setPresetError('Principal Multiplier Must Be Between 2x And 8x.');
+      return;
+    }
+    if (principal < profit) {
+      setPresetError('Principal Multiplier Must Be Greater Than Or Equal To Profit Multiplier.');
+      return;
+    }
+    if (!Number.isInteger(expiry) || expiry < 7 || expiry > 90) {
+      setPresetError('Expiry Window Must Be Between 7 And 90 Days.');
+      return;
+    }
+    setPresetBusy(true);
+    setPresetError(null);
+    try {
+      const res = await savePromoCampaignPreset(
+        'club',
+        clubId,
+        selectedPresetKey,
+        profit,
+        principal,
+        expiry
+      );
+      if (!res.ok) {
+        setPresetError(res.error);
+        toast.error(res.error);
+        return;
+      }
+      setPresetsSnapshot(res.snapshot);
+      toast.success(`Saved Club ${selectedPresetKey} Promo Preset`);
+      if (auditOpen) void loadAudit();
+    } finally {
+      setPresetBusy(false);
+    }
   };
 
   if (!clubId || !setting) return null;
@@ -345,6 +559,188 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
       )}
 
       {setting.canEdit && (
+        <div
+          style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}
+          data-testid="club-risk-controls-section"
+        >
+          <div className="toggle-row">
+            <div className="toggle-info">
+              <span className="toggle-label">Max Cash-Out Caps & Stale Auto-Return TTL</span>
+              <span className="toggle-desc" data-testid="club-risk-controls-current">
+                {caps
+                  ? `Max/Req ${caps.maxCashoutPerRequest > 0 ? formatWalletChips(caps.maxCashoutPerRequest) : 'Unlimited'} | Daily ${caps.maxDailyCashout > 0 ? formatWalletChips(caps.maxDailyCashout) : 'Unlimited'} | Auto-Return ${caps.cashoutAutoExpireHours > 0 ? `${caps.cashoutAutoExpireHours}h` : 'Off'} (${caps.source === 'club' ? 'Club Override' : caps.source === 'union_default' ? 'Union Standard' : 'Default'})`
+                  : 'Unlimited Caps | Auto-Return Off'}
+              </span>
+            </div>
+          </div>
+          <div className="form-group" style={{ marginTop: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Max Per Request
+                <input
+                  data-testid="club-max-per-request-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={maxPerReqText}
+                  disabled={capsBusy}
+                  onChange={(e) => {
+                    setMaxPerReqText(e.target.value);
+                    if (capsError) setCapsError(null);
+                  }}
+                  placeholder="0"
+                  style={{ maxWidth: 120 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Max Daily (24h)
+                <input
+                  data-testid="club-max-daily-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={maxDailyText}
+                  disabled={capsBusy}
+                  onChange={(e) => {
+                    setMaxDailyText(e.target.value);
+                    if (capsError) setCapsError(null);
+                  }}
+                  placeholder="0"
+                  style={{ maxWidth: 120 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Auto-Return TTL (h)
+                <input
+                  data-testid="club-auto-expire-hours-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={autoExpireText}
+                  disabled={capsBusy}
+                  onChange={(e) => {
+                    setAutoExpireText(e.target.value);
+                    if (capsError) setCapsError(null);
+                  }}
+                  placeholder="0"
+                  style={{ maxWidth: 100 }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-save-settings"
+                data-testid="club-risk-controls-save"
+                disabled={capsBusy}
+                onClick={() => void applyRiskControls(false)}
+              >
+                {capsBusy ? 'Saving...' : 'Save Caps & TTL'}
+              </button>
+              {caps?.source === 'club' && (
+                <button
+                  type="button"
+                  className="btn-discard-settings"
+                  data-testid="club-risk-controls-reset"
+                  disabled={capsBusy}
+                  onClick={() => void applyRiskControls(true)}
+                >
+                  Use Union Standard
+                </button>
+              )}
+            </div>
+            {capsError && (
+              <small className="form-hint form-hint--error" role="alert">
+                {capsError}
+              </small>
+            )}
+          </div>
+        </div>
+      )}
+
+      {setting.canEdit && (
+        <div
+          style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}
+          data-testid="club-promo-presets-section"
+        >
+          <div className="toggle-row">
+            <div className="toggle-info">
+              <span className="toggle-label">Per-Campaign Promo Multiplier & Expiry Presets</span>
+              <span className="toggle-desc">
+                Override Play-Through Multipliers (1-6x Profit, 2-8x Principal) And Expiry Days
+                (7-90d).
+              </span>
+            </div>
+          </div>
+          <div className="form-group" style={{ marginTop: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Campaign
+                <select
+                  data-testid="club-preset-key-select"
+                  value={selectedPresetKey}
+                  disabled={presetBusy}
+                  onChange={(e) => handleSelectPresetKey(e.target.value)}
+                  style={{ maxWidth: 150 }}
+                >
+                  {PROMO_PRESET_KEYS.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Profit (1-6x)
+                <input
+                  data-testid="club-preset-profit-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={profitMultText}
+                  disabled={presetBusy}
+                  onChange={(e) => setProfitMultText(e.target.value)}
+                  style={{ maxWidth: 80 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Principal (2-8x)
+                <input
+                  data-testid="club-preset-principal-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={principalMultText}
+                  disabled={presetBusy}
+                  onChange={(e) => setPrincipalMultText(e.target.value)}
+                  style={{ maxWidth: 90 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                Expiry (7-90d)
+                <input
+                  data-testid="club-preset-expiry-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={expiryDaysText}
+                  disabled={presetBusy}
+                  onChange={(e) => setExpiryDaysText(e.target.value)}
+                  style={{ maxWidth: 80 }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-save-settings"
+                data-testid="club-preset-save"
+                disabled={presetBusy}
+                onClick={() => void handleSavePreset()}
+              >
+                {presetBusy ? 'Saving...' : 'Save Preset'}
+              </button>
+            </div>
+            {presetError && (
+              <small className="form-hint form-hint--error" role="alert">
+                {presetError}
+              </small>
+            )}
+          </div>
+        </div>
+      )}
+
+      {setting.canEdit && (
         <div style={{ marginTop: 12 }}>
           <button
             type="button"
@@ -376,11 +772,9 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
                     >
                       <span>
                         <strong>{entry.actorName}</strong> changed{' '}
-                        {entry.settingKey === 'cashout_cooldown_hours'
-                          ? 'Cash-Out Cooldown'
-                          : 'Minimum Cash Out'}{' '}
-                        From {formatAuditChangeValue(entry, entry.oldValue)} to{' '}
-                        {formatAuditChangeValue(entry, entry.newValue)}
+                        {formatAuditChangeLabel(entry.settingKey)} From{' '}
+                        {formatAuditChangeValue(entry, entry.oldValue, entry.oldRaw)} to{' '}
+                        {formatAuditChangeValue(entry, entry.newValue, entry.newRaw)}
                       </span>
                       <span style={{ opacity: 0.7 }}>
                         {new Date(entry.createdAt).toLocaleString()}
