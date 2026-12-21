@@ -25,7 +25,11 @@ describe('a club lobby surfaces pending KINGS CLUB ad offers cleanly', () => {
     expect(src).toContain("action: 'resend'");
     expect(src).toContain('Fix Email Typo');
     expect(src).toContain('Pick Poker Alias');
+    expect(src).toContain('Join KINGS CLUB');
     expect(src).toContain('Tap Redeem In Cashier Tickets.');
+    expect(src).toContain("masterBus.emit('BALANCE_UPDATED'");
+    expect(src).toContain('isWorldHubApiAvailable');
+    expect(src).toContain('json.autoUnlocked');
     expect(src).not.toMatch(/#f59e0b|#fcd34d|#f5c542/i);
     expect(src).not.toContain('\u2014');
   });
