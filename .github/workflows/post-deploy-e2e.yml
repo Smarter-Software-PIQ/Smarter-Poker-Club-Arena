@@ -2596,6 +2596,60 @@ jobs:
             e2e-report/
           retention-days: 3 # 2026-09-01 cost audit: reports are read same-day or never
 
+  # The sweep belongs to the client job that collects its receipts. GitHub
+  # may supersede a queued client while sibling jobs keep running. Wait here
+  # once per run, outside the production environment and the browser budgets.
+  # This dependency reads only its own attempt and has no deployment rights.
+  sweep-consumer:
+    needs: [publication-gate, certification-cleanup-safety]
+    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Confirm this run owns the client browser sweep
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    # One active client can hold its group for up to 150 minutes.
+    timeout-minutes: 160
+    outputs:
+      active: ${{ steps.consumer.outputs.active }}
+    steps:
+      - name: Require this attempt's running client before creating sweep accounts
+        id: consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          route="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+          # The collector waits on these shards. Never wait for its completion.
+          # An absent, unreadable or ambiguous response grants no access.
+          deadline=$((SECONDS + 155 * 60))
+          errors=0
+          while (( SECONDS < deadline )); do
+            if state=$(gh api "$route" | jq -er --arg id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '
+              [.jobs[] | select(.name == "Client browser verification")] |
+              if length != 1 then error("missing or duplicate client")
+              else .[0] | .status as $status |
+                if (.run_id|tostring) != $id or (.run_attempt|tostring) != $attempt then error("wrong client attempt")
+                elif .status == "completed" then "closed"
+                elif .status == "in_progress" and (.runner_id|type) == "number" and .runner_id > 0 then "active"
+                elif (["queued","pending","waiting","requested","in_progress"] | index($status)) != null then "queued"
+                else error("unknown client state") end
+              end'); then
+              errors=0
+              case "$state" in
+                active) echo "active=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+                closed) echo "Client finished or was superseded without a waiting collector."; exit 0 ;;
+                queued) ;;
+                *) exit 1 ;;
+              esac
+            else
+              errors=$((errors + 1))
+              if (( errors >= 3 )); then echo "::error::Cannot identify the client for this attempt."; exit 1; fi
+            fi
+            sleep 30
+          done
+          echo "::error::The client never acquired its production slot."
+          exit 1
+
   # ───────────────────────────────────────────────────────────────────────────
   # THE SWEEP RUNS AS PARALLEL SHARDS (2026-12-17).
   #
@@ -2625,8 +2679,8 @@ jobs:
   # live read and closes after the merge.
   # ───────────────────────────────────────────────────────────────────────────
   production-e2e-sweep-shard:
-    needs: [publication-gate, certification-cleanup-safety]
-    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    needs: [publication-gate, certification-cleanup-safety, sweep-consumer]
+    if: needs.publication-gate.outputs.should_run == 'true' && needs.publication-gate.outputs.natural_addon != 'true' && needs.publication-gate.outputs.natural_board_reveal != 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && needs.sweep-consumer.outputs.active == 'true'
     name: Client browser sweep shard ${{ matrix.shard }} of 4
     runs-on: ubuntu-24.04
     environment: ci-main
