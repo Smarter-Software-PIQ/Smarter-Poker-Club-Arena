@@ -26,6 +26,8 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { retryFetch } from '../utils/retryFetch';
 import { exportToCSV } from '../lib/export';
 import { resolveClubUUID } from '../utils/clubIdResolver';
+const isUUID = (value: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 import { fmt, fmtChips, timeAgo } from '../utils/format';
 import { isAuthzError } from '../utils/clubDashboard';
 import { adminRemovePlayerFromClubTables } from '../services/IntegrityActionService';
@@ -584,7 +586,7 @@ export default function AntiCheatPage() {
         }
       }
 
-      if (resolvedClub && isMounted) {
+      if (resolvedClub && isUUID(resolvedClub) && isMounted) {
         setClubId(resolvedClub);
         loadStats(resolvedClub);
       } else if (isMounted) {
