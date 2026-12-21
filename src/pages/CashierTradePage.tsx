@@ -550,7 +550,12 @@ async function readOriginalReceipts(saved: CashierTransferRecovery, current: () 
       throw new Error('Receipt Response Missing');
     // A promo funded ticket's receipt is its promo send row, read by the
     // same retry key through its own reader.
-    if (saved.kind === 'ticket' && saved.source === 'promo_wallet' && !saved.tournamentId) {
+    const promoTicket =
+      saved.kind === 'ticket' && saved.source === 'promo_wallet' && !saved.tournamentId;
+    if (promoTicket) {
+      // The generic reader only returns cash issues. A matching key here is
+      // a funding conflict, even if the promo lookup also finds a receipt.
+      if (data.tickets.length) throw new Error('Conflicting Ticket Funding Source');
       const { data: promoReceipts, error: promoReceiptsError } = await supabase.rpc(
         'fn_cashier_promo_ticket_receipts',
         {
@@ -562,7 +567,7 @@ async function readOriginalReceipts(saved: CashierTransferRecovery, current: () 
       if (promoReceiptsError) throw promoReceiptsError;
       if (!promoReceipts || !Array.isArray(promoReceipts.tickets))
         throw new Error('Receipt Response Missing');
-      data.tickets = [...data.tickets, ...promoReceipts.tickets];
+      data.tickets = promoReceipts.tickets;
     }
     for (const id of chunk) {
       const matches =
@@ -586,7 +591,7 @@ async function readOriginalReceipts(saved: CashierTransferRecovery, current: () 
         if (
           saved.kind === 'ticket' &&
           (!cashierLedgerUuid(matches[0].receipt.ticket_id) ||
-            !cashierTicketTransactionId(data, savedTicketKey(saved, id)))
+            !cashierTicketTransactionId(data, savedTicketKey(saved, id), promoTicket))
         )
           throw new Error('Incomplete Ticket Receipt');
         const transactionId = matches[0].receipt.transaction_id;
@@ -1430,7 +1435,12 @@ function CashierTradeWorkspace() {
     }
     const rows = Array.isArray(data) ? (data as { value: unknown }[]) : null;
     setHeldTicketCount(count ?? rows?.length ?? 0);
-    setHeldTicketValue(rows ? rows.reduce((sum, row) => sum + (Number(row.value) || 0), 0) : null);
+    // A capped REST page is not a total. The aggregate book supplies the full value.
+    setHeldTicketValue(
+      rows && (count == null || count === rows.length)
+        ? rows.reduce((sum, row) => sum + (Number(row.value) || 0), 0)
+        : null
+    );
     return true;
   }, [clubUuid, user?.id]);
 
@@ -2441,27 +2451,51 @@ function CashierTradeWorkspace() {
     try {
       // RLS already scopes reads; this narrows to the rows the viewer can ACT
       // on - tickets in their hand and tickets they issued.
-      const { data, error } = await supabase
-        .from('tournament_tickets')
-        .select('id, holder_id, issued_by, value, note, status, redemption_mode, created_at')
-        .eq('club_id', clubUuid)
-        .or(
-          `holder_id.eq.${sanitizePostgrestFilterValue(user.id)},issued_by.eq.${sanitizePostgrestFilterValue(user.id)}`
-        )
+      // Keep the recent history window, but never let closed or newer sent
+      // tickets push an actionable ticket out of the vault. Page by unique
+      // UUID, then restore chronological order for display.
+      const vault = () =>
+        supabase
+          .from('tournament_tickets')
+          .select('id, holder_id, issued_by, value, note, status, redemption_mode, created_at')
+          .eq('club_id', clubUuid)
+          .or(
+            `holder_id.eq.${sanitizePostgrestFilterValue(user.id)},issued_by.eq.${sanitizePostgrestFilterValue(user.id)}`
+          );
+      const { data: history, error } = await vault()
+        .in('status', ['cancelled', 'redeemed'])
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(100);
-      if (error) throw error;
+      if (error || !history) throw error || new Error('Ticket History Unavailable');
+      const data = [...history];
+      let cursor: string | undefined;
+      while (isMounted.current && seq === ticketSeqRef.current) {
+        let query = vault().eq('status', 'issued').order('id', { ascending: false }).limit(100);
+        if (cursor) query = query.lt('id', cursor);
+        const { data: active, error: activeError } = await query;
+        if (activeError || !active) throw activeError || new Error('Open Tickets Unavailable');
+        data.push(...active);
+        if (active.length < 100) break;
+        const next = cashierLedgerUuid(active[active.length - 1].id);
+        if (!next || (cursor && next >= cursor)) throw new Error('Invalid Ticket Cursor');
+        cursor = next;
+      }
+      if (!isMounted.current || seq !== ticketSeqRef.current) return false;
+      data.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       const ids = new Set<string>();
       for (const t of data || []) {
         if (t.holder_id) ids.add(t.holder_id as string);
         if (t.issued_by) ids.add(t.issued_by as string);
       }
       const names = new Map<string, string>();
-      if (ids.size > 0) {
+      const people = Array.from(ids);
+      for (let offset = 0; offset < people.length; offset += 75) {
+        if (!isMounted.current || seq !== ticketSeqRef.current) return false;
         const { data: profs, error: profilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
-          .in('id', Array.from(ids));
+          .in('id', people.slice(offset, offset + 75));
         if (profilesError) {
           complete = false;
           reportError(profilesError, 'CashierTradePage.ticketProfiles');
@@ -2488,10 +2522,7 @@ function CashierTradeWorkspace() {
           };
         })
       );
-      // The badge rides on the same read the tab just made.
-      const heldRows = (data || []).filter((t) => t.holder_id === user.id && t.status === 'issued');
-      setHeldTicketCount(heldRows.length);
-      setHeldTicketValue(heldRows.reduce((sum, t) => sum + (Number(t.value) || 0), 0));
+      // The full ticket book and the dedicated holder read own the badge.
       return complete;
     } catch (e) {
       reportError(e, 'CashierTradePage.loadTickets');
@@ -2513,8 +2544,8 @@ function CashierTradeWorkspace() {
       if (!isMounted.current || seq !== ticketBookSeqRef.current) return false;
       setTicketBook(book);
       if (book) {
-        // Server-side aggregate across all open tickets in this club (not
-        // capped by loadTickets's 100-row history window).
+        // An earlier capped holder read must not replace the aggregate.
+        ++heldTicketCountVersion.current;
         setHeldTicketCount(book.heldCount);
         setHeldTicketValue(book.heldValue);
       }
@@ -4037,7 +4068,11 @@ function CashierTradeWorkspace() {
           }
 
           for (const target of chunk) {
-            const result = cashierBatchAcknowledgement(envelope.results, target.userId);
+            const result = cashierBatchAcknowledgement(
+              envelope.results,
+              target.userId,
+              promoTicket
+            );
             if (result.outcome === 'Refused' && result.message === 'Transfer Failed') {
               // The batch rolled this item back. The photographed refusal was
               // inside the recorded maintenance freeze; name that authoritative
@@ -5131,7 +5166,7 @@ function CashierTradeWorkspace() {
               p_ticket_keys: [row.ticketKey],
             });
         if (error) throw error;
-        id = cashierTicketTransactionId(data, row.ticketKey);
+        id = cashierTicketTransactionId(data, row.ticketKey, promoTicket);
       }
       if (!isMounted.current || transferView.current !== view) return;
       if (!id) {
