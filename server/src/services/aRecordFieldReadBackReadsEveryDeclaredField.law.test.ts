@@ -19,15 +19,21 @@ import {
   HORSE_DECISION_RECORD_ENTRY_FIELDS,
   HORSE_DECISION_RECORD_FIELD_PRESENCE,
 } from '../engine/HorseDecisionRecord.js';
-// @ts-expect-error a plain .mjs ops script, no types
-import {
-  buildSql,
-  declaredFields,
-  judge,
-  RECORD_SOURCE,
-} from '../../../scripts/ops/horse-decision-record-readback.mjs';
 
 type Field = { field: string; presence: string };
+// a plain .mjs ops script with no type declarations: loaded through a path the type checker does not follow
+const READBACK: string = '../../../scripts/ops/horse-decision-record-readback.mjs';
+const { buildSql, declaredFields, judge, RECORD_SOURCE } = (await import(READBACK)) as {
+  buildSql: (fields: Field[], sinceMs: number, untilMs: number) => string;
+  declaredFields: (source: string) => Field[];
+  judge: (
+    fields: Field[],
+    counts: unknown,
+    opts?: { min?: number }
+  ) => { verdict: string; exit: number };
+  RECORD_SOURCE: string;
+};
+
 const source = readFileSync(resolve(__dirname, '../../..', RECORD_SOURCE), 'utf8');
 const fields = declaredFields(source) as Field[];
 
