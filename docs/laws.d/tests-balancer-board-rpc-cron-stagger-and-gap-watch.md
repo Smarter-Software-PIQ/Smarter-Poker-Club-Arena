@@ -1,0 +1,3 @@
+# tests/balancer-board-rpc-cron-stagger-and-gap-watch.law.test.ts
+
+Enforces Phase 2 database invariants: single-RTT `public.fn_ca_read_tournament_balancer_board(uuid)` service-role authorization and 5,000-row cap, producer-level humanisation and attributed entity deep-linking in `public.fn_ca_a_real_alert_reaches_the_owner()`, top offending table/tournament and dominant slow-phase attribution in `public.fn_ca_hand_gap_watch(timestamptz)`, off-`:00` cron de-collision of `sp_prune_hand_history_10m` and periodic maintenance jobs, and fail-closed 10-source `public.fn_ca_owner_page_kind` parity with World Hub's `OWNER_PAGE_ALERT_SOURCES`.
