@@ -154,27 +154,23 @@ export default function ArenaWorkspaceHeader({
   );
   return (
     <header className="arena-workspace-mast" data-mast={area} data-layout={layout}>
-      {!playerManagement && (
-        <div
-          className="arena-mast-panorama"
-          aria-hidden="true"
-          style={{
-            backgroundImage: `url(${panoramaSrc ?? import.meta.env.BASE_URL + 'images/' + scene[area]})`,
-          }}
-        />
+      {playerManagement ? (
+        <div className="arena-mast-split">{lettering}</div>
+      ) : (
+        <>
+          <div
+            className="arena-mast-panorama"
+            aria-hidden="true"
+            style={{
+              backgroundImage: `url(${panoramaSrc ?? import.meta.env.BASE_URL + 'images/' + scene[area]})`,
+            }}
+          />
+          <div className="arena-mast-medallion" aria-hidden="true">
+            {emblem ?? <WorkspaceEmblem area={area} />}
+          </div>
+          {lettering}
+        </>
       )}
-      <div className="arena-mast-medallion" aria-hidden="true">
-        {!playerManagement && (emblem ?? <WorkspaceEmblem area={area} />)}
-      </div>
-      {playerManagement && (
-        /* Preserve the original grid's intrinsic height, including its wrapped
-           title on narrow phones. Only the single-line heading is accessible. */
-        <div className="arena-mast-lettering arena-mast-size-guide" aria-hidden="true">
-          <span>{'\u00a0'}</span>
-          <b className="arena-mast-size-title">{title}</b>
-        </div>
-      )}
-      {playerManagement ? <div className="arena-mast-split">{lettering}</div> : lettering}
       <PageHelp title={helpTitle ?? title} summary={summary ?? helpSummary[area]} steps={steps} />
     </header>
   );

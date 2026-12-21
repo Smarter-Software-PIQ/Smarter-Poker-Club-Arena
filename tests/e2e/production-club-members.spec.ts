@@ -793,7 +793,12 @@ test.describe('Production Kings Club Players', () => {
       .first()
       .getByRole('button', { name: /^Open / })
       .click();
-    await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
+    const recordMast = page.locator('.arena-workspace-mast[data-layout="player-management"]');
+    await expect(
+      recordMast.getByRole('heading', { name: 'Player Record', exact: true })
+    ).toBeVisible();
+    await expect(recordMast).toHaveCSS('background-image', 'none');
+    await expect(recordMast).toHaveCSS('border-image-source', /chrome-row/);
     await expect(page.locator('#mm-player-name')).toContainText(alias);
     await returnToDirectory(page, probe, directoryButton(page));
 
