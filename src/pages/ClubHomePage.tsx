@@ -2234,10 +2234,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // Synchronous when the club-code -> UUID mapping is already persisted on
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
-  const [resolvedClubId, setResolvedClubId] = useState<string | null>(() => {
-    const sync = clubId ? resolveClubUUIDSync(clubId) : null;
-    return sync && isUUID(sync) ? sync : null;
-  });
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
+    clubId ? resolveClubUUIDSync(clubId) : null
+  );
 
   useEffect(() => {
     resolvedClubIdRef.current = resolvedClubId;
@@ -2433,7 +2432,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     let cancelled = false;
     resolveClubUUID(clubId)
       .then((uuid) => {
-        if (!cancelled) setResolvedClubId(isUUID(uuid) ? uuid : null);
+        if (!cancelled) setResolvedClubId(uuid);
       })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
     return () => {

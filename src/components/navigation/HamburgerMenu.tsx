@@ -1039,7 +1039,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   // blank Device Check the player did not ask for.
   useEffect(() => {
     if (isOpen) setShowDeviceCheck(false);
-    else setSearchQuery('');
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setSearchQuery('');
   }, [isOpen]);
 
   const togglePinnedPath = (path: string) => {

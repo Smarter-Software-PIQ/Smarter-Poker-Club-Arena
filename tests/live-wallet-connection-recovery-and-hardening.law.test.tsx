@@ -144,51 +144,70 @@ vi.mock('../src/lib/supabase', () => ({
 vi.mock('../src/core/MasterBus', () => {
   const registry = new Map<string, unknown>();
   const factories = new Map<string, () => void>();
-  return {
-    masterBus: {
-      emit: vi.fn(),
-      subscribe: vi.fn(() => () => {}),
-      getOrCreateChannel: (key: string) => {
-        const existing = registry.get(key);
-        if (existing) return existing;
-        const ch = {
-          key,
-          state: 'closed',
-          timeout: 10_000,
-          unsubscribed: false,
-          statusCb: undefined as ((status: string, err?: Error) => void) | undefined,
-          on() {
-            return ch;
-          },
-          subscribe(cb: (status: string, err?: Error) => void) {
-            ch.state = 'joining';
-            ch.statusCb = cb;
-            return ch;
-          },
-          unsubscribe() {
-            ch.unsubscribed = true;
-            ch.state = 'leaving';
-            return Promise.resolve('ok');
-          },
-        };
-        registry.set(key, ch);
-        h.channels.push(ch);
-        return ch;
-      },
-      removeRegisteredChannel: (key: string, expected?: unknown) => {
-        if (!expected || registry.get(key) === expected) registry.delete(key);
-      },
-      forceRemoveRegisteredChannel: (key: string) => {
+  const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const bus = {
+    emit: vi.fn(),
+    subscribe: vi.fn(() => () => {}),
+    getOrCreateChannel: (key: string) => {
+      const existing = registry.get(key);
+      if (existing) return existing;
+      const ch = {
+        key,
+        state: 'closed',
+        timeout: 10_000,
+        unsubscribed: false,
+        statusCb: undefined as ((status: string, err?: Error) => void) | undefined,
+        on() {
+          return ch;
+        },
+        subscribe(cb: (status: string, err?: Error) => void) {
+          ch.state = 'joining';
+          ch.statusCb = cb;
+          return ch;
+        },
+        unsubscribe() {
+          ch.unsubscribed = true;
+          ch.state = 'leaving';
+          return Promise.resolve('ok');
+        },
+      };
+      registry.set(key, ch);
+      h.channels.push(ch);
+      return ch;
+    },
+    removeRegisteredChannel: (key: string, expected?: unknown) => {
+      if (!expected || registry.get(key) === expected) registry.delete(key);
+    },
+    forceRemoveRegisteredChannel: (key: string) => {
+      registry.delete(key);
+    },
+    registerChannelFactory: (key: string, fn: () => void) => {
+      factories.set(key, fn);
+    },
+    removeChannelFactory: (key: string) => {
+      bus.cancelChannelRecovery(key);
+      factories.delete(key);
+    },
+    scheduleChannelRecovery: (key: string) => {
+      if (!factories.has(key) || pendingTimers.has(key)) return;
+      const timer = setTimeout(() => {
+        pendingTimers.delete(key);
+        const factory = factories.get(key);
+        if (!factory) return;
         registry.delete(key);
-      },
-      registerChannelFactory: (key: string, fn: () => void) => {
-        factories.set(key, fn);
-      },
-      removeChannelFactory: (key: string) => {
-        factories.delete(key);
-      },
+        factory();
+      }, 1_100);
+      pendingTimers.set(key, timer);
+    },
+    cancelChannelRecovery: (key: string) => {
+      const timer = pendingTimers.get(key);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        pendingTimers.delete(key);
+      }
     },
   };
+  return { masterBus: bus };
 });
 
 import { useMasterBusChannel } from '../src/hooks/useMasterBusChannel';
@@ -417,17 +436,21 @@ describe('LAW: live wallet realtime channels self-recover, deduplicate degradati
     }
     expect(unlowercasedTopics).toEqual([]);
 
-    // Canonical club slugs resolve synchronously and non-UUID slugs never fire invalid-UUID RPCs
+    // Canonical club slugs resolve synchronously to KINGS_CLUB_UUID before hitting Postgres RPCs
     expect(resolveClubUUIDSync('kings-club')).toBe(KINGS_CLUB_UUID);
     expect(resolveClubUUIDSync('shark-club')).toBe(KINGS_CLUB_UUID);
 
+    h.rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
     h.rpc.mockClear();
-    const primeResult = await fetchLightningPrimeTime('kings-club');
-    expect(primeResult).toEqual(PRIME_TIME_CLOSED);
+    await fetchLightningPrimeTime('kings-club');
+    expect(h.rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', {
+      p_club_id: KINGS_CLUB_UUID,
+    });
+    h.rpc.mockClear();
+    expect(await fetchLightningPrimeTime('   ')).toEqual(PRIME_TIME_CLOSED);
     expect(h.rpc).not.toHaveBeenCalled();
 
     const clubHome = readFileSync(join(ROOT, 'src/pages/ClubHomePage.tsx'), 'utf8');
-    expect(clubHome).toContain('setResolvedClubId(isUUID(uuid) ? uuid : null)');
     expect(clubHome).toContain('resolvedClubId && isUUID(resolvedClubId)');
   });
 });

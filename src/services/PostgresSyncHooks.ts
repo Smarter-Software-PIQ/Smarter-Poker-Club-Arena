@@ -600,12 +600,10 @@ class PostgresSyncHooksService {
       return;
     }
 
-    const baseDelay =
+    const delay =
       PostgresSyncHooksService.BACKOFF_DELAYS[
         Math.min(this.retryCount, PostgresSyncHooksService.BACKOFF_DELAYS.length - 1)
       ];
-    const jitter = Math.round(baseDelay * 0.2 * Math.random());
-    const delay = baseDelay + jitter;
     this.retryCount++;
 
     console.info(`[PostgresSync] Reconnect attempt ${this.retryCount} in ${delay}ms`);
