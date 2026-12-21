@@ -236,12 +236,23 @@ export default function UnionGamesPage() {
                         extra
                     )
                     .eq('union_id', targetUnion)
-                    .not('status', 'in', '(COMPLETED,CANCELLED,CANCELED,FAILED)')
+                    // Seek the live statuses instead of filtering the entire union archive.
+                    // Include every nonterminal tournaments_status_check value, even
+                    // between playing days and while a result is being settled.
+                    .in('status', [
+                      'ANNOUNCED',
+                      'REGISTERING',
+                      'LATE_REG',
+                      'RUNNING',
+                      'COMPLETING',
+                      'BAGGED',
+                    ])
+                    // A registration opening mid-read must not reorder pages.
                     .order('start_time', { ascending: true })
                     .order('id', { ascending: true })
                     .range(from, to)
                 ),
-              { label: 'Union Games Tournaments' }
+              { label: 'Union Games Tournaments', pageSize: 200 }
             ),
             readMttArtworkProjection<UnionTournament[]>((extra) =>
               supabase
@@ -372,7 +383,7 @@ export default function UnionGamesPage() {
     return () => {
       isMounted = false;
     };
-  }, [user, paramUnionId, unionRef, resolutionStatus, searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id, paramUnionId, unionRef, resolutionStatus, searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bus updates (debounced, visibility-gated; public.tournaments is excluded from
   // supabase_realtime per 20260919141903 so no dead postgres_changes channel is opened)
