@@ -142,20 +142,47 @@ export function createDegradationGate(): DegradationGate {
 
 /** Channel names whose degraded toast has already been shown this episode. */
 const toastedChannels = new Set<string>();
+/** Active degraded toast messages -> set of currently degraded channels sharing that message. */
+const activeToastMessages = new Map<string, Set<string>>();
+
+function isEnvironmentSuspended(): boolean {
+  return (
+    (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  );
+}
 
 /**
  * Claim the one degraded-connection toast for `channelName` in its current
  * episode. True only for the first caller; false until the channel recovers.
+ * When `message` is supplied, sibling channels sharing the same player-facing
+ * message during the same outage also deduplicate to a single toast, and
+ * hidden/offline browser socket suspensions never emit false error toasts.
  */
-export function claimDegradedToast(channelName: string): boolean {
+export function claimDegradedToast(channelName: string, message?: string): boolean {
+  if (isEnvironmentSuspended()) return false;
   if (toastedChannels.has(channelName)) return false;
   toastedChannels.add(channelName);
+  if (message) {
+    let holders = activeToastMessages.get(message);
+    const alreadyShownForSibling = Boolean(holders && holders.size > 0);
+    if (!holders) {
+      holders = new Set<string>();
+      activeToastMessages.set(message, holders);
+    }
+    holders.add(channelName);
+    if (alreadyShownForSibling) return false;
+  }
   return true;
 }
 
 /** SUBSCRIBED on `channelName`: its next failure is a new episode. */
 export function noteChannelRecovered(channelName: string): void {
   toastedChannels.delete(channelName);
+  for (const [msg, holders] of activeToastMessages.entries()) {
+    holders.delete(channelName);
+    if (holders.size === 0) activeToastMessages.delete(msg);
+  }
 }
 
 /**
@@ -175,4 +202,5 @@ export function showDegradedToast(message: string, channelName: string): void {
 /** Test-only reset of the module registry. */
 export function __resetRealtimeDegradationPolicyForTests(): void {
   toastedChannels.clear();
+  activeToastMessages.clear();
 }

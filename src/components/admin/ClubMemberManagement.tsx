@@ -86,11 +86,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
   // list, which reads as "this club has no members".
   const [loadError, setLoadError] = useState(false);
   const isMounted = useIsMounted();
-  const [searchTerm, setSearchTerm] = usePlayerPreference(
-    'clubMemberManagement.search',
-    '',
-    clubId
-  );
+  const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = usePlayerPreference<string>(
     'clubMemberManagement.roleFilter',
     'all',

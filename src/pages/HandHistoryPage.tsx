@@ -218,7 +218,7 @@ export default function HandHistoryPage() {
   const [hasMore, setHasMore] = useState(true);
   const [filter, setFilter] = usePlayerPreference<HistoryFilter>('HandHistoryPage:filter', 'all');
   /* Phase 5: the free-text term, and the caller's own notes keyed by hand id. */
-  const [search, setSearch] = usePlayerPreference('HandHistoryPage:search', '');
+  const [search, setSearch] = useState('');
   /* Phase 5 promised a variant and a date range beside the free text. The
      predicate has always understood all three; until the deep dive nothing
      rendered a control for the last two, so two of its terms could not be

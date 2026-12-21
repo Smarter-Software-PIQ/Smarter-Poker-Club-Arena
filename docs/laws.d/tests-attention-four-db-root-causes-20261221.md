@@ -1,0 +1,3 @@
+# tests/attention-four-db-root-causes-20261221.law.test.ts
+
+Pins the 2026-12-21 Daily Digest database, digest proof, and Commander Room Health root-cause fixes in migration `20261221140208` (plus disposable PostgreSQL 17 execution proof): `p_operation` and `p_user` per-request door exclusions in `public.fn_ca_orphaned_checks()`, post-cutoff synthetic room/tournament/game/session/seat wind-down in `smarter_private.commander_test_week_tick()`, live `ca_production_check_outcomes` recovery proof for `production_check_failed` in `public.fn_sp_daily_digest(date, boolean)`, and empty-rule short-circuiting in `smarter_private.fn_player_rake_share_calendar_cents`.

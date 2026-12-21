@@ -147,15 +147,17 @@ describe('the published membership stream carries live wallet invalidations', ()
     flush();
     expect(fixture.emit).not.toHaveBeenCalled();
   });
-  it('keeps the existing five-attempt limit across failed channel replacements', () => {
+  it('continues bounded 30-second recovery across >5 failed channel replacements without dying permanently', () => {
     for (const delay of [2000, 4000, 8000, 16000, 30000]) {
       fixture.channels.at(-1).status('CHANNEL_ERROR');
       vi.advanceTimersByTime(delay);
     }
     expect(fixture.channels).toHaveLength(6);
     fixture.channels.at(-1).status('CHANNEL_ERROR');
-    vi.advanceTimersByTime(60000);
+    vi.advanceTimersByTime(29999);
     expect(fixture.channels).toHaveLength(6);
+    vi.advanceTimersByTime(1);
+    expect(fixture.channels).toHaveLength(7);
   });
   it('cancels a pending replacement when the current channel recovers', () => {
     fixture.channels[0].status('CHANNEL_ERROR');

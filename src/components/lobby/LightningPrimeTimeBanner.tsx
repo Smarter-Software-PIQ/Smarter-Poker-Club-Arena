@@ -26,6 +26,7 @@ import {
   nextPrimeTimePollMs,
   primeTimeBannerGames,
   primeTimeCountLine,
+  resolveLightningClubUuid,
   setLightningPrimeTimeAlerts,
   type PrimeTimeState,
 } from '../../lightning/lightningPrimeTime';
@@ -52,9 +53,10 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
   useEffect(() => {
     let live = true;
     setState(PRIME_TIME_CLOSED);
-    if (!clubId) return undefined;
+    const resolvedClubId = resolveLightningClubUuid(clubId);
+    if (!resolvedClubId) return undefined;
     const read = async () => {
-      const next = await fetchLightningPrimeTime(clubId);
+      const next = await fetchLightningPrimeTime(resolvedClubId);
       if (!live) return;
       setState(next);
       timer.current = setTimeout(read, nextPrimeTimePollMs(next, serverNow()));

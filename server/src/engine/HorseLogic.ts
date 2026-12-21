@@ -1291,6 +1291,9 @@ import {
   withIcmTableSharedCache,
   pairwiseBubbleFactor,
   icmBustPaysPlaceOn,
+  icmClocksSharedPerTableOn,
+  icmClocksSharedServeCount,
+  withIcmClocksSharedPerTable,
 } from './IcmModel.js';
 // PROOF OF RECEIPT (Dan 2026-08-26): live decisions stamp the layers that
 // actually executed. Gated on opts.telemetry — league/benchmark/tests never
@@ -1532,6 +1535,13 @@ import {
   reshoveOwns,
   reshoveUnpricedOfLastDecision,
 } from './HorseHoldemTournamentShortStackReshove.js';
+import {
+  clearReshoveOcPending,
+  holdemShortStackReshoveOverCallsReference,
+  reshoveOcOfLastDecision,
+  reshoveOcOwns,
+  reshoveOcUnpricedOfLastDecision,
+} from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -4220,6 +4230,49 @@ export function payJumpBubbleFactor(
  */
 let opponentPrizeEquityOn = false;
 const OPPONENT_PRIZE_EQUITY_OPTION = 'holdemTournamentAllInIsPricedOnOpponentPrizeEquity' as const;
+/**
+ * The ICM cache scopes of one decision. holdemTournamentIcmCacheIsTableShared (default OFF) as before; and OPTION
+ * holdemTournamentIcmClocksAreSharedPerTable (icm24, 2026-12-21; default OFF, read `=== true`): in a No Limit Hold'em
+ * tournament decision the prize-pressure Monte Carlo clocks are the table's, not the seat's
+ * (IcmModel.withIcmClocksSharedPerTable). Any other game, cash, or the option unset: fn runs exactly as before.
+ * Per-hand rule receipt here, at the change site: holdem_tournament_icm_clocks_shared_per_table_decided when a shared
+ * population served this decision.
+ */
+function withIcmScopesOfDecision(
+  opts: HorseDecideOpts,
+  gs: HorseGameStateV2,
+  fn: () => HorseDecision
+): HorseDecision {
+  return withIcmTableSharedCache(opts.holdemTournamentIcmCacheIsTableShared === true, () =>
+    withIcmClocksSharedDecision(opts, gs, fn)
+  );
+}
+
+function withIcmClocksSharedDecision(
+  opts: HorseDecideOpts,
+  gs: HorseGameStateV2,
+  fn: () => HorseDecision
+): HorseDecision {
+  if (
+    opts.holdemTournamentIcmClocksAreSharedPerTable !== true ||
+    !isTournamentMode(gs) ||
+    String(gs.gameVariant ?? '').toLowerCase() !== 'nlh'
+  )
+    return fn();
+  const servedBefore = icmClocksSharedServeCount();
+  const decided = withIcmClocksSharedPerTable(true, fn);
+  if (icmClocksSharedServeCount() !== servedBefore && telemetryOn(opts)) {
+    noteFire('holdem_tournament_icm_clocks_shared_per_table_seen');
+    if (decisionRecordIdentity() !== null)
+      noteDecisionRuleReceipt(
+        'holdem_tournament_icm_clocks_shared_per_table_decided',
+        null,
+        decided
+      );
+  }
+  return decided;
+}
+
 export function withOpponentPrizeEquity<T>(on: boolean, fn: () => T): T {
   const previous = opponentPrizeEquityOn;
   opponentPrizeEquityOn = on;
@@ -13151,6 +13204,9 @@ function buildPhase7UtilityInput(
     ...(opts && opts.holdemTournamentIcmCacheIsTableShared === true
       ? { tableSharedIcmCache: true }
       : {}),
+    // holdemTournamentIcmClocksAreSharedPerTable (default OFF): the action estimator is the table's clock population
+    // (withIcmClocksSharedDecision sets the scope for NLH tournament decisions only).
+    ...(icmClocksSharedPerTableOn() ? { clocksSharedPerTable: true as const } : {}),
     // Tournament stacks and awards use whole chips. Model the same button-
     // ordered odd-chip and unmatched-contribution rules as final settlement.
     settlement: {
@@ -15152,6 +15208,74 @@ export function commitUnderPotCall(
 }
 
 /**
+ * holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF; HorseHoldemTournamentShortStackReshoveOverCalls,
+ * lead-24 reshove22): the successor of holdemTournamentShortStackReshoveIsPricedOnEveryAnswer, the same node and canonical
+ * every-answer logic and bounty stand-down, priced on its own measured tables with over-calls (up to three callers, side
+ * pots). Run by holdemShortStackReshoveFinal ahead of both predecessors where its switch is on; fires its own receipts.
+ */
+function holdemShortStackReshoveOverCallsFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  const tele = telemetryOn(opts);
+  const t = trustedTournamentContext(gs);
+  const out = holdemShortStackReshoveOverCallsReference(decision, player, gs, opts, {
+    inScope:
+      holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)) &&
+      t !== undefined &&
+      t.satellite !== true,
+    bountyEvent:
+      gs.tournament?.isPko === true ||
+      gs.tournament?.isBounty === true ||
+      gs.tournament?.isMysteryBounty === true ||
+      (gs.tournament?.bountyFactor ?? 0) > 0,
+    bountyPricedElsewhere: holdemBountyPriceOptionOn(opts),
+    pairwiseFactor: (opponent, risk) =>
+      withOpponentPrizeEquity(true, () =>
+        opponentPayJumpFactor(
+          gs,
+          player.user_id,
+          player.stack + player.bet,
+          { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+          risk
+        )
+      ),
+  });
+  const rs = reshoveOcOfLastDecision();
+  const why = reshoveOcUnpricedOfLastDecision();
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'unpriced') noteFire('holdem_tournament_reshove_oc_unpriced_seen');
+    if (why === 'bounty_stand_down')
+      noteFire('holdem_tournament_reshove_oc_bounty_stand_down_seen');
+    if (rs) {
+      noteFire('holdem_tournament_reshove_oc_priced_seen');
+      if (rs.bubble > 1) noteFire('holdem_tournament_reshove_oc_prize_zone_seen');
+      if (!rs.changed) noteFire('holdem_tournament_reshove_oc_kept_seen');
+      if (rs.changed && (rs.off === 'raise' || rs.off === 'other'))
+        noteFire('holdem_tournament_reshove_oc_replaced_raise_seen');
+    }
+    if (rs?.changed === true && out !== decision) {
+      if (rs.shape === 'fold') noteFire('holdem_tournament_reshove_oc_fold');
+      else if (rs.shape === 'call') noteFire('holdem_tournament_reshove_oc_call');
+      else noteFire('holdem_tournament_reshove_oc_all_in');
+      noteDecisionRuleReceipt(
+        rs.shape === 'fold'
+          ? 'holdem_tournament_reshove_oc_fold'
+          : rs.shape === 'call'
+            ? 'holdem_tournament_reshove_oc_call'
+            : 'holdem_tournament_reshove_oc_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * holdemTournamentShortStackReshoveIsPriced (default OFF; HorseHoldemTournamentShortStackReshove): the LAST step of the
  * decision, after every rule and arbiter has answered (HorseLogic.decide's captured run). Where a Horse that is not in a
  * blind faces one first-in raise (and only callers) at 25bb effective or less and the answer is a fold, a call or an all
@@ -15169,6 +15293,9 @@ function holdemShortStackReshoveFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  // holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF, lead-24 reshove22) takes precedence over both.
+  if (opts.holdemTournamentShortStackReshoveIsPricedWithOverCalls === true)
+    return holdemShortStackReshoveOverCallsFinal(decision, player, gs, opts);
   // The successor (holdemTournamentShortStackReshoveIsPricedOnEveryAnswer) prices every answer at the node and fires its
   // own receipts; it takes precedence where both switches are on.
   const every = opts.holdemTournamentShortStackReshoveIsPricedOnEveryAnswer === true;
@@ -15270,6 +15397,8 @@ export function holdemPremiumAggression(
   if (opts.holdemPremiumAggression === false) return input;
   // holdemTournamentShortStackReshoveIsPriced (default OFF): its priced fold, call or all in stands at the commit-time run.
   if (reshoveOwns(input)) return input;
+  // holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF): its priced answer stands too.
+  if (reshoveOcOwns(input)) return input;
   // Hold'em tournament raise defence (default OFF): its priced answer is not re-ruled here.
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
@@ -28827,7 +28956,7 @@ export class HorseLogic {
     return withOpponentPrizeEquity(
       opts.holdemTournamentAllInIsPricedOnOpponentPrizeEquity === true,
       () =>
-        withIcmTableSharedCache(opts.holdemTournamentIcmCacheIsTableShared === true, () =>
+        withIcmScopesOfDecision(opts, gameState, () =>
           withIcmBustPaysPlace(
             opts.icmBustPaysPlace === true || opts.nashPushFoldIcm === true,
             () => {
@@ -29256,6 +29385,7 @@ export class HorseLogic {
     huDefendToPricePending = null;
     nearNutFlatExceptionUsed = false;
     clearReshovePending();
+    clearReshoveOcPending();
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
     horseSlowplayPricedPending = null;

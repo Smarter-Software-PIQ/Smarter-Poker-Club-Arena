@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -17,6 +16,8 @@ import { readPresence } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { resolveClubUUID } from '../utils/clubIdResolver';
+const UUID_FORMAT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUUID = (value: string): boolean => UUID_FORMAT_RE.test(value);
 import { uuid } from '../utils/uuid';
 import type { ChipTransaction } from '../types/database.types';
 import {
@@ -221,6 +222,7 @@ function AgentDashboardContent() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [clubId, setClubId] = useState<string | null>(null);
+  const [resolvedClubUuid, setResolvedClubUuid] = useState<string | null>(null);
   const clubIdRef = useRef<string | null>(null);
   clubIdRef.current = clubId;
   const [processing, setProcessing] = useState(false);
@@ -242,10 +244,7 @@ function AgentDashboardContent() {
   const [recentTx, setRecentTx] = useState<ChipTransaction[]>([]);
 
   // Search / Filter
-  const [playerSearch, setPlayerSearch] = usePlayerPreference(
-    'AgentDashboardPage:playerSearch',
-    ''
-  );
+  const [playerSearch, setPlayerSearch] = useState('');
   /* Both lists page from the SERVER. They used to fetch 100 transactions
      and 50 commissions once and page the 100 in the browser, so "Load More"
      could never reach row 101 and the commission list simply stopped at 50
@@ -322,6 +321,7 @@ function AgentDashboardContent() {
     if (clubId !== resolvedClubKeyRef.current) {
       resolvedClubKeyRef.current = null;
       resolvedClubIdRef.current = null;
+      setResolvedClubUuid(clubId && isUUID(clubId) ? clubId : null);
     }
   }, [clubId]);
 
@@ -365,8 +365,16 @@ function AgentDashboardContent() {
           resolvedClubKeyRef.current === targetClubId && resolvedClubIdRef.current
             ? resolvedClubIdRef.current
             : await resolveClubUUID(targetClubId);
+        if (!isUUID(uuid)) {
+          if (!isCurrent()) return;
+          setResolvedClubUuid(null);
+          setError('This Club Could Not Be Identified.');
+          setLoading(false);
+          return;
+        }
         resolvedClubKeyRef.current = targetClubId;
         resolvedClubIdRef.current = uuid;
+        if (isCurrent()) setResolvedClubUuid(uuid);
 
         // Get current user's role
         const { data: membership, error: membershipError } = await retryFetch(
@@ -1972,22 +1980,24 @@ function AgentDashboardContent() {
       {tab === 'statement' && (
         <section className="arena-case arena-ops-case" aria-label="Weekly Statement">
           <AgentBackOffice
-            key={`${user?.id}:${clubId}`}
-            clubId={clubId ?? undefined}
+            key={`${user?.id}:${resolvedClubUuid ?? clubId}`}
+            clubId={resolvedClubUuid ?? undefined}
             title="Weekly Statement & Roster"
           />
         </section>
       )}
 
       {/* TRANSACTION HISTORY - chip_ledger entries for this agent */}
-      <section className="arena-case arena-ops-case" aria-label="Transaction History">
-        <h2 className="arena-section-title">Transaction History</h2>
-        <TransactionLedgerView
-          userId={user?.id || undefined}
-          clubId={clubId || undefined}
-          limit={20}
-        />
-      </section>
+      {resolvedClubUuid && (
+        <section className="arena-case arena-ops-case" aria-label="Transaction History">
+          <h2 className="arena-section-title">Transaction History</h2>
+          <TransactionLedgerView
+            userId={user?.id || undefined}
+            clubId={resolvedClubUuid}
+            limit={20}
+          />
+        </section>
+      )}
     </div>
   );
 }

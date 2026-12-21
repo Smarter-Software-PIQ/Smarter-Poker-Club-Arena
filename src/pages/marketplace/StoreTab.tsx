@@ -194,10 +194,7 @@ export default function StoreTab({
   const [processing, setProcessing] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [searchFilter, setSearchFilter] = usePlayerPreference(
-    'marketplace/StoreTab:searchFilter',
-    ''
-  );
+  const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = usePlayerPreference(
     'marketplace/StoreTab:categoryFilter',
     'All'
