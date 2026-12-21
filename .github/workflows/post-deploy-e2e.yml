@@ -2608,7 +2608,7 @@ jobs:
     permissions:
       actions: read
     # One active client can hold its group for up to 150 minutes.
-    timeout-minutes: 160
+    timeout-minutes: 156
     outputs:
       active: ${{ steps.consumer.outputs.active }}
     steps:
@@ -4397,6 +4397,7 @@ jobs:
       - post-deploy-verdict
       - club-channel-lifecycle-e2e
       - record-production-check-outcomes
+      - sweep-consumer
       - production-e2e-sweep-shard
     # `!cancelled()`, never `always()` (2026-10-26). GitHub does not stop an
     # `always()` job when its run is cancelled, so on main runs 40268560267 and
@@ -4465,6 +4466,7 @@ jobs:
       - live-table-e2e
       - club-channel-lifecycle-e2e
       - desktop-table-layout-proof
+      - sweep-consumer
       - production-e2e-sweep-shard
       - tournament-only-verdict
       - phase1-customization-cutover-seal
