@@ -29,6 +29,10 @@
  * caps permit, so that replay can never close the socket; an empty allowance is a flood and closes it, as
  * before.
  *
+ * PRIVATE-RECORD GATEWAY (PrivateRecordGateway.ts, the separate record process the client fails over to
+ * while the engine is away). Its client is the same channel client, so it takes the channel rule, with an
+ * allowance computed from the gateway's own topic cap.
+ *
  * Nothing here reads who the player is. A horse holds no socket; the rules are per connection.
  */
 
