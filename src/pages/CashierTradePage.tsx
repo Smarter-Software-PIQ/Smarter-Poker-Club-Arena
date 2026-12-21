@@ -1047,6 +1047,7 @@ function CashierTradeWorkspace() {
   const [pendingRecovery, setPendingRecovery] = useState<CashierTransferRecovery | null>(null);
   const [transferRecovery, setTransferRecovery] = useState<CashierTransferRecovery | null>(null);
   const receiptReview = useRef(0);
+  const openingRecovery = useRef<Promise<void> | null>(null);
   const repeatNotice = useRef<HTMLDivElement>(null);
   const [repeatTicket, setRepeatTicket] = useState<{
     signature: string;
@@ -3097,7 +3098,7 @@ function CashierTradeWorkspace() {
     const confirmed = new Set<string>();
     let closed = false;
     let refusedCount = 0;
-    void restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
+    const opening = restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
       if (!current()) throw new Error('Cashier View Changed');
       try {
         const refused = new Set<string>();
@@ -3135,9 +3136,13 @@ function CashierTradeWorkspace() {
           else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
         }
       })
-      .catch((error) => reportError(error, 'CashierTradePage.Recovery_read'));
+      .catch((error) => {
+        reportError(error, 'CashierTradePage.Recovery_read');
+      });
+    openingRecovery.current = opening;
     return () => {
       live = false;
+      openingRecovery.current = null;
     };
   }, [user?.id, clubUuid]);
 
@@ -4948,6 +4953,14 @@ function CashierTradeWorkspace() {
     if (!user?.id || !clubUuid || !pendingRecovery || pendingRecovery.clubId !== clubUuid) return;
     if (busyRef.current || amountModal || pendingRecovery.userId !== user.id) return;
     const review = ++receiptReview.current;
+    // Review can start while the opening read is still migrating the same
+    // local journal. Keep unresolved intents viewable, but order both final
+    // acknowledgements after the reservation has finished writing its mirror.
+    const opening = openingRecovery.current;
+    const acknowledgeReviewedTransfer = async (row: CashierTransferRecovery) => {
+      await opening;
+      await clearDurableCashierTransfer(row);
+    };
     const saved =
       readCashierTransferRecoveryBySubmission(user.id, clubUuid, pendingRecovery.submissionId) ||
       pendingRecovery;
@@ -4970,7 +4983,7 @@ function CashierTradeWorkspace() {
           Date.now() - saved.createdAt >= CASHIER_SEND_REVIEW_MS &&
           (await closeSingleSend(saved, 'aged')))
       ) {
-        await clearDurableCashierTransfer(saved);
+        await acknowledgeReviewedTransfer(saved);
         if (reviewIsCurrent()) {
           setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
           toast?.info?.('Send Closed. No Chips Were Sent');
@@ -5040,7 +5053,7 @@ function CashierTradeWorkspace() {
       };
     });
     if (pendingTargets.length === 0) {
-      await clearDurableCashierTransfer(saved);
+      await acknowledgeReviewedTransfer(saved);
       if (!reviewIsCurrent()) return;
       setPendingRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
       if (refused.size) {
