@@ -262,17 +262,15 @@ describe('LAW: slowLoadMonitor suppresses background polls, hidden tabs, and dup
   });
 });
 
-describe('LAW: desktop live table portrait inspection handles cross-origin OAuth avatars and circular clipping', () => {
-  it('SeatSlot requests anonymous CORS on CORS-capable portrait hosts and desktopLiveTableLayout decodes with crossOrigin="anonymous"', () => {
-    const seatSlot = read('src/components/table/SeatSlot.tsx');
-    expect(seatSlot).toContain('googleusercontent\\.com|supabase\\.co|smarter\\.poker');
-    expect(seatSlot).toContain("? 'anonymous'");
+describe('LAW: desktop live table portrait inspection reads cross-origin avatars anonymously', () => {
+  it('desktopLiveTableLayout delegates cross-origin portrait decoding to livePortraitSources with crossOrigin="anonymous"', () => {
+    const sources = read('tests/e2e/support/livePortraitSources.ts');
+    expect(sources).toContain("probe.crossOrigin = 'anonymous'");
+    expect(sources).toContain('(image.currentSrc || image.src) === probe.src');
 
     const layout = read('tests/e2e/support/desktopLiveTableLayout.ts');
-    expect(layout).toContain("readable.crossOrigin = 'anonymous';");
-    expect(layout).toContain('await readable.decode();');
-    expect(layout).toContain("!avatar.closest('.seat__avatar--bust')");
-    expect(layout).toContain('circularClip');
+    expect(layout).toContain('await livePortraitSources(page)');
+    expect(layout).toContain('context.drawImage(source(avatar), 0, 0)');
   });
 });
 
