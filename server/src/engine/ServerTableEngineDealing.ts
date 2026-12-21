@@ -139,6 +139,7 @@ import { isClusterHaltedSample } from './NextHandGap.js';
 import {
   cashDealGap,
   CASH_NEXT_HAND_LIMIT_MS,
+  overNextHandCadence,
   CashNextHandSpan,
   reportCashNextHandBreach,
 } from './CashDealGap.js';
@@ -2135,7 +2136,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.handCount,
         this.loopPhase,
         monotonicMs,
-        this.isTournamentTable() ? 'tournament' : 'cash'
+        this.isTournamentTable() ? 'tournament' : 'cash',
+        { restMs, holdOvershootMs }
       );
     } catch {
       this.postHandCompletionStamp = null;
@@ -2548,6 +2550,55 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   // One bounded current/last hand, released with this engine; no fleet history.
   protected postHandStageTiming: PostHandStageTiming | null = null;
   private postHandCompletionStamp: CompletionHoldStamp | null = null;
+
+  // Preparation may be cancelled at the final look. A retained controller
+  // can also start privately before its first batch is durable. Close both
+  // clocks only when this deal actually dispatches HAND_START to the table.
+  private recordDispatchedHandStart(handNumber: number): void {
+    try {
+      const cashDealGapAnchor = this.cashDealGapAnchorMs;
+      const breachSpan = this.cashBreachSpan;
+      this.cashDealGapAnchorMs = null;
+      this.cashBreachSpan = null;
+
+      const breachEnd = breachSpan?.close();
+      const startAtMs = Date.now();
+      if (cashDealGapAnchor !== null) {
+        cashDealGap.record({
+          tableId: this.tableId,
+          gapMs: startAtMs - cashDealGapAnchor,
+          at: startAtMs,
+        });
+      }
+      if (
+        breachSpan &&
+        breachEnd &&
+        (breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS ||
+          (!breachSpan.excluded && overNextHandCadence(breachEnd.gapMs, breachSpan.cadence)))
+      ) {
+        reportCashNextHandBreach({
+          tableId: this.tableId,
+          ...this.nextHandBreachIdentity(breachSpan),
+          cadence: breachSpan.cadence,
+          handNumber: breachSpan.handNumber,
+          nextHandNumber: handNumber,
+          outcome: 'dealt',
+          // The metric counted exactly this interval (same two stamps) unless
+          // it excluded the wait or an earlier attempt went round.
+          counted: cashDealGapAnchor !== null,
+          reason: breachSpan.retried,
+          excluded: breachSpan.excluded,
+          gapMs: breachEnd.gapMs,
+          at: startAtMs,
+          stages: breachEnd.stages,
+          prepareSpansMs: breachSpan.subSpansMs(),
+          settlement: this.cashBreachSettlement(breachSpan.handNumber),
+        });
+      }
+    } catch {
+      // Observation cannot interrupt hand delivery.
+    }
+  }
 
   /**
    * Ends the open breach span without a deal: one line if it is over the limit.
@@ -5317,40 +5368,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         preparedPositions: { orbitComplete, sbSeatPosition },
       };
       const preparedPermit = this.f06CurrentPermit;
-      const cashDealGapAnchor = this.cashDealGapAnchorMs;
-      const breachSpan = this.cashBreachSpan;
-      this.cashDealGapAnchorMs = null;
-      this.cashBreachSpan = null;
-      // Both clocks stop here, at the same instant: the metric on Date.now()
-      // (its definition), the breach line on performance.now().
-      const breachEnd = breachSpan?.close();
-      const startAtMs = Date.now();
-      if (cashDealGapAnchor !== null) {
-        cashDealGap.record({
-          tableId: this.tableId,
-          gapMs: startAtMs - cashDealGapAnchor,
-          at: startAtMs,
-        });
-      }
-      if (breachSpan && breachEnd && breachEnd.gapMs > CASH_NEXT_HAND_LIMIT_MS) {
-        reportCashNextHandBreach({
-          tableId: this.tableId,
-          ...this.nextHandBreachIdentity(breachSpan),
-          handNumber: breachSpan.handNumber,
-          nextHandNumber: handNumber,
-          outcome: 'dealt',
-          // The metric counted exactly this interval (same two stamps) unless
-          // it excluded the wait or an earlier attempt went round.
-          counted: cashDealGapAnchor !== null,
-          reason: breachSpan.retried,
-          excluded: breachSpan.excluded,
-          gapMs: breachEnd.gapMs,
-          at: startAtMs,
-          stages: breachEnd.stages,
-          prepareSpansMs: breachSpan.subSpansMs(),
-          settlement: this.cashBreachSettlement(breachSpan.handNumber),
-        });
-      }
       try {
         await this.runOriginalController(
           players,
@@ -5801,6 +5818,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
         },
       };
+      this.cashBreachSpan?.enter('deal_retain_original');
       try {
         await this.retainOriginalBatch(
           original,
@@ -5857,6 +5875,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
+      this.cashBreachSpan?.enter('dealing');
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }
     // THE REST ENDS HERE when the hand was prepared and saved under it (hand
@@ -6128,6 +6147,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             )
               throw new Error('Hand Continuation Is Fenced');
           }
+          if (
+            event.type === 'HAND_START' &&
+            !recovered &&
+            this.handController === controllerForHand
+          )
+            this.recordDispatchedHandStart(handNumber);
           const dispatch = () =>
             this.handleHandEvent(event, players, persistenceGeneration, false, !!original);
           const handled =
@@ -6201,6 +6226,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             () => controllerForHand.serializeRecoveryState(),
             () => this.captureContinuationEngine(splitCapture ? 'control' : 'full'),
             (batch, controllerMeta) => {
+              if (!recovered && batch.sequence === 1)
+                this.cashBreachSpan?.enter('deal_retain_start');
               const persistStartMs = performance.now();
               return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
                 () => {

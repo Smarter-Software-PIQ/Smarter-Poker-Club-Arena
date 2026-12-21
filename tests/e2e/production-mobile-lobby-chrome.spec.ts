@@ -26,6 +26,7 @@ import {
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
@@ -2234,6 +2235,7 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
+      await requireMembershipWindow(environment);
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',

@@ -3137,7 +3137,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       client_sha: ${{ steps.live.outputs.sha }}
-      engine_sha: ${{ steps.engine.outputs.sha }}
+      engine_sha: ${{ steps.runtime.outputs.sha }}
       certified: ${{ steps.release_window.outcome == 'success' && steps.release_window.outputs.certified == 'true' }}
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
@@ -3217,8 +3217,10 @@ jobs:
             # Certify the immutable release that requested this run. A newer
             # unshipped merge cannot substitute a different release identity.
             ENGINE_SHA="$ENGINE_TRIGGER_SHA"
+            SOURCE=pinned
           elif [ -z "$ENGINE_TRIGGER_SHA" ] && { [ "$EVENT_NAME" = workflow_run ] || \
                { [ "$EVENT_NAME" = repository_dispatch ] && { [ "${MOBILE_MULTIRUN_JSON:-}" = true ] || [ "${TOURNAMENT_ONLY:-}" = true ] || [ "${NATURAL_BOARD_REVEAL:-}" = true ]; } && [ "${ENGINE_TRIGGER_JSON:-}" = null ]; }; }; then
+            SOURCE=serving
             # Test the published client with the engine actually serving it.
             # Latest main may contain another task's staged, unshipped engine.
             #
@@ -3243,13 +3245,15 @@ jobs:
             || { echo '::error::The requested engine commit is unavailable.'; exit 1; }
           git merge-base --is-ancestor "$ENGINE_SHA" "$MAIN_SHA" \
             || { echo '::error::The requested engine commit is outside protected main.'; exit 1; }
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "sha=$ENGINE_SHA" >> "$GITHUB_OUTPUT"
-          echo "Exact protected-main engine component: \`$ENGINE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Protected-main engine candidate: \`$ENGINE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Require the exact engine before opening production browser fixtures
         id: engine_gate
         env:
           EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          ENGINE_SOURCE: ${{ steps.engine.outputs.source }}
         run: |
           set -euo pipefail
           # Same break tolerance as the resolve step above: an engine inside
@@ -3258,12 +3262,20 @@ jobs:
           READY_SHA="$(node scripts/ci/read-engine-release.mjs \
             "https://engine.smarter.poker/health?certificate=$GITHUB_RUN_ID")"
           if [ "$READY_SHA" = "$EXPECTED_ENGINE_SHA" ]; then
+            echo "candidate=$READY_SHA" >> "$GITHUB_OUTPUT"
             echo "current=true" >> "$GITHUB_OUTPUT"
             exit 0
           elif [[ "$READY_SHA" =~ ^[0-9a-f]{40}$ ]] && \
                git cat-file -e "$READY_SHA^{commit}" 2>/dev/null && \
                git merge-base --is-ancestor "$EXPECTED_ENGINE_SHA" "$READY_SHA" && \
                git merge-base --is-ancestor "$READY_SHA" origin/main; then
+            if [ "${ENGINE_SOURCE:-}" = serving ]; then
+              # No immutable release was requested. Carry the proved successor
+              # as the new floor, never the superseded candidate.
+              echo "candidate=$READY_SHA" >> "$GITHUB_OUTPUT"
+              echo "current=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "::warning::NON-VERDICT: engine \`$EXPECTED_ENGINE_SHA\` was superseded by later protected-main release \`$READY_SHA\`."
             echo "NON-VERDICT: engine \`$EXPECTED_ENGINE_SHA\` was superseded by later protected-main release \`$READY_SHA\`." >> "$GITHUB_STEP_SUMMARY"
@@ -3280,6 +3292,35 @@ jobs:
         timeout-minutes: 10
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
+
+      # 50803846029 sampled the client and pinned the retiring engine before
+      # waiting through its announced replacement. Bind an unpinned observation
+      # after browser setup and gameplay admission, before sampling the client.
+      # The exact-engine checks below never follow a successor once bound.
+      - name: Bind the engine for this live-table observation
+        id: runtime
+        if: steps.engine_gate.outputs.current == 'true'
+        env:
+          ENGINE_SOURCE: ${{ steps.engine.outputs.source }}
+          ENGINE_TRIGGER_SHA: ${{ needs.publication-gate.outputs.engine_trigger_sha }}
+          CANDIDATE: ${{ steps.engine_gate.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          case "$ENGINE_SOURCE" in
+            pinned)
+              test "$CANDIDATE" = "$ENGINE_TRIGGER_SHA"
+              BOUND="$CANDIDATE" ;;
+            serving)
+              test -z "$ENGINE_TRIGGER_SHA"
+              BOUND="$(node scripts/ci/await-engine-gameplay.mjs "$CANDIDATE" --select-serving)" ;;
+            *) exit 1 ;;
+          esac
+          [[ "$BOUND" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$CANDIDATE" "$BOUND"
+          git merge-base --is-ancestor "$BOUND" origin/main
+          echo "sha=$BOUND" >> "$GITHUB_OUTPUT"
+          echo "Exact protected-main engine component: \`$BOUND\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm production is serving, and record what we are testing
         if: steps.engine_gate.outputs.current == 'true'
@@ -3428,7 +3469,7 @@ jobs:
         if: steps.live.outputs.ready == 'true'
         id: gameplay
         env:
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
         # Exit 3 is UNKNOWN: a later protected-main engine release cut over
         # inside the break, and that release dispatches its own certificate.
         # Stand the live-table certificate down instead of certifying (or
@@ -3554,7 +3595,7 @@ jobs:
           E2E_NATURAL_STARTS: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload.natural_starts) == 'true' }}
           LIVE_TABLE_REALTIME_CERTIFICATION: '1'
           ENGINE_HEALTH_URL: https://engine.smarter.poker/health
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/live-table-realtime.json
           # Retain stderr from this job's own browser. Kernel evidence showed
           # voluntary WPE exit(1), without a signal or OOM; its reason is native.
@@ -3634,7 +3675,7 @@ jobs:
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           NATURAL_BOARD_REVEAL: '1'
           EXPECTED_CLIENT_SHA: ${{ steps.live.outputs.sha }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/natural-board-reveal.json
         run: |
           set -euo pipefail
@@ -3657,7 +3698,7 @@ jobs:
           E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           LIVE_TABLE_REALTIME_CERTIFICATION: '1'
           HORSE_SOCIAL_CERTIFICATION: '1'
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/horse-social.json
         run: >-
           npx playwright test tests/e2e/production-live-table-realtime.spec.ts
@@ -3702,7 +3743,7 @@ jobs:
           ENGINE_TRIGGER_JSON: ${{ toJSON(github.event.client_payload.engine_sha) }}
           HORSE_SOCIAL_JSON: ${{ toJSON(github.event.client_payload.horse_social) }}
           CLIENT_NAVIGATION_JSON: ${{ toJSON(github.event.client_payload.client_navigation) }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/live-table-multirun.json
         run: >-
           npx playwright test tests/e2e/production-live-table-multirun.spec.ts
@@ -3750,7 +3791,7 @@ jobs:
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           NATURAL_ADDON_TOURNAMENT_ID: ${{ github.event.client_payload.natural_addon_tournament_id }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
           EXPECTED_LIVE_SHA: ${{ steps.live.outputs.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/natural-addon.json
         run: |
@@ -3791,7 +3832,7 @@ jobs:
           CASE_OUTCOME: ${{ steps.natural_board_reveal.outcome }}
           CLEANUP_OUTCOME: ${{ steps.tournament_account_cleanup.outcome }}
           EXPECTED_CLIENT_SHA: ${{ steps.live.outputs.sha }}
-          EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}
         run: |
           set -euo pipefail
           test "$CASE_OUTCOME" = success

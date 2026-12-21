@@ -1513,16 +1513,17 @@ export default function MemberManagementPage() {
               label="Promo Wallet"
               value={formatWalletChips(wallets.promo_wallet_text ?? wallets.promo_wallet)}
             />
+            {resolvedClubId && userId && (
+              <MemberPromoPlayThrough
+                key={`promo:${resolvedClubId}:${userId}`}
+                canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
+                showCashoutRecap={myRoleLoaded && myRole === 'owner'}
+                clubId={resolvedClubId}
+                userId={userId}
+                revision={recordRevision}
+              />
+            )}
           </section>
-        )}
-        {wallets && resolvedClubId && userId && (
-          <MemberPromoPlayThrough
-            key={`promo:${resolvedClubId}:${userId}`}
-            canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
-            clubId={resolvedClubId}
-            userId={userId}
-            revision={recordRevision}
-          />
         )}
         {wallets && resolvedClubId && userId && isAgentRole(identity!.role) && (
           <MemberCreditWalletRows

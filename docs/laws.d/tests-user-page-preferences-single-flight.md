@@ -1,0 +1,3 @@
+# tests/user-page-preferences-single-flight.law.test.ts
+
+Every client SELECT against public.user_page_preferences (usePlayerPreference and rosterWorkspace) routes through readUserPagePreferenceCoalesced in src/lib/pagePreferenceSave.ts: concurrent reads for the same (userId, preferenceKey) share one in-flight request, sequential reads within the 15s / 512-entry L1 cache return defensive clones with zero extra PostgREST round-trips, errors and pending offline intents are never served from cache, and local writes, savePagePreference RPC results, cross-tab storage events, preference change events, and auth user transitions immediately update or invalidate cached entries.

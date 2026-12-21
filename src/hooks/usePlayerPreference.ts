@@ -12,8 +12,10 @@ import {
   registerPreferenceFlush,
 } from '../lib/tableSettingIntents';
 import {
+  invalidateUserPagePreferenceCache,
   notePagePreferenceRevision,
   pagePreferenceRevision,
+  readUserPagePreferenceCoalesced,
   savePagePreference,
 } from '../lib/pagePreferenceSave';
 
@@ -220,12 +222,14 @@ export function usePlayerPreference<T>(
     if (userId) {
       const result = replay.then(async () => {
         try {
-          const { data, error } = await supabase
-            .from('user_page_preferences')
-            .select('value, revision')
-            .eq('user_id', userId)
-            .eq('preference_key', scopedName)
-            .maybeSingle();
+          const { data, error } = await readUserPagePreferenceCoalesced(owner, scopedName, () =>
+            supabase
+              .from('user_page_preferences')
+              .select('value, revision')
+              .eq('user_id', userId)
+              .eq('preference_key', scopedName)
+              .maybeSingle()
+          );
           if (error) throw error;
           if (active) settledScopeRef.current = scope;
           if (data)
@@ -297,6 +301,7 @@ export function usePlayerPreference<T>(
       const needsInitialBase = !held || (held.id === earlier?.id && earlier.baseline !== undefined);
       revisionRef.current += 1;
       valueRef.current = { scope, value };
+      invalidateUserPagePreferenceCache(owner, scopedName);
       cache(owner, scopedName, value);
       const id = beginTableSettingIntent(owner, `page:${scopedName}`, value, base);
       latestSelections.set(`${owner}:${scopedName}`, {
