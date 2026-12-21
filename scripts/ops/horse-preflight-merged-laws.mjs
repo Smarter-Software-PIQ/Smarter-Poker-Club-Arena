@@ -102,9 +102,17 @@ export function lawsPresent(dir) {
 
 /**
  * Run the merged laws. run(bin, args, cwd, label) is the preflight's runner. where: the tree they run in (the working
- * tree when HEAD contains the base, else the written-out merge). Returns one preflight result.
+ * tree when HEAD contains the base, else the written-out merge). binOf(pkg): the vitest binary of 'root' or 'server'.
+ * Returns one preflight result.
  */
-export function runMergedLaws({ root, where, label, run, workers = '4' }) {
+export function runMergedLaws({
+  root,
+  where,
+  label,
+  run,
+  workers = '4',
+  binOf = (pkg) => join(root, pkg === 'root' ? '' : 'server', 'node_modules/.bin/vitest'),
+}) {
   const T = `repo-wide laws on the merge with the current base (${label})`;
   const laws = lawsPresent(where);
   const failing = [];
@@ -114,7 +122,7 @@ export function runMergedLaws({ root, where, label, run, workers = '4' }) {
     ['server', laws.server, join(where, 'server')],
   ]) {
     if (!files.length) continue;
-    const bin = join(root, pkg === 'root' ? '' : 'server', 'node_modules/.bin/vitest');
+    const bin = binOf(pkg);
     if (!existsSync(bin)) return { id: 'merged-laws', title: T, status: 'NOT RUN', detail: `${bin} is missing`, remedy: 'npm ci in root and server/', files: [] };
     const r = run(bin, ['run', ...files], cwd, `merged-laws-${pkg}`, { VITEST_MAX_THREADS: workers });
     const failed = [...new Set([...r.out.matchAll(/^\s*FAIL\s+(\S+\.test\.\S+)/gm)].map((m) => m[1]))];

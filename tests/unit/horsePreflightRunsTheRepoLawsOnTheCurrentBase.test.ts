@@ -102,10 +102,13 @@ describe('the preflight checks the merge with the current base', () => {
   });
 
   it('a failing merged law is a FAIL naming the file; a green run is a PASS', () => {
+    // any existing file stands in for the vitest binaries (a client CI shard installs no server packages)
+    const binOf = (): string => process.execPath;
     const fail = runMergedLaws({
       root: ROOT,
       where: ROOT,
       label: 'test',
+      binOf,
       run: (_bin: string, _args: string[], cwd: string) => ({
         status: cwd === ROOT ? 1 : 0,
         out: ' FAIL  tests/a-live-table-is-reproducible-from-the-repo.law.test.ts > A\n',
@@ -113,10 +116,19 @@ describe('the preflight checks the merge with the current base', () => {
     });
     expect(fail.status).toBe('FAIL');
     expect(fail.files).toEqual(['tests/a-live-table-is-reproducible-from-the-repo.law.test.ts']);
+    const missing = runMergedLaws({
+      root: ROOT,
+      where: ROOT,
+      label: 'test',
+      binOf: () => join(ROOT, 'no-such-vitest'),
+      run: () => ({ status: 0, out: '' }),
+    });
+    expect(missing.status).toBe('NOT RUN');
     const pass = runMergedLaws({
       root: ROOT,
       where: ROOT,
       label: 'test',
+      binOf,
       run: () => ({ status: 0, out: '' }),
     });
     expect(pass.status).toBe('PASS');
