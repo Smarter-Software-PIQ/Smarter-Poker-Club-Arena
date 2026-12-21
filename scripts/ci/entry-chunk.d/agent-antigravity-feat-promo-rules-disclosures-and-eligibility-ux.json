@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/antigravity/feat/promo-rules-disclosures-and-eligibility-ux. Two tiny (<1 KB) pure helper modules (freeroll predicate/copy and router-safe promo rules link) imported directly by existing entry-chunk promo and registration components (PromoPlayThroughProgress and SignUpHost / signUpDialog) so freeroll disclosures and promo rules links render synchronously without a loading flash.",
+  "modules": ["src/components/legal/PromoRulesInlineLink.tsx", "src/lib/freerollPromoDisclosure.ts"]
+}
