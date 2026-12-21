@@ -2,7 +2,10 @@ import type { ClubWorkspaceValue } from '../contexts/ClubWorkspaceContext';
 import { IS_NATIVE_BUILD } from './appBase';
 import { supabase } from './supabase';
 
-export type InstallPlatform = 'iphone' | 'android';
+// Use the Hub's canonical device names for the controls, catalog keys and
+// playback title so a swapped lesson cannot teach the wrong browser steps.
+export const INSTALL_PLATFORMS = ['iPhone', 'Android'] as const;
+export type InstallPlatform = (typeof INSTALL_PLATFORMS)[number];
 interface InstallLesson {
   title: string;
   steps: {
@@ -33,12 +36,13 @@ export async function loadInstallLesson(
       signal: request.signal,
     });
     if (result.status !== 200) throw new Error('Installation guide unavailable');
-    const lesson: InstallLesson | undefined = (await result.json())?.[`arena-${platform}`];
+    const lesson: InstallLesson | undefined = (await result.json())?.[
+      `arena-${platform.toLowerCase()}`
+    ];
     const asset = /^install-[a-z0-9-]+$/;
     if (
       !lesson ||
-      typeof lesson.title !== 'string' ||
-      !lesson.title.trim() ||
+      lesson.title !== `${platform} Web App` ||
       !Array.isArray(lesson.steps) ||
       !lesson.steps.length ||
       !lesson.steps.every(

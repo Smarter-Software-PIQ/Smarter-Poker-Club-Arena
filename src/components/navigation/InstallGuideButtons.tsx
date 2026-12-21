@@ -1,5 +1,5 @@
 import { APP_BASE_URL } from '../../lib/appBase';
-import type { InstallPlatform } from '../../lib/pokerTutorial';
+import { INSTALL_PLATFORMS, type InstallPlatform } from '../../lib/pokerTutorial';
 import styles from './InstallGuideButtons.module.css';
 
 interface Props {
@@ -25,13 +25,13 @@ export default function InstallGuideButtons({ drawer, busy, onSelect }: Props) {
         </div>
       </div>
       <div className={styles.choices}>
-        {(['iphone', 'android'] as const).map((platform) => (
+        {INSTALL_PLATFORMS.map((platform) => (
           <button key={platform} type="button" disabled={busy} onClick={() => onSelect(platform)}>
             <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
               <circle cx="12" cy="12" r="11" stroke="#8cdaff" strokeWidth="1.5" fill="#03143277" />
               <path d="M10 6.8L18 12L10 17.2Z" fill="#effcff" />
             </svg>
-            {platform === 'iphone' ? 'iPhone' : 'Android'}
+            {platform}
           </button>
         ))}
       </div>

@@ -307,7 +307,7 @@ describe('Install The Web App', () => {
   const iphone = { title: 'iPhone Web App', steps: [step] };
   const android = { title: 'Android Web App', steps: [step] };
   const catalog = { 'arena-iphone': iphone, 'arena-android': android };
-  function lesson(install: 'iphone' | 'android', end = vi.fn()) {
+  function lesson(install: 'iPhone' | 'Android', end = vi.fn()) {
     return (
       <MemoryRouter initialEntries={['/clubs/kings/promotions']}>
         <PokerTutorial club={false} install={install} onReplayEnd={end} />
@@ -315,45 +315,43 @@ describe('Install The Web App', () => {
     );
   }
   it.each([
-    ['iphone', 'iPhone', iphone],
-    ['android', 'Android', android],
-  ] as const)(
-    'opens the selected %s guide without the poker claim',
-    async (key, label, expected) => {
-      const select = vi.fn();
-      const controls = render(<InstallGuideButtons onSelect={select} />);
-      fireEvent.click(controls.getByRole('button', { name: label }));
-      expect(select).toHaveBeenCalledWith(key);
-      controls.rerender(<InstallGuideButtons busy onSelect={select} />);
-      fireEvent.click(controls.getByRole('button', { name: label }));
-      expect(select).toHaveBeenCalledOnce();
-      submit.mockResolvedValue({ status: 200, json: async () => catalog });
-      const end = vi.fn();
-      render(lesson(key, end));
-      await waitFor(() => expect(open).toHaveBeenCalledOnce());
-      expect(submit).toHaveBeenCalledOnce();
-      expect(submit).toHaveBeenCalledWith(
-        '/first-table/install.json?v=1',
-        expect.objectContaining({ redirect: 'error', credentials: 'omit' })
-      );
-      expect(open.mock.lastCall?.[0].lesson).toEqual(expected);
-      expect(open.mock.lastCall?.[0].claim).toBeUndefined();
-      expect(state.session).not.toHaveBeenCalled();
-      expect(localStorage.getItem(marker())).toBeNull();
-      act(() => open.mock.lastCall?.[0].onClose());
-      expect(end).toHaveBeenCalledWith(false);
-    }
-  );
+    ['iPhone', iphone],
+    ['Android', android],
+  ] as const)('opens the selected %s guide without the poker claim', async (label, expected) => {
+    const select = vi.fn();
+    const controls = render(<InstallGuideButtons onSelect={select} />);
+    fireEvent.click(controls.getByRole('button', { name: label }));
+    expect(select).toHaveBeenCalledWith(label);
+    controls.rerender(<InstallGuideButtons busy onSelect={select} />);
+    fireEvent.click(controls.getByRole('button', { name: label }));
+    expect(select).toHaveBeenCalledOnce();
+    submit.mockResolvedValue({ status: 200, json: async () => catalog });
+    const end = vi.fn();
+    render(lesson(label, end));
+    await waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledWith(
+      '/first-table/install.json?v=1',
+      expect.objectContaining({ redirect: 'error', credentials: 'omit' })
+    );
+    expect(open.mock.lastCall?.[0].lesson).toEqual(expected);
+    expect(open.mock.lastCall?.[0].claim).toBeUndefined();
+    expect(state.session).not.toHaveBeenCalled();
+    expect(localStorage.getItem(marker())).toBeNull();
+    act(() => open.mock.lastCall?.[0].onClose());
+    expect(end).toHaveBeenCalledWith(false);
+  });
   it.each([
     [404, catalog],
     [200, { 'arena-iphone': iphone }],
+    [200, { 'arena-android': iphone }],
     [200, { 'arena-android': { ...android, steps: [] } }],
     [200, { 'arena-android': { ...android, steps: [{ ...step, rect: [1, 2] }] } }],
     [200, { 'arena-android': { ...android, steps: [{ ...step, img: '../bad' }] } }],
   ])('fails closed on unavailable or invalid catalogs (%s)', async (status, data) => {
     submit.mockResolvedValue({ status, json: async () => data });
     const end = vi.fn();
-    render(lesson('android', end));
+    render(lesson('Android', end));
     await waitFor(() => expect(end).toHaveBeenCalledWith(true));
     expect(open).not.toHaveBeenCalled();
     expect(state.session).not.toHaveBeenCalled();
@@ -365,7 +363,7 @@ describe('Install The Web App', () => {
         respond = resolve;
       })
     );
-    const view = render(lesson('iphone'));
+    const view = render(lesson('iPhone'));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     const signal = submit.mock.calls[0][1].signal;
     view.unmount();
