@@ -608,7 +608,7 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-                Auto-Return TTL (h)
+                Auto-Return TTL (Hours)
                 <input
                   data-testid="club-auto-expire-hours-input"
                   type="text"

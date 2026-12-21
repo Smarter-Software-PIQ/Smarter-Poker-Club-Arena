@@ -816,6 +816,7 @@ function AgentCashoutContent({
                         {showSla && (
                           <span
                             data-testid={`acp-sla-badge-${cashout.id}`}
+                            title={`Pending ${Math.floor(ageHours)} Hours`}
                             style={{
                               fontSize: '10px',
                               fontWeight: 700,
@@ -828,9 +829,7 @@ function AgentCashoutContent({
                               border: `1px solid ${slaCritical ? 'rgba(250, 56, 62, 0.5)' : 'rgba(245, 158, 11, 0.5)'}`,
                             }}
                           >
-                            {slaCritical
-                              ? `SLA >24h (${Math.floor(ageHours)}h)`
-                              : `SLA ${Math.floor(ageHours)}h`}
+                            {slaCritical ? 'SLA >24h' : 'SLA >4h'}
                           </span>
                         )}
                         {showFlag && (

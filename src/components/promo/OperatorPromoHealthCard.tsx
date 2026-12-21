@@ -353,8 +353,8 @@ export default function OperatorPromoHealthCard({
                   </span>
                   <span>
                     <strong>{formatWalletChips(player.remainingPrincipal)} Chips</strong> (
-                    {player.openGrants} {player.openGrants === 1 ? 'grant' : 'grants'},{' '}
-                    {player.hoursRemaining}h left) - Inspect Ledger
+                    {player.openGrants} {player.openGrants === 1 ? 'Grant' : 'Grants'},{' '}
+                    {player.hoursRemaining}h Left) - Inspect Ledger
                   </span>
                 </button>
               ))}

@@ -8,7 +8,10 @@
  * the club bank approval lane. The database owns authority and enforcement.
  */
 import { supabase } from '../lib/supabase';
-import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
+import { resolveClubUUID } from '../utils/clubIdResolver';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuidString = (value: string): boolean => UUID_RE.test(value);
 
 export const MAX_CASHOUT_CAP = 1_000_000_000;
 export const MAX_AUTO_EXPIRE_HOURS = 720;
@@ -215,8 +218,8 @@ export async function readClubEffectiveCashoutCaps(
 ): Promise<ClubEffectiveCashoutCaps | null> {
   if (!clubId) return null;
   try {
-    const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUUID(resolved)) return null;
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_club_effective_cashout_caps', {
       p_club_id: resolved,
     });
@@ -277,8 +280,8 @@ export async function setClubCashoutRiskControls(
   { ok: true; caps: ClubEffectiveCashoutCaps } | { ok: false; reason: string; error: string }
 > {
   try {
-    const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUUID(resolved)) {
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved)) {
       return {
         ok: false,
         reason: 'club_not_found',
@@ -312,8 +315,8 @@ export async function escalateCashoutUnionRescue(
   reason?: string
 ): Promise<CashoutUnionRescueResult | { ok: false; reason: string; error: string }> {
   try {
-    const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUUID(resolved) || !cashoutId) {
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved) || !cashoutId) {
       return {
         ok: false,
         reason: 'incomplete',

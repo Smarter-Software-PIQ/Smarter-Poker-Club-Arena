@@ -272,7 +272,7 @@ export default function PlayerPromoForensicDrawer({
                           </td>
                           <td style={{ padding: '5px 6px' }}>
                             {g.closedAt
-                              ? `Closed (${g.closeReason ?? 'done'})`
+                              ? `Closed (${g.closeReason ?? 'Done'})`
                               : formatCountdown(g.expiresAt, g.closedAt)}
                           </td>
                         </tr>

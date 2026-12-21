@@ -12,7 +12,10 @@
  *   - Per-campaign promo multiplier/expiry presets (fn_ca_promo_campaign_presets / fn_set_promo_campaign_preset)
  */
 import { supabase } from '../lib/supabase';
-import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
+import { resolveClubUUID } from '../utils/clubIdResolver';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuidString = (value: string): boolean => UUID_RE.test(value);
 import {
   parseClubEffectiveCashoutCaps,
   type ClubEffectiveCashoutCaps,
@@ -196,8 +199,8 @@ export async function readExpiringHumans(
   if (!scopeId) return [];
   try {
     const resolved =
-      scopeType === 'club' && !isUUID(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUUID(resolved)) return [];
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return [];
     const { data, error } = await supabase.rpc('fn_ca_promo_operator_expiring_humans', {
       p_scope_type: scopeType,
       p_scope_id: resolved,
@@ -238,8 +241,8 @@ export async function readPlayerPromoForensicLedger(
 ): Promise<PlayerPromoForensicLedger | null> {
   if (!clubId || !userId) return null;
   try {
-    const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUUID(resolved)) return null;
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_ca_promo_player_forensic_ledger', {
       p_club_id: resolved,
       p_user_id: userId,
@@ -320,11 +323,11 @@ export async function readFreerollSharedInfraFlags(
   clubId: string,
   userIds: string[]
 ): Promise<Record<string, FreerollSharedInfraFlag>> {
-  const uniqueIds = [...new Set(userIds.filter((id) => isUUID(id)))].slice(0, 100);
+  const uniqueIds = [...new Set(userIds.filter((id) => isUuidString(id)))].slice(0, 100);
   if (!clubId || uniqueIds.length === 0) return {};
   try {
-    const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUUID(resolved)) return {};
+    const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
+    if (!isUuidString(resolved)) return {};
     const { data, error } = await supabase.rpc('fn_ca_freeroll_shared_infra_flags', {
       p_club_id: resolved,
       p_user_ids: uniqueIds,
@@ -361,8 +364,8 @@ export async function readPromoRoiSummary(
   if (!scopeId) return null;
   try {
     const resolved =
-      scopeType === 'club' && !isUUID(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUUID(resolved)) return null;
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_ca_promo_roi_summary', {
       p_scope_type: scopeType,
       p_scope_id: resolved,
@@ -418,8 +421,8 @@ export async function readPromoAuditExport(
   if (!scopeId) return null;
   try {
     const resolved =
-      scopeType === 'club' && !isUUID(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUUID(resolved)) return null;
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_ca_promo_audit_export', {
       p_scope_type: scopeType,
       p_scope_id: resolved,
@@ -604,8 +607,8 @@ export async function readPromoCampaignPresets(
   if (!scopeId) return null;
   try {
     const resolved =
-      scopeType === 'club' && !isUUID(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUUID(resolved)) return null;
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_ca_promo_campaign_presets', {
       p_scope_type: scopeType,
       p_scope_id: resolved,
@@ -630,8 +633,8 @@ export async function savePromoCampaignPreset(
 > {
   try {
     const resolved =
-      scopeType === 'club' && !isUUID(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
-    if (!isUUID(resolved)) {
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) {
       return { ok: false, reason: 'invalid_scope', error: promoPresetRefusalText('invalid_scope') };
     }
     const { data, error } = await supabase.rpc('fn_set_promo_campaign_preset', {
