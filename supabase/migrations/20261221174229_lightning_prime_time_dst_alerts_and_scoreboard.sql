@@ -1,83 +1,10 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure)) = 'ea9d523a78c2569a81fa74489b5bd969' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e847fb9db740273aed32100736a63528' AND md5(pg_get_functiondef('public.fn_cash_cluster_human_demand(uuid,timestamp with time zone)'::regprocedure)) = '900aa7f49105cd90f4de77ad2887bfc2' AND md5(pg_get_functiondef('public.fn_ca_horse_lightning_pool_room(uuid,uuid)'::regprocedure)) = '9799771d8cb3cd267ac06cab7ece3aaf' AND md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure)) = '3204b34e79bf071884799a365a011ad3' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_due(timestamp with time zone)'::regprocedure)) = 'f230f9b64bb5695542cb21fab59b2cfe' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_recipients_for_slot(date,uuid[],text)'::regprocedure)) = '8e292ce8d18978ac4897738455f4f73f' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_recipients(date,uuid[])'::regprocedure)) = 'beea9cac849e8f40fe28ecbd68ef5c86' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = 'b5843aa82a2aa8b50b161d57e3b266a6' AND md5(pg_get_functiondef('public.fn_set_lightning_prime_time_evening_alerts(boolean)'::regprocedure)) = '560dfb52a990c5a6de5c34b54aa9e5c6' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ee5fcc599c9515e13d56f537365a8b61' AND md5(pg_get_functiondef('public.fn_cash_lightning_experience_rollup(integer)'::regprocedure)) = 'c4ced0f94d0f3b5c2ec51e3196d2e133' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure)) = '8276a9209d5f3ca3f2f5548040d35944' AND regexp_replace(pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_set_lightning_prime_time_evening_alerts(boolean)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_set_lightning_prime_time_evening_alerts(boolean)', 'EXECUTE') AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.game_id = '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid) OR ((SELECT count(*) FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.game_id IN ('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, 'f26f6efa-2470-49e7-8e96-6128f4d0cdb5'::uuid) AND r.peak_starts_local = '17:00' AND r.peak_ends_local = '23:00' AND r.peak_target_players = 22) = 2 AND (public.fn_lightning_config('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid) ->> 'alert_latency_wait_min_pool')::integer = 22 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 19:00:00-06') = 22 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 13:00:00-06') = 18 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 06:30:00+00') = 9 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 07:30:00+00') = 0 AND (public.fn_lightning_prime_time_alert_due('2026-12-21 16:55:00-06') ->> 'slot') = 'evening'))
--- 20261221125000_lightning_prime_time_peak_dst_afk_alerts_and_scoreboard.sql
---
--- OWNER DIRECTION (Dan, 2026-12-21 06:34 Chicago), BINDING:
---   Build, wire, test and harden every identified Lightning Prime Time DB
---   improvement as permanent root-cause source fixes (zero hot fixes / patches):
---
---   1. DEAD CONFIG FIX (fn_lightning_config + alert_latency_wait_min_pool):
---      WHY IT BROKE: 20261119174500 added fn_lightning_latency_wait_min_pool(p_cfg)
---      reading p_cfg ->> 'alert_latency_wait_min_pool', but fn_lightning_config(uuid)
---      was never updated to parse or emit alert_latency_wait_min_pool from
---      cash_games.ruleset_snapshot -> 'lightning'. Every cluster silently fell
---      back to 3 * handedness = 18, generating 131/day expected 18-player pool
---      wait warnings on 2026-12-20 (63 NLH + 68 PLO4) while masking real server
---      legs.
---      FIX: Parse and emit alert_latency_wait_min_pool in fn_lightning_config(uuid)
---      (default 3 * handedness, clamped 0..1000) and configure 22 on both .50/1.00
---      clusters (matching the evening peak band while keeping every server leg
---      alerted at any pool size and 22+ wait regressions alerted).
---
---   2. EVENING PEAK LIQUIDITY & INTRADAY BREATHING (cash_lightning_prime_time):
---      Set peak_starts_local = '17:00', peak_ends_local = '23:00',
---      peak_target_players = 22 on NLH .50/1.00 (57ca90e4) and PLO4 .50/1.00
---      (f26f6efa), keeping base daytime/late-night at min 14 / target 18 (12-18)
---      and evening prime hours at 22 (<= 24 so 4-handed thin-pool formation
---      stays on) to cut human fast-fold wait spikes.
---
---   3. DST FALL-BACK SAFE TAPER CLOCK (fn_lightning_prime_time_state):
---      WHY IT BROKE: Taper elapsed seconds used local wall-clock time-of-day
---      (m.since_start - m.win_sec). On November Fall-Back night in
---      America/Chicago, 01:00-01:59 occurs twice, resetting taper_target from 1
---      back to 18 on the second 01:00 AM.
---      FIX: Anchor window end to real UTC timestamptz (v_end_ts = LEAST(local
---      wall end, v_start_ts + win_sec)) and measure taper progress in monotonic
---      epoch seconds (extract(epoch from p_at - v_end_ts)) so both Spring
---      Forward and Fall Back walk monotonically 18 -> 1 once and finish cleanly.
---
---   4. AFK / SITTING-OUT HUMAN GUARD (fn_cash_cluster_human_demand &
---      fn_ca_horse_lightning_pool_room):
---      WHY IT BROKE: Neither function checked table_seats.is_sitting_out, and
---      cash_player_session stays open while sitting out, so a single sitting-out
---      human with 0 owed hands could keep an 18-Horse pool open past 01:00 AM.
---      FIX: Count a human seat as active demand / active pool human only when
---      NOT is_sitting_out OR holding an open lightning_pool_session (playing or
---      blinding off owed hands). Any playing human still keeps the game open
---      indefinitely.
---
---   5. HUMAN-DEMAND RING EXPANSION IN MUST_MOVE (fn_ca_lightning_pool_needs_ring):
---      WHY IT BROKE: While in must_move/pending_on, ring expansion only checked
---      fn_lightning_prime_time_active(cg.id). A human joining mid-taper (e.g.,
---      01:25 AM after dropping to must_move) OR joining any of the other 12
---      dormant lightning_enabled stakes could not expand Rings 2-3 past the
---      hourly horse-only cap to reach Lightning ON threshold.
---      FIX: Also allow must_move/pending_on ring expansion when a real playing
---      human is seated (r.humans > 0 AND r.players < r.target).
---
---   6. ALERT RUN DEDUPE, OPTIONAL 5 PM PEAK ALERT & DIRECT DEEP-LINK:
---      WHY IT BROKE: Ticks 2-7 of the 35-min alert window logged 6 empty
---      (outcome='sent', sent=0) rows per day after tick 1 sent all alerts; only
---      one daily morning slot existed; and single-game notifications linked to
---      the club lobby instead of direct Lightning join.
---      FIX: Add alert_slot ('morning' | 'evening') to lightning_prime_time_alerts
---      and lightning_prime_time_alert_runs, add evening_enabled to
---      lightning_prime_time_alert_prefs, add fn_set_lightning_prime_time_evening_alerts,
---      short-circuit duplicate sent=0 run rows as outcome='already_sent', support
---      both morning start and optional 5 PM evening peak alerts (already covered
---      by cron */5 14-17,21-23 * * *), deep-link single-game alerts straight to
---      /hub/club-arena/lightning/<game_id>?join=1 and multi-game alerts to
---      /hub/club-arena/clubs/<club_id>?lightning=1, and expose evening_alerts
---      from fn_lightning_prime_time_lobby_read.
---
---   7. TAPER-AWARE DAILY SCOREBOARD & HUMAN-INVOLVED RAKE REPORTING (LAW 10.5):
---      Adds read-only ops reporting column person_rake on cash_lightning_game_minute
---      (populated by fn_cash_lightning_experience_rollup, keeping is_horse strictly
---      out of fn_lightning_* and never touching money/rakeback/BBJ/PnL per Law 10.5),
---      plus taper (01:00-02:00 curve) and a concise per-game scoreboard in
---      fn_lightning_prime_time_evening_report.
---
--- Pre-images are production's (md5-pinned). Zero hot-table DDL, zero locks on
--- cash_games/tables/table_seats, zero money-path changes.
+-- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = 'e847fb9db740273aed32100736a63528' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_due(timestamp with time zone)'::regprocedure)) = 'f230f9b64bb5695542cb21fab59b2cfe' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_recipients_for_slot(date,uuid[],text)'::regprocedure)) = '8e292ce8d18978ac4897738455f4f73f' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_recipients(date,uuid[])'::regprocedure)) = 'beea9cac849e8f40fe28ecbd68ef5c86' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = 'b5843aa82a2aa8b50b161d57e3b266a6' AND md5(pg_get_functiondef('public.fn_set_lightning_prime_time_evening_alerts(boolean)'::regprocedure)) = '560dfb52a990c5a6de5c34b54aa9e5c6' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ee5fcc599c9515e13d56f537365a8b61' AND md5(pg_get_functiondef('public.fn_cash_lightning_experience_rollup(integer)'::regprocedure)) = 'c4ced0f94d0f3b5c2ec51e3196d2e133' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure)) = '8276a9209d5f3ca3f2f5548040d35944' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_set_lightning_prime_time_evening_alerts(boolean)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_set_lightning_prime_time_evening_alerts(boolean)', 'EXECUTE') AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.game_id = '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid) OR (public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 19:00:00-06') = 22 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 13:00:00-06') = 18 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 06:30:00+00') = 9 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 07:30:00+00') = 0 AND (public.fn_lightning_prime_time_alert_due('2026-12-21 16:55:00-06') ->> 'slot') = 'evening'))
+-- 20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql
+-- Part 2 of Lightning Prime Time DB Hardening (2026-12-21):
+--   1. DST Fall-Back safe monotonic taper clock in fn_lightning_prime_time_state.
+--   2. Alert run dedupe, optional 5 PM evening peak alert, and direct deep-links.
+--   3. Read-only person_rake on cash_lightning_game_minute (Law 10.5 intact) and
+--      taper-aware scoreboard in fn_lightning_prime_time_evening_report.
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -85,25 +12,9 @@ SET LOCAL statement_timeout = '8s';
 
 DO $preimage$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure))
-       IS DISTINCT FROM 'cd7233c78d126318037e04311ccd2e01' THEN
-    RAISE EXCEPTION 'lightning_hardening_predecessor_changed:fn_lightning_config';
-  END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure))
        IS DISTINCT FROM '9bb99950edc2ff42886eab681fc348ae' THEN
     RAISE EXCEPTION 'lightning_hardening_predecessor_changed:fn_lightning_prime_time_state';
-  END IF;
-  IF md5(pg_get_functiondef('public.fn_cash_cluster_human_demand(uuid,timestamp with time zone)'::regprocedure))
-       IS DISTINCT FROM '1197c335c5daa479501fd38262f220e5' THEN
-    RAISE EXCEPTION 'lightning_hardening_predecessor_changed:fn_cash_cluster_human_demand';
-  END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_horse_lightning_pool_room(uuid,uuid)'::regprocedure))
-       IS DISTINCT FROM '9b04c667cb2575148e342d10f82515c5' THEN
-    RAISE EXCEPTION 'lightning_hardening_predecessor_changed:fn_ca_horse_lightning_pool_room';
-  END IF;
-  IF md5(pg_get_functiondef('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)'::regprocedure))
-       IS DISTINCT FROM '6cebecf1206ca6bd0f30b12d4e080019' THEN
-    RAISE EXCEPTION 'lightning_hardening_predecessor_changed:fn_ca_lightning_pool_needs_ring';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_due(timestamp with time zone)'::regprocedure))
        IS DISTINCT FROM '53ea5c9b9f889d5139bee038f6e155fb' THEN
@@ -131,75 +42,6 @@ BEGIN
   END IF;
 END
 $preimage$;
-
--- ── 1. Wire alert_latency_wait_min_pool in fn_lightning_config(uuid) ──────
--- Patch in place to preserve every Phase 1-13 key, invariant and zero Horse flags.
-DO $patch_cfg$
-DECLARE
-  v_src text;
-  v_old_decl constant text := $od$  v_al_lmin  integer;$od$;
-  v_new_decl constant text := $nd$  v_al_lmin  integer;
-  v_al_wmin  integer;$nd$;
-  v_old_parse constant text := $op$  r := public.fn_lightning_config_number(v_cfg, 'alert_latency_min_samples', 20, 1, 1000000, true);
-  v_al_lmin := (r ->> 'value')::integer; IF r ? 'invalid' THEN v_inv := v_inv || (r -> 'invalid'); END IF;$op$;
-  v_new_parse constant text := $np$  r := public.fn_lightning_config_number(v_cfg, 'alert_latency_min_samples', 20, 1, 1000000, true);
-  v_al_lmin := (r ->> 'value')::integer; IF r ? 'invalid' THEN v_inv := v_inv || (r -> 'invalid'); END IF;
-  r := public.fn_lightning_config_number(v_cfg, 'alert_latency_wait_min_pool', 3 * v_size, 0, 1000, true);
-  v_al_wmin := (r ->> 'value')::integer; IF r ? 'invalid' THEN v_inv := v_inv || (r -> 'invalid'); END IF;$np$;
-  v_old_emit constant text := $oe$    'alert_latency_min_samples', v_al_lmin,
-    'alert_latency_p95_ms', v_lc,$oe$;
-  v_new_emit constant text := $ne$    'alert_latency_min_samples', v_al_lmin,
-    'alert_latency_wait_min_pool', v_al_wmin,
-    'alert_latency_p95_ms', v_lc,$ne$;
-BEGIN
-  v_src := pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure);
-  IF position(v_old_decl IN v_src) = 0
-     OR position(v_old_parse IN v_src) = 0
-     OR position(v_old_emit IN v_src) = 0 THEN
-    RAISE EXCEPTION 'fn_lightning_config patch anchors not found';
-  END IF;
-  v_src := replace(v_src, v_old_decl, v_new_decl);
-  v_src := replace(v_src, v_old_parse, v_new_parse);
-  v_src := replace(v_src, v_old_emit, v_new_emit);
-  EXECUTE v_src;
-  IF position('alert_latency_wait_min_pool' IN pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'fn_lightning_config patch failed to emit alert_latency_wait_min_pool';
-  END IF;
-  IF regexp_replace(pg_get_functiondef('public.fn_lightning_config(uuid)'::regprocedure), '--[^\n]*', '', 'g') ~ 'is_horse|horse_id' THEN
-    RAISE EXCEPTION 'fn_lightning_config must not read Horse flags';
-  END IF;
-END
-$patch_cfg$;
-
--- Configure alert_latency_wait_min_pool = 22 on the two .50/1.00 Lightning
--- clusters (schema-only safe: updates 0 rows on schema-only DB, 2 on prod).
-UPDATE public.cash_games
-   SET ruleset_snapshot = jsonb_set(
-         jsonb_set(
-           coalesce(ruleset_snapshot, '{}'::jsonb),
-           '{lightning}',
-           coalesce(ruleset_snapshot -> 'lightning', '{}'::jsonb),
-           true
-         ),
-         '{lightning,alert_latency_wait_min_pool}',
-         '22'::jsonb,
-         true
-       )
- WHERE id IN (
-   '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid,
-   'f26f6efa-2470-49e7-8e96-6128f4d0cdb5'::uuid
- );
-
--- ── 2. Evening peak liquidity (17:00-23:00 -> 22 players) on .50/1.00 ─────
-UPDATE public.cash_lightning_prime_time
-   SET peak_starts_local = '17:00',
-       peak_ends_local = '23:00',
-       peak_target_players = 22,
-       ruled_by = 'Dan 2026-12-19/2026-12-21 Chicago (10:00-01:00 daily, 17:00-23:00 peak 22, 01:00-02:00 taper)'
- WHERE game_id IN (
-   '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid,
-   'f26f6efa-2470-49e7-8e96-6128f4d0cdb5'::uuid
- );
 
 -- ── 3. DST Fall-Back safe taper clock in fn_lightning_prime_time_state ────
 CREATE OR REPLACE FUNCTION public.fn_lightning_prime_time_state(p_game_id uuid, p_at timestamp with time zone DEFAULT clock_timestamp())
@@ -290,157 +132,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_state(uuid, timestamp with time zone) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_state(uuid, timestamp with time zone) TO service_role;
 
--- ── 4. AFK / sitting-out human guard in demand & pool room ────────────────
-CREATE OR REPLACE FUNCTION public.fn_cash_cluster_human_demand(p_game_id uuid, p_now timestamp with time zone DEFAULT clock_timestamp())
- RETURNS jsonb
- LANGUAGE sql
- STABLE
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
- -- A HORSE-ONLY LIGHTNING POOL STANDS DOWN (20261203195013). Human presence is
- -- the demand signal for a Lightning pool, as it is for every hourly cash door.
- -- An unknown profile counts as a person (is_horse IS DISTINCT FROM true).
- -- LIGHTNING PRIME TIME (20261218031113; organic 01:00-02:00 taper
- -- 20261219193500; AFK sitting-out guard 20261221125000): a playing human (or
- -- one actively blinding off inside an open lightning_pool_session, or within
- -- departure dwell) keeps demand true indefinitely; a human parked sitting out
- -- with no open pool session does not hold a Horse pool open past 01:00 AM.
- WITH st AS (
-  SELECT public.fn_lightning_prime_time_state(p_game_id, p_now) AS j OFFSET 0
- ), seen AS (
-  SELECT
-   EXISTS (SELECT 1 FROM public.tables t
-            WHERE t.cluster_id = p_game_id
-              AND (t.lifecycle <> 'closed' OR t.lifecycle IS NULL)
-              AND NOT coalesce(t.is_deleted, false)
-              AND EXISTS (SELECT 1 FROM public.table_seats s
-                           LEFT JOIN public.profiles p ON p.id = s.user_id
-                          WHERE s.table_id = t.id AND s.left_at IS NULL
-                            AND s.user_id IS NOT NULL
-                            AND NOT coalesce(s.is_sitting_out, false)
-                            AND p.is_horse IS DISTINCT FROM true))
-   OR EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-               LEFT JOIN public.profiles p ON p.id = ps.player_id
-              WHERE ps.cluster_id = p_game_id AND ps.exited_at IS NULL
-                AND p.is_horse IS DISTINCT FROM true)
-   OR EXISTS (SELECT 1 FROM public.cash_player_session cs
-               LEFT JOIN public.profiles p ON p.id = cs.player_id
-              WHERE cs.cluster_id = p_game_id AND cs.closed_at IS NULL
-                AND p.is_horse IS DISTINCT FROM true
-                AND NOT EXISTS (
-                  SELECT 1 FROM public.table_seats s
-                   WHERE s.table_id = cs.table_id
-                     AND s.user_id = cs.player_id
-                     AND s.left_at IS NULL
-                     AND coalesce(s.is_sitting_out, false) IS TRUE)) AS present,
-   (SELECT max(t.last_human_seen_at) FROM public.tables t WHERE t.cluster_id = p_game_id) AS last_seen,
-   public.fn_cash_human_departure_dwell(p_game_id) AS dwell,
-   public.fn_lightning_prime_time_active(p_game_id, p_now) AS prime,
-   coalesce((SELECT (st.j ->> 'tapering')::boolean FROM st), false) AS tapering,
-   coalesce((SELECT (st.j ->> 'tapering')::boolean
-                AND coalesce((st.j ->> 'target_players')::integer, 0)
-                    > coalesce((SELECT (public.fn_cash_cluster_lightning_thresholds_probe(cg.ruleset_snapshot -> 'lightning', cg.handedness) ->> 'off')::integer
-                                  FROM public.cash_games cg WHERE cg.id = p_game_id), 12)
-               FROM st), false) AS taper_hold
- )
- SELECT jsonb_build_object(
-   'present', s.present OR s.prime,
-   'people_present', s.present,
-   'prime_time', s.prime,
-   'tapering', s.tapering,
-   'last_human_seen_at', s.last_seen,
-   'dwell_minutes', (extract(epoch FROM s.dwell) / 60)::integer,
-   'within_dwell', coalesce(s.last_seen > p_now - s.dwell, false),
-   'demand', s.prime OR s.taper_hold OR s.present OR coalesce(s.last_seen > p_now - s.dwell, false))
- FROM seen s;
-$function$;
-REVOKE ALL ON FUNCTION public.fn_cash_cluster_human_demand(uuid, timestamp with time zone) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_cash_cluster_human_demand(uuid, timestamp with time zone) TO service_role;
-
-CREATE OR REPLACE FUNCTION public.fn_ca_horse_lightning_pool_room(p_game_id uuid, p_exclude uuid DEFAULT NULL::uuid)
- RETURNS TABLE(in_pool boolean, players integer, humans integer, target integer)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $function$
- -- A LIGHTNING POOL IS SIZED TO ITS PEOPLE (20261206000259; AFK sitting-out
- -- guard 20261221125000). One row for a cash game: whether it runs as a pool,
- -- the players holding a seat at its open tables (p_exclude is not counted),
- -- how many ACTIVE playing people are seated (excluding sitting-out humans
- -- with no open pool session), and the pool target: one six-max ring per
- -- active person plus two (12 with nobody, 18 with one, 24 with two).
- WITH g AS (
-  SELECT cg.id,
-         (cg.cluster_mode IN ('lightning', 'pending_off') AND coalesce(cg.lightning_enabled, false)) AS in_pool,
-         greatest(2, coalesce(cg.handedness, 6)) AS ring
-    FROM public.cash_games cg
-   WHERE cg.id = p_game_id
- ), seated AS (
-  SELECT s.user_id,
-         bool_or(coalesce(p.is_horse, false)) AS horse,
-         bool_or(
-           NOT coalesce(s.is_sitting_out, false)
-           OR EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-                       WHERE ps.cluster_id = g.id
-                         AND ps.player_id = s.user_id
-                         AND ps.exited_at IS NULL)
-         ) AS active_seat
-    FROM g
-    JOIN public.tables t ON t.cluster_id = g.id
-    JOIN public.table_seats s ON s.table_id = t.id
-    LEFT JOIN public.profiles p ON p.id = s.user_id
-   WHERE NOT coalesce(t.is_deleted, false) AND coalesce(t.lifecycle, '') <> 'closed'
-     AND t.tournament_id IS NULL
-     AND s.left_at IS NULL AND s.user_id IS NOT NULL
-     AND NOT coalesce(s.leave_pending, false)
-     AND s.user_id IS DISTINCT FROM p_exclude
-   GROUP BY s.user_id
- )
- SELECT g.in_pool,
-        (SELECT count(*) FROM seated)::integer,
-        (SELECT count(*) FROM seated WHERE NOT horse AND active_seat)::integer,
-        (g.ring * ((SELECT count(*) FROM seated WHERE NOT horse AND active_seat) + 2))::integer
-   FROM g;
-$function$;
-REVOKE ALL ON FUNCTION public.fn_ca_horse_lightning_pool_room(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_horse_lightning_pool_room(uuid, uuid) TO service_role;
-
--- ── 5. Human-demand ring expansion in must_move/pending_on ────────────────
-CREATE OR REPLACE FUNCTION public.fn_ca_lightning_pool_needs_ring(p_game_id uuid, p_exclude uuid DEFAULT NULL::uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $function$
- -- A LIGHTNING POOL IS SIZED TO ITS PEOPLE (20261206000259), PRIME TIME
- -- (20261218031113, 20261218142726), AND ON-DEMAND / MID-TAPER HUMAN RE-BOOST
- -- (20261221125000): admits Rings 2-3 while in lightning, OR in must_move /
- -- pending_on during prime time (bounded by target + one ring), OR whenever an
- -- active playing human sits in any enabled Lightning game below its
- -- ring * (humans + 2) target (both mid-taper re-boost and on-demand seeding
- -- of dormant Lightning stakes).
- SELECT p_game_id IS NOT NULL
-    AND EXISTS (
-      SELECT 1 FROM public.cash_games cg
-       WHERE cg.id = p_game_id
-         AND coalesce(cg.enabled, false)
-         AND coalesce(cg.lightning_enabled, false)
-         AND (cg.cluster_mode = 'lightning'
-              OR (cg.cluster_mode IN ('must_move', 'pending_on')
-                  AND public.fn_lightning_prime_time_active(cg.id)
-                  AND coalesce((SELECT r.players
-                                  FROM public.fn_ca_horse_lightning_pool_room(p_game_id, p_exclude) r), 0)
-                      < public.fn_lightning_prime_time_target(p_game_id)
-                        + greatest(2, coalesce(cg.handedness, 6)))
-              OR (cg.cluster_mode IN ('must_move', 'pending_on')
-                  AND coalesce((SELECT r.humans > 0 AND r.players < r.target
-                                  FROM public.fn_ca_horse_lightning_pool_room(p_game_id, p_exclude) r), false)))
-    )
-    AND coalesce((public.fn_cash_cluster_human_demand(p_game_id) ->> 'demand')::boolean, false)
-    AND NOT public.fn_ca_horse_lightning_pool_full(p_game_id, p_exclude);
-$function$;
-REVOKE ALL ON FUNCTION public.fn_ca_lightning_pool_needs_ring(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_lightning_pool_needs_ring(uuid, uuid) TO service_role;
 
 -- ── 6. Alert run dedupe, optional 5 PM peak alert & direct deep-link ──────
 ALTER TABLE public.lightning_prime_time_alert_prefs
@@ -1138,24 +829,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_prime_time_evening_report(date) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_prime_time_evening_report(date) TO service_role;
 
--- @probe-for: public.fn_lightning_config
-DO $probe$
-DECLARE
-  v_cfg jsonb;
-  v_g uuid := '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid;
-BEGIN
-  v_cfg := public.fn_lightning_config(v_g);
-  IF NOT (v_cfg ? 'alert_latency_wait_min_pool') THEN
-    RAISE EXCEPTION 'probe_cfg_missing_wait_min_pool: %', v_cfg;
-  END IF;
-  IF (v_cfg ->> 'ok')::boolean AND (v_cfg ->> 'alert_latency_wait_min_pool')::integer <> 22 THEN
-    RAISE EXCEPTION 'probe_cfg_wait_min_pool_not_22: %', v_cfg ->> 'alert_latency_wait_min_pool';
-  END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END
-$probe$;
 
 -- @probe-for: public.fn_lightning_prime_time_state
 DO $probe$

@@ -40,8 +40,11 @@ import LightningMySessions from '../src/components/lightning/LightningMySessions
 import { migrationCorpus } from './helpers/migrationCorpus';
 
 const ROOT = join(__dirname, '..');
-const MIG_NAME = '20261221125000_lightning_prime_time_peak_dst_afk_alerts_and_scoreboard.sql';
-const MIG = readFileSync(join(ROOT, 'supabase/migrations', MIG_NAME), 'utf8');
+const MIG1_NAME = '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql';
+const MIG2_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql';
+const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
+const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
+const MIG = `${MIG1}\n${MIG2}`;
 const CODE = MIG.replace(/--[^\n]*/g, '');
 const CSS = readFileSync(join(ROOT, 'src/components/lobby/LightningPrimeTimeBanner.css'), 'utf8');
 
@@ -75,7 +78,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('anchors taper elapsed time to real UTC epoch (DST Fall-Back safe)', () => {
     const state = newestBody('fn_lightning_prime_time_state');
-    expect(state.name).toBe(MIG_NAME);
+    expect(state.name).toBe(MIG2_NAME);
     expect(state.body).toContain('AS end_ts');
     expect(state.body).toContain('extract(epoch FROM (p_at - d.end_ts)) AS taper_s');
     expect(state.body).toContain('ts.taper_s >= 0.0');
@@ -84,12 +87,12 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('guards against sitting-out AFK humans in demand and pool room while keeping open pool sessions active', () => {
     const demand = newestBody('fn_cash_cluster_human_demand');
-    expect(demand.name).toBe(MIG_NAME);
+    expect(demand.name).toBe(MIG1_NAME);
     expect(demand.body).toContain('AND NOT coalesce(s.is_sitting_out, false)');
     expect(demand.body).toContain('coalesce(s.is_sitting_out, false) IS TRUE');
 
     const room = newestBody('fn_ca_horse_lightning_pool_room');
-    expect(room.name).toBe(MIG_NAME);
+    expect(room.name).toBe(MIG1_NAME);
     expect(room.body).toContain('NOT coalesce(s.is_sitting_out, false)');
     expect(room.body).toContain('FROM public.lightning_pool_session ps');
     expect(room.body).toContain('WHERE NOT horse AND active_seat');
@@ -97,18 +100,18 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('allows must_move/pending_on ring expansion when an active playing human is seated', () => {
     const needs = newestBody('fn_ca_lightning_pool_needs_ring');
-    expect(needs.name).toBe(MIG_NAME);
+    expect(needs.name).toBe(MIG1_NAME);
     expect(needs.body).toContain('r.humans > 0 AND r.players < r.target');
   });
 
   it('deduplicates empty sent=0 alert runs, adds 5 PM evening slot, and deep-links alerts', () => {
     const due = newestBody('fn_lightning_prime_time_alert_due');
-    expect(due.name).toBe(MIG_NAME);
+    expect(due.name).toBe(MIG2_NAME);
     expect(due.body).toContain('r.peak_starts_local IS NOT NULL');
     expect(due.body).toContain("'evening'");
 
     const send = newestBody('fn_lightning_prime_time_alert_send');
-    expect(send.name).toBe(MIG_NAME);
+    expect(send.name).toBe(MIG2_NAME);
     expect(send.body).toContain("'already_sent'");
     expect(send.body).toContain("'/hub/club-arena/lightning/' || v_single_game_id || '?join=1'");
     expect(send.body).toContain("'/hub/club-arena/clubs/' || c.club_id::text || '?lightning=1'");
@@ -117,11 +120,11 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('adds read-only person_rake, taper hour, and scoreboard while obeying Law 10.5', () => {
     const rollup = newestBody('fn_cash_lightning_experience_rollup');
-    expect(rollup.name).toBe(MIG_NAME);
+    expect(rollup.name).toBe(MIG2_NAME);
     expect(rollup.body).toContain('person_rake = x.p_rake');
 
     const report = newestBody('fn_lightning_prime_time_evening_report');
-    expect(report.name).toBe(MIG_NAME);
+    expect(report.name).toBe(MIG2_NAME);
     expect(report.body).toContain("'person_rake'");
     expect(report.body).toContain("'scoreboard'");
     expect(report.body).toContain("'taper'");
@@ -129,9 +132,11 @@ describe('Track A SQL source fixes & hardening invariants', () => {
   });
 
   it('pins all 11 pre-images, avoids hot-table DDL, and keeps fixed-instant @live-proof', () => {
-    const first = MIG.split('\n')[0];
-    expect(first.startsWith('-- @live-proof:')).toBe(true);
-    expect(first).not.toMatch(/clock_timestamp|now\(\)/);
+    for (const sql of [MIG1, MIG2]) {
+      const first = sql.split('\n')[0];
+      expect(first.startsWith('-- @live-proof:')).toBe(true);
+      expect(first).not.toMatch(/clock_timestamp|now\(\)/);
+    }
     expect(MIG.match(/IS DISTINCT FROM '[0-9a-f]{32}'/g)?.length).toBe(11);
     expect(CODE).not.toMatch(
       /\b(ALTER TABLE public\.(cash_games|tables|table_seats)|LOCK TABLE|CREATE TRIGGER|REFERENCES\s+public\.)/i
