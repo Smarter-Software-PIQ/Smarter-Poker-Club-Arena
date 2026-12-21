@@ -353,7 +353,7 @@ for p in [pathlib.Path(a) for a in sys.argv[1:]]:
     expect(auditHardening).toMatch(/max\(last_used_at\) filter \(where revoked_at is null\)/);
     expect(auditHardening).toMatch(/fn_lead_capture_welcome_unclaim/);
     expect(auditHardening).toMatch(/fn_service_lead_welcome_unclaim/);
-    expect(auditHardening).toMatch(/fn_service_lead_eligibility_check/);
+    expect(auditHardening).toMatch(/fn_service_lead_followup_eligible/);
     expect(EDGE).toContain('Array.isArray(parsed)');
     expect(EDGE).toContain('trimmed.length > 0 ? trimmed : null');
   });

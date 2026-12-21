@@ -31,11 +31,11 @@
 --  7. Follow-up deduplication & cross-system coordination: fixes DISTINCT ON duplicate-email
 --     bug in fn_lead_capture_followup_due, excludes Resend-scheduled/cancelled rows, replied
 --     leads, joined/archived leads, orders oldest-first before LIMIT 25, returns ad_id/form_id,
---     hardens fn_lead_capture_followup_mark, and adds public.fn_service_lead_eligibility_check.
+--     hardens fn_lead_capture_followup_mark, and adds public.fn_service_lead_followup_eligible.
 --  8. Admin CRM accuracy: fn_admin_leads_list filters revoked_at IS NULL on watcher heartbeat,
 --     coalesces Resend welcome/follow-up telemetry, and returns full-table aggregate totals.
 --
--- @live-proof: (SELECT (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meta_lead_ads_intake' AND column_name = 'email_sha256') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'meta_conversion_receipts_event_name_check' AND pg_get_constraintdef(oid) LIKE '%KingsClubJoined%') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_upsert_v2(text,text,text,text,text,text,timestamptz,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_upsert_v2(text,text,text,text,text,text,timestamptz,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_welcome_unclaim(text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_welcome_unclaim(text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_record_reply(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_record_reply(text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_service_lead_welcome_unclaim(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_service_lead_welcome_unclaim(text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_service_lead_eligibility_check(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_service_lead_eligibility_check(text,text)', 'EXECUTE'))
+-- @live-proof: (SELECT (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meta_lead_ads_intake' AND column_name = 'email_sha256') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'meta_conversion_receipts_event_name_check' AND pg_get_constraintdef(oid) LIKE '%KingsClubJoined%') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_upsert_v2(text,text,text,text,text,text,timestamptz,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_upsert_v2(text,text,text,text,text,text,timestamptz,text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_welcome_unclaim(text,text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_welcome_unclaim(text,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.fn_lead_capture_record_reply(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.fn_lead_capture_record_reply(text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_service_lead_welcome_unclaim(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_service_lead_welcome_unclaim(text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_service_lead_followup_eligible(text,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_service_lead_followup_eligible(text,text)', 'EXECUTE'))
 
 BEGIN;
 
@@ -925,7 +925,7 @@ grant execute on function public.fn_service_lead_welcome_unclaim(text, text) to 
 -- Single-RPC eligibility check for World Hub Resend follow-up scheduling: blocks scheduling
 -- for opted-out/bounced contacts, existing accounts (email or phone-matched), replied/joined leads,
 -- and leads already handled by Mac Watcher follow-ups.
-create or replace function public.fn_service_lead_eligibility_check(
+create or replace function public.fn_service_lead_followup_eligible(
   p_lead_id text,
   p_email text
 )
@@ -1003,8 +1003,8 @@ begin
     'cancelled',     v_cancelled
   );
 end $$;
-revoke all on function public.fn_service_lead_eligibility_check(text, text) from public, anon, authenticated;
-grant execute on function public.fn_service_lead_eligibility_check(text, text) to service_role;
+revoke all on function public.fn_service_lead_followup_eligible(text, text) from public, anon, authenticated;
+grant execute on function public.fn_service_lead_followup_eligible(text, text) to service_role;
 
 create or replace function public.fn_admin_leads_list(p_limit integer default 300)
 returns json language plpgsql security definer set search_path = '' as $$
@@ -1226,7 +1226,7 @@ END $probe$;
 
 -- @probe-for: public.fn_service_lead_welcome_claim
 -- @probe-for: public.fn_service_lead_welcome_unclaim
--- @probe-for: public.fn_service_lead_eligibility_check
+-- @probe-for: public.fn_service_lead_followup_eligible
 -- @probe-for: public.fn_admin_leads_list
 DO $probe$
 DECLARE c1 text; rel boolean; el json; lst json;
@@ -1236,7 +1236,7 @@ BEGIN
   PERFORM smarter_private.fn_lead_capture_upsert(repeat('h', 40), '300000000000006', 'Svc.Probe@Example.invalid', 'SP', null, null, now());
   c1 := public.fn_service_lead_welcome_claim('300000000000006', 'Svc.Probe@Example.invalid', 'meta_webhook');
   rel := public.fn_service_lead_welcome_unclaim('300000000000006', 'meta_webhook');
-  el := public.fn_service_lead_eligibility_check('300000000000006', 'Svc.Probe@Example.invalid');
+  el := public.fn_service_lead_followup_eligible('300000000000006', 'Svc.Probe@Example.invalid');
   lst := public.fn_admin_leads_list(5);
   IF c1 <> 'claimed' OR NOT rel OR (el->>'eligible')::boolean IS DISTINCT FROM true OR lst IS NULL THEN
     RAISE EXCEPTION 'probe: service RPC mismatch (% / % / %)', c1, rel, el;
