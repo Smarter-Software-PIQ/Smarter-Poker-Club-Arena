@@ -1,0 +1,7311 @@
+{
+  "source": "rangeclass24/fit/indep6.py from fit6.json (no engine code)",
+  "classes": [
+    "AA",
+    "AKs",
+    "AQs",
+    "AJs",
+    "ATs",
+    "A9s",
+    "A8s",
+    "A7s",
+    "A6s",
+    "A5s",
+    "A4s",
+    "A3s",
+    "A2s",
+    "AKo",
+    "KK",
+    "KQs",
+    "KJs",
+    "KTs",
+    "K9s",
+    "K8s",
+    "K7s",
+    "K6s",
+    "K5s",
+    "K4s",
+    "K3s",
+    "K2s",
+    "AQo",
+    "KQo",
+    "QQ",
+    "QJs",
+    "QTs",
+    "Q9s",
+    "Q8s",
+    "Q7s",
+    "Q6s",
+    "Q5s",
+    "Q4s",
+    "Q3s",
+    "Q2s",
+    "AJo",
+    "KJo",
+    "QJo",
+    "JJ",
+    "JTs",
+    "J9s",
+    "J8s",
+    "J7s",
+    "J6s",
+    "J5s",
+    "J4s",
+    "J3s",
+    "J2s",
+    "ATo",
+    "KTo",
+    "QTo",
+    "JTo",
+    "TT",
+    "T9s",
+    "T8s",
+    "T7s",
+    "T6s",
+    "T5s",
+    "T4s",
+    "T3s",
+    "T2s",
+    "A9o",
+    "K9o",
+    "Q9o",
+    "J9o",
+    "T9o",
+    "99",
+    "98s",
+    "97s",
+    "96s",
+    "95s",
+    "94s",
+    "93s",
+    "92s",
+    "A8o",
+    "K8o",
+    "Q8o",
+    "J8o",
+    "T8o",
+    "98o",
+    "88",
+    "87s",
+    "86s",
+    "85s",
+    "84s",
+    "83s",
+    "82s",
+    "A7o",
+    "K7o",
+    "Q7o",
+    "J7o",
+    "T7o",
+    "97o",
+    "87o",
+    "77",
+    "76s",
+    "75s",
+    "74s",
+    "73s",
+    "72s",
+    "A6o",
+    "K6o",
+    "Q6o",
+    "J6o",
+    "T6o",
+    "96o",
+    "86o",
+    "76o",
+    "66",
+    "65s",
+    "64s",
+    "63s",
+    "62s",
+    "A5o",
+    "K5o",
+    "Q5o",
+    "J5o",
+    "T5o",
+    "95o",
+    "85o",
+    "75o",
+    "65o",
+    "55",
+    "54s",
+    "53s",
+    "52s",
+    "A4o",
+    "K4o",
+    "Q4o",
+    "J4o",
+    "T4o",
+    "94o",
+    "84o",
+    "74o",
+    "64o",
+    "54o",
+    "44",
+    "43s",
+    "42s",
+    "A3o",
+    "K3o",
+    "Q3o",
+    "J3o",
+    "T3o",
+    "93o",
+    "83o",
+    "73o",
+    "63o",
+    "53o",
+    "43o",
+    "33",
+    "32s",
+    "A2o",
+    "K2o",
+    "Q2o",
+    "J2o",
+    "T2o",
+    "92o",
+    "82o",
+    "72o",
+    "62o",
+    "52o",
+    "42o",
+    "32o",
+    "22"
+  ],
+  "g": [
+    -5.093030395074, -4.112201142063, -2.320441672835, -1.860909343456, -1.606675205072,
+    -1.324108233287, -1.221829384167, -1.055844246692, -0.944618611582, -0.923784524679,
+    -0.779996631887, -0.662213596231, -0.646465239263, -3.419053961503, -2.972766858874,
+    -1.509511456618, -1.250000261133, -1.032587384528, -0.630961052727, -0.386507714826,
+    -0.328011508144, -0.141909228511, -0.132519488161, -0.123217095498, 0.092491477328,
+    0.121905362535, -2.064508298697, -1.167762162896, -2.757655479257, -1.079654895386,
+    -0.844535153025, -0.339440203968, -0.283559745574, -0.086849451328, -0.07796050391,
+    0.150478734979, 0.157496307637, 0.164464976953, 0.441675749538, -1.691833013412,
+    -0.744905312076, -0.448639495933, -2.580724771098, -0.825666668721, -0.615693580596,
+    -0.241000131155, -0.043174387825, 0.191863951141, 0.198597983323, 0.22508959877, 0.507857656419,
+    0.512771671222, -1.438052492636, -0.571241818025, -0.305538652292, -0.262053540353,
+    -2.430442568049, -0.600655703232, -0.230637344119, -0.009557777026, 0.231604279791,
+    0.257246710404, 0.532189757079, 0.551237952049, 0.555943843087, -0.987635996666,
+    -0.190227805781, -0.10486795683, -0.060416194259, -0.026224829511, -2.22135077019,
+    -0.220380843952, -0.001327277889, 0.00683603275, 0.28224801261, 0.574549030918, 0.579146740166,
+    0.610752079582, -0.883374986341, 0.054464081739, 0.136294099987, 0.178258299086, 0.211931514192,
+    0.244507684627, -1.928962806701, -0.210228472488, 0.014933242982, 0.288401878184,
+    0.318615656781, 0.61518667665, 0.619601694859, -0.694474458449, 0.077453599964, 0.415007502456,
+    0.482918708072, 0.522527846167, 0.269825492611, 0.306639465734, -1.79719352907, 0.02296541468,
+    0.030933584329, 0.3245503923, 0.623997306332, 0.847140857646, -0.528682203607, 0.107306563113,
+    0.452147049405, 0.541759208095, 0.565289705505, 0.58827922373, 0.601823448837, 0.33631523388,
+    -1.556913695513, 0.038838763836, 0.347943271875, 0.628373680932, 0.691819902671,
+    -0.487860209086, 0.365135672416, 0.467651235941, 0.739829121857, 0.762996181138, 0.796770498257,
+    0.637069387899, 0.649972792735, 0.662711818512, -1.36332894644, 0.294518105202, 0.353706976592,
+    0.671115229309, -0.41089916795, 0.382037483218, 0.497956585436, 0.751479739077, 0.807779783765,
+    0.840098575021, 0.854133893137, 0.864532600358, 0.69998321331, 0.683589403534, -1.286367905304,
+    0.675290600719, 0.708080423542, -0.362697066132, 0.398658364454, 0.71611259524, 0.774381503364,
+    0.818669183565, 0.874824286394, 0.956703060158, 0.927992954275, 0.885011131701, 0.895095250768,
+    0.905078694752, -1.110238318758, 0.911679378784, -0.160957423481, 0.431093640207,
+    0.728041166105, 0.785638657888, 0.829441280547, 0.91823677933, 0.966092800507, 0.97539519317,
+    0.984611848275, 0.937654865187, 0.947224316203, 0.993744331838, -0.802570953926
+  ],
+  "beta": {
+    "raise": 0.0181819,
+    "jam": 0.0149524
+  },
+  "cells": [
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|0|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|0|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|0|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|0|sb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|0|sb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|0|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|0|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|0|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|0|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|0|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|0|sb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|0|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|0|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|0|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|0|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|0|bb|0|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|0|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|0|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|0|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|0|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|0|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|0|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|0|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|0|bb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|0|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|0|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|0|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|0|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|0|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|0|bb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|0|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|0|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|0|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|0|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|0|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|0|other|0|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|0|other|0|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|0|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|0|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|0|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|0|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|0|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|0|other|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|0|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|0|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|0|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|0|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|0|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|0|other|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|0|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 8,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|0|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|1|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|1|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|1|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|1|sb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|1|sb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|1|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|1|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|1|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|1|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|1|sb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|1|sb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|1|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|1|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|1|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|1|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|1|bb|0|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|1|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|1|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|1|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|1|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|1|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|1|bb|1|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|1|bb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|1|bb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|1|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|1|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|1|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|1|bb|2|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|1|bb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|1|bb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|1|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|1|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|1|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|1|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|1|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|1|other|0|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|1|other|0|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|1|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|1|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|1|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|1|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|1|other|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|1|other|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|1|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|1|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|1|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|1|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|1|other|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|1|other|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|1|other|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 18,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|1|other|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|2|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|2|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|2|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|2|sb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|2|sb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|2|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|2|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|2|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|2|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|2|sb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|2|sb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|2|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|2|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|2|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|2|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|2|bb|0|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|2|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|2|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|2|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|2|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|2|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|2|bb|1|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|2|bb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|2|bb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|2|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|2|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|2|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|2|bb|2|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|2|bb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|2|bb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|2|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|2|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|2|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|2|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|2|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|2|other|0|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|2|other|0|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|2|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|2|other|0|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|2|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|2|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|2|other|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|2|other|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|2|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|2|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|2|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|2|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|2|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|2|other|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|2|other|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 30,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|2|other|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|3|sb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|3|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|3|sb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|3|sb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|3|sb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|3|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|3|sb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|3|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|3|sb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|3|sb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|3|sb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|3|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|3|sb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|3|bb"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|3|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|3|bb|0|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|3|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|3|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|3|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|3|bb|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|3|bb|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|3|bb|1|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|3|bb|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|3|bb|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|3|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|3|bb|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|3|bb|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|3|bb|2|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|3|bb|2|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|3|bb|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|3|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|3|bb|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": 1,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": 3,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": 5,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": 8,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": 9,
+      "cell": "raise|3|other"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": null,
+      "cell": "raise|3|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 1,
+      "cell": "raise|3|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 3,
+      "cell": "raise|3|other|0|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 5,
+      "cell": "raise|3|other|0|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 8,
+      "cell": "raise|3|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 2.2,
+      "acted": 9,
+      "cell": "raise|3|other|0"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": null,
+      "cell": "raise|3|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 1,
+      "cell": "raise|3|other|1"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 3,
+      "cell": "raise|3|other|1|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 5,
+      "cell": "raise|3|other|1|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 8,
+      "cell": "raise|3|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 3.0,
+      "acted": 9,
+      "cell": "raise|3|other|1|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": null,
+      "cell": "raise|3|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 1,
+      "cell": "raise|3|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 3,
+      "cell": "raise|3|other|2"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 5,
+      "cell": "raise|3|other|2|4"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 8,
+      "cell": "raise|3|other|2|7"
+    },
+    {
+      "kind": "raise",
+      "depth": 55,
+      "seat": "other",
+      "ratio": 4.1,
+      "acted": 9,
+      "cell": "raise|3|other|2|7"
+    },
+    {
+      "kind": "jam",
+      "depth": 8,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|0|sb"
+    },
+    {
+      "kind": "jam",
+      "depth": 8,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|0|bb"
+    },
+    {
+      "kind": "jam",
+      "depth": 8,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|0|other"
+    },
+    {
+      "kind": "jam",
+      "depth": 18,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|1|sb"
+    },
+    {
+      "kind": "jam",
+      "depth": 18,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|1|bb"
+    },
+    {
+      "kind": "jam",
+      "depth": 18,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|1|other"
+    },
+    {
+      "kind": "jam",
+      "depth": 30,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|2"
+    },
+    {
+      "kind": "jam",
+      "depth": 30,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|2"
+    },
+    {
+      "kind": "jam",
+      "depth": 30,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam|2|other"
+    },
+    {
+      "kind": "jam",
+      "depth": 55,
+      "seat": "sb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam"
+    },
+    {
+      "kind": "jam",
+      "depth": 55,
+      "seat": "bb",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam"
+    },
+    {
+      "kind": "jam",
+      "depth": 55,
+      "seat": "other",
+      "ratio": null,
+      "acted": null,
+      "cell": "jam"
+    }
+  ],
+  "equities": [
+    {
+      "cell": "jam",
+      "hero": "AA",
+      "equity": 0.846331173615
+    },
+    {
+      "cell": "jam",
+      "hero": "KK",
+      "equity": 0.720616649434
+    },
+    {
+      "cell": "jam",
+      "hero": "JJ",
+      "equity": 0.574096506998
+    },
+    {
+      "cell": "jam",
+      "hero": "TT",
+      "equity": 0.524533169458
+    },
+    {
+      "cell": "jam",
+      "hero": "AQs",
+      "equity": 0.521768184567
+    },
+    {
+      "cell": "jam",
+      "hero": "AJo",
+      "equity": 0.430762551557
+    },
+    {
+      "cell": "jam",
+      "hero": "KQs",
+      "equity": 0.41310308695
+    },
+    {
+      "cell": "jam",
+      "hero": "T9s",
+      "equity": 0.355167044043
+    },
+    {
+      "cell": "jam",
+      "hero": "77",
+      "equity": 0.436961928195
+    },
+    {
+      "cell": "jam",
+      "hero": "A5s",
+      "equity": 0.384890932095
+    },
+    {
+      "cell": "jam",
+      "hero": "K9o",
+      "equity": 0.31664124544
+    },
+    {
+      "cell": "jam",
+      "hero": "54s",
+      "equity": 0.338976386257
+    },
+    {
+      "cell": "jam",
+      "hero": "22",
+      "equity": 0.39876805821
+    },
+    {
+      "cell": "jam",
+      "hero": "72o",
+      "equity": 0.251997297866
+    },
+    {
+      "cell": "jam",
+      "hero": "J8o",
+      "equity": 0.297459587538
+    },
+    {
+      "cell": "jam|0",
+      "hero": "KK",
+      "equity": 0.719996884425
+    },
+    {
+      "cell": "jam|0",
+      "hero": "JJ",
+      "equity": 0.566968394266
+    },
+    {
+      "cell": "jam|0|bb",
+      "hero": "JJ",
+      "equity": 0.580998385484
+    },
+    {
+      "cell": "jam|0|bb",
+      "hero": "TT",
+      "equity": 0.525920515456
+    },
+    {
+      "cell": "jam|0|other",
+      "hero": "TT",
+      "equity": 0.502984496197
+    },
+    {
+      "cell": "jam|0|other",
+      "hero": "AQs",
+      "equity": 0.508241784133
+    },
+    {
+      "cell": "jam|0|sb",
+      "hero": "AQs",
+      "equity": 0.52658638134
+    },
+    {
+      "cell": "jam|0|sb",
+      "hero": "AJo",
+      "equity": 0.431654563029
+    },
+    {
+      "cell": "jam|1",
+      "hero": "AJo",
+      "equity": 0.434155426855
+    },
+    {
+      "cell": "jam|1",
+      "hero": "KQs",
+      "equity": 0.415103551347
+    },
+    {
+      "cell": "jam|1|bb",
+      "hero": "KQs",
+      "equity": 0.423323100185
+    },
+    {
+      "cell": "jam|1|bb",
+      "hero": "T9s",
+      "equity": 0.364736610428
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "AA",
+      "equity": 0.843726872138
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "KK",
+      "equity": 0.719443307738
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "JJ",
+      "equity": 0.574493876377
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "TT",
+      "equity": 0.52867321434
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "AQs",
+      "equity": 0.510987815773
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "AJo",
+      "equity": 0.419962403364
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "KQs",
+      "equity": 0.40625423789
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "T9s",
+      "equity": 0.358623236542
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "77",
+      "equity": 0.440843882667
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "A5s",
+      "equity": 0.378787041792
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "K9o",
+      "equity": 0.316309164161
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "54s",
+      "equity": 0.331437761477
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "22",
+      "equity": 0.386556594058
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "72o",
+      "equity": 0.248854834697
+    },
+    {
+      "cell": "jam|1|other",
+      "hero": "J8o",
+      "equity": 0.301112906561
+    },
+    {
+      "cell": "jam|1|sb",
+      "hero": "77",
+      "equity": 0.456308564078
+    },
+    {
+      "cell": "jam|1|sb",
+      "hero": "A5s",
+      "equity": 0.391688450098
+    },
+    {
+      "cell": "jam|2",
+      "hero": "A5s",
+      "equity": 0.376719169042
+    },
+    {
+      "cell": "jam|2",
+      "hero": "K9o",
+      "equity": 0.319532228573
+    },
+    {
+      "cell": "jam|2|other",
+      "hero": "K9o",
+      "equity": 0.313419111423
+    },
+    {
+      "cell": "jam|2|other",
+      "hero": "54s",
+      "equity": 0.322550610892
+    },
+    {
+      "cell": "raise",
+      "hero": "54s",
+      "equity": 0.344235578343
+    },
+    {
+      "cell": "raise",
+      "hero": "22",
+      "equity": 0.410456057469
+    },
+    {
+      "cell": "raise|0",
+      "hero": "22",
+      "equity": 0.403210557034
+    },
+    {
+      "cell": "raise|0",
+      "hero": "72o",
+      "equity": 0.254712729213
+    },
+    {
+      "cell": "raise|0|bb",
+      "hero": "72o",
+      "equity": 0.253828483618
+    },
+    {
+      "cell": "raise|0|bb",
+      "hero": "J8o",
+      "equity": 0.308069809025
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "AA",
+      "equity": 0.852936836938
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "KK",
+      "equity": 0.708957321685
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "JJ",
+      "equity": 0.603580261792
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "TT",
+      "equity": 0.538367146185
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "AQs",
+      "equity": 0.574382210646
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "AJo",
+      "equity": 0.511656214193
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "KQs",
+      "equity": 0.450575453269
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "T9s",
+      "equity": 0.356128115524
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "77",
+      "equity": 0.476093519424
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "A5s",
+      "equity": 0.415996991235
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "K9o",
+      "equity": 0.32907407411
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "54s",
+      "equity": 0.362028942578
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "22",
+      "equity": 0.443164800845
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "72o",
+      "equity": 0.274669958697
+    },
+    {
+      "cell": "raise|0|bb|0",
+      "hero": "J8o",
+      "equity": 0.310388085871
+    },
+    {
+      "cell": "raise|0|bb|0|0",
+      "hero": "AA",
+      "equity": 0.857137885385
+    },
+    {
+      "cell": "raise|0|bb|0|0",
+      "hero": "KK",
+      "equity": 0.69241734347
+    },
+    {
+      "cell": "raise|0|bb|1",
+      "hero": "KK",
+      "equity": 0.71558770765
+    },
+    {
+      "cell": "raise|0|bb|1",
+      "hero": "JJ",
+      "equity": 0.588420724514
+    },
+    {
+      "cell": "raise|0|bb|1|3",
+      "hero": "JJ",
+      "equity": 0.641561132812
+    },
+    {
+      "cell": "raise|0|bb|1|3",
+      "hero": "TT",
+      "equity": 0.598161006915
+    },
+    {
+      "cell": "raise|0|bb|1|4",
+      "hero": "TT",
+      "equity": 0.547370830241
+    },
+    {
+      "cell": "raise|0|bb|1|4",
+      "hero": "AQs",
+      "equity": 0.552121897411
+    },
+    {
+      "cell": "raise|0|bb|1|5",
+      "hero": "AQs",
+      "equity": 0.521032615699
+    },
+    {
+      "cell": "raise|0|bb|1|5",
+      "hero": "AJo",
+      "equity": 0.446331762461
+    },
+    {
+      "cell": "raise|0|bb|1|6",
+      "hero": "AJo",
+      "equity": 0.432961329472
+    },
+    {
+      "cell": "raise|0|bb|1|6",
+      "hero": "KQs",
+      "equity": 0.417720313547
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "AA",
+      "equity": 0.833366215185
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "KK",
+      "equity": 0.704565729827
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "JJ",
+      "equity": 0.566166728897
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "TT",
+      "equity": 0.510949813213
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "AQs",
+      "equity": 0.518062472197
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "AJo",
+      "equity": 0.438791040537
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "KQs",
+      "equity": 0.428766697527
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "T9s",
+      "equity": 0.355397727044
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "77",
+      "equity": 0.43022237081
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "A5s",
+      "equity": 0.409143992463
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "K9o",
+      "equity": 0.341776264583
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "54s",
+      "equity": 0.334795706332
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "22",
+      "equity": 0.393515656789
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "72o",
+      "equity": 0.249431275128
+    },
+    {
+      "cell": "raise|0|bb|1|7",
+      "hero": "J8o",
+      "equity": 0.30167998661
+    },
+    {
+      "cell": "raise|0|bb|2",
+      "hero": "T9s",
+      "equity": 0.348715480064
+    },
+    {
+      "cell": "raise|0|bb|2",
+      "hero": "77",
+      "equity": 0.424977543167
+    },
+    {
+      "cell": "raise|0|bb|2|3",
+      "hero": "77",
+      "equity": 0.415766550231
+    },
+    {
+      "cell": "raise|0|bb|2|3",
+      "hero": "A5s",
+      "equity": 0.384152785638
+    },
+    {
+      "cell": "raise|0|bb|2|4",
+      "hero": "A5s",
+      "equity": 0.38600102042
+    },
+    {
+      "cell": "raise|0|bb|2|4",
+      "hero": "K9o",
+      "equity": 0.322906902078
+    },
+    {
+      "cell": "raise|0|bb|2|5",
+      "hero": "K9o",
+      "equity": 0.33143698686
+    },
+    {
+      "cell": "raise|0|bb|2|5",
+      "hero": "54s",
+      "equity": 0.336741656633
+    },
+    {
+      "cell": "raise|0|bb|2|6",
+      "hero": "54s",
+      "equity": 0.333479019409
+    },
+    {
+      "cell": "raise|0|bb|2|6",
+      "hero": "22",
+      "equity": 0.389558095274
+    },
+    {
+      "cell": "raise|0|bb|2|7",
+      "hero": "22",
+      "equity": 0.371839310881
+    },
+    {
+      "cell": "raise|0|bb|2|7",
+      "hero": "72o",
+      "equity": 0.235302617484
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "AA",
+      "equity": 0.843070030033
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "KK",
+      "equity": 0.694498190673
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "JJ",
+      "equity": 0.548411959096
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "TT",
+      "equity": 0.507874488205
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "AQs",
+      "equity": 0.506505508714
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "AJo",
+      "equity": 0.428935229742
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "KQs",
+      "equity": 0.398184721472
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "T9s",
+      "equity": 0.358529972258
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "77",
+      "equity": 0.443022122319
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "A5s",
+      "equity": 0.393481213887
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "K9o",
+      "equity": 0.314803971524
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "54s",
+      "equity": 0.337239066458
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "22",
+      "equity": 0.400414739946
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "72o",
+      "equity": 0.2519282157
+    },
+    {
+      "cell": "raise|0|other",
+      "hero": "J8o",
+      "equity": 0.305424097177
+    },
+    {
+      "cell": "raise|0|other|0",
+      "hero": "J8o",
+      "equity": 0.325857074223
+    },
+    {
+      "cell": "raise|0|other|0|2",
+      "hero": "AA",
+      "equity": 0.849032249633
+    },
+    {
+      "cell": "raise|0|other|0|2",
+      "hero": "KK",
+      "equity": 0.711298256855
+    },
+    {
+      "cell": "raise|0|other|0|3",
+      "hero": "KK",
+      "equity": 0.738805180489
+    },
+    {
+      "cell": "raise|0|other|0|3",
+      "hero": "JJ",
+      "equity": 0.64074479398
+    },
+    {
+      "cell": "raise|0|other|0|4",
+      "hero": "JJ",
+      "equity": 0.58566515172
+    },
+    {
+      "cell": "raise|0|other|0|4",
+      "hero": "TT",
+      "equity": 0.550411392855
+    },
+    {
+      "cell": "raise|0|other|0|5",
+      "hero": "TT",
+      "equity": 0.541375569393
+    },
+    {
+      "cell": "raise|0|other|0|5",
+      "hero": "AQs",
+      "equity": 0.521456196101
+    },
+    {
+      "cell": "raise|0|other|0|6",
+      "hero": "AQs",
+      "equity": 0.545649369841
+    },
+    {
+      "cell": "raise|0|other|0|6",
+      "hero": "AJo",
+      "equity": 0.456696690906
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "AA",
+      "equity": 0.840139572466
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "KK",
+      "equity": 0.699537355996
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "JJ",
+      "equity": 0.57005830794
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "TT",
+      "equity": 0.518508581092
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "AQs",
+      "equity": 0.51564473247
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "AJo",
+      "equity": 0.442671552921
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "KQs",
+      "equity": 0.412897209408
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "T9s",
+      "equity": 0.360528513496
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "77",
+      "equity": 0.440425316632
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "A5s",
+      "equity": 0.396921451687
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "K9o",
+      "equity": 0.325950734207
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "54s",
+      "equity": 0.338506875823
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "22",
+      "equity": 0.399936264146
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "72o",
+      "equity": 0.250137902577
+    },
+    {
+      "cell": "raise|0|other|0|7",
+      "hero": "J8o",
+      "equity": 0.30788098684
+    },
+    {
+      "cell": "raise|0|other|1",
+      "hero": "KQs",
+      "equity": 0.386432178335
+    },
+    {
+      "cell": "raise|0|other|1",
+      "hero": "T9s",
+      "equity": 0.347302478432
+    },
+    {
+      "cell": "raise|0|other|1|3",
+      "hero": "T9s",
+      "equity": 0.336921155194
+    },
+    {
+      "cell": "raise|0|other|1|3",
+      "hero": "77",
+      "equity": 0.408286535269
+    },
+    {
+      "cell": "raise|0|other|1|4",
+      "hero": "77",
+      "equity": 0.444631255722
+    },
+    {
+      "cell": "raise|0|other|1|4",
+      "hero": "A5s",
+      "equity": 0.379751429191
+    },
+    {
+      "cell": "raise|0|other|1|5",
+      "hero": "A5s",
+      "equity": 0.382828495586
+    },
+    {
+      "cell": "raise|0|other|1|5",
+      "hero": "K9o",
+      "equity": 0.302779962038
+    },
+    {
+      "cell": "raise|0|other|1|6",
+      "hero": "K9o",
+      "equity": 0.301123583313
+    },
+    {
+      "cell": "raise|0|other|1|6",
+      "hero": "54s",
+      "equity": 0.334202650814
+    },
+    {
+      "cell": "raise|0|other|1|7",
+      "hero": "54s",
+      "equity": 0.331571075012
+    },
+    {
+      "cell": "raise|0|other|1|7",
+      "hero": "22",
+      "equity": 0.387516365478
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "AA",
+      "equity": 0.838220626183
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "KK",
+      "equity": 0.706320529145
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "JJ",
+      "equity": 0.539532605869
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "TT",
+      "equity": 0.48769705457
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "AQs",
+      "equity": 0.483750682936
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "AJo",
+      "equity": 0.408995518786
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "KQs",
+      "equity": 0.39248666
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "T9s",
+      "equity": 0.345761750021
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "77",
+      "equity": 0.423144335416
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "A5s",
+      "equity": 0.376574935829
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "K9o",
+      "equity": 0.308455020488
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "54s",
+      "equity": 0.317907775816
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "22",
+      "equity": 0.364806092078
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "72o",
+      "equity": 0.235677793857
+    },
+    {
+      "cell": "raise|0|other|2",
+      "hero": "J8o",
+      "equity": 0.296535374684
+    },
+    {
+      "cell": "raise|0|other|2|3",
+      "hero": "72o",
+      "equity": 0.237575551024
+    },
+    {
+      "cell": "raise|0|other|2|3",
+      "hero": "J8o",
+      "equity": 0.301325052596
+    },
+    {
+      "cell": "raise|0|other|2|4",
+      "hero": "J8o",
+      "equity": 0.300408968711
+    },
+    {
+      "cell": "raise|0|other|2|5",
+      "hero": "AA",
+      "equity": 0.834491319201
+    },
+    {
+      "cell": "raise|0|other|2|5",
+      "hero": "KK",
+      "equity": 0.668423260526
+    },
+    {
+      "cell": "raise|0|other|2|6",
+      "hero": "KK",
+      "equity": 0.689654886371
+    },
+    {
+      "cell": "raise|0|other|2|6",
+      "hero": "JJ",
+      "equity": 0.512281554695
+    },
+    {
+      "cell": "raise|0|sb",
+      "hero": "JJ",
+      "equity": 0.589294722027
+    },
+    {
+      "cell": "raise|0|sb",
+      "hero": "TT",
+      "equity": 0.544136016813
+    },
+    {
+      "cell": "raise|0|sb|1",
+      "hero": "TT",
+      "equity": 0.564858180847
+    },
+    {
+      "cell": "raise|0|sb|1",
+      "hero": "AQs",
+      "equity": 0.560651536397
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "AA",
+      "equity": 0.850093079715
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "KK",
+      "equity": 0.761264921762
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "JJ",
+      "equity": 0.664767554617
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "TT",
+      "equity": 0.625402451382
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "AQs",
+      "equity": 0.634316339479
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "AJo",
+      "equity": 0.591642104418
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "KQs",
+      "equity": 0.519960516173
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "T9s",
+      "equity": 0.40453283475
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "77",
+      "equity": 0.538667423679
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "A5s",
+      "equity": 0.492600949047
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "K9o",
+      "equity": 0.410894028422
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "54s",
+      "equity": 0.372339464665
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "22",
+      "equity": 0.463593880415
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "72o",
+      "equity": 0.292758248033
+    },
+    {
+      "cell": "raise|0|sb|1|1",
+      "hero": "J8o",
+      "equity": 0.353823857476
+    },
+    {
+      "cell": "raise|0|sb|1|2",
+      "hero": "AJo",
+      "equity": 0.555186419773
+    },
+    {
+      "cell": "raise|0|sb|1|2",
+      "hero": "KQs",
+      "equity": 0.522356899247
+    },
+    {
+      "cell": "raise|0|sb|1|3",
+      "hero": "KQs",
+      "equity": 0.489587318837
+    },
+    {
+      "cell": "raise|0|sb|1|3",
+      "hero": "T9s",
+      "equity": 0.409651245883
+    },
+    {
+      "cell": "raise|0|sb|1|4",
+      "hero": "T9s",
+      "equity": 0.374427453912
+    },
+    {
+      "cell": "raise|0|sb|1|4",
+      "hero": "77",
+      "equity": 0.458908570786
+    },
+    {
+      "cell": "raise|0|sb|1|5",
+      "hero": "77",
+      "equity": 0.467489236433
+    },
+    {
+      "cell": "raise|0|sb|1|5",
+      "hero": "A5s",
+      "equity": 0.419678883724
+    },
+    {
+      "cell": "raise|0|sb|1|6",
+      "hero": "A5s",
+      "equity": 0.426301481538
+    },
+    {
+      "cell": "raise|0|sb|1|6",
+      "hero": "K9o",
+      "equity": 0.341827125517
+    },
+    {
+      "cell": "raise|0|sb|1|7",
+      "hero": "K9o",
+      "equity": 0.34877764048
+    },
+    {
+      "cell": "raise|0|sb|1|7",
+      "hero": "54s",
+      "equity": 0.360939804985
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "AA",
+      "equity": 0.839870851596
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "KK",
+      "equity": 0.703279701338
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "JJ",
+      "equity": 0.558954743836
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "TT",
+      "equity": 0.51208438265
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "AQs",
+      "equity": 0.496609574651
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "AJo",
+      "equity": 0.416355132753
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "KQs",
+      "equity": 0.399340620757
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "T9s",
+      "equity": 0.353779911536
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "77",
+      "equity": 0.430495130834
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "A5s",
+      "equity": 0.37679295549
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "K9o",
+      "equity": 0.320343717897
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "54s",
+      "equity": 0.32453141568
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "22",
+      "equity": 0.381600136399
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "72o",
+      "equity": 0.244804408504
+    },
+    {
+      "cell": "raise|0|sb|2",
+      "hero": "J8o",
+      "equity": 0.302723986945
+    },
+    {
+      "cell": "raise|0|sb|2|3",
+      "hero": "22",
+      "equity": 0.370431913296
+    },
+    {
+      "cell": "raise|0|sb|2|3",
+      "hero": "72o",
+      "equity": 0.23690064563
+    },
+    {
+      "cell": "raise|0|sb|2|4",
+      "hero": "72o",
+      "equity": 0.254746731703
+    },
+    {
+      "cell": "raise|0|sb|2|4",
+      "hero": "J8o",
+      "equity": 0.311191343275
+    },
+    {
+      "cell": "raise|0|sb|2|5",
+      "hero": "J8o",
+      "equity": 0.312424099712
+    },
+    {
+      "cell": "raise|0|sb|2|6",
+      "hero": "AA",
+      "equity": 0.828287969768
+    },
+    {
+      "cell": "raise|0|sb|2|6",
+      "hero": "KK",
+      "equity": 0.678847057927
+    },
+    {
+      "cell": "raise|1",
+      "hero": "KK",
+      "equity": 0.71239603209
+    },
+    {
+      "cell": "raise|1",
+      "hero": "JJ",
+      "equity": 0.579364779832
+    },
+    {
+      "cell": "raise|1|bb",
+      "hero": "JJ",
+      "equity": 0.602740173819
+    },
+    {
+      "cell": "raise|1|bb",
+      "hero": "TT",
+      "equity": 0.562997770523
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "AA",
+      "equity": 0.856216143458
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "KK",
+      "equity": 0.734351579328
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "JJ",
+      "equity": 0.605168768188
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "TT",
+      "equity": 0.541962836881
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "AQs",
+      "equity": 0.605779633968
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "AJo",
+      "equity": 0.512720972198
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "KQs",
+      "equity": 0.460829324793
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "T9s",
+      "equity": 0.351912879627
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "77",
+      "equity": 0.477081844631
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "A5s",
+      "equity": 0.422063031354
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "K9o",
+      "equity": 0.335944681228
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "54s",
+      "equity": 0.368008848481
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "22",
+      "equity": 0.450339769052
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "72o",
+      "equity": 0.279578579954
+    },
+    {
+      "cell": "raise|1|bb|0",
+      "hero": "J8o",
+      "equity": 0.30490633357
+    },
+    {
+      "cell": "raise|1|bb|0|0",
+      "hero": "AQs",
+      "equity": 0.612559928862
+    },
+    {
+      "cell": "raise|1|bb|0|0",
+      "hero": "AJo",
+      "equity": 0.517363433116
+    },
+    {
+      "cell": "raise|1|bb|1",
+      "hero": "AJo",
+      "equity": 0.510655611496
+    },
+    {
+      "cell": "raise|1|bb|1",
+      "hero": "KQs",
+      "equity": 0.47760919351
+    },
+    {
+      "cell": "raise|1|bb|1|0",
+      "hero": "KQs",
+      "equity": 0.562887112764
+    },
+    {
+      "cell": "raise|1|bb|1|0",
+      "hero": "T9s",
+      "equity": 0.436015603126
+    },
+    {
+      "cell": "raise|1|bb|1|1",
+      "hero": "T9s",
+      "equity": 0.420307081289
+    },
+    {
+      "cell": "raise|1|bb|1|1",
+      "hero": "77",
+      "equity": 0.567642016519
+    },
+    {
+      "cell": "raise|1|bb|1|2",
+      "hero": "77",
+      "equity": 0.543962722974
+    },
+    {
+      "cell": "raise|1|bb|1|2",
+      "hero": "A5s",
+      "equity": 0.508616265518
+    },
+    {
+      "cell": "raise|1|bb|1|3",
+      "hero": "A5s",
+      "equity": 0.509103731459
+    },
+    {
+      "cell": "raise|1|bb|1|3",
+      "hero": "K9o",
+      "equity": 0.443752505504
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "AA",
+      "equity": 0.839382822008
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "KK",
+      "equity": 0.718030043375
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "JJ",
+      "equity": 0.601127654093
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "TT",
+      "equity": 0.5726118036
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "AQs",
+      "equity": 0.568973413412
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "AJo",
+      "equity": 0.489922503356
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "KQs",
+      "equity": 0.457655074322
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "T9s",
+      "equity": 0.403671506964
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "77",
+      "equity": 0.509121011111
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "A5s",
+      "equity": 0.453290224239
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "K9o",
+      "equity": 0.393186516088
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "54s",
+      "equity": 0.363007954718
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "22",
+      "equity": 0.444668175514
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "72o",
+      "equity": 0.283094787366
+    },
+    {
+      "cell": "raise|1|bb|1|4",
+      "hero": "J8o",
+      "equity": 0.349093512963
+    },
+    {
+      "cell": "raise|1|bb|1|5",
+      "hero": "54s",
+      "equity": 0.334534755268
+    },
+    {
+      "cell": "raise|1|bb|1|5",
+      "hero": "22",
+      "equity": 0.395191273447
+    },
+    {
+      "cell": "raise|1|bb|1|6",
+      "hero": "22",
+      "equity": 0.403174200829
+    },
+    {
+      "cell": "raise|1|bb|1|6",
+      "hero": "72o",
+      "equity": 0.25598630902
+    },
+    {
+      "cell": "raise|1|bb|1|7",
+      "hero": "72o",
+      "equity": 0.253846507357
+    },
+    {
+      "cell": "raise|1|bb|1|7",
+      "hero": "J8o",
+      "equity": 0.306822679035
+    },
+    {
+      "cell": "raise|1|bb|2",
+      "hero": "J8o",
+      "equity": 0.317092468122
+    },
+    {
+      "cell": "raise|1|bb|2|0",
+      "hero": "AA",
+      "equity": 0.83725100757
+    },
+    {
+      "cell": "raise|1|bb|2|0",
+      "hero": "KK",
+      "equity": 0.727580347772
+    },
+    {
+      "cell": "raise|1|bb|2|1",
+      "hero": "KK",
+      "equity": 0.718102013336
+    },
+    {
+      "cell": "raise|1|bb|2|1",
+      "hero": "JJ",
+      "equity": 0.578415201022
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "AA",
+      "equity": 0.841842043617
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "KK",
+      "equity": 0.724982560533
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "JJ",
+      "equity": 0.589539330368
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "TT",
+      "equity": 0.554014159116
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "AQs",
+      "equity": 0.526768301673
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "AJo",
+      "equity": 0.455438059627
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "KQs",
+      "equity": 0.430234381939
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "T9s",
+      "equity": 0.37533788508
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "77",
+      "equity": 0.470662167023
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "A5s",
+      "equity": 0.407998601875
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "K9o",
+      "equity": 0.342101287935
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "54s",
+      "equity": 0.340778593146
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "22",
+      "equity": 0.396329503608
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "72o",
+      "equity": 0.257500172595
+    },
+    {
+      "cell": "raise|1|bb|2|2",
+      "hero": "J8o",
+      "equity": 0.320019177931
+    },
+    {
+      "cell": "raise|1|bb|2|3",
+      "hero": "TT",
+      "equity": 0.526428322479
+    },
+    {
+      "cell": "raise|1|bb|2|3",
+      "hero": "AQs",
+      "equity": 0.46938701385
+    },
+    {
+      "cell": "raise|1|bb|2|4",
+      "hero": "AQs",
+      "equity": 0.489372072584
+    },
+    {
+      "cell": "raise|1|bb|2|4",
+      "hero": "AJo",
+      "equity": 0.409950449503
+    },
+    {
+      "cell": "raise|1|bb|2|5",
+      "hero": "AJo",
+      "equity": 0.394563322344
+    },
+    {
+      "cell": "raise|1|bb|2|5",
+      "hero": "KQs",
+      "equity": 0.395244194496
+    },
+    {
+      "cell": "raise|1|bb|2|6",
+      "hero": "KQs",
+      "equity": 0.408080458485
+    },
+    {
+      "cell": "raise|1|bb|2|6",
+      "hero": "T9s",
+      "equity": 0.357604087987
+    },
+    {
+      "cell": "raise|1|bb|2|7",
+      "hero": "T9s",
+      "equity": 0.400115907803
+    },
+    {
+      "cell": "raise|1|bb|2|7",
+      "hero": "77",
+      "equity": 0.488089359534
+    },
+    {
+      "cell": "raise|1|other",
+      "hero": "77",
+      "equity": 0.447368132937
+    },
+    {
+      "cell": "raise|1|other",
+      "hero": "A5s",
+      "equity": 0.393288839646
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "AA",
+      "equity": 0.846502886298
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "KK",
+      "equity": 0.71197362812
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "JJ",
+      "equity": 0.585962116729
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "TT",
+      "equity": 0.543117361509
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "AQs",
+      "equity": 0.547028312294
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "AJo",
+      "equity": 0.464823415002
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "KQs",
+      "equity": 0.422046198704
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "T9s",
+      "equity": 0.373992540981
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "77",
+      "equity": 0.467472976138
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "A5s",
+      "equity": 0.412075821666
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "K9o",
+      "equity": 0.333267889523
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "54s",
+      "equity": 0.350765854158
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "22",
+      "equity": 0.423864307447
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "72o",
+      "equity": 0.265023062258
+    },
+    {
+      "cell": "raise|1|other|0",
+      "hero": "J8o",
+      "equity": 0.31958950323
+    },
+    {
+      "cell": "raise|1|other|0|2",
+      "hero": "K9o",
+      "equity": 0.404726919534
+    },
+    {
+      "cell": "raise|1|other|0|2",
+      "hero": "54s",
+      "equity": 0.375447362225
+    },
+    {
+      "cell": "raise|1|other|0|3",
+      "hero": "54s",
+      "equity": 0.382341663947
+    },
+    {
+      "cell": "raise|1|other|0|3",
+      "hero": "22",
+      "equity": 0.474603469513
+    },
+    {
+      "cell": "raise|1|other|0|4",
+      "hero": "22",
+      "equity": 0.425955043105
+    },
+    {
+      "cell": "raise|1|other|0|4",
+      "hero": "72o",
+      "equity": 0.266653354655
+    },
+    {
+      "cell": "raise|1|other|0|5",
+      "hero": "72o",
+      "equity": 0.25139208573
+    },
+    {
+      "cell": "raise|1|other|0|5",
+      "hero": "J8o",
+      "equity": 0.303944767968
+    },
+    {
+      "cell": "raise|1|other|0|6",
+      "hero": "J8o",
+      "equity": 0.306837833786
+    },
+    {
+      "cell": "raise|1|other|0|7",
+      "hero": "AA",
+      "equity": 0.84533812218
+    },
+    {
+      "cell": "raise|1|other|0|7",
+      "hero": "KK",
+      "equity": 0.713873789475
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "AA",
+      "equity": 0.843154784736
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "KK",
+      "equity": 0.68932779179
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "JJ",
+      "equity": 0.539601305138
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "TT",
+      "equity": 0.500815394521
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "AQs",
+      "equity": 0.492664851494
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "AJo",
+      "equity": 0.410106768231
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "KQs",
+      "equity": 0.387567342226
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "T9s",
+      "equity": 0.354014175399
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "77",
+      "equity": 0.432564834302
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "A5s",
+      "equity": 0.381541295917
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "K9o",
+      "equity": 0.306990243376
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "54s",
+      "equity": 0.334907029058
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "22",
+      "equity": 0.394870166559
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "72o",
+      "equity": 0.247608690085
+    },
+    {
+      "cell": "raise|1|other|1",
+      "hero": "J8o",
+      "equity": 0.29790731093
+    },
+    {
+      "cell": "raise|1|other|1|2",
+      "hero": "JJ",
+      "equity": 0.591593134811
+    },
+    {
+      "cell": "raise|1|other|1|2",
+      "hero": "TT",
+      "equity": 0.552618002389
+    },
+    {
+      "cell": "raise|1|other|1|3",
+      "hero": "TT",
+      "equity": 0.499220477405
+    },
+    {
+      "cell": "raise|1|other|1|3",
+      "hero": "AQs",
+      "equity": 0.474021308914
+    },
+    {
+      "cell": "raise|1|other|1|4",
+      "hero": "AQs",
+      "equity": 0.488335358052
+    },
+    {
+      "cell": "raise|1|other|1|4",
+      "hero": "AJo",
+      "equity": 0.418928724424
+    },
+    {
+      "cell": "raise|1|other|1|5",
+      "hero": "AJo",
+      "equity": 0.408468482345
+    },
+    {
+      "cell": "raise|1|other|1|5",
+      "hero": "KQs",
+      "equity": 0.385547185231
+    },
+    {
+      "cell": "raise|1|other|1|6",
+      "hero": "KQs",
+      "equity": 0.389827176766
+    },
+    {
+      "cell": "raise|1|other|1|6",
+      "hero": "T9s",
+      "equity": 0.352393722799
+    },
+    {
+      "cell": "raise|1|other|1|7",
+      "hero": "T9s",
+      "equity": 0.351326503578
+    },
+    {
+      "cell": "raise|1|other|1|7",
+      "hero": "77",
+      "equity": 0.42110699121
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "AA",
+      "equity": 0.837818991837
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "KK",
+      "equity": 0.686794183887
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "JJ",
+      "equity": 0.534285237237
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "TT",
+      "equity": 0.502474437819
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "AQs",
+      "equity": 0.464178024469
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "AJo",
+      "equity": 0.395928977229
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "KQs",
+      "equity": 0.381971352233
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "T9s",
+      "equity": 0.357001921635
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "77",
+      "equity": 0.437506159089
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "A5s",
+      "equity": 0.374064365879
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "K9o",
+      "equity": 0.310354299634
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "54s",
+      "equity": 0.321321434785
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "22",
+      "equity": 0.371110472435
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "72o",
+      "equity": 0.241535329096
+    },
+    {
+      "cell": "raise|1|other|2",
+      "hero": "J8o",
+      "equity": 0.304320965261
+    },
+    {
+      "cell": "raise|1|other|2|2",
+      "hero": "A5s",
+      "equity": 0.399849415418
+    },
+    {
+      "cell": "raise|1|other|2|2",
+      "hero": "K9o",
+      "equity": 0.345102450831
+    },
+    {
+      "cell": "raise|1|other|2|3",
+      "hero": "K9o",
+      "equity": 0.302845823882
+    },
+    {
+      "cell": "raise|1|other|2|3",
+      "hero": "54s",
+      "equity": 0.302508619613
+    },
+    {
+      "cell": "raise|1|other|2|4",
+      "hero": "54s",
+      "equity": 0.309963551012
+    },
+    {
+      "cell": "raise|1|other|2|4",
+      "hero": "22",
+      "equity": 0.359337689969
+    },
+    {
+      "cell": "raise|1|other|2|5",
+      "hero": "22",
+      "equity": 0.400842629758
+    },
+    {
+      "cell": "raise|1|other|2|5",
+      "hero": "72o",
+      "equity": 0.254947240651
+    },
+    {
+      "cell": "raise|1|other|2|6",
+      "hero": "72o",
+      "equity": 0.252234581213
+    },
+    {
+      "cell": "raise|1|other|2|6",
+      "hero": "J8o",
+      "equity": 0.311338273698
+    },
+    {
+      "cell": "raise|1|other|2|7",
+      "hero": "J8o",
+      "equity": 0.297308206239
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "AA",
+      "equity": 0.84221760889
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "KK",
+      "equity": 0.733830647627
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "JJ",
+      "equity": 0.609384186907
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "TT",
+      "equity": 0.56564410182
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "AQs",
+      "equity": 0.566635434428
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "AJo",
+      "equity": 0.503305777242
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "KQs",
+      "equity": 0.472341593993
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "T9s",
+      "equity": 0.378642226203
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "77",
+      "equity": 0.486431109734
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "A5s",
+      "equity": 0.444047342535
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "K9o",
+      "equity": 0.371635529889
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "54s",
+      "equity": 0.355217166318
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "22",
+      "equity": 0.428347409708
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "72o",
+      "equity": 0.272428880799
+    },
+    {
+      "cell": "raise|1|sb",
+      "hero": "J8o",
+      "equity": 0.330858648022
+    },
+    {
+      "cell": "raise|1|sb|1",
+      "hero": "KK",
+      "equity": 0.743736483259
+    },
+    {
+      "cell": "raise|1|sb|1",
+      "hero": "JJ",
+      "equity": 0.626787637106
+    },
+    {
+      "cell": "raise|1|sb|1|1",
+      "hero": "JJ",
+      "equity": 0.701572846095
+    },
+    {
+      "cell": "raise|1|sb|1|1",
+      "hero": "TT",
+      "equity": 0.650303790687
+    },
+    {
+      "cell": "raise|1|sb|1|2",
+      "hero": "TT",
+      "equity": 0.654327536005
+    },
+    {
+      "cell": "raise|1|sb|1|2",
+      "hero": "AQs",
+      "equity": 0.651592410442
+    },
+    {
+      "cell": "raise|1|sb|1|3",
+      "hero": "AQs",
+      "equity": 0.632992852267
+    },
+    {
+      "cell": "raise|1|sb|1|3",
+      "hero": "AJo",
+      "equity": 0.577829043893
+    },
+    {
+      "cell": "raise|1|sb|1|4",
+      "hero": "AJo",
+      "equity": 0.471862304518
+    },
+    {
+      "cell": "raise|1|sb|1|4",
+      "hero": "KQs",
+      "equity": 0.440083500114
+    },
+    {
+      "cell": "raise|1|sb|1|5",
+      "hero": "KQs",
+      "equity": 0.412458555641
+    },
+    {
+      "cell": "raise|1|sb|1|5",
+      "hero": "T9s",
+      "equity": 0.361237853697
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "AA",
+      "equity": 0.842493076141
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "KK",
+      "equity": 0.711342743347
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "JJ",
+      "equity": 0.573112866818
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "TT",
+      "equity": 0.534658625278
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "AQs",
+      "equity": 0.517760103
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "AJo",
+      "equity": 0.438941416703
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "KQs",
+      "equity": 0.417121414184
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "T9s",
+      "equity": 0.372866984491
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "77",
+      "equity": 0.455484043244
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "A5s",
+      "equity": 0.406269267066
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "K9o",
+      "equity": 0.336460333526
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "54s",
+      "equity": 0.346515472604
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "22",
+      "equity": 0.416156951024
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "72o",
+      "equity": 0.26130092733
+    },
+    {
+      "cell": "raise|1|sb|1|6",
+      "hero": "J8o",
+      "equity": 0.321210600434
+    },
+    {
+      "cell": "raise|1|sb|1|7",
+      "hero": "77",
+      "equity": 0.434050671695
+    },
+    {
+      "cell": "raise|1|sb|1|7",
+      "hero": "A5s",
+      "equity": 0.401562354245
+    },
+    {
+      "cell": "raise|1|sb|2",
+      "hero": "A5s",
+      "equity": 0.398675364863
+    },
+    {
+      "cell": "raise|1|sb|2",
+      "hero": "K9o",
+      "equity": 0.339504902204
+    },
+    {
+      "cell": "raise|1|sb|2|1",
+      "hero": "K9o",
+      "equity": 0.355068955767
+    },
+    {
+      "cell": "raise|1|sb|2|1",
+      "hero": "54s",
+      "equity": 0.344493876105
+    },
+    {
+      "cell": "raise|1|sb|2|2",
+      "hero": "54s",
+      "equity": 0.343077727352
+    },
+    {
+      "cell": "raise|1|sb|2|2",
+      "hero": "22",
+      "equity": 0.395008095367
+    },
+    {
+      "cell": "raise|1|sb|2|3",
+      "hero": "22",
+      "equity": 0.364026774423
+    },
+    {
+      "cell": "raise|1|sb|2|3",
+      "hero": "72o",
+      "equity": 0.236051730048
+    },
+    {
+      "cell": "raise|1|sb|2|4",
+      "hero": "72o",
+      "equity": 0.234713495941
+    },
+    {
+      "cell": "raise|1|sb|2|4",
+      "hero": "J8o",
+      "equity": 0.317241734759
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "AA",
+      "equity": 0.834861630143
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "KK",
+      "equity": 0.69994575237
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "JJ",
+      "equity": 0.558214900481
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "TT",
+      "equity": 0.508784577688
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "AQs",
+      "equity": 0.487034940642
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "AJo",
+      "equity": 0.429932964324
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "KQs",
+      "equity": 0.420653024407
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "T9s",
+      "equity": 0.360687958276
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "77",
+      "equity": 0.449252398934
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "A5s",
+      "equity": 0.410005443972
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "K9o",
+      "equity": 0.339495527508
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "54s",
+      "equity": 0.339281562446
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "22",
+      "equity": 0.399728504774
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "72o",
+      "equity": 0.250648716134
+    },
+    {
+      "cell": "raise|1|sb|2|5",
+      "hero": "J8o",
+      "equity": 0.322052141648
+    },
+    {
+      "cell": "raise|1|sb|2|6",
+      "hero": "AA",
+      "equity": 0.838233223381
+    },
+    {
+      "cell": "raise|1|sb|2|6",
+      "hero": "KK",
+      "equity": 0.688043266306
+    },
+    {
+      "cell": "raise|1|sb|2|7",
+      "hero": "KK",
+      "equity": 0.716916067323
+    },
+    {
+      "cell": "raise|1|sb|2|7",
+      "hero": "JJ",
+      "equity": 0.537073533558
+    },
+    {
+      "cell": "raise|2",
+      "hero": "JJ",
+      "equity": 0.564417153097
+    },
+    {
+      "cell": "raise|2",
+      "hero": "TT",
+      "equity": 0.526113852034
+    },
+    {
+      "cell": "raise|2|bb",
+      "hero": "TT",
+      "equity": 0.552613320381
+    },
+    {
+      "cell": "raise|2|bb",
+      "hero": "AQs",
+      "equity": 0.539859501719
+    },
+    {
+      "cell": "raise|2|bb|0",
+      "hero": "AQs",
+      "equity": 0.570812965544
+    },
+    {
+      "cell": "raise|2|bb|0",
+      "hero": "AJo",
+      "equity": 0.485452467318
+    },
+    {
+      "cell": "raise|2|bb|0|0",
+      "hero": "AJo",
+      "equity": 0.487971147487
+    },
+    {
+      "cell": "raise|2|bb|0|0",
+      "hero": "KQs",
+      "equity": 0.448624002
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "AA",
+      "equity": 0.845372684932
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "KK",
+      "equity": 0.73448595082
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "JJ",
+      "equity": 0.612945975309
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "TT",
+      "equity": 0.57133264699
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "AQs",
+      "equity": 0.571244262182
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "AJo",
+      "equity": 0.507357077622
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "KQs",
+      "equity": 0.473646728584
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "T9s",
+      "equity": 0.386974539197
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "77",
+      "equity": 0.502936303844
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "A5s",
+      "equity": 0.454411208862
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "K9o",
+      "equity": 0.383488627558
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "54s",
+      "equity": 0.364260296596
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "22",
+      "equity": 0.446721452002
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "72o",
+      "equity": 0.283496514915
+    },
+    {
+      "cell": "raise|2|bb|1",
+      "hero": "J8o",
+      "equity": 0.341331864233
+    },
+    {
+      "cell": "raise|2|bb|1|0",
+      "hero": "T9s",
+      "equity": 0.414075570666
+    },
+    {
+      "cell": "raise|2|bb|1|0",
+      "hero": "77",
+      "equity": 0.542684049855
+    },
+    {
+      "cell": "raise|2|bb|1|1",
+      "hero": "77",
+      "equity": 0.521842338462
+    },
+    {
+      "cell": "raise|2|bb|1|1",
+      "hero": "A5s",
+      "equity": 0.483729852867
+    },
+    {
+      "cell": "raise|2|bb|1|2",
+      "hero": "A5s",
+      "equity": 0.479377302972
+    },
+    {
+      "cell": "raise|2|bb|1|2",
+      "hero": "K9o",
+      "equity": 0.399726204228
+    },
+    {
+      "cell": "raise|2|bb|1|3",
+      "hero": "K9o",
+      "equity": 0.401992890487
+    },
+    {
+      "cell": "raise|2|bb|1|3",
+      "hero": "54s",
+      "equity": 0.375617090705
+    },
+    {
+      "cell": "raise|2|bb|1|4",
+      "hero": "54s",
+      "equity": 0.342166135955
+    },
+    {
+      "cell": "raise|2|bb|1|4",
+      "hero": "22",
+      "equity": 0.406575853821
+    },
+    {
+      "cell": "raise|2|bb|1|5",
+      "hero": "22",
+      "equity": 0.3787695099
+    },
+    {
+      "cell": "raise|2|bb|1|5",
+      "hero": "72o",
+      "equity": 0.244603315214
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "AA",
+      "equity": 0.842719117623
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "KK",
+      "equity": 0.684143757244
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "JJ",
+      "equity": 0.535132487207
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "TT",
+      "equity": 0.498475648738
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "AQs",
+      "equity": 0.461682840298
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "AJo",
+      "equity": 0.396990952646
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "KQs",
+      "equity": 0.385045239256
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "T9s",
+      "equity": 0.367237748967
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "77",
+      "equity": 0.460556298456
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "A5s",
+      "equity": 0.394623838412
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "K9o",
+      "equity": 0.326600601732
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "54s",
+      "equity": 0.340110601523
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "22",
+      "equity": 0.410068156865
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "72o",
+      "equity": 0.26038633806
+    },
+    {
+      "cell": "raise|2|bb|1|6",
+      "hero": "J8o",
+      "equity": 0.319534559978
+    },
+    {
+      "cell": "raise|2|bb|1|7",
+      "hero": "J8o",
+      "equity": 0.304125347492
+    },
+    {
+      "cell": "raise|2|bb|2",
+      "hero": "AA",
+      "equity": 0.835151939491
+    },
+    {
+      "cell": "raise|2|bb|2",
+      "hero": "KK",
+      "equity": 0.705333345712
+    },
+    {
+      "cell": "raise|2|bb|2|0",
+      "hero": "KK",
+      "equity": 0.730748480023
+    },
+    {
+      "cell": "raise|2|bb|2|0",
+      "hero": "JJ",
+      "equity": 0.625310529174
+    },
+    {
+      "cell": "raise|2|bb|2|1",
+      "hero": "JJ",
+      "equity": 0.572539424526
+    },
+    {
+      "cell": "raise|2|bb|2|1",
+      "hero": "TT",
+      "equity": 0.540845330254
+    },
+    {
+      "cell": "raise|2|bb|2|2",
+      "hero": "TT",
+      "equity": 0.526501251479
+    },
+    {
+      "cell": "raise|2|bb|2|2",
+      "hero": "AQs",
+      "equity": 0.49087978971
+    },
+    {
+      "cell": "raise|2|bb|2|3",
+      "hero": "AQs",
+      "equity": 0.453110261817
+    },
+    {
+      "cell": "raise|2|bb|2|3",
+      "hero": "AJo",
+      "equity": 0.386081542635
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "AA",
+      "equity": 0.838536959002
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "KK",
+      "equity": 0.704607548992
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "JJ",
+      "equity": 0.563667514333
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "TT",
+      "equity": 0.524135696747
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "AQs",
+      "equity": 0.464813679057
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "AJo",
+      "equity": 0.382097538135
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "KQs",
+      "equity": 0.38474221119
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "T9s",
+      "equity": 0.367266925956
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "77",
+      "equity": 0.44056003048
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "A5s",
+      "equity": 0.362268182221
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "K9o",
+      "equity": 0.327898365895
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "54s",
+      "equity": 0.318040257414
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "22",
+      "equity": 0.366659276644
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "72o",
+      "equity": 0.240679780904
+    },
+    {
+      "cell": "raise|2|bb|2|4",
+      "hero": "J8o",
+      "equity": 0.313689105785
+    },
+    {
+      "cell": "raise|2|bb|2|5",
+      "hero": "KQs",
+      "equity": 0.407614940051
+    },
+    {
+      "cell": "raise|2|bb|2|5",
+      "hero": "T9s",
+      "equity": 0.365930024321
+    },
+    {
+      "cell": "raise|2|bb|2|6",
+      "hero": "T9s",
+      "equity": 0.377330759109
+    },
+    {
+      "cell": "raise|2|bb|2|6",
+      "hero": "77",
+      "equity": 0.470762921999
+    },
+    {
+      "cell": "raise|2|bb|2|7",
+      "hero": "77",
+      "equity": 0.437878013428
+    },
+    {
+      "cell": "raise|2|bb|2|7",
+      "hero": "A5s",
+      "equity": 0.404973474686
+    },
+    {
+      "cell": "raise|2|other",
+      "hero": "A5s",
+      "equity": 0.377881757814
+    },
+    {
+      "cell": "raise|2|other",
+      "hero": "K9o",
+      "equity": 0.303295838985
+    },
+    {
+      "cell": "raise|2|other|0",
+      "hero": "K9o",
+      "equity": 0.32626308184
+    },
+    {
+      "cell": "raise|2|other|0",
+      "hero": "54s",
+      "equity": 0.344818159623
+    },
+    {
+      "cell": "raise|2|other|0|1",
+      "hero": "54s",
+      "equity": 0.349955928812
+    },
+    {
+      "cell": "raise|2|other|0|1",
+      "hero": "22",
+      "equity": 0.42073623851
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "AA",
+      "equity": 0.850636483515
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "KK",
+      "equity": 0.753988854608
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "JJ",
+      "equity": 0.660011103695
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "TT",
+      "equity": 0.61118734822
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "AQs",
+      "equity": 0.617851112648
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "AJo",
+      "equity": 0.544744673062
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "KQs",
+      "equity": 0.485168409259
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "T9s",
+      "equity": 0.396735584417
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "77",
+      "equity": 0.501789388284
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "A5s",
+      "equity": 0.452341248084
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "K9o",
+      "equity": 0.375403433129
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "54s",
+      "equity": 0.369334829339
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "22",
+      "equity": 0.458344428124
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "72o",
+      "equity": 0.284764268989
+    },
+    {
+      "cell": "raise|2|other|0|2",
+      "hero": "J8o",
+      "equity": 0.342538018452
+    },
+    {
+      "cell": "raise|2|other|0|3",
+      "hero": "72o",
+      "equity": 0.281336776803
+    },
+    {
+      "cell": "raise|2|other|0|3",
+      "hero": "J8o",
+      "equity": 0.351281738043
+    },
+    {
+      "cell": "raise|2|other|0|4",
+      "hero": "J8o",
+      "equity": 0.315755630442
+    },
+    {
+      "cell": "raise|2|other|0|5",
+      "hero": "AA",
+      "equity": 0.842738122547
+    },
+    {
+      "cell": "raise|2|other|0|5",
+      "hero": "KK",
+      "equity": 0.656991462987
+    },
+    {
+      "cell": "raise|2|other|0|6",
+      "hero": "KK",
+      "equity": 0.653869276606
+    },
+    {
+      "cell": "raise|2|other|0|6",
+      "hero": "JJ",
+      "equity": 0.480430624494
+    },
+    {
+      "cell": "raise|2|other|0|7",
+      "hero": "JJ",
+      "equity": 0.457325548287
+    },
+    {
+      "cell": "raise|2|other|0|7",
+      "hero": "TT",
+      "equity": 0.441248553545
+    },
+    {
+      "cell": "raise|2|other|1",
+      "hero": "TT",
+      "equity": 0.470847913591
+    },
+    {
+      "cell": "raise|2|other|1",
+      "hero": "AQs",
+      "equity": 0.437202103786
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "AA",
+      "equity": 0.837996154506
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "KK",
+      "equity": 0.692444313271
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "JJ",
+      "equity": 0.551982786642
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "TT",
+      "equity": 0.517627970666
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "AQs",
+      "equity": 0.495770951333
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "AJo",
+      "equity": 0.421117970096
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "KQs",
+      "equity": 0.395816460441
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "T9s",
+      "equity": 0.363446860869
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "77",
+      "equity": 0.457233956699
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "A5s",
+      "equity": 0.385583845517
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "K9o",
+      "equity": 0.324589527181
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "54s",
+      "equity": 0.332718037881
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "22",
+      "equity": 0.376160092006
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "72o",
+      "equity": 0.247959373322
+    },
+    {
+      "cell": "raise|2|other|1|2",
+      "hero": "J8o",
+      "equity": 0.309803122905
+    },
+    {
+      "cell": "raise|2|other|1|3",
+      "hero": "AJo",
+      "equity": 0.369813306833
+    },
+    {
+      "cell": "raise|2|other|1|3",
+      "hero": "KQs",
+      "equity": 0.364659141679
+    },
+    {
+      "cell": "raise|2|other|1|4",
+      "hero": "KQs",
+      "equity": 0.375963603897
+    },
+    {
+      "cell": "raise|2|other|1|4",
+      "hero": "T9s",
+      "equity": 0.352954531132
+    },
+    {
+      "cell": "raise|2|other|1|5",
+      "hero": "T9s",
+      "equity": 0.33620725746
+    },
+    {
+      "cell": "raise|2|other|1|5",
+      "hero": "77",
+      "equity": 0.412300426925
+    },
+    {
+      "cell": "raise|2|other|1|6",
+      "hero": "77",
+      "equity": 0.420585952091
+    },
+    {
+      "cell": "raise|2|other|1|6",
+      "hero": "A5s",
+      "equity": 0.370031568984
+    },
+    {
+      "cell": "raise|2|other|1|7",
+      "hero": "A5s",
+      "equity": 0.363411158775
+    },
+    {
+      "cell": "raise|2|other|1|7",
+      "hero": "K9o",
+      "equity": 0.271490537244
+    },
+    {
+      "cell": "raise|2|other|2",
+      "hero": "K9o",
+      "equity": 0.285198454358
+    },
+    {
+      "cell": "raise|2|other|2",
+      "hero": "54s",
+      "equity": 0.320079185813
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "AA",
+      "equity": 0.832306840323
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "KK",
+      "equity": 0.640368713286
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "JJ",
+      "equity": 0.47630273161
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "TT",
+      "equity": 0.439162982471
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "AQs",
+      "equity": 0.444701260022
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "AJo",
+      "equity": 0.380060886667
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "KQs",
+      "equity": 0.353073531566
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "T9s",
+      "equity": 0.336738509365
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "77",
+      "equity": 0.414544161525
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "A5s",
+      "equity": 0.377863710626
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "K9o",
+      "equity": 0.289870348226
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "54s",
+      "equity": 0.318373064998
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "22",
+      "equity": 0.366904728928
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "72o",
+      "equity": 0.233476392732
+    },
+    {
+      "cell": "raise|2|other|2|4",
+      "hero": "J8o",
+      "equity": 0.290784302054
+    },
+    {
+      "cell": "raise|2|other|2|5",
+      "hero": "22",
+      "equity": 0.363466305369
+    },
+    {
+      "cell": "raise|2|other|2|5",
+      "hero": "72o",
+      "equity": 0.22968089317
+    },
+    {
+      "cell": "raise|2|other|2|6",
+      "hero": "72o",
+      "equity": 0.232872136088
+    },
+    {
+      "cell": "raise|2|other|2|6",
+      "hero": "J8o",
+      "equity": 0.291365695443
+    },
+    {
+      "cell": "raise|2|other|2|7",
+      "hero": "J8o",
+      "equity": 0.291075692646
+    },
+    {
+      "cell": "raise|2|sb",
+      "hero": "AA",
+      "equity": 0.841628141763
+    },
+    {
+      "cell": "raise|2|sb",
+      "hero": "KK",
+      "equity": 0.72790310673
+    },
+    {
+      "cell": "raise|2|sb|1",
+      "hero": "KK",
+      "equity": 0.747988484973
+    },
+    {
+      "cell": "raise|2|sb|1",
+      "hero": "JJ",
+      "equity": 0.632766657615
+    },
+    {
+      "cell": "raise|2|sb|1|1",
+      "hero": "JJ",
+      "equity": 0.691823457293
+    },
+    {
+      "cell": "raise|2|sb|1|1",
+      "hero": "TT",
+      "equity": 0.637104157134
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "AA",
+      "equity": 0.847805779337
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "KK",
+      "equity": 0.780456552288
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "JJ",
+      "equity": 0.682797889942
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "TT",
+      "equity": 0.629471035285
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "AQs",
+      "equity": 0.626829545475
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "AJo",
+      "equity": 0.576414312557
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "KQs",
+      "equity": 0.537216648352
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "T9s",
+      "equity": 0.394638816572
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "77",
+      "equity": 0.523911798204
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "A5s",
+      "equity": 0.480019129093
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "K9o",
+      "equity": 0.405877395942
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "54s",
+      "equity": 0.369634957347
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "22",
+      "equity": 0.45146798731
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "72o",
+      "equity": 0.288795897618
+    },
+    {
+      "cell": "raise|2|sb|1|2",
+      "hero": "J8o",
+      "equity": 0.34096838401
+    },
+    {
+      "cell": "raise|2|sb|1|3",
+      "hero": "AQs",
+      "equity": 0.580788900894
+    },
+    {
+      "cell": "raise|2|sb|1|3",
+      "hero": "AJo",
+      "equity": 0.510602582946
+    },
+    {
+      "cell": "raise|2|sb|1|4",
+      "hero": "AJo",
+      "equity": 0.435187072337
+    },
+    {
+      "cell": "raise|2|sb|1|4",
+      "hero": "KQs",
+      "equity": 0.419780868212
+    },
+    {
+      "cell": "raise|2|sb|1|5",
+      "hero": "KQs",
+      "equity": 0.383701385437
+    },
+    {
+      "cell": "raise|2|sb|1|5",
+      "hero": "T9s",
+      "equity": 0.348755320992
+    },
+    {
+      "cell": "raise|2|sb|1|6",
+      "hero": "T9s",
+      "equity": 0.347499759311
+    },
+    {
+      "cell": "raise|2|sb|1|6",
+      "hero": "77",
+      "equity": 0.421969731305
+    },
+    {
+      "cell": "raise|2|sb|1|7",
+      "hero": "77",
+      "equity": 0.427555992015
+    },
+    {
+      "cell": "raise|2|sb|1|7",
+      "hero": "A5s",
+      "equity": 0.40084837525
+    },
+    {
+      "cell": "raise|2|sb|2",
+      "hero": "A5s",
+      "equity": 0.392387996939
+    },
+    {
+      "cell": "raise|2|sb|2",
+      "hero": "K9o",
+      "equity": 0.335433637804
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "AA",
+      "equity": 0.837931575616
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "KK",
+      "equity": 0.707468211558
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "JJ",
+      "equity": 0.581894890104
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "TT",
+      "equity": 0.546255579501
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "AQs",
+      "equity": 0.513381551841
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "AJo",
+      "equity": 0.446956845402
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "KQs",
+      "equity": 0.42818992824
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "T9s",
+      "equity": 0.371378181205
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "77",
+      "equity": 0.467102685143
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "A5s",
+      "equity": 0.401958086625
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "K9o",
+      "equity": 0.348070071876
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "54s",
+      "equity": 0.336285790629
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "22",
+      "equity": 0.387114966711
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "72o",
+      "equity": 0.254299296009
+    },
+    {
+      "cell": "raise|2|sb|2|1",
+      "hero": "J8o",
+      "equity": 0.318544408208
+    },
+    {
+      "cell": "raise|2|sb|2|2",
+      "hero": "54s",
+      "equity": 0.339379826602
+    },
+    {
+      "cell": "raise|2|sb|2|2",
+      "hero": "22",
+      "equity": 0.388207769506
+    },
+    {
+      "cell": "raise|2|sb|2|3",
+      "hero": "22",
+      "equity": 0.352139816439
+    },
+    {
+      "cell": "raise|2|sb|2|3",
+      "hero": "72o",
+      "equity": 0.232775459468
+    },
+    {
+      "cell": "raise|2|sb|2|4",
+      "hero": "72o",
+      "equity": 0.239325910402
+    },
+    {
+      "cell": "raise|2|sb|2|4",
+      "hero": "J8o",
+      "equity": 0.311425850375
+    },
+    {
+      "cell": "raise|2|sb|2|5",
+      "hero": "J8o",
+      "equity": 0.318857830503
+    },
+    {
+      "cell": "raise|2|sb|2|6",
+      "hero": "AA",
+      "equity": 0.843570316764
+    },
+    {
+      "cell": "raise|2|sb|2|6",
+      "hero": "KK",
+      "equity": 0.65807426794
+    },
+    {
+      "cell": "raise|2|sb|2|7",
+      "hero": "KK",
+      "equity": 0.67142698661
+    },
+    {
+      "cell": "raise|2|sb|2|7",
+      "hero": "JJ",
+      "equity": 0.525309239516
+    },
+    {
+      "cell": "raise|3",
+      "hero": "AA",
+      "equity": 0.842375515139
+    },
+    {
+      "cell": "raise|3",
+      "hero": "KK",
+      "equity": 0.705297452641
+    },
+    {
+      "cell": "raise|3",
+      "hero": "JJ",
+      "equity": 0.567813749431
+    },
+    {
+      "cell": "raise|3",
+      "hero": "TT",
+      "equity": 0.528755195591
+    },
+    {
+      "cell": "raise|3",
+      "hero": "AQs",
+      "equity": 0.521965513043
+    },
+    {
+      "cell": "raise|3",
+      "hero": "AJo",
+      "equity": 0.455972129774
+    },
+    {
+      "cell": "raise|3",
+      "hero": "KQs",
+      "equity": 0.427247738059
+    },
+    {
+      "cell": "raise|3",
+      "hero": "T9s",
+      "equity": 0.368192154586
+    },
+    {
+      "cell": "raise|3",
+      "hero": "77",
+      "equity": 0.464111860169
+    },
+    {
+      "cell": "raise|3",
+      "hero": "A5s",
+      "equity": 0.415594926496
+    },
+    {
+      "cell": "raise|3",
+      "hero": "K9o",
+      "equity": 0.345272602173
+    },
+    {
+      "cell": "raise|3",
+      "hero": "54s",
+      "equity": 0.344483715005
+    },
+    {
+      "cell": "raise|3",
+      "hero": "22",
+      "equity": 0.412526397286
+    },
+    {
+      "cell": "raise|3",
+      "hero": "72o",
+      "equity": 0.261371267924
+    },
+    {
+      "cell": "raise|3",
+      "hero": "J8o",
+      "equity": 0.319048282325
+    },
+    {
+      "cell": "raise|3|bb",
+      "hero": "TT",
+      "equity": 0.550324012999
+    },
+    {
+      "cell": "raise|3|bb",
+      "hero": "AQs",
+      "equity": 0.548552705246
+    },
+    {
+      "cell": "raise|3|bb|0",
+      "hero": "AQs",
+      "equity": 0.515496672692
+    },
+    {
+      "cell": "raise|3|bb|0",
+      "hero": "AJo",
+      "equity": 0.446129078388
+    },
+    {
+      "cell": "raise|3|bb|0|0",
+      "hero": "AJo",
+      "equity": 0.437515573783
+    },
+    {
+      "cell": "raise|3|bb|0|0",
+      "hero": "KQs",
+      "equity": 0.405850279024
+    },
+    {
+      "cell": "raise|3|bb|1",
+      "hero": "KQs",
+      "equity": 0.451957622893
+    },
+    {
+      "cell": "raise|3|bb|1",
+      "hero": "T9s",
+      "equity": 0.373515450596
+    },
+    {
+      "cell": "raise|3|bb|1|0",
+      "hero": "T9s",
+      "equity": 0.369271779288
+    },
+    {
+      "cell": "raise|3|bb|1|0",
+      "hero": "77",
+      "equity": 0.459632840673
+    },
+    {
+      "cell": "raise|3|bb|1|1",
+      "hero": "77",
+      "equity": 0.49305807243
+    },
+    {
+      "cell": "raise|3|bb|1|1",
+      "hero": "A5s",
+      "equity": 0.450535330277
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "AA",
+      "equity": 0.844130834797
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "KK",
+      "equity": 0.747089147136
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "JJ",
+      "equity": 0.62802260397
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "TT",
+      "equity": 0.578294567485
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "AQs",
+      "equity": 0.580654227017
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "AJo",
+      "equity": 0.510868722938
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "KQs",
+      "equity": 0.476123599188
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "T9s",
+      "equity": 0.381315164435
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "77",
+      "equity": 0.474789724107
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "A5s",
+      "equity": 0.446538032363
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "K9o",
+      "equity": 0.375055095119
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "54s",
+      "equity": 0.352607195256
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "22",
+      "equity": 0.425460987279
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "72o",
+      "equity": 0.266324739154
+    },
+    {
+      "cell": "raise|3|bb|1|2",
+      "hero": "J8o",
+      "equity": 0.330987072206
+    },
+    {
+      "cell": "raise|3|bb|1|3",
+      "hero": "K9o",
+      "equity": 0.371952581216
+    },
+    {
+      "cell": "raise|3|bb|1|3",
+      "hero": "54s",
+      "equity": 0.342218162132
+    },
+    {
+      "cell": "raise|3|bb|1|4",
+      "hero": "54s",
+      "equity": 0.332253163793
+    },
+    {
+      "cell": "raise|3|bb|1|4",
+      "hero": "22",
+      "equity": 0.393563775699
+    },
+    {
+      "cell": "raise|3|bb|1|5",
+      "hero": "22",
+      "equity": 0.374109805134
+    },
+    {
+      "cell": "raise|3|bb|1|5",
+      "hero": "72o",
+      "equity": 0.240048270133
+    },
+    {
+      "cell": "raise|3|bb|1|6",
+      "hero": "72o",
+      "equity": 0.248708814231
+    },
+    {
+      "cell": "raise|3|bb|1|6",
+      "hero": "J8o",
+      "equity": 0.303868002715
+    },
+    {
+      "cell": "raise|3|bb|1|7",
+      "hero": "J8o",
+      "equity": 0.325964152716
+    },
+    {
+      "cell": "raise|3|bb|2",
+      "hero": "AA",
+      "equity": 0.841413513717
+    },
+    {
+      "cell": "raise|3|bb|2",
+      "hero": "KK",
+      "equity": 0.719864627553
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "AA",
+      "equity": 0.839147757199
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "KK",
+      "equity": 0.763494629708
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "JJ",
+      "equity": 0.702009263521
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "TT",
+      "equity": 0.686325881986
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "AQs",
+      "equity": 0.658682683083
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "AJo",
+      "equity": 0.629931608552
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "KQs",
+      "equity": 0.569080357571
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "T9s",
+      "equity": 0.44632678358
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "77",
+      "equity": 0.601034539551
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "A5s",
+      "equity": 0.54963999525
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "K9o",
+      "equity": 0.503219054052
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "54s",
+      "equity": 0.385324518623
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "22",
+      "equity": 0.49242426858
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "72o",
+      "equity": 0.313968010154
+    },
+    {
+      "cell": "raise|3|bb|2|0",
+      "hero": "J8o",
+      "equity": 0.403528897112
+    },
+    {
+      "cell": "raise|3|bb|2|1",
+      "hero": "JJ",
+      "equity": 0.620111667968
+    },
+    {
+      "cell": "raise|3|bb|2|1",
+      "hero": "TT",
+      "equity": 0.578844223398
+    },
+    {
+      "cell": "raise|3|bb|2|2",
+      "hero": "TT",
+      "equity": 0.565062640209
+    },
+    {
+      "cell": "raise|3|bb|2|2",
+      "hero": "AQs",
+      "equity": 0.572960347323
+    },
+    {
+      "cell": "raise|3|bb|2|3",
+      "hero": "AQs",
+      "equity": 0.499142545325
+    },
+    {
+      "cell": "raise|3|bb|2|3",
+      "hero": "AJo",
+      "equity": 0.420224785986
+    },
+    {
+      "cell": "raise|3|bb|2|4",
+      "hero": "AJo",
+      "equity": 0.410195198615
+    },
+    {
+      "cell": "raise|3|bb|2|4",
+      "hero": "KQs",
+      "equity": 0.394223604779
+    },
+    {
+      "cell": "raise|3|bb|2|5",
+      "hero": "KQs",
+      "equity": 0.398871600686
+    },
+    {
+      "cell": "raise|3|bb|2|5",
+      "hero": "T9s",
+      "equity": 0.364106363327
+    },
+    {
+      "cell": "raise|3|bb|2|6",
+      "hero": "T9s",
+      "equity": 0.349694135881
+    },
+    {
+      "cell": "raise|3|bb|2|6",
+      "hero": "77",
+      "equity": 0.441929189943
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "AA",
+      "equity": 0.831466711574
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "KK",
+      "equity": 0.68001048297
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "JJ",
+      "equity": 0.53776946356
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "TT",
+      "equity": 0.479386146736
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "AQs",
+      "equity": 0.468388324747
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "AJo",
+      "equity": 0.412090520405
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "KQs",
+      "equity": 0.404631902494
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "T9s",
+      "equity": 0.360050899343
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "77",
+      "equity": 0.4428162802
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "A5s",
+      "equity": 0.40426142854
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "K9o",
+      "equity": 0.332612455978
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "54s",
+      "equity": 0.32997310633
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "22",
+      "equity": 0.38592575883
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "72o",
+      "equity": 0.24721852766
+    },
+    {
+      "cell": "raise|3|bb|2|7",
+      "hero": "J8o",
+      "equity": 0.321684992063
+    },
+    {
+      "cell": "raise|3|other",
+      "hero": "A5s",
+      "equity": 0.387795046912
+    },
+    {
+      "cell": "raise|3|other",
+      "hero": "K9o",
+      "equity": 0.30936896038
+    },
+    {
+      "cell": "raise|3|other|0",
+      "hero": "K9o",
+      "equity": 0.332450187884
+    },
+    {
+      "cell": "raise|3|other|0",
+      "hero": "54s",
+      "equity": 0.349574881108
+    },
+    {
+      "cell": "raise|3|other|0|2",
+      "hero": "54s",
+      "equity": 0.360035201851
+    },
+    {
+      "cell": "raise|3|other|0|2",
+      "hero": "22",
+      "equity": 0.434392368453
+    },
+    {
+      "cell": "raise|3|other|0|3",
+      "hero": "22",
+      "equity": 0.42713489539
+    },
+    {
+      "cell": "raise|3|other|0|3",
+      "hero": "72o",
+      "equity": 0.274278908261
+    },
+    {
+      "cell": "raise|3|other|0|4",
+      "hero": "72o",
+      "equity": 0.250274921412
+    },
+    {
+      "cell": "raise|3|other|0|4",
+      "hero": "J8o",
+      "equity": 0.31276724082
+    },
+    {
+      "cell": "raise|3|other|0|5",
+      "hero": "J8o",
+      "equity": 0.345594104328
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "AA",
+      "equity": 0.842897239732
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "KK",
+      "equity": 0.651915513573
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "JJ",
+      "equity": 0.532287264444
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "TT",
+      "equity": 0.507073991878
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "AQs",
+      "equity": 0.495450677229
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "AJo",
+      "equity": 0.43387347667
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "KQs",
+      "equity": 0.372159272405
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "T9s",
+      "equity": 0.365293511231
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "77",
+      "equity": 0.459111523743
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "A5s",
+      "equity": 0.393679381141
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "K9o",
+      "equity": 0.313897420581
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "54s",
+      "equity": 0.334868166257
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "22",
+      "equity": 0.401729054259
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "72o",
+      "equity": 0.249429015066
+    },
+    {
+      "cell": "raise|3|other|0|6",
+      "hero": "J8o",
+      "equity": 0.307896932029
+    },
+    {
+      "cell": "raise|3|other|1",
+      "hero": "KK",
+      "equity": 0.683573996591
+    },
+    {
+      "cell": "raise|3|other|1",
+      "hero": "JJ",
+      "equity": 0.53686055707
+    },
+    {
+      "cell": "raise|3|other|1|2",
+      "hero": "JJ",
+      "equity": 0.597720190657
+    },
+    {
+      "cell": "raise|3|other|1|2",
+      "hero": "TT",
+      "equity": 0.556150437273
+    },
+    {
+      "cell": "raise|3|other|1|3",
+      "hero": "TT",
+      "equity": 0.517746914659
+    },
+    {
+      "cell": "raise|3|other|1|3",
+      "hero": "AQs",
+      "equity": 0.501130565785
+    },
+    {
+      "cell": "raise|3|other|1|4",
+      "hero": "AQs",
+      "equity": 0.450300803541
+    },
+    {
+      "cell": "raise|3|other|1|4",
+      "hero": "AJo",
+      "equity": 0.381954348511
+    },
+    {
+      "cell": "raise|3|other|1|5",
+      "hero": "AJo",
+      "equity": 0.403757159962
+    },
+    {
+      "cell": "raise|3|other|1|5",
+      "hero": "KQs",
+      "equity": 0.381769219056
+    },
+    {
+      "cell": "raise|3|other|1|6",
+      "hero": "KQs",
+      "equity": 0.360866884868
+    },
+    {
+      "cell": "raise|3|other|1|6",
+      "hero": "T9s",
+      "equity": 0.355160228329
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "AA",
+      "equity": 0.848478500383
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "KK",
+      "equity": 0.679978204154
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "JJ",
+      "equity": 0.485828652118
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "TT",
+      "equity": 0.478534248007
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "AQs",
+      "equity": 0.416834154385
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "AJo",
+      "equity": 0.367218917674
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "KQs",
+      "equity": 0.360795715938
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "T9s",
+      "equity": 0.363654385679
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "77",
+      "equity": 0.452069267021
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "A5s",
+      "equity": 0.381727944547
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "K9o",
+      "equity": 0.305072858856
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "54s",
+      "equity": 0.338099225087
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "22",
+      "equity": 0.404565493951
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "72o",
+      "equity": 0.253718341064
+    },
+    {
+      "cell": "raise|3|other|1|7",
+      "hero": "J8o",
+      "equity": 0.31033916699
+    },
+    {
+      "cell": "raise|3|other|2",
+      "hero": "77",
+      "equity": 0.418268333826
+    },
+    {
+      "cell": "raise|3|other|2",
+      "hero": "A5s",
+      "equity": 0.376736168917
+    },
+    {
+      "cell": "raise|3|other|2|4",
+      "hero": "A5s",
+      "equity": 0.381907317408
+    },
+    {
+      "cell": "raise|3|other|2|4",
+      "hero": "K9o",
+      "equity": 0.295457594779
+    },
+    {
+      "cell": "raise|3|other|2|5",
+      "hero": "K9o",
+      "equity": 0.29236158005
+    },
+    {
+      "cell": "raise|3|other|2|5",
+      "hero": "54s",
+      "equity": 0.328708892713
+    },
+    {
+      "cell": "raise|3|other|2|6",
+      "hero": "54s",
+      "equity": 0.317805452602
+    },
+    {
+      "cell": "raise|3|other|2|6",
+      "hero": "22",
+      "equity": 0.368431510991
+    },
+    {
+      "cell": "raise|3|other|2|7",
+      "hero": "22",
+      "equity": 0.334953452169
+    },
+    {
+      "cell": "raise|3|other|2|7",
+      "hero": "72o",
+      "equity": 0.21479135413
+    },
+    {
+      "cell": "raise|3|sb",
+      "hero": "72o",
+      "equity": 0.270789079781
+    },
+    {
+      "cell": "raise|3|sb",
+      "hero": "J8o",
+      "equity": 0.329025661267
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "AA",
+      "equity": 0.842805991961
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "KK",
+      "equity": 0.723482621492
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "JJ",
+      "equity": 0.607286389814
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "TT",
+      "equity": 0.558346556662
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "AQs",
+      "equity": 0.541949462267
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "AJo",
+      "equity": 0.477799920983
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "KQs",
+      "equity": 0.447855558385
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "T9s",
+      "equity": 0.378518493785
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "77",
+      "equity": 0.480148397838
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "A5s",
+      "equity": 0.42538122003
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "K9o",
+      "equity": 0.362000345522
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "54s",
+      "equity": 0.349822829875
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "22",
+      "equity": 0.42383366596
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "72o",
+      "equity": 0.269463385597
+    },
+    {
+      "cell": "raise|3|sb|1",
+      "hero": "J8o",
+      "equity": 0.332381023938
+    },
+    {
+      "cell": "raise|3|sb|1|1",
+      "hero": "AA",
+      "equity": 0.849672014369
+    },
+    {
+      "cell": "raise|3|sb|1|1",
+      "hero": "KK",
+      "equity": 0.763530594696
+    },
+    {
+      "cell": "raise|3|sb|1|2",
+      "hero": "KK",
+      "equity": 0.762819314015
+    },
+    {
+      "cell": "raise|3|sb|1|2",
+      "hero": "JJ",
+      "equity": 0.665072908967
+    },
+    {
+      "cell": "raise|3|sb|1|3",
+      "hero": "JJ",
+      "equity": 0.616154484687
+    },
+    {
+      "cell": "raise|3|sb|1|3",
+      "hero": "TT",
+      "equity": 0.555866031058
+    },
+    {
+      "cell": "raise|3|sb|1|4",
+      "hero": "TT",
+      "equity": 0.515240529707
+    },
+    {
+      "cell": "raise|3|sb|1|4",
+      "hero": "AQs",
+      "equity": 0.517901769731
+    },
+    {
+      "cell": "raise|3|sb|1|5",
+      "hero": "AQs",
+      "equity": 0.483690225622
+    },
+    {
+      "cell": "raise|3|sb|1|5",
+      "hero": "AJo",
+      "equity": 0.412127955378
+    },
+    {
+      "cell": "raise|3|sb|1|6",
+      "hero": "AJo",
+      "equity": 0.3812595685
+    },
+    {
+      "cell": "raise|3|sb|1|6",
+      "hero": "KQs",
+      "equity": 0.377634457423
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "AA",
+      "equity": 0.829064922779
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "KK",
+      "equity": 0.670109767345
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "JJ",
+      "equity": 0.531356435376
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "TT",
+      "equity": 0.489389028615
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "AQs",
+      "equity": 0.474042049054
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "AJo",
+      "equity": 0.414495629877
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "KQs",
+      "equity": 0.401913556447
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "T9s",
+      "equity": 0.358579748284
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "77",
+      "equity": 0.446743309404
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "A5s",
+      "equity": 0.403389791875
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "K9o",
+      "equity": 0.340452501367
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "54s",
+      "equity": 0.333784454259
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "22",
+      "equity": 0.397100079484
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "72o",
+      "equity": 0.254355131901
+    },
+    {
+      "cell": "raise|3|sb|1|7",
+      "hero": "J8o",
+      "equity": 0.320870128133
+    },
+    {
+      "cell": "raise|3|sb|2",
+      "hero": "T9s",
+      "equity": 0.377535074668
+    },
+    {
+      "cell": "raise|3|sb|2",
+      "hero": "77",
+      "equity": 0.485448211018
+    },
+    {
+      "cell": "raise|3|sb|2|1",
+      "hero": "77",
+      "equity": 0.500685718711
+    },
+    {
+      "cell": "raise|3|sb|2|1",
+      "hero": "A5s",
+      "equity": 0.453328215158
+    },
+    {
+      "cell": "raise|3|sb|2|2",
+      "hero": "A5s",
+      "equity": 0.454117937058
+    },
+    {
+      "cell": "raise|3|sb|2|2",
+      "hero": "K9o",
+      "equity": 0.383996745319
+    },
+    {
+      "cell": "raise|3|sb|2|3",
+      "hero": "K9o",
+      "equity": 0.347608884173
+    },
+    {
+      "cell": "raise|3|sb|2|3",
+      "hero": "54s",
+      "equity": 0.343624990767
+    },
+    {
+      "cell": "raise|3|sb|2|4",
+      "hero": "54s",
+      "equity": 0.341059234813
+    },
+    {
+      "cell": "raise|3|sb|2|4",
+      "hero": "22",
+      "equity": 0.411707775748
+    },
+    {
+      "cell": "raise|3|sb|2|5",
+      "hero": "22",
+      "equity": 0.393289825742
+    },
+    {
+      "cell": "raise|3|sb|2|5",
+      "hero": "72o",
+      "equity": 0.246880100619
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "AA",
+      "equity": 0.839814628725
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "KK",
+      "equity": 0.68025191261
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "JJ",
+      "equity": 0.544327144511
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "TT",
+      "equity": 0.506418375157
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "AQs",
+      "equity": 0.480066892685
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "AJo",
+      "equity": 0.414085592792
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "KQs",
+      "equity": 0.392232186331
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "T9s",
+      "equity": 0.361047910634
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "77",
+      "equity": 0.459293040985
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "A5s",
+      "equity": 0.401769784211
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "K9o",
+      "equity": 0.32924693915
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "54s",
+      "equity": 0.340971182049
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "22",
+      "equity": 0.409404413596
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "72o",
+      "equity": 0.259719983296
+    },
+    {
+      "cell": "raise|3|sb|2|6",
+      "hero": "J8o",
+      "equity": 0.32019263449
+    },
+    {
+      "cell": "raise|3|sb|2|7",
+      "hero": "J8o",
+      "equity": 0.337199708137
+    }
+  ],
+  "realisation": [
+    {
+      "ip": true,
+      "spr": 0.0,
+      "cell": "ip|0",
+      "r": 0.83419
+    },
+    {
+      "ip": true,
+      "spr": 0.8,
+      "cell": "ip|0",
+      "r": 0.83419
+    },
+    {
+      "ip": true,
+      "spr": 1.6,
+      "cell": "ip|1",
+      "r": 0.84895
+    },
+    {
+      "ip": true,
+      "spr": 2.9,
+      "cell": "ip|1",
+      "r": 0.84895
+    },
+    {
+      "ip": true,
+      "spr": 4.0,
+      "cell": "ip|2",
+      "r": 0.82709
+    },
+    {
+      "ip": true,
+      "spr": 7.5,
+      "cell": "ip",
+      "r": 0.88388
+    },
+    {
+      "ip": true,
+      "spr": 20.0,
+      "cell": "ip",
+      "r": 0.88388
+    },
+    {
+      "ip": false,
+      "spr": 0.0,
+      "cell": "oop|0",
+      "r": 0.76132
+    },
+    {
+      "ip": false,
+      "spr": 0.8,
+      "cell": "oop|0",
+      "r": 0.76132
+    },
+    {
+      "ip": false,
+      "spr": 1.6,
+      "cell": "oop|1",
+      "r": 0.66995
+    },
+    {
+      "ip": false,
+      "spr": 2.9,
+      "cell": "oop|1",
+      "r": 0.66995
+    },
+    {
+      "ip": false,
+      "spr": 4.0,
+      "cell": "oop|2",
+      "r": 0.81908
+    },
+    {
+      "ip": false,
+      "spr": 7.5,
+      "cell": "oop",
+      "r": 0.75115
+    },
+    {
+      "ip": false,
+      "spr": 20.0,
+      "cell": "oop",
+      "r": 0.75115
+    }
+  ]
+}

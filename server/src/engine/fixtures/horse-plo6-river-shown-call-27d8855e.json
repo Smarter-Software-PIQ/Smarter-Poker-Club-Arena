@@ -1,0 +1,885 @@
+{
+  "version": 1,
+  "slug": "plo6-river-shown-call",
+  "title": "A PLO6 heads-up river fold the shown-hand price turns into the call",
+  "complaint": "plo6river24 2026-12-20 (owner orders: PLO6 audited and improved fully; decide from the math). Not a complaint about the recorded action: the real public node (PLO6 cash river, facing a wager), the Horse's own cards only.",
+  "handId": "27d8855e-9a0a-4f7a-b5c1-de175c955c88",
+  "fmt": "cash",
+  "variant": "plo6",
+  "players": [
+    {
+      "seat": 1,
+      "isHorse": true
+    },
+    {
+      "seat": 2,
+      "isHorse": true
+    },
+    {
+      "seat": 3,
+      "isHorse": true
+    },
+    {
+      "seat": 4,
+      "isHorse": true
+    },
+    {
+      "seat": 5,
+      "isHorse": true
+    },
+    {
+      "seat": 6,
+      "isHorse": true
+    }
+  ],
+  "hole": {
+    "1": [
+      {
+        "rank": "A",
+        "suit": "hearts"
+      },
+      {
+        "rank": "3",
+        "suit": "clubs"
+      },
+      {
+        "rank": "Q",
+        "suit": "hearts"
+      },
+      {
+        "rank": "4",
+        "suit": "clubs"
+      },
+      {
+        "rank": "J",
+        "suit": "diamonds"
+      },
+      {
+        "rank": "2",
+        "suit": "hearts"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "ord": 0,
+      "seat": 3,
+      "stage": "preflop",
+      "action": "sb",
+      "amount": 0.1,
+      "origin": "forced",
+      "isFullRaise": false,
+      "dead": false
+    },
+    {
+      "ord": 1,
+      "seat": 4,
+      "stage": "preflop",
+      "action": "bb",
+      "amount": 0.25,
+      "origin": "forced",
+      "isFullRaise": false,
+      "dead": false
+    },
+    {
+      "ord": 2,
+      "seat": 4,
+      "stage": "preflop",
+      "action": "ante",
+      "amount": 0.25,
+      "origin": "forced",
+      "isFullRaise": false,
+      "dead": true
+    },
+    {
+      "ord": 3,
+      "seat": 5,
+      "stage": "preflop",
+      "action": "call",
+      "amount": 0.25,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 0.6,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 77.04, 0, 0, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 0],
+          [3, 75.49, 0.1, 0.1, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21.25, 0, 0, 0, 0, 0],
+          [6, 83.37, 0, 0, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 0.25,
+        "currentBet": 0.25,
+        "minRaiseTo": 0.5,
+        "maxRaiseTo": 1.1,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 5,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 4,
+      "seat": 6,
+      "stage": "preflop",
+      "action": "call",
+      "amount": 0.25,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 0.85,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 77.04, 0, 0, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 0],
+          [3, 75.49, 0.1, 0.1, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.37, 0, 0, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 0.25,
+        "currentBet": 0.25,
+        "minRaiseTo": 0.5,
+        "maxRaiseTo": 1.35,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 6,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 5,
+      "seat": 1,
+      "stage": "preflop",
+      "action": "raise",
+      "amount": 1.6,
+      "origin": "horse_policy",
+      "isFullRaise": true,
+      "dead": false,
+      "publicNode": {
+        "pot": 1.1,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 77.04, 0, 0, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 0],
+          [3, 75.49, 0.1, 0.1, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 0.25,
+        "currentBet": 0.25,
+        "minRaiseTo": 0.5,
+        "maxRaiseTo": 1.6,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 1,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 6,
+      "seat": 2,
+      "stage": "preflop",
+      "action": "fold",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 2.7,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 1.6, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 0],
+          [3, 75.49, 0.1, 0.1, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 1.6,
+        "currentBet": 1.6,
+        "minRaiseTo": 2.95,
+        "maxRaiseTo": 5.9,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 2,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 7,
+      "seat": 3,
+      "stage": "preflop",
+      "action": "call",
+      "amount": 1.5,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 2.7,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 1.6, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 75.49, 0.1, 0.1, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 1.5,
+        "currentBet": 1.6,
+        "minRaiseTo": 2.95,
+        "maxRaiseTo": 5.8,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 3,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 8,
+      "seat": 4,
+      "stage": "preflop",
+      "action": "call",
+      "amount": 1.35,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 4.2,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 1.6, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 1.6, 1.6, 0, 0, 0],
+          [4, 42.84, 0.25, 0.5, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 1.35,
+        "currentBet": 1.6,
+        "minRaiseTo": 2.95,
+        "maxRaiseTo": 7.15,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 4,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 9,
+      "seat": 5,
+      "stage": "preflop",
+      "action": "fold",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 1.6, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 1.6, 1.6, 0, 0, 0],
+          [4, 41.49, 1.6, 1.85, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 0],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 1.35,
+        "currentBet": 1.6,
+        "minRaiseTo": 2.95,
+        "maxRaiseTo": 8.5,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 5,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 10,
+      "seat": 6,
+      "stage": "preflop",
+      "action": "fold",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 1.6, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 1.6, 1.6, 0, 0, 0],
+          [4, 41.49, 1.6, 1.85, 0.25, 0, 0],
+          [5, 21, 0.25, 0.25, 0, 0, 1],
+          [6, 83.12, 0.25, 0.25, 0, 0, 0]
+        ],
+        "boards": [""],
+        "street": "preflop",
+        "toCall": 1.35,
+        "currentBet": 1.6,
+        "minRaiseTo": 2.95,
+        "maxRaiseTo": 8.5,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 6,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 11,
+      "seat": 3,
+      "stage": "flop",
+      "action": "check",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 41.49, 0, 1.85, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7s"],
+        "street": "flop",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 5.55,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 3,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 12,
+      "seat": 4,
+      "stage": "flop",
+      "action": "check",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 41.49, 0, 1.85, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7s"],
+        "street": "flop",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 5.55,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 4,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 13,
+      "seat": 1,
+      "stage": "flop",
+      "action": "check",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 41.49, 0, 1.85, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7s"],
+        "street": "flop",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 5.55,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 1,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 14,
+      "seat": 3,
+      "stage": "turn",
+      "action": "check",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 41.49, 0, 1.85, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs"],
+        "street": "turn",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 5.55,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 3,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 15,
+      "seat": 4,
+      "stage": "turn",
+      "action": "bet",
+      "amount": 1.56,
+      "origin": "horse_policy",
+      "isFullRaise": true,
+      "dead": false,
+      "publicNode": {
+        "pot": 5.55,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 41.49, 0, 1.85, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs"],
+        "street": "turn",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 5.55,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 4,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 16,
+      "seat": 1,
+      "stage": "turn",
+      "action": "call",
+      "amount": 1.56,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 7.11,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 75.44, 0, 1.6, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 39.93, 1.56, 3.41, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs"],
+        "street": "turn",
+        "toCall": 1.56,
+        "currentBet": 1.56,
+        "minRaiseTo": 3.12,
+        "maxRaiseTo": 10.23,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 1,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 17,
+      "seat": 3,
+      "stage": "turn",
+      "action": "fold",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 8.67,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 73.88, 1.56, 3.16, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 0],
+          [4, 39.93, 1.56, 3.41, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs"],
+        "street": "turn",
+        "toCall": 1.56,
+        "currentBet": 1.56,
+        "minRaiseTo": 3.12,
+        "maxRaiseTo": 11.79,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 3,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 18,
+      "seat": 4,
+      "stage": "river",
+      "action": "bet",
+      "amount": 2.09,
+      "origin": "horse_policy",
+      "isFullRaise": true,
+      "dead": false,
+      "publicNode": {
+        "pot": 8.67,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 73.88, 0, 3.16, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 1],
+          [4, 39.93, 0, 3.41, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs4h"],
+        "street": "river",
+        "toCall": 0,
+        "currentBet": 0,
+        "minRaiseTo": 0.25,
+        "maxRaiseTo": 8.67,
+        "legalActions": ["fold", "check", "bet", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 4,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    },
+    {
+      "ord": 19,
+      "seat": 1,
+      "stage": "river",
+      "action": "fold",
+      "amount": 0.0,
+      "origin": "horse_policy",
+      "isFullRaise": false,
+      "dead": false,
+      "publicNode": {
+        "pot": 10.76,
+        "ante": 0.25,
+        "anteType": "big_blind",
+        "mode": "cash",
+        "seats": [
+          [1, 73.88, 0, 3.16, 0, 0, 0],
+          [2, 43.53, 0, 0, 0, 0, 1],
+          [3, 73.99, 0, 1.6, 0, 0, 1],
+          [4, 37.84, 2.09, 5.5, 0.25, 0, 0],
+          [5, 21, 0, 0.25, 0, 0, 1],
+          [6, 83.12, 0, 0.25, 0, 0, 1]
+        ],
+        "boards": ["Ac7d7sQs4h"],
+        "street": "river",
+        "toCall": 2.09,
+        "currentBet": 2.09,
+        "minRaiseTo": 4.18,
+        "maxRaiseTo": 14.94,
+        "legalActions": ["fold", "call", "raise", "all_in"],
+        "dealerSeat": 2,
+        "chipUnit": 0.01,
+        "bigBlind": 0.25,
+        "smallBlind": 0.1,
+        "variant": "plo6",
+        "structure": "pot_limit",
+        "actorSeat": 1,
+        "bombPot": false,
+        "tournamentStage": {
+          "status": "not_applicable",
+          "version": 1
+        },
+        "boardCount": 1,
+        "allInOrFold": false,
+        "wagersCapped": false
+      }
+    }
+  ],
+  "forbidden": [
+    {
+      "ord": 19,
+      "kind": "fold"
+    }
+  ],
+  "seeds": [1, 2, 3, 4, 5, 6],
+  "control": null
+}
