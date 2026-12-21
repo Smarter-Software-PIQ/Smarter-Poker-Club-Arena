@@ -1,0 +1,22 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentShortStackReshoveIsPricedWithOverCalls (do not edit by hand)",
+  "option": "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_reshove_oc_all_in",
+      "holdem_tournament_reshove_oc_bounty_stand_down_seen",
+      "holdem_tournament_reshove_oc_call",
+      "holdem_tournament_reshove_oc_fold",
+      "holdem_tournament_reshove_oc_kept_seen",
+      "holdem_tournament_reshove_oc_priced_seen",
+      "holdem_tournament_reshove_oc_prize_zone_seen",
+      "holdem_tournament_reshove_oc_replaced_raise_seen",
+      "holdem_tournament_reshove_oc_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}
