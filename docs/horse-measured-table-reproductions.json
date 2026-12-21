@@ -138,6 +138,76 @@
       ],
       "reason": "data retention: the table read 46,705 NLH tournament hands of 2026-11-23 16:00Z .. 11-24 08:00Z, nearly all of them Horse-only; hand_history no longer holds hands without a person before 2026-12-04, and only 763 hands of that window remain (all with a person), so no cell can be regenerated on its window. The window itself is inferred from the header's file names and the generator's merge month, not verified by count."
     },
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
+      "fit": "holdem-tournament-short-stack-reshove-over-calls",
+      "generator": "server/scripts/holdem-tournament-short-stack-reshove-fit/refit22.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-21T06:00:00.000Z"
+      },
+      "windowHow": "the reshove22 lane LOG (2026-12-21 05:58, fit22 on Dec 4-20) and fit22.py's defaults (2026-12-04T06:00 .. 2026-12-21T06:00 UTC = Chicago midnights); the table header's first and last hand 2026-12-04T06:00:49Z .. 2026-12-21T05:55:38Z, and the refit's counts equal the header's (155,867 opens by 1,000 openers; 130,730 first answers by 1,039 players, 39 people with 294; 29,647 over-calls; 4,382 realisation calls)",
+      "storedSha256": "d414490ff2340febde6dd79d41548473fc658b8f45a819119008b0865398a3be",
+      "status": "reproduced-in-part",
+      "cells": 24797,
+      "equal": 24795,
+      "differ": 2,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "response (first answer to a re-shove: fold rate by role | opener seat | chips to add | stack share; each player once, 30% one-player rule)",
+          "cells": 425,
+          "equal": 425,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "overcall (call rate after someone called the all in, by role | chips to add)",
+          "cells": 25,
+          "equal": 25,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "realisation (a Horse's call of one open at 25 bb or less, by callers before | stack-to-pot)",
+          "cells": 11,
+          "equal": 9,
+          "differ": 2,
+          "notProduced": 0,
+          "status": "differs",
+          "reason": "cells 0|0 and 0|1 only: their raw measurements, players and calls are equal (0.7646 / 0.88212 on 3,383 / 753 calls); the shrinkage weight toward the parent differs because fit22.py's realisation SE is a 200-draw bootstrap over players taken in the order rows arrive (seed 11), and the lane built the table in its own file order (Dec 18-20 rows from another lane folder's export, no ORDER BY); run on the lane's own event file the same fit22.py gives the stored fit byte for byte",
+          "maxAbsDifference": 0.01051,
+          "countEqualIn": 2
+        },
+        {
+          "part": "open ranges (Horse openers' class shares by seat | depth, 169 a cell)",
+          "cells": 4394,
+          "equal": 4394,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "call ranges (Horse flat callers' class shares by depth)",
+          "cells": 1014,
+          "equal": 1014,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "multiway E3 / E4 (computed: no hand data; emgen.py, fixed seed per cell; em.json byte-identical to the lane's)",
+          "cells": 18928,
+          "equal": 18928,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "reason": "24,795 of 24,797 cells equal on the original window, pulled again read-only on 2026-12-21 (136 three-hour pages, 176,649 rows; the pull's rows equal the lane export's row for row on the pages compared). The two realisation cells 0|0 and 0|1 differ by 0.0089 and 0.0105: every event is the same (the four event lists are equal as multisets) but their order is not, and the realisation SE is a player bootstrap in arrival order, so the shrinkage weights moved (0.6621 -> 0 and 0.0838 -> 0.0035). refit22.py now sorts rows by hand time and id, so a refit is independent of the database's row order from here on."
+    },
     "src/engine/HorseOmahaDefendPrior.data.ts": {
       "fit": "omaha-defend-prior",
       "generator": "server/scripts/omaha-defend-prior-fit.ts",

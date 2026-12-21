@@ -44,7 +44,15 @@ describe('the pulls are read-only and carry no unshown card', () => {
       expect(sql, kind).not.toMatch(/\b(insert|update|delete|drop|alter|truncate|grant|create)\b/i);
       expect(sql, kind).toContain('2026-12-07T06:00:00.000Z');
       if (k.cards === 'none') expect(sql, kind).not.toMatch(/hole_cards/);
-      else {
+      else if (k.cards === 'horse-own') {
+        // a Horse's own dealt cards only: is_horse re-joined in the database (horse-audit-own-cards.mjs), and the
+        // facts row's cards only behind is_horse; never a person's
+        expect(sql, kind).toContain(
+          'join public.profiles hp on hp.id = c.user_id and hp.is_horse is true'
+        );
+        expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
+        expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
+      } else {
         expect(k.cards, kind).toBe('shown');
         // every hole_cards read sits beside a mucked filter on the showdown entry
         expect(sql, kind).toMatch(/mucked/);
@@ -177,8 +185,8 @@ describe('cells and their errors', () => {
 
 describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
-    // 16 tables an ON or shadow option prices on (refit24) + the rolling recent people prior (holdemfb24)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(17);
+    // 17 fits on main (refit24, fitfix24) + the rolling recent people prior (holdemfb24)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(18);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

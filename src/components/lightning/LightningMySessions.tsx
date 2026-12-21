@@ -14,6 +14,7 @@ import {
   fetchLightningMySessions,
   type LightningMySessionRow,
 } from '../../lightning/lightningSessionApi';
+import type { PrimeTimeGame } from '../../lightning/lightningPrimeTime';
 import { reportError } from '../../utils/errorReporter';
 import './LightningSession.css';
 
@@ -64,6 +65,7 @@ export default function LightningMySessions({
   currentClusterId,
   limit,
   lastPlayed,
+  siblingPools = [],
   onViewGame,
   onOpenCluster,
 }: {
@@ -71,16 +73,25 @@ export default function LightningMySessions({
   currentClusterId: string;
   limit: number;
   lastPlayed: { clusterId: string; name: string | null; stakes: string | null } | null;
+  siblingPools?: readonly PrimeTimeGame[];
   onViewGame: (row: LightningMySessionRow) => void;
   onOpenCluster: (clusterId: string) => void;
 }) {
   const others = rows.filter((r) => r.clusterId !== currentClusterId);
+  const canAddAnother = rows.length < limit;
+  const openIds = new Set(rows.map((r) => r.clusterId));
+  const quickAddSiblings = canAddAnother
+    ? siblingPools.filter(
+        (g) => g.gameId !== currentClusterId && !openIds.has(g.gameId) && g.liveTables > 0
+      )
+    : [];
   const showLast =
     lastPlayed &&
     lastPlayed.clusterId !== currentClusterId &&
-    !rows.some((r) => r.clusterId === lastPlayed.clusterId) &&
-    rows.length < limit;
-  if (others.length === 0 && !showLast) return null;
+    !openIds.has(lastPlayed.clusterId) &&
+    !quickAddSiblings.some((g) => g.gameId === lastPlayed.clusterId) &&
+    canAddAnother;
+  if (others.length === 0 && !showLast && quickAddSiblings.length === 0) return null;
   return (
     <section
       className="lightning-mine"
@@ -108,6 +119,29 @@ export default function LightningMySessions({
                 onClick={() => onViewGame(r)}
               >
                 VIEW GAME
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {quickAddSiblings.length > 0 ? (
+        <ul className="lightning-mine__list" data-testid="lightning-sibling-quick-add">
+          {quickAddSiblings.map((g) => (
+            <li key={g.gameId} className="lightning-mine__row">
+              <span className="lightning-mine__name">
+                {g.label}
+                <span className="lightning-mine__stakes">
+                  {' '}
+                  ({g.players.toLocaleString()} Playing)
+                </span>
+              </span>
+              <button
+                type="button"
+                className="lightning-mine__btn"
+                data-testid="lightning-sibling-join"
+                onClick={() => onOpenCluster(g.gameId)}
+              >
+                ADD TABLE
               </button>
             </li>
           ))}
