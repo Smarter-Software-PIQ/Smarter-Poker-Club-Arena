@@ -4,7 +4,7 @@
 
 The table was built in the reshove22 lane (2026-12-21) by parse22.py -> fit22.py -> emgen.py -> gen22_data.py on the lane's
 read-only export; this driver runs the same four scripts, unchanged in what they compute, on pages of the pull kind
-'nlh-tournament-reshove' (scripts/ops/horse-measured-table-pull.mjs, export.sql here), into a scratch work folder only:
+'nlh-tournament-reshove' (scripts/ops/horse-measured-table-pull.mjs, reshove-over-calls-export.sql here), into a scratch work folder only:
   1  the engine's 169 x 169 class equity table (dump_eq.mts through the server's tsx) -> WORK/engine_eq.json
      (model.py reads it through RESHOVE_ENGINE_EQ; nothing under ref/ is committed)
   2  the pulled JSON-array pages -> WORK/rows.ndjson (the lane export's one-row-per-line form), sorted by hand time and id
