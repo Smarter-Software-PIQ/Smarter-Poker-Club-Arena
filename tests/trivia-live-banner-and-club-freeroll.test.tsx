@@ -220,7 +220,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     expect(lobbySrc).toContain(
       '<TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />'
     );
-    expect(lobbySrc).toContain('data-testid="club-lobby-trivia-pill"');
+    expect(lobbySrc).toContain('<ClubPromotions');
+    expect(read('src/components/lobby/ClubPromotions.tsx')).toContain('href={triviaHref}');
     expect(lobbySrc).toContain('buildClubTriviaFreerollHref(club.id)');
 
     // UI guards: zero dollar signs, zero em/en-dashes, zero :hover, zero horse-identity tokens
