@@ -56,12 +56,15 @@ describe('the mobile fit audit measures where an access guard decided the route 
 
 describe('the fit baseline follows authoritative roster preference hydration', () => {
   const initial = 'https://smarter.poker/hub/club-arena/clubs/kings-club/members';
-  function roster(states: Array<{ url: string; busy: boolean }>) {
+  function roster(states: Array<{ url: string; busy: boolean; scope?: string }>) {
     let index = 0;
     const current = () => states[index];
     const page: AccessCheckPage = {
       url: () => current().url,
-      locator: () => ({ getAttribute: async () => String(current().busy) }),
+      locator: () => ({
+        getAttribute: async (name) =>
+          name === 'aria-busy' ? String(current().busy) : (current().scope ?? null),
+      }),
       getByRole: () => ({
         filter: () => ({ count: async () => 0 }),
       }),
@@ -80,6 +83,57 @@ describe('the fit baseline follows authoritative roster preference hydration', (
     ]);
     await awaitAccessDecision(page, 'player-sessions');
     expect(page.url()).toBe(initial + '?sort=name');
+  });
+
+  const id = '00000000-0000-4000-8000-000000000043';
+  const byId = initial.replace('kings-club', id);
+  const scope = 'kings-club:' + id;
+  it.each(['players', 'player-sessions'])('waits through both redirects from %s', async (route) => {
+    const page = roster([
+      { url: initial.replace('clubs/kings-club/members', route), busy: false },
+      { url: byId, busy: false },
+      { url: initial, busy: true },
+      { url: initial + '?sort=name', busy: false, scope },
+    ]);
+    await awaitAccessDecision(page, route, { pollMs: 1 });
+    expect(page.url()).toBe(initial + '?sort=name');
+  });
+
+  it('pins the requested club when the slug reaches the address bar before React commits', async () => {
+    const page = roster([
+      { url: initial, busy: false, scope: id + ':' + id },
+      { url: initial, busy: true },
+      { url: initial + '?sort=name', busy: false, scope },
+    ]);
+    await awaitAccessDecision(page, 'clubs/' + id + '/members', { pollMs: 1 });
+    expect(page.url()).toBe(initial + '?sort=name');
+  });
+
+  it('follows the same roster from id to slug while its saved sort hydrates', async () => {
+    const page = roster([
+      { url: byId, busy: true },
+      { url: initial, busy: true },
+      { url: initial + '?sort=name', busy: false, scope },
+    ]);
+    await awaitAccessDecision(page, 'players', { pollMs: 1 });
+    expect(page.url()).toBe(initial + '?sort=name');
+  });
+
+  it.each([
+    [initial, undefined],
+    [initial, 'kings-club:' + id.replace(/3$/, '4')],
+    [initial, 'another-club:' + id],
+    [initial.replace('smarter.poker', 'example.org'), scope],
+    [initial.replace('club-arena', 'other-app'), scope],
+    [initial.replace('kings-club', id.replace(/3$/, '4')), scope],
+  ] as const)('refuses an unproven roster transition to %s (%s)', async (url, scope) => {
+    const page = roster([
+      { url: byId, busy: true },
+      { url, busy: false, scope },
+    ]);
+    await expect(awaitAccessDecision(page, 'players', { pollMs: 1 })).rejects.toThrow(
+      'Roster preference workspace navigated while settling'
+    );
   });
 
   it('refuses a real path navigation while waiting instead of accepting a new baseline', async () => {

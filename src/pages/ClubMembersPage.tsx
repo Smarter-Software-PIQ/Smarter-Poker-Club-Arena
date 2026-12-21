@@ -1710,6 +1710,7 @@ export default function ClubMembersPage() {
       <section
         className="members-console"
         aria-busy={!workspaceUrlReady}
+        data-roster-scope={workspaceUrlReady ? `${routeClub}:${resolvedClubId}` : undefined}
         aria-label="Player Directory"
       >
         <div className="members-console__heading">

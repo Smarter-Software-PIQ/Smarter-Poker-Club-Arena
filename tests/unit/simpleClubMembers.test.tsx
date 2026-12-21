@@ -935,6 +935,7 @@ it.each(['activity', 'oldest'])(
       </MemoryRouter>
     );
     await act(async () => {});
+    expect(document.querySelector('.members-console')).not.toHaveAttribute('data-roster-scope');
     expect(document.querySelector('.members-console')).toHaveAttribute('aria-busy', 'true');
     await act(async () =>
       resolve({ search: 'Saved Search', filter: 'online', sort, columns: ['fees'] })
@@ -942,6 +943,10 @@ it.each(['activity', 'oldest'])(
 
     expect(screen.getByRole('combobox', { name: 'Sort Players' })).toHaveValue('search');
     expect(screen.getByTestId('workspace-url')).toHaveTextContent(expected);
+    expect(document.querySelector('.members-console')).toHaveAttribute(
+      'data-roster-scope',
+      'shark-club:00000000-0000-0000-0000-000000000043'
+    );
     expect(document.querySelector('.members-console')).toHaveAttribute('aria-busy', 'false');
     expect(document.querySelector('.club-members-page')).toHaveAttribute('aria-busy', 'true');
     expect(observations.some(({ busy }) => busy === 'true')).toBe(true);
