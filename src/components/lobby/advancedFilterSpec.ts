@@ -520,22 +520,48 @@ export const CASH_STYLES: { key: string; label: string }[] = [
   { key: 'straight_madness', label: 'Madness' },
 ];
 
-export const FILTER_SPECS: Record<Exclude<FilterGameType, 'ALL'>, GameFilterSpec> = {
+const HOLDEM_GAMES = [
+  { key: 'nlh', label: 'NLH' },
+  /* Pineapple is a Hold'em-family variant and cashKind routes it here, so
+     without a chip of its own every Pineapple table vanished the moment a
+     player ticked NLH. Five of them run in production. */
+  { key: 'pineapple', label: 'Crazy Pineapple' },
+  // 2026-08-23: the FLH chip used to live here and could never match a
+  // single row. ClubHomePage.cashKind() routes every fixed-limit variant to
+  // the LIMIT tab, so an FLH table is by construction absent from the
+  // HOLDEM list — ticking the chip narrowed HOLDEM to nothing and read as
+  // "there are no Hold'em games". Limit games are filtered on the LIMIT
+  // tab, which deliberately carries no sub-variant chips.
+  { key: 'short_deck', label: '6+' },
+];
+
+const OMAHA_GAMES = [
+  { key: 'plo4', label: 'PLO 4c' },
+  { key: 'plo5', label: 'PLO 5c' },
+  { key: 'plo6', label: 'PLO 6c' },
+  { key: 'plo8', label: 'PLO Hi/Lo' },
+];
+
+const LIMIT_GAMES = FIXED_LIMIT_VARIANT_ORDER.map((key) => ({
+  key,
+  label: FIXED_LIMIT_GAME_NAMES[key],
+}));
+
+export const FILTER_SPECS: Record<FilterGameType, GameFilterSpec> = {
+  ALL: {
+    /* Cash All Games (Dan 2026-12-21): exposes every cash filter option —
+       all cash game types (Hold'em, Omaha, Limit), game styles, blinds/stakes,
+       table size, and cash features — without routing through Hold'em. */
+    games: [...HOLDEM_GAMES, ...OMAHA_GAMES, ...LIMIT_GAMES],
+    styles: CASH_STYLES,
+    range: BLIND_RANGE,
+    statuses: ACTIVE_CASH_STATUSES,
+    seats: { min: 2, max: 9 },
+    seatsLabel: 'Table Size',
+    features: CASH_FEATURES,
+  },
   HOLDEM: {
-    games: [
-      { key: 'nlh', label: 'NLH' },
-      /* Pineapple is a Hold'em-family variant and cashKind routes it here, so
-         without a chip of its own every Pineapple table vanished the moment a
-         player ticked NLH. Five of them run in production. */
-      { key: 'pineapple', label: 'Crazy Pineapple' },
-      // 2026-08-23: the FLH chip used to live here and could never match a
-      // single row. ClubHomePage.cashKind() routes every fixed-limit variant to
-      // the LIMIT tab, so an FLH table is by construction absent from the
-      // HOLDEM list — ticking the chip narrowed HOLDEM to nothing and read as
-      // "there are no Hold'em games". Limit games are filtered on the LIMIT
-      // tab, which deliberately carries no sub-variant chips.
-      { key: 'short_deck', label: '6+' },
-    ],
+    games: HOLDEM_GAMES,
     styles: CASH_STYLES,
     range: BLIND_RANGE,
     statuses: ACTIVE_CASH_STATUSES,
@@ -558,12 +584,7 @@ export const FILTER_SPECS: Record<Exclude<FilterGameType, 'ALL'>, GameFilterSpec
        a chip whose key can never be produced silently empties the tab. PLO8 is
        matched before PLO6/5/4 in variantKey, so hi-lo does not fall into the
        4-card bucket. */
-    games: [
-      { key: 'plo4', label: 'PLO 4c' },
-      { key: 'plo5', label: 'PLO 5c' },
-      { key: 'plo6', label: 'PLO 6c' },
-      { key: 'plo8', label: 'PLO Hi/Lo' },
-    ],
+    games: OMAHA_GAMES,
     styles: CASH_STYLES,
     range: BLIND_RANGE,
     statuses: ACTIVE_CASH_STATUSES,
@@ -580,7 +601,7 @@ export const FILTER_SPECS: Record<Exclude<FilterGameType, 'ALL'>, GameFilterSpec
     // variants, both creatable, so the tab has something to sub-divide.
     /* Owner ruling, November 14, 2026: the limit games are Fixed Limit
        Holdem and Omaha 4, 5, 6 card and 8o, every one Classic. */
-    games: FIXED_LIMIT_VARIANT_ORDER.map((key) => ({ key, label: FIXED_LIMIT_GAME_NAMES[key] })),
+    games: LIMIT_GAMES,
     styles: CASH_STYLES,
     range: BLIND_RANGE,
     statuses: ACTIVE_CASH_STATUSES,

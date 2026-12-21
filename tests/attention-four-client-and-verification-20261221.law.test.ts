@@ -103,25 +103,23 @@ describe('LAW: route club slugs never reach UUID-typed RPCs unvalidated', () => 
       p_club_id: canonicalKingsUuid,
     });
 
-    // Uncached numeric club codes resolve asynchronously via resolveClubUUID
+    // Valid UUIDs pass straight through to fn_lightning_prime_time_lobby
     state.rpc.mockClear();
-    state.resolveClubUUID.mockResolvedValueOnce(DEEP_STACK_UUID);
     state.rpc.mockResolvedValueOnce({
       data: { in_window: false, games: [], ends_at: null, next_starts_at: null, alerts: false },
       error: null,
     });
-    await fetchLightningPrimeTime('285252');
-    expect(state.resolveClubUUID).toHaveBeenCalledWith('285252');
+    await fetchLightningPrimeTime(DEEP_STACK_UUID);
     expect(state.rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', {
       p_club_id: DEEP_STACK_UUID,
     });
 
-    // When resolveClubUUID falls back to the raw slug on network/missing-club failure,
-    // fetchLightningPrimeTime must NOT call Postgres with a non-UUID string (22P02).
+    // Any unresolved non-UUID slug or numeric code fails closed without calling Postgres (no 22P02).
     state.rpc.mockClear();
-    state.resolveClubUUID.mockResolvedValueOnce('unknown-club-slug');
-    const closed = await fetchLightningPrimeTime('unknown-club-slug');
-    expect(closed).toEqual(PRIME_TIME_CLOSED);
+    for (const bad of ['unknown-club-slug', '285252', '   ']) {
+      const closed = await fetchLightningPrimeTime(bad);
+      expect(closed).toEqual(PRIME_TIME_CLOSED);
+    }
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
