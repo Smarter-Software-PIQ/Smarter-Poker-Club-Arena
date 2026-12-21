@@ -1,0 +1,4 @@
+{
+  "_owner": "fix/engine-request-limits-round-two - the channel socket client is already in the entry and must pace its subscription replay from its first connect, before any lazy chunk loads. channelReplayPacing.ts is that pacer and inboundFrameRate.ts is the numbers-only file (no imports) holding the engine's frame rate it is computed from, so the client and the engine cannot disagree. Together about 10kB of source, mostly comments.",
+  "modules": ["src/services/channelReplayPacing.ts", "src/transport/inboundFrameRate.ts"]
+}
