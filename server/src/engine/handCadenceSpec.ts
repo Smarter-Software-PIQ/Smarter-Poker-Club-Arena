@@ -36,4 +36,8 @@ export interface HandCadenceRecord {
   rit_reveal_ms?: number;
   all_in_showdown?: boolean;
   bets_sweep_owed?: boolean;
+  /** Dominant non-rest loop phase observed between the prior hand's completion and this deal. */
+  top_phase?: string;
+  /** Duration in ms of `top_phase` during the preceding between-hands gap. */
+  top_phase_ms?: number;
 }
