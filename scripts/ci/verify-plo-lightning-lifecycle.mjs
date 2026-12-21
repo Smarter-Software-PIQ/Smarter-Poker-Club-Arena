@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { createProductionE2EAccount, prepareProductionE2EStaffMembership, cleanupProductionE2EAccount } from './production-e2e-account.mjs';
 import { clients, fixtureBrowserId } from './certify-rabbit-hunt.mjs';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
-import { gameplayHasResumed, msUntilNextAnnouncement } from './await-engine-gameplay.mjs';
+import { gameplayHasResumed, msOfNormalPlayLeft } from './await-engine-gameplay.mjs';
 
 export const GAME = 'c79d8ec2-2281-411d-b4e1-42b5610849e2';
 export const HOUSE = 'fade0000-0000-0000-0000-000000000001';
@@ -331,7 +331,7 @@ export async function main(environment = process.env) {
   };
   const initial = await health();
   requireHealth(initial, sha);
-  assert(msUntilNextAnnouncement(Date.now(), initial.maintenance.schedule) > 40 * 60_000, 'Not enough normal play before maintenance');
+  assert(msOfNormalPlayLeft(Date.now(), initial.maintenance.schedule) > 40 * 60_000, 'Not enough normal play before maintenance');
   const game = await gameRead();
   const cfg = game.ruleset_snapshot?.lightning;
   assert(game.club_id === HOUSE && game.variant === 'plo4' && Number(game.sb) === 1 && Number(game.bb) === 2 && game.handedness === 6 && game.enabled && game.lightning_enabled, 'Fixed target identity refused');

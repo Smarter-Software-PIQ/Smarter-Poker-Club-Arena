@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import {
+  msOfNormalPlayLeft,
+  msUntilNextAnnouncement,
+} from '../../scripts/ci/await-engine-gameplay.mjs';
 import { requirePlayableTables } from '../e2e/support/servingTableReadiness';
 
 const health = (phase: string, done: number, sha = 'a') =>
@@ -68,6 +72,30 @@ describe('published table proof readiness', () => {
       .mockReturnValue(Date.parse('2026-12-20T22:05:30Z'));
     await requirePlayableTables(read, async () => {}, wall);
     expect(read).toHaveBeenCalledTimes(4);
+  });
+  it('does not pass an idle answer crossing the last-hand boundary before the engine parks', async () => {
+    // 156459016299 selected no dealing tables one second into the announcement.
+    const read = vi.fn().mockResolvedValue(health('idle', 2));
+    const wall = vi
+      .fn()
+      .mockReturnValueOnce(Date.parse('2026-12-21T00:57:59.990Z'))
+      .mockReturnValueOnce(Date.parse('2026-12-21T00:58:00Z'))
+      .mockReturnValueOnce(Date.parse('2026-12-21T00:58:01.653Z'))
+      .mockReturnValueOnce(Date.parse('2026-12-21T01:04:59.999Z'))
+      .mockReturnValue(Date.parse('2026-12-21T01:05:00Z'));
+    await requirePlayableTables(read, async () => {}, wall);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+  it('keeps release planning strictly future and admits play at the repeated Chicago hour', () => {
+    const { schedule } = JSON.parse(health('idle', 2)).maintenance;
+    const announcement = Date.parse('2026-11-01T05:58:00Z');
+    expect(msOfNormalPlayLeft(announcement - 1, schedule)).toBe(1);
+    expect(msOfNormalPlayLeft(announcement, schedule)).toBe(0);
+    expect(msUntilNextAnnouncement(announcement, schedule)).toBe(4 * 3_600_000);
+    expect(msOfNormalPlayLeft(announcement + 3_600_000, schedule)).toBe(3 * 3_600_000);
+    expect(() => msOfNormalPlayLeft(announcement, { ...schedule, durationMs: 0 })).toThrow(
+      'unproved'
+    );
   });
   it('admits both Cashier amount checks only after the maintenance refusal clears', () => {
     const spec = readFileSync(join(__dirname, '../e2e/production-cashier.spec.ts'), 'utf8');

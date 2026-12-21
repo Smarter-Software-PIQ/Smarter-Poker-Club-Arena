@@ -54,7 +54,7 @@ export function nextThreeHourlyStart(afterMs) {
   throw new Error('three_hourly_maintenance_schedule_unresolvable');
 }
 
-/** Milliseconds from `wallMs` (UTC epoch) to the next :53:00 announcement. */
+/** Milliseconds from `wallMs` (UTC epoch) to the next strictly future announcement. */
 export function msUntilNextAnnouncement(wallMs, schedule) {
   if (schedule?.frequency === 'phase1-hourly') {
     if (schedule.timeZone !== 'America/Chicago' || schedule.policyId !== 'phase1-hourly-01a1944f' ||
@@ -101,6 +101,18 @@ export function msUntilNextAnnouncement(wallMs, schedule) {
   }
   throw new Error('daily_maintenance_schedule_unresolvable');
 }
+
+// The future announcement jumps to the following cycle at the instant this
+// one starts. An idle health response can cross that boundary in flight.
+// Include the current seven-minute window when admitting gameplay, but keep
+// the strict future clock above for release preparation timestamps.
+export function msOfNormalPlayLeft(wallMs, schedule) {
+  const untilNext = msUntilNextAnnouncement(wallMs, schedule);
+  const windowMs = LAST_HAND_LEAD_MINUTES * 60_000 + (schedule?.durationMs ?? 300_000);
+  const firstAnnouncementInRange = msUntilNextAnnouncement(wallMs - windowMs, schedule);
+  return firstAnnouncementInRange <= windowMs ? 0 : untilNext;
+}
+
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
 /**
@@ -248,7 +260,7 @@ export async function awaitEngineGameplay(
         );
       }
       if (!scheduleChecked) {
-        const untilBreak = msUntilNextAnnouncement(wallClock(), health.maintenance?.schedule);
+        const untilBreak = msOfNormalPlayLeft(wallClock(), health.maintenance?.schedule);
         scheduleChecked = true;
         if (untilBreak < CERTIFICATE_LEAD_MS) {
           report(`Waiting ${Math.ceil((untilBreak + BREAK_ANNOUNCED_SETTLE_MS) / 1000)}s: the next observed scheduled break is announced before certification could finish; certification starts after that break.`);
@@ -264,7 +276,9 @@ export async function awaitEngineGameplay(
         wait('the exact engine is up but not yet running with healthy liveness');
       } else {
         silence = null;
-        if (gameplayHasResumed(raw, expected)) return { verdict: 'resumed', sha: expected };
+        if (gameplayHasResumed(raw, expected) &&
+            (!wallClock || msOfNormalPlayLeft(wallClock(), health.maintenance.schedule) > 0))
+          return { verdict: 'resumed', sha: expected };
         if (!announced) {
           report('Waiting for this exact engine to finish maintenance and resume its tables.');
           announced = true;
