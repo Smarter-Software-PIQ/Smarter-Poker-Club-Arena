@@ -4281,7 +4281,16 @@ function CashierTradeWorkspace() {
         void loadTicketBook();
         if (tab === 'tickets') void loadTickets();
       }
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade', userId: user.id });
+      // Keep the operator's wallet refresh and tell open chats which members to reread.
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade',
+        userId: user.id,
+        clubId: clubUuid,
+        affectedUserIds:
+          kind === 'send'
+            ? receiptRows.filter((row) => row.outcome === 'Confirmed').map((row) => row.userId)
+            : [],
+      });
     }
     if (failed.length > 0) {
       // The one branch that did not exist. A batch where every target failed
@@ -4421,7 +4430,12 @@ function CashierTradeWorkspace() {
         operation.operationId
       );
       claimOpIdsRef.current.delete(row.transaction_id);
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade_claim', userId: user?.id || '' });
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade_claim',
+        userId: user?.id || '',
+        clubId: clubUuid,
+        affectedUserIds: [row.to_user_id],
+      });
       void loadReversible();
       // A confirmed claim toasts and closes its sheet (Dan, 2026-10-22).
       setClaimOpen(false);
@@ -4828,7 +4842,12 @@ function CashierTradeWorkspace() {
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
       if (!ownerReceipt?.queuedOnly) setClaimOpen(false);
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade_bank_claim', userId: user.id });
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade_bank_claim',
+        userId: user.id,
+        clubId: clubUuid,
+        affectedUserIds: ownerReceipt?.queuedOnly ? [] : [target.userId],
+      });
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimToBank');
