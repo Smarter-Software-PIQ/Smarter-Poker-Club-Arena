@@ -1124,6 +1124,13 @@ export function useProtectedCardLayout(
               scale,
               rest: railRest,
             });
+            // A DOMRect round trip can change the last serialized digit of
+            // translate even on a stationary chair. Keep the exact placement
+            // below one Blink/WebKit layout unit (1/64 of a CSS pixel).
+            const previous = settled.current.pods.get(entry.pod);
+            if (previous !== undefined && Math.abs(entry.shift - Number(previous)) < 1 / 64) {
+              entry.shift = Number(previous);
+            }
             continue;
           }
           if (sixMax) continue;

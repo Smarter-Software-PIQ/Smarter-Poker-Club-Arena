@@ -277,6 +277,12 @@ describe('the real layout hook stands every top chair on the rail', () => {
         window.dispatchEvent(new Event('resize'));
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       };
+      // Browser rects and inline CSS serialize at different precision.
+      const chair = plate.closest<HTMLElement>('.seat-wrapper')!;
+      const original = chair.style.translate;
+      plate.dataset.box = [left, top + 0.0001, width, height].join(',');
+      await layout();
+      expect(chair.style.translate).toBe(original);
       plate.dataset.box = [left, top + 20, width, height].join(',');
       await layout();
       expect(plate.getBoundingClientRect().bottom).toBeCloseTo(expected, 3);
