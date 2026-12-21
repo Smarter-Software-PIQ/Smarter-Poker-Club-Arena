@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { webcrypto } from 'node:crypto';
 import MessengerChips from '../../src/components/messenger/dock/MessengerChips';
 import { dockAccount } from '../../src/components/messenger/dock/messengerDock.mjs';
+import { claimReturnWallets } from '../../src/components/wallet/claimReturnWallets';
 import { KINGS_CLUB_UUID } from '../../src/lib/constants';
 
 const viewer = '10000000-0000-4000-8000-000000000001';
@@ -17,6 +18,8 @@ const writes: Record<string, unknown>[] = [];
 let approved = true;
 let chips = 0;
 let refuse = false;
+let admin = false;
+let wrongDestination = false;
 const db = {
   auth: {
     getSession: async () => ({ data: { session: { user: { id: viewer }, access_token: 'test' } } }),
@@ -39,14 +42,20 @@ const db = {
           if (name === 'fn_cashier_recipient_wallet_balances')
             return {
               data: [
-                { user_id: viewer, agent_wallet: 23, player_wallet: 12, promo_wallet: 20 },
+                {
+                  user_id: viewer,
+                  agent_wallet: 23,
+                  player_wallet: admin ? null : 12,
+                  promo_wallet: 20,
+                },
                 { user_id: recipient, agent_wallet: 100, promo_wallet: 20, player_wallet: chips },
               ],
             };
           if (name === 'fn_club_wallet_claim_back') {
             writes.push(args);
             if (refuse) return { data: { success: false } };
-            chips -= Number(args.p_amount);
+            if (args.p_source === 'player_wallet' && !wrongDestination)
+              chips -= Number(args.p_amount);
             return {
               data: {
                 success: true,
@@ -54,7 +63,7 @@ const db = {
                 transaction_id: viewer,
                 amount: args.p_amount,
                 source: args.p_source,
-                destination: args.p_destination,
+                destination: wrongDestination ? 'club_bank' : args.p_destination,
                 returned_amount: args.p_amount,
                 credit_repaid: 0,
                 holder_balance_after: chips,
@@ -115,6 +124,8 @@ beforeEach(() => {
   approved = true;
   chips = 0;
   refuse = false;
+  admin = false;
+  wrongDestination = false;
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('navigator', {
     locks: { request: async (_key: string, _opts: unknown, fn: () => unknown) => fn() },
@@ -204,14 +215,19 @@ it('shows the current player balance, refreshes on demand and after a single imm
   const amount = screen.getByLabelText('Amount');
   expect(confirm.disabled).toBe(true);
   fireEvent.change(amount, { target: { value: '12.26' } });
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'player_wallet' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Claim From/ }), {
+    target: { value: 'player_wallet' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: /Claim Into/ }), {
+    target: { value: 'club_bank' },
+  });
   expect(confirm.disabled).toBe(true);
   expect(screen.getByRole('alert').textContent).toContain('Exceeds');
   expect(writes).toHaveLength(0);
   fireEvent.change(amount, { target: { value: '10' } });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
-  await screen.findByText('10 Chips Claimed Back · Player Wallet');
+  await screen.findByText('10 Chips Claimed Back · Player Wallet → Club Bank');
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     p_from_user_id: recipient,
@@ -235,7 +251,12 @@ it('never claims unavailable chips after a server refusal or leaves a balance on
   await screen.findByText('35 Chips');
   fireEvent.click(screen.getByText('Claim Back'));
   const confirm = await screen.findByText('Confirm Claim Back');
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'player_wallet' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Claim From/ }), {
+    target: { value: 'player_wallet' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: /Claim Into/ }), {
+    target: { value: 'club_bank' },
+  });
   fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '20' } });
   fireEvent.click(confirm);
   await screen.findByText(/Claim Declined/);
@@ -278,3 +299,62 @@ it.each([
     });
   }
 );
+
+const select = (name: RegExp, value: string) =>
+  fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+it.each(['owner', 'admin'])(
+  'matches Cashier claim choices for %s and clears a stale destination',
+  async (role) => {
+    admin = role === 'admin';
+    chips = 25;
+    render(chat());
+    fireEvent.click(screen.getByText('Claim Back'));
+    const into = (await screen.findByRole('combobox', { name: /Claim Into/ })) as HTMLSelectElement;
+    const confirm = screen.getByText('Confirm Claim Back') as HTMLButtonElement;
+    expect(into.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '5' } });
+    for (const wallet of ['player_wallet', 'agent_wallet', 'promo_wallet']) {
+      select(/Claim From/, wallet);
+      expect(into.value).toBe('');
+      expect(confirm.disabled).toBe(true);
+      expect(
+        Array.from(into.options)
+          .map((o) => o.value)
+          .filter(Boolean)
+          .sort()
+      ).toEqual(claimReturnWallets(wallet, role).sort());
+      select(/Claim Into/, wallet === 'promo_wallet' ? 'promo_wallet' : 'agent_wallet');
+      expect(confirm.disabled).toBe(false);
+    }
+    fireEvent.click(confirm);
+    await screen.findByText('5 Chips Claimed Back · Promo Wallet → My Promo Wallet');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      p_source: 'promo_wallet',
+      p_destination: 'promo_wallet',
+      p_amount: 5,
+    });
+  }
+);
+it('keeps the chosen wallet pair and retry ID after a mismatched claim response', async () => {
+  chips = 20;
+  wrongDestination = true;
+  render(chat());
+  fireEvent.click(screen.getByText('Claim Back'));
+  await screen.findByLabelText('Amount');
+  select(/Claim From/, 'player_wallet');
+  select(/Claim Into/, 'agent_wallet');
+  fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '10' } });
+  fireEvent.click(screen.getByText('Confirm Claim Back'));
+  const retry = await screen.findByText('Retry Same Transfer');
+  expect(screen.queryByText(/Chips Claimed Back/)).toBeNull();
+  for (const input of screen.getAllByRole('combobox'))
+    expect((input as HTMLSelectElement).disabled).toBe(true);
+  expect((screen.getByLabelText('Amount') as HTMLInputElement).disabled).toBe(true);
+  wrongDestination = false;
+  fireEvent.click(retry);
+  await screen.findByText('10 Chips Claimed Back · Player Wallet → My Agent Wallet');
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toEqual(writes[1]);
+  expect(writes[1]).toMatchObject({ p_source: 'player_wallet', p_destination: 'agent_wallet' });
+});

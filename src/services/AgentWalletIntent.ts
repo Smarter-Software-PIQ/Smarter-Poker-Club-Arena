@@ -1,3 +1,4 @@
+import type { ClaimDestination } from '../components/wallet/claimReturnWallets';
 import type { SendSource } from '../utils/cashierSendWallets';
 import {
   createGenerationCoordinator,
@@ -85,7 +86,18 @@ export interface AgentWalletIntent {
     | 'cashout_cancel';
   amount: number;
   destination?: AgentWalletDestination;
+  // For claims, destination denotes the member's wallet in the legacy scope.
+  claimInto?: ClaimDestination;
   note?: string;
+}
+
+// Keep existing unresolved claims retriable. A tag prevents a player -> agent
+// return from sharing the old agent -> bank identity. Match Hub's clubBankIntent.
+function claimScope(intent: AgentWalletIntent): string[] {
+  const priorReturn = intent.destination === 'promo_wallet' ? 'club_promo_wallet' : 'club_bank';
+  return intent.kind === 'club_bank_claim' && intent.claimInto && intent.claimInto !== priorReturn
+    ? ['claim_into', intent.claimInto]
+    : [];
 }
 
 export interface AgentWalletOperation {
@@ -124,6 +136,7 @@ export async function reserveAgentWalletOperation(
         ...(intent.destination && intent.destination !== 'player_wallet'
           ? [intent.destination]
           : []),
+        ...claimScope(intent),
       ])
     )
   );
@@ -200,6 +213,7 @@ export function runAgentWalletOperation(
     intent.amount.toFixed(2),
     // The same destination element as the stored key, for the same reason.
     ...(intent.destination && intent.destination !== 'player_wallet' ? [intent.destination] : []),
+    ...claimScope(intent),
   ]);
   const pending = submissions.get(scope);
   if (pending) return pending;
