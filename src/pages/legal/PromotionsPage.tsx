@@ -71,6 +71,12 @@ const SECTIONS: LegalDocumentSection[] = [
           <li>Series, Missions, Or Leaderboard Awards</li>
         </ul>
         <p>
+          All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
+          Promo-Funded Leaderboard Awards Are Credited As Promo Chips Subject To The 2x Profit And
+          4x Principal Play-Through Requirements. Review The Full{' '}
+          <Link to="/legal/tos#promo-play-through">Promo Play Through Rules</Link>.
+        </p>
+        <p>
           The Live Tournament Structure, Registration Screen, And Promotion Detail Control The
           Event-Specific Entry And Award Terms.
         </p>

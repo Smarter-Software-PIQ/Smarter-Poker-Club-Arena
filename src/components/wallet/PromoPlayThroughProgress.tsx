@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
+import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
 import { formatWalletChips } from '../../utils/format';
@@ -127,6 +129,11 @@ function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary
       {active && summary.next_expiry_at && (
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
+      <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
+      <PromoRulesInlineLink
+        label="View Promo Play-Through Rules"
+        className="promo-progress__rules-link"
+      />
     </div>
   );
 }
@@ -240,9 +247,11 @@ function PlayerSourceReviewDetails({ clubId, userId }: { clubId: string; userId:
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
+  onSummaryChange,
 }: {
   clubId: string | null | undefined;
   cashoutRequested?: boolean;
+  onSummaryChange?: (summary: PromoPlayThroughSummary | null) => void;
 }) {
   const { user } = useAuthUser();
   const { summary, requested, loading, error, reload } = usePromoPlayThrough(
@@ -250,6 +259,9 @@ export function PromoPlayThroughProgress({
     user?.id,
     cashoutRequested
   );
+  useEffect(() => {
+    onSummaryChange?.(summary);
+  }, [summary, onSummaryChange]);
   if (!clubId || !user?.id) return null;
   if (!requested && !cashoutRequested)
     return (
