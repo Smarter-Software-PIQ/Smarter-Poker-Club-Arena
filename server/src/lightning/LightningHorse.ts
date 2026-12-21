@@ -31,6 +31,10 @@ import {
 } from '../services/OpponentHudStore.js';
 import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
 import { HorseLogic, type HorseGameStateV2 } from '../engine/HorseLogic.js';
+import {
+  horseDecisionOwnVpipOf,
+  type HorseDecisionRecordOwnVpip,
+} from '../engine/HorseDecisionRecord.js';
 import { riverNutsRaise } from '../engine/HorseRiverNuts.js';
 import { omahaValueSizeBandHolds } from '../engine/HorseOmahaValueSizeBand.js';
 import { omahaFallbackPricedCall } from '../engine/HorseOmahaFacingBetEquity.js';
@@ -143,6 +147,9 @@ export interface LightningHorseDecision {
    *  seat (OpponentHudStore opponentHudReadInstantsBySeat). Kept beside the snapshot for the decision's record;
    *  never in the snapshot, the worker request or the decision key. */
   hudReadInstants?: Array<[number, number]>;
+  /** RECORD ONLY (2026-12-21): the pool floor read the asked snapshot carried (HorseDecisionRecord `ov`); never a
+   *  decision input. */
+  ownVpip?: HorseDecisionRecordOwnVpip;
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -299,6 +306,8 @@ export async function decideLightningHorse(
       snapshot.player.user_id,
       (snapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
+    // RECORD ONLY (2026-12-21, inputs24): the pool floor read this decision received (`ov`); never a decision input.
+    const ownVpip = horseDecisionOwnVpipOf(snapshot.gameState);
     const fast = await lane().decideFast(snapshot, signal, {
       deadlineMs: horseDecisionDeadlineMs({
         actionTimeSeconds: turn.actionTimeSeconds,
@@ -313,6 +322,7 @@ export async function decideLightningHorse(
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),
       ...(hudReadInstants ? { hudReadInstants } : {}),
+      ...(ownVpip ? { ownVpip } : {}),
     });
   } catch (err) {
     if (signal.aborted) throw err;
