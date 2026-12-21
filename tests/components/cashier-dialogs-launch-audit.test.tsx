@@ -107,6 +107,7 @@ vi.mock('../../src/lib/supabase', () => ({
 }));
 
 import WalletCashierModal from '../../src/components/wallet/WalletCashierModal';
+import CashierBalanceLedger from '../../src/components/wallet/CashierBalanceLedger';
 import PlayerWalletModal from '../../src/components/wallet/PlayerWalletModal';
 import ChipMintModal from '../../src/components/wallet/ChipMintModal';
 import DiamondWalletModal from '../../src/components/wallet/DiamondWalletModal';
@@ -594,7 +595,9 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
     view.rerender(<PlayerWalletModal isOpen={false} onClose={() => {}} clubId={CLUB} />);
     view.rerender(<PlayerWalletModal isOpen onClose={() => {}} clubId={PLAYER} />);
     await waitFor(() =>
-      expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42')
+      expect(
+        screen.getByRole('dialog', { name: 'Player Wallet' }).querySelector('.cbc-bank strong')
+      ).toHaveTextContent('42')
     );
     await act(async () => {
       slow.resolve({
@@ -609,12 +612,26 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
       });
       await settle();
     });
-    expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42');
-    expect(view.container.textContent).not.toContain('999,999');
+    const wallet = screen.getByRole('dialog', { name: 'Player Wallet' });
+    expect(wallet.querySelector('.cbc-bank strong')).toHaveTextContent('42');
+    expect(wallet).not.toHaveTextContent('999,999');
   });
 });
 
 describe('D-11: focus is moved in, kept in and returned', () => {
+  it('focuses the Cashier balance row before opening a wallet on pointer activation', () => {
+    const onOpen = vi.fn(() => {
+      expect(screen.getByRole('button', { name: 'Open Player Wallet' })).toHaveFocus();
+    });
+    render(
+      <CashierBalanceLedger
+        balances={[{ key: 'player_wallet', label: 'Player Wallet', amount: '42.00', onOpen }]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Player Wallet' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
   const trigger = () => {
     const button = document.createElement('button');
     button.textContent = 'Open';
@@ -636,7 +653,9 @@ describe('D-11: focus is moved in, kept in and returned', () => {
     });
     const opener = trigger();
     const view = render(<PlayerWalletModal isOpen onClose={() => {}} clubId={CLUB} />);
-    const panel = view.container.querySelector('.cbc-panel')!;
+    const panel = screen
+      .getByRole('dialog', { name: 'Player Wallet' })
+      .querySelector('.cbc-panel')!;
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     expect(document.activeElement?.classList.contains('sc__close')).toBe(false);
 
