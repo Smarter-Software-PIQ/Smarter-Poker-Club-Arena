@@ -31,6 +31,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { GameServer } from './GameServer.js';
 import { sendJSON, corsHeaders } from './http/respond.js';
 import { arrivedThroughThePublicProxy } from './http/publicStranger.js';
+import { createSharedPublicAnswer } from './http/sharedPublicAnswer.js';
 import { reportError } from './services/errorReporter.js';
 import { handleHealth, handleWsMetrics, handleMetrics } from './handlers/health.js';
 import { handleStableHand } from './handlers/stableHand.js';
@@ -417,6 +418,8 @@ export function createRouter(
   const { gameServer, tableStateHub, engineWs, channelHub } = deps;
   const PUBLIC_HEALTH_CACHE_TTL_MS = 1_000;
   let publicHealthCache: { statusCode: number; body: string; expiresAt: number } | null = null;
+  const publicMetrics = createSharedPublicAnswer();
+  const publicWsMetrics = createSharedPublicAnswer();
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     /* ROLLING HANDOFF RELAY (2026-11-19, handoff/handoffRelay.ts). Null with
@@ -685,17 +688,28 @@ export function createRouter(
       }
       return handleStableHand(res);
     }
-    if (url === '/ws-metrics' && method === 'GET')
+    if (url === '/ws-metrics' && method === 'GET') {
       // 2026-08-24: channelHub added — the wallet/tournament/club/lobby
       // transport had zero metrics visibility before this.
+      // 2026-12-21: a stranger shares one answer a second (http/sharedPublicAnswer.ts); the box reads fresh.
+      if (isPublicStranger(req))
+        return publicWsMetrics.answer(
+          res,
+          (capture) => handleWsMetrics(capture, { tableStateHub, engineWs, channelHub }),
+          // The capture has no request on it, so the CORS answer is this request's.
+          corsHeaders(req)
+        );
       return handleWsMetrics(res, { tableStateHub, engineWs, channelHub });
-    if (url === '/metrics' && method === 'GET')
-      return handleMetrics(
-        res,
-        { gameServer },
-        // A stranger is not told how the seats divide between humans and horses.
-        { withoutSeatMix: isPublicStranger(req) }
-      );
+    }
+    if (url === '/metrics' && method === 'GET') {
+      // A stranger is not told how the seats divide between humans and horses, and (2026-12-21) shares one
+      // answer a second with every other stranger. The on-box scrape reads every family, fresh, as before.
+      if (isPublicStranger(req))
+        return publicMetrics.answer(res, (capture) =>
+          handleMetrics(capture, { gameServer }, { withoutSeatMix: true })
+        );
+      return handleMetrics(res, { gameServer }, { withoutSeatMix: false });
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // State-mutating routes — handlers/*.ts (Phase U3.2 + U3.3).

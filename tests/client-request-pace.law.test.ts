@@ -31,6 +31,7 @@ import {
   persistReadWithRetry,
 } from '../src/components/messenger/dock/messengerReadRetry.mjs';
 import * as hud from '../src/services/playerHud/PlayerHudService';
+import * as budget from '../server/src/shared/playerHudRequestBudget';
 
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const DOCK = 'src/components/messenger/dock';
@@ -400,12 +401,35 @@ describe('the HUD asks the engine inside one budget for every open table', () =>
   };
 
   it('the client numbers are the engine numbers', () => {
+    // COMPUTED, NOT TYPED (2026-12-21). The engine's cap is the shared budget: the client's automatic pace
+    // plus the room for the viewer's taps, written once in server/src/shared/playerHudRequestBudget.ts.
+    // Before this the engine typed 60 and this test compared two typed numbers, so both could be edited
+    // together to anything. A number typed into the handler again, or a client that stops importing the
+    // shared file, fails here.
     const server = read('server/src/handlers/playerHud.ts');
-    const max = Number(/export const PLAYER_HUD_RATE_LIMIT_MAX = (\d+);/.exec(server)?.[1]);
-    const windowMs = Number(
-      /export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = ([\d_]+);/.exec(server)?.[1].replace(/_/g, '')
+    expect(server).toMatch(
+      /export const PLAYER_HUD_RATE_LIMIT_MAX = PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE;/
     );
-    expect(max).toBeGreaterThan(0);
+    expect(server).toMatch(/export const PLAYER_HUD_RATE_LIMIT_WINDOW_MS = PLAYER_HUD_BUDGET_WINDOW_MS;/);
+    expect(server).not.toMatch(/export const PLAYER_HUD_RATE_LIMIT_(MAX|WINDOW_MS) = [\d_]+;/);
+    expect(server).toMatch(/from '\.\.\/shared\/playerHudRequestBudget\.js'/);
+    const client = read('src/services/playerHud/PlayerHudService.ts');
+    expect(client).toMatch(/from '\.\.\/\.\.\/\.\.\/server\/src\/shared\/playerHudRequestBudget'/);
+    expect(client).not.toMatch(
+      /export const PLAYER_HUD_(ENGINE_REQUESTS_PER_MINUTE|TABLE_READS_PER_MINUTE|BUDGET_WINDOW_MS) =/
+    );
+    const max = budget.PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE;
+    const windowMs = budget.PLAYER_HUD_BUDGET_WINDOW_MS;
+    // The derivation itself: every automatic read the client may start, plus the taps it never delays.
+    expect(max).toBe(
+      budget.PLAYER_HUD_TABLE_READS_PER_MINUTE + budget.PLAYER_HUD_VIEWER_TAPS_PER_MINUTE
+    );
+    expect(budget.PLAYER_HUD_VIEWER_TAPS_PER_MINUTE).toBeGreaterThanOrEqual(
+      budget.PLAYER_HUD_TABLE_READS_PER_MINUTE / 2
+    );
+    // Never lowered: 60 a minute is what the engine accepted before the cap was computed.
+    expect(max).toBeGreaterThanOrEqual(60);
+    expect(hud.PLAYER_HUD_TABLE_READS_PER_MINUTE).toBe(budget.PLAYER_HUD_TABLE_READS_PER_MINUTE);
     expect(hud.PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE).toBe(max);
     expect(hud.PLAYER_HUD_BUDGET_WINDOW_MS).toBe(windowMs);
     const maxTables = Number(/const MAX_TABLES = (\d+);/.exec(read('src/pages/MultiTablePage.tsx'))?.[1]);

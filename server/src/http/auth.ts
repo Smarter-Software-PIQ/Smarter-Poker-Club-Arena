@@ -33,23 +33,43 @@ import type { IncomingMessage } from 'http';
 import { supabase } from '../services/supabase.js';
 import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 import { noteRefusedCredential, requestAddress } from '../security/decoyCredentials.js';
+import { failedTokenGuard } from './failedTokenGuard.js';
 
 const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-fresh revocation
-const authCache = new Map<string, { userId: string; expiresAt: number }>();
+/**
+ * How long a token this engine verified stays KNOWN after its cache entry ran out (2026-12-21). Known is not
+ * trusted: the token is verified again exactly as before. It only means the failed-token guard
+ * (failedTokenGuard.ts) never holds it back, so a seated player is not refused because somebody at the same
+ * address is sending made-up tokens.
+ */
+const KNOWN_TOKEN_TTL_MS = 10 * 60_000;
+const authCache = new Map<string, { userId: string; expiresAt: number; knownUntil: number }>();
 // Coalesce concurrent verifications of the same token (single-flight).
-const inFlight = new Map<string, Promise<{ userId: string } | null>>();
+const inFlight = new Map<string, Promise<TokenCheck>>();
 
-async function verifyWithGoTrue(token: string): Promise<{ userId: string } | null> {
+/** `refused`: GoTrue answered and said no. `unknown`: the check could not be made. */
+type TokenCheck = { userId: string } | 'refused' | 'unknown';
+
+async function verifyWithGoTrue(token: string): Promise<TokenCheck> {
   try {
     const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data?.user?.id) return null;
+    if (error) {
+      // A 5xx, a 429 or an error with no status is an outage, not a verdict on the token.
+      const status = (error as { status?: unknown }).status;
+      const definite =
+        typeof status === 'number' ? status >= 400 && status < 500 && status !== 429 : false;
+      return definite ? 'refused' : 'unknown';
+    }
+    if (!data?.user?.id) return 'refused';
+    const at = Date.now();
     authCache.set(token, {
       userId: data.user.id,
-      expiresAt: Date.now() + AUTH_CACHE_TTL_MS,
+      expiresAt: at + AUTH_CACHE_TTL_MS,
+      knownUntil: at + KNOWN_TOKEN_TTL_MS,
     });
     return { userId: data.user.id };
   } catch {
-    return null;
+    return 'unknown';
   }
 }
 
@@ -75,21 +95,36 @@ export async function authenticateRequest(
   const existing = inFlight.get(token);
   if (existing) {
     const identity = await existing;
-    if (!identity) return null;
+    if (typeof identity === 'string') return null;
     return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
+  }
+
+  // An address past its cap of refused tokens for this minute gets the refusal without the round trip,
+  // unless this engine verified this very token recently (failedTokenGuard.ts).
+  const address = requestAddress(req);
+  if (!(cached && cached.knownUntil > now) && failedTokenGuard.holdsBack(address)) {
+    // Still looked up as a planted decoy: that is a local fingerprint, not a round trip.
+    noteRefusedCredential(token, {
+      route: req.url || 'unknown',
+      address,
+      userAgent: req.headers['user-agent'],
+    });
+    return null;
   }
 
   const p = verifyWithGoTrue(token).finally(() => {
     inFlight.delete(token);
   });
   inFlight.set(token, p);
-  const identity = await p;
+  const check = await p;
+  if (check === 'refused') failedTokenGuard.noteRefusal(address);
+  const identity = typeof check === 'string' ? null : check;
   if (!identity) {
     // A refused bearer may be a planted decoy (security/decoyCredentials.ts):
     // record it; the answer is the same refusal.
     noteRefusedCredential(token, {
       route: req.url || 'unknown',
-      address: requestAddress(req),
+      address,
       userAgent: req.headers['user-agent'],
     });
     return null;
@@ -103,6 +138,7 @@ export async function authenticateRequest(
 setInterval(() => {
   const now = Date.now();
   for (const [token, entry] of authCache) {
-    if (entry.expiresAt <= now) authCache.delete(token);
+    // Kept past its trust (expiresAt) only as a known token; never served from here once expired.
+    if (entry.knownUntil <= now) authCache.delete(token);
   }
 }, 30_000).unref();
