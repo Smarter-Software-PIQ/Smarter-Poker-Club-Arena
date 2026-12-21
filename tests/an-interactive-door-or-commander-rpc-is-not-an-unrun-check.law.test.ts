@@ -107,7 +107,12 @@ function matchesOrphanCandidate(
   if (/^(trivia_|pnm_)/.test(fn.name)) return false;
   if (/^commander_/.test(fn.name)) return false;
   if (!fn.name.startsWith('fn_') && /_v[0-9]+$/.test(fn.name)) return false;
-  if (/(p_actor|p_op_id|p_case_id|p_request_id|p_value|p_session_id)/.test(fn.args)) return false;
+  if (
+    /\b(p_actor|p_op_id|p_operation|p_user|p_case_id|p_request_id|p_value|p_session_id)/.test(
+      fn.args
+    )
+  )
+    return false;
   if (fn.authenticatedExecutable && /fn_caller_session_is_live\s*\(/.test(fn.body)) return false;
   return true;
 }
