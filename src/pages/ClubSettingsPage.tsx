@@ -24,6 +24,7 @@ import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
+import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import {
   PLAYER_HUD_CLUB_SWITCH_LABEL,
@@ -2042,6 +2043,11 @@ export default function ClubSettingsPage() {
         {/* MINIMUM CASH OUT (owner 2026-12-19): 50-chip Midway Union standard,
             configurable per club by club owners, co-owners and admins. */}
         {clubUUID && <ClubMinCashoutPanel clubId={clubUUID} />}
+
+        {/* PROMO AND CASH-OUT HEALTH SUMMARY: read-only club staff overview. */}
+        {clubUUID && (isOwner || isClubStaff(userRole)) && (
+          <OperatorPromoHealthCard scopeType="club" scopeId={clubUUID} />
+        )}
 
         {/* THE SMARTER HUD whole-club switch (lane HUD-OPS, 2026-12-05): stored
             under clubs.id in player_hud_table_switches; overrides every cash game,
