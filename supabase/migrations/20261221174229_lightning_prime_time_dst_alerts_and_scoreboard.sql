@@ -907,10 +907,26 @@ $probe$;
 DO $probe$
 DECLARE
   v_res jsonb;
+  v_user uuid;
 BEGIN
-  v_res := public.fn_set_lightning_prime_time_evening_alerts(true);
-  IF v_res IS NULL OR NOT (v_res ? 'ok') THEN
-    RAISE EXCEPTION 'probe_set_evening_alerts_invalid: %', v_res;
+  SELECT p.id INTO v_user
+    FROM public.profiles p
+   WHERE p.is_horse IS DISTINCT FROM true AND p.status IS DISTINCT FROM 'deleted'
+   LIMIT 1;
+  IF v_user IS NULL THEN
+    BEGIN
+      PERFORM public.fn_set_lightning_prime_time_evening_alerts(true);
+      RAISE EXCEPTION 'probe_set_evening_alerts_unsigned_allowed' USING ERRCODE = 'P0003';
+    EXCEPTION WHEN invalid_authorization_specification THEN NULL;
+    END;
+  ELSE
+    PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_user, 'role', 'authenticated')::text, true);
+    v_res := public.fn_set_lightning_prime_time_evening_alerts(true);
+    IF (v_res ->> 'evening_alerts')::boolean IS DISTINCT FROM true
+       OR (SELECT evening_enabled FROM public.lightning_prime_time_alert_prefs WHERE user_id = v_user) IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'probe_set_evening_alerts_invalid: %', v_res USING ERRCODE = 'P0003';
+    END IF;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -924,7 +940,7 @@ DECLARE
   v_res jsonb;
 BEGIN
   v_res := public.fn_lightning_prime_time_lobby_read(NULL, NULL, '2026-12-21 04:00:00-06');
-  IF v_res IS NULL OR NOT (v_res ? 'active') THEN
+  IF v_res IS NULL OR NOT (v_res ? 'in_window') OR NOT (v_res ? 'evening_alerts') THEN
     RAISE EXCEPTION 'probe_lobby_read_invalid: %', v_res;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
@@ -949,8 +965,12 @@ DECLARE
   v_rep jsonb;
 BEGIN
   v_rep := public.fn_lightning_prime_time_evening_report(DATE '2026-12-21');
-  IF v_rep IS NULL OR NOT (v_rep ? 'scoreboard') OR NOT (v_rep ? 'taper') THEN
-    RAISE EXCEPTION 'probe_evening_report_missing_fields: %', v_rep;
+  IF v_rep IS NULL OR NOT (v_rep ? 'games') OR NOT (v_rep ? 'all_games_met_floor') THEN
+    RAISE EXCEPTION 'probe_evening_report_missing_top_fields: %', v_rep;
+  END IF;
+  IF jsonb_array_length(v_rep -> 'games') > 0
+     AND (NOT ((v_rep -> 'games' -> 0) ? 'scoreboard') OR NOT ((v_rep -> 'games' -> 0) ? 'taper')) THEN
+    RAISE EXCEPTION 'probe_evening_report_missing_game_fields: %', v_rep -> 'games' -> 0;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
