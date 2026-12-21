@@ -384,7 +384,11 @@ export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] =
         const running = finite();
         for (const a of running) blockers.add(describe(a));
         if (running.length) await new Promise((r) => setTimeout(r, 50));
-        await frame();
+        // Layout runs in requestAnimationFrame. Six fallback timers in a
+        // throttled tab used to certify a quiet scene with zero placements.
+        // Require a real frame per sample. SETTLE_ANSWER_MS still bounds
+        // a page whose frames never resume.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         await frame();
         const now = snapshot();
         const nowEls = els();
@@ -861,6 +865,15 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             ).toBe(0);
             if (noted.slid) {
               slides++;
+            } else if (
+              plain.slid &&
+              !noted.obstructed &&
+              noted.box.join() === plain.unslid.join()
+            ) {
+              // A neighboring nameplate can move clear on the note layout
+              // (WebKit, chair 9). Only accept the exact inherited position
+              // after the original, independently proven obstruction is gone.
+              expect(noted.unslid, who).toEqual(plain.unslid);
             } else if (noted.box.join() !== plain.box.join()) {
               /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
