@@ -470,6 +470,32 @@ def main():
   runpy.run_path(str(lock_test))['verify'](db,C,T,ROOT/'supabase/migrations/20261118001328_cash_fee_settlement_never_waits_on_a_cashout_grant.sql',runfile,check)
   snapshot_test=ROOT/'scripts/ci/test-promo-profit-fee-state-snapshot.py';track(snapshot_test)
   runpy.run_path(str(snapshot_test))['verify'](db,C,T,B,ROOT/'supabase/migrations/20261119002019_promo_fee_state_is_read_from_an_hourly_snapshot.sql',runfile,check)
+  # Use the original financial owners and compare multisets, including repeated
+  # fees at one instant, refunds and ticket reversals. Never omit live settlement.
+  member_events="""
+    WITH members AS (SELECT DISTINCT club_id,player_id FROM ca_promo_event_fee_consumption_receipts),
+    earned AS (SELECT club_id,player_id,f.earned_at,f.fee_credit FROM members
+      CROSS JOIN LATERAL fn_ca_promo_original_entry_fee_events(club_id,player_id,'-infinity','infinity') f)
+    SELECT jsonb_agg(to_jsonb(e) ORDER BY e.club_id,e.player_id,e.earned_at,e.fee_credit)::text FROM earned e
+  """
+  before=db.one(member_events)
+  if not before: raise AssertionError('no original entry fees in the custody proof')
+  member_migration=ROOT/'supabase/migrations/20261221040413_promo_play_through_member_fee_reads_during_cash_settlement.sql'
+  runfile(member_migration)
+  check('member fee history retains every original timestamp, refund and ticket credit',member_events,before)
+  check('member entry charges read two ordered member sets behind the same owner-only door',"""
+    SELECT prosecdef AND proowner='postgres'::regrole AND proacl::text='{postgres=X/postgres}'
+      AND proconfig=ARRAY['search_path=public, pg_temp']
+      AND position('ORDER BY e.source_ledger_id OFFSET 0' IN prosrc)>0
+      AND position('ORDER BY fee.charge_ledger_id OFFSET 0' IN prosrc)>0
+    FROM pg_proc WHERE oid='public.fn_ca_promo_original_entry_fee_events(uuid,uuid,timestamptz,timestamptz)'::regprocedure
+  """,'t')
+  # The earlier payout fixtures credited the original test member. Use a
+  # fresh identity here so only the deliberately seeded clock cases count.
+  fresh_cases=f"\\set club '{C}'\n\\set member '{uuid.uuid4()}'\n\\set table '{uuid.uuid4()}'\n"+fee_clocks.read_text()
+  check('installed member history indexes and reviewed entry reader', 'SELECT '+next(line.split('@live-proof: ',1)[1] for line in member_migration.read_text().splitlines() if line.startswith('-- @live-proof: ')), 't')
+  for member_rows,window_rows in ((0,0),(300,0),(1308,2000),(16385,0)):
+   db.run(f"\\set historical_rows {member_rows}\n\\set window_rows {window_rows}\n"+fresh_cases)
   for source,digest in input_hashes.items():
    if hashlib.sha256(Path(source).read_bytes()).hexdigest()!=digest:raise RuntimeError('source changed during qualification: '+source)
   report={'status':'passed','checks':checks,'production_mutations':False,'source_sha256':input_hashes,'qualification_limits':['Typed original funded gifts, H cases, W earning positions and cash fee openings; these checks qualify allocation/custody/authorization, not original earning producers, financial member departure or eventual jackpot payer. Notification callback uses an explicit invocation sink; actual notice delivery is separately qualified.']}
