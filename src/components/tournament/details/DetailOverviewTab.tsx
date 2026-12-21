@@ -121,6 +121,11 @@ import {
   describeMttStructure,
   mttClockDescription,
 } from '../../../../server/src/tournament/mttStructureDescription';
+import {
+  FREEROLL_PROMO_DISCLOSURE,
+  isFreerollTournamentLike,
+} from '../../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../../legal/PromoRulesInlineLink';
 import '../../../styles/tournament-lobby-3d.css';
 import './DetailOverviewTab.css';
 
@@ -1627,6 +1632,13 @@ export default function DetailOverviewTab({
             </span>
           ))}
         </div>
+      )}
+
+      {isFreerollTournamentLike(tournament) && (
+        <p className="dov-freeroll-disclosure" data-testid="freeroll-promo-disclosure">
+          {FREEROLL_PROMO_DISCLOSURE}{' '}
+          <PromoRulesInlineLink label="Promo Rules" className="dov-freeroll-disclosure__link" />
+        </p>
       )}
 
       {dealPanel &&

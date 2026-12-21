@@ -255,7 +255,7 @@ export function evaluateExploitReport(
   };
   if (exitCode === 0) return finish('pass', 'pass', 'OUTCOME: pass');
   if (exitCode === 1) {
-    const msg = `the Horse exploit gate fired after ${splitAt} (a realised-cost regression or a large jump at the change): rollback trigger (${gateLine ?? 'see the report'})`;
+    const msg = `the Horse exploit gate fired after ${splitAt} (a shown-air regression or a large theoretical jump at the change): rollback trigger (${gateLine ?? 'see the report'})`;
     return finish(strict ? 'fail' : 'warn', 'finding', `OUTCOME: finding (${strict ? 'fail' : 'warning'})`, [
       msg,
     ]);

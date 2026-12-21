@@ -68,6 +68,8 @@ export interface AddOnPeriodState {
    */
   endsAtMs: number | null;
   timeRemaining: number;
+  /** True when this add-on belongs to a Free Buy / freeroll event. */
+  isFreeBuy?: boolean;
 }
 
 export interface RebuyData {

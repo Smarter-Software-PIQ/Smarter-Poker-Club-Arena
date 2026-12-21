@@ -22,6 +22,7 @@ import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
 import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
+import { FREE_BUY_ADDON_PROMO_DISCLOSURE } from '../../lib/freerollPromoDisclosure';
 
 interface AddOnModalProps {
   isVisible: boolean;
@@ -59,6 +60,8 @@ interface AddOnModalProps {
   /** Optional club cashier / diamond wallet shortcut when walletBalance < totalCost. */
   onTopUpAccount?: () => void;
   tournamentId?: string | null;
+  /** True when the tournament is a Free Buy / freeroll whose winnings pay in Promo Chips. */
+  isFreeBuy?: boolean;
 }
 
 function secondsUntilAddOnDeadline(endsAtMs: number): number {
@@ -93,6 +96,7 @@ export default function AddOnModal({
   onPlayDiamonds,
   onTopUpAccount,
   tournamentId,
+  isFreeBuy = false,
 }: AddOnModalProps) {
   const titleId = useId();
   const dialogRef = useFocusTrap(isVisible, '.addon-console__title');
@@ -374,6 +378,11 @@ export default function AddOnModal({
           </button>
         </div>
         <div className="addon-console__messages" aria-live="polite">
+          {isFreeBuy && !decided && (
+            <p className="addon-console__promo-note" data-testid="addon-free-buy-promo-disclosure">
+              {FREE_BUY_ADDON_PROMO_DISCLOSURE}
+            </p>
+          )}
           {result === 'accepted' && (
             <p>Add-On Accepted - +{chipLabel(addOnChips.toLocaleString())} Added</p>
           )}

@@ -1,0 +1,157 @@
+/* Machined #ClubArenaConsole pending ad-offer unlock strip (zero border-radius, zero gradients, zero gold hexes). */
+
+.strip {
+  width: 100%;
+  box-sizing: border-box;
+  background: #081220;
+  border-top: 1px solid #38bdf8;
+  border-bottom: 1px solid #1e3a5f;
+  padding: 10px 14px;
+  margin: 0 0 10px;
+  color: #eef6ff;
+  font-size: 13px;
+  border-radius: 0;
+}
+
+.stripEmerald {
+  border-top-color: #10b981;
+  border-bottom-color: #065f46;
+  background: #061c17;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tag {
+  font-weight: 800;
+  color: #7dd3fc;
+  letter-spacing: 0.03em;
+}
+
+.tagEmerald {
+  color: #6ee7b7;
+}
+
+.sub {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input {
+  width: 120px;
+  padding: 6px 10px;
+  border: 1px solid #38bdf8;
+  border-radius: 0;
+  background: #040a12;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.emailInput {
+  min-width: 210px;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.primaryBtn {
+  display: inline-block;
+  background: #38bdf8;
+  color: #04101d;
+  border: 0;
+  border-radius: 0;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primaryBtnEmerald {
+  background: #10b981;
+  color: #042117;
+}
+
+.secondaryBtn {
+  background: transparent;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.linkBtn {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 2px;
+  text-decoration: underline;
+}
+
+.dismissBtn {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #94a3b8;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.stepsList {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: #dbeafe;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.errorMsg {
+  margin-top: 6px;
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.okMsg {
+  margin-top: 6px;
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 600;
+}

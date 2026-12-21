@@ -28,6 +28,7 @@ import {
   type EngineWebSocketServerOptions,
 } from './EngineWebSocketServer.js';
 import { TableStateHub, type HubSubscriber } from './TableStateHub.js';
+import { TABLE_FLOOD_FRAMES_PER_WINDOW } from './inboundFrameRate.js';
 
 const { applyPatch } = jsonPatch;
 
@@ -213,8 +214,12 @@ describe('Wave M — EngineWebSocketServer resource caps, validation, and cutove
       await flush();
       expect(f.hub.subscriberCount(TABLE_1)).toBe(1);
 
-      // Exceed INBOUND_RATE_LIMIT (30 msgs/sec)
+      // 2026-12-21 (inboundFrameRate.ts): frame 31 of one second is dropped, not fatal, because one close
+      // darkens every table the socket carries. A flood past the per-second ceiling still retires it.
       for (let i = 0; i < 31; i++) ws.receive({ type: 'PONG', ts: i });
+      expect(ws.close).not.toHaveBeenCalled();
+      expect(f.server.connectionCount()).toBe(1);
+      for (let i = 31; i <= TABLE_FLOOD_FRAMES_PER_WINDOW; i++) ws.receive({ type: 'PONG', ts: i });
       expect(ws.close).toHaveBeenCalledWith(CLOSE_RATE_LIMITED, 'rate-limited');
       expect(f.server.connectionCount()).toBe(0);
       expect(f.hub.subscriberCount(TABLE_1)).toBe(0);

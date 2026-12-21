@@ -2115,9 +2115,14 @@ try:
      raise RuntimeError('owned fixture comm restore unavailable')
    os._exit(0)
   os.close(read);os.close(ready_write);control=write
-  raw=b''
-  while not raw.endswith(b'\n'):raw+=os.read(ready_read,32)
-  os.close(ready_read);port=int(raw)
+  # The port alone is not a readiness barrier. The child can still be
+  # closing ready_write as the real /proc descriptor scan walks its FDs.
+  # Read through EOF from the sole writer before publishing either PID.
+  with os.fdopen(ready_read,'rb') as ready_pipe:
+   raw=ready_pipe.read(32)
+  if len(raw)>=32 or not raw.endswith(b'\n') or not raw[:-1].isdigit():
+   raise RuntimeError('invalid child readiness frame')
+  port=int(raw)
  print(json.dumps({'main':os.getpid(),'child':child,'port':port}),flush=True)
  for line in sys.stdin:
   if line.strip()=='quit':break

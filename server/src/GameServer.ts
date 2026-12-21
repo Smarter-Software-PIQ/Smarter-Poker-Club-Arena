@@ -268,6 +268,7 @@ import {
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
 import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
+import { failedTokenGuard } from './http/failedTokenGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -7751,6 +7752,8 @@ export class GameServer {
       ...wsTrustLimitPrometheusLines(),
       // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
       ...connectionFloodGuard.prometheusLines(),
+      // HTTP requests held back for a stream of refused tokens (2026-12-21, http/failedTokenGuard.ts).
+      ...failedTokenGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See

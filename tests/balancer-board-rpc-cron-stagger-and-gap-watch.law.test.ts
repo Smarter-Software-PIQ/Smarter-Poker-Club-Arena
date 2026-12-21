@@ -1,0 +1,154 @@
+/**
+ * LAW: BALANCER BOARD 1-RTT RPC, CRON DE-COLLISION, PRODUCER ALERT HUMANISATION,
+ *      SELF-DIAGNOSING HAND-GAP ATTRIBUTION, & OWNER-PAGE SOURCE PARITY (2026-12-21).
+ */
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = process.cwd();
+const MIG_PATH = resolve(
+  ROOT,
+  'supabase/migrations/20261221125000_balancer_board_rpc_cron_stagger_and_gap_watch.sql'
+);
+const MIG = readFileSync(MIG_PATH, 'utf8');
+const ROSTER = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
+
+// Exact 10 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
+// `Smarter-Poker-World-Hub/src/lib/notifications/operationalResolution.mjs`.
+const PINNED_WORLD_HUB_OWNER_PAGE_SOURCES = [
+  'alertmanager',
+  'ca-stall-watch',
+  'cutover-readiness-watch',
+  'daily-window',
+  'engine-alerts-backfill',
+  'engine-cutover-watch',
+  'financial-alerts-backfill',
+  'hetzner-network-watch',
+  'migration-install-watch',
+  'owner-operational-notifications',
+];
+
+describe('Phase 2 database optimization, cron stagger, and alert attribution laws', () => {
+  it('migration is one bounded transaction ending cleanly at COMMIT with runnable live-proofs and zero typographic dashes', () => {
+    expect(MIG.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(MIG.match(/^COMMIT;$/gm)).toHaveLength(1);
+    expect(MIG.trim().endsWith('COMMIT;')).toBe(true);
+    expect(MIG).toContain("SET LOCAL lock_timeout = '3s';");
+    expect(MIG).toContain("SET LOCAL statement_timeout = '8s';");
+    expect(MIG).not.toContain('\u2014');
+    expect(MIG).not.toContain('\u2013');
+    expect(MIG.match(/^-- @live-proof: \(/gm)?.length ?? 0).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Item 1: fn_ca_read_tournament_balancer_board returns tables, seated players, and active roster in 1 call restricted to service_role', () => {
+    expect(MIG).toContain(
+      'CREATE OR REPLACE FUNCTION public.fn_ca_read_tournament_balancer_board('
+    );
+    expect(MIG).toContain("tb.status IN ('running', 'waiting')");
+    expect(MIG).toContain('ts.left_at IS NULL');
+    expect(MIG).toContain("tp.status IN ('registered', 'playing')");
+    expect(MIG).toContain("'truncated', true");
+    expect(MIG).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_ca_read_tournament_balancer_board(uuid) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(MIG).toContain(
+      'GRANT EXECUTE ON FUNCTION public.fn_ca_read_tournament_balancer_board(uuid) TO service_role;'
+    );
+    expect(MIG).toContain('-- @probe-for: public.fn_ca_read_tournament_balancer_board');
+  });
+
+  it('Item 8: fn_ca_a_real_alert_reaches_the_owner humanises snake_case hand_delay shapes at birth and deep-links attributed entities', () => {
+    expect(MIG).toContain("WHEN 'all_in_showdown' THEN 'All-In Showdown'");
+    expect(MIG).toContain("WHEN 'showdown_river_chips' THEN 'Showdown River Chips'");
+    expect(MIG).toContain("WHEN 'showdown_checked_river' THEN 'Showdown Checked River'");
+    expect(MIG).toContain("WHEN 'cash_bust' THEN 'Cash Bust'");
+    expect(MIG).toContain("WHEN 'rit' THEN 'Run-It-Twice'");
+    expect(MIG).toContain(
+      "WHEN v_tournament_id IS NOT NULL THEN '/hub/club-arena/tournaments/' || v_tournament_id"
+    );
+    expect(MIG).toContain(
+      "WHEN v_table_id IS NOT NULL THEN '/hub/club-arena/table/' || v_table_id"
+    );
+    // Preserve all historical live-proof pins on fn_ca_a_real_alert_reaches_the_owner:
+    for (const pinned of [
+      'Merged Migration Not Installed',
+      '4 AM Engine Update At Risk',
+      "WHEN 'hand_delay' THEN 'Unintended Delay Between Hands'",
+      "'context'->>'attribution'",
+      'c_flap_cooldown',
+      'pages_in_24h',
+      "original_notification'->>'message'",
+      'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)',
+      "WHEN 'domain_renewal' THEN 'Domain Renewal Due'",
+      "WHEN 'hetzner_blocked' THEN 'Hetzner Blocked Our Servers'",
+    ]) {
+      expect(MIG).toContain(pinned);
+    }
+  });
+
+  it('Item 9: fn_ca_hand_gap_watch attributes top offending table, tournament, and dominant slow phase without paging directly', () => {
+    const watchBody = MIG.split('$f$')[1] ?? '';
+    expect(watchBody.length).toBeGreaterThan(200);
+    expect(watchBody).toContain("'table_id', v_top_table_id");
+    expect(watchBody).toContain("'table_name', v_top_table_name");
+    expect(watchBody).toContain("'tournament_id', v_top_tournament_id");
+    expect(watchBody).toContain("'tournament_name', v_top_tournament_name");
+    expect(watchBody).toContain("'top_phase', v_top_phase");
+    expect(watchBody).toContain("'top_phase_ms', v_top_phase_ms");
+    expect(watchBody).toContain("nx.cadence->>'top_phase'");
+    expect(watchBody).toContain("e.alertname = 'ClubArenaFleetNextHandGapPhaseSlow'");
+    expect(watchBody).toContain("'attribution', v_attr");
+    expect(watchBody).toContain("'resolved_release_sha', v_release_sha");
+    expect(watchBody).toContain("'paged_via', 'operational_alert_events'");
+    expect(watchBody).not.toMatch(/fn_raise_notification|\bnotifications\b|push_outbox|send_sms/i);
+    expect(watchBody).not.toMatch(/ca_incident_recipients/);
+    expect(MIG).toContain("public.fn_ca_hand_gap_watch('2099-01-01 00:00:00+00'::timestamptz)");
+  });
+
+  it('Item 6: sp_prune_hand_history_10m and 4 colliding :00 maintenance crons are staggered off :00 in both migration and cron-roster.tsv', () => {
+    const expectedSchedules: Array<[string, string]> = [
+      ['sp_prune_hand_history_10m', '1-51/10 * * * *'],
+      ['promo-principal-product-expiry', '5,20,35,50 * * * *'],
+      ['host-heartbeat-check', '2-57/5 * * * *'],
+      ['cleanup-hole-cards', '23 */6 * * *'],
+      ['home-view-log-prune', '11 3 * * *'],
+    ];
+    for (const [jobName, sched] of expectedSchedules) {
+      expect(MIG).toContain(`('${jobName}', '${sched}')`);
+      expect(ROSTER).toContain(`${jobName}\t${sched}`);
+    }
+  });
+
+  it('Item 12: newest fn_ca_owner_page_kind migration sources match World Hub OWNER_PAGE_ALERT_SOURCES 1-to-1 (fail-closed cross-repo contract)', () => {
+    let candidatePaths: string[];
+    try {
+      candidatePaths = execFileSync(
+        'git',
+        ['grep', '-l', '--untracked', 'fn_ca_owner_page_kind', 'supabase/migrations/'],
+        { cwd: ROOT, encoding: 'utf8' }
+      )
+        .trim()
+        .split('\n')
+        .filter((f) => f.endsWith('.sql'))
+        .sort()
+        .map((rel) => resolve(ROOT, rel));
+    } catch {
+      const migDir = resolve(ROOT, 'supabase/migrations');
+      candidatePaths = readdirSync(migDir)
+        .filter((f) => f.endsWith('.sql'))
+        .sort()
+        .map((f) => resolve(migDir, f));
+    }
+    const collectedSources = new Set<string>();
+    for (const fullPath of candidatePaths) {
+      const content = readFileSync(fullPath, 'utf8');
+      if (!content.includes('fn_ca_owner_page_kind')) continue;
+      for (const m of content.matchAll(/p_source\s*=\s*''?([a-z0-9-]+)''?/g)) {
+        collectedSources.add(m[1]);
+      }
+    }
+    expect([...collectedSources].sort()).toEqual(PINNED_WORLD_HUB_OWNER_PAGE_SOURCES);
+  });
+});

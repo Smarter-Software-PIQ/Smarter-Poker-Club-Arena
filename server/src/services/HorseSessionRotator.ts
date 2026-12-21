@@ -1,4 +1,5 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
+import { readPloLightningPostHumanDemandCoalesced } from './ploLightningPostHumanDemandCache.js';
 import { PLO_LIGHTNING_GAME, ploWindDownFor } from './PloLightningDemand.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
@@ -1323,7 +1324,9 @@ export class HorseSessionRotator {
       lightningGameIds
     );
     const ploDemand = await readPloLightningDemand(() =>
-      supabase.rpc('fn_plo_lightning_post_human_demand')
+      readPloLightningPostHumanDemandCoalesced(supabase, () =>
+        supabase.rpc('fn_plo_lightning_post_human_demand')
+      )
     );
     const occupiedHumanGames = new Set<string>();
     for (const seats of byTable.values()) {

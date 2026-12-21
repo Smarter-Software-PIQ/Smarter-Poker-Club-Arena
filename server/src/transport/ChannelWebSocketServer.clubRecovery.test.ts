@@ -13,7 +13,7 @@ vi.mock('../services/supabase.js', () => ({
   default: {},
 }));
 import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
-import { ChannelWebSocketServer } from './ChannelWebSocketServer.js';
+import { CHANNEL_INBOUND_BURST, ChannelWebSocketServer } from './ChannelWebSocketServer.js';
 import { channelHub } from '../hub/ChannelHub.js';
 
 class FakeWs {
@@ -572,8 +572,11 @@ describe('Wave M channel resource caps, input validation, and retirement hardeni
     (ws as unknown as { close: typeof closeSpy; terminate: typeof terminateSpy }).close = closeSpy;
     (ws as unknown as { terminate: typeof terminateSpy }).terminate = terminateSpy;
 
-    // Exceed INBOUND_RATE_LIMIT (30 frames/sec)
+    // 2026-12-21 (inboundFrameRate.ts): the allowance covers the largest replay this server permits, so
+    // frame 31 no longer closes the socket; spending the whole allowance at once still does.
     for (let i = 0; i < 31; i++) ws.receive({ type: 'CHANNEL_PONG' });
+    expect(closeSpy).not.toHaveBeenCalled();
+    for (let i = 31; i <= CHANNEL_INBOUND_BURST; i++) ws.receive({ type: 'CHANNEL_PONG' });
     expect(closeSpy).toHaveBeenCalledWith(4429, 'rate-limited');
     expect(server.connectionCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(250);
