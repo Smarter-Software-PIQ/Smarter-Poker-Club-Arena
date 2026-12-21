@@ -144,6 +144,31 @@
   text-align: left;
 }
 
+.arena-workspace .acp--arena .acp-verify {
+  margin-top: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid #253e57;
+  box-shadow: none;
+  font:
+    500 11px/1.35 Arial,
+    sans-serif;
+}
+
+.arena-workspace .acp--arena .acp-verify-grid {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.arena-workspace .acp--arena .acp-verify-label {
+  color: #9fbacc;
+  font-size: 10px;
+}
+
+.arena-workspace .acp--arena .acp-verify-val {
+  color: #f1f5fc;
+  font-size: 12px;
+}
+
 /* Failed, empty and first load sit under the section hairline. */
 .arena-workspace .acp--arena .acp-error {
   padding: 8px 0;
