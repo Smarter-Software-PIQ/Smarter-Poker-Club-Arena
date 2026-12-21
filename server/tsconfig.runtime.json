@@ -108,6 +108,7 @@
     "src/scripts/riverValueDefenseLeague.ts",
     "src/scripts/styleReadLeague.ts",
     "src/scripts/styleShiftReleaseLeague.ts",
+    "src/scripts/floorPfrReadOpponentLeague.ts",
     "src/testHelpers/**",
     "src/benchmark/GtoV31DensityPreflight.ts",
     "src/benchmark/GtoV31EvaluationConfig.ts",
