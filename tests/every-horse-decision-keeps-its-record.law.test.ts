@@ -104,6 +104,8 @@ describe('every Horse decision keeps its record: the table', () => {
       .filter((f) => !/\.test\.ts$/.test(f))
       .sort();
     expect(files).toEqual([
+      // the live read-back (2026-12-20, harden24): READ ONLY, one SELECT of counts through the read-only session
+      'scripts/ops/horse-decision-record-readback.mjs',
       // the definition (the table name constant)
       'server/src/engine/HorseDecisionRecord.ts',
       // the one writer (comment; it writes through the constant)
@@ -111,6 +113,14 @@ describe('every Horse decision keeps its record: the table', () => {
       // the hand save that calls the writer (comment only)
       'server/src/services/supabase/handHistory.ts',
     ]);
+    const readback = readFileSync(
+      resolve(ROOT, 'scripts/ops/horse-decision-record-readback.mjs'),
+      'utf8'
+    );
+    expect(readback).toContain('queryReadOnly');
+    expect(readback).not.toMatch(
+      /\b(INSERT|UPDATE|DELETE|UPSERT)\b|\.(insert|update|delete|upsert)\(/
+    );
     // the writer's disk spill (2026-12-18) stores opaque rows and does not name the table
     expect(files).not.toContain('server/src/services/HorseDecisionRecordsSpill.ts');
     const writer = readFileSync(
