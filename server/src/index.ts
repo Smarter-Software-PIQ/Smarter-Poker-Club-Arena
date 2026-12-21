@@ -10,6 +10,10 @@ import {
   stopLightningPoolVpipDoor,
 } from './services/LightningPoolVpipDoor.js';
 import {
+  startLightningTimeoutSitOutDoor,
+  stopLightningTimeoutSitOutDoor,
+} from './services/LightningTimeoutSitOutDoor.js';
+import {
   subscribePlayerSessionRevocations,
   subscribePlayerAccessRevocations,
 } from './services/PlayerSessionAccess.js';
@@ -455,6 +459,13 @@ async function startLeaderOwnedServices(handoffTakeover = false): Promise<void> 
     (tableId) => gameServer.getTableEngine(tableId),
     (roomId, payload) => tableStateHub.emitEvent(roomId, payload)
   );
+  /* LIGHTNING CONNECTED-AFK AUTO-SIT-OUT (2026-12-21): consecutive forced
+     timeouts across Lightning hands sit the player out through their anchor
+     engine's ordinary sitOut door (preserving owed hands & blind-off). */
+  startLightningTimeoutSitOutDoor(
+    (tableId) => gameServer.getTableEngine(tableId),
+    (roomId, payload) => tableStateHub.emitEvent(roomId, payload)
+  );
   /* OPERATION STABLE HAND (Dan 2026-09-04): the floor planner's FIRST live
      order, and for now its only one. It stands a horse up when a human is on
      that table's waitlist, through the same hand-boundary-safe leaveTable()
@@ -486,6 +497,7 @@ function stopLeaderOwnedServices(): Promise<void> {
     ['HorseSessionRotator', () => horseSessionRotator?.stop()],
     ['LightningBankTheWin', stopLightningBankTheWin],
     ['LightningPoolVpipDoor', stopLightningPoolVpipDoor],
+    ['LightningTimeoutSitOutDoor', stopLightningTimeoutSitOutDoor],
     ['StableHandExecutor', () => stableHandExecutor?.stop()],
     ['HorseDiamondSpins', stopHorseDiamondSpins],
     ['HorseSelfTuner', stopHorseSelfTuner],
@@ -624,7 +636,10 @@ function scheduleFailedShutdownExit(error: unknown, kind: string): void {
   void recordEngineLifecycleLog({
     level: 'fatal',
     event: 'shutdown_failed',
-    message: causes.length > 0 ? `${describeError(error)} | causes: ${causes.join(' | ')}` : describeError(error),
+    message:
+      causes.length > 0
+        ? `${describeError(error)} | causes: ${causes.join(' | ')}`
+        : describeError(error),
     error,
     detail: { kind, causes },
   });
