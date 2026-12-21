@@ -56,3 +56,29 @@ export function retainedWagerCorrection(
   const current = wagerAnchor(box, canvas, scale, restPoint);
   return { x: anchor.x - current.x, y: anchor.y - current.y };
 }
+
+/** The clearance pass has already allotted spacing. Check actual paint here:
+ * the desktop solver can legitimately leave less than two pixels of air. */
+export function restoringWagerWouldCoverNote(
+  live: CardBox,
+  correction: WagerAnchor,
+  scale: number,
+  notes: readonly CardBox[]
+): boolean {
+  const covers = (x: number, y: number) =>
+    notes.some(
+      (note) =>
+        note.width > 0 &&
+        note.height > 0 &&
+        x < note.left + note.width &&
+        x + live.width > note.left &&
+        y < note.top + note.height &&
+        y + live.height > note.top
+    );
+  return (
+    live.width > 0 &&
+    live.height > 0 &&
+    !covers(live.left, live.top) &&
+    covers(live.left + correction.x * scale, live.top + correction.y * scale)
+  );
+}
