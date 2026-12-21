@@ -21,8 +21,10 @@ describe('20% club referral rake tracking and claiming migration invariants', ()
   it('guards fn_claim_club_referral_rake with fn_caller_session_is_live() as its first statement', () => {
     const fnStart = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_claim_club_referral_rake');
     const bodyStart = sql.indexOf('\nBEGIN\n', fnStart);
+    const firstEndIf = sql.indexOf('END IF;', bodyStart);
     expect(bodyStart).toBeGreaterThan(fnStart);
-    const firstBlock = sql.slice(bodyStart, bodyStart + 260);
+    expect(firstEndIf).toBeGreaterThan(bodyStart);
+    const firstBlock = sql.slice(bodyStart, firstEndIf);
     expect(firstBlock).toContain('IF NOT public.fn_caller_session_is_live() THEN');
     expect(firstBlock).toContain("USING ERRCODE = '28000'");
   });

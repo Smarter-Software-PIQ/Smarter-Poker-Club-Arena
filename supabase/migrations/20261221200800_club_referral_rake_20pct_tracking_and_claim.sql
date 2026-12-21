@@ -551,4 +551,32 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_claim_club_referral_rake(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_claim_club_referral_rake(uuid) TO authenticated;
 
+-- @probe-for: public.fn_club_referral_rake_summary
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_club_referral_rake_summary(NULL::uuid);
+  IF v_res IS NULL OR COALESCE((v_res->>'success')::boolean, true) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'unexpected summary probe result: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_claim_club_referral_rake
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_claim_club_referral_rake(NULL::uuid);
+  IF v_res IS NULL OR COALESCE((v_res->>'success')::boolean, true) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'unexpected claim probe result: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;

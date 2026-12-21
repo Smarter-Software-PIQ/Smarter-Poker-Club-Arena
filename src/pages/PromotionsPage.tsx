@@ -174,8 +174,10 @@ function PromotionsAccount({
     resolveClubUUID(clubId)
       .then((uuid) => {
         if (alive) setResolvedClub({ scope, uuid });
-        return getMyInviteLink(uuid);
       })
+      .catch((err) => reportError(err, 'PromotionsPage.resolveClubUUID'));
+    resolveClubUUID(clubId)
+      .then((uuid) => getMyInviteLink(uuid))
       .then((link) => {
         if (alive) setShortInvite({ scope, url: link.shortUrl });
       })
