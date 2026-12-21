@@ -4384,6 +4384,10 @@ export function shortOpenJamPrizeJamProbability(
   shortOpenJamPrizePending = null;
   if (chipJam === null || !hand || !(chipJam > 0)) return null;
   if (gs.allInOrFold === true) return null;
+  // a jam the tournament shove cap would rewrite (the owner's early-seat ruling) is not this node's jam: stand aside, so
+  // the option never turns the capped raise into a fold
+  if (tournamentShoveDiscipline({ action: 'all_in', thinkTime: 0 }, player, gs).action !== 'all_in')
+    return null;
   const t = trustedTournamentContext(gs);
   // the engine's own trust rule (trustedTournamentContext: a schema-1 context must be complete), as every prize reader
   if (!t || t.satellite === true) return null;
@@ -4472,7 +4476,10 @@ export function shortOpenJamPrizeJamProbability(
     if (telemetryOn(opts)) noteFire('holdem_tournament_short_open_jam_prize_unpriced_seen');
     return null;
   }
-  const on = Math.min(v2, chipJam);
+  // priced, never rolled: the jam stands exactly as the chip answer rolls it where the prize price keeps it (V2 chance
+  // at least one half) and is never made where it does not; so where the chip answer jams on every seed, the option gives
+  // one answer on every seed, and it is never above the chip answer
+  const on = v2 >= 0.5 ? chipJam : 0;
   shortOpenJamPrizePending = { off: chipJam, on, factor: priced.factor };
   return on;
 }

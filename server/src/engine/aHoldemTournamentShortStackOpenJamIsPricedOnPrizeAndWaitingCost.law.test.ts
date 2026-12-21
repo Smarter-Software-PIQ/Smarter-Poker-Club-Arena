@@ -496,6 +496,38 @@ describe('LAW: a short stack folded to prices its jam on prize value and the cos
     }
   }, 300_000);
 
+  it('B8: where the chip answer jams on every seed, the option gives one answer on every seed', () => {
+    let checked = 0;
+    for (const spec of [
+      ...HANDS.map((h) => bubbleSpot(h)),
+      ...HANDS.map((h) => bubbleSpot(h, 30_000)),
+    ]) {
+      const seeds = [1, 2, 3, 4, 5, 6, 7, 42];
+      const off = seeds.map((s) => run(spec, BASE, s).action);
+      if (!off.every((a) => a === 'all_in')) continue;
+      checked++;
+      const on = new Set(seeds.map((s) => run(spec, ON, s).action));
+      expect(on.size).toBe(1);
+    }
+    expect(checked).toBeGreaterThan(0);
+  }, 300_000);
+  it('B2: a jam the tournament shove cap would rewrite is not priced (the capped raise is never turned into a fold)', () => {
+    for (const hand of ['K7o', 'Q8s', 'A2o', 'J9s']) {
+      const stacks = { ...TABLE, 1: 84_000 };
+      const spec: SpotSpec = {
+        stacks,
+        hero: 1,
+        foldedBefore: [],
+        hand,
+        tournament: field(stacks, 14, 13),
+      };
+      for (const seed of [1, 7, 42]) {
+        const a = run(spec, BASE, seed);
+        const b = run(spec, ON, seed);
+        expect([b.action, b.amount], hand).toEqual([a.action, a.amount]);
+      }
+    }
+  }, 300_000);
   it('B8: the same answer on a seed twice and with Math.random replaced', () => {
     for (const hand of HANDS.slice(0, 8)) {
       const spec = bubbleSpot(hand);
