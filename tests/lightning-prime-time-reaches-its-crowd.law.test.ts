@@ -93,7 +93,14 @@ describe('every door a ruled game grows through reads the same ring need', () =>
     expect(MIGRATION).toMatch(
       /cg\.cluster_mode IN \('must_move', 'pending_on'\)\s+AND public\.fn_lightning_prime_time_active\(cg\.id\)\s+AND coalesce\(\(SELECT r\.players\s+FROM public\.fn_ca_horse_lightning_pool_room\(p_game_id, p_exclude\) r\), 0\)\s+< public\.fn_lightning_prime_time_target\(p_game_id\)\s+\+ greatest\(2, coalesce\(cg\.handedness, 6\)\)/
     );
-    expect(newestTouching('FUNCTION public.fn_ca_lightning_pool_needs_ring').name).toBe(NAME);
+    const newest = newestTouching('FUNCTION public.fn_ca_lightning_pool_needs_ring');
+    expect([
+      NAME,
+      '20261221125000_lightning_prime_time_peak_dst_afk_alerts_and_scoreboard.sql',
+    ]).toContain(newest.name);
+    expect(newest.sql).toMatch(
+      /cg\.cluster_mode IN \('must_move', 'pending_on'\)\s+AND public\.fn_lightning_prime_time_active\(cg\.id\)\s+AND coalesce\(\(SELECT r\.players\s+FROM public\.fn_ca_horse_lightning_pool_room\(p_game_id, p_exclude\) r\), 0\)\s+< public\.fn_lightning_prime_time_target\(p_game_id\)\s+\+ greatest\(2, coalesce\(cg\.handedness, 6\)\)/
+    );
   });
 
   it('touches no table and no money path', () => {

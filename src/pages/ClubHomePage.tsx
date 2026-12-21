@@ -4644,6 +4644,17 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, club, clubId, clubIdOverride, isOwner]);
 
+  const [lightningHighlighted, setLightningHighlighted] = useState(
+    () => !clubIdOverride && searchParams.get('lightning') === '1'
+  );
+  useEffect(() => {
+    if (clubIdOverride || searchParams.get('lightning') !== '1') return;
+    setLightningHighlighted(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('lightning');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, clubIdOverride]);
+
   // Captured at first render, before the sync effect below can strip it.
   const pendingGameRef = useRef<string | null>(searchParams.get('game'));
 
@@ -6490,6 +6501,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
             clubId={clubId}
+            highlighted={lightningHighlighted}
             onJoin={(gameId) => {
               haptic.medium();
               // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.

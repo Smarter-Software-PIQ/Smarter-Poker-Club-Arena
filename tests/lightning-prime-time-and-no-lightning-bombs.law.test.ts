@@ -34,6 +34,7 @@ const CARRIERS = new Set([
   NAME,
   '20261218142726_lightning_prime_time_reaches_its_crowd.sql',
   '20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql',
+  '20261221125000_lightning_prime_time_peak_dst_afk_alerts_and_scoreboard.sql',
 ]);
 
 /** Newest migration that writes `marker` into `fn` (by CREATE or by patching its text). */

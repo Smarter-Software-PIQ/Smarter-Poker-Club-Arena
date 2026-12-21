@@ -25,6 +25,7 @@ export interface PrimeTimeState {
   endsAtMs: number | null;
   nextStartsAtMs: number | null;
   alerts: boolean;
+  eveningAlerts: boolean;
 }
 
 export const PRIME_TIME_CLOSED: PrimeTimeState = {
@@ -33,6 +34,7 @@ export const PRIME_TIME_CLOSED: PrimeTimeState = {
   endsAtMs: null,
   nextStartsAtMs: null,
   alerts: false,
+  eveningAlerts: false,
 };
 
 /** While the window is open the counts are re-read every minute. */
@@ -76,18 +78,30 @@ export function parsePrimeTimeState(raw: unknown): PrimeTimeState {
     endsAtMs: toMs(r.ends_at),
     nextStartsAtMs: toMs(r.next_starts_at),
     alerts: r.alerts === true,
+    eveningAlerts: r.evening_alerts === true,
   };
 }
 
 /**
- * The games the banner shows at `nowMs` (server time). Empty, and the banner
- * hidden, when the server says the window is closed, when it named no running
- * game, when its end is unknown, or once the end it named has passed.
+ * The games the banner shows at `nowMs` (server time). Empty, and the live
+ * banner hidden, when the server says the window is closed, when it named no
+ * running game, when its end is unknown, or once the end it named has passed.
  */
 export function primeTimeBannerGames(state: PrimeTimeState, nowMs: number): PrimeTimeGame[] {
   if (!state.inWindow || state.games.length === 0) return [];
   if (state.endsAtMs === null || !(nowMs < state.endsAtMs)) return [];
   return state.games.filter((g) => g.liveTables > 0);
+}
+
+/**
+ * Off-hours preview start instant (ms) when no live Lightning Prime Time game
+ * is currently shown AND the member's union has a scheduled next start in the
+ * future. Returns null for non-member unions or closed/unscheduled responses.
+ */
+export function primeTimeOffHoursNextStart(state: PrimeTimeState, nowMs: number): number | null {
+  if (primeTimeBannerGames(state, nowMs).length > 0) return null;
+  if (state.nextStartsAtMs === null || !(state.nextStartsAtMs > nowMs)) return null;
+  return state.nextStartsAtMs;
 }
 
 /** When to ask the server again. */
@@ -129,4 +143,18 @@ export async function setLightningPrimeTimeAlerts(enabled: boolean): Promise<boo
   }
   const alerts = (data as { alerts?: unknown } | null)?.alerts;
   return typeof alerts === 'boolean' ? alerts : null;
+}
+
+export async function setLightningPrimeTimeEveningAlerts(
+  enabled: boolean
+): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc('fn_set_lightning_prime_time_evening_alerts', {
+    p_enabled: enabled,
+  });
+  if (error) {
+    reportError(error, 'lightningPrimeTime.setEveningAlerts');
+    return null;
+  }
+  const eveningAlerts = (data as { evening_alerts?: unknown } | null)?.evening_alerts;
+  return typeof eveningAlerts === 'boolean' ? eveningAlerts : null;
 }

@@ -1,0 +1,19 @@
+{
+  "_owner": "agent/lightning-hardening/db-client-optimizations",
+  "_comment": "Migration 20261221125000: alert_latency_wait_min_pool wiring, 17:00-23:00 peak 22, DST Fall-Back safe taper clock, AFK sitting-out human guard, human-demand must_move ring expansion, alert run dedupe + 5 PM peak alert + deep-link, taper-aware daily scoreboard and person_rake reporting.",
+  "functions": [
+    "fn_lightning_config",
+    "fn_lightning_prime_time_state",
+    "fn_cash_cluster_human_demand",
+    "fn_ca_horse_lightning_pool_room",
+    "fn_ca_lightning_pool_needs_ring",
+    "fn_lightning_prime_time_alert_due",
+    "fn_lightning_prime_time_alert_recipients_for_slot",
+    "fn_lightning_prime_time_alert_recipients",
+    "fn_lightning_prime_time_alert_send",
+    "fn_set_lightning_prime_time_evening_alerts",
+    "fn_lightning_prime_time_lobby_read",
+    "fn_cash_lightning_experience_rollup",
+    "fn_lightning_prime_time_evening_report"
+  ]
+}
