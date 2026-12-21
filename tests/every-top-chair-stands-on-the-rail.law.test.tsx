@@ -262,6 +262,32 @@ describe('the real layout hook stands every top chair on the rail', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([6, 9])(
+    'rechecks a retained %i-seat plate after its box settles on the same ring',
+    async (seats) => {
+      vi.stubGlobal('innerWidth', 600);
+      vi.stubGlobal('innerHeight', 1363);
+      const h = render(<Ring seats={seats} tournament={false} pods={[{ x: 50, y: 5, art: 0 }]} />);
+      const plate = h.container.querySelector<HTMLElement>('.seat__info')!;
+      const expected = plate.getBoundingClientRect().bottom;
+      const [left, top, width, height] = plate.dataset.box!.split(',').map(Number);
+      // Same wrapper, scaler and hand. A transient measurement at re-entry was
+      // retained even after the plate moved 20px and a new layout pass ran.
+      const layout = async () => {
+        window.dispatchEvent(new Event('resize'));
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      };
+      plate.dataset.box = [left, top + 20, width, height].join(',');
+      await layout();
+      expect(plate.getBoundingClientRect().bottom).toBeCloseTo(expected, 3);
+      await layout();
+      expect(plate.getBoundingClientRect().bottom).toBeCloseTo(expected, 3);
+      plate.dataset.box = [left, top, width, height].join(',');
+      await layout();
+      expect(plate.getBoundingClientRect().bottom).toBeCloseTo(expected, 3);
+    }
+  );
+
   for (const viewport of VIEWPORTS)
     for (const tournament of [false, true])
       it.each(RINGS)(
