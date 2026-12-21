@@ -687,6 +687,16 @@ describe('LAW: the tournament short-stack jam reads every input it needs (none c
       expect(factor(s), k).toBeNull();
     }
   });
+  it('an untrusted context (schema 1, not complete) is not priced; a trusted one is', () => {
+    const s = structuredClone(base);
+    Object.assign(s.tournament as Record<string, unknown>, {
+      schemaVersion: 1,
+      contextStatus: 'incomplete',
+    });
+    expect(factor(s)).toBeNull();
+    (s.tournament as Record<string, unknown>).contextStatus = 'complete';
+    expect(factor(s)).not.toBeNull();
+  });
   it('the bounty share of the award moves the factor toward 1', () => {
     const s = structuredClone(base);
     Object.assign(s.tournament as Record<string, unknown>, {

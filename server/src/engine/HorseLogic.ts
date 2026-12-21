@@ -4304,7 +4304,7 @@ export function opponentPrizeEquityFactorOfLastRead(): number | null {
  * Malmuth-Harville factor over the whole field, the fold charged the chips the Horse has posted in this hand and the forced
  * bets of its next hand, weighted by each one's chip-Nash call share; read through the V2 table and never above the chip
  * answer (the option only removes jams the prize price rejects). Null where it does not price (option off is never asked;
- * no trusted complete context, a satellite, All-In-Or-Fold, two or fewer left, no stack slot for the Horse or a player
+ * no trusted context, a satellite, All-In-Or-Fold, two or fewer left, no stack slot for the Horse or a player
  * behind, no payout weight, late registration / re-entry / rebuy still open, a factor of 1): the chip answer stands exactly. Pending state per decision: the chip answer
  * and the priced one, for the per-hand rule receipt at the roll.
  */
@@ -4332,7 +4332,8 @@ export function shortOpenJamPrizeJamProbability(
   if (chipJam === null || !hand || !(chipJam > 0)) return null;
   if (gs.allInOrFold === true) return null;
   const t = trustedTournamentContext(gs);
-  if (!t || t.contextStatus !== 'complete' || t.satellite === true) return null;
+  // the engine's own trust rule (trustedTournamentContext: a schema-1 context must be complete), as every prize reader
+  if (!t || t.satellite === true) return null;
   // an open field (late registration, re-entry or rebuy still open): a bust can be bought back and the field is not
   // settled, so the bust is not priced at a finishing place; the chip answer stands
   if (t.lateRegistrationOpen === true || t.reentryOpen === true || t.rebuyOpen === true)
