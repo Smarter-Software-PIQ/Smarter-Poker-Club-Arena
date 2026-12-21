@@ -14,7 +14,7 @@
  *   start = the end of the completion hold (the winning hand shown, the pot
  *           pushed with its total, the cards mucked - Dan 2026-08-21), the
  *           same instant armNextHandRest stamps;
- *   stop  = immediately before the hand controller starts the new hand, after
+ *   stop  = when the fresh controller dispatches HAND_START, after
  *           every await dealHand makes (hand number, seat boundary, the cash
  *           participant manifest, time-bank reads);
  *   scope = cash tables only. A gap in which the table idled (not enough
@@ -121,7 +121,7 @@ export const cashDealGap = new CashDealGapRecorder();
  * CLOCKS. The recorder's own gap is a Date.now() difference and stays so. The
  * breach line's gapMs and stages come from one CashNextHandSpan, stamped with
  * performance.now() at the same two instants (the completion stamp in
- * armNextHandRest, the controller start in dealHand), so a wall-clock step
+ * armNextHandRest, the dispatched HAND_START), so a wall-clock step
  * cannot shorten, lengthen or reorder them. Only `at` is wall-clock.
  */
 export const CASH_NEXT_HAND_BREACH_TAG = '[CashNextHandStart.breach]';

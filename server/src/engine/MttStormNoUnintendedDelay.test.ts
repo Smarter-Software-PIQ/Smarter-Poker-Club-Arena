@@ -235,3 +235,52 @@ describe('deterministic MTT storm stress test', () => {
     await gatePromise;
   });
 });
+
+it('measures through a cancelled original and the replacement’s retained HAND_START', async () => {
+  vi.spyOn(performance, 'now').mockImplementation(
+    () => Date.now() - Date.UTC(2026, 11, 11, 18, 0, 0)
+  );
+  const lines = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let sequence = 0;
+  const t = fixture({
+    onBegin: (n) => {
+      if (n === 1) setTimeout(() => t.engine.tournamentMovePauseOwners.add('move'), 100);
+    },
+    roundTrip: async (name) => {
+      // A slow final write on the replacement. The original has only seq-0.
+      const lag = name === 'fn_f06_retain_hand_continuation' && ++sequence === 3 ? 1600 : 20;
+      await new Promise((resolve) => setTimeout(resolve, lag));
+    },
+  });
+  const { engine } = t;
+  engine.handCount = 99;
+  const armed = Date.now();
+  engine.armNextHandRest(1500);
+  await runWithFakeTimers(engine.awaitNextHandRestLead());
+  await runWithFakeTimers(engine.dealHand(t.seats));
+  expect(t.retainedCancels()).toBe(1);
+  expect(t.started).not.toHaveBeenCalled();
+  expect(engine.cashBreachSpan?.handNumber).toBe(99);
+  engine.dealAbandonedAtRestEnd = false;
+  engine.setLoopPhase('tournament_move_pause');
+  await vi.advanceTimersByTimeAsync(500);
+  engine.releaseTournamentMovePause('move');
+  engine.setLoopPhase('dealing');
+  await runWithFakeTimers(engine.awaitNextHandRestLead());
+  await dealsTheNextHandWithFakeTimers(t);
+  expect(t.started).toHaveBeenCalledOnce();
+  const reports = lines.mock.calls
+    .map(([line]) => String(line))
+    .filter((line) => line.startsWith('[TournamentNextHandStart.breach]'));
+  expect(reports).toHaveLength(1);
+  const rec = JSON.parse(reports[0].slice(reports[0].indexOf('{')));
+  expect(rec).toMatchObject({
+    handNumber: 99,
+    nextHandNumber: 101,
+    gapMs: t.startedAt[0] - armed,
+    legitimatePause: true,
+    excluded: 'balance_park',
+    stages: { tournament_move_pause: 500, deal_retain_start: 1600 },
+  });
+  expect(engine.cashBreachSpan).toBeNull();
+});

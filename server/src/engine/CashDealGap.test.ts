@@ -30,7 +30,7 @@ describe('the cash next-hand start is measured to the actual start (Dan 2026-11-
     expect(s.p50Ms).toBeLessThan(s.p95Ms!);
   });
 
-  it('starts at the completion stamp, stops right before the controller starts, cash only', () => {
+  it('starts at the completion stamp, stops on the dispatched start, cash only', () => {
     const src = readFileSync(new URL('./ServerTableEngineDealing.ts', import.meta.url), 'utf8');
     const anchor = src.indexOf('this.cashDealGapAnchorMs =');
     expect(anchor).toBeGreaterThan(-1);
@@ -40,10 +40,15 @@ describe('the cash next-hand start is measured to the actual start (Dan 2026-11-
     expect(statement).toContain('!this.gapSawIdle');
     expect(statement).toContain('!this.gapHadRebuyPause');
     const rec = src.indexOf('cashDealGap.record(');
-    const start = src.indexOf('await this.runOriginalController(');
+    const start = src.indexOf('} catch {', rec);
     expect(rec).toBeGreaterThan(-1);
     expect(start).toBeGreaterThan(rec);
     expect(src.slice(rec, start)).not.toMatch(/await /);
+    const dispatch = src.indexOf('const dispatchOriginalEvent =');
+    expect(dispatch).toBeGreaterThan(start);
+    expect(src.slice(dispatch, src.indexOf('this.handleHandEvent(', dispatch))).toMatch(
+      /event\.type === 'HAND_START' &&\s+!recovered &&\s+this\.handController === controllerForHand\s*\)\s*this\.recordDispatchedHandStart\(handNumber\);/
+    );
     // Every sample over the limit also leaves its durable breach line, there.
     const report = src.indexOf('reportCashNextHandBreach({', rec);
     expect(report).toBeGreaterThan(rec);
@@ -226,10 +231,10 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
       /new CashNextHandSpan\(\s*this\.tableId,\s*this\.handCount,\s*this\.loopPhase,\s*monotonicMs,\s*this\.isTournamentTable\(\) \? 'tournament' : 'cash',\s*\{ restMs, holdOvershootMs \}\s*\)/
     );
     expect(arm).toContain('this.lastCompletionAtMs = now;');
-    // End: the span closes beside the metric's own stamp, before the controller.
+    // End: the span closes beside the metric's own stamp, at event delivery.
     const rec = src.indexOf('cashDealGap.record(');
     const close = src.indexOf('const breachEnd = breachSpan?.close();');
-    const start = src.indexOf('await this.runOriginalController(');
+    const start = src.indexOf('} catch {', rec);
     expect(close).toBeGreaterThan(-1);
     expect(rec).toBeGreaterThan(close);
     expect(src.slice(close, rec)).not.toMatch(/await /);

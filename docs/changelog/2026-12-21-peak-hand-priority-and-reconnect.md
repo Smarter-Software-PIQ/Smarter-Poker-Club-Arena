@@ -10,6 +10,8 @@ Seat moves and eliminations share a serialized queue with purchases. The fleet s
 
 A 272 ms excess after a normal fold can cross the 250 ms budget while the wait after completion is below two seconds. The old log had no stages for this case. Eligible deals now carry the original rest and display overshoot into the monotonic span. A separate bounded cadence record covers the gap between those limits. The two-second metric, its own log budgets, legitimate pauses and database alert thresholds are unchanged. Queuing defects reproduced in isolation do not identify an individual historical hand.
 
+A live satellite moved a seat after the engine had logged preparation of a nine-player hand. An eight-player replacement actually started. The original timing span had already closed before either retention write and before the last pause check. Both clocks now stop at the fresh controller's dispatched hand start. A cancelled preparation cannot claim a start. A regression follows the same span through cancellation, a balance pause and a delayed replacement write.
+
 ## Regression coverage
 
 - The evening replay used matching six-step event and priority cycles, stopped before late replies and reported slow calls as fast. It now drains every request, exercises mixed priorities per event and feeds slow responses into the real scheduler.
