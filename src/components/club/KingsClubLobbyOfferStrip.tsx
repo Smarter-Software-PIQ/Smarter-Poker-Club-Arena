@@ -95,7 +95,8 @@ export default function KingsClubLobbyOfferStrip({
 
   const getBearerToken = useCallback(async (): Promise<string> => {
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
+      if (error) return '';
       return data?.session?.access_token || '';
     } catch {
       return '';
