@@ -14217,7 +14217,7 @@ export abstract class ServerTableEngineBase {
 
   protected async refreshRakeConfig(force = false): Promise<void> {
     if (!this.tableInfo || this.isTournamentTable()) return;
-    if (!force && this.inFlightRakeRefresh !== null) {
+    if (!force && this.inFlightRakeRefresh != null) {
       return this.inFlightRakeRefresh;
     }
     const now = Date.now();
