@@ -189,8 +189,8 @@ AS
     AND v.youtube_video_id NOT LIKE 'FAKE%'::text
     AND public.fn_is_video_library_asset_eligible(v.id);
 
-REVOKE ALL ON TABLE public.video_library_public_catalog FROM PUBLIC, anon, authenticated;
-GRANT ALL ON TABLE public.video_library_public_catalog TO service_role;
+REVOKE ALL ON TABLE public.video_library_public_catalog FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.video_library_public_catalog TO service_role;
 
 -- 2. Push `WHERE NOT resolved` onto CTE `fa` in fn_monitoring_health_snapshot
 --    so PostgreSQL uses idx_financial_alerts_unresolved_cover (~15 rows) instead
