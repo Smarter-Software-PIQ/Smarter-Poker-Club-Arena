@@ -1,10 +1,16 @@
 import {
   hasActivePromoPlayThrough,
   hasPromoRestrictionDetails,
+  hasActivePromoProfit,
+  hasPromoWithdrawalRestriction,
 } from '../../utils/promoPlayThroughVisibility';
 import { MemberIntegrityReview } from './MemberIntegrityReview';
 import { useEffect, useRef, useState } from 'react';
-import { overrideMemberPromoPlayThrough } from '../../services/PromoPlayThroughService';
+import {
+  overrideMemberPromoPlayThrough,
+  type PromoPlayThroughSummary,
+} from '../../services/PromoPlayThroughService';
+import { formatWalletChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
 import { formatPopupText } from '../../utils/popupStyle';
 import '../../pages/MemberManagementPage.css';
@@ -16,13 +22,19 @@ export function MemberPromoPlayThrough({
   userId,
   revision,
   canOverride = false,
+  showCashoutRecap = false,
 }: {
   clubId: string;
   userId: string;
   revision: number;
   canOverride?: boolean;
+  showCashoutRecap?: boolean;
 }) {
-  const { members, requested, loading, reload } = useMemberPromoPlayThrough(clubId, [userId]);
+  const { members, minCashout, requested, loading, reload } = useMemberPromoPlayThrough(
+    clubId,
+    [userId],
+    showCashoutRecap
+  );
   const summary = members?.[userId];
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
@@ -92,16 +104,17 @@ export function MemberPromoPlayThrough({
     );
   return (
     <section
-      className="mm-card mm-stats"
+      className="mm-stats"
       aria-label={activePromo || !summary ? 'Promo Play Through' : 'Chip Restrictions'}
     >
-      {(activePromo || !summary) && <h2 className="mm-card__title">Promo Play Through</h2>}
+      {(activePromo || !summary) && <h3 className="mm-card__title">Promo Play Through</h3>}
       {loading ? (
         <p role="status">Reading Promo Progress...</p>
       ) : summary ? (
         <>
+          {showCashoutRecap && <CashoutRecap summary={summary} minCashout={minCashout} />}
           {hasPromoRestrictionDetails(summary) ? (
-            <PromoPlayThroughFigure summary={summary} />
+            <PromoPlayThroughFigure summary={summary} inlineDetails={showCashoutRecap} />
           ) : (
             <p role="status">No Current Promo Restrictions.</p>
           )}
@@ -152,5 +165,56 @@ export function MemberPromoPlayThrough({
         />
       )}
     </section>
+  );
+}
+
+function CashoutRecap({
+  summary,
+  minCashout,
+}: {
+  summary: PromoPlayThroughSummary;
+  minCashout: number | null;
+}) {
+  const showProjection =
+    hasPromoWithdrawalRestriction(summary) &&
+    (hasActivePromoPlayThrough(summary) || hasActivePromoProfit(summary));
+  // Expired principal is reported across custody locations, so it cannot be
+  // subtracted from this wallet precisely. Source-review holds outlast playthrough.
+  const projectedBalance =
+    summary.integrity_available && (summary.expired_locked ?? 0) === 0
+      ? Math.max(0, summary.wallet - (summary.integrity_held ?? 0))
+      : null;
+  const formatEligible = (balance: number | null) =>
+    minCashout === null || balance === null
+      ? 'Unavailable'
+      : `${formatWalletChips(balance >= minCashout ? balance : 0)} Chips`;
+
+  return (
+    <div role="group" aria-label="Cash Out Recap">
+      <div className="mm-stat">
+        <span className="mm-stat__label">Withdrawable Balance</span>
+        <strong className="mm-stat__value">{formatWalletChips(summary.cashable)} Chips</strong>
+      </div>
+      <div className="mm-stat">
+        <span className="mm-stat__label">Available Cash Out Balance</span>
+        <strong className="mm-stat__value">{formatEligible(summary.cashable)}</strong>
+      </div>
+      <div className="mm-stat">
+        <span className="mm-stat__label">Minimum Cash Out</span>
+        <strong className="mm-stat__value">
+          {minCashout === null
+            ? 'Unavailable'
+            : minCashout === 0
+              ? 'No Minimum'
+              : `${formatWalletChips(minCashout)} Chips`}
+        </strong>
+      </div>
+      {showProjection && (
+        <div className="mm-stat">
+          <span className="mm-stat__label">Potential Cash Out After Play Through</span>
+          <strong className="mm-stat__value">{formatEligible(projectedBalance)}</strong>
+        </div>
+      )}
+    </div>
   );
 }

@@ -86,6 +86,11 @@ import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
+import {
+  FREEROLL_PROMO_DISCLOSURE,
+  isFreerollTournamentLike,
+} from '../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 // Do not pull the artwork catalogue into the initial app bundle. If the lazy
 // import fails, the exact tournament name still identifies the purchase.
 const MttArtwork = lazy(() =>
@@ -162,6 +167,8 @@ export interface SignUpDialogOptions {
    * the registration hook. Null or absent prints no ticket row.
    */
   freeBuyTickets?: FreeBuyTicketBook | null;
+  /** True when the event is a freeroll or Free Buy whose winnings pay in Promo Chips. */
+  isFreeroll?: boolean;
 }
 
 interface SignUpRequest {
@@ -455,6 +462,16 @@ export function SignUpHost() {
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  const artworkRow = o.artworkTournament as
+    | { free_buy?: boolean | null; tournament_type?: string | null }
+    | undefined;
+  const isFreeroll =
+    o.isFreeroll ??
+    isFreerollTournamentLike({
+      buy_in_amount: o.buyInAmount,
+      free_buy: artworkRow?.free_buy ?? (o.freeBuyTickets?.applies ? true : null),
+      tournament_type: artworkRow?.tournament_type ?? null,
+    });
   const missingCurrency =
     !usesTournamentTicket &&
     unitCents === null &&
@@ -628,6 +645,19 @@ export function SignUpHost() {
                 settle(id, false);
               }}
             />
+          )}
+          {isFreeroll && (
+            <p
+              className="signup-note signup-note--promo"
+              data-testid="signup-freeroll-promo-disclosure"
+            >
+              {FREEROLL_PROMO_DISCLOSURE}{' '}
+              <PromoRulesInlineLink
+                label="Promo Rules"
+                className="signup-promo-link"
+                onNavigate={() => settle(id, false)}
+              />
+            </p>
           )}
           {/* True for any event you are entering BEFORE the off: a scheduled
               one until its clock, and a starts-when-full Sit And Go until its

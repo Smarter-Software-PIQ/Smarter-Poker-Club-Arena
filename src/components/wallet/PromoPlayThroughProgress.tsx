@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
+import { PROMO_FEE_FRESHNESS_NOTE } from '../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
 import { formatWalletChips } from '../../utils/format';
@@ -20,7 +22,13 @@ import {
 } from '../../utils/promoPlayThroughVisibility';
 import './PromoPlayThroughProgress.css';
 
-export function PromoPlayThroughFigure({ summary }: { summary: PromoPlayThroughSummary }) {
+export function PromoPlayThroughFigure({
+  summary,
+  inlineDetails = false,
+}: {
+  summary: PromoPlayThroughSummary;
+  inlineDetails?: boolean;
+}) {
   if (!hasPromoRestrictionDetails(summary)) return null;
   const active = hasActivePromoPlayThrough(summary);
   const percent = activePromoPercent(summary);
@@ -52,28 +60,44 @@ export function PromoPlayThroughFigure({ summary }: { summary: PromoPlayThroughS
           <strong>{percent}%</strong>
         </div>
       )}
-      <PromoPlayThroughHelp>
-        <PromoPlayThroughDetails summary={summary} />
-      </PromoPlayThroughHelp>
+      {inlineDetails ? (
+        <PromoPlayThroughDetails summary={summary} compact />
+      ) : (
+        <PromoPlayThroughHelp>
+          <PromoPlayThroughDetails summary={summary} />
+        </PromoPlayThroughHelp>
+      )}
     </section>
   );
 }
 
-function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary }) {
+function PromoPlayThroughDetails({
+  summary,
+  compact = false,
+}: {
+  summary: PromoPlayThroughSummary;
+  compact?: boolean;
+}) {
   const active = hasActivePromoPlayThrough(summary);
   return (
     <div className="promo-progress__copy">
-      <p>
-        Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After 2×.
-        The Same Fees Count Toward Both Requirements.
-      </p>
-      <p>
-        Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its Play
-        Through; Later Credits Do Not Restart It.
-      </p>
+      {!compact && (
+        <>
+          <p>
+            Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After
+            2×. The Same Fees Count Toward Both Requirements.
+          </p>
+          <p>
+            Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its
+            Play Through; Later Credits Do Not Restart It.
+          </p>
+        </>
+      )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">Promo Play Through</span>
+          <span className="sc-label sc-ink--blue">
+            {compact ? 'Promo Principal (4×)' : 'Promo Play Through'}
+          </span>
           <span>
             {formatWalletChips(summary.fee_progress)} Of {formatWalletChips(summary.fee_target)} In
             Fees
@@ -86,13 +110,14 @@ function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary
       )}
       {hasActivePromoProfit(summary) && (
         <span>
-          Promo Profit Fee Progress: {activePromoProfitPercent(summary)}% ·{' '}
+          {compact ? 'Promo Profit (2×):' : 'Promo Profit Fee Progress:'}{' '}
+          {activePromoProfitPercent(summary)}% ·{' '}
           {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
           {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees ·{' '}
           {formatWalletChips(summary.profit_fee_remaining ?? 0)} To Go
         </span>
       )}
-      {hasPromoWithdrawalRestriction(summary) && (
+      {!compact && hasPromoWithdrawalRestriction(summary) && (
         <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
       )}
       {hasAgentPromoWithdrawalRestriction(summary) &&
@@ -127,6 +152,11 @@ function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary
       {active && summary.next_expiry_at && (
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
+      <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
+      <PromoRulesInlineLink
+        label="View Promo Play-Through Rules"
+        className="promo-progress__rules-link"
+      />
     </div>
   );
 }
@@ -240,9 +270,11 @@ function PlayerSourceReviewDetails({ clubId, userId }: { clubId: string; userId:
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
+  onSummaryChange,
 }: {
   clubId: string | null | undefined;
   cashoutRequested?: boolean;
+  onSummaryChange?: (summary: PromoPlayThroughSummary | null) => void;
 }) {
   const { user } = useAuthUser();
   const { summary, requested, loading, error, reload } = usePromoPlayThrough(
@@ -250,6 +282,9 @@ export function PromoPlayThroughProgress({
     user?.id,
     cashoutRequested
   );
+  useEffect(() => {
+    onSummaryChange?.(summary);
+  }, [summary, onSummaryChange]);
   if (!clubId || !user?.id) return null;
   if (!requested && !cashoutRequested)
     return (

@@ -547,6 +547,7 @@ export default function PlayerStatisticsPage() {
       </div>
       <ArenaWorkspaceHeader
         area="stats"
+        layout="player-management"
         title="Player Performance"
         id="ps-page-title"
         summary="Read Playing Style, Volume, And Club Results Across Any Recorded Game Window. Every Figure Is Measured From Verified Hands."
