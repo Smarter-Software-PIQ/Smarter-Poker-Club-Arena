@@ -215,6 +215,16 @@
   line-height: 1.5;
 }
 
+.cro-eligibility {
+  display: contents;
+}
+
+.cro-promo-link {
+  color: #45adff;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
 .cro-error,
 .cro-success {
   padding: 1cqw 0 0;
