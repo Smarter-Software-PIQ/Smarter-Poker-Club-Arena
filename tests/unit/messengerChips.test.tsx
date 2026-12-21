@@ -1,11 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import MessengerChips from '../../src/components/messenger/dock/MessengerChips';
 import { dockAccount } from '../../src/components/messenger/dock/messengerDock.mjs';
 import { claimReturnWallets } from '../../src/components/wallet/claimReturnWallets';
 import { KINGS_CLUB_UUID } from '../../src/lib/constants';
 
+const events = vi.hoisted(() => new EventTarget());
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: {
+    subscribe(name: string, listener: (event: { payload: unknown }) => void) {
+      const deliver = (event: Event) => listener({ payload: (event as CustomEvent).detail });
+      events.addEventListener(name, deliver);
+      return () => events.removeEventListener(name, deliver);
+    },
+    emit(name: string, detail: unknown) {
+      events.dispatchEvent(new CustomEvent(name, { detail }));
+    },
+  },
+}));
 const viewer = '10000000-0000-4000-8000-000000000001';
 const recipient = '20000000-0000-4000-8000-000000000002';
 const peer = (id = recipient) => ({
@@ -357,4 +370,29 @@ it('keeps the chosen wallet pair and retry ID after a mismatched claim response'
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
   expect(writes[1]).toMatchObject({ p_source: 'player_wallet', p_destination: 'agent_wallet' });
+});
+
+it('refreshes an open chat from the cashier on a matching balance event only', async () => {
+  chips = 15;
+  render(chat());
+  await screen.findByText('15 Chips');
+  chips = 29;
+  const notify = (userId: string, clubId?: string) =>
+    act(async () => {
+      events.dispatchEvent(
+        new CustomEvent('BALANCE_UPDATED', {
+          detail: { source: 'cashier', userId, clubId, amount: 999 },
+        })
+      );
+    });
+  await notify(viewer);
+  await notify(recipient, viewer);
+  expect(screen.getByText('15 Chips')).toBeTruthy();
+  await notify(recipient, KINGS_CLUB_UUID);
+  await screen.findByText('29 Chips');
+  approved = false;
+  await notify(recipient);
+  await screen.findByText('Unavailable');
+  expect(screen.queryByText('29 Chips')).toBeNull();
+  expect(writes).toHaveLength(0);
 });
