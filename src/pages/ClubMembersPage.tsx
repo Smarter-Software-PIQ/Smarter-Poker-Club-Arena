@@ -1957,6 +1957,7 @@ export default function ClubMembersPage() {
       </div>
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
+          key={exportScopeKey}
           seats={liveSeats.seats}
           onWatch={watchTable}
           scope={summary.viewer_role === 'owner' ? 'club' : 'downline'}
