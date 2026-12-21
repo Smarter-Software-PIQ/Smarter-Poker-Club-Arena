@@ -677,6 +677,11 @@ export function BBJRecentHits({
               {gameTag && <span className="bbj-hits__gametype">{gameTag}</span>}
               <span className="bbj-hits__total-label">Total Paid Out</span>
               <span className="bbj-hits__amt">{amountLabel}</span>
+              {recentOnly && clickable && (
+                <span className="bbj-hits__view">
+                  View Hand <span aria-hidden="true">›</span>
+                </span>
+              )}
             </div>
           </div>
         );
@@ -697,7 +702,9 @@ export function BBJRecentHits({
         </button>
       )}
 
-      {onOpenHand && <p className="bbj-hits__hint">Tap A Jackpot For Hands And Payouts.</p>}
+      {!recentOnly && onOpenHand && (
+        <p className="bbj-hits__hint">Tap A Jackpot For Hands And Payouts.</p>
+      )}
     </div>
   );
 }

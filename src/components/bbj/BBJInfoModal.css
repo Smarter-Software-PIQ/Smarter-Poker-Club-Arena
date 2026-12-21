@@ -1,146 +1,141 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   BBJ INFO MODAL - on the spade console (#ClubArenaConsole)
-
-   PAINT WHAT NEVER CHANGES. PRINT WHAT DOES. The chassis is Dan's approved
-   spade master (components/console/SpadeConsole.css): the pool is the
-   engraved title, the tier is the word in the painted pill slot, the stakes
-   line is the subtitle. This file lays the rest on the black glass between
-   the rails: the three pages and the Bad Beat Jackpot | Mini pair as lit
-   words, the "at this table" figures as rows separated by engraved rules (a
-   black cut with a lit edge above it), and CLOSE as the lit word at the
-   foot. Nothing is drawn: no sheet, no pill, no card, no button face. Sizes
-   are cqw against the console. No :hover (tests/no-hover-effects.law.test.ts).
-
-   NO backdrop-filter HERE (2026-08-21). The club lobby already paints
-   fourteen blurred surfaces; a full-viewport blur on top of that re-blurs
-   the whole page on every frame. A flat scrim reads the same and costs one
-   paint. `isolation` keeps the overlay in its own stacking context, and
-   `contain: paint` stops anything inside it invalidating the page behind.
-
-   BadBeatJackpotPage.tsx imports this sheet for the Bad Beat Jackpot | Mini
-   pair (.bbj-modal__tiers) it prints above its own winners list, so those
-   two rules size in px at the base and in cqw only inside the console.
-   ═══════════════════════════════════════════════════════════════════════════ */
-
+/* The jackpot uses the shared SmarterDesign chassis. The mast, controls and
+   scroll pane form a single console. Shared history and rules keep their
+   routed-page layout outside this dialog. */
 .bbj-modal__backdrop {
-  --bbjc-rule: 1px solid #000;
-  --bbjc-rule-lit: inset 0 1px 0 rgb(255 255 255 / 8%);
   position: fixed;
   inset: 0;
   z-index: 1200;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom));
-  overflow-y: auto;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom));
+  overflow: auto;
   overscroll-behavior: contain;
-  background: rgb(2 4 7 / 88%);
+  background: rgb(2 4 7 / 88%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   isolation: isolate;
-  contain: paint;
-  color: #e6e9ee;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   color-scheme: dark;
 }
 
-/* The dialog is the console and nothing else; its name is deliberately not
-   one metallic-popups.css paints a steel shell on. */
 .bbjc {
-  width: min(100%, 560px);
+  position: relative;
+  width: min(100%, 880px);
   min-width: 0;
-  margin: auto 0;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  outline: 0;
-  animation: bbj-modal-up 0.22s ease-out;
-  will-change: transform, opacity;
+  outline: none;
 }
 
-.bbjc:focus-visible {
-  outline: 0;
+.bbjc .bbjc__console.sc.sc--sd.sc--sd {
+  --sc-max: 880px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(
+    880px,
+    calc(100dvh - max(6px, env(safe-area-inset-top)) - max(6px, env(safe-area-inset-bottom)))
+  );
+  height: 880px;
+  gap: 0;
+  padding: 8px;
+  font-family: Inter, system-ui, sans-serif;
 }
 
-@keyframes bbj-modal-up {
-  from {
-    transform: translateY(16px);
-    opacity: 0;
-  }
-
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__head {
+  min-height: 148px;
+  align-items: center;
+  isolation: isolate;
+  gap: 0;
+  padding: 20px 96px 20px clamp(12px, 4cqw, 36px);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bbjc {
-    animation: none;
-  }
+.bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__head::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: auto;
+  height: auto;
+  background:
+    linear-gradient(90deg, #070f1d 0%, rgb(7 15 29 / 80%) 35%, transparent 78%),
+    url('../lobby/console-art/bbj-mast.webp') right 49% / auto 210% no-repeat;
+  background-color: #070f1d;
 }
 
-.bbjc__console {
-  filter: drop-shadow(0 18px 34px rgb(0 0 0 / 85%));
+.bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__head::after {
+  content: '';
+  order: -1;
+  flex: 0 0 auto;
+  width: clamp(44px, 11cqw, 88px);
+  aspect-ratio: 1;
+  margin-inline-end: clamp(10px, 2cqw, 18px);
+  background: url('../lobby/console-art/cash-spade.webp') center / contain no-repeat;
 }
 
-.bbjc .sc__title,
-.bbjc .sc__eyebrow,
-.bbjc .sc__subtitle,
-.bbjc .sc__pill {
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
+.bbjc .bbjc__console.sc.sc--sd.sc--sd .sc-sd__lettering {
+  gap: 4px;
+  padding: 0;
 }
 
-/* The header follows the row: a flat mini reads as a smaller figure than
-   the pool. */
-.bbj-modal__amount--mini .sc__title {
-  font-size: 5.8cqw;
-}
-
-/* ── The three pages: lit words on the glass ────────────────────────────── */
-
-.bbj-modal__tabs {
-  display: flex;
-  gap: 2cqw;
-  justify-content: space-between;
-}
-
-/* Three words across 79% of the console: the longest, QUALIFYING HANDS, is
-   what sets the size, so the row is measured against it at 393px. */
-.bbj-modal__tab {
-  appearance: none;
-  flex: 0 1 auto;
-  min-width: 0;
-  min-height: 44px;
-  margin: 0;
-  padding: 1.6cqw 0;
-  border: 0;
-  background: transparent;
-  color: #9aa5b3;
+.bbjc .bbjc__console.sc.sc--sd.sc--sd .sc__eyebrow {
+  color: #f1f5fc;
   font:
-    800 3.1cqw/1 'Roboto Condensed',
-    Inter,
+    800 clamp(16px, 3.75cqw, 26px)/1.1 Inter,
     system-ui,
     sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  white-space: normal;
+  letter-spacing: -0.025em;
+}
+
+.bbjc .bbjc__console.sc.sc--sd.sc--sd .sc__title {
+  color: #d9f3ff;
+  font:
+    800 clamp(27px, 6.3cqw, 54px)/1 Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.bbjc.bbj-modal__amount--mini .bbjc__console.sc.sc--sd.sc--sd .sc__title {
+  font-size: clamp(22px, 5cqw, 40px);
+}
+
+.bbjc .bbjc__console.sc.sc--sd.sc--sd .sc__close {
+  position: absolute;
+  inset: 4px 4px auto auto;
+}
+
+.bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__body {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: 0 clamp(6px, 2cqw, 18px);
+  gap: 0;
+}
+
+.bbj-modal__help {
+  position: absolute;
+  top: 13px;
+  right: 57px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   cursor: pointer;
-  touch-action: manipulation;
-  text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
 }
 
-.bbj-modal__tab.is-active {
-  color: #f4f7fb;
-  text-shadow:
-    0 0 1cqw rgb(140 210 255 / 90%),
-    0 0.25cqw 0 rgb(0 0 0 / 70%);
+.bbj-modal__tabs {
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px 0;
 }
 
-/* THE SECOND ROW (Dan 2026-09-11): Bad Beat Jackpot | Mini. Smaller and
-   quieter than the three page tabs on purpose - "shouldn't be a main
-   feature" - a pair of small lit words under the pages rather than a
-   fourth page beside them. Base sizes in px for the jackpot page. */
 .bbj-modal__tiers {
   display: flex;
   gap: 8px;
@@ -177,216 +172,356 @@
     0 1px 2px rgb(0 0 0 / 85%);
 }
 
-.bbjc .bbj-modal__tiers {
-  gap: 2cqw;
-  padding-top: 2cqw;
-}
-
-.bbjc .bbj-modal__tier {
-  padding: 1.6cqw 2cqw;
-  font-size: 2.9cqw;
-}
-
-.bbj-modal__tab:active,
-.bbj-modal__tier:active,
-.bbjc-word:active {
-  filter: brightness(1.25);
-}
-
-.bbj-modal__tab:focus-visible,
-.bbj-modal__tier:focus-visible,
-.bbjc-word:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 2px;
-}
-
-/* metallic-popups.css bevels every button inside a dialog with !important
-   at 0,0,1 and paints steel hardware on anything labelled Close. Lit words
-   paint nothing: the longhands are restated at 0,2,1 or more. */
-[role='dialog'] .bbj-modal__tab.bbj-modal__tab,
-[role='dialog'] .bbj-modal__tier.bbj-modal__tier,
-[role='dialog'] .bbjc-word.bbjc-word {
+.bbjc .bbj-modal__tabs > .bbj-modal__tab {
   min-width: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  transform: none !important;
 }
 
-[role='dialog'] .bbjc-word.bbjc-word {
-  color: #f4f7fb !important;
+.bbjc .bbj-modal__tiers {
+  grid-row: 2;
+  gap: 5px;
+  padding: 0 0 8px;
+  border: 0;
 }
 
-/* ── The page: printed on the glass under an engraved rule ──────────────── */
+.bbjc .bbj-modal__tiers > .bbj-modal__tier {
+  flex: 0 1 auto;
+  padding-inline: 14px;
+}
+
+.bbjc
+  :is(.bbj-modal__tab, .bbj-modal__tier, .bbj-modal__help, .bbjc-word, .bbjhd__back):focus-visible,
+.bbj-modal__body:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: -2px;
+}
+
+.bbjc :is(.bbj-modal__tab, .bbj-modal__tier, .bbj-modal__help, .bbjc-word, .bbjhd__back):active {
+  filter: brightness(0.86);
+}
 
 .bbj-modal__body {
-  padding-top: 2.6cqw;
-  border-top: var(--bbjc-rule);
-  box-shadow: var(--bbjc-rule-lit);
+  grid-row: 3;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 2px;
+  border-top: 1px solid #263e56;
+  scrollbar-width: thin;
+  scrollbar-color: #466482 transparent;
 }
 
-.bbj-modal__body:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 2px;
+.bbj-modal__section-title {
+  margin: 0 0 10px;
+  color: #f1f5fc;
+  font:
+    750 17px/1.2 Inter,
+    system-ui,
+    sans-serif;
 }
 
-.bbj-modal__rules {
+.bbjc__actions {
+  grid-row: 4;
   display: flex;
-  flex-direction: column;
-  gap: 3cqw;
+  justify-content: flex-end;
+  padding-top: 5px;
+  border-top: 1px solid #263e56;
 }
 
-/* "At this table" - the summary above the full tables, as rows. */
-.bbj-modal__here {
+.bbjc .bbjc-word,
+.bbjc .bbjhd__back {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 14px;
+  border: 4px solid transparent !important;
+  border-image: var(--sd-stat) 11 / 5px stretch !important;
+  border-radius: 0 !important;
+  background: var(--sd-panel) !important;
+  box-shadow: none !important;
+  color: #e4edf7 !important;
+  font:
+    700 13px/1.2 Inter,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+.bbjc .bbjhd__back {
+  padding: 0;
+  font-size: 20px;
+}
+
+.bbj-modal__rules,
+.bbj-modal__here,
+.bbj-modal__split {
   display: grid;
-  gap: 1.2cqw;
-  padding-bottom: 2.6cqw;
-  border-bottom: var(--bbjc-rule);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 8%);
+  gap: 10px;
+}
+
+.bbj-modal__here,
+.bbj-modal__split-row,
+.bbjc .bbj-qh__block,
+.bbjc .bbjhd__meta {
+  padding: 10px;
+  border: 1px solid transparent;
+  border-image: url('../lobby/console-art/chrome-row.webp') 13 / 6px stretch;
+  border-radius: 0;
+  background: var(--sd-panel);
+  box-shadow: none;
 }
 
 .bbj-modal__rule-label {
-  display: block;
-  color: #45adff;
-  font-size: 2.7cqw;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: none;
-  text-shadow: 0 0 0.9cqw rgb(49 168 255 / 60%);
+  color: #8bdcff;
+  font-weight: 750;
 }
 
-.bbj-modal__rule-text {
+.bbj-modal__rule-text,
+.bbj-modal__rule-sub,
+.bbj-modal__fineprint {
   margin: 0;
-  color: #d7dee7;
-  font:
-    500 3.7cqw/1.5 Inter,
-    system-ui,
-    sans-serif;
-  text-shadow: 0 0.2cqw 0.3cqw rgb(0 0 0 / 80%);
-}
-
-.bbj-modal__rule-text strong {
-  color: #e4e7ec;
-  font-weight: 800;
-}
-
-.bbj-modal__rule-sub {
-  margin: 0;
-  color: #9aa5b3;
-  font:
-    500 3.1cqw/1.4 Inter,
-    system-ui,
-    sans-serif;
-}
-
-.bbj-modal__split {
-  display: grid;
-  margin-top: 1.4cqw;
+  color: #dce5ef;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .bbj-modal__split-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 2.4cqw;
-  padding: 1.8cqw 0;
-  border-top: var(--bbjc-rule);
-  box-shadow: var(--bbjc-rule-lit);
-  color: #45adff;
-  font-size: 2.9cqw;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: none;
+  gap: 6px 12px;
+  color: #dce5ef;
+  font-size: 13px;
 }
 
 .bbj-modal__split-row span:last-child {
-  color: #e4e7ec;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  white-space: nowrap;
+  color: #f1f5fc;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
 
-.bbj-modal__fineprint {
-  margin: 0;
-  color: #9aa5b3;
-  font:
-    500 2.9cqw/1.5 Inter,
-    system-ui,
-    sans-serif;
+.bbjc :is(.bbj-basic, .bbj-qh, .bbj-hits) {
+  gap: 8px;
 }
 
-/* ── The lit word at the foot: CLOSE ────────────────────────────────────── */
-
-.bbjc__actions {
-  display: flex;
-  justify-content: center;
-  padding-top: 2.6cqw;
-  border-top: var(--bbjc-rule);
-  box-shadow: var(--bbjc-rule-lit);
+.bbjc
+  :is(
+    .bbj-basic__rules,
+    .bbj-basic__note,
+    .bbj-basic__stale,
+    .bbj-qh__intro,
+    .bbj-qh__note,
+    .bbj-hits__examplenote
+  ) {
+  font-size: 13px;
+  line-height: 1.5;
+  text-shadow: none;
 }
 
-.bbjc-word {
-  appearance: none;
-  min-height: 44px;
-  margin: 0;
-  padding: 1.6cqw 4cqw;
-  border: 0;
-  background: transparent;
-  font:
-    800 3.6cqw/1 'Roboto Condensed',
-    Inter,
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.14em;
+.bbjc :is(.bbj-basic__table th, .bbj-basic__table td) {
+  padding: 8px 4px;
+  border-color: #263e56;
+  box-shadow: none;
+  font-size: 12px;
+  letter-spacing: normal;
   text-transform: none;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
+  text-shadow: none;
+  white-space: normal;
 }
 
-/* The popup header prints on the centre axis beneath the spade. The former
-   tier plate is covered with an unpainted glass crop from the same master. */
-.bbjc__console .sc__head::before {
-  content: '';
-  position: absolute;
-  left: 60%;
-  top: 43%;
-  width: 32%;
-  height: 48%;
-  background: url('/assets/club-buttons/console/spade-console-v1/top.png') 14.7% 82.7% / 312.5%
-    208.3% no-repeat;
-  mask-image:
-    linear-gradient(to right, transparent, #000 7%, #000 93%, transparent),
-    linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent);
-  mask-composite: intersect;
+.bbjc .bbj-basic__table thead {
+  background: #14263a;
 }
 
-.bbjc__console .sc__eyebrow {
-  justify-items: center;
-  left: 15% !important;
-  top: 47% !important;
-  width: 70% !important;
-  height: 12% !important;
-  text-align: center;
+.bbjc
+  :is(
+    .bbj-basic__tier,
+    .bbj-basic__here,
+    .bbj-basic__pcts,
+    .bbj-basic__subhead,
+    .bbj-basic__blinds,
+    .bbj-basic__fee,
+    .bbj-basic__today
+  ) {
+  font-size: 12px;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.bbjc__console .sc__title {
-  justify-items: center;
-  left: 15% !important;
-  top: 58% !important;
-  width: 70% !important;
-  height: 26% !important;
-  text-align: center;
+.bbjc .bbj-qh__block {
+  margin-bottom: 6px;
+  gap: 5px;
 }
 
-.bbjc__console .sc__subtitle {
-  justify-items: center;
-  left: 15% !important;
-  top: 84% !important;
-  width: 70% !important;
-  height: 12% !important;
-  text-align: center;
+.bbjc :is(.bbj-qh__games, .bbj-hits__name) {
+  font:
+    800 16px/1.2 Inter,
+    system-ui,
+    sans-serif;
+  text-shadow: none;
+}
+
+.bbjc :is(.bbj-qh__minimum, .bbj-qh__here, .bbj-qh__label, .bbj-hits__caption) {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  text-shadow: none;
+}
+
+.bbjc .bbj-qh__cards {
+  gap: 4px;
+}
+
+.bbjc .bbj-hits__row {
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-areas: 'avatar who right' 'hand hand hand';
+  gap: 10px;
+  padding: 8px 14px 12px;
+  border: 1px solid transparent;
+  border-image: url('../lobby/console-art/chrome-row.webp') 13 / 6px stretch;
+  background: var(--sd-panel);
+  box-shadow: none;
+}
+
+.bbjc .bbj-hits__row.is-you {
+  border-image-source: var(--sd-active);
+}
+
+.bbjc .bbj-hits__row.is-clickable:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: -2px;
+}
+
+.bbjc .bbj-hits__right {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'game' 'label' 'amount' 'view';
+  gap: 2px;
+  justify-items: end;
+}
+
+.bbjc .bbj-hits__who {
+  gap: 4px;
+}
+
+.bbjc .bbj-hits__name {
+  gap: 4px 8px;
+}
+
+.bbjc .bbj-hits__amt {
+  color: #c8ffd2;
+  font:
+    800 clamp(16px, 3.35cqw, 28px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+  text-shadow: none;
+}
+
+.bbjc .bbj-hits__share {
+  font-size: 14px;
+  text-shadow: none;
+}
+
+.bbjc
+  :is(
+    .bbj-hits__id,
+    .bbj-hits__when,
+    .bbj-hits__handname,
+    .bbj-hits__total-label,
+    .bbj-hits__hand-label,
+    .bbj-hits__hole-name,
+    .bbj-hits__gametype
+  ) {
+  color: #b6c8d8;
+  font-size: 12px;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: normal;
+}
+
+.bbjc .bbj-hits__gametype {
+  color: #8bdcff;
+  font-weight: 750;
+}
+
+.bbjc .bbj-hits__hand--versus {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'bad vs winner board';
+  gap: 8px;
+  padding: 10px 0 2px;
+  border-top: 1px solid #263e56;
+}
+
+.bbjc :is(.bbj-hits__hole, .bbj-hits__board, .bbj-hits__cards) {
+  gap: 3px;
+}
+
+.bbjc .bbj-hits__cards {
+  width: 100%;
+}
+
+.bbjc .bbj-hits__cards .card-image {
+  flex-basis: 32px;
+}
+
+.bbjc .bbj-hits__vs {
+  color: #a4c2db;
+  font-size: 11px;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+
+.bbjc .bbj-hits__empty {
+  font-size: 14px;
+}
+
+.bbjc .bbj-hits__skeleton {
+  min-height: 100px;
+}
+
+@container (max-width: 620px) {
+  .bbjc .bbj-hits__hand--versus {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas: 'bad vs winner' 'board board board';
+  }
+}
+
+@container (max-width: 350px) {
+  .bbjc .bbj-hits__row {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    padding-inline: 9px;
+    gap: 7px;
+  }
+
+  .bbjc .bbj-hits__avatar {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+@media (max-width: 540px), (max-height: 560px) {
+  .bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__head {
+    min-height: 112px;
+    padding: 40px 10px 12px;
+  }
+
+  .bbjc .bbjc__console.sc.sc--sd.sc--sd > .sc__head::before {
+    background-position: right 49%;
+    background-size:
+      auto,
+      auto 100%;
+  }
+
+  .bbjc .bbjc__console.sc.sc--sd > .sc__body .bbj-modal__tab[role='tab'] {
+    padding-inline: 2px;
+    font-size: clamp(12px, 3.4cqw, 14px);
+  }
+}
+
+@media (max-height: 420px) {
+  .bbjc .bbjc__console.sc.sc--sd.sc--sd {
+    display: block;
+    overflow-y: auto;
+  }
 }
