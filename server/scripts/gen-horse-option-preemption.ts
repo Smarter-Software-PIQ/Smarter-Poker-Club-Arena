@@ -4,6 +4,7 @@
  * [--check] (--check writes nothing and exits 1 when the record is not what the source says, printing why).
  * Method: src/testing/horseOptionDecisionChains.ts. Law: src/engine/aHorseOptionsOnOneDecisionDeclareTheirOrder.law.test.ts.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -46,6 +47,8 @@ if (process.argv.includes('--check')) {
   process.exit(p.length ? 1 : 0);
 }
 writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+// the repository's formatter, so the commit hook (prettier on staged json) leaves the generated file as it is
+execFileSync('npx', ['prettier', '--write', PREEMPTION_RECORD], { cwd: root, stdio: 'ignore' });
 const left = recordProblems(next, chains, readSource);
 console.log(
   `${PREEMPTION_RECORD}: ${chains.length} chains from ${calls} receipt calls (${dynamic} with a forwarded key)`
