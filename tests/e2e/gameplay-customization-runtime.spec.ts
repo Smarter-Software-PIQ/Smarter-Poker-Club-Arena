@@ -46,6 +46,7 @@ import {
   createTemporaryCustomizationAccount,
   readServiceRows,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   withCauses,
   type CustomizationCertificationEnvironment,
   type TemporaryCustomizationAccount,
@@ -1445,6 +1446,7 @@ test.describe('published hero showdown celebrations', () => {
     };
 
     try {
+      await requireMembershipWindow(environment);
       await test.step(
         'verify the served hero celebration with local hand events',
         async () => {
@@ -1638,6 +1640,7 @@ test.describe('production routed gameplay customization', () => {
     const cleanupFailures: unknown[] = [];
 
     try {
+      await requireMembershipWindow(environment);
       account = await createTemporaryCustomizationAccount(environment, 'gameplay-runtime', 0);
       notesOpponent = await createTemporaryCustomizationAccount(environment, 'gameplay-notes', 0);
       VILLAIN_ID = notesOpponent.id;
