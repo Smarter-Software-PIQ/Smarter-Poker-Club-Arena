@@ -8,6 +8,7 @@
  * chips or 35-chip tournament ticket right inside the Club Arena lobby.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import styles from './KingsClubLobbyOfferStrip.module.css';
@@ -382,12 +383,12 @@ export default function KingsClubLobbyOfferStrip({
             statusData.emailVerified &&
             !statusData.needsAlias &&
             statusData.needsClubJoin && (
-              <a
-                href={`/hub/club-arena/invite/${KINGS_CLUB_UUID}?i=ZG9YGMZ`}
+              <Link
+                to={`/invite/${KINGS_CLUB_UUID}?i=ZG9YGMZ`}
                 className={`${styles.primaryBtn} ${isTicket ? '' : styles.primaryBtnEmerald}`}
               >
                 Join KINGS CLUB
-              </a>
+              </Link>
             )}
           <button
             type="button"
