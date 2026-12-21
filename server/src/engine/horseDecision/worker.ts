@@ -20,6 +20,7 @@ import {
   defaultHorseDecisionWorkerDependencies,
   liveStyleEvidenceArming,
   liveEntryReadFloorArming,
+  entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
@@ -104,11 +105,10 @@ if (!isMainThread && parentPort) {
     () => undefined,
     0
   );
-  // observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the same peek for the entry-read floor's boot seed.
-  liveEntryReadFloorArming.useSwitchProbe(
-    () =>
-      styleEvidenceSwitchPeek.refresh(performance.now())
-        .observerEntryReadsTheFloorRecordWindowed === 'on'
+  // observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the same peek for the entry-read floor's boot seed,
+  // armed by it or by preflopRaiseReadsTheFloorRecordWindowed (the same floor's pfr window; BARS-B2 R1).
+  liveEntryReadFloorArming.useSwitchProbe(() =>
+    entryReadFloorArmedBy(styleEvidenceSwitchPeek.refresh(performance.now()))
   );
   liveStyleEvidenceArming.useSwitchProbe(
     () =>

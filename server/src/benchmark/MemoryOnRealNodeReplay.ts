@@ -73,6 +73,7 @@ import type {
 import type { ReplayEntryReadFloor } from './ReplayEntryReadFloor.js';
 import { HorseMind } from '../engine/HorseMind.js';
 import { takeEntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
+import { takeFloorPfrRead } from '../engine/horseDecision/floorPfrReadReceipt.js';
 import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
 import {
   clearDecisionHud,
@@ -541,6 +542,9 @@ export interface ReplayLine {
    *  window and whether any of the three reads differs from the replay memory's own (the change marker, bar B8) */
   entryFloorLearned?: number;
   entryFloor?: Record<string, { players: number; differs: boolean }>;
+  /** preflopRaiseReadsTheFloorRecordWindowed: for each arm that read the floor's pfr windows, the players with a window
+   *  and whether the pfr rate differs from the replay memory's own (the change marker, BARS-B2 B8) */
+  floorPfr?: Record<string, { players: number; differs: boolean }>;
   styleEvidence?: Record<string, { differs: Record<string, boolean>; asOfComplete: boolean }>;
   arms?: Record<
     string,
@@ -777,17 +781,42 @@ export function replayJob(
           takeEntryFloorRead();
           (line.entryFloor ??= {})[arm] = { players: entryArm.size, differs };
         }
+        // preflopRaiseReadsTheFloorRecordWindowed: an arm with that option on reads the same floor's pfr windows as of
+        // the decision, in their own map (each option's reads act only under its own switch).
+        const pfrArm =
+          entryFloor && history && set.preflopRaiseReadsTheFloorRecordWindowed === 'on'
+            ? entryFloor.pfrViewFor(
+                (st.gs as unknown as { players: Array<{ user_id: string }> }).players.map(
+                  (p) => p.user_id
+                ),
+                hand.variant,
+                st.pn.mode === 'cash' ? 'cash' : 'tournament',
+                t!
+              )
+            : null;
+        if (pfrArm && history) {
+          const ids = (st.gs as unknown as { players: Array<{ user_id: string }> }).players.map(
+            (p) => p.user_id
+          );
+          const differs = HorseMind.runInSandbox(
+            { ...history.sandbox, floorPfrReads: pfrArm },
+            () => HorseMind.floorPfrReadDiffersFor(ids)
+          );
+          takeFloorPfrRead();
+          (line.floorPfr ??= {})[arm] = { players: pfrArm.size, differs };
+        }
         const armSandbox = history
           ? {
               ...history.sandbox,
               ...(styleArm ? { styleMaps: styleArm.maps } : {}),
               ...(entryArm ? { entryFloorReads: entryArm } : {}),
+              ...(pfrArm ? { floorPfrReads: pfrArm } : {}),
             }
           : null;
         try {
           r = history
             ? replayAtWithMemory(
-                styleArm || entryArm ? { sandbox: armSandbox! } : history,
+                styleArm || entryArm || pfrArm ? { sandbox: armSandbox! } : history,
                 st,
                 prof,
                 opts.seeds,

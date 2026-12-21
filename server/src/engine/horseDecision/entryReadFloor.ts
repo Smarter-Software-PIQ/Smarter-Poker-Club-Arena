@@ -14,14 +14,14 @@
  *
  * WHAT. One floor per worker, a function of the hands the floor completed and never of the worker or its boot time:
  *  - every completed hand is filed exactly once (keyed by its hand key; own tables and mirrored hands through the
- *    worker's completed-hand learner, the boot seed's hands through the same learner) as that hand's DELTA of six
- *    counters per player, computed by the engine's own observer learning (HorseMind.observe on
+ *    worker's completed-hand learner, the boot seed's hands through the same learner) as that hand's DELTA of the
+ *    ENTRY_READ_FLOOR_FIELDS counters per player, computed by the engine's own observer learning (HorseMind.observe on
  *    completedHandActionsForMind, as observerReads.learnPublic) in a fresh throwaway sandbox;
  *  - kept per player x game variant x format: the newest ENTRY_READ_FLOOR_HANDS hands within ENTRY_READ_FLOOR_WINDOW_MS;
  *  - a decision is handed, for each seated player, the window sums AS OF its own time (hands whose last action is later
  *    than the decision, or 24 h older, are left out): never the floor itself, never added to the entry's counters.
- * The floor learns, and its seed read runs, only while the option is switched on (EntryReadFloorArming below); off it
- * holds nothing. Nothing here awaits, reads a database, sets a timer or keys on person vs Horse.
+ * The floor learns, and its seed read runs, only while the option (or preflopRaiseReadsTheFloorRecordWindowed, which
+ * reads the same floor's pfr window, BARS-B2) is switched on (EntryReadFloorArming below); both off it holds nothing. Nothing here awaits, reads a database, sets a timer or keys on person vs Horse.
  */
 import { HorseMind, type ReadScope } from '../HorseMind.js';
 import { withBrainTelemetrySuspended } from '../BrainTelemetry.js';
@@ -29,6 +29,7 @@ import { bettingStructureFor } from '../BettingStructure.js';
 import type { MemoryMode } from '../HorseOpponentMemory.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
 import type { EntryFloorRead } from './entryReadFloorReceipt.js';
+import type { FloorPfrRead } from './floorPfrReadReceipt.js';
 
 /** One completed hand as the floor files it (a subset of the completed-hand observation; the boot rows give the same). */
 export interface EntryReadFloorHand {
@@ -54,7 +55,8 @@ function lastActionMsOf(actions: EntryReadFloorHand['actions']): number | null {
   return last > 0 ? last : null;
 }
 
-/** The six counters a hand's delta carries, in this order (OpponentStats field names). */
+/** The counters a hand's delta carries, in this order (OpponentStats field names). The first six are
+ *  observerEntryReadsTheFloorRecordWindowed's; `pfr` (appended, never reordered) is preflopRaiseReadsTheFloorRecordWindowed's. */
 export const ENTRY_READ_FLOOR_FIELDS = [
   'hands',
   'vpip',
@@ -62,6 +64,7 @@ export const ENTRY_READ_FLOOR_FIELDS = [
   'facedAggr',
   'ctBets',
   'ctProbes',
+  'pfr',
 ] as const;
 const W = ENTRY_READ_FLOOR_FIELDS.length;
 /** Hands kept per player x game x format (the probe window, the widest). */
@@ -72,6 +75,8 @@ export const ENTRY_READ_FLOOR_WINDOW_MS = 24 * 3_600_000;
 export const ENTRY_READ_FOLD_WINDOW_HANDS = 100;
 export const ENTRY_READ_VPIP_WINDOW_HANDS = 100;
 export const ENTRY_READ_PROBE_WINDOW_HANDS = 400;
+/** preflopRaiseReadsTheFloorRecordWindowed: the pfr rate's window, the newest 400 within 24 h (readsB2-24 step 1, held-out). */
+export const FLOOR_PFR_WINDOW_HANDS = 400;
 /** Player x game x format rows kept; the least recently filed row is shed past it (counted). */
 export const ENTRY_READ_FLOOR_MAX_ROWS = 16_384;
 /** Hand keys remembered so a hand is filed once (the 60,000-hand seed and the live tail). */
@@ -276,14 +281,46 @@ export class HorseEntryReadFloor {
     }
     return out;
   }
+  /**
+   * preflopRaiseReadsTheFloorRecordWindowed (BARS-B2 R2): each player's pfr window (the newest FLOOR_PFR_WINDOW_HANDS
+   * hands within 24 h) as of `decisionTimeMs`, by the same as-of cut as view(). A detached object per player; a player
+   * the floor holds nothing on in the window is absent. Reads only.
+   */
+  pfrView(
+    userIds: readonly string[],
+    variant: string | null | undefined,
+    mode: MemoryMode,
+    decisionTimeMs: number
+  ): Map<string, FloorPfrRead> {
+    const out = new Map<string, FloorPfrRead>();
+    const v = String(variant ?? '');
+    if (!v || !Number.isFinite(decisionTimeMs)) return out;
+    const PFR = ENTRY_READ_FLOOR_FIELDS.indexOf('pfr');
+    for (const userId of userIds) {
+      if (typeof userId !== 'string' || !userId || out.has(userId)) continue;
+      const row = this.rows.get(rowKey(userId, v, mode));
+      if (!row) continue;
+      const hi = upper(row.at, decisionTimeMs);
+      const lo = lower(row.at, decisionTimeMs - ENTRY_READ_FLOOR_WINDOW_MS);
+      if (hi <= lo) continue;
+      const read: FloorPfrRead = { hands: 0, pfr: 0 };
+      for (let i = Math.max(lo, hi - FLOOR_PFR_WINDOW_HANDS); i < hi; i++) {
+        read.hands += row.d[i * W]!;
+        read.pfr += row.d[i * W + PFR]!;
+      }
+      out.set(userId, read);
+    }
+    return out;
+  }
 }
 
 /** This process's entry-read floor. */
 export const liveEntryReadFloor = new HorseEntryReadFloor();
 
 /**
- * The floor learns, and its seed read runs, ONLY WHILE THE OPTION IS SWITCHED ON (the no-ungated-load rule of Half A,
- * lead-23 2026-12-18): the runtime sets it from the live switch at every job, the boot peeks the switch through its own
+ * The floor learns, and its seed read runs, ONLY WHILE ONE OF ITS OPTIONS IS SWITCHED ON (observerEntryReadsTheFloorRecordWindowed
+ * or preflopRaiseReadsTheFloorRecordWindowed; the no-ungated-load rule of Half A, lead-23 2026-12-18): the runtime sets it from
+ * the live switches at every job, the boot peeks the switch through its own
  * holder. Disarming clears the floor; an arming after READY seeds then (decisions read today's values until seeded).
  */
 export class EntryReadFloorArming {

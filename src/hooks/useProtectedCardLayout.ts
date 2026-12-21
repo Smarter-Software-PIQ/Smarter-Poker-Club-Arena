@@ -1006,7 +1006,21 @@ export function useProtectedCardLayout(
           plateTop: number;
         }[] = [];
         for (const pod of topPods()) {
-          if (settled.current.pods.has(pod)) continue;
+          const retained = settled.current.pods.get(pod);
+          if (retained !== undefined) {
+            // A chair can empty and refill without changing the ring or hand.
+            // Its first plate measurement can still be transient. Measure the
+            // unshifted box again on the existing rail pass, without moving
+            // the pod to measure it or applying its old translation twice.
+            if (!desktopStage && railRule && stationIsOnTheTopRail(parseFloat(pod.style.top))) {
+              const plate = pod.querySelector('.seat__info')?.getBoundingClientRect();
+              if (plate && plate.height > 0) {
+                const shift = Number(retained);
+                placed.push({ pod, shift, floor: shift, plateTop: plate.top - shift * scale });
+              }
+            }
+            continue;
+          }
           const avatar = pod.querySelector<HTMLImageElement>('.seat__avatar-img');
           const image = avatar ? restingAvatarBox(avatar, scale) : null;
           if (image && image.height > 0) {
@@ -1110,6 +1124,13 @@ export function useProtectedCardLayout(
               scale,
               rest: railRest,
             });
+            // A DOMRect round trip can change the last serialized digit of
+            // translate even on a stationary chair. Keep the exact placement
+            // below one Blink/WebKit layout unit (1/64 of a CSS pixel).
+            const previous = settled.current.pods.get(entry.pod);
+            if (previous !== undefined && Math.abs(entry.shift - Number(previous)) < 1 / 64) {
+              entry.shift = Number(previous);
+            }
             continue;
           }
           if (sixMax) continue;

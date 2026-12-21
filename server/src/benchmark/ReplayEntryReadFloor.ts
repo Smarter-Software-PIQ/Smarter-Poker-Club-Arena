@@ -10,6 +10,7 @@
  */
 import { HorseEntryReadFloor } from '../engine/horseDecision/entryReadFloor.js';
 import type { EntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
+import type { FloorPfrRead } from '../engine/horseDecision/floorPfrReadReceipt.js';
 import type { MemoryMode } from '../engine/HorseOpponentMemory.js';
 import { styleEvidenceHandOfRow } from '../services/HorseExploitHydrator.js';
 import type { FloorHandRow } from './ReplayStyleEvidenceArms.js';
@@ -66,5 +67,14 @@ export class ReplayEntryReadFloor {
     atMs: number
   ): Map<string, EntryFloorRead> {
     return this.floor.view(userIds, variant, mode, atMs);
+  }
+  /** preflopRaiseReadsTheFloorRecordWindowed: the same floor's pfr windows as of the decision (BARS-B2 R2). */
+  pfrViewFor(
+    userIds: readonly string[],
+    variant: string,
+    mode: MemoryMode,
+    atMs: number
+  ): Map<string, FloorPfrRead> {
+    return this.floor.pfrView(userIds, variant, mode, atMs);
   }
 }
