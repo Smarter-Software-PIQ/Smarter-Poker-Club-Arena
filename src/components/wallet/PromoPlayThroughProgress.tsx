@@ -20,7 +20,13 @@ import {
 } from '../../utils/promoPlayThroughVisibility';
 import './PromoPlayThroughProgress.css';
 
-export function PromoPlayThroughFigure({ summary }: { summary: PromoPlayThroughSummary }) {
+export function PromoPlayThroughFigure({
+  summary,
+  inlineDetails = false,
+}: {
+  summary: PromoPlayThroughSummary;
+  inlineDetails?: boolean;
+}) {
   if (!hasPromoRestrictionDetails(summary)) return null;
   const active = hasActivePromoPlayThrough(summary);
   const percent = activePromoPercent(summary);
@@ -52,28 +58,44 @@ export function PromoPlayThroughFigure({ summary }: { summary: PromoPlayThroughS
           <strong>{percent}%</strong>
         </div>
       )}
-      <PromoPlayThroughHelp>
-        <PromoPlayThroughDetails summary={summary} />
-      </PromoPlayThroughHelp>
+      {inlineDetails ? (
+        <PromoPlayThroughDetails summary={summary} compact />
+      ) : (
+        <PromoPlayThroughHelp>
+          <PromoPlayThroughDetails summary={summary} />
+        </PromoPlayThroughHelp>
+      )}
     </section>
   );
 }
 
-function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary }) {
+function PromoPlayThroughDetails({
+  summary,
+  compact = false,
+}: {
+  summary: PromoPlayThroughSummary;
+  compact?: boolean;
+}) {
   const active = hasActivePromoPlayThrough(summary);
   return (
     <div className="promo-progress__copy">
-      <p>
-        Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After 2×.
-        The Same Fees Count Toward Both Requirements.
-      </p>
-      <p>
-        Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its Play
-        Through; Later Credits Do Not Restart It.
-      </p>
+      {!compact && (
+        <>
+          <p>
+            Promo Principal Unlocks After 4× Its Original Amount In Fees. Promo Profits Unlock After
+            2×. The Same Fees Count Toward Both Requirements.
+          </p>
+          <p>
+            Your Own Funds And Rakeback Remain Withdrawable. A Fully Lost Promo Balance Ends Its
+            Play Through; Later Credits Do Not Restart It.
+          </p>
+        </>
+      )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">Promo Play Through</span>
+          <span className="sc-label sc-ink--blue">
+            {compact ? 'Promo Principal (4×)' : 'Promo Play Through'}
+          </span>
           <span>
             {formatWalletChips(summary.fee_progress)} Of {formatWalletChips(summary.fee_target)} In
             Fees
@@ -86,13 +108,14 @@ function PromoPlayThroughDetails({ summary }: { summary: PromoPlayThroughSummary
       )}
       {hasActivePromoProfit(summary) && (
         <span>
-          Promo Profit Fee Progress: {activePromoProfitPercent(summary)}% ·{' '}
+          {compact ? 'Promo Profit (2×):' : 'Promo Profit Fee Progress:'}{' '}
+          {activePromoProfitPercent(summary)}% ·{' '}
           {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
           {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees ·{' '}
           {formatWalletChips(summary.profit_fee_remaining ?? 0)} To Go
         </span>
       )}
-      {hasPromoWithdrawalRestriction(summary) && (
+      {!compact && hasPromoWithdrawalRestriction(summary) && (
         <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
       )}
       {hasAgentPromoWithdrawalRestriction(summary) &&
