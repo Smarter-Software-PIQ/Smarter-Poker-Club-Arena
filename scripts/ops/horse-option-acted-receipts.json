@@ -27,7 +27,8 @@
       "source": "ledger",
       "keys": [
         "style_raise_respect_changed_action_seen",
-        "style_raise_respect_receipt_picked_seen"
+        "style_raise_respect_receipt_picked_seen",
+        "style_raise_respect_seen"
       ],
       "prefixes": [],
       "unlessOn": []
@@ -47,7 +48,8 @@
       "source": "ledger",
       "keys": [
         "style_fold_rate_pre_repair_changed_action_seen",
-        "style_fold_rate_pre_repair_receipt_picked_seen"
+        "style_fold_rate_pre_repair_receipt_picked_seen",
+        "style_pre_repair_fold_rate_discounted_seen"
       ],
       "prefixes": [],
       "unlessOn": []

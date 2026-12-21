@@ -468,20 +468,57 @@ describe('observerEntryReadsTheFloorRecordWindowed', () => {
       seed: 1000 + i,
       at: 100 + ((i * 17) % (N - 100)),
     }));
-    const cost = measureRelativeCost(
-      () => {
-        for (const s of spots) {
-          readNode(floor, entry, s.at); // the option's added work: the view and the three reads
-          oopAsk(s.spec as never, ON, [], s.seed);
-        }
-      },
-      () => {
-        for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
-      },
-      { warmupRounds: 1, rounds: 5 }
+    // TIMED: ONLY THE OPTION'S ADDED WORK (records24, 2026-12-21). This bar used to time readNode inside the "on" side,
+    // and readNode also copies the entry and sorts and serialises the view for the invariance bars: test work production
+    // never does, about 8% of a decision, which put the ratio at 1.103-1.108 against the 1.10 limit under load with no
+    // code change (fastest of 5 rounds of ~7 ms, two noisy sides). Measured alone, the option's added work per decision
+    // (the read view over the seated players, the decision state laid with it, the three reads for each seated player,
+    // the receipt taken) is about 1.3% of the decision. So the work is timed on its own against the same decisions with
+    // the option off, 15 rounds after 3 warm-ups, 4 passes over the 24 spots per round, and the bar reads
+    // (decision + work) / decision = 1 + work / decision. The limit is unchanged (1.10). With the option's work done
+    // twice the cost is ~1.03 and meets the bar, as it should; the law fails once that work passes 10% of a decision
+    // (records24, 2026-12-21, 5 runs each: 1 copy 1.011-1.012, 2 copies 1.019-1.020, 10 copies 1.083-1.089 all pass; 12 copies 1.098-1.108, at the limit; 15 copies fail every run).
+    const rows = new Map(
+      spots.map((s) => [s.at, HANDS[s.at]!.seats.map((u) => [u, entry.stats.get(u)] as const)])
     );
+    const optionWork = (at: number): void => {
+      const h = HANDS[at]!;
+      const view = floor.view(h.seats, h.game.variant, h.game.mode, h.at - 60_000);
+      HorseMind.runInSandbox({ ...entry, entryFloorReads: view }, () => {
+        for (const [u, s] of rows.get(at)!) {
+          HorseMind.foldVsAggressionRate(u);
+          if (s && s.hands > 0) M.vpipRateOf(u, s);
+          M.probeTallyOf(u, s);
+        }
+      });
+      takeEntryFloorRead();
+    };
+    const WORK_COPIES = 1;
+    const PASSES = 4;
+    const work = measureRelativeCost(
+      () => {
+        for (let pass = 0; pass < PASSES; pass++)
+          for (const s of spots) for (let c = 0; c < WORK_COPIES; c++) optionWork(s.at);
+      },
+      () => {
+        for (let pass = 0; pass < PASSES; pass++)
+          for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
+      },
+      { warmupRounds: 3, rounds: 15 }
+    );
+    // the decision the option rides on answers alike on and off here (no read laid), so the off decision is its cost
+    for (const s of spots.slice(0, 6)) {
+      const on = oopAsk(s.spec as never, ON, [], s.seed) as { kind: string; amount: number };
+      const off = oopAsk(s.spec as never, OFF, [], s.seed) as { kind: string; amount: number };
+      expect([on.kind, on.amount]).toEqual([off.kind, off.amount]);
+    }
+    const cost = {
+      subjectMs: work.referenceMs + work.subjectMs,
+      referenceMs: work.referenceMs,
+      ratio: 1 + work.ratio,
+    };
     console.log(
-      `[observerEntryReadsTheFloorRecordWindowed] cost of 24 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
+      `[observerEntryReadsTheFloorRecordWindowed] cost of ${PASSES * spots.length} decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)} (the option's work ${work.subjectMs.toFixed(3)} ms)`
     );
     expect(cost.ratio).toBeLessThanOrEqual(1.1);
   }, 600_000);

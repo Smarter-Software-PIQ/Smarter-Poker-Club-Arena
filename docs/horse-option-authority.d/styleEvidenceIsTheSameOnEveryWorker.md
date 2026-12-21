@@ -1,6 +1,6 @@
 # styleEvidenceIsTheSameOnEveryWorker: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/onerecord23/BARS-A.md`, sha256 `3d5ab5eaaa5136bff0c4ead2ebcee0218f085cfa67fb502951d1224da97cae0d`).
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet (first attempt 2026-12-21: WINDOW TOO SMALL, nothing graded, nothing consumed; see Evidence). Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/onerecord23/BARS-A.md`, sha256 `3d5ab5eaaa5136bff0c4ead2ebcee0218f085cfa67fb502951d1224da97cae0d`).
 
 Built 2026-12-18 by PLO lead-23 worker styleA23 from worker onerecord23's audit (branch `agent/plo-lead23/one-record-any-worker`). Half A of the lane's "one record on any worker" work; Half B (each Horse's own observer entry reads) is not in this option.
 
@@ -19,6 +19,8 @@ Limits stated before the grade: the floor holds at most 8,192 rows a map (a shed
 ## Evidence
 
 Not graded. Replay-only grade (an input option cannot be evaluated by the live shadow stage). Bars (BARS-A.md): B0 flag-off 0 differences; B1 invariance law; B2 counted once; B3 as of the decision; B4 boot and memory; B5 cost; B6 chips against faithful 4-worker and 8-worker own-tables-only off arms; B7 audited sets; B8 receipts; B9 rules; D1 direction; D2 the caller is not paid more. Window: from the later of the first hand dealt after the outage that began Dec 18 4:50:41 AM Central and this pull request's head commit time; at least 2 full Central days.
+
+Note, not a verdict (first grade attempt, lane `styleA23/job/grade.sh`, window end 2026-12-21 00:00 Chicago, run by the lane lead through the grade guard 2026-12-21 ~3:12 AM, guard CLEAN, job exit 3; `styleA23/job/runs/end-2026-12-21/verdict.txt`): WINDOW TOO SMALL. 98,583 decisions replayed over two days (0 errors, 121 refused); changed with the option on against the 4-worker option-off arm: NLH cash 8 of 23,351, NLH tournaments 0 of 25,040, PLO4 cash 0 of 20,876, PLO5 cash 0 of 4,154, PLO6 cash 0 of 20,681, PLO tournaments 0 of 4,481 (against an 8-worker arm 9 and 1); the grade needs 200 changed decisions in a game. Nothing was graded and the one grade is not consumed. What it says: making the three style records the same on every worker changes almost no decision at today's thresholds, so at about 4 changes a day the window will not reach 200 for weeks; the lane retries weekly (next 2026-12-28).
 
 ## Replay
 
