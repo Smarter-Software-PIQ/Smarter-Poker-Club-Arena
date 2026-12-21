@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   retainedWagerCorrection,
+  restoringWagerWouldCoverNote,
   wagerAnchor,
   wagerRestPoint,
 } from '../../src/lib/retainedWagerAnchor';
@@ -68,4 +69,18 @@ it('tracks table translation without relocating its retained felt anchor', () =>
     x: 0,
     y: 0,
   });
+});
+
+it('keeps the late note clear on the next layout pass without moving unrelated bets', () => {
+  // Real WebKit six-max chair 6. The group cleared the note by 1.6px.
+  const live = { left: 692.6, top: 382.8, width: 54.4, height: 28 };
+  const note = { left: 746.8, top: 412.4, width: 20.3, height: 20.3 };
+  const shift = { x: 20.8, y: 7.4 };
+  expect(restoringWagerWouldCoverNote(live, shift, 1, [note])).toBe(true);
+  expect(restoringWagerWouldCoverNote(live, shift, 0.1, [note])).toBe(false);
+  expect(restoringWagerWouldCoverNote(live, shift, 1, [])).toBe(false);
+  expect(restoringWagerWouldCoverNote(live, shift, 1, [{ ...note, width: 0 }])).toBe(false);
+  expect(
+    restoringWagerWouldCoverNote(live, shift, 1, [note, { ...note, left: 700, top: 390 }])
+  ).toBe(false);
 });

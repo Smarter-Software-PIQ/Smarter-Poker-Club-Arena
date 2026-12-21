@@ -834,25 +834,33 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               `${who}: no wager over a plate, action or card even without notes`
             ).toBe(0);
 
-            await page.unrouteAll({ behavior: 'ignoreErrors' });
-            await mount(
-              page,
-              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-              vp
-            );
+            // Compare on the SAME mounted table. A fresh document can have a
+            // different nameplate height and independently clear the wager
+            // (WebKit 156518262277: one plate required a 2.3px slide).
+            expect(plain.allMarkers).toHaveLength(0);
+            const seat = await page.locator(`[data-seat-num="${chair}"]`).elementHandle();
+            await page.evaluate((notes) => {
+              (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+            }, NOTES);
+            await rerender(page);
+            await expect(noteButton(page, chair)).toBeVisible();
+            await settle(page);
+            // A second placement must not put a retained child back on the
+            // note after its parent flex row has already cleared it.
+            await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+            await settle(page);
             const noted = await measure(chair);
+            expect(await seat.evaluate((node) => node.isConnected), who).toBe(true);
+            expect(noted.allMarkers, who).toHaveLength(seats - 1);
+            expect(noted.allIn && noted.puck, who).toBe(true);
+            expect(noted.size, who).toEqual(plain.size);
+            expect(noted.others, who).toBe(0);
             expect(
               noted.covered,
               `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
             ).toBe(0);
             if (noted.slid) {
               slides++;
-              // It made room without landing on a plate, a tag or a card.
-              expect(
-                noted.others,
-                `${who}: the slid wager rests on another box`
-              ).toBeLessThanOrEqual(plain.others);
-              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
             } else if (noted.box.join() !== plain.box.join()) {
               /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
@@ -868,12 +876,21 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 touched.length,
                 `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
               ).toBeGreaterThan(0);
-              expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-              expect(
-                noted.others,
-                `${who}: the moved wager rests on another box`
-              ).toBeLessThanOrEqual(plain.others);
             }
+
+            // Keep the independent cold-start collision proof as well.
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+              vp
+            );
+            const cold = await measure(chair);
+            expect(cold.allMarkers, who).toHaveLength(seats - 1);
+            expect(cold.allIn && cold.puck, who).toBe(true);
+            expect(cold.covered, who).toBe(0);
+            expect(cold.others, who).toBe(0);
+            expect(cold.size, who).toEqual(plain.size);
           }
           // The full-ring desktop is where the old layout failed (chairs 3 and 8).
           if (seats === 9 && vp.width >= 1024)
