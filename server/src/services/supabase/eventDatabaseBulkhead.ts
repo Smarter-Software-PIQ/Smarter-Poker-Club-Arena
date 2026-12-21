@@ -972,8 +972,8 @@ export class EventDatabaseBulkhead {
       blockingParked === 0 &&
       rebuyRoom &&
       nonHighRoom &&
-      this.eventHasRoom(state) &&
-      this.allEventsHaveRoomFor(state)
+      this.eventHasRoom(state, isHigh) &&
+      this.allEventsHaveRoomFor(state, isHigh)
     ) {
       this.stampAdmission(permit);
       state.inFlight++;
@@ -1312,8 +1312,8 @@ export class EventDatabaseBulkhead {
     const ownHeld = state.nonHighInFlight - state.nonHighInTransit;
     if (
       ownHeld >= perEvent ||
-      state.nonHighInFlight >= this.onTheWireCeiling(perEvent) ||
-      this.totalNonHighInFlight >= this.onTheWireCeiling(this.maxAllEventsNonHigh)
+      state.nonHighInFlight >= this.eventNonHighOnTheWireCeiling(state.limit, perEvent) ||
+      this.totalNonHighInFlight >= this.allEventsNonHighOnTheWireCeiling()
     ) {
       return false;
     }
@@ -1327,6 +1327,25 @@ export class EventDatabaseBulkhead {
     );
   }
 
+  private eventNonHighOnTheWireCeiling(limit: number, perEvent: number): number {
+    const ceiling = this.onTheWireCeiling(perEvent);
+    if (this.transitFloorNow === null) return ceiling;
+    const reservedForHigh = Math.max(0, limit - perEvent);
+    return Math.max(
+      perEvent,
+      Math.min(ceiling, this.eventOnTheWireCeiling(limit) - reservedForHigh)
+    );
+  }
+
+  private allEventsNonHighOnTheWireCeiling(): number {
+    const ceiling = this.onTheWireCeiling(this.maxAllEventsNonHigh);
+    if (this.transitFloorNow === null) return ceiling;
+    return Math.max(
+      this.maxAllEventsNonHigh,
+      Math.min(ceiling, this.heldOverflowCeiling(this.maxAllEvents))
+    );
+  }
+
   /** The hard engine-side ceiling that stands behind a pool-fraction bound. */
   private onTheWireCeiling(bound: number): number {
     return Math.floor(bound * this.transitHeadroom);
@@ -1335,13 +1354,25 @@ export class EventDatabaseBulkhead {
   /**
    * Room under one event's bound. Calls past the transit floor (and cooling
    * slots) are counted against the bound itself; every call on the wire is
-   * counted against the hard ceiling.
+   * counted against the hard ceiling. Non-high transit overshoot above
+   * `perEventNonHighLimit` never consumes `high`'s reserved per-event slots
+   * while total held calls remain under the event's held-overflow ceiling.
    */
-  private eventHasRoom(state: EventState): boolean {
-    return (
-      state.inFlight - state.inTransit + state.cooling < state.limit &&
-      state.inFlight + state.cooling < this.eventOnTheWireCeiling(state.limit)
-    );
+  private eventHasRoom(state: EventState, isHigh = false): boolean {
+    if (state.inFlight + state.cooling >= this.eventOnTheWireCeiling(state.limit)) return false;
+    if (state.inFlight - state.inTransit + state.cooling < state.limit) return true;
+    const ownTotalHeld = state.inFlight - state.inTransit;
+    if (isHigh && ownTotalHeld + state.cooling < this.heldOverflowCeiling(state.limit)) {
+      const ownNonHighHeld = Math.max(0, state.nonHighInFlight - state.nonHighInTransit);
+      const ownHighHeld = Math.max(0, ownTotalHeld - ownNonHighHeld);
+      return (
+        ownHighHeld +
+          Math.min(ownNonHighHeld, this.perEventNonHighLimit(state.limit)) +
+          state.cooling <
+        state.limit
+      );
+    }
+    return false;
   }
 
   /**
@@ -1365,7 +1396,7 @@ export class EventDatabaseBulkhead {
   private anyEventMayOpen(): boolean {
     if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
     return (
-      this.totalInFlight - this.totalInTransit < this.maxAllEvents ||
+      this.totalInFlight - this.totalInTransit < this.heldOverflowCeiling(this.maxAllEvents) ||
       this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents)
     );
   }
@@ -1374,11 +1405,21 @@ export class EventDatabaseBulkhead {
    * Room under the bound on every event together, counted the same way, asked
    * for one event. Once the calls held have reached the bound they are some
    * other event's unless this event holds its floor's worth of them itself
-   * (EVENT_DB_HELD_OVERFLOW).
+   * (EVENT_DB_HELD_OVERFLOW), and non-high transit overshoot past
+   * `maxAllEventsNonHigh` never steals `high`'s reserved global between-hands
+   * slots while total held calls remain below the held-overflow ceiling.
    */
-  private allEventsHaveRoomFor(state: EventState): boolean {
+  private allEventsHaveRoomFor(state: EventState, isHigh = false): boolean {
     if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
     if (this.totalInFlight - this.totalInTransit < this.maxAllEvents) return true;
+    const totalHeld = this.totalInFlight - this.totalInTransit;
+    if (isHigh && totalHeld < this.heldOverflowCeiling(this.maxAllEvents)) {
+      const nonHighHeld = Math.max(0, this.totalNonHighInFlight - this.totalNonHighInTransit);
+      const highHeld = Math.max(0, totalHeld - nonHighHeld);
+      if (highHeld + Math.min(nonHighHeld, this.maxAllEventsNonHigh) < this.maxAllEvents) {
+        return true;
+      }
+    }
     // Past the bound every call counts, on the wire or not, so the calls held never pass the ceiling.
     return (
       this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents) &&
@@ -1481,11 +1522,18 @@ export class EventDatabaseBulkhead {
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {
-    if (state.highQueue.length > 0) return true;
-    if (state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) return true;
-    if (!this.canAdmitNonHigh(state)) return false;
+    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+    if (!allowHigh && !allowNonHigh) return false;
+    if (allowHigh && state.highQueue.length > 0) return true;
+    if (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) {
+      return true;
+    }
+    if (!allowNonHigh || !this.canAdmitNonHigh(state)) return false;
     return (
-      state.midhandQueue.length > 0 || state.normalQueue.length > 0 || this.canAdmitRebuy(state)
+      state.midhandQueue.length > 0 ||
+      state.normalQueue.length > 0 ||
+      (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state))
     );
   }
 
@@ -1496,11 +1544,16 @@ export class EventDatabaseBulkhead {
    *   0 = high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
-    const hasHigh = state.highQueue.length > 0;
-    const nonHighAllowed = this.canAdmitNonHigh(state);
+    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+    const hasHigh = allowHigh && state.highQueue.length > 0;
+    const nonHighAllowed = allowNonHigh && this.canAdmitNonHigh(state);
     const hasMidhand = nonHighAllowed && state.midhandQueue.length > 0;
     const hasAnyNormal =
-      nonHighAllowed && (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
+      (nonHighAllowed && state.normalQueue.length > 0) ||
+      (state.rebuyQueue[0]?.priority === 'high'
+        ? allowHigh && this.canAdmitRebuy(state)
+        : nonHighAllowed && this.canAdmitRebuy(state));
     const hasLowerThanHigh = hasMidhand || hasAnyNormal;
     if (
       hasHigh &&
@@ -1537,11 +1590,20 @@ export class EventDatabaseBulkhead {
       let anyNormalReady = false;
       for (const key of this.waiting) {
         const state = this.events.get(key);
-        if (!state || !this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
+        if (!state) continue;
+        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowNonHigh =
+          this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (
+          allowNonHigh &&
           this.canAdmitNonHigh(state) &&
-          (state.normalQueue.length > 0 || this.canAdmitRebuy(state))
+          (state.normalQueue.length > 0 ||
+            (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state)))
         ) {
+          anyNormalReady = true;
+          break;
+        }
+        if (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) {
           anyNormalReady = true;
           break;
         }
@@ -1564,23 +1626,35 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        if (!this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
+        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowNonHigh =
+          this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+        if (!allowHigh && !allowNonHigh) continue;
         if (!this.hasAdmissibleWaiter(state)) continue;
         let rank: 0 | 1 | 2 | 3 = this.nextPriorityRank(state);
         if (forceNormalTurn && rank === 1) {
           // On a fleet-wide midhand anti-starvation turn, demote midhand (1) behind
           // normal/rebuy (2) while leaving high (0) strictly untouched.
           const eventHasNormal =
-            this.canAdmitNonHigh(state) &&
-            (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
+            (allowNonHigh &&
+              this.canAdmitNonHigh(state) &&
+              (state.normalQueue.length > 0 ||
+                (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state)))) ||
+            (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state));
           rank = eventHasNormal ? 2 : 3;
         }
         // Tie-break equal-rank events and detect idle general-lane starvation using
         // general (non-rebuy) in-flight slots for general waiters, so slow
         // serialized_rebuy convoys on one event never starve its own live hand or
         // sweep reads behind zero-rebuy events (Wave 5B).
+        const canRebuyHere =
+          state.rebuyQueue[0]?.priority === 'high'
+            ? allowHigh && this.canAdmitRebuy(state)
+            : allowNonHigh && this.canAdmitNonHigh(state) && this.canAdmitRebuy(state);
         const nextIsRebuyOnly =
-          rank === 2 && state.normalQueue.length === 0 && this.canAdmitRebuy(state);
+          rank === 2 &&
+          !(allowNonHigh && this.canAdmitNonHigh(state) && state.normalQueue.length > 0) &&
+          canRebuyHere;
         const fairInFlight = nextIsRebuyOnly
           ? state.inFlight
           : state.inFlight - state.rebuyInFlight;
@@ -1591,10 +1665,10 @@ export class EventDatabaseBulkhead {
             : rank === 1 || rank === 3
               ? (state.midhandQueue[0]?.enqueuedAt ?? Infinity)
               : Math.min(
-                  state.normalQueue[0]?.enqueuedAt ?? Infinity,
-                  this.canAdmitRebuy(state)
-                    ? (state.rebuyQueue[0]?.enqueuedAt ?? Infinity)
-                    : Infinity
+                  allowNonHigh && this.canAdmitNonHigh(state)
+                    ? (state.normalQueue[0]?.enqueuedAt ?? Infinity)
+                    : Infinity,
+                  canRebuyHere ? (state.rebuyQueue[0]?.enqueuedAt ?? Infinity) : Infinity
                 );
         const better =
           bestState === null ||
@@ -1614,11 +1688,18 @@ export class EventDatabaseBulkhead {
         }
       }
       if (!bestKey || !bestState) return;
-      const hasHigh = bestState.highQueue.length > 0;
-      const nonHighAllowed = this.canAdmitNonHigh(bestState);
+      const bestAllowHigh =
+        this.eventHasRoom(bestState, true) && this.allEventsHaveRoomFor(bestState, true);
+      const bestAllowNonHigh =
+        this.eventHasRoom(bestState, false) && this.allEventsHaveRoomFor(bestState, false);
+      const hasHigh = bestAllowHigh && bestState.highQueue.length > 0;
+      const nonHighAllowed = bestAllowNonHigh && this.canAdmitNonHigh(bestState);
       const hasMidhand = nonHighAllowed && bestState.midhandQueue.length > 0;
       const hasNormal = nonHighAllowed && bestState.normalQueue.length > 0;
-      const hasRebuy = this.canAdmitRebuy(bestState);
+      const hasRebuy =
+        bestState.rebuyQueue[0]?.priority === 'high'
+          ? bestAllowHigh && this.canAdmitRebuy(bestState)
+          : nonHighAllowed && this.canAdmitRebuy(bestState);
       const hasAnyNormal = hasNormal || hasRebuy;
       const hasLowerThanHigh = hasMidhand || hasAnyNormal;
       const midhandAllowedByAntiStarvation = !forceNormalTurn || !hasAnyNormal;

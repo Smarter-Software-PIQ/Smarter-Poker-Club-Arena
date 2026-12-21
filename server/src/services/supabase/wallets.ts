@@ -332,6 +332,8 @@ export function invalidateHorseTopUpClusterCache(clusterId?: string | null): voi
   }
   clusterTopUpPlanCache.delete(`${clusterId}:plo5`);
   clusterTopUpPlanCache.delete(`${clusterId}:max`);
+  clusterTopUpPlanCache.delete(`table:${clusterId}:plo5`);
+  clusterTopUpPlanCache.delete(`table:${clusterId}:max`);
   inFlightClusterTopUpScans.delete(`${clusterId}:plo5`);
   inFlightClusterTopUpScans.delete(`${clusterId}:max`);
 }
@@ -448,11 +450,13 @@ export async function readHorseTopUpBatch(
   return runWithEventDbPriority('high', async () => {
     try {
       type Seat = ClusterTopUpSeat;
+      const genAtStart = clusterTopUpCacheGeneration;
       const clusterKey = clusterId ? `${clusterId}:${maximumCash ? 'max' : 'plo5'}` : null;
+      const planKey = clusterKey ?? `table:${tableId}:${maximumCash ? 'max' : 'plo5'}`;
       const nowMs = Date.now();
-      let cachedPlan = clusterKey !== null ? (clusterTopUpPlanCache.get(clusterKey) ?? null) : null;
+      let cachedPlan = clusterTopUpPlanCache.get(planKey) ?? null;
       if (cachedPlan && nowMs >= cachedPlan.expiresAtMs) {
-        clusterTopUpPlanCache.delete(clusterKey!);
+        clusterTopUpPlanCache.delete(planKey);
         cachedPlan = null;
       }
 
@@ -594,6 +598,24 @@ export async function readHorseTopUpBatch(
             allSeats.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
             maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
           );
+          const tablesWithPendingWrites = new Set<string>();
+          const knownUserIds = new Set<string>();
+          for (const s of allSeats) {
+            knownUserIds.add(s.user_id);
+            if ((s.auto_rebuy === true) !== chosen.has(s.user_id)) {
+              tablesWithPendingWrites.add(s.table_id);
+            }
+          }
+          const standalonePlan: ClusterTopUpPlanCacheEntry = {
+            expiresAtMs: Date.now() + HORSE_TOP_UP_CLUSTER_TTL_MS,
+            chosen,
+            knownUserIds,
+            tablesWithPendingWrites,
+          };
+          if (clusterTopUpCacheGeneration === genAtStart) {
+            clusterTopUpPlanCache.set(planKey, standalonePlan);
+            cachedPlan = standalonePlan;
+          }
         }
       }
 
