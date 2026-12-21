@@ -406,7 +406,13 @@ test.describe('Player Stats production experience', () => {
       await page.setViewportSize({ width, height: 900 });
       await expectStatsTabLabelsFit(navigation);
     }
-    await navigation.getByRole('button', { name: 'More', exact: true }).click();
+    const disclosure = page.getByRole('button', { name: 'More', exact: true });
+    await expect(disclosure).toHaveAttribute('aria-controls', 'stats-sections');
+    await disclosure.click();
+    await expect(page.getByRole('button', { name: 'Less', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
     await expectStatsTabLabelsFit(navigation);
     for (const tabName of [
       'Performance',

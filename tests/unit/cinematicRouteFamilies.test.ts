@@ -6,22 +6,18 @@ import {
   readDailyChallengesUnit,
 } from '../helpers/dailyChallengesSources';
 
-const REWARD_PAGES = [
-  'src/pages/RakebackPage.tsx',
-  'src/pages/AchievementsPage.tsx',
-  'src/pages/MarketplacePage.tsx',
-];
+const REWARD_PAGES = ['src/pages/AchievementsPage.tsx'];
 
-const PLAY_PAGES = [
-  'src/pages/tournament/TournamentLobbyPage.tsx',
-  'src/pages/SessionHistoryPage.tsx',
-];
-
-const UNION_PAGES = [
-  'src/pages/UnionGamesPage.tsx',
-  'src/pages/UnionStatementsPage.tsx',
-  'src/pages/UnionDashboardPage.tsx',
-];
+const LOBBY_PAGES = [
+  ['Rakeback', 'detail'],
+  ['Marketplace', 'cards'],
+  ['tournament/TournamentLobby', 'cards'],
+  ['SessionHistory', 'cards'],
+  ['UnionGames', 'cards'],
+  ['UnionDashboard', 'cards'],
+  ['UnionStatements', 'compact'],
+  ['DiamondGames', 'detail'],
+] as const;
 
 describe('cinematic retained route families', () => {
   it.each(REWARD_PAGES)('%s uses the live Rewards Circuit visual anchor', (path) => {
@@ -86,10 +82,36 @@ describe('cinematic retained route families', () => {
     expect(source).not.toContain('data-arena-surface="play"');
   });
 
-  it.each(PLAY_PAGES)('%s uses the Play & Review visual anchor', (path) => {
-    const source = readFileSync(path, 'utf8');
-    expect(source).toContain('CasinoSurfaceHeader');
-    expect(source).toContain('data-arena-surface="play"');
+  it.each(LOBBY_PAGES)('%s uses the approved %s view and keeps its help mast', (name, view) => {
+    const source = readFileSync(`src/pages/${name}Page.tsx`, 'utf8');
+    expect(source).toContain('arena-workspace');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).toContain(`data-lobby-view="${view}"`);
+    if (
+      [
+        'Marketplace',
+        'tournament/TournamentLobby',
+        'UnionGames',
+        'UnionStatements',
+        'DiamondGames',
+      ].includes(name)
+    ) {
+      expect(source).toContain('data-arena-surface="lobby-board"');
+    }
+    expect(source).not.toMatch(/(?:Casino|Rewards)SurfaceHeader|<SpadeConsole/);
+  });
+
+  it('keeps lobby mast and row styling opt-in', () => {
+    const sheet = readFileSync('src/components/lobby/LobbyViews.css', 'utf8');
+    expect(sheet).toContain(".arena-workspace[data-lobby-view][data-arena-surface='lobby-board']");
+    const selectors = sheet
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((rule) => rule.split('{')[0].trim())
+      .filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(10);
+    for (const selector of selectors)
+      expect(selector).toMatch(/^\.arena-workspace\[data-lobby-view/);
   });
 
   it('uses a normal leaderboard page after the owner removed its generic frame', () => {
@@ -140,15 +162,6 @@ describe('cinematic retained route families', () => {
 
     expect(diamond).toMatchObject({ width: 96, height: 96, hasAlpha: true });
     expect(freeze).toMatchObject({ width: 720, height: 720, hasAlpha: true });
-  });
-
-  it.each(UNION_PAGES)('%s opens on the shared page bar, not a hero', (path) => {
-    // 2026-10-17, Dan: "PAGES DON'T NEED TITLES LIKE THIS... REMOVE ALL
-    // DESCRIPTIONS". The union pages keep their header component, which now
-    // prints the page bar and the "?"; the union-bank hero art is gone.
-    const source = readFileSync(path, 'utf8');
-    expect(source).toContain('CasinoSurfaceHeader');
-    expect(source).not.toMatch(/<CasinoSurfaceHeader\b[^>]*?\b(?:eyebrow|artPath)=/);
   });
 
   it('resolves cinematic artwork through the deploy- and CDN-aware media base', () => {

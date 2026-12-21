@@ -43,3 +43,24 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.page[data-lobby-view] {
+  gap: 6px;
+}
+.page[data-lobby-view] :is(nav, h2) {
+  scroll-margin-top: 150px;
+}
+.page[data-lobby-view] > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.queue {
+  display: grid;
+  gap: 7px;
+}
+@media (min-width: 840px) {
+  .page[data-lobby-view] .queue > ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

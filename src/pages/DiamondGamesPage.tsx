@@ -46,8 +46,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useIsMounted } from '../hooks/useIsMounted';
 import PageSkeleton from '../components/common/PageSkeleton';
 import { ErrorState } from '../components/common/EmptyState';
-import { SpadeConsole, type ConsoleInk } from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import type { ConsoleInk } from '../components/console/SpadeConsole';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ClubPageSection } from '../components/club/ClubPageSection';
 import DiamondWheelService, {
   type WheelWelcomeState,
   type WheelState,
@@ -74,7 +75,7 @@ import { PLINKO_MAX_DROPS, PLINKO_MIN_DROPS } from '../utils/bonusGameBudget';
 import { CHOICE_MODE, CHOICE_PAYOUT_VERSION, roadLadder } from '../utils/diamondChoiceMath';
 import { PLINKO_TABLES, diamondBonusFloor, plinkoTableForFloor } from '../utils/diamondBonusPayout';
 import { DIAMOND_GAME_TITLES } from '../utils/diamondGameTitles';
-import styles from './diamondGames.module.css';
+import styles from './DiamondGamesPage.module.css';
 
 type GameKey = 'wheel' | 'plinko' | 'crash' | 'crossing' | 'mines';
 
@@ -141,11 +142,13 @@ function Row({
 }) {
   return (
     <div className={styles.row}>
-      <span className={`sc-label sc-ink--blue ${styles.rowLabel}`}>
+      <span className={styles.rowLabel}>
         {label}
-        {meta ? <span className={`${styles.rowMeta} sc-ink--muted`}>{meta}</span> : null}
+        {meta ? <span className={styles.rowMeta}>{meta}</span> : null}
       </span>
-      <span className={`${styles.rowValue} sc-ink--${ink}`}>{value}</span>
+      <span className={styles.rowValue} data-ink={ink}>
+        {value}
+      </span>
     </div>
   );
 }
@@ -302,33 +305,32 @@ export default function DiamondGamesPage() {
   const explain = (key: GameKey) => setExplained((cur) => (cur === key ? null : key));
 
   return (
-    <div className={styles.page}>
-      {/* Dan, 2026-10-17: the eyebrow and the intro line moved behind the
-          painted "?". The exchange rate stays on the head: it is live. */}
-      <PageBar
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="detail"
+    >
+      <ArenaWorkspaceHeader
+        area="challenges"
         title="Diamond Spins"
-        titleAs={false}
+        context="Bonus Games"
+        subtitle={
+          <>
+            <span>Diamond Games</span>
+            <span>{compactChips(rate)} Diamonds Make One Chip</span>
+          </>
+        }
         summary={`Turn Diamonds Into Club Chips. Choose Your Game, Set Your Bet, And Check Every Result. ${NO_DIFFICULTY_COPY}`}
-      >
-        <button
-          type="button"
-          className={styles.back}
-          onClick={() => navigate(`/clubs/${routeClubId}/promotions`)}
-        >
-          ‹ Promotions
-        </button>
-      </PageBar>
-
-      <DiamondSpinsTabs clubId={routeClubId ?? ''} />
-      <SpadeConsole
-        title="Diamond Spins"
-        titleId="diamond-games-title"
-        subtitle={`${compactChips(rate)} Diamonds Make One Chip`}
-        foot="foot"
-        aria-labelledby="diamond-games-title"
-      >
+      />
+      <section className="arena-case arena-ops-case" aria-labelledby="diamond-games-title">
+        <h2 className="arena-section-title" id="diamond-games-title">
+          Diamond Games<small>Club</small>
+        </h2>
+        <div className={styles.diamondBalance}>
+          <span>Your Diamonds</span>
+          <strong>{formatWalletDiamonds(diamonds)}</strong>
+        </div>
         <div className={styles.rows}>
-          <Row label="Your Diamonds" value={formatWalletDiamonds(diamonds)} ink="blue" />
           {purchasedOnly ? (
             <Row
               label="Ready To Play"
@@ -343,220 +345,251 @@ export default function DiamondGamesPage() {
             ink="silver"
           />
         </div>
-      </SpadeConsole>
-
-      <BiggestWins wins={floor?.top_week ?? []} />
-
-      <SpadeConsole
-        eyebrow="Spin"
-        title="Diamond Spins"
-        pill={wheelPill.pill}
-        pillInk={wheelPill.ink}
-        plates={{
-          secondary: { label: 'How It Pays', onClick: () => explain('wheel') },
-          primary: {
-            label: welcomeReady ? 'Welcome Spin' : 'Spin',
-            ink: welcomeReady ? 'gold' : 'white',
-            onClick: () => navigate(`/clubs/${routeClubId}/wheel`),
-            disabled: !wheel?.available,
-          },
-        }}
-      >
-        <div className={styles.rows}>
-          {welcomeRow ? (
-            <Row
-              label="Welcome Spin"
-              value={welcomeRow.value}
-              ink={welcomeRow.ink}
-              meta="One Welcome Spin, Ever"
-            />
-          ) : null}
-          <Row
-            label="A Spin"
-            value={compactChips(wheel?.config?.spin_price_diamonds ?? 100)}
-            ink="white"
-            meta="Diamonds"
-          />
-          <Row label="Top Prize" value={compactChips(topWheel)} ink="gold" meta="Chips" />
-        </div>
-        {explained === 'wheel' ? (
-          <p className="sc-copy">
-            Eleven Prizes In Chips And Diamonds. The Wheel Lands Where The Server’s Sealed Seed
-            Says, You Can Check Every Spin, And The Prizes Are Trimmed To What The Pool Can Pay.
-            {wheelWelcome?.enabled
-              ? ' Every New Member Also Gets One Welcome Spin, On The Club.'
-              : ''}
-          </p>
-        ) : null}
-      </SpadeConsole>
-
-      <SpadeConsole
-        eyebrow="Drop"
-        title={DIAMOND_GAME_TITLES.plinko}
-        pill={plinkoPill.pill}
-        pillInk={plinkoPill.ink}
-        plates={{
-          secondary: { label: 'How It Pays', onClick: () => explain('plinko') },
-          primary: {
-            label: 'Drop',
-            ink: 'white',
-            onClick: () => navigate(`/clubs/${routeClubId}/plinko`),
-            disabled: !plinko?.available,
-          },
-        }}
-      >
-        <div className={styles.rows}>
-          <Row
-            label="Bets From"
-            value={compactChips(plinko?.config?.min_bet_diamonds ?? 100)}
-            ink="white"
-            meta="Diamonds"
-          />
-          <Row
-            label="Up To"
-            value={multiplierLabel(plinkoTop)}
-            ink="gold"
-            meta={`On The ${ORDINARY_TABLE.name} Board`}
-          />
-          <Row
-            label="Drops"
-            value={`${PLINKO_MIN_DROPS} To ${PLINKO_MAX_DROPS}`}
-            ink="silver"
-            meta="You Choose The Value Of Each"
-          />
-        </div>
-        {explained === 'plinko' ? (
-          <p className="sc-copy">
-            You Choose How Many Diamonds Each Drop Plays, So Your Entry Becomes {PLINKO_MIN_DROPS}{' '}
-            To {PLINKO_MAX_DROPS} Equal Drops On One Board. That Board Is The {ORDINARY_TABLE.name}{' '}
-            Board, {TABLE_ROWS} Rows Of Pegs Above {TABLE_SLOTS.length} Slots, And The Ball Goes
-            Left Or Right At Every Peg With Equal Odds. Every Slot Pays Something, From{' '}
-            {multiplierCopy(Math.min(...TABLE_SLOTS))} In The Middle Up To{' '}
-            {multiplierCopy(Math.max(...TABLE_SLOTS))} Per Drop On The Outer Slots. {GUARANTEE_COPY}
-          </p>
-        ) : null}
-      </SpadeConsole>
-
-      <SpadeConsole
-        eyebrow="Climb"
-        title={DIAMOND_GAME_TITLES.crash}
-        pill={crashPill.pill}
-        pillInk={crashPill.ink}
-        plates={{
-          secondary: { label: 'How It Pays', onClick: () => explain('crash') },
-          primary: {
-            label: 'Start',
-            ink: 'white',
-            onClick: () => navigate(`/clubs/${routeClubId}/crash`),
-            disabled: !crash?.available,
-          },
-        }}
-      >
-        <div className={styles.rows}>
-          <Row
-            label="Bets From"
-            value={compactChips(crash?.config?.min_bet_diamonds ?? 100)}
-            ink="white"
-            meta="Diamonds"
-          />
-          {crashTop === null ? null : (
-            <Row
-              label="Up To"
-              value={multiplierLabel(crashTop)}
-              ink="gold"
-              meta="Set By Your Award"
-            />
-          )}
-          {crashAverage ? (
-            <Row
-              label="Average Crash"
-              value={crashAverage.ordinary}
-              ink="white"
-              meta="On An Ordinary Award"
-            />
-          ) : null}
-          {crashContract >= 7 && crashRate ? (
-            <Row
-              label="Earliest Crash"
-              value={`${(
-                crashPointFloorCents(crashContract, canonicalAwardTerms(1, crashRate)) / 100
-              ).toFixed(2)}×`}
-              ink="silver"
-              meta="On An Ordinary Award"
-            />
-          ) : crashContract === 6 ? (
-            <Row label="Earliest Crash" value="2.50×" ink="silver" meta="Every Flight" />
-          ) : crashOdds ? (
-            <Row
-              label="Instant Crash"
-              value={crashOdds.ordinary}
-              ink="silver"
-              meta="On An Ordinary Award"
-            />
-          ) : null}
-        </div>
-        {explained === 'crash' ? (
-          <p className="sc-copy">
-            The Multiplier Climbs Until It Crashes. Cash Out First, By Hand Or On Auto, And The
-            Round Pays Exactly Where You Cashed Out. {GUARANTEE_COPY}
-            {crashOdds
-              ? ` That Minimum Is Paid For Out Of The Odds, So A Round Ends Before Cash Out Opens ${crashOdds.ordinary} On An Ordinary Award And ${crashOdds.super} On A Super Award.`
-              : ''}
-            {crashAverage
-              ? ` The Average Crash Is ${crashAverage.ordinary} On An Ordinary Award And ${crashAverage.super} On A Super Award.`
-              : ''}
-          </p>
-        ) : null}
-      </SpadeConsole>
-
-      {(
-        [
-          {
-            key: 'crossing',
-            title: DIAMOND_GAME_TITLES.crossing,
-            state: crossing,
-            verb: 'Cross',
-            description: `Guide The Donkey Across ${ROAD.length} Streets, Paying ${multiplierCopy(ROAD[0])} Up To ${multiplierCopy(ROAD[ROAD.length - 1])}. Each Safe Street Raises Your Prize, And You Book Your Win After Any Street. The Reveal Then Shows How Far It Would Have Gone. ${GUARANTEE_COPY}`,
-          },
-          {
-            key: 'mines',
-            title: DIAMOND_GAME_TITLES.mines,
-            state: mines,
-            verb: 'Reveal',
-            description: `${CHOICE_MODE.mines} Mines Hide Among ${MINE_TILES} Tiles. Every Gem You Find Raises Your Prize, And You Book Your Win After Any Tile. Every Remaining Mine Is Revealed When Your Round Ends. ${GUARANTEE_COPY}`,
-          },
-        ] as const
-      ).map((item) => (
-        <SpadeConsole
-          key={item.key}
-          title={item.title}
-          eyebrow={item.verb}
-          pill={item.state?.available ? 'Open' : item.state ? 'Closed' : 'Offline'}
-          plates={{
-            secondary: { label: 'How It Plays', onClick: () => explain(item.key) },
-            primary: {
-              label: item.verb,
-              onClick: () => {
-                if (item.key === 'crossing') navigate(`/clubs/${routeClubId}/crossing`);
-                else navigate(`/clubs/${routeClubId}/mines`);
+      </section>
+      <DiamondSpinsTabs arena clubId={routeClubId ?? ''} />
+      <section className="arena-case arena-ops-case" aria-label="Games">
+        <h2 className="arena-section-title">Games</h2>
+        <details className={styles.gameChoice}>
+          <summary className="lobby-row">
+            <strong>{welcomeReady ? 'Welcome Spin' : 'Spin Wheel'}</strong>
+            <span>How It Pays</span>
+            <b>{welcomeReady ? 'Ready' : wheelPill.pill}</b>
+          </summary>
+          <ClubPageSection
+            arena
+            eyebrow="Spin"
+            title="Diamond Spins"
+            plates={{
+              secondary: { label: 'How It Pays', onClick: () => explain('wheel') },
+              primary: {
+                label: welcomeReady ? 'Welcome Spin' : 'Spin',
+                ink: welcomeReady ? 'gold' : 'white',
+                onClick: () => navigate(`/clubs/${routeClubId}/wheel`),
+                disabled: !wheel?.available,
               },
-              disabled: !item.state?.available,
-            },
-          }}
-        >
-          <div className={styles.rows}>
-            <Row
-              label="Bets From"
-              value={compactChips(item.state?.bets[0] ?? 100)}
-              meta="Diamonds"
-              ink="white"
-            />
-            <Row label="Book The Win" value="Your Choice" ink="gold" />
-          </div>
-          {explained === item.key ? <p className="sc-copy">{item.description}</p> : null}
-        </SpadeConsole>
-      ))}
+            }}
+          >
+            <div className={styles.rows}>
+              {welcomeRow ? (
+                <Row
+                  label="Welcome Spin"
+                  value={welcomeRow.value}
+                  ink={welcomeRow.ink}
+                  meta="One Welcome Spin, Ever"
+                />
+              ) : null}
+              <Row
+                label="A Spin"
+                value={compactChips(wheel?.config?.spin_price_diamonds ?? 100)}
+                ink="white"
+                meta="Diamonds"
+              />
+              <Row label="Top Prize" value={compactChips(topWheel)} ink="gold" meta="Chips" />
+            </div>
+            {explained === 'wheel' ? (
+              <p className="arena-ops-copy">
+                Eleven Prizes In Chips And Diamonds. The Wheel Lands Where The Server’s Sealed Seed
+                Says, You Can Check Every Spin, And The Prizes Are Trimmed To What The Pool Can Pay.
+                {wheelWelcome?.enabled
+                  ? ' Every New Member Also Gets One Welcome Spin, On The Club.'
+                  : ''}
+              </p>
+            ) : null}
+          </ClubPageSection>
+        </details>
 
+        <details className={styles.gameChoice}>
+          <summary className="lobby-row">
+            <strong>{DIAMOND_GAME_TITLES.plinko}</strong>
+            <span>Drop</span>
+            <b>{plinkoPill.pill}</b>
+          </summary>
+          <ClubPageSection
+            arena
+            eyebrow="Drop"
+            title={DIAMOND_GAME_TITLES.plinko}
+            plates={{
+              secondary: { label: 'How It Pays', onClick: () => explain('plinko') },
+              primary: {
+                label: 'Drop',
+                ink: 'white',
+                onClick: () => navigate(`/clubs/${routeClubId}/plinko`),
+                disabled: !plinko?.available,
+              },
+            }}
+          >
+            <div className={styles.rows}>
+              <Row
+                label="Bets From"
+                value={compactChips(plinko?.config?.min_bet_diamonds ?? 100)}
+                ink="white"
+                meta="Diamonds"
+              />
+              <Row
+                label="Up To"
+                value={multiplierLabel(plinkoTop)}
+                ink="gold"
+                meta={`On The ${ORDINARY_TABLE.name} Board`}
+              />
+              <Row
+                label="Drops"
+                value={`${PLINKO_MIN_DROPS} To ${PLINKO_MAX_DROPS}`}
+                ink="silver"
+                meta="You Choose The Value Of Each"
+              />
+            </div>
+            {explained === 'plinko' ? (
+              <p className="arena-ops-copy">
+                You Choose How Many Diamonds Each Drop Plays, So Your Entry Becomes{' '}
+                {PLINKO_MIN_DROPS} To {PLINKO_MAX_DROPS} Equal Drops On One Board. That Board Is The{' '}
+                {ORDINARY_TABLE.name} Board, {TABLE_ROWS} Rows Of Pegs Above {TABLE_SLOTS.length}{' '}
+                Slots, And The Ball Goes Left Or Right At Every Peg With Equal Odds. Every Slot Pays
+                Something, From {multiplierCopy(Math.min(...TABLE_SLOTS))} In The Middle Up To{' '}
+                {multiplierCopy(Math.max(...TABLE_SLOTS))} Per Drop On The Outer Slots.{' '}
+                {GUARANTEE_COPY}
+              </p>
+            ) : null}
+          </ClubPageSection>
+        </details>
+
+        <details className={styles.gameChoice}>
+          <summary className="lobby-row">
+            <strong>{DIAMOND_GAME_TITLES.crash}</strong>
+            <span>Flight</span>
+            <b>{crashPill.pill}</b>
+          </summary>
+          <ClubPageSection
+            arena
+            eyebrow="Climb"
+            title={DIAMOND_GAME_TITLES.crash}
+            plates={{
+              secondary: { label: 'How It Pays', onClick: () => explain('crash') },
+              primary: {
+                label: 'Start',
+                ink: 'white',
+                onClick: () => navigate(`/clubs/${routeClubId}/crash`),
+                disabled: !crash?.available,
+              },
+            }}
+          >
+            <div className={styles.rows}>
+              <Row
+                label="Bets From"
+                value={compactChips(crash?.config?.min_bet_diamonds ?? 100)}
+                ink="white"
+                meta="Diamonds"
+              />
+              {crashTop === null ? null : (
+                <Row
+                  label="Up To"
+                  value={multiplierLabel(crashTop)}
+                  ink="gold"
+                  meta="Set By Your Award"
+                />
+              )}
+              {crashAverage ? (
+                <Row
+                  label="Average Crash"
+                  value={crashAverage.ordinary}
+                  ink="white"
+                  meta="On An Ordinary Award"
+                />
+              ) : null}
+              {crashContract >= 7 && crashRate ? (
+                <Row
+                  label="Earliest Crash"
+                  value={`${(
+                    crashPointFloorCents(crashContract, canonicalAwardTerms(1, crashRate)) / 100
+                  ).toFixed(2)}×`}
+                  ink="silver"
+                  meta="On An Ordinary Award"
+                />
+              ) : crashContract === 6 ? (
+                <Row label="Earliest Crash" value="2.50×" ink="silver" meta="Every Flight" />
+              ) : crashOdds ? (
+                <Row
+                  label="Instant Crash"
+                  value={crashOdds.ordinary}
+                  ink="silver"
+                  meta="On An Ordinary Award"
+                />
+              ) : null}
+            </div>
+            {explained === 'crash' ? (
+              <p className="arena-ops-copy">
+                The Multiplier Climbs Until It Crashes. Cash Out First, By Hand Or On Auto, And The
+                Round Pays Exactly Where You Cashed Out. {GUARANTEE_COPY}
+                {crashOdds
+                  ? ` That Minimum Is Paid For Out Of The Odds, So A Round Ends Before Cash Out Opens ${crashOdds.ordinary} On An Ordinary Award And ${crashOdds.super} On A Super Award.`
+                  : ''}
+                {crashAverage
+                  ? ` The Average Crash Is ${crashAverage.ordinary} On An Ordinary Award And ${crashAverage.super} On A Super Award.`
+                  : ''}
+              </p>
+            ) : null}
+          </ClubPageSection>
+        </details>
+
+        {(
+          [
+            {
+              key: 'crossing',
+              title: DIAMOND_GAME_TITLES.crossing,
+              state: crossing,
+              verb: 'Cross',
+              description: `Guide The Donkey Across ${ROAD.length} Streets, Paying ${multiplierCopy(ROAD[0])} Up To ${multiplierCopy(ROAD[ROAD.length - 1])}. Each Safe Street Raises Your Prize, And You Book Your Win After Any Street. The Reveal Then Shows How Far It Would Have Gone. ${GUARANTEE_COPY}`,
+            },
+            {
+              key: 'mines',
+              title: DIAMOND_GAME_TITLES.mines,
+              state: mines,
+              verb: 'Reveal',
+              description: `${CHOICE_MODE.mines} Mines Hide Among ${MINE_TILES} Tiles. Every Gem You Find Raises Your Prize, And You Book Your Win After Any Tile. Every Remaining Mine Is Revealed When Your Round Ends. ${GUARANTEE_COPY}`,
+            },
+          ] as const
+        ).map((item) => (
+          <details className={styles.gameChoice} key={item.key}>
+            <summary className="lobby-row">
+              <strong>{item.title}</strong>
+              <span>{item.verb}</span>
+              <b>{item.state?.available ? 'Open' : item.state ? 'Closed' : 'Offline'}</b>
+            </summary>
+            <ClubPageSection
+              arena
+              title={item.title}
+              eyebrow={item.verb}
+              plates={{
+                secondary: { label: 'How It Plays', onClick: () => explain(item.key) },
+                primary: {
+                  label: item.verb,
+                  onClick: () => {
+                    if (item.key === 'crossing') navigate(`/clubs/${routeClubId}/crossing`);
+                    else navigate(`/clubs/${routeClubId}/mines`);
+                  },
+                  disabled: !item.state?.available,
+                },
+              }}
+            >
+              <div className={styles.rows}>
+                <Row
+                  label="Bets From"
+                  value={compactChips(item.state?.bets[0] ?? 100)}
+                  meta="Diamonds"
+                  ink="white"
+                />
+                <Row label="Book The Win" value="Your Choice" ink="gold" />
+              </div>
+              {explained === item.key ? <p className="arena-ops-copy">{item.description}</p> : null}
+            </ClubPageSection>
+          </details>
+        ))}
+      </section>
+      <div className="arena-switch lobby-tabs">
+        <button type="button" onClick={() => navigate(`/clubs/${routeClubId}/promotions`)}>
+          Promotions
+        </button>
+      </div>
+      <BiggestWins wins={floor?.top_week ?? []} />
       <FloorFeed wins={floor?.wins ?? []} limit={8} />
     </div>
   );

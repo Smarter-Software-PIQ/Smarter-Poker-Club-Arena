@@ -44,6 +44,16 @@ describe('a chrome-case proof reads where the rim is painted', () => {
     expect(spec).not.toMatch(/getComputedStyle\(element, '::before'\)\.borderImageSource/);
   });
 
+  it('checks the Rate Audit Trail in the Arena case that contains its results', () => {
+    expect(read('src/pages/RateAuditPage.tsx')).toContain(
+      '<section className="arena-case" aria-label="Rate Changes">'
+    );
+    const spec = read('tests/e2e/financial-admin-deep.spec.ts');
+    const start = spec.indexOf("label: 'Rate Audit Trail'");
+    const rate = spec.slice(start, spec.indexOf('\n  },', start));
+    expect(rate).toContain("chassis: 'arena'");
+  });
+
   it('expects Table Config in its own chrome case, not the painted spade frame', () => {
     const page = read('src/pages/TableConfigPage.tsx');
     expect(page).toContain('className="arena-case arena-ops-case table-config-page__case"');

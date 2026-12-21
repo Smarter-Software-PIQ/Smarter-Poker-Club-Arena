@@ -95,8 +95,26 @@ export async function loadCashier(db, viewer, recipient, current, includeBank = 
   return { balance: panel?.club_treasury, sources, viewer, wallets, row };
 }
 
-// Both clients reserve by direction and the member's wallet. A claim has only
-// one possible return destination per source, and never queues future debt.
+// The authorized panel and the claimant's own balance row are the source
+// of eligible accounts. An admin's absent Player Wallet is not a zero balance.
+// A direct claim never queues future debt or converts promo chips into cash.
+export const returnLabels = {
+  club_bank: 'Club Bank',
+  player_wallet: 'My Player Wallet',
+  agent_wallet: 'My Agent Wallet',
+  promo_wallet: 'My Promo Wallet',
+  club_promo_wallet: 'Club Promo Wallet',
+};
+
+export function claimDestinations(cashier, wallet) {
+  if (!cashier?.wallets.includes(wallet)) return [];
+  return Object.keys(returnLabels).filter(
+    (key) =>
+      Number.isFinite(cashier.sources[key]) &&
+      (wallet !== 'promo_wallet' || key === 'promo_wallet' || key === 'club_promo_wallet')
+  );
+}
+
 export function sendChips(
   db,
   viewer,
@@ -110,13 +128,15 @@ export function sendChips(
   return transfer(db, viewer, recipient, current, cashier, text, wallet, false, source);
 }
 
-export function claimChips(db, viewer, recipient, current, cashier, text, wallet) {
-  return transfer(db, viewer, recipient, current, cashier, text, wallet, true);
+export function claimChips(db, viewer, recipient, current, cashier, text, wallet, claimInto) {
+  if (!claimDestinations(cashier, wallet).includes(claimInto))
+    throw new Error('Choose An Eligible Return Wallet');
+  return transfer(db, viewer, recipient, current, cashier, text, wallet, true, claimInto);
 }
 
-function transfer(db, viewer, recipient, current, cashier, text, wallet, claim, source) {
+function transfer(db, viewer, recipient, current, cashier, text, wallet, claim, managerWallet) {
   const amount = chipAmount(text);
-  const available = claim ? cashier.row[wallet] : cashier.sources[source];
+  const available = claim ? cashier.row[wallet] : cashier.sources[managerWallet];
   if (
     !current() ||
     viewer !== cashier.viewer ||
@@ -128,13 +148,9 @@ function transfer(db, viewer, recipient, current, cashier, text, wallet, claim, 
     !cashier.wallets.includes(wallet)
   )
     throw new Error('Check The Recipient, Wallet And Amount');
-  const route = claim ? null : cashierSendRoute(source, wallet);
+  const route = claim ? null : cashierSendRoute(managerWallet, wallet);
   const kind = claim ? 'club_bank_claim' : route.kind;
-  const destination = claim
-    ? wallet === 'promo_wallet'
-      ? 'club_promo_wallet'
-      : 'club_bank'
-    : route.destination;
+  const destination = claim ? managerWallet : route.destination;
   return runAgentWalletOperation(
     {
       userId: viewer,
@@ -143,6 +159,7 @@ function transfer(db, viewer, recipient, current, cashier, text, wallet, claim, 
       kind,
       amount,
       destination: wallet,
+      claimInto: claim ? destination : undefined,
     },
     async ({ operationId }) => {
       const bearer = await authorize(db, viewer, recipient, current);

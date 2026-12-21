@@ -447,8 +447,15 @@ describe('a hand is lost only when memory and disk are both full, by age alone',
     // person seated, in both groups.
     db.mode = 'ok';
     db.started = [];
-    for (let s = 0; s < 20 * 60 && horseDecisionRecordsTally().held > 0; s++)
+    // The writer tries the real filesystem again after each simulated
+    // minute. Until its refusal returns, that segment cannot rejoin the
+    // tail. Keep the same budget and let each disk operation answer before
+    // advancing the fake clock. An empty queue can still have open writes.
+    for (let s = 0; s < 20 * 60 && (horseDecisionRecordsTally().held > 0 || db.open > 0); s++) {
+      await settleDisk(() => !horseDecisionRecordsTally().spillBusy, 'the disk refused a segment');
       await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(db.open).toBe(0);
     const kept = HANDS - OVER;
     expect(db.landed.map((r) => r.hand_id)).toEqual(
       Array.from({ length: kept }, (_, i) => handId(i + 1))

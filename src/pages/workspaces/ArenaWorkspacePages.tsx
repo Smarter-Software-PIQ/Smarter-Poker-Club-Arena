@@ -85,7 +85,7 @@ function WorkspacePage({
      the rail tab for the same page carry the same club. Paths that are not
      about one club (legal, help, friends, a /clubs/... tool) come back from
      withClubContext untouched. */
-  const { routeClubId } = useClubWorkspace();
+  const { routeClubId, canControlClub } = useClubWorkspace();
   /* The club's name in the mast from the first frame, never "Club Arena". */
   const mastClubName = useArenaClubName(readingState?.overview?.club.name);
   const [now, setNow] = useState(() => Date.now());
@@ -114,18 +114,80 @@ function WorkspacePage({
      was shipping two main landmarks and an ambiguous skip link. */
   if (mast) {
     return (
-      <section className={`${styles.page} arena-workspace`}>
+      <section className={`${styles.page} arena-workspace`} data-lobby-view="compact">
         <ArenaWorkspaceHeader
           area={mast}
           title={title}
           context={mastClubName}
+          subtitle={mast === 'finance' ? 'Finance Tools' : 'Club Tools'}
           summary={description}
           steps={steps}
         />
         <PageBar title={title} titleAs={false} showHelp={false} status={status} />
 
+        <nav className="arena-switch arena-ops-primary" aria-label={`${title} Sections`}>
+          {mast === 'control' && canControlClub && children && (
+            <a href="#club-policy">Membership</a>
+          )}
+          <a href="#club-tools">{mast === 'finance' ? 'Finance Tools' : 'Club Tools'}</a>
+          {alerts && alerts.length > 0 && <a href="#club-work">Waiting</a>}
+          <a href="#club-readings">Readings</a>
+        </nav>
+        {alerts && alerts.length > 0 && (
+          <section
+            className="arena-case arena-ops-case"
+            id="club-work"
+            aria-label={`${title} Work Waiting`}
+            aria-live="polite"
+          >
+            <h2 className="arena-section-title">Waiting For You</h2>
+            <ul className="arena-ops-rows arena-ops-rows--single">
+              {alerts.map((alert, index) => (
+                <li key={alert.id}>
+                  <ArenaRow
+                    index={index + 1}
+                    to={alert.path || undefined}
+                    line={links.find((item) => item.path === alert.path)?.description}
+                    title={alert.title}
+                    signal={alert.count > 0 ? formatInt(alert.count) : undefined}
+                    signalTone={ALERT_TONE[alert.severity]}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {children && <div id="club-policy">{children}</div>}
+
+        <section
+          className="arena-case arena-ops-case"
+          id="club-tools"
+          aria-label={`${title} Tools`}
+        >
+          <h2 className="arena-section-title">{title} Tools</h2>
+          <ul className="arena-ops-rows">
+            {links.map((item, index) => (
+              <li key={item.path}>
+                <ArenaRow
+                  to={withClubContext(item.path, routeClubId)}
+                  data-workspace-card={item.path}
+                  index={index + 1}
+                  title={item.label}
+                  line={item.description}
+                  signal={item.signal}
+                  signalTone="attention"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
         {readingState && (
-          <section className="arena-case arena-ops-case" aria-label={`${title} Readings`}>
+          <section
+            className="arena-case arena-ops-case"
+            id="club-readings"
+            aria-label={`${title} Readings`}
+          >
             <h2 className="arena-section-title">Club Readings</h2>
             <div className="arena-switch">
               <button
@@ -159,54 +221,12 @@ function WorkspacePage({
                   label: reading.label,
                   value: reading.value,
                 }))}
+                className={styles.ledger}
                 label={`${title} Live Readings`}
               />
             )}
           </section>
         )}
-
-        {alerts && alerts.length > 0 && (
-          <section
-            className="arena-case arena-ops-case"
-            aria-label={`${title} Work Waiting`}
-            aria-live="polite"
-          >
-            <h2 className="arena-section-title">Waiting For You</h2>
-            <ul className="arena-ops-rows arena-ops-rows--single">
-              {alerts.map((alert) => (
-                <li key={alert.id}>
-                  <ArenaRow
-                    to={alert.path || undefined}
-                    title={alert.title}
-                    signal={alert.count > 0 ? formatInt(alert.count) : undefined}
-                    signalTone={ALERT_TONE[alert.severity]}
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {children}
-
-        <section className="arena-case arena-ops-case" aria-label={`${title} Tools`}>
-          <h2 className="arena-section-title">{title} Tools</h2>
-          <ul className="arena-ops-rows">
-            {links.map((item, index) => (
-              <li key={item.path}>
-                <ArenaRow
-                  to={withClubContext(item.path, routeClubId)}
-                  data-workspace-card={item.path}
-                  index={index + 1}
-                  title={item.label}
-                  line={item.description}
-                  signal={item.signal}
-                  signalTone="attention"
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
       </section>
     );
   }

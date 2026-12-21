@@ -107,7 +107,8 @@ const SPECIFIER = /(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g;
 for (const file of sourceFiles) {
   const text = readFileSync(file, 'utf8');
   for (const match of text.matchAll(SPECIFIER)) {
-    const spec = match[1];
+    // Vite's worker constructor import is an edge to a separately built module.
+    const spec = match[1].replace(/\?worker$/, '');
     if (!spec.startsWith('.') && !spec.startsWith('@/')) continue; // package import
     const base = spec.startsWith('@/')
       ? join(SRC, spec.slice(2))

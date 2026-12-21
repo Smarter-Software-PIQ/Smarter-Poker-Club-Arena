@@ -268,6 +268,9 @@ export default function ClubSettingsPage() {
   }, [settings.rake_cap]);
   const [isOwner, setIsOwner] = useState(false);
   const lobbyPanel = useRef<HTMLDetailsElement>(null);
+  const openLobbyPanel = () => {
+    if (lobbyPanel.current) lobbyPanel.current.open = true;
+  };
   const [editingLobby, setEditingLobby] = useState(false);
   useEffect(() => {
     if (
@@ -1398,7 +1401,7 @@ export default function ClubSettingsPage() {
   // forever instead of saying what was wrong.
   if (!clubId) {
     return (
-      <div className="club-settings-page arena-workspace">
+      <div className="club-settings-page arena-workspace" data-lobby-view="compact">
         <section className="arena-case arena-ops-case">
           <ArenaState
             tone="empty"
@@ -1417,7 +1420,7 @@ export default function ClubSettingsPage() {
 
   if (loading) {
     return (
-      <div className="club-settings-page arena-workspace">
+      <div className="club-settings-page arena-workspace" data-lobby-view="compact">
         <PageSkeleton variant="settings" />
       </div>
     );
@@ -1425,7 +1428,7 @@ export default function ClubSettingsPage() {
 
   if (notFound && !loading) {
     return (
-      <div className="club-settings-page arena-workspace">
+      <div className="club-settings-page arena-workspace" data-lobby-view="compact">
         <section className="arena-case arena-ops-case">
           <ArenaState
             tone="empty"
@@ -1444,7 +1447,7 @@ export default function ClubSettingsPage() {
 
   if (loadError && !loading) {
     return (
-      <div className="club-settings-page arena-workspace">
+      <div className="club-settings-page arena-workspace" data-lobby-view="compact">
         <section className="arena-case arena-ops-case">
           <ArenaState
             tone="error"
@@ -1461,33 +1464,66 @@ export default function ClubSettingsPage() {
   }
 
   return (
-    <div className="club-settings-page arena-workspace">
+    <div className="club-settings-page arena-workspace" data-lobby-view="compact">
       {/* #SmarterDesign (Dan 2026-11-27): the arena workspace mast carries the
           title, the chrome "?" help and the club's saved name, its identity. */}
       <ArenaWorkspaceHeader
         area="settings"
         title="Club Settings"
         context={savedClubName}
+        subtitle={
+          <>
+            <span>{clubNumericId ? `Club ${clubNumericId}` : savedClubName}</span>
+            <span>Club Identity</span>
+          </>
+        }
         summary="Manage Your Club Identity, Joining Policy And Operating Settings."
       />
-      <nav aria-label="Settings Sections" className="arena-switch arena-ops-keys settings-anchors">
-        <a href="#settings-identity">Identity</a>
-        {isOwner && clubUUID && user && (
-          <a
-            href="#settings-lobby"
-            onClick={() => {
-              if (lobbyPanel.current) lobbyPanel.current.open = true;
-            }}
-          >
-            Lobby Design
-          </a>
-        )}
-        <a href="#settings-privacy">Joining Policy</a>
-        <a href="#settings-sharing">Invites</a>
-        {canSeeAuditLog && <a href="#settings-history">Activity</a>}
-        {isOwner && <a href="#settings-ownership">Ownership</a>}
-        {canManageClubHud && <a href="#settings-two-factor">Two-Factor</a>}
-        {isOwner && <a href="#settings-staff-two-factor">Staff Two-Factor</a>}
+      <nav aria-label="Settings Sections" className="settings-anchors">
+        <div className="arena-switch arena-ops-primary">
+          <a href="#settings-identity">Identity</a>
+          {isOwner && clubUUID && user && (
+            <a href="#settings-lobby" onClick={openLobbyPanel}>
+              Lobby Design
+            </a>
+          )}
+          <a href="#settings-privacy">Access</a>
+        </div>
+        <section className="arena-case arena-ops-case">
+          <h2 className="arena-section-title">
+            Club Profile<small>{isOwner ? 'Owner' : 'Read Only'}</small>
+          </h2>
+          <div className="lobby-rows">
+            {isOwner && clubUUID && user && (
+              <a href="#settings-lobby" className="lobby-row" onClick={openLobbyPanel}>
+                <strong>Lobby Design</strong>
+                <span>Header &amp; Cash Games</span>
+                <b>Design</b>
+              </a>
+            )}
+            <a href="#club-lobby-message" className="lobby-row">
+              <strong>Club Message</strong>
+              <span>Shown In The Lobby</span>
+              <b>{isOwner ? 'Edit' : 'View'}</b>
+            </a>
+            <a href="#settings-privacy" className="lobby-row">
+              <strong>Joining Policy</strong>
+              <span>New Members</span>
+              <b>{settings.requires_approval ? 'Review' : 'Open'}</b>
+            </a>
+            <a href="#settings-sharing" className="lobby-row">
+              <strong>Invites</strong>
+              <span>Share Your Club Link</span>
+              <b>Share</b>
+            </a>
+          </div>
+        </section>
+        <div className="arena-switch arena-ops-keys">
+          {canSeeAuditLog && <a href="#settings-history">Activity</a>}
+          {isOwner && <a href="#settings-ownership">Ownership</a>}
+          {canManageClubHud && <a href="#settings-two-factor">Two-Factor</a>}
+          {isOwner && <a href="#settings-staff-two-factor">Staff Two-Factor</a>}
+        </div>
       </nav>
       <div className="settings-content">
         {/* Non-owners used to get a page of silently disabled inputs with no

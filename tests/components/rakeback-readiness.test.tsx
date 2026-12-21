@@ -243,6 +243,12 @@ describe('RakebackPage presents automatic weekly settlement, never a claim', () 
   it('prints each financial summary once and keeps the settlement explanation', async () => {
     await openPage([period('ready', 'club-ready', '2026-09-08', 20)]);
     expect(screen.getAllByText('Recent Earnings')).toHaveLength(1);
+    const accountingDay = new Date('2026-09-08T00:00Z').toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    expect(screen.getByText(`${accountingDay} To ${accountingDay}`)).toBeVisible();
     expect(screen.getAllByText('Latest Period Rate')).toHaveLength(1);
     expect(screen.getAllByText('Next Ready Period')).toHaveLength(1);
     expect(screen.getByText('Recent Pending Earnings: 20')).toBeInTheDocument();

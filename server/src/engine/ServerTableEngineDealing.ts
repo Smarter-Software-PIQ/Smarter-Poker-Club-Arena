@@ -2708,20 +2708,45 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   private releaseManifestExits: (() => void) | null = null;
 
+  // A slow settlement can reach the leave sweep after the push has ended.
+  // The table still owes its first manifest even when the rest has elapsed.
+  protected deferSettlementExitForDeal(userId: string, occupancyId: string): boolean {
+    if (
+      !Number.isFinite(this.nextHandNotBeforeMs) ||
+      !this.canPrioritizeCashManifest(userId) ||
+      this.isNextHandPaused() ||
+      !this.lifecycleCanMutate() ||
+      isMaintenanceFrozen() ||
+      this.heldDepartureCashouts?.has(occupancyId)
+    )
+      return false;
+    const seat = this.seatedPlayers.find(
+      (p) => p.user_id === userId && p.occupancy_id === occupancyId
+    );
+    if (!seat) return false;
+    const held = this.heldDepartures.get(occupancyId);
+    if (held && (held.userId !== userId || held.seatNumber !== seat.seat_number)) return false;
+    if (!held) {
+      this.heldDepartures.set(occupancyId, {
+        userId,
+        seatNumber: seat.seat_number,
+        settlementOnly: true,
+      });
+    }
+    this.confirmedHeldLeavePending.add(occupancyId);
+    return true;
+  }
+
   /**
    * The manifest reads the table FOR SHARE. A departing chair's cash-out
-   * writes that same row. Give the read first use of it under the existing
-   * rest, never extending the rest or waiting on a player or a client.
+   * writes that same row. Give the read first use from the start of
+   * preparation, even when a rebuy or settlement consumed the rest.
+   * Only the exit waits. This never extends the next-hand deadline.
    * A short roster, failed read, or park owes the exit even without a deal.
    */
   private orderHeldExitsAfterManifest(known: KnownLeavingSeat[]): void {
     const deadline = this.nextHandNotBeforeMs;
-    if (
-      typeof deadline !== 'number' ||
-      !Number.isFinite(deadline) ||
-      deadline <= Date.now() ||
-      this.isNextHandPaused()
-    )
+    if (typeof deadline !== 'number' || !Number.isFinite(deadline) || this.isNextHandPaused())
       return;
     const exits = known.filter(
       (seat) => !seat.presettled && this.canPrioritizeCashManifest(seat.user_id)
@@ -2739,7 +2764,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const expiry = this.tableTimeout(
         'cash_manifest_exit_deadline',
         release,
-        Math.max(0, deadline - Date.now())
+        ServerTableEngineBase.DEPARTURE_DEAL_WAIT_MS
       );
       this.releaseManifestExits = release;
     });

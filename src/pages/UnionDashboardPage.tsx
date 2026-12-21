@@ -45,7 +45,8 @@ import UnionClubGovernance from '../components/union/UnionClubGovernance';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { downloadCsv } from '../utils/downloadCsv';
 import { exactChipFigure, parseTradeAmount, sumChips } from '../utils/cashierAmount';
@@ -1135,22 +1136,41 @@ export default function UnionDashboardPage() {
   const pendingAppsCount = apps.filter((a) => a.status === 'pending').length;
 
   return (
-    <div className="admin-page" data-arena-surface="union-operations">
+    <div
+      className="admin-page arena-workspace lobby-board"
+      data-lobby-view="cards"
+      data-arena-surface="union-operations"
+    >
       <div className="admin-container">
         {error && <div className="admin-error-banner">{error}</div>}
         {success && <div className="admin-success-banner">{success}</div>}
 
-        <CasinoSurfaceHeader
-          title={union?.name || 'Union Operations'}
-          description="Govern Member Clubs, Agents, Treasury, Applications, Analytics, And Network Controls From One Permission-Backed Command Deck."
-          status="UNION OPERATIONS // AUTHORIZED"
-          metrics={[
-            { label: 'Clubs', value: clubs.length, tone: 'live' },
-            { label: 'Agents', value: agents.length },
-            { label: 'Applications', value: pendingAppsCount, tone: 'attention' },
+        <ArenaWorkspaceHeader
+          area="dashboard"
+          title="Union Dashboard"
+          context={union?.name}
+          subtitle={
+            <>
+              <span>Union Overview</span>
+              <span>Union Operations</span>
+            </>
+          }
+          summary="Manage Member Clubs, Agents, Applications And The Union Treasury."
+        />
+        <ArenaReadings
+          className="lobby-totals"
+          label="Union Overview"
+          readings={[
+            { id: 'clubs', label: 'Clubs', value: fmt(clubs.length), tone: 'live' },
+            { id: 'agents', label: 'Agents', value: fmt(agents.length) },
+            {
+              id: 'applications',
+              label: 'Applications',
+              value: fmt(pendingAppsCount),
+              tone: 'attention',
+            },
           ]}
         />
-
         {/* Edit Commission Modal */}
         {editCommClub && (
           <div
@@ -1213,7 +1233,7 @@ export default function UnionDashboardPage() {
         {/* Header */}
         <div className="admin-page-header">
           <div className="admin-page-title">
-            {union?.name || 'Union Dashboard'}
+            <h2>{union?.name || 'Union Dashboard'}</h2>
             {union?.code && (
               <span className="admin-badge" style={{ marginLeft: '12px' }}>
                 {union.code}
@@ -1251,7 +1271,7 @@ export default function UnionDashboardPage() {
               );
             })()}
           </div>
-          <div className="admin-header-actions">
+          <div className="admin-header-actions arena-switch lobby-tabs">
             <button
               onClick={() => unionId && navigate(`/unions/${unionRef || unionId}/games`)}
               className="admin-btn admin-btn-primary"
@@ -1274,7 +1294,7 @@ export default function UnionDashboardPage() {
 
         {/* Tabs */}
         <div
-          className="admin-tabs"
+          className="admin-tabs arena-switch lobby-tabs"
           role="tablist"
           aria-label="Union Operations"
           onKeyDown={(event) => {
@@ -1373,6 +1393,30 @@ export default function UnionDashboardPage() {
           {/* ══════ TAB: OVERVIEW ══════ */}
           {tab === 'overview' && (
             <div className="admin-tab-content">
+              {clubs.length > 0 && (
+                <section aria-label="Member Clubs">
+                  <h2 className="arena-section-title">
+                    Member Clubs<small>Members</small>
+                  </h2>
+                  <div className="lobby-rows">
+                    {clubs.slice(0, 3).map((club) => (
+                      <button
+                        className="lobby-row"
+                        type="button"
+                        key={club.id}
+                        onClick={() => {
+                          setClubSearch(club.name || String(club.club_id));
+                          setTab('clubs');
+                        }}
+                      >
+                        <strong>{club.name || 'Member Club'}</strong>
+                        <span>{club.club_id ? `Club ${club.club_id}` : 'Member Club'}</span>
+                        <b>{fmt(club.member_count)}</b>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
               <div className="admin-stats-grid">
                 <div className="admin-stat-card">
                   <div className="admin-stat-value" style={{ color: '#4599FF' }}>
@@ -1621,7 +1665,7 @@ export default function UnionDashboardPage() {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                   gap: '12px',
                 }}
               >
@@ -3126,7 +3170,7 @@ export default function UnionDashboardPage() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                     gap: '12px',
                   }}
                 >

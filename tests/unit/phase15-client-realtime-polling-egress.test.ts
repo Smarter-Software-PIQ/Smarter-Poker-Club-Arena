@@ -632,7 +632,13 @@ describe('Phase 15: Realtime duplicate listener stacking guards', () => {
         resolve: vi.fn(),
         subscribe: vi.fn(() => () => {}),
       };
-      const continuityOwner = { get: () => continuityController };
+      // The owner's sync contract (dockContinuityOwner.mjs), idle here.
+      const continuityOwner = {
+        get: () => continuityController,
+        subscribe: () => () => {},
+        flush: () => {},
+        needsAttention: () => false,
+      };
       const identity = { current: 'actor-1' };
       const conversation = {
         id: 'conv-shared',

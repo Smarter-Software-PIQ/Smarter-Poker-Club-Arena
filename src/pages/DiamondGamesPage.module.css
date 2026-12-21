@@ -1,0 +1,89 @@
+/* Picker artwork belongs to the directory only. The playable games use their own assets. */
+.page {
+  display: grid;
+  min-height: 100dvh;
+}
+.page[data-lobby-view] {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+  max-width: 680px;
+  --lobby-icon: url('../components/lobby/console-art/diamond.webp');
+}
+.diamondBalance {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 4px 12px;
+  font: 700 14px var(--lobby-font);
+  color: #c8dfef;
+}
+.diamondBalance::before {
+  content: '';
+  grid-row: span 2;
+  background: var(--lobby-icon) center/contain no-repeat;
+}
+.diamondBalance strong {
+  color: var(--lobby-signal);
+  font: 900 28px var(--lobby-font);
+  overflow-wrap: anywhere;
+}
+.gameChoice {
+  border-bottom: 1px solid #294057;
+  min-width: 0;
+}
+.gameChoice > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.gameChoice > summary::-webkit-details-marker {
+  display: none;
+}
+.gameChoice[open] > summary::after {
+  content: '⌄';
+}
+.gameChoice:nth-of-type(2) {
+  --lobby-icon: url('../components/lobby/console-art/spin-chip.webp');
+}
+.gameChoice:nth-of-type(3) {
+  --lobby-icon: url('../components/lobby/console-art/cash-bolt.webp');
+}
+.gameChoice:nth-of-type(4) {
+  --lobby-icon: url('../components/lobby/console-art/mtt-chip.webp');
+}
+.gameChoice:nth-of-type(5) {
+  --lobby-icon: url('../components/lobby/console-art/cash-spade.webp');
+}
+.rowValue {
+  text-align: right;
+  min-width: 0;
+}
+.rows {
+  container-type: inline-size;
+}
+.row {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid #294057;
+
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  font: 700 15px/1.2 var(--lobby-font);
+}
+.page[data-lobby-view] :is(.rowValue, .rowLabel, .rowMeta) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.page[data-lobby-view] .rowLabel {
+  color: var(--lobby-signal);
+}
+.page[data-lobby-view] .rowValue[data-ink='gold'] {
+  color: #ffd700;
+}
+.page[data-lobby-view] .rowValue[data-ink='red'] {
+  color: #ff5a6a;
+}
+.page[data-lobby-view] .rowMeta {
+  display: block;
+  color: #c8dfef;
+  font-size: 13px;
+}

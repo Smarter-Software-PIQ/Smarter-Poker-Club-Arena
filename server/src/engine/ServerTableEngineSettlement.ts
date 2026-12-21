@@ -5160,6 +5160,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           },
           // 2026-11-15: a seat still in the presentation stays until the push lands.
           (userId, occupancyId) => {
+            // A rebuy or other settlement work can outlast the push. Hand
+            // this confirmed occupancy to the pre-deal sweep and keep the
+            // move barrier until that sweep owns the departure.
+            if (this.deferSettlementExitForDeal(userId, occupancyId)) {
+              departuresStillSettling = true;
+              return true;
+            }
             if (!this.holdsSeatForPresentation(userId)) return false;
             this.noteHeldDeparture(userId, occupancyId);
             this.confirmedHeldLeavePending?.add(occupancyId);
