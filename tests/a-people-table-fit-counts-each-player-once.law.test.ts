@@ -3,7 +3,7 @@
  * worker refit24, 2026-12-21; docs/horse-root-causes.d/measured-tables-go-stale.md).
  *
  * A people table is what PEOPLE do; a cell fed by one regular's 300 spots is his record, not the population's. On
- * the reproduction of 2026-12-21, 28 of 48 cells of the live Omaha people-fold table and 20 of 20 people cells of the
+ * the reproduction of 2026-12-21, 28 of 48 cells of the live Omaha people-fold table and 20 of 22 people cells of the
  * river opening-range table had one person giving over a third of the answers (PLO5 cash is mostly one person), and
  * nothing said so: the old fits tallied spots. This law holds:
  *   A  every fit of a table of people's play declares where its per-person error comes from (a drift adapter whose

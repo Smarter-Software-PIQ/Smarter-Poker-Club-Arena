@@ -472,8 +472,8 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     generator: 'server/scripts/omaha-facing-bet-people-prior-fit.ts',
     originalWindow: {
       from: '2026-10-27T00:00:00Z',
-      to: '2026-11-26T19:00:00Z',
-      how: 'the same export and run as HorseOmahaFacingBetPeoplePrior.data.ts (its header says so)',
+      to: '2026-11-30T02:00:00Z',
+      how: 'recovered by search: it was regenerated on 2026-12-01 (#12505) on a longer export than its header says; from 2026-10-27 00:00Z the hourly window end that leaves all 75 of its cells equal is 2026-11-30 02:00Z (01:00Z: 64 of 75; 2026-11-26 19:00Z: 32 of 75)',
     },
     steps: fbppSteps,
     output: 'HorseOmahaTurnPotPrior.data.ts',

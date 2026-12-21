@@ -193,6 +193,14 @@ export function pullWindow({
   let failed = 0;
   let rows = 0;
   const pages = pagesOf(from, to, hours);
+  // the folder's window and paging, claimed BEFORE the first page so a second pull of another paging is refused at
+  // once (and written again at the end, so a fit run on the folder knows its window)
+  const claim = () =>
+    writeFileSync(
+      wf,
+      JSON.stringify({ kind, from, to, pageHours: hours, pages: pages.length }) + '\n'
+    );
+  claim();
   for (const [a, b] of pages) {
     const file = pageFileOf(dir, a);
     if (existsSync(file)) continue;
@@ -216,11 +224,7 @@ export function pullWindow({
     rows += got.length;
     log(`${kind} ${a} .. ${b}: ${got.length} rows`);
   }
-  // the window the pages cover, so a fit run on the directory knows it (and refuses a directory of another window)
-  writeFileSync(
-    wf,
-    JSON.stringify({ kind, from, to, pageHours: hours, pages: pages.length }) + '\n'
-  );
+  claim();
   return { pages: pages.length, read, failed, rows };
 }
 
