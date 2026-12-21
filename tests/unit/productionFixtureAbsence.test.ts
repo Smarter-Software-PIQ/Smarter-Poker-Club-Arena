@@ -511,7 +511,7 @@ describe('record-post-deploy-verdict.mjs NON_VERDICT_LANES', () => {
 });
 
 describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
-  it('sets complete=false when any spec carries a non-verdict annotation even if all four required cases passed', () => {
+  it('sets complete=false when any spec carries a non-verdict annotation even if all eight required cases passed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'live-coverage-nv-'));
     try {
       const reportPath = join(dir, 'report.json');
@@ -522,26 +522,31 @@ describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
         'an already-running SNG table stays realtime and recovers one owner',
         'an already-running table stays live and recovers one owner after a network loss',
       ];
+      const passed = (title: string) => ({
+        file: 'production-live-table-realtime.spec.ts',
+        title,
+        ok: true,
+        tests: [
+          {
+            projectName: 'webkit-live-table-realtime',
+            expectedStatus: 'passed',
+            status: 'expected',
+            results: [{ status: 'passed' }],
+          },
+        ],
+      });
       writeFileSync(
         reportPath,
         JSON.stringify({
           errors: [],
           suites: [
             {
+              suites: [320, 375, 393, 430].map((width) => ({
+                title: `${width}px physical phone`,
+                specs: [passed('occupied six and nine seat cash layouts preserve mobile displays')],
+              })),
               specs: [
-                ...requiredTitles.map((title) => ({
-                  file: 'production-live-table-realtime.spec.ts',
-                  title,
-                  ok: true,
-                  tests: [
-                    {
-                      projectName: 'webkit-live-table-realtime',
-                      expectedStatus: 'passed',
-                      status: 'expected',
-                      results: [{ status: 'passed' }],
-                    },
-                  ],
-                })),
+                ...requiredTitles.map(passed),
                 {
                   file: 'production-live-table-realtime.spec.ts',
                   title: 'occupied 6-seat and 9-seat mobile layouts hold',
@@ -574,7 +579,7 @@ describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
       expect(res.status).toBe(0);
       const parsed = JSON.parse(res.stdout.split('\n')[0]);
       expect(parsed.complete).toBe(false);
-      expect(parsed.missing.some((m: string) => m.startsWith('non-verdict:'))).toBe(true);
+      expect(parsed.missing).toEqual([expect.stringMatching(/^non-verdict:/)]);
       expect(readFileSync(outputPath, 'utf8')).toContain('complete=false');
     } finally {
       rmSync(dir, { recursive: true, force: true });
