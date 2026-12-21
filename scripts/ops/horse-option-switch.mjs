@@ -83,6 +83,11 @@ import {
   parseMeasuredTables,
   staleTablesOfOption,
 } from './horse-measured-tables-lib.mjs';
+import {
+  PREEMPTION_FILE,
+  parsePreemptionRecord,
+  switchNeighbours,
+} from './horse-option-preemption-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -106,6 +111,9 @@ export const USAGE = `Usage:
   preflight / set to shadow, on_shadow or on (check 11c): a measured table the option prices on that was fitted before
   the newest recorded change to the play it measures (or whose fit window is unknown) is a warning and refuses the
   switch until --ack-stale-table <table>[,<table>] names it (read its drift first: scripts/ops/horse-measured-table-drift.mjs)
+  preflight / set (check 11d, docs/horse-option-preemption.json): switching an option off or rolling it back names every
+  ON option it pre-empts (it wakes at once) and refuses when a woken option prices on a table 11c flags, until
+  --ack-wake <option>[,<option>] names it; switching one on names the ON options it will fully pre-empt
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
 
 Legal states: ${LEGAL_STATES.join(', ')}
@@ -596,6 +604,14 @@ async function runPreflightCore(option, targetState, flags, deps) {
             listDeclared: deps.listDeclared ?? defaultListDeclared,
             ack: flags.ackStaleTable ?? [],
           }),
+    preemption: resolvePreemption(safeOpt, safeState, {
+      isRollback: flags.rollback,
+      currentRows: switchRows,
+      readFile: deps.readFile,
+      queryDb: deps.queryDb,
+      listDeclared: deps.listDeclared ?? defaultListDeclared,
+      ack: flags.ackWake ?? [],
+    }),
   });
 
   return {
@@ -605,6 +621,57 @@ async function runPreflightCore(option, targetState, flags, deps) {
     resolvedEvidenceSha,
     result,
   };
+}
+
+/**
+ * check 11d: what switching `option` does to the options it acts before (docs/horse-option-preemption.json), with each
+ * woken option's stale tables (the 11c reading of that option), or { unreadable } when the record cannot be read.
+ */
+export function resolvePreemption(
+  option,
+  targetState,
+  { isRollback = false, currentRows = [], readFile, queryDb, listDeclared, ack = [] }
+) {
+  let record;
+  try {
+    record = parsePreemptionRecord(readFile(PREEMPTION_FILE));
+  } catch (e) {
+    return {
+      unreadable: `${PREEMPTION_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): which ON options this switch wakes or pre-empts was not checked`,
+      ack,
+    };
+  }
+  const state = (o) => currentRows.find((r) => r.option === o)?.state ?? 'off';
+  const onNow = currentRows
+    .filter((r) => r.state === 'on' || r.state === 'on_shadow')
+    .map((r) => r.option);
+  const n = switchNeighbours(record, {
+    option,
+    targetState,
+    isRollback,
+    currentState: state(option),
+    onNow,
+  });
+  const wakes = n.wakes.map((w) => {
+    const st = resolveStaleTables(w.option, { readFile, queryDb, listDeclared });
+    return {
+      ...w,
+      staleRows: st.rows ?? [],
+      ...(st.unreadable ? { staleUnreadable: st.unreadable } : {}),
+    };
+  });
+  return { ...n, wakes, ack };
+}
+
+/**
+ * One preflight warning as a line. Warnings are strings (window, maintenance) or { code, reason } objects (checks 11b,
+ * 11c, 11d, 12); the objects printed as "[object Object]" until dead24 (2026-12-21), so 11b/11c warnings were never
+ * readable on the console.
+ */
+export function formatPreflightWarning(w) {
+  if (w && typeof w === 'object')
+    return `WARN [${w.code ?? 'WARNING'}]: ${w.reason ?? JSON.stringify(w)}`;
+  return `WARN: ${w}`;
 }
 
 async function handlePreflight(positionals, flags, deps) {
@@ -634,7 +701,7 @@ async function handlePreflight(positionals, flags, deps) {
     const lines = [
       `== PREFLIGHT ${option} -> ${targetState} (${nowUtc.toISOString()})`,
       `   current state: ${result.currentState ?? 'default (no row)'}`,
-      ...result.warnings.map((w) => `   WARN: ${w}`),
+      ...result.warnings.map((w) => `   ${formatPreflightWarning(w)}`),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
       `   VERDICT: ${result.ok ? 'PASS' : 'REFUSED'}`,
     ];

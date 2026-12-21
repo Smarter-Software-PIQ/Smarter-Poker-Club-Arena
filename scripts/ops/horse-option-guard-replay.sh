@@ -22,7 +22,9 @@
 #
 # Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
-#      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF);
+#      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF). When <option> is
+#      declared to pre-empt ON options (docs/horse-option-preemption.json) they are off in `off` too and an arm
+#      `fallback` adds them back: "changed" is on vs fallback, the pair line on vs off (dead24, 2026-12-21);
 #   2. the opponent-memory history (people hands, --hist-days before --since to now, one part per
 #      UTC day) and the bet-read export days (PLO cash) for the as-of memory, and the engine's boot
 #      instants (engine_lifecycle_logs event 'boot', from 7 days before --since): a live worker's
@@ -106,13 +108,26 @@ echo "option $OPTION since $SINCE mix-since ${MIX:-$SINCE} tournaments $TOURN bu
 
 # 1. switch rows, option forced off
 q "select coalesce(jsonb_agg(jsonb_build_object('option',option,'state',state) order by option),'[]') from ca_horse_style_switch" > $R/switch-live.json
-python3 - $R/switch-live.json $R/switch-rows.json "$OPTION" <<'PY'
+# The ON options this option is declared to pre-empt (docs/horse-option-preemption.json, dead24 2026-12-21) are
+# forced off in the base arm too, and added back in the `fallback` arm (production without the option) and the `on`
+# arm (production): otherwise a pre-empted option makes the same decision in the off arm and the replay calls it
+# "no change" (river bluff, Dec 14-17: 2 of 6 people-folds bets hidden by the range option).
+python3 - $R/switch-live.json $R/switch-rows.json "$OPTION" $ROOT/docs/horse-option-preemption.json $R/preempted.json <<'PY'
 import json, sys
-rows = [r for r in json.load(open(sys.argv[1])) if r['option'] != sys.argv[3]] + [{'option': sys.argv[3], 'state': 'off'}]
+live_rows = json.load(open(sys.argv[1])); opt = sys.argv[3]
+live = {r['option']: r['state'] for r in live_rows}
+try: rec = json.load(open(sys.argv[4]))
+except (OSError, ValueError) as e: sys.exit(f"docs/horse-option-preemption.json unreadable ({e}): refusing to replay without knowing which options {opt} pre-empts")
+pre = sorted({e['then'] for e in rec.get('preemptions', []) if e.get('first') == opt and live.get(e.get('then')) in ('on', 'on_shadow')})
+off = {opt, *pre}
+rows = [r for r in live_rows if r['option'] not in off] + [{'option': o, 'state': 'off'} for o in sorted(off)]
 json.dump(sorted(rows, key=lambda r: r['option']), open(sys.argv[2], 'w'))
-live = {r['option']: r['state'] for r in json.load(open(sys.argv[1]))}
-print(f"switch rows {len(rows)}; {sys.argv[3]} live state {live.get(sys.argv[3], 'absent')}, forced off in the off arm")
+json.dump(pre, open(sys.argv[5], 'w'))
+print(f"switch rows {len(rows)}; {opt} live state {live.get(opt, 'absent')}, forced off in the off arm"
+      + (f"; it pre-empts {', '.join(pre)} (ON): off in the base arm too, back on in the fallback and on arms" if pre else ''))
 PY
+PRE=$(python3 -c "import json,sys;print('+'.join(json.load(open(sys.argv[1]))))" $R/preempted.json)
+if [ -n "$PRE" ]; then ARMS="on=$OPTION+$PRE,fallback=$PRE"; else ARMS="on=$OPTION"; fi
 
 # 2. history (one part per UTC day) and bet-read days
 i=0
@@ -219,7 +234,8 @@ echo "bounty events $(python3 -c "import json,sys;print(len(json.load(open(sys.a
 
 if [ "$PULLONLY" = yes ]; then echo "pull only: done"; exit 0; fi
 
-# 6. job file, replay (off arm = production without the option; on arm adds it)
+# 6. job file, replay (off arm = production without the option and the options it pre-empts; fallback adds those
+#    back = production without the option; on adds the option too = production)
 ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out job-people.json )
 export TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid EQUITY_GOVERNOR=off NODE_ENV=test
 log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
@@ -227,7 +243,7 @@ if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else B
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
     $BOUNTY --seeds 1,7,42 \
-    ${EVERY:+--betread-every-hand "$EVERY"} --arms on=$OPTION ) > $log 2>&1 &
+    ${EVERY:+--betread-every-hand "$EVERY"} --arms "$ARMS" ) > $log 2>&1 &
 pid=$!
 # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
 while kill -0 $pid 2>/dev/null; do

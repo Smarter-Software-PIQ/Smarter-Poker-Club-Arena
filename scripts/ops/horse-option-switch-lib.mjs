@@ -1195,6 +1195,7 @@ export function evaluatePreflight(input) {
     perOptionStageCounters = false,
     sourceFix = null,
     staleTables = null,
+    preemption = null,
   } = input;
 
   const failures = [];
@@ -1379,6 +1380,54 @@ export function evaluatePreflight(input) {
           reason: `${row.reason}. Read its drift first (node scripts/ops/horse-measured-table-drift.mjs --table ${row.table}), then pass --ack-stale-table ${row.table} to switch on what that read showed`,
         });
     }
+  }
+
+  // 11d. AN OPTION THAT ACTS BEFORE ANOTHER ON THE SAME DECISION (dead24, 2026-12-21; horse-option-preemption-lib.mjs,
+  // docs/horse-root-causes.d/an-option-can-be-on-and-do-nothing.md). omahaRiverBluffIsPricedOnPeopleFolds turns the
+  // heads-up river check into the bet omahaRiverBluffIsPricedOnRangeAdvantage would make, earlier in the chain: the
+  // range option was ON 18 days and changed nothing, and switching people-folds off (or rolling it back) would have
+  // woken it at once on a Horse-range table fitted Nov 19-26 that check 11c never looked at (11c reads only the option
+  // being switched, and exempts off and a rollback). So: going off, every ON option this one is declared to pre-empt
+  // is named (it acts again from the next decision) and, when a table it prices on is one 11c would flag, the switch
+  // is refused until --ack-wake <option> names it (read its drift first, or switch it off first). Going on, an ON
+  // option this one fully pre-empts (it will change nothing) and an ON option that fully pre-empts this one are named.
+  // preemption: { going, wakes: [{ option, spot, staleRows: [{ table, reason }] }], mayWake: [option],
+  //   willPreempt: [{ option, spot }], preemptedOnArrival: [{ option, spot }], ack: [option] } or { unreadable }.
+  if (preemption) {
+    if (preemption.unreadable)
+      warnings.push({ code: 'PREEMPTION_RECORD_UNREADABLE', reason: preemption.unreadable });
+    for (const w of preemption.wakes ?? []) {
+      warnings.push({
+        code: 'PREEMPTED_OPTION_WAKES',
+        reason: `switching "${option}" ${isRollback ? 'back' : 'off'} wakes "${w.option}", which is ON and has changed nothing while "${option}" acted first (${w.spot}); it acts again from the next decision`,
+      });
+      const stale = w.staleRows ?? [];
+      if (stale.length && !(preemption.ack ?? []).includes(w.option))
+        failures.push({
+          code: 'WAKES_ON_STALE_TABLE',
+          reason: `"${w.option}" would wake on ${stale.map((r) => r.reason).join('; ')}. Read its drift (node scripts/ops/horse-measured-table-drift.mjs), then pass --ack-wake ${w.option} to wake it on that table, or switch "${w.option}" off first`,
+        });
+      if (w.staleUnreadable)
+        warnings.push({
+          code: 'MEASURED_TABLES_UNREADABLE',
+          reason: `${w.option}: ${w.staleUnreadable}`,
+        });
+    }
+    if ((preemption.mayWake ?? []).length)
+      warnings.push({
+        code: 'ACTS_BEFORE_ON_OPTIONS',
+        reason: `"${option}" acts before these ON options on a shared decision chain (docs/horse-option-preemption.json); none is a measured pre-emption, but any of them may act where it did not before: ${preemption.mayWake.join(', ')}`,
+      });
+    for (const w of preemption.willPreempt ?? [])
+      warnings.push({
+        code: 'WILL_PREEMPT_ON_OPTION',
+        reason: `"${w.option}" is ON and will change nothing while "${option}" is on: "${option}" acts first and makes its decision (${w.spot}). Consider switching "${w.option}" off for clarity, and know that switching "${option}" off later wakes it`,
+      });
+    for (const w of preemption.preemptedOnArrival ?? [])
+      warnings.push({
+        code: 'WILL_BE_PREEMPTED',
+        reason: `"${option}" will change nothing while "${w.option}" is ON: "${w.option}" acts first and makes its decision (${w.spot})`,
+      });
   }
 
   // 12. The database's own whitelist (public.ca_horse_option_whitelist, read through
@@ -1767,6 +1816,7 @@ export function parseCliArgs(argv) {
     alarmBaseline: {},
     now: '',
     ackStaleTable: [],
+    ackWake: [],
   };
 
   const valueFlags = new Map([
@@ -1786,6 +1836,7 @@ export function parseCliArgs(argv) {
     ['--alarm-baseline', 'alarmBaseline'],
     ['--now', 'now'],
     ['--ack-stale-table', 'ackStaleTable'],
+    ['--ack-wake', 'ackWake'],
   ]);
 
   const boolFlags = new Map([
@@ -1816,7 +1867,7 @@ export function parseCliArgs(argv) {
         flags[key] = num;
       } else if (key === 'alarmBaseline') {
         flags[key] = parseAlarmBaselineJson(val);
-      } else if (key === 'ackStaleTable') {
+      } else if (key === 'ackStaleTable' || key === 'ackWake') {
         flags[key] = [
           ...flags[key],
           ...String(val)

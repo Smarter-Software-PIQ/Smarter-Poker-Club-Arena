@@ -33,6 +33,20 @@ A zero is printed only for an option the replay reproduces. Measured Dec 14-16: 
 live-receipt hands are all reproduced (its live receipt "none>call" says the option ACTED, not that the
 action changed, and the replay's 0 changed is true); the river-bluff option's 5 live hands and the replay's
 6 share only 2, and the old output printed "0 changed vs people" for it.
+PRE-EMPTED OPTIONS (dead24, 2026-12-21). An option can act before another ON option on the same decision
+(docs/horse-option-preemption.json): omahaRiverBluffIsPricedOnPeopleFolds turns the heads-up river check into the bet
+omahaRiverBluffIsPricedOnRangeAdvantage would make. The old OFF arm turned only the option off, so where the range
+option then made the same bet the replay saw "no change" (Dec 14-17: people-folds bet at 6 nodes, the OFF arm bet the
+same at 2 of them through the range option; "changed 4"). horse-option-guard-replay.sh now turns the option AND the ON
+options it is declared to pre-empt off in the base arm `off` (neither), adds them back in the arm `fallback`
+(production without the option) and in `on` (production). "Changed" is ON against FALLBACK (what switching the option
+off changes live); the PAIR line is ON against NEITHER (what the option and the options it pre-empts do together) and
+counts the nodes the fallback makes the same (covered). A run without a `fallback` arm reads as before.
+VERDICT line: JUDGED when the reconcile reproduces the live receipts (or does not apply); otherwise NOT JUDGEABLE with
+the reason, and the disagreeing hands split into those where the replay's seeds disagree at a node (the decision
+mixes at random upstream: a replay cannot follow the live draw) and those where all seeds agree (the replay's inputs
+differ from what the live worker held).
+
 "vs people" (same date): a decision that faces no bet (a river opening bluff) used to be filed "not facing a
 person" whoever was in the pot, so a bluff into a person could never be counted against people. It is now
 "vs people" when a person is still in the hand at the decision.
@@ -245,6 +259,43 @@ def eq_at(table, p, k=8):
     return sum(e for _, e in near) / len(near)
 
 
+# ---------------------------------------------------------------- pre-empted options (pair arms)
+def pair_counts(rows, norm, maj):
+    """rows: replay rows with arms off (neither), fallback (production without the option) and on. -> dict of
+    pair_changed (on vs neither), fallback_changed (fallback vs neither), covered (on differs from neither and the
+    fallback makes the same decision), covered_hands; None when no row carries a fallback arm (an old two-arm run)."""
+    out = dict(pair_changed=0, fallback_changed=0, covered=0, covered_hands=[])
+    seen = False
+    for r in rows:
+        arms = r.get('arms') or {}
+        if 'fallback' not in arms: continue
+        seen = True
+        n, f, o = norm(maj(arms['off'])), norm(maj(arms['fallback'])), norm(maj(arms['on']))
+        if o != n: out['pair_changed'] += 1
+        if f != n: out['fallback_changed'] += 1
+        if o != n and o == f:
+            out['covered'] += 1
+            if r.get('hand') not in out['covered_hands']: out['covered_hands'].append(r.get('hand'))
+    return out if seen else None
+
+
+def split_by_seeds(hands, rows, acted=lambda r: False, norm=lambda k: k):
+    """the disagreeing hands -> (mixed, unanimous). Only the nodes that matter are read: on a street where the option
+    acted somewhere in the job (ON arm), a node where the ON arm plays other than the live hand recorded, where the
+    option acted, or where the seeds split and one of them plays other than the live hand. A hand is mixed when the ON
+    arm's seeds split at such a node (the action is drawn at random there: a replay cannot follow the live draw), and
+    unanimous otherwise (every seed plays the same there, so the replay's inputs differ from what the live worker held)."""
+    streets = {r.get('street') for r in rows if acted(r)}
+    mixed = set()
+    for r in rows:
+        if r.get('hand') not in hands or (streets and r.get('street') not in streets): continue
+        kinds = ((r.get('arms') or {}).get('on') or {}).get('kinds') or {}
+        if len(kinds) < 2: continue
+        rec = norm(r.get('recorded'))
+        if any(norm(k) != rec for k in kinds) or acted(r): mixed.add(r['hand'])
+    return sorted(mixed), sorted(set(hands) - mixed)
+
+
 # ---------------------------------------------------------------- reconcile
 RECONCILE_TOLERANCE = 0.20
 EXIT_UNKNOWN = 75
@@ -393,7 +444,7 @@ def value(a):
         JOB_HANDS.add(r['hand'])
         if any(x in akeys or (apref and x.startswith(apref)) for x in (r['arms']['on'].get('receipts') or [])):
             ACTED_NODES += 1; REPLAY_ACTED[r['hand']].append((norm(r['recorded']), norm(maj(r['arms']['on']))))
-        off = norm(maj(r['arms']['off'])); on = norm(maj(r['arms']['on'])); rec = norm(r['recorded'])
+        off = norm(maj(r['arms'].get('fallback') or r['arms']['off'])); on = norm(maj(r['arms']['on'])); rec = norm(r['recorded'])
         if off == on: continue
         horse = {p['seat']: p['isHorse'] for p in h['players']}; uid = {p['seat']: p['userId'] for p in h['players']}
         acts = sorted(h['actions'], key=lambda x: x['ord'])
@@ -535,6 +586,26 @@ def value(a):
         lines.append(f"  RECONCILE not applicable: {rc['reason']}")
     else:
         lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands where the option acted {rc.get('replay_acted_hands', 'n/a')} ({ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
+    try: PRE = json.load(open(os.path.join(a.replay, 'preempted.json')))
+    except (OSError, ValueError): PRE = []
+    JR = [r for r in rows if r.get('hand') in JOB_HANDS]
+    PC = pair_counts(JR, norm, maj)
+    if PC is not None:
+        res['preemption'] = dict(PC, preempted=PRE, option_changed=len(D))
+        lines.append(f"  PRE-EMPTION: {a.option} acts first on decisions of {', '.join(PRE) or '(none named)'}; the off arm keeps them on. "
+                     f"Changed by {a.option} alone {shown(len(D))}; by the pair together vs neither {shown(PC['pair_changed'])}; "
+                     f"of those, made the same by the fallback when {a.option} is off {shown(PC['covered'])}; fallback alone vs neither {shown(PC['fallback_changed'])}")
+    if rc['status'] in ('REPRODUCED', 'NOT_APPLICABLE'):
+        res['verdict'] = dict(status='JUDGED', reason=rc['reason'])
+    else:
+        dis = set(rc.get('live_only') or []) | set(rc.get('replay_only') or []) | set(rc.get('wrong_action') or [])
+        _acted = lambda r: any(x in akeys or (apref and x.startswith(apref)) for x in ((r['arms'].get('on') or {}).get('receipts') or []))
+        mixed, unan = split_by_seeds(dis, JR, _acted, lambda k: {'bet': 'raise', 'allin': 'all_in'}.get(str(k), str(k)))
+        why = (f"{rc['reason']}; of the {len(dis)} disagreeing hands in the job, {len(mixed)} have a node the replay's seeds split on "
+               f"at the node that matters (the action is drawn at random there: a replay cannot follow the live draw) and {len(unan)} are the same on every seed there "
+               f"(the option's inputs in the replay differ from what the live worker held)") if dis else rc['reason']
+        res['verdict'] = dict(status='NOT JUDGEABLE', reason=why, mixed_hands=mixed, unanimous_hands=unan)
+    lines.append(f"  VERDICT: {res['verdict']['status']}: {res['verdict']['reason']}")
     if UNK:
         lines.append(f"  UNKNOWN: the replay does not reproduce this option's live receipts, so NOTHING below is a result (the replay counted {len(D)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
         for k in ('live_only', 'replay_only', 'wrong_action'):
@@ -602,6 +673,24 @@ def selftest():
     # a live receipt hand outside the job is reported, never counted as a disagreement
     r = reconcile('o', 'on', A, {'zz': ['o:none>call']}, {}, job); assert r['status'] == 'REPRODUCED' and r['live_receipt_hands_not_in_the_job'] == 1, r
     assert same_action('bet', 'raise') and same_action('all_in', 'call') and same_action('raise', 'all_in') and not same_action('check', 'raise') and not same_action('all_in', 'fold')
+    # pair arms: the option bets at 3 nodes; the pre-empted option makes the same bet at 1 when the option is off
+    nm = lambda x: x
+    mj = lambda arm: max(arm['kinds'], key=arm['kinds'].get)
+    arm = lambda k: {'kinds': {k: 3}}
+    rows = [{'hand': 'a', 'arms': {'off': arm('check'), 'fallback': arm('check'), 'on': arm('raise')}},
+            {'hand': 'b', 'arms': {'off': arm('check'), 'fallback': arm('check'), 'on': arm('raise')}},
+            {'hand': 'c', 'arms': {'off': arm('check'), 'fallback': arm('raise'), 'on': arm('raise')}},
+            {'hand': 'd', 'arms': {'off': arm('check'), 'fallback': arm('check'), 'on': arm('check')}}]
+    pc = pair_counts(rows, nm, mj)
+    assert pc == dict(pair_changed=3, fallback_changed=1, covered=1, covered_hands=['c']), pc
+    assert pair_counts([{'hand': 'a', 'arms': {'off': arm('check'), 'on': arm('raise')}}], nm, mj) is None
+    # only the option's streets are read, and a split there counts only where a seed plays other than the live hand
+    ac = lambda r: 'k' in (r['arms']['on'].get('receipts') or [])
+    rs = [{'hand': 'a', 'street': 'river', 'recorded': 'raise', 'arms': {'on': {'kinds': {'raise': 2, 'check': 1}}}},
+          {'hand': 'b', 'street': 'river', 'recorded': 'raise', 'arms': {'on': arm('check')}},
+          {'hand': 'c', 'street': 'preflop', 'recorded': 'call', 'arms': {'on': {'kinds': {'call': 2, 'fold': 1}}}},
+          {'hand': 'd', 'street': 'river', 'recorded': 'check', 'arms': {'on': {'kinds': {'raise': 3}, 'receipts': ['k']}}}]
+    assert split_by_seeds({'a', 'b', 'c', 'd'}, rs, ac) == (['a'], ['b', 'c', 'd']), split_by_seeds({'a', 'b', 'c', 'd'}, rs, ac)
     print('selftest ok')
 
 

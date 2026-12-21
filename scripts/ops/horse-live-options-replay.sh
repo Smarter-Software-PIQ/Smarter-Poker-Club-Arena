@@ -126,12 +126,22 @@ json.dump({'option':sys.argv[1],'actedSource':sys.argv[2],'actedNodes':int(sys.a
   fi
   if [ "${N:-0}" -eq 0 ]; then st 0 no "its acted receipt fired on no decision in the window"; say "$OPT: acted on 0 decisions"; rm -f $D/replay/job.json; continue; fi
   if [ "$MAXN" -gt 0 ] && [ "$N" -gt "$MAXN" ]; then st $N no "acted on $N decisions, above --max-nodes $MAXN: not replayed"; say "$OPT: $N acted decisions > max"; rm -f $D/replay/job.json; continue; fi
-  python3 - $R/switch-live.json $D/replay/switch-rows.json "$OPT" <<'PY'
+  # the ON options $OPT is declared to pre-empt (docs/horse-option-preemption.json) are off in the base arm too and
+  # back on in `fallback` (production without $OPT) and `on` (production): dead24, 2026-12-21
+  python3 - $R/switch-live.json $D/replay/switch-rows.json "$OPT" $ROOT/docs/horse-option-preemption.json $D/replay/preempted.json <<'PY'
 import json, sys
-rows = [r for r in json.load(open(sys.argv[1])) if r['option'] != sys.argv[3]] + [{'option': sys.argv[3], 'state': 'off'}]
+live_rows = json.load(open(sys.argv[1])); opt = sys.argv[3]
+live = {r['option']: r['state'] for r in live_rows}
+rec = json.load(open(sys.argv[4]))
+pre = sorted({e['then'] for e in rec.get('preemptions', []) if e.get('first') == opt and live.get(e.get('then')) in ('on', 'on_shadow')})
+off = {opt, *pre}
+rows = [r for r in live_rows if r['option'] not in off] + [{'option': o, 'state': 'off'} for o in sorted(off)]
 json.dump(sorted(rows, key=lambda r: r['option']), open(sys.argv[2], 'w'))
+json.dump(pre, open(sys.argv[5], 'w'))
 PY
-  if replay $D/replay/job.json $D/replay/switch-rows.json "on=$OPT" $D/replay/out/people-onoff.jsonl $D/replay/out/node.log; then
+  PRE=$(python3 -c "import json,sys;print('+'.join(json.load(open(sys.argv[1]))))" $D/replay/preempted.json)
+  if [ -n "$PRE" ]; then ARMS="on=$OPT+$PRE,fallback=$PRE"; else ARMS="on=$OPT"; fi
+  if replay $D/replay/job.json $D/replay/switch-rows.json "$ARMS" $D/replay/out/people-onoff.jsonl $D/replay/out/node.log; then
     ln -sfn $B/full $D/full
     st $N yes "-"; say "$OPT: acted on $N decisions, replayed"
   else
