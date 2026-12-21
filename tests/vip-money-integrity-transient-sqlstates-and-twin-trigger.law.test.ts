@@ -48,13 +48,28 @@ const VIP_PROFILE_FIRST_FUNCTIONS = new Set([
   'public.fn_sp_vip_renewal_promo_award',
   'public.fn_sp_vip_signup_promo_claim_chips',
   'public.fn_sp_vip_promo_payment_reversed',
+  'public.fn_claim_kings_club_ad_offer',
+  'public.fn_claim_club_invite_chip_offers',
+  'public.settle_diamond_card_purchase_atomic',
+  'public.fn_diamond_purchase_refund',
+  'public.redeem_vip_gift_atomic',
+  'public.settle_vip_lifetime_card_purchase_atomic',
+  'public.reconcile_vip_lifetime_card_reversal_atomic',
 ]);
 
 const PROMO_DISBURSE_FUNCTIONS = new Set([
   'public.fn_ca_signup_bonus',
   'public.fn_sp_grant_promo_signup_chips',
   'public.fn_sp_vip_renewal_promo_award',
+  'public.fn_claim_kings_club_ad_offer',
+  'public.fn_claim_club_invite_chip_offers',
+  'public.settle_diamond_card_purchase_atomic',
+  'public.fn_diamond_purchase_refund',
+  'public.fn_iap_settle_event',
 ]);
+
+const MONEY_LEDGER_BODY_MARKER =
+  /\b(?:chip_ledger|diamond_transactions|diamond_purchases|diamond_purchase_lots|vip_subscriptions|vip_signup_promo_awards|vip_renewal_promo_awards|fn_promo_disburse|fn_ca_mint|award_diamonds_v2|add_diamonds_to_balance)\b/i;
 
 const REQUIRED_TRANSIENT_SQLSTATES = ['40P01', '40001', '55P03', '57014'] as const;
 
@@ -82,8 +97,20 @@ export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
   const writesCriticalFinancialAlert =
     /INSERT\s+INTO\s+public\.financial_alerts\b/i.test(body) && /'critical'/i.test(body);
   const isPromoDisburseProducer = PROMO_DISBURSE_FUNCTIONS.has(fnName.toLowerCase());
-  if (!writesCriticalFinancialAlert && !isPromoDisburseProducer) return false;
-  return !REQUIRED_TRANSIENT_SQLSTATES.every((code) => body.includes(`'${code}'`));
+  const isMoneyLedgerMutator = MONEY_LEDGER_BODY_MARKER.test(body);
+  if (!writesCriticalFinancialAlert && !isPromoDisburseProducer && !isMoneyLedgerMutator) {
+    return false;
+  }
+  for (const rawBlock of body.split(/\bEXCEPTION\b/i).slice(1)) {
+    const handler = rawBlock.split(/\bEND\s*;/i)[0];
+    if (!/\bWHEN\s+OTHERS\s+THEN\b/i.test(handler)) continue;
+    const whenOthersBody = handler.split(/\bWHEN\s+OTHERS\s+THEN\b/i)[1];
+    if (/^\s*(?:PERFORM\s+set_config\([^;]+;\s*)*RAISE\s*;\s*$/i.test(whenOthersBody)) continue;
+    if (!REQUIRED_TRANSIENT_SQLSTATES.every((code) => whenOthersBody.includes(`'${code}'`))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: string): boolean {
@@ -149,6 +176,7 @@ describe('VIP money-integrity transient SQLSTATE, lock-order, and resolved-twin 
       expect(Boolean(registry[src].via), `${src} must declare its resolver via`).toBe(true);
     }
     expect(registry['worldhub.stripe-webhook'].via).toContain('vip_resolve_paid_invoice_alert');
+    expect(registry['worldhub.stripe-webhook'].via).toContain('resolve_paid_stripe_checkout_alert');
   });
 
   it('FAIL-BEFORE proof: catches the exact pre-fix transient-swallowing, lock-order, and trigger-filter defects', () => {
