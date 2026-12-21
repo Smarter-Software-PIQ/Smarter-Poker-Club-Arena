@@ -385,6 +385,25 @@ describe('the live-table certificate does not start into the next scheduled brea
     expect(report.mock.calls[0][0]).toMatch(/starts after that break/);
   });
 
+  it('keeps idle responses inside an announced window out of a live certificate', async () => {
+    const start = at('2026-12-21T09:58:00Z');
+    let elapsed = 0;
+    const fetchImpl = vi.fn(async () => reply(health(idle)));
+    const verdict = await awaitEngineGameplay(SHA, {
+      fetchImpl,
+      now: () => elapsed,
+      wallClock: () => start + elapsed,
+      pause: async (ms: number) => {
+        elapsed += ms;
+      },
+      report: vi.fn(),
+    });
+    expect(verdict).toEqual(resumed);
+    expect(elapsed).toBeGreaterThanOrEqual(7 * 60_000);
+    expect(elapsed).toBeLessThan(GAMEPLAY_WAIT_MS);
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it('starts at once with enough of the hour left', async () => {
     const pause = vi.fn();
     expect(

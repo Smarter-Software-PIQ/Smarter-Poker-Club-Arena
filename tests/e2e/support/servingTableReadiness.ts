@@ -1,7 +1,7 @@
 import {
   GAMEPLAY_WAIT_MS,
   gameplayHasResumed,
-  msUntilNextAnnouncement,
+  msOfNormalPlayLeft,
 } from '../../../scripts/ci/await-engine-gameplay.mjs';
 import { awaitPlatformThaw } from '../../../scripts/ci/platform-freeze-window.mjs';
 
@@ -38,7 +38,7 @@ export async function requirePlayableTables(
       if (!gameplayHasResumed(raw, health.releaseSha)) return true;
       const schedule = health.maintenance.schedule;
       if (!schedule) throw new Error('Table readiness requires the serving maintenance schedule');
-      return msUntilNextAnnouncement(wallClock(), schedule) <= BROWSER_LEAD_MS;
+      return msOfNormalPlayLeft(wallClock(), schedule) <= BROWSER_LEAD_MS;
     },
   });
   if (result.outcome !== 'thawed') {
