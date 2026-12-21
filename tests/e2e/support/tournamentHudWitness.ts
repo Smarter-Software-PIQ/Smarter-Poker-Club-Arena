@@ -1,3 +1,4 @@
+import { msOfNormalPlayLeft } from '../../../scripts/ci/await-engine-gameplay.mjs';
 import { playableLevelSeconds } from '../../../src/utils/tournamentPlayableClock';
 import { createClient } from '@supabase/supabase-js';
 import type { Page } from '@playwright/test';
@@ -569,7 +570,12 @@ export async function createHudClockReader() {
     qualifications,
     qualificationBatches,
     discoveries,
-    async nextStartLeadMs(format: 'sng' | 'spin', fixtureClubIds: string[]): Promise<number> {
+    async nextStartLeadMs(
+      format: 'sng' | 'spin',
+      fixtureClubIds: string[],
+      schedule: unknown,
+      readinessBudgetMs: number
+    ): Promise<number> {
       const seats = format === 'sng' ? 2 : 3;
       const now = Date.now();
       const limit = NATURAL_START_LIMIT_MS[format];
@@ -591,6 +597,15 @@ export async function createHudClockReader() {
       const starts = Date.parse(rows[0].start_time);
       if (!Number.isFinite(starts) || starts <= now || starts > now + limit)
         throw new Error('Invalid natural tournament start');
+      // The workflow's initial maintenance check predates every earlier case.
+      // Keep the entire readiness interval before last_hand, even if the
+      // listing read itself crossed the announcement. Ordinary selection and
+      // its independent proof of absence still run without an extension.
+      if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule))
+        throw new Error('Missing natural start maintenance schedule');
+      if (!Number.isFinite(readinessBudgetMs) || readinessBudgetMs <= 0)
+        throw new Error('Invalid natural start readiness budget');
+      if (starts - now + readinessBudgetMs >= msOfNormalPlayLeft(now, schedule)) return 0;
       return Math.max(0, Math.min(limit, starts - Date.now()));
     },
     refusalEvidence() {
