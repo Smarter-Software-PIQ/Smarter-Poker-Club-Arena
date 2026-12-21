@@ -10,7 +10,11 @@
  * (ends_at, read with serverNow()), and decides when to ask again.
  */
 import { supabase } from '../lib/supabase';
+import * as clubIdResolverModule from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+
+const isUUID = (value: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export interface PrimeTimeGame {
   gameId: string;
@@ -109,8 +113,17 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
 }
 
 export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTimeState> {
+  const trimmed = typeof clubId === 'string' ? clubId.trim() : '';
+  if (!trimmed) return PRIME_TIME_CLOSED;
+  const resolvedClubId = isUUID(trimmed)
+    ? trimmed
+    : 'resolveClubUUID' in clubIdResolverModule &&
+        typeof clubIdResolverModule.resolveClubUUID === 'function'
+      ? await clubIdResolverModule.resolveClubUUID(trimmed)
+      : trimmed;
+  if (!isUUID(resolvedClubId)) return PRIME_TIME_CLOSED;
   const { data, error } = await supabase.rpc('fn_lightning_prime_time_lobby', {
-    p_club_id: clubId,
+    p_club_id: resolvedClubId,
   });
   if (error) {
     reportError(error, 'lightningPrimeTime.fetch');

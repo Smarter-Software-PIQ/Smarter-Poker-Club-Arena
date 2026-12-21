@@ -3479,6 +3479,13 @@ export const SeatSlot = memo(
               {showAvatar && (avatarBroken || !rigActive) ? (
                 <img
                   src={avatarUrl}
+                  crossOrigin={
+                    /^https:\/\/(?:[a-z0-9-]+\.)*(?:googleusercontent\.com|supabase\.co|smarter\.poker)(?:\/|$)/i.test(
+                      avatarUrl
+                    )
+                      ? 'anonymous'
+                      : undefined
+                  }
                   /* RETINA 2026-08-23 (root cause of "avatars don't show on
                    mobile"): 193 profiles stored their library art as
                    /avatars/table/X@2x.webp. The old unconditional replace

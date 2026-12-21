@@ -170,14 +170,15 @@ describe('the banner shows only what the server says is running, 17:00 to 23:00'
   });
 
   it('renders the live counts with one-tap join, and nothing when the server says closed', async () => {
+    const clubUuid = 'a0000000-0000-0000-0000-000000000001';
     vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     rpc.mockResolvedValue({ data: OPEN, error: null });
     const onJoin = vi.fn();
-    render(<LightningPrimeTimeBanner clubId="club-1" onJoin={onJoin} />);
+    render(<LightningPrimeTimeBanner clubId={clubUuid} onJoin={onJoin} />);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: 'club-1' });
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: clubUuid });
     const joins = screen.getAllByTestId('lightning-prime-time-join');
     expect(joins).toHaveLength(2);
     expect(joins[0].getAttribute('aria-label')).toBe(
@@ -191,18 +192,19 @@ describe('the banner shows only what the server says is running, 17:00 to 23:00'
     cleanup();
 
     rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
-    const { container } = render(<LightningPrimeTimeBanner clubId="club-1" onJoin={onJoin} />);
+    const { container } = render(<LightningPrimeTimeBanner clubId={clubUuid} onJoin={onJoin} />);
     await act(async () => {
       await Promise.resolve();
     });
     expect(container.innerHTML).toBe('');
   });
 
-  it('the lobby renders it and joins through the Lightning door', () => {
+  it('the lobby renders it with the resolved club UUID and joins through the Lightning door', () => {
     expect(LOBBY).toContain(
       "import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';"
     );
-    expect(LOBBY).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
+    expect(LOBBY).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{club\.id\}/);
+    expect(LOBBY).not.toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
     expect(LOBBY).toMatch(
       /onJoin=\{\(gameId\) => \{[\s\S]{0,300}navigate\(lightningJoinRoute\(gameId\)\);/
     );

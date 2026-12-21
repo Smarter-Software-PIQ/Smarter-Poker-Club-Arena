@@ -206,6 +206,7 @@ import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+const activeClubHomeTableChannelKeys = new Set<string>();
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -1649,6 +1650,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId]);
 
+  const clubHomeMountUidRef = useRef(
+    `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  );
   const clubHomeChannelInstanceRef = useRef(0);
   // ── Realtime subscription: live table updates (player counts, status) ──
   useEffect(() => {
@@ -1659,8 +1663,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     let activeChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     clubHomeChannelInstanceRef.current += 1;
     const mountInstanceId = clubHomeChannelInstanceRef.current;
+    const baseChannelKey = `club-tables-${clubId}`;
     const channelKey =
-      mountInstanceId > 1 ? `club-tables-${clubId}-${mountInstanceId}` : `club-tables-${clubId}`;
+      mountInstanceId > 1 || activeClubHomeTableChannelKeys.has(baseChannelKey)
+        ? `${baseChannelKey}-${clubHomeMountUidRef.current}-${mountInstanceId}`
+        : baseChannelKey;
+    activeClubHomeTableChannelKeys.add(channelKey);
     let playingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let occupancyTimer: ReturnType<typeof setInterval> | null = null;
     /* The jackpot feeds are ref-counted per club and per pool, so a table open
@@ -1698,7 +1706,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       stopRealtimeFeeds();
       setWsConnected(false);
       const resolvedId = await resolveClubUUID(clubId);
-      if (!isCurrent()) return;
+      if (!isCurrent() || !resolvedId) return;
       // UNION LAW (Dan 2026-08-20): remember the club the player entered
       // through. Buy-ins draw chips from THIS club and rake is earned for it,
       // so the club context must survive the hop into a union table.
@@ -2212,18 +2220,14 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     return () => {
       isMounted = false;
+      activeClubHomeTableChannelKeys.delete(channelKey);
       stopRealtimeFeeds();
       // Drop the factory FIRST. Removing the channel while its factory is
       // still registered is an invitation for the health monitor to rebuild
       // the one we are deliberately tearing down.
-      masterBus.removeChannelFactory(`club-tables-${clubId}`);
-      if (mountInstanceId > 1) masterBus.removeChannelFactory(channelKey);
+      masterBus.removeChannelFactory(channelKey);
       if (activeChannel) {
-        if (mountInstanceId > 1) {
-          masterBus.removeRegisteredChannel(channelKey, activeChannel);
-        } else {
-          masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
-        }
+        masterBus.removeRegisteredChannel(channelKey, activeChannel);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3867,6 +3871,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
         clubId: resolvedId,
         isUnion: Boolean(clubData.is_union),
+        quiet: lobbyPainted,
       });
 
       // From here the authoritative data is in hand; the fast path above must
@@ -6489,7 +6494,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
-            clubId={clubId}
+            clubId={club.id}
             onJoin={(gameId) => {
               haptic.medium();
               // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
