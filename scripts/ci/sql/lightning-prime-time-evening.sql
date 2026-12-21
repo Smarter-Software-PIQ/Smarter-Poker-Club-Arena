@@ -259,7 +259,10 @@ BEGIN
         (v_n >= r.min_players)::text);
     END LOOP;
     RAISE NOTICE 'pte|%|in-window floor check ok at % on 2+ tables, not ok at %', r.label, r.min_players, r.min_players - 1;
-    PERFORM pg_temp.pte_leave_to(r.game_id, r.min_players);
+    -- Step 5 ended at r.min_players - 1; re-seat 1 Horse back to r.min_players
+    -- so Step 5d's post-midnight floor check runs at the actual floor.
+    PERFORM pg_temp.pte_expect(v_where, 're-seated back to floor',
+      pg_temp.pte_seat(r.game_id, v_ring)::text, r.min_players::text);
 
     -- 5b. The peak (20261219005135): inside peak_starts_local-peak_ends_local
     --     the pool target is peak_target_players, the floor is unchanged.
