@@ -8,6 +8,7 @@ import {
   noteEntryFloorReadDiffers,
   type EntryFloorRead,
 } from './horseDecision/entryReadFloorReceipt.js';
+import { noteFloorPfrReadDiffers, type FloorPfrRead } from './horseDecision/floorPfrReadReceipt.js';
 import { owfEvidenceWeight } from './HorseOpponentWagerFrequency.js';
 import { omahaTightRead, type OmahaTightRead } from './HorseOmahaTightOpponent.js';
 import { huTightFolderRead, type HuTightFolderRead } from './HorseHuTightBigBlindSteal.js';
@@ -1014,6 +1015,10 @@ export interface HorseMindSandbox {
    *  Set by the observer reads only for a decision whose options turn the option on; travels with the decision's own
    *  state, never in a process-wide map. Absent: every read is today's. */
   entryFloorReads?: Map<string, EntryFloorRead>;
+  /** preflopRaiseReadsTheFloorRecordWindowed (default OFF; readsB2-24, BARS-B2): each seated player's pfr window (the
+   *  newest 400 hands within 24 h of the same entry-read floor) AS OF this decision's own time. Set by the observer reads
+   *  only for a decision whose options turn that option on; travels with the decision's own state. Absent: today's. */
+  floorPfrReads?: Map<string, FloorPfrRead>;
   /** THE PROFILE COMPLETENESS CAP ON THE POOLED PUBLIC PATH (2026-11-15, option holdemProfileCompletenessCap): the
    *  pooled exact and donor rows in `exploit` (opponentMemoryKey) whose stored profile is not complete
    *  (HorseOpponentStyle.profileQualification: back-fill pending, or no public domain on file). Set by the observer
@@ -1724,6 +1729,8 @@ export class HorseMind {
   private static pooledShownRiver: Map<string, ShownRiverRead> | null = null;
   /** The sandbox's entry-read floor windows (HorseMindSandbox.entryFloorReads) while one is installed; null outside. */
   private static entryFloorReads: Map<string, EntryFloorRead> | null = null;
+  /** The sandbox's floor pfr windows (HorseMindSandbox.floorPfrReads) while one is installed; null outside. */
+  private static floorPfrReads: Map<string, FloorPfrRead> | null = null;
   /** The sandbox's incomplete pooled rows (HorseMindSandbox.pooledProfileIncomplete) while one is installed. */
   private static pooledProfileIncomplete: Map<string, true> | null = null;
   /** The sandbox's street reads (HorseMindSandbox.pooledStreetRead) while one is installed; null outside it. */
@@ -4857,6 +4864,9 @@ export class HorseMind {
       // observerEntryReadsTheFloorRecordWindowed: the second look reads the same floor windows as the first.
       const floorRead = this.entryFloorReads?.get(id);
       if (floorRead) (view.entryFloorReads ??= new Map()).set(id, { ...floorRead });
+      // preflopRaiseReadsTheFloorRecordWindowed: and the same pfr window.
+      const floorPfr = this.floorPfrReads?.get(id);
+      if (floorPfr) (view.floorPfrReads ??= new Map()).set(id, { ...floorPfr });
       for (const family of ['holdem', 'omaha', 'sixplus']) {
         for (const size of ['hu', 'short', 'full']) {
           const key = `${family}:${size}|${id}`;
@@ -5012,6 +5022,7 @@ export class HorseMind {
       pooledProvenance: this.pooledProvenance,
       pooledShownRiver: this.pooledShownRiver,
       entryFloorReads: this.entryFloorReads,
+      floorPfrReads: this.floorPfrReads,
       pooledProfileIncomplete: this.pooledProfileIncomplete,
       pooledStreetRead: this.pooledStreetRead,
       pooledReraiseResponse: this.pooledReraiseResponse,
@@ -5024,6 +5035,7 @@ export class HorseMind {
     this.pooledProvenance = sandbox.pooledProvenance ?? null;
     this.pooledShownRiver = sandbox.pooledShownRiver ?? null;
     this.entryFloorReads = sandbox.entryFloorReads ?? null;
+    this.floorPfrReads = sandbox.floorPfrReads ?? null;
     this.pooledProfileIncomplete = sandbox.pooledProfileIncomplete ?? null;
     this.pooledStreetRead = sandbox.pooledStreetRead ?? null;
     this.pooledReraiseResponse = sandbox.pooledReraiseResponse ?? null;
@@ -5093,6 +5105,7 @@ export class HorseMind {
       this.pooledProvenance = live.pooledProvenance;
       this.pooledShownRiver = live.pooledShownRiver;
       this.entryFloorReads = live.entryFloorReads;
+      this.floorPfrReads = live.floorPfrReads;
       this.pooledProfileIncomplete = live.pooledProfileIncomplete;
       this.pooledStreetRead = live.pooledStreetRead;
       this.pooledReraiseResponse = live.pooledReraiseResponse;
@@ -5391,7 +5404,7 @@ export class HorseMind {
       }
     } else if (s && s.hands >= 8) {
       const conf = Math.min(1, s.hands / 25);
-      const pfrRate = s.pfr / s.hands;
+      const pfrRate = this.pfrRateOf(userId, s);
       const looseVpipFloor = omahaEnv ? Math.min(0.82, omahaEnv.vpip.mean + 0.15) : 0.5;
       const tightVpipCeil = omahaEnv ? Math.max(0.18, omahaEnv.vpip.mean - 0.15) : 0.18;
       if (line === 'open' || line === 'threebet' || line === 'fourbet') {
@@ -5564,7 +5577,7 @@ export class HorseMind {
     const s = this.readStats(userId);
     if (s && s.hands >= 20) {
       const vpipRate = this.vpipRateOf(userId, s);
-      const pfrRate = s.pfr / s.hands;
+      const pfrRate = this.pfrRateOf(userId, s);
       const postActs = s.postAggr + s.postPassive;
       const postAf = postActs >= 10 ? s.postAggr / Math.max(1, s.postPassive) : 0;
       const vpipFloor = this.decisionScope?.startsWith('holdem:') ? 0.48 : 0.52;
@@ -6590,6 +6603,45 @@ export class HorseMind {
     const windowed = floor.vpip / floor.hands;
     if (windowed !== today) noteEntryFloorReadDiffers();
     return windowed;
+  }
+
+  /**
+   * preflopRaiseReadsTheFloorRecordWindowed (default OFF; readsB2-24, BARS-B2 R3): the pfr rate bandFor and isLagBully
+   * read. With a floor pfr window holding at least 8 hands for the player, the window's (the newest 400 floor hands within
+   * 24 h as of the decision, measured held-out: readsB2-24/m1); otherwise today's (the row the caller already read and
+   * gated). Every other term, and every gate, is the caller's.
+   */
+  private static pfrRateOf(userId: string, s: OpponentStats): number {
+    const today = s.pfr / s.hands;
+    const floor = this.floorPfrReads?.get(userId);
+    if (!floor || floor.hands < 8) return today;
+    const windowed = floor.pfr / floor.hands;
+    if (windowed !== today) noteFloorPfrReadDiffers();
+    return windowed;
+  }
+
+  /**
+   * preflopRaiseReadsTheFloorRecordWindowed, OFFLINE ONLY (the grade replay's change marker): inside a sandbox carrying
+   * floorPfrReads, whether the pfr rate (on the row the callers read, at their lowest gate) of any of `userIds` differs
+   * from today's. Reads only; no production caller.
+   */
+  static floorPfrReadDiffersFor(userIds: readonly string[]): boolean {
+    const floor = this.floorPfrReads;
+    if (!floor) return false;
+    const reads = (): string =>
+      JSON.stringify(
+        userIds.map((u) => {
+          const s = this.readStats(u);
+          return s && s.hands >= 8 ? this.pfrRateOf(u, s) : null;
+        })
+      );
+    const withFloor = reads();
+    this.floorPfrReads = null;
+    try {
+      return reads() !== withFloor;
+    } finally {
+      this.floorPfrReads = floor;
+    }
   }
 
   /**

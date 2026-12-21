@@ -1,0 +1,32 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "preflopRaiseReadsTheFloorRecordWindowed",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker readsB2-24 2026-12-20 (bars readsB2-24/BARS-B2.md; measurement readsB2-24/m1 with the engine's own learner and the real gates). Default off (read === true). Every game and format: the pfr rate HorseMind.bandFor and isLagBully read of an opponent came from the deciding Horse's own per-worker observer entry (median 6 hands on him), even when the floor had seen him many times. On: that rate is the opponent's newest 400 floor hands within 24 h as of the decision's own time (observerEntryReadsTheFloorRecordWindowed's entry-read floor, which now also carries the pfr counter and is armed while either option is on) when the window holds at least 8 hands; the callers' gates and thresholds unchanged. Held-out gain over today's read +0.00302 +/- 0.00016 (n 507) and +0.00265 +/- 0.00016 (n 534) Brier per event; postflop aggression measured and dropped (no gain with the real gate). No database read on the decision path; nothing loaded while both floor options are off.",
+    "since": "2026-12-20",
+    "consumer": "horseDecision/observerReads.ts run + horseDecision/entryReadFloor.ts pfrView + HorseMind pfrRateOf (preflopRaiseReadsTheFloorRecordWindowed)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["floor_pfr_read", "floor_pfr_read_differs", "floor_pfr_read_seeding"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its per-decision receipts (floor_pfr_read, floor_pfr_read_differs, floor_pfr_read_seeding) are decision-record rule receipts; its floor's counters are observerEntryReadsTheFloorRecordWindowed's"
+  },
+  "league": [
+    {
+      "name": "{variant}_preflop_raise_reads_the_floor_record_windowed",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "preflopRaiseReadsTheFloorRecordWindowed": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/horseDecision/preflopRaiseReadsTheFloorRecordWindowed.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/floorPfrReadReceipt.ts": "the per-hand receipt mark and window type of preflopRaiseReadsTheFloorRecordWindowed (readsB2-24, 2026-12-20); HorseLogic takes only the mark (telemetry, never the action)"
+  }
+}

@@ -233,7 +233,8 @@ if (se) {
   throw new Error('--style-evidence-boots needs --style-evidence-every-hand');
 // --entry-floor <dir of partNNNNN.jsonl.gz> (needs --history): every floor hand (the same rows as
 // --style-evidence-every-hand), so an arm whose options turn observerEntryReadsTheFloorRecordWindowed on reads the
-// entry-read floor's windows as of the decision (src/benchmark/ReplayEntryReadFloor.ts).
+// entry-read floor's windows as of the decision (src/benchmark/ReplayEntryReadFloor.ts), and an arm whose options turn
+// preflopRaiseReadsTheFloorRecordWindowed on reads the same floor's pfr windows.
 let entryFloor: ReplayEntryReadFloor | null = null;
 const ef = opt('entry-floor');
 if (ef) {
