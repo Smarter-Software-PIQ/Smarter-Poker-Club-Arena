@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -242,10 +241,7 @@ function AgentDashboardContent() {
   const [recentTx, setRecentTx] = useState<ChipTransaction[]>([]);
 
   // Search / Filter
-  const [playerSearch, setPlayerSearch] = usePlayerPreference(
-    'AgentDashboardPage:playerSearch',
-    ''
-  );
+  const [playerSearch, setPlayerSearch] = useState('');
   /* Both lists page from the SERVER. They used to fetch 100 transactions
      and 50 commissions once and page the 100 in the browser, so "Load More"
      could never reach row 101 and the commission list simply stopped at 50

@@ -237,7 +237,7 @@ function TournamentLobbyBoard() {
     'TournamentLobbyPage:captions',
     ''
   );
-  const [searchQuery, setSearchQuery] = usePlayerPreference('TournamentLobbyPage:search', '');
+  const [searchQuery, setSearchQuery] = useState('');
   const [limits, setLimits] = usePlayerPreference('TournamentLobbyPage:limits', defaultLobbyLimits);
   const [smartFilter, setSmartFilter] = usePlayerPreference<TournamentSmartFilterId>(
     'TournamentLobbyPage:smartFilter',

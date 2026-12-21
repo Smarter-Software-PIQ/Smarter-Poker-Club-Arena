@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  PROMO VAULT - Requirement 6
@@ -1004,7 +1003,7 @@ function GrantDialog({
     recipientFocusPendingRef.current = false;
     (recipient ? sendQuantityRef : recipientSearchRef).current?.focus();
   }, [recipient]);
-  const [search, setSearch] = usePlayerPreference('PromoVaultPage:search', '');
+  const [search, setSearch] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
   const grantDialogMounted = useIsMounted();

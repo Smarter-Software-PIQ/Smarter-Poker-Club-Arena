@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { formatWalletChips } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -240,7 +239,7 @@ export default function AgentTree({ clubId, onAgentClick, onTransferClick }: Age
   const [tree, setTree] = useState<AgentNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = usePlayerPreference('agentTree.search', '', clubId);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     loadAgents();

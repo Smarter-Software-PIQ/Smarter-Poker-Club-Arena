@@ -2214,15 +2214,22 @@ class MasterBusCore {
     if (this.healthCheckInterval) return; // Already running
 
     this.healthCheckInterval = setInterval(() => {
-      // Hidden background tabs have OS-throttled sockets; wait until visible
-      // rather than churning dead-channel recovery loops every 30s in the dark.
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // Hidden background tabs and offline browsers have suspended sockets; wait
+      // until visible and online rather than churning dead-channel recovery loops.
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      )
+        return;
       const deadChannels: string[] = [];
 
       this.channelRegistry.forEach((channel, key) => {
         const state = (channel as any).state;
-        if (state !== 'closed' && state !== 'errored') this.criticalDeadNoticed.delete(key);
-        if (state === 'closed' || state === 'errored') {
+        const retiredByFailure = Boolean((channel as any).__retiredByRealtimeFailure);
+        if (state !== 'closed' && state !== 'errored' && !retiredByFailure) {
+          this.criticalDeadNoticed.delete(key);
+        }
+        if (state === 'closed' || state === 'errored' || retiredByFailure) {
           console.warn(`[BUS HEALTH] Dead channel detected: "${key}" (state: ${state})`);
           deadChannels.push(key);
           // Emit REALTIME_DISCONNECTED so ConnectionIndicator shows offline

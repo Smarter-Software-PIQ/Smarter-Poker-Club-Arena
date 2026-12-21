@@ -25,6 +25,7 @@ import { useEffect, useId, useRef } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import {
+  isRealtimeTopicRefusal,
   isRealtimeTransportLoss,
   noteRealtimeTransportLoss,
   noteRealtimeTransportRecovered,
@@ -35,6 +36,7 @@ import {
   createDegradationGate,
   createResubscribeScheduler,
   noteChannelRecovered,
+  resubscribeDelayMs,
   showDegradedToast,
   type DegradationGate,
 } from '../lib/realtimeDegradationPolicy';
@@ -188,11 +190,60 @@ export function useMasterBusChannel({
     let subscriptionGeneration = 0;
     let admission: AbortController | null = null;
     let acquiredChannel: RealtimeChannel | null = null;
+    let autoRecoverTimer: ReturnType<typeof setTimeout> | null = null;
+    let disarmWakeRetry: (() => void) | null = null;
     const gate = gateRef.current!.gate;
     const backoff = createResubscribeScheduler();
 
+    const clearSelfRecovery = () => {
+      if (autoRecoverTimer !== null) {
+        clearTimeout(autoRecoverTimer);
+        autoRecoverTimer = null;
+      }
+      disarmWakeRetry?.();
+    };
+
+    const scheduleSelfRecovery = (err?: Error) => {
+      if (!alive || isRealtimeTopicRefusal(err)) return;
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
+        if (disarmWakeRetry || typeof window === 'undefined') return;
+        const wake = () => {
+          if (
+            (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false)
+          )
+            return;
+          disarmWakeRetry?.();
+          if (alive) backoff.run(subscribeChannel);
+        };
+        window.addEventListener('online', wake);
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', wake);
+        }
+        disarmWakeRetry = () => {
+          disarmWakeRetry = null;
+          window.removeEventListener('online', wake);
+          if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', wake);
+          }
+        };
+        return;
+      }
+      if (autoRecoverTimer !== null) return;
+      const jitterMs = 1_000 + Math.round(Math.random() * 500);
+      const delayMs = Math.max(jitterMs, resubscribeDelayMs(backoff.failures()));
+      autoRecoverTimer = setTimeout(() => {
+        autoRecoverTimer = null;
+        if (alive) backoff.run(subscribeChannel);
+      }, delayMs);
+    };
+
     const subscribeChannel = () => {
       if (!alive) return;
+      clearSelfRecovery();
       const generation = ++subscriptionGeneration;
       admission?.abort();
       if (acquiredChannel) masterBus.removeRegisteredChannel(registryKey, acquiredChannel);
@@ -240,6 +291,7 @@ export function useMasterBusChannel({
         (status: string, err?: Error) => {
           if (!alive || generation !== subscriptionGeneration) return;
           if (status === 'SUBSCRIBED') {
+            clearSelfRecovery();
             noteRealtimeTransportRecovered();
             backoff.noteSubscribed();
             gate.recovered();
@@ -255,6 +307,7 @@ export function useMasterBusChannel({
              consumer went blind with nothing to tell it. */
           if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             backoff.noteFailure(generation);
+            scheduleSelfRecovery(err);
             // One degradation episode reports, notifies and toasts ONCE; the
             // retries inside it stay quiet (realtimeDegradationPolicy.ts).
             if (!gate.shouldNotify()) return;
@@ -280,7 +333,7 @@ export function useMasterBusChannel({
               reportError(cbErr, 'useMasterBusChannel.onSubscriptionError_threw');
             }
             const message = degradedToastRef.current;
-            if (message && claimDegradedToast(channelName)) {
+            if (message && claimDegradedToast(channelName, message)) {
               try {
                 showDegradedToast(message, channelName);
               } catch (toastErr) {
@@ -296,7 +349,10 @@ export function useMasterBusChannel({
     // Register the factory FIRST so that if the very first subscribe attempt
     // dies, the health monitor can recover it. Recovery goes through the
     // shared backoff: immediate after one failure, then 1 s .. 30 s + jitter.
-    masterBus.registerChannelFactory?.(registryKey, () => backoff.run(subscribeChannel));
+    masterBus.registerChannelFactory?.(registryKey, () => {
+      clearSelfRecovery();
+      backoff.run(subscribeChannel);
+    });
 
     // Initial subscription
     subscribeChannel();
@@ -305,6 +361,7 @@ export function useMasterBusChannel({
     // this component intentionally tore down) and remove the channel.
     return () => {
       alive = false;
+      clearSelfRecovery();
       backoff.cancel();
       admission?.abort();
       masterBus.removeChannelFactory?.(registryKey);

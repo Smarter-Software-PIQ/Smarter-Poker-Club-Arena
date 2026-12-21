@@ -741,11 +741,7 @@ export function ThemeSettingsModal({
     'all',
     'global'
   );
-  const [assetSearch, setAssetSearch] = usePlayerPreference(
-    'tableStudio.assetSearch',
-    '',
-    'global'
-  );
+  const [assetSearch, setAssetSearch] = useState('');
   const collections = useTableStudioCollections(isOpen, userId);
   const appearanceRealtime = useUserThemeRealtime(userId, isOpen);
   /** Card backs bought with diamonds in the store. See canAccessAsset. */
@@ -950,6 +946,7 @@ export function ThemeSettingsModal({
 
   useEffect(() => {
     if (isOpen) return;
+    setAssetSearch('');
     setDiamondStoreUserId(null);
     setPendingAssetPurchase(null);
     setPendingLoadoutClear(null);

@@ -118,6 +118,9 @@ function persistMap(): void {
  * same tick they mount instead of waiting a roundtrip.
  */
 export function resolveClubUUIDSync(clubIdParam: string): string | null {
+  if (clubIdParam.toLowerCase() === 'shark-club' || clubIdParam.toLowerCase() === 'kings-club') {
+    return KINGS_CLUB_UUID;
+  }
   if (isUUID(clubIdParam)) return clubIdParam;
   loadPersistedMap();
   return uuidCache.get(clubIdParam) ?? null;

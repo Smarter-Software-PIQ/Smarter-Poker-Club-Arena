@@ -25,6 +25,7 @@ import {
   createDegradationGate,
   createResubscribeScheduler,
   noteChannelRecovered,
+  resubscribeDelayMs,
   showDegradedToast,
   type DegradationGate,
 } from '../lib/realtimeDegradationPolicy';
@@ -98,8 +99,63 @@ function acquireBroadcastTopic(
   let subscriptionGeneration = 0;
   let admission: AbortController | null = null;
   let refusalReported = false;
+  let autoRecoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let disarmWakeRetry: (() => void) | null = null;
   const backoff = createResubscribeScheduler();
   let disarmAuthRetry: (() => void) | null = null;
+
+  const clearSelfRecovery = () => {
+    if (autoRecoverTimer !== null) {
+      clearTimeout(autoRecoverTimer);
+      autoRecoverTimer = null;
+    }
+    disarmWakeRetry?.();
+  };
+
+  const scheduleSelfRecovery = (status: string, err?: Error) => {
+    if (!alive || isRealtimeTopicRefusal(err)) return;
+    // A pre-subscribe auth/session sign-in rejection waits on armAuthRetry()
+    // (TOKEN_REFRESHED / SIGNED_IN / online) rather than timer-looping.
+    const admissionAuthFailure =
+      Boolean(
+        (err as { realtimeAdmissionFailed?: boolean } | undefined)?.realtimeAdmissionFailed
+      ) && !isRealtimeTransportLoss(status, err);
+    if (admissionAuthFailure) return;
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      if (disarmWakeRetry || typeof window === 'undefined') return;
+      const wake = () => {
+        if (
+          (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
+        )
+          return;
+        disarmWakeRetry?.();
+        if (alive) startSubscription();
+      };
+      window.addEventListener('online', wake);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', wake);
+      }
+      disarmWakeRetry = () => {
+        disarmWakeRetry = null;
+        window.removeEventListener('online', wake);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', wake);
+        }
+      };
+      return;
+    }
+    if (autoRecoverTimer !== null) return;
+    const jitterMs = 1_000 + Math.round(Math.random() * 500);
+    const delayMs = Math.max(jitterMs, resubscribeDelayMs(backoff.failures()));
+    autoRecoverTimer = setTimeout(() => {
+      autoRecoverTimer = null;
+      if (alive) startSubscription();
+    }, delayMs);
+  };
 
   const owner: BroadcastTopicOwner = {
     key,
@@ -129,6 +185,7 @@ function acquireBroadcastTopic(
     },
     teardown() {
       alive = false;
+      clearSelfRecovery();
       backoff.cancel();
       admission?.abort();
       disarmAuthRetry?.();
@@ -162,6 +219,7 @@ function acquireBroadcastTopic(
 
   const subscribeChannel = () => {
     if (!alive) return;
+    clearSelfRecovery();
     const generation = ++subscriptionGeneration;
     admission?.abort();
     if (owner.channel) masterBus.removeRegisteredChannel(channelName, owner.channel);
@@ -206,6 +264,7 @@ function acquireBroadcastTopic(
         if (!alive || generation !== subscriptionGeneration) return;
         owner.lastStatus = status;
         if (status === 'SUBSCRIBED') {
+          clearSelfRecovery();
           disarmAuthRetry?.();
           noteRealtimeTransportRecovered();
           refusalReported = false;
@@ -213,6 +272,7 @@ function acquireBroadcastTopic(
         }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           backoff.noteFailure(generation);
+          scheduleSelfRecovery(status, err);
         }
         if (status === 'CHANNEL_ERROR') armAuthRetry();
 
@@ -251,6 +311,7 @@ function acquireBroadcastTopic(
   };
 
   const startSubscription = () => {
+    clearSelfRecovery();
     backoff.run(() => void subscribeChannel());
   };
 
@@ -316,7 +377,7 @@ export function useMasterBusBroadcastChannel({
       consumerErrorRef.current?.(...args);
     } finally {
       const message = degradedToastRef.current;
-      if (message && channelName && claimDegradedToast(channelName)) {
+      if (message && channelName && claimDegradedToast(channelName, message)) {
         try {
           showDegradedToast(message, channelName);
         } catch (toastError) {

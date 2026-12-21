@@ -205,7 +205,7 @@ import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import { isUUID, resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -2234,9 +2234,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // Synchronous when the club-code -> UUID mapping is already persisted on
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
-  const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
-  );
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(() => {
+    const sync = clubId ? resolveClubUUIDSync(clubId) : null;
+    return sync && isUUID(sync) ? sync : null;
+  });
 
   useEffect(() => {
     resolvedClubIdRef.current = resolvedClubId;
@@ -2429,9 +2430,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       setResolvedClubId(null);
       return;
     }
+    let cancelled = false;
     resolveClubUUID(clubId)
-      .then(setResolvedClubId)
+      .then((uuid) => {
+        if (!cancelled) setResolvedClubId(isUUID(uuid) ? uuid : null);
+      })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
+    return () => {
+      cancelled = true;
+    };
   }, [clubId]);
 
   /* Saved Advanced Filters are keyed per club, so they can only be read once
@@ -2796,10 +2803,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useMasterBusChannel({
     channelName: clubId ? `club-members-${clubId}` : null,
     table: 'club_members',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
+    filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: !!resolvedClubId && !isAutomaticArena,
+    enabled: Boolean(resolvedClubId && isUUID(resolvedClubId)) && !isAutomaticArena,
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──
