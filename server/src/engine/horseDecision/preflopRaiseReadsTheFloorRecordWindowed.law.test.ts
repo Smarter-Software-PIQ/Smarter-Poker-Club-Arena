@@ -582,17 +582,33 @@ describe('preflopRaiseReadsTheFloorRecordWindowed', () => {
       seed: 1000 + i,
       at: NODE_AT[i % NODE_AT.length]!,
     }));
+    // the option's added work per decision, as production does it: the read view's pfrView over the seated players, the
+    // decision state laid with the map, and the consumer's rate for each seated player
+    const rows = new Map(
+      NODE_AT.map((at) => [
+        at,
+        HANDS[at]!.seats.map((u) => [u, entry.stats.get(u) ?? gateRow()] as const),
+      ])
+    );
+    const optionWork = (at: number): void => {
+      const h = HANDS[at]!;
+      const view = floor.pfrView(h.seats, h.game.variant, h.game.mode, h.at - 60_000);
+      HorseMind.runInSandbox({ ...entry, floorPfrReads: view }, () => {
+        for (const [u, row] of rows.get(at)!) M.pfrRateOf(u, row);
+      });
+      takeFloorPfrRead();
+    };
     const cost = measureRelativeCost(
       () => {
         for (const s of spots) {
-          readNode(floor, entry, s.at); // the option's added work: the pfr view and the read
+          optionWork(s.at);
           oopAsk(s.spec as never, ON, [], s.seed);
         }
       },
       () => {
         for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
       },
-      { warmupRounds: 1, rounds: 5 }
+      { warmupRounds: 3, rounds: 15 }
     );
     console.log(
       `[${OPT}] cost of 24 decisions: on ${cost.subjectMs.toFixed(1)} ms, off ${cost.referenceMs.toFixed(1)} ms, ratio ${cost.ratio.toFixed(3)}`
