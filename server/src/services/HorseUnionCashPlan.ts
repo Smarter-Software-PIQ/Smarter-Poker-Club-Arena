@@ -77,6 +77,40 @@ export const LIGHTNING_STARTER_PLAYERS = LIGHTNING_SEEDED_POOL_PLAYERS;
  * Game id -> target, only for games active now; an unread map changes nothing.
  */
 export type LightningPrimeTargets = ReadonlyMap<string, number>;
+/** Target pool size when a human sits in a dormant or tapering Lightning pool (2026-12-21). */
+export const LIGHTNING_HUMAN_REBOOST_TARGET = 18;
+/**
+ * Combine horse-seeded Lightning games with any Lightning game currently holding
+ * a playing human (on-demand dormant seeding & mid-taper human re-boost):
+ *   - any game with a playing human joins `seeded` so it receives starter
+ *     priority instead of waiting behind Classic tables;
+ *   - any game with a playing human has its pool target raised to at least
+ *     LIGHTNING_HUMAN_REBOOST_TARGET (18) so a human arriving during a 1-2 AM
+ *     taper or at a dormant stake rapidly gets a full 3-ring Lightning pool.
+ * Pure.
+ */
+export function lightningEffectiveSeededAndTargets(
+  seeded: ReadonlySet<string>,
+  primeTargets: LightningPrimeTargets | null | undefined,
+  humanGames: ReadonlySet<string> | null | undefined
+): { seeded: ReadonlySet<string>; targets: Map<string, number> } {
+  const targets = new Map<string, number>();
+  if (primeTargets) {
+    for (const [gameId, target] of primeTargets) targets.set(gameId, target);
+  }
+  if (!humanGames || humanGames.size === 0) {
+    return { seeded, targets };
+  }
+  const combinedSeeded = new Set<string>(seeded);
+  for (const gameId of humanGames) {
+    combinedSeeded.add(gameId);
+    const current = targets.get(gameId) ?? 0;
+    if (current < LIGHTNING_HUMAN_REBOOST_TARGET) {
+      targets.set(gameId, LIGHTNING_HUMAN_REBOOST_TARGET);
+    }
+  }
+  return { seeded: combinedSeeded, targets };
+}
 export function lightningPoolTargetFor(
   gameId: string,
   primeTargets?: LightningPrimeTargets | null

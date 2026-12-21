@@ -50,6 +50,11 @@ export class LightningObserverProjection {
     );
   }
 
+  /** True when at least one public observer socket is subscribed to any anchor of this cluster. */
+  hasViewers(clusterId: string): boolean {
+    return this.anchors(clusterId).some((table) => this.hub.hasSubscribers(table));
+  }
+
   finished(host: PublicHost): void {
     this.active.delete(host);
     this.states.delete(host);

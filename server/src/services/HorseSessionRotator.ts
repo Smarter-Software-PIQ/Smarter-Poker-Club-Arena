@@ -124,6 +124,8 @@ const GLOBAL_DEPARTURES_PER_CYCLE = 4;
 
 const MIN_SESSION_MINUTES = 20; // nobody hit-and-runs a 5-minute session
 const MEAN_SESSION_MINUTES = 75;
+/** Hard marathon ceiling for a Horse sitting in a Lightning pool (2026-12-21): bypasses holdsFull while still obeying hand-off floor & spacing. */
+export const LIGHTNING_MAX_SESSION_MINUTES = 180;
 // V8: session-behavior knobs
 const TOPUP_MIN_MINUTES = 8; // no instant top-ups after sitting down
 const TOPUP_STACK_FRAC = 0.45; // top up when below 45% of a standard buy-in
@@ -1951,6 +1953,13 @@ export class HorseSessionRotator {
          money decisions, and a horse that plays past its stop-loss is a bug in
          a different law. */
       const tableRow = (tableSeats[0] as any)?.tables;
+      const isLightningTable =
+        !!tableRow?.cluster_id && lightningGameIds?.has(String(tableRow.cluster_id)) === true;
+      const lightningTaperHere =
+        isLightningTable &&
+        handoff.taperOverTarget(tableRow?.cluster_id ?? null) &&
+        !lightningHumanGames?.has(String(tableRow.cluster_id)) &&
+        !occupiedHumanGames.has(String(tableRow.cluster_id));
       const maxPlayers = Number(tableRow?.max_players) || tableSeats.length;
       const openSeats = Math.max(0, maxPlayers - tableSeats.length);
       const tableGameKey = tableRow?.cluster_id ? String(tableRow.cluster_id) : String(tableId);
@@ -1978,7 +1987,12 @@ export class HorseSessionRotator {
         ploWindDownFor(tableRow?.cluster_id, ploDemand, occupiedHumanGames);
       if (windingDown && ploDepartureThisCycle) continue;
       // The owner's 80% branch keeps ordinary session departures below three.
-      if (!windingDown && releaseWanted === 0 && tableSeats.length < (humanPresent ? 5 : 4))
+      if (
+        !windingDown &&
+        !lightningTaperHere &&
+        releaseWanted === 0 &&
+        tableSeats.length < (humanPresent ? 5 : 4)
+      )
         continue;
 
       const engine = this.getEngine(tableId);
@@ -2013,7 +2027,11 @@ export class HorseSessionRotator {
               if (sa !== sb) return sa - sb;
               return new Date(b.joined_at).getTime() - new Date(a.joined_at).getTime();
             })
-          : askable;
+          : lightningTaperHere
+            ? [...askable].sort(
+                (a, b) => new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime()
+              )
+            : askable;
 
       // One candidate per table per cycle, chosen by highest leave pressure.
       let best: { seat: (typeof tableSeats)[number]; p: number } | null = null;
@@ -2071,7 +2089,7 @@ export class HorseSessionRotator {
           break;
         }
 
-        if (minutes < MIN_SESSION_MINUTES) continue;
+        if (!lightningTaperHere && minutes < MIN_SESSION_MINUTES) continue;
 
         // Base hazard: exponential session with ~MEAN_SESSION_MINUTES mean,
         // expressed per 90s cycle.
@@ -2128,6 +2146,17 @@ export class HorseSessionRotator {
            somebody for a five-minute break; it just does not send them
            home. */
         if (holdsFull || shiftChangedHere) p = 0;
+
+        /* LIGHTNING MARATHON CAP & ACTIVE 1-2 AM TAPER PACING (2026-12-21):
+           Keep p = 1 (not Infinity) so certainDeparture stays false and the
+           ordinary leave door below enforces owesHands, owesBigPotOrbit, AND
+           handoff.mayLeave (floor + 3-minute spacing) through the single
+           reviewed leaveTable() call site. */
+        const marathonLightning =
+          isLightningTable && minutes >= LIGHTNING_MAX_SESSION_MINUTES && !shiftChangedHere;
+        if (marathonLightning || (lightningTaperHere && !shiftChangedHere)) {
+          p = Math.max(p, 1);
+        }
 
         if (!best || p > best.p) best = { seat, p };
       }

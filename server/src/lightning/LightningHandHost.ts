@@ -186,12 +186,17 @@ import {
   decideLightningHorse,
   noteLightningHorseCommitEvaluated,
   LIGHTNING_HORSE_MAX_BANK_BURN_MS,
+  lightningEmptyPoolThinkTimeMs,
   lightningHorseFastFoldReactionMs,
   lightningHorseIsAlreadyFolding,
   lightningHorseThinkTimeMs,
   shapeLightningHorseAction,
   type LightningHorseDecision,
 } from './LightningHorse.js';
+import {
+  lightningConsecutiveTimeouts,
+  type LightningConsecutiveTimeouts,
+} from './LightningConsecutiveTimeouts.js';
 import {
   observeLightningHand,
   type LightningObservationDeps,
@@ -272,6 +277,8 @@ export interface LightningHub {
   sendToUser(roomId: string, userId: string, payload: Record<string, unknown>): number;
   /** Anonymous pool: open the room's alias book and register this hand's players (F4.3). */
   registerSeatUsers?(roomId: string, userIds: Iterable<unknown>, anonymousRoom?: boolean): void;
+  /** True when at least one WebSocket subscriber is attached to this room. */
+  hasSubscribers?(roomId: string): boolean;
 }
 
 /** The host table's engine lease, which settlement fences on. */
@@ -556,6 +563,15 @@ export interface LightningHandHostDeps {
   onSettled?(host: LightningHandHost): void;
   /** Per-step start timing (LightningStartTiming); injected for tests. */
   startTiming?: (handId: string, formedAtMs: number) => LightningStartSpan;
+  /** Cross-hand consecutive timeout tracker (the process singleton otherwise; null disables). */
+  consecutiveTimeouts?: LightningConsecutiveTimeouts | null;
+  /**
+   * When true, scale ordinary Horse think time gently on all-Horse hands with
+   * zero human participants and zero human spectators (empty-pool IOPS throttle).
+   */
+  emptyPoolThrottle?: boolean;
+  /** True when any public observer socket is watching this cluster's anchor tables. */
+  hasPublicObservers?: (clusterId: string) => boolean;
 }
 
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -696,6 +712,7 @@ export class LightningHandHost {
   private readonly timer: PreciseActionTimer;
   private readonly timeBank: TimeBankEngine;
   private readonly disconnect: DisconnectEngine;
+  private readonly consecutiveTimeouts: LightningConsecutiveTimeouts | null;
   /** Pre-actions, bound to THIS hand: a new hand is a new host, with none. */
   private readonly preActions = new PreActionEngine();
   private readonly metrics: LightningMetrics;
@@ -732,6 +749,10 @@ export class LightningHandHost {
     this.timer = deps.timer ?? new PreciseActionTimer();
     this.timeBank = new TimeBankEngine(this.timer, (e) => this.onTimeBankEvent(e));
     this.disconnect = new DisconnectEngine(this.timer);
+    this.consecutiveTimeouts =
+      deps.consecutiveTimeouts === undefined
+        ? lightningConsecutiveTimeouts
+        : deps.consecutiveTimeouts;
     this.metrics = deps.metrics ?? lightningMetrics;
     this.telemetry = deps.telemetry ?? lightningTelemetry;
     this.recordPreActionSink =
@@ -2707,6 +2728,12 @@ export class LightningHandHost {
     if (this.decisionOpenFor === userId) this.retractDecision('timed_out');
     const auth = this.hc.getAuthoritativeActionState(userId);
     this.disconnect.recordConnectedTimeout(this.timerKey, userId);
+    this.consecutiveTimeouts?.recordTimeout({
+      clusterId: this.clusterId,
+      poolSessionId: this.participants.get(userId)?.poolSessionId,
+      playerId: userId,
+      nowMs: this.now(),
+    });
     this.telemetry.timeout(this.clusterId, this.handId, userId, this.now());
     if (auth?.legalActions.includes('check'))
       this.applyAction(userId, 'check', undefined, 'forced');
@@ -2780,13 +2807,29 @@ export class LightningHandHost {
         rules.time_bank_enabled !== false &&
         bankUses !== 0 &&
         bankSeconds * 1000 > LIGHTNING_HORSE_MAX_BANK_BURN_MS + 2000;
-      const think = lightningHorseThinkTimeMs({
+      const baseThink = lightningHorseThinkTimeMs({
         requested: decision.thinkTime,
         actionTimeMs,
         workerFallback: decision.workerFallback,
         bankUsable,
         random: this.random,
       });
+      const hasHumanParticipant = [...this.participants.values()].some(
+        (participant) => participant.isHorse === false
+      );
+      const hasRoomViewer =
+        typeof this.deps.hub.hasSubscribers === 'function' &&
+        [...this.watching.values()].some((roomId) => this.deps.hub.hasSubscribers!(roomId));
+      const hasPublicViewer = this.deps.hasPublicObservers?.(this.clusterId) === true;
+      const think =
+        this.deps.emptyPoolThrottle === true
+          ? lightningEmptyPoolThinkTimeMs({
+              baseThinkMs: baseThink,
+              actionTimeMs,
+              workerFallback: decision.workerFallback,
+              emptyPool: !hasHumanParticipant && !hasRoomViewer && !hasPublicViewer,
+            })
+          : baseThink;
       const delay = Math.max(0, think - (this.now() - decisionAt));
       if (this.horseTimer) clearTimeout(this.horseTimer);
       this.horseTimer = setTimeout(() => {
@@ -3299,6 +3342,7 @@ export class LightningHandHost {
     // A free-check seat stays reserved until its turn (or a legitimate walk),
     // avoiding an early reservation release followed by a pot award.
     if (st.currentBet > me.bet) this.afterFold(userId, type);
+    this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
     return { success: true };
   }
 
@@ -3391,6 +3435,9 @@ export class LightningHandHost {
     }
     if (decisionMs !== null)
       this.telemetry.decision(this.clusterId, this.handId, userId, decisionMs, this.now());
+    if (origin !== 'forced' && origin !== 'unknown') {
+      this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
+    }
     if (this.decisionOpenFor === userId) this.retractDecision(a === 'fold' ? 'folded' : 'acted');
     if (a === 'bet' || a === 'raise' || a === 'all_in') this.releasePricedCheckFolds();
     return { success: true };
