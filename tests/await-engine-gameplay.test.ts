@@ -385,6 +385,75 @@ describe('the live-table certificate does not start into the next scheduled brea
     expect(report.mock.calls[0][0]).toMatch(/starts after that break/);
   });
 
+  const schedule = {
+    frequency: 'three-hourly',
+    policyId: 'three-hourly-01Gw7aDs',
+    timeZone: 'America/Chicago',
+    startHour: 4,
+    startMinute: 0,
+    durationMs: 300_000,
+    hourlyCashFreeze: false,
+    startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+  };
+
+  it('binds an unpinned client only to the fully resumed forward release across the observed break', async () => {
+    const start = at('2026-12-21T12:51:46Z');
+    let elapsed = 0;
+    const isForwardRelease = vi.fn(() => true);
+    const result = await awaitEngineGameplay(SHA, {
+      selectServing: true,
+      isForwardRelease,
+      now: () => elapsed,
+      wallClock: () => start + elapsed,
+      pause: async (ms: number) => {
+        elapsed += ms;
+      },
+      fetchImpl: async () => {
+        if (!elapsed) return reply(health({ ...idle, schedule }));
+        if (elapsed < 600_000) return reply(health({ ...frozen, schedule }));
+        const resumeWaves = { done: elapsed < 810_000 ? 1 : 2, total: 2 };
+        return reply(health({ ...idle, schedule, resumeWaves }, NEWER));
+      },
+      report: vi.fn(),
+    });
+    expect(result).toEqual({ verdict: 'resumed', sha: NEWER });
+    expect(isForwardRelease).toHaveBeenCalledExactlyOnceWith(SHA, NEWER);
+    expect(elapsed).toBeGreaterThanOrEqual(810_000);
+    expect(elapsed).toBeLessThan(815_000);
+  });
+
+  it('does not bind a successor whose schedule cannot be proved', async () => {
+    await expect(
+      awaitEngineGameplay(SHA, {
+        selectServing: true,
+        wallClock: () => at('2026-12-21T13:08:00Z'),
+        fetchImpl: async () => reply(health(idle, NEWER)),
+        isForwardRelease: () => true,
+        report: vi.fn(),
+      })
+    ).rejects.toThrow('omitted the serving release maintenance schedule');
+  });
+
+  it('rejects a rollback after observing a successor before its last wave', async () => {
+    let elapsed = 0;
+    const isForwardRelease = vi.fn((from: string, to: string) => from === SHA && to === NEWER);
+    await expect(
+      awaitEngineGameplay(SHA, {
+        selectServing: true,
+        isForwardRelease,
+        now: () => elapsed,
+        wallClock: () => at('2026-12-21T13:08:00Z') + elapsed,
+        pause: async (ms: number) => {
+          elapsed += ms;
+        },
+        fetchImpl: async () =>
+          reply(elapsed ? health(idle) : health({ ...frozen, schedule }, NEWER)),
+        report: vi.fn(),
+      })
+    ).rejects.toThrow('has not reached required');
+    expect(isForwardRelease).toHaveBeenLastCalledWith(NEWER, SHA);
+  });
+
   it('keeps idle responses inside an announced window out of a live certificate', async () => {
     const start = at('2026-12-21T09:58:00Z');
     let elapsed = 0;

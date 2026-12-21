@@ -675,7 +675,7 @@ describe('the workflow cannot go back to reporting success dishonestly', () => {
     expect(sweep).toContain('tests/e2e/production-live-table-realtime.spec.ts');
     expect(sweep).toContain('--project=webkit-live-table-realtime');
     expect(sweep).toContain("LIVE_TABLE_REALTIME_CERTIFICATION: '1'");
-    expect(sweep).toContain('EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}');
+    expect(sweep).toContain('EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}');
     expect(honesty).toContain('e2e-report/live-table-realtime.json');
     // The engine is deliberately read through its own announced :55 restart
     // (CLAUDE.md section 13). Run 36717851302 died at 12:55:36Z on a bare
