@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
 import { retryTransient, TRANSIENT_RETRY_DELAYS_MS } from './transient-retry.mjs';
-import { awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
+import { awaitMembershipWindow, awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-postdeploy-';
 const ACCOUNT_SUFFIX = '@example.invalid';
@@ -599,6 +599,10 @@ export async function prepareProductionE2EStaffMembership({
     );
   }
 
+  await awaitMembershipWindow(
+    (path, signal) => serviceRequest(configuration, path, { signal }, fetchImpl),
+    wait
+  );
   // Membership creation itself must go through the public join contract. The
   // database correctly rejects even service-role inserts that bypass it.
   const authResponse = await fetchImpl(
