@@ -69,6 +69,20 @@
  * The tables are fitted with two more source fixes (data file header): each re-raise is counted as the prior before card
  * removal (the engine removes the Horse's cards itself), and the call's realisation is fitted on results with the
  * all-in run-out luck removed (held-out Dec 14-18: +0.154 +/- 0.240 bb overall, -0.290 +/- 0.214 at low stack-to-pot).
+ *
+ * THE THIRD SUCCESSOR (holdemTournamentReraisedOpenerIsPricedByHandClass, default OFF; lead-24 worker rangeclass24,
+ * 2026-12-20). Everything of the second successor (exact line, strong hands untouched, stand-aside, fold to an all in,
+ * the 4-bet line) except the re-raiser's RANGE and the call's realisation (HorseHoldemTournamentReraisedOpenerByClass.data.ts):
+ *  - a weight per hand class, not ten strength bins (a bin spreads its share evenly over its classes, so the range's
+ *    shape inside a bin was never measured);
+ *  - the opener's position by its exact count (1 .. 7, 8 or more players acting after the open), not three groups;
+ *  - the opener-hand association: the Horse with class o prices against w(x) * exp(beta * g(o) * g(x)) (g = centred log
+ *    strength place), because stronger opens meet stronger re-raises beyond card removal (bigger opens carry stronger
+ *    hands and meet tighter re-raises); a marginal table cannot carry that and priced every strong opener too kind;
+ *  - no own-record stretch (a per-class table has no strength axis to stretch).
+ * Held out (fit to Dec 13, hands of Dec 14-18): equity offset +0.0011 +/- 0.0011 (n 18,826) where the second successor's
+ * table read -0.0056; call residual +0.194 +/- 0.240 bb (n 6,619). With only an older switch on, every line behaves as
+ * before: this successor's tables are read only behind its own switch.
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -109,6 +123,15 @@ import {
   RERAISED_OPENER_SIZE_EDGES,
   RERAISED_OPENER_SPR_EDGES,
 } from './HorseHoldemTournamentReraisedOpener.data.js';
+import {
+  RERAISED_OPENER_BY_CLASS_BETA,
+  RERAISED_OPENER_BY_CLASS_DEPTH_EDGES,
+  RERAISED_OPENER_BY_CLASS_POS_EDGES,
+  RERAISED_OPENER_BY_CLASS_RANGES,
+  RERAISED_OPENER_BY_CLASS_REALISATION,
+  RERAISED_OPENER_BY_CLASS_SIZE_EDGES,
+  RERAISED_OPENER_BY_CLASS_SPR_EDGES,
+} from './HorseHoldemTournamentReraisedOpenerByClass.data.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
 /** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
@@ -117,6 +140,9 @@ export const OPENER_RERAISE_EVERY_ANSWER_OPTION =
 /** The second successor: the exact public line, the re-raise size in the range, standing aside for the 4-bet line. */
 export const RERAISED_OPENER_BY_SIZE_OPTION =
   'holdemTournamentReraisedOpenerIsPricedBySize' as const;
+/** The third successor: the second's node and answers, priced against per-hand-class ranges. */
+export const RERAISED_OPENER_BY_CLASS_OPTION =
+  'holdemTournamentReraisedOpenerIsPricedByHandClass' as const;
 /** The all in is offered only at this effective depth (big blinds) or less. */
 export const OPENER_RERAISE_JAM_MAX_BB = 40;
 
@@ -433,6 +459,116 @@ export function reraisedOpenerIsStrongHand(cards: readonly Card[]): boolean {
   return cls !== null && RERAISED_OPENER_STRONG_HANDS.has(cls);
 }
 
+// ── The third successor's measured tables (holdemTournamentReraisedOpenerIsPricedByHandClass) ──────────────────────
+
+/** The association score of a class: ln(strength place) minus its combo-weighted mean (the fit's g). */
+const CLASS_G: Float64Array = (() => {
+  const out = new Float64Array(169);
+  let sum = 0;
+  for (let i = 0; i < 169; i++) {
+    out[i] = Math.log(CLASS_PLACE[i]);
+    sum += out[i] * holdemClassComboCount(HOLDEM_CLASSES[i]);
+  }
+  const mean = sum / 1326;
+  for (let i = 0; i < 169; i++) out[i] -= mean;
+  return out;
+})();
+
+/** The association score the third successor uses (tests and the law's independent check read it). */
+export function reraisedOpenerClassScore(classIndex: number): number {
+  return CLASS_G[classIndex];
+}
+
+/** The opener's exact position class: players who acted after the open, by RERAISED_OPENER_BY_CLASS_POS_EDGES. */
+export function reraisedOpenerClassPositionClass(actedAfterOpen: number): number | null {
+  if (!Number.isInteger(actedAfterOpen) || actedAfterOpen < 1) return null;
+  return bucket(actedAfterOpen, RERAISED_OPENER_BY_CLASS_POS_EDGES);
+}
+
+/**
+ * The per-class cell of a re-raise: kind, depth, seat, then (non-all-in) size and the opener's exact position, the most
+ * specific cell with its own measurement.
+ */
+export function reraisedOpenerClassRangeCell(
+  kind: 'raise' | 'jam',
+  depthBB: number,
+  seat: ReraiserSeat,
+  size: number | null,
+  position: number | null
+): string {
+  const d = bucket(depthBB, RERAISED_OPENER_BY_CLASS_DEPTH_EDGES);
+  const keys = [`${kind}|${d}|${seat}`, `${kind}|${d}`];
+  if (kind === 'raise' && size !== null) {
+    keys.unshift(`${kind}|${d}|${seat}|${size}`);
+    if (position !== null) keys.unshift(`${kind}|${d}|${seat}|${size}|${position}`);
+  }
+  for (const k of keys) if (RERAISED_OPENER_BY_CLASS_RANGES[k]?.own === true) return k;
+  return kind;
+}
+
+/**
+ * The range of one per-class cell as the Horse holding `heroCards` prices it: the cell's weights tilted by the measured
+ * opener-hand association, w(x) * exp(beta * g(hero) * g(x)), scaled to a maximum of 1. The Horse's own cards are removed
+ * once, later, by equityVsRange (the table is fitted as the range before card removal). Null for a cell without its own
+ * weights or cards that are not two hold'em cards. The pricing path and the calibration law both read the range here.
+ */
+export function reraisedOpenerClassRangeOfCell(
+  cell: string,
+  heroCards: readonly Card[]
+): HoldemClassRange | null {
+  if (heroCards.length !== 2) return null;
+  const heroCls = holdemClassOf(heroCards[0], heroCards[1]);
+  const hero = heroCls === null ? -1 : HOLDEM_CLASSES.indexOf(heroCls);
+  const w = RERAISED_OPENER_BY_CLASS_RANGES[cell]?.w;
+  if (hero < 0 || !w || w.length !== 169) return null;
+  const kind: 'raise' | 'jam' = cell.startsWith('jam') ? 'jam' : 'raise';
+  const tilt = RERAISED_OPENER_BY_CLASS_BETA[kind] * CLASS_G[hero];
+  const range = new Float64Array(169);
+  let max = 0;
+  for (let i = 0; i < 169; i++) {
+    const v = w[i] > 0 ? w[i] * Math.exp(tilt * CLASS_G[i]) : 0;
+    range[i] = v;
+    if (v > max) max = v;
+  }
+  if (!(max > 0)) return null;
+  for (let i = 0; i < 169; i++) range[i] /= max;
+  return range;
+}
+
+/** The re-raiser's per-class range at the node's most specific own cell, as the Horse holding `heroCards` prices it. */
+export function reraisedOpenerClassRange(
+  kind: 'raise' | 'jam',
+  depthBB: number,
+  seat: ReraiserSeat,
+  size: number | null,
+  position: number | null,
+  heroCards: readonly Card[]
+): { range: HoldemClassRange; cell: string } | null {
+  if (!Number.isFinite(depthBB) || !(depthBB > 0)) return null;
+  const cell = reraisedOpenerClassRangeCell(kind, depthBB, seat, size, position);
+  const range = reraisedOpenerClassRangeOfCell(cell, heroCards);
+  return range ? { range, cell } : null;
+}
+
+/** The third successor's measured realisation of the call with play left (position, stack-to-pot after the call). */
+export function reraisedOpenerClassRealisation(
+  ip: boolean,
+  spr: number
+): { r: number; cell: string } {
+  const pos = ip ? 'ip' : 'oop';
+  const b = bucket(Math.max(0, spr), RERAISED_OPENER_BY_CLASS_SPR_EDGES);
+  for (const k of [`${pos}|${b}`, pos])
+    if (RERAISED_OPENER_BY_CLASS_REALISATION[k]?.own === true)
+      return { r: RERAISED_OPENER_BY_CLASS_REALISATION[k].r, cell: k };
+  return { r: RERAISED_OPENER_BY_CLASS_REALISATION.all.r, cell: 'all' };
+}
+
+/** The size class of a non-all-in re-raise under the third successor's edges. */
+export function reraisedOpenerClassSizeClass(openTo: number, reraiseTo: number): number | null {
+  if (!(openTo > 0) || !(reraiseTo > 0)) return null;
+  return bucket(reraiseTo / openTo, RERAISED_OPENER_BY_CLASS_SIZE_EDGES);
+}
+
 const VOLUNTARY_ACTIONS = new Set(['fold', 'call', 'check', 'bet', 'raise', 'all_in']);
 
 /**
@@ -500,6 +636,8 @@ export interface OpenerReraisePending {
   readonly equityCall?: number;
   /** True when the second successor (RERAISED_OPENER_BY_SIZE_OPTION) priced this node. */
   readonly bySize?: boolean;
+  /** True when the third successor (RERAISED_OPENER_BY_CLASS_OPTION) priced this node (bySize is then true as well). */
+  readonly byClass?: boolean;
   /** The second successor stood aside: the measured 4-bet line beats the best priced answer; the handed answer stood. */
   readonly stoodAside?: boolean;
   /** The 4-bet line cell and its value in big blinds at this pot (the second successor; null where unmeasured). */
@@ -567,8 +705,10 @@ export function holdemOpenerReraiseReference(
 ): HorseDecision {
   pending = null;
   unpricedWhy = null;
-  // The successors take precedence where several switches are on: the second (by size), then the first (every answer).
-  const bySize = opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
+  // The successors take precedence where several switches are on: the third (by hand class), the second (by size), then
+  // the first (every answer). The third runs the second's node and answers; only its range and realisation differ.
+  const byClass = opts.holdemTournamentReraisedOpenerIsPricedByHandClass === true;
+  const bySize = byClass || opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
   const every = bySize || opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
   if (!every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
@@ -647,7 +787,8 @@ export function holdemOpenerReraiseReference(
   const seat: ReraiserSeat =
     raiser.seat === blinds?.smallBlind ? 'sb' : raiser.seat === blinds?.bigBlind ? 'bb' : 'other';
   let own: number | null = null;
-  if (opts.mind !== false) {
+  // The third successor reads no own-record stretch (a per-class table has no strength axis to stretch).
+  if (opts.mind !== false && !byClass) {
     try {
       own = rejamOwnScale(host.read(raiser.user_id), gs.gameVariant);
     } catch {
@@ -656,9 +797,18 @@ export function holdemOpenerReraiseReference(
   }
   const size = line !== null && !jam3 ? reraisedOpenerSizeClass(line.openTo, line.reraiseTo) : null;
   const position = line !== null && !jam3 ? reraisedOpenerPositionClass(line.actedAfterOpen) : null;
-  const measured = bySize
-    ? reraisedOpenerRange(jam3 ? 'jam' : 'raise', effBB, seat, size, position, own)
-    : openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
+  const measured = byClass
+    ? reraisedOpenerClassRange(
+        jam3 ? 'jam' : 'raise',
+        effBB,
+        seat,
+        line !== null && !jam3 ? reraisedOpenerClassSizeClass(line.openTo, line.reraiseTo) : null,
+        line !== null && !jam3 ? reraisedOpenerClassPositionClass(line.actedAfterOpen) : null,
+        player.cards as Card[]
+      )
+    : bySize
+      ? reraisedOpenerRange(jam3 ? 'jam' : 'raise', effBB, seat, size, position, own)
+      : openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
   const equityCall = measured ? equityVsRange(player.cards as Card[], measured.range) : null;
   if (!measured || equityCall === null) {
     unpricedWhy = 'unpriced';
@@ -673,7 +823,11 @@ export function holdemOpenerReraiseReference(
   if (!callEnds) {
     const spr = Math.min(player.stack - call, raiser.stack) / Math.max(1e-9, (gs.pot ?? 0) + call);
     const ip = actsAfterPostflop(gs, player.seat, raiser.seat);
-    const rr = bySize ? reraisedOpenerRealisation(ip, spr) : openerReraiseRealisation(ip, spr);
+    const rr = byClass
+      ? reraisedOpenerClassRealisation(ip, spr)
+      : bySize
+        ? reraisedOpenerRealisation(ip, spr)
+        : openerReraiseRealisation(ip, spr);
     realisation = rr.r;
     realisationCell = rr.cell;
   }
@@ -729,6 +883,7 @@ export function holdemOpenerReraiseReference(
       allInTo: Math.max(allInTo, player.bet + call),
       equityCall,
       bySize: true,
+      ...(byClass ? { byClass: true } : {}),
       lineCell: fourBet ? fourBet.cell : null,
       lineValueBB,
     };

@@ -2081,6 +2081,7 @@
     "supabase/migrations/20261219192232_social_messages_conv_live_newest_index.sql",
     "supabase/migrations/20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql",
     "supabase/migrations/20261220202948_close_unposted_cashier_sends_under_the_retry_lock.sql",
+    "supabase/migrations/20261220223912_record_final_cashier_send_refusals_and_block_late_payments.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",
