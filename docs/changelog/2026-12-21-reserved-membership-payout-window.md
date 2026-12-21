@@ -25,3 +25,12 @@ Keep every comparison and the cold start for each chair, with chairs 2 to
 so one side cannot mask a miss on the other. Set the input once per
 document before loading React. This avoids accumulating competing chair
 assignments on each navigation. No change to browser timeouts or retry limits.
+
+## Wait for the original Lightning blind-off write
+
+PG17 job 156764261177 read the seat from another connection after eviction
+returned, while the detached blind-off operation could still be committing.
+Both the expired sit-out and the ended pool case now observe the original
+detached work, require exactly one blind-off dispatch and wait for completion
+before checking the actual fields, seven hands, cashout receipt and balance.
+All eight isolated PostgreSQL 17.11 scenarios passed. No server runtime change.
