@@ -1,8 +1,9 @@
 {
   "branch": "codex/late-cash-exit-01a291ff",
-  "feature": "Protect the next roster from a cash-out after a slow settlement",
+  "feature": "Verify late cash departures in certified production",
   "holder": "01a291ff-f4cf-7cc3-935f-72839ef3665e",
   "claimedAt": "2026-12-20T22:33:33.438Z",
-  "renewedAt": "2026-12-20T22:33:33.438Z",
-  "expiresAt": "2026-12-21T02:33:33.438Z"
+  "renewedAt": "2026-12-21T02:21:27.056Z",
+  "expiresAt": "2026-12-21T08:21:27.056Z",
+  "pr": "13820"
 }
