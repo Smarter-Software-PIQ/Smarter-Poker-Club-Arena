@@ -157,16 +157,19 @@ describe('LAW: a PLO6 price reads PLO6 data only, no dominated cell, no blanket 
       expect(on.kinds.call).toBe(6);
     }
     const src = readFileSync(join(HERE, 'HorseLogic.ts'), 'utf8');
-    const paired = src.slice(
-      src.indexOf('function pairedBoardFold('),
-      src.indexOf('function pairedBoardFold(') + 4000
-    );
+    // a function's own text: from its header to the next top-level function (no fixed-size window)
+    const fn = (name: string): string => {
+      const at = src.indexOf(`function ${name}(`);
+      expect(at, name).toBeGreaterThan(0);
+      const next = src.indexOf('\nfunction ', at + 10);
+      return src.slice(at, next > at ? next : src.length);
+    };
+    const paired = fn('pairedBoardFold');
     const at = paired.indexOf('opts.plo6RiverFacingBetIsPricedOnShownHands === true');
     expect(at).toBeGreaterThan(paired.indexOf('if (!mustFold) return decision;'));
     // its stand-aside is read before any other option's and before the fold is made
     expect(at).toBeLessThan(paired.indexOf('opts.plo6RiverFacingBetIsCompositionPriced === true'));
-    const chain = src.slice(src.indexOf('function plo6FacingBetIsPricedV2ThenLinePriced('));
-    expect(chain.slice(0, 900)).toMatch(
+    expect(fn('plo6FacingBetIsPricedV2ThenLinePriced')).toMatch(
       /return plo6RiverFacingBetIsPricedOnShownHandsRule\(\s*plo6RiverFacingBetIsCompositionPricedRule\(/
     );
     expect(plo6ShownCell('b', 'agg', 0.5)?.key.startsWith('plo6|')).toBe(true);

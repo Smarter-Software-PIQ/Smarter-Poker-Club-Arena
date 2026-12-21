@@ -56,5 +56,9 @@
   "referenceDecisionSources": {
     "src/engine/HorsePlo6RiverShownRange.ts": "the default-off PLO6 river facing-bet price (PLO lead-24 plo6river24 2026-12-20, plo6RiverFacingBetIsPricedOnShownHands): fold <-> call on what PLO6 bettors of the wager cell show (players counted once, PLO6 only), only outside 2 errors; off never runs",
     "src/engine/HorsePlo6RiverShownRangeTables.json": "the PLO6-only shown-hand table behind HorsePlo6RiverShownRange.ts (each player counted once; dominated cells refused; scripts/ops/plo6-river-shown-composition-fit.mjs)"
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "PLO6 (cash river facing a wager priced on what PLO6 bettors show, players counted once, PLO6 only; default off)"
   }
 }
