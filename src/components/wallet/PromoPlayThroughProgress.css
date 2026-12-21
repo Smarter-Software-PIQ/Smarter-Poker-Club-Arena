@@ -79,3 +79,15 @@
   text-decoration: underline;
   font-weight: 600;
 }
+
+.promo-progress__refresh-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.promo-progress__updated {
+  color: #9aa5b3;
+}
