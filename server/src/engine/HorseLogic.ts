@@ -33521,19 +33521,16 @@ export class HorseLogic {
                 : advice!.action === 'push'
                   ? advice!.freq
                   : 1 - advice!.freq;
-            // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost: the roll is drawn exactly as before (one draw,
-            // same place); it is kept so the per-hand receipt can say whether the chip answer would have jammed.
-            const ppnrFires71 = ppnr ? ppnrNashPushFires(player, gs, opts) : null;
-            const det71 = opts.horseCoreEvIsDeterministic === true || pfDet;
-            const roll71 = ppnr || det71 ? Number.NaN : fastRandom();
-            const jamAt71 = (p: number): boolean =>
-              ppnr ? (ppnrFires71 ?? p >= 0.5) : det71 ? p >= 0.5 : roll71 < p;
-            const prizeJam71 = nash71 !== null ? shortOpenJamPrizePending : null;
-            if (jamAt71(pushProb)) {
+            if (
+              ppnr
+                ? (ppnrNashPushFires(player, gs, opts) ?? pushProb >= 0.5)
+                : opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? pushProb >= 0.5
+                  : fastRandom() < pushProb
+            ) {
               notePhase6Route('solver', 'chart_open_jam');
               return { action: 'all_in', thinkTime: 0 };
             }
-            const prizeFolded71 = prizeJam71 !== null && jamAt71(prizeJam71.off);
             // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
             // priced with the heads of the players behind the Horse covers (never rolled; the roll above is the
             // chart's own and is drawn exactly as with the option off). It becomes the jam only where
@@ -33668,9 +33665,11 @@ export class HorseLogic {
             }
             // SB folding still surrenders the small blind; check when free.
             const notPrizeFold71 = (out: HorseDecision): HorseDecision => {
-              // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost: the chip answer jammed on this roll and
-              // the prize price did not: the option changed this decision (per-hand rule receipt at the change site)
-              if (prizeFolded71 && telemetryOn(opts)) {
+              // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost: the prize price lowered this node's jam
+              // chance below the chip answer's and the decision folds (per-hand rule receipt at the change site; the
+              // roll is the chart's own, so the chip answer would have jammed with chance (off - on) / (1 - on))
+              const lowered71 = nash71 !== null ? shortOpenJamPrizePending : null;
+              if (lowered71 !== null && lowered71.on < lowered71.off - 1e-12 && telemetryOn(opts)) {
                 noteFire('holdem_tournament_short_open_jam_prize_fold');
                 noteDecisionRuleReceipt(
                   'holdem_tournament_short_open_jam_prize_fold',

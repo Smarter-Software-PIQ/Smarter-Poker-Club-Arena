@@ -401,7 +401,7 @@ describe('LAW: a short stack folded to prices its jam on prize value and the cos
     }
   });
 
-  it('B2: off is off; on, only all in -> fold/check changes, never a jam added, the receipt fires exactly on a change', () => {
+  it('B2: off is off; on, only all in -> fold/check changes, never a jam added, every change carries the receipt', () => {
     let changed = 0;
     let priced = 0;
     for (const spec of [
@@ -421,21 +421,10 @@ describe('LAW: a short stack folded to prices its jam on prize value and the cos
           changed++;
           expect(off.action).toBe('all_in');
           expect(['fold', 'check']).toContain(on.action);
-          expect(
-            ruled,
-            JSON.stringify([
-              off.action,
-              on.action,
-              on.fires.filter(
-                (f) =>
-                  f.includes('jam') ||
-                  f.includes('nash') ||
-                  f.includes('v71') ||
-                  f.includes('prize')
-              ),
-            ])
-          ).toBe(true);
-        } else expect(ruled).toBe(false);
+          expect(ruled).toBe(true);
+        }
+        // the receipt marks a fold at a node whose jam chance the price lowered (a superset of the changes)
+        if (ruled) expect(['fold', 'check']).toContain(on.action);
         expect(on.action === 'all_in' && off.action !== 'all_in').toBe(false);
         // B8: the option draws nothing from the global stream
         expect(on.next).toBe(off.next);

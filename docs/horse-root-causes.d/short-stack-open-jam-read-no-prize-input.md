@@ -1,4 +1,11 @@
-# The short stack's open jam read no prize input (and the one reader that did charged the fold a whole orbit)
+---
+group: NLH Tournament Short Stacks (shortstack24, 2026-12-21)
+options: [holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost]
+guards:
+  [server/src/engine/aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts]
+---
+
+### The short stack's open jam read no prize input (and the one reader that did charged the fold a whole orbit) (shortstack24, 2026-12-21)
 
 Found 2026-12-21 by PLO lead-24 worker shortstack24 (lane `shortstack24/STEP1.md`, hands dealt Dec 4-21; owner order Dec 21 11:38 AM).
 
@@ -7,4 +14,5 @@ Found 2026-12-21 by PLO lead-24 worker shortstack24 (lane `shortstack24/STEP1.md
 - How it hid: a short stack's prize price depends on what waiting costs. Measured both ways, the same shoves read -6.0 / -41.4 bp with a free fold and +7.7 / +36.9 bp with a whole orbit charged: the orbit is an upper bound of the waiting cost (folding now still leaves a decision next hand), and the only reader that priced the jam used that bound, so its own checks said "short stacks keep jamming" and nothing was measured with the cost the Horse actually pays (the next hand's blinds and ante). No test asked which inputs the jam read.
 - Fix: holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF, graded once): the jam at the weighted pairwise Malmuth-Harville factor of every player behind over the whole field, the fold charged posted chips plus the next hand's forced bets, never above the chip answer; field still open (late registration, re-entry, rebuy) is not priced.
 - Guard: the option's law `server/src/engine/aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts`, second describe "the tournament short-stack jam reads every input it needs": it moves each input in turn (players left vs paid, the ladder, shorter stacks elsewhere, cover among the players behind, position and the players behind, the next hand's blinds and ante, an open field, the bounty share) and fails if the price does not move (or, for an open field, if it is priced at all). A future edit that drops an input fails CI instead of shipping. Measurement rule recorded with it: a short-stack fold is valued with its waiting cost; a static (free-fold) or a whole-orbit reference alone may not decide a short-stack bar.
+- Gap (open): calls of all ins on the bubble read -19.2 +/- 10.9 bp (n 73, not proven); the big-blind over-fold to small opens at 5-15 bb (84-89% at every stage) is the blind-defence options' and is not priced here.
 - Measurement defect caught on the way (lane tooling, not engine): the first field-stack pass kept ~400 players eliminated before the pull window alive per big field (their last stack seen in the 1-in-8 earlier sample); fixed by dropping a player at tournament_players.eliminated_at, and the first report was discarded.

@@ -27,7 +27,7 @@
       {
         "key": "holdem_tournament_short_open_jam_prize_fold",
         "consumer": "HorseLogic.shortOpenJamPrizeJamProbability (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost)",
-        "note": "the chip answer jammed on this roll and the prize price did not: the open jam became a fold (or a check where free)",
+        "note": "the prize price lowered this folded-to node's jam chance below the chip answer's and the decision folded (or checked where free): every changed decision carries it; the chart's own roll decides, so a fold that the chip answer would also have made can carry it too",
         "since": "Hold'em Strategy"
       }
     ]
