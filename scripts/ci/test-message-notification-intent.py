@@ -205,9 +205,24 @@ def protected_change(sql):
     privilege = re.compile(r"\b(?:GRANT|REVOKE)\b[^;]*;?", re.I)
     statements = privilege.findall(source)
     without_privileges = privilege.sub("", source)
-    dynamic = re.search(r"\bEXECUTE\b", without_privileges, re.I) and re.search(
-        r"pg_get_functiondef|regprocedure|to_regproc", source, re.I) and any(
-            re.search(r"\b" + re.escape(name) + r"\b", source, re.I) for name in OWNED_FUNCTIONS)
+    # Strip static non-owned CREATE [OR REPLACE] FUNCTION ... $tag$...$tag$
+    # definitions that contain no EXECUTE statement before checking dynamic
+    # DDL: an unrelated LANGUAGE sql function mentioning fn_caller_is_engine
+    # alongside a separate DO block editing an unrelated function is not a
+    # dynamic rewrite of an owned function (2026-12-21).
+    static_fn = re.compile(
+        r"\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b[\s\S]*?(\$\w*\$)([\s\S]*?)\1[\s\S]*?;",
+        re.I,
+    )
+    dynamic_source = static_fn.sub(
+        lambda m: m.group(0)
+        if definition.search(m.group(0)) or re.search(r"\bEXECUTE\b", m.group(2), re.I)
+        else "",
+        without_privileges,
+    )
+    dynamic = re.search(r"\bEXECUTE\b", dynamic_source, re.I) and re.search(
+        r"pg_get_functiondef|regprocedure|to_regproc", dynamic_source, re.I) and any(
+            re.search(r"\b" + re.escape(name) + r"\b", dynamic_source, re.I) for name in OWNED_FUNCTIONS)
     event = re.search(r"""['"](?:message_receipt|new_message)['"]""", source, re.I)
     retention = re.search(r'\b(?:DELETE\s+FROM|TRUNCATE\s+(?:TABLE\s+)?)\s*' + schema + r'"?messenger_send_requests\b', source, re.I)
     acl = any(
@@ -250,6 +265,9 @@ def writer_coverage():
           protected_change("GRANT EXECUTE ON FUNCTION public.fn_claim_message_push(uuid,uuid) TO authenticated;"))
     check("future-writer guard leaves unrelated migrations alone",
           not protected_change("ALTER TABLE public.unrelated ADD COLUMN x text;"))
+    check("future-writer guard leaves an unrelated definer that calls an owned helper alongside a DO edit of an unrelated function alone",
+          not protected_change("CREATE OR REPLACE FUNCTION public.fn_unrelated() RETURNS boolean LANGUAGE sql AS $fn$SELECT public.fn_caller_is_engine()$fn$;\n"
+                               "DO $edit$ DECLARE v text; BEGIN v := pg_get_functiondef('public.fn_other()'::regprocedure); EXECUTE v; END $edit$;"))
     check("future-writer guard does not mistake a line comment for a writer",
           not protected_change("-- CREATE FUNCTION public.fn_claim_message_push()\nSELECT 1;"))
 
