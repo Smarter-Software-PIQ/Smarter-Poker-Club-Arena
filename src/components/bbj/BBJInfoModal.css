@@ -188,14 +188,21 @@
   padding-inline: 14px;
 }
 
-.bbjc
-  :is(.bbj-modal__tab, .bbj-modal__tier, .bbj-modal__help, .bbjc-word, .bbjhd__back):focus-visible,
+.bbjc .bbj-modal__tab:focus-visible,
+.bbjc .bbj-modal__tier:focus-visible,
+.bbjc .bbj-modal__help:focus-visible,
+.bbjc .bbjc-word:focus-visible,
+.bbjc .bbjhd__back:focus-visible,
 .bbj-modal__body:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: -2px;
 }
 
-.bbjc :is(.bbj-modal__tab, .bbj-modal__tier, .bbj-modal__help, .bbjc-word, .bbjhd__back):active {
+.bbjc .bbj-modal__tab:active,
+.bbjc .bbj-modal__tier:active,
+.bbjc .bbj-modal__help:active,
+.bbjc .bbjc-word:active,
+.bbjc .bbjhd__back:active {
   filter: brightness(0.86);
 }
 
@@ -299,25 +306,25 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bbjc :is(.bbj-basic, .bbj-qh, .bbj-hits) {
+.bbjc .bbj-basic,
+.bbjc .bbj-qh,
+.bbjc .bbj-hits {
   gap: 8px;
 }
 
-.bbjc
-  :is(
-    .bbj-basic__rules,
-    .bbj-basic__note,
-    .bbj-basic__stale,
-    .bbj-qh__intro,
-    .bbj-qh__note,
-    .bbj-hits__examplenote
-  ) {
+.bbjc .bbj-basic__rules,
+.bbjc .bbj-basic__note,
+.bbjc .bbj-basic__stale,
+.bbjc .bbj-qh__intro,
+.bbjc .bbj-qh__note,
+.bbjc .bbj-hits__examplenote {
   font-size: 13px;
   line-height: 1.5;
   text-shadow: none;
 }
 
-.bbjc :is(.bbj-basic__table th, .bbj-basic__table td) {
+.bbjc .bbj-basic__table th,
+.bbjc .bbj-basic__table td {
   padding: 8px 4px;
   border-color: #263e56;
   box-shadow: none;
@@ -332,16 +339,13 @@
   background: #14263a;
 }
 
-.bbjc
-  :is(
-    .bbj-basic__tier,
-    .bbj-basic__here,
-    .bbj-basic__pcts,
-    .bbj-basic__subhead,
-    .bbj-basic__blinds,
-    .bbj-basic__fee,
-    .bbj-basic__today
-  ) {
+.bbjc .bbj-basic__tier,
+.bbjc .bbj-basic__here,
+.bbjc .bbj-basic__pcts,
+.bbjc .bbj-basic__subhead,
+.bbjc .bbj-basic__blinds,
+.bbjc .bbj-basic__fee,
+.bbjc .bbj-basic__today {
   font-size: 12px;
   letter-spacing: normal;
   text-shadow: none;
@@ -354,7 +358,8 @@
   gap: 5px;
 }
 
-.bbjc :is(.bbj-qh__games, .bbj-hits__name) {
+.bbjc .bbj-qh__games,
+.bbjc .bbj-hits__name {
   font:
     800 16px/1.2 Inter,
     system-ui,
@@ -362,7 +367,10 @@
   text-shadow: none;
 }
 
-.bbjc :is(.bbj-qh__minimum, .bbj-qh__here, .bbj-qh__label, .bbj-hits__caption) {
+.bbjc .bbj-qh__minimum,
+.bbjc .bbj-qh__here,
+.bbjc .bbj-qh__label,
+.bbjc .bbj-hits__caption {
   font-size: 12px;
   letter-spacing: 0.02em;
   text-transform: none;
@@ -423,16 +431,13 @@
   text-shadow: none;
 }
 
-.bbjc
-  :is(
-    .bbj-hits__id,
-    .bbj-hits__when,
-    .bbj-hits__handname,
-    .bbj-hits__total-label,
-    .bbj-hits__hand-label,
-    .bbj-hits__hole-name,
-    .bbj-hits__gametype
-  ) {
+.bbjc .bbj-hits__id,
+.bbjc .bbj-hits__when,
+.bbjc .bbj-hits__handname,
+.bbjc .bbj-hits__total-label,
+.bbjc .bbj-hits__hand-label,
+.bbjc .bbj-hits__hole-name,
+.bbjc .bbj-hits__gametype {
   color: #b6c8d8;
   font-size: 12px;
   letter-spacing: normal;
@@ -453,7 +458,9 @@
   border-top: 1px solid #263e56;
 }
 
-.bbjc :is(.bbj-hits__hole, .bbj-hits__board, .bbj-hits__cards) {
+.bbjc .bbj-hits__hole,
+.bbjc .bbj-hits__board,
+.bbjc .bbj-hits__cards {
   gap: 3px;
 }
 
