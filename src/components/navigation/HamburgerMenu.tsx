@@ -1605,8 +1605,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           >
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               placeholder="Search Destinations Or The Arena"
               aria-label="Search Destinations Or The Arena"
             />

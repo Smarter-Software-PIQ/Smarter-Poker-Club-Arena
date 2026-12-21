@@ -2043,6 +2043,7 @@ export default function WalletCashierModal({
                         walletType === 'promo_wallet' ? 'club_promo_wallet' : walletType
                       );
                     }
+                    if (t !== tab) setSearch('');
                     setTab(t);
                   }}
                 >

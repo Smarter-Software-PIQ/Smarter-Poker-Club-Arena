@@ -742,6 +742,13 @@ export function ThemeSettingsModal({
     'global'
   );
   const [assetSearch, setAssetSearch] = useState('');
+  const prevStudioTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevStudioTabRef.current !== activeTab) {
+      prevStudioTabRef.current = activeTab;
+      setAssetSearch('');
+    }
+  }, [activeTab]);
   const collections = useTableStudioCollections(isOpen, userId);
   const appearanceRealtime = useUserThemeRealtime(userId, isOpen);
   /** Card backs bought with diamonds in the store. See canAccessAsset. */
@@ -2374,6 +2381,8 @@ export function ThemeSettingsModal({
                     </span>
                     <input
                       type="search"
+                      autoComplete="off"
+                      spellCheck={false}
                       className="theme-modal__search"
                       value={assetSearch}
                       onChange={(event) => setAssetSearch(event.target.value)}

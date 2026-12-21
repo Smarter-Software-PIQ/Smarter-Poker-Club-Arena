@@ -1110,6 +1110,7 @@ export function UnionWalletModal({
     !loading &&
     !busy;
   const openSheet = (next: 'send' | 'pull') => {
+    if (next !== mode) setSearch('');
     setMode(next);
     setClaimSource('player_wallet');
     setNotice(null);

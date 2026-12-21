@@ -796,6 +796,17 @@ function CashierTradeWorkspace() {
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
   const [tab, setTab] = useState<TabKey>('trade');
+  const switchCashierTab = useCallback((next: TabKey) => {
+    setTab((prev) => {
+      if (prev !== next) {
+        setSearch('');
+        setRecordQuery('');
+        setHistorySearch('');
+        setSentSearch('');
+      }
+      return next;
+    });
+  }, []);
   // A ticket notice links to ?tab=tickets (Dan 2026-12-10): open straight on
   // it. Tickets is in every role's tablist, so role resolution keeps it.
   const ticketsDeepLink = new URLSearchParams(location.search).get('tab') === 'tickets';
@@ -5238,6 +5249,8 @@ function CashierTradeWorkspace() {
       setHistoryRange('all');
       setHistoryKind('all');
       setRecordDirection('all');
+      setSearch('');
+      setSentSearch('');
       setRecordQuery(id);
       setHistorySearch(id);
       setTab('record');
@@ -5640,7 +5653,7 @@ function CashierTradeWorkspace() {
                       : 'Tickets: None Waiting'
                   }
                   onClick={() => {
-                    setTab('tickets');
+                    switchCashierTab('tickets');
                     requestAnimationFrame(() =>
                       document
                         .getElementById('cashier-panel-tickets')
@@ -5670,7 +5683,7 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   aria-pressed={tab === 'trade'}
-                  onClick={() => setTab('trade')}
+                  onClick={() => switchCashierTab('trade')}
                 >
                   Players
                 </button>
@@ -5680,7 +5693,7 @@ function CashierTradeWorkspace() {
                   type="button"
                   aria-pressed={tab === 'record'}
                   aria-label="History"
-                  onClick={() => setTab('record')}
+                  onClick={() => switchCashierTab('record')}
                 >
                   Transaction History
                 </button>
@@ -5868,7 +5881,7 @@ function CashierTradeWorkspace() {
               const next = visibleTabs[nextIndex]?.[0];
               if (!next) return;
 
-              setTab(next);
+              switchCashierTab(next);
               buttons[nextIndex]?.focus();
             }}
           >
@@ -5882,7 +5895,7 @@ function CashierTradeWorkspace() {
                 aria-controls={tab === key ? `cashier-panel-${key}` : undefined}
                 tabIndex={tab === key ? 0 : -1}
                 onClick={() => {
-                  setTab(key);
+                  switchCashierTab(key);
                 }}
               >
                 {label}
@@ -6033,7 +6046,7 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   className={styles.workspaceKey}
-                  onClick={() => setTab('record')}
+                  onClick={() => switchCashierTab('record')}
                 >
                   Transaction History
                 </button>
@@ -6113,8 +6126,17 @@ function CashierTradeWorkspace() {
                   id="cashier-member-search"
                   ref={rosterSearchRef}
                   type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && search) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSearch('');
+                    }
+                  }}
                   placeholder="Search Name Or ID Number"
                   aria-label={`Search ${downline.length} Member${downline.length === 1 ? '' : 's'}`}
                 />
@@ -6643,7 +6665,7 @@ function CashierTradeWorkspace() {
                   <button
                     type="button"
                     className={styles.historyLink}
-                    onClick={() => setTab('trade')}
+                    onClick={() => switchCashierTab('trade')}
                   >
                     Players
                   </button>
@@ -6674,8 +6696,18 @@ function CashierTradeWorkspace() {
                   <input
                     className={styles.ledgerSearch}
                     type="search"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={recordQuery}
                     onChange={(event) => setRecordQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && (recordQuery || historySearch)) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setRecordQuery('');
+                        setHistorySearch('');
+                      }
+                    }}
                     placeholder="Name, Invoice #, Or Transaction ID"
                     aria-label="Search Transaction History"
                   />
@@ -7531,10 +7563,19 @@ function CashierTradeWorkspace() {
                                 <span className="sr-only">Search Tickets You Sent</span>
                                 <input
                                   type="search"
+                                  autoComplete="off"
+                                  spellCheck={false}
                                   aria-label="Search Tickets You Sent"
                                   placeholder="Search By Player Name"
                                   value={sentSearch}
                                   onChange={(event) => setSentSearch(event.target.value)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Escape' && sentSearch) {
+                                      event.preventDefault();
+                                      event.stopPropagation();
+                                      setSentSearch('');
+                                    }
+                                  }}
                                 />
                               </label>
                             )}
@@ -8676,11 +8717,20 @@ function CashierTradeWorkspace() {
                       <span className={styles.entryRowSlot}>Member</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         className={styles.entryInput}
                         aria-label="Find A Member To Claim From"
                         placeholder="Search Name Or Player Number"
                         value={memberClaimSearch}
                         onChange={(event) => setMemberClaimSearch(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && memberClaimSearch) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setMemberClaimSearch('');
+                          }
+                        }}
                       />
                     </label>
                     {extendedClaimSearch.loading && (

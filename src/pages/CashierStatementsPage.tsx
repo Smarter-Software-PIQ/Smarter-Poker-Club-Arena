@@ -619,11 +619,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Entry Type</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.operation}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, operation: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.operation) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, operation: '' }));
+                          }
+                        }}
                         placeholder="For Example Agent Wallet Send"
                         aria-label="Filter By Entry Type"
                       />
@@ -632,11 +641,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Counterparty</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.counterparty}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, counterparty: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.counterparty) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, counterparty: '' }));
+                          }
+                        }}
                         placeholder="Name Or Member ID"
                         aria-label="Filter By Counterparty"
                       />
@@ -645,11 +663,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Exact Reference</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.reference}
                         maxLength={128}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, reference: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.reference) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, reference: '' }));
+                          }
+                        }}
                         placeholder="Reference, Operation Or Ledger ID"
                         aria-label="Filter By Exact Reference"
                       />

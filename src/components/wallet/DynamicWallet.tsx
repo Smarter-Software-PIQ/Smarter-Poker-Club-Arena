@@ -65,6 +65,13 @@ import {
   dedupedFetch,
 } from '../../lib/walletCache';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
+import {
+  WALLET_EVENT_COALESCE_MS,
+  getWalletMutationEpoch,
+  isWalletReadCurrent,
+  subscribeDirectWalletSnapshots,
+  subscribeWalletCacheUpdates,
+} from '../../lib/walletLiveSync';
 import { normaliseRole, type ClubRole } from '../../types/clubRoles';
 import {
   canSeeClubBank,
@@ -819,7 +826,8 @@ export default function DynamicWallet({
          that cannot exist. An empty answer resolves to the same zeros the row
          filter already hides, so the only thing they bought was load. */
       const chipEmpty = { data: null, error: null } as never;
-      return dedupedFetch(
+      const startedEpoch = getWalletMutationEpoch(userId);
+      const responses = await dedupedFetch(
         `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
         () => {
           // One shared, bounded read for concurrent panels. Its deadline belongs
@@ -855,8 +863,18 @@ export default function DynamicWallet({
           ]).finally(() => clearTimeout(deadline));
         }
       );
+      return { responses, startedEpoch };
     },
-    onData: ([profileRes, memberRes, agentRes, panelRes]) => {
+    onData: ({ responses: [profileRes, memberRes, agentRes, panelRes], startedEpoch }) => {
+      // Read-your-own-writes guard: if a wallet mutation or direct committed
+      // snapshot landed while this older read was in flight, discard the stale
+      // pre-mutation payload and immediately launch one fresh read.
+      if (!isWalletReadCurrent(startedEpoch, userId)) {
+        queueMicrotask(() => {
+          if (isMounted.current) fetchData();
+        });
+        return;
+      }
       // A REJECTED READ IS NOT A BALANCE OF ZERO.
       //
       // supabase-js does not throw on a query or RPC error - it RESOLVES with
@@ -1034,14 +1052,60 @@ export default function DynamicWallet({
     viewerRole,
   ]);
 
-  // ── MasterBus: Refresh on ALL balance-related events (debounced 500ms) ─────
+  // ── MasterBus: Coalesce multi-event bursts in 50ms single-flight window ────
   useMasterBusSubscriptions(
     [...WALLET_BUS_EVENTS],
-    () => {
-      if (!manualOnly) fetchData();
+    (payload) => {
+      if (manualOnly) return;
+      // Direct committed snapshots from `profile-account:<uid>` already patched
+      // personal wallet figures below in 0 roundtrips; skip redundant re-fetch
+      // when viewer only displays personal rows (player role).
+      const src = (payload as { source?: string } | null)?.source;
+      if (src === 'profile-account-direct' && variant === 'club' && viewerRole === 'player') {
+        return;
+      }
+      fetchData();
     },
-    { debounce: 500 }
+    { debounce: WALLET_EVENT_COALESCE_MS }
   );
+
+  // ── Cross-tab cache coherence & zero-roundtrip direct wallet snapshots ─────
+  useEffect(() => {
+    if (manualOnly || !cacheKey) return;
+    const stopCache = subscribeWalletCacheUpdates((event) => {
+      if (!isMounted.current || event.type !== 'UPSERT' || event.key !== cacheKey) return;
+      const incoming = event.envelope.data as CachedPanel | null;
+      if (!incoming || !incoming.data) return;
+      paintedKeyRef.current = cacheKey;
+      setData(incoming.data);
+      setIsClubInUnion(Boolean(incoming.isClubInUnion));
+      setCurrentUnionId(incoming.unionId ?? null);
+      setFetchError(false);
+      setEverRead(true);
+      setLoading(false);
+    });
+    const stopDirect = subscribeDirectWalletSnapshots((snap) => {
+      if (!isMounted.current || variant !== 'club') return;
+      if (snap.userId !== userId || !resolvedId || snap.clubId !== resolvedId.toLowerCase()) return;
+      setData((prev) => ({
+        ...prev,
+        ...(snap.figures.chipBalance !== undefined
+          ? { chipBalance: snap.figures.chipBalance }
+          : {}),
+        ...(snap.figures.agentBalance !== undefined
+          ? { agentBalance: snap.figures.agentBalance }
+          : {}),
+        ...(snap.figures.agentPromoBalance !== undefined
+          ? { promoBalance: snap.figures.agentPromoBalance }
+          : {}),
+        ...(snap.figures.diamonds !== undefined ? { diamonds: snap.figures.diamonds } : {}),
+      }));
+    });
+    return () => {
+      stopCache();
+      stopDirect();
+    };
+  }, [cacheKey, manualOnly, resolvedId, userId, variant]);
 
   const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {

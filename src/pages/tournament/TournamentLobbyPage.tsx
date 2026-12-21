@@ -1437,6 +1437,7 @@ function TournamentLobbyBoard() {
             type="button"
             aria-pressed={personal === 'browse' && statusFilter === status}
             onClick={() => {
+              if (personal !== 'browse' || statusFilter !== status) setSearchQuery('');
               setPersonal('browse');
               setStatusFilter(status);
             }}
@@ -1448,7 +1449,10 @@ function TournamentLobbyBoard() {
           <button
             type="button"
             aria-pressed={personal === 'next'}
-            onClick={() => setPersonal('next')}
+            onClick={() => {
+              if (personal !== 'next') setSearchQuery('');
+              setPersonal('next');
+            }}
           >
             My Games
           </button>
@@ -1495,7 +1499,10 @@ function TournamentLobbyBoard() {
                       ' ' +
                       (personal === key ? styles.smartFilterPillActive : '')
                     }
-                    onClick={() => setPersonal(key)}
+                    onClick={() => {
+                      if (personal !== key) setSearchQuery('');
+                      setPersonal(key);
+                    }}
                   >
                     {label}
                   </button>
@@ -1540,9 +1547,18 @@ function TournamentLobbyBoard() {
             <input
               id="tournament-lobby-search"
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               placeholder="Search Tournaments..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               className={styles.searchInput}
             />
           </label>
@@ -1560,7 +1576,10 @@ function TournamentLobbyBoard() {
                   type="button"
                   aria-pressed={statusFilter === status}
                   className={styles.filter}
-                  onClick={() => setStatusFilter(status as TournamentStatus)}
+                  onClick={() => {
+                    if (statusFilter !== status) setSearchQuery('');
+                    setStatusFilter(status as TournamentStatus);
+                  }}
                 >
                   {status === 'all'
                     ? 'All'

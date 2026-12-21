@@ -236,8 +236,17 @@ export default function UnionDashboardPage() {
 
   const [tab, setTabState] = useState<UnionTab>(() => requestedUnionTab(searchParams.get('tab')));
   const setTab = useCallback(
-    (next: UnionTab) => {
-      setTabState(next);
+    (next: UnionTab, options?: { preserveClubSearch?: boolean }) => {
+      setTabState((prev) => {
+        if (prev !== next) {
+          if (!options?.preserveClubSearch) setClubSearch('');
+          setAgentSearch('');
+          setRosterSearch('');
+          setAdminSearch('');
+          setAdminResults([]);
+        }
+        return next;
+      });
       setSearchParams(
         (current) => {
           const updated = new URLSearchParams(current);
@@ -1429,7 +1438,7 @@ export default function UnionDashboardPage() {
                         key={club.id}
                         onClick={() => {
                           setClubSearch(club.name || String(club.club_id));
-                          setTab('clubs');
+                          setTab('clubs', { preserveClubSearch: true });
                         }}
                       >
                         <strong>{club.name || 'Member Club'}</strong>
@@ -1682,9 +1691,19 @@ export default function UnionDashboardPage() {
           {tab === 'clubs' && (
             <div className="admin-tab-content">
               <input
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className="admin-input"
                 value={clubSearch}
                 onChange={(e) => setClubSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && clubSearch) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setClubSearch('');
+                  }
+                }}
                 placeholder="Search Clubs..."
                 style={{ marginBottom: '16px', maxWidth: '300px' }}
               />
@@ -1824,9 +1843,19 @@ export default function UnionDashboardPage() {
                 style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}
               >
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && agentSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAgentSearch('');
+                    }
+                  }}
                   placeholder="Search Agents..."
                   style={{ maxWidth: '300px' }}
                 />
@@ -1891,11 +1920,21 @@ export default function UnionDashboardPage() {
             <div className="admin-tab-content">
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   style={{ flex: 1 }}
                   placeholder="Search Players By Name, Club Or Role…"
                   value={rosterSearch}
                   onChange={(e) => setRosterSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && rosterSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRosterSearch('');
+                    }
+                  }}
                 />
                 <span style={{ alignSelf: 'center', color: '#888', fontSize: 12 }}>
                   {fmt(filteredRoster.length)} Players
@@ -3700,9 +3739,20 @@ export default function UnionDashboardPage() {
                     <label className="admin-label">Add Admin</label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <input
+                        type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         className="admin-input"
                         value={adminSearch}
                         onChange={(e) => setAdminSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && adminSearch) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAdminSearch('');
+                            setAdminResults([]);
+                          }
+                        }}
                         placeholder="Search By Username..."
                       />
                       <button

@@ -450,6 +450,19 @@ function FullApp() {
   // service worker. An update must never reboot a page after it has appeared.
   useShellUpdateGate();
   useEffect(() => installPlayerSessionRevocationEvents(), []);
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./lib/transientSearchInputGuard')
+      .then((m) => {
+        if (!cancelled) dispose = m.installTransientSearchInputGuard();
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
   // Persist bounded freshness observations without disturbing an open page.
   useEffect(() => {
     startShellTelemetry();
