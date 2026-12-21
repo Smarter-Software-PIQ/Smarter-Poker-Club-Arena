@@ -21,6 +21,7 @@ vi.mock('../../src/services/PromoPlayThroughService', () => ({
 }));
 vi.mock('../../src/hooks/useMemberPromoPlayThrough', () => ({
   useMemberPromoPlayThrough: (_club: string, users: string[]) => ({
+    minCashout: 50,
     requested: true,
     loading: false,
     members: { [users[0]]: mock.summary },
@@ -39,7 +40,7 @@ const props = {
 };
 const originalSummary = { ...mock.summary };
 afterEach(() => {
-  Object.assign(mock.summary, originalSummary);
+  mock.summary = { ...originalSummary };
   cleanup();
   vi.clearAllMocks();
 });
@@ -47,6 +48,7 @@ describe('existing owner promo override', () => {
   it('shows no action without current owner/admin authority', () => {
     render(<MemberPromoPlayThrough {...props} />);
     expect(screen.queryByRole('button', { name: 'Unlock Promo With Reason' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Cash Out Recap' })).toBeNull();
   });
   it('requires a reason and submits the exact scoped member once while pending', async () => {
     let resolve!: (result: unknown) => void;
@@ -211,4 +213,53 @@ it('keeps a real evidence-only review reachable without a promo percentage', () 
   expect(screen.getByText('Source Review Controls')).toBeTruthy();
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Unlock Promo With Reason' })).toBeNull();
+});
+
+describe('owner wallet cashout recap', () => {
+  it('shows the current amount and both full fee requirements, with review holds excluded from the projection', () => {
+    Object.assign(mock.summary, {
+      wallet: 132,
+      cashable: 49.99,
+      wallet_locked: 50,
+      wallet_profit_locked: 22.01,
+      profit_locked: 22.01,
+      profit_fee_target: 100,
+      profit_fee_progress: 95,
+      profit_fee_remaining: 5,
+      integrity_available: true,
+      integrity_held: 10,
+    });
+    render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
+    expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
+      '0.00 Chips'
+    );
+    expect(screen.getByText('Potential Cash Out After Play Through').nextSibling?.textContent).toBe(
+      '122.00 Chips'
+    );
+    expect(screen.getByText('Minimum Cash Out').nextSibling?.textContent).toBe('50.00 Chips');
+    expect(screen.getByText('Withdrawable Balance').nextSibling?.textContent).toBe('49.99 Chips');
+    expect(screen.getByText(/100.00 Of 200.00 In Fees/)).toBeTruthy();
+    expect(screen.getByText(/95.00 Of 100.00 In Fees/)).toBeTruthy();
+  });
+
+  it.each([50, 50.01])('shows %s chips as available once the minimum is met', (cashable) => {
+    Object.assign(mock.summary, { wallet: cashable, cashable, locked: 0, fee_remaining: 0 });
+    render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
+    expect(screen.getByText('Available Cash Out Balance').nextSibling?.textContent).toBe(
+      `${cashable.toFixed(2)} Chips`
+    );
+    expect(screen.queryByText('Potential Cash Out After Play Through')).toBeNull();
+  });
+
+  it('leaves the after-playthrough amount unavailable when expired principal is awaiting return', () => {
+    Object.assign(mock.summary, {
+      wallet_locked: 40,
+      expired_locked: 10,
+      integrity_available: true,
+    });
+    render(<MemberPromoPlayThrough {...props} showCashoutRecap />);
+    expect(screen.getByText('Potential Cash Out After Play Through').nextSibling?.textContent).toBe(
+      'Unavailable'
+    );
+  });
 });

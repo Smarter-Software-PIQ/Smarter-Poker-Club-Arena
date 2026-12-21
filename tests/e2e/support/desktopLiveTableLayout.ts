@@ -1,3 +1,4 @@
+import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -55,6 +56,7 @@ export interface DesktopTableLayout {
   boardCovered: { seat: string; kind: string; over: string }[];
   coveredStacks: { seat: string; over: string }[];
   portraitOverPlate: { portrait: string; plate: string }[];
+  unreadablePortraits: string[];
   offScreen: string[];
 }
 
@@ -66,13 +68,15 @@ export function desktopLayoutViolations(layout: DesktopTableLayout): string[] {
     ...layout.portraitOverPlate.map(
       ({ portrait, plate }) => `portrait of ${portrait} over the plate of ${plate}`
     ),
+    ...layout.unreadablePortraits.map((name) => `unreadable portrait pixels: ${name}`),
     ...layout.offScreen.map((name) => `plate outside the window: ${name}`),
   ];
 }
 
 /** One frame of the mounted desktop table, measured in the page. */
 export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLayout> {
-  return page.evaluate(() => {
+  const portraits = await livePortraitSources(page);
+  const frame = (source: PortraitSource) => {
     const name = (element: Element | null | undefined) =>
       element?.closest('.seat')?.querySelector('.seat__name')?.textContent?.trim() ||
       element?.closest('.seat')?.getAttribute('data-seat-num') ||
@@ -164,23 +168,28 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
 
     // Opaque portrait pixels, never the transparent image slot. A portrait
     // whose pixels cannot be read is reported, never passed.
+    const unreadablePortraits: string[] = [];
     const portraitOverPlate: DesktopTableLayout['portraitOverPlate'] = [];
     for (const avatar of document.querySelectorAll<HTMLImageElement>(
       '.seat:not(.seat--empty) .seat__avatar-img'
     )) {
       const owner = avatar.closest('.seat');
       const image = visible(avatar);
-      if (!owner || !image || !avatar.naturalWidth) continue;
+      if (!owner || !image) continue;
+      if (!avatar.complete || !avatar.naturalWidth || !avatar.naturalHeight) {
+        unreadablePortraits.push(name(avatar));
+        continue;
+      }
       let pixels: ImageData;
       try {
         const canvas = document.createElement('canvas');
         canvas.width = avatar.naturalWidth;
         canvas.height = avatar.naturalHeight;
         const context = canvas.getContext('2d', { willReadFrequently: true })!;
-        context.drawImage(avatar, 0, 0);
+        context.drawImage(source(avatar), 0, 0);
         pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       } catch {
-        portraitOverPlate.push({ portrait: name(avatar), plate: 'unreadable portrait pixels' });
+        unreadablePortraits.push(name(avatar));
         continue;
       }
       const style = getComputedStyle(avatar);
@@ -244,9 +253,11 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
       boardCovered,
       coveredStacks,
       portraitOverPlate,
+      unreadablePortraits,
       offScreen,
     };
-  });
+  };
+  return page.evaluate(frame, portraits).finally(() => portraits.dispose());
 }
 
 async function attachDesktopProof(testInfo: TestInfo, name: string, body: Buffer, type: string) {

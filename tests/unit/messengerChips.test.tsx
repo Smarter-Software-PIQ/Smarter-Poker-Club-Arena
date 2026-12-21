@@ -396,3 +396,37 @@ it('refreshes an open chat from the cashier on a matching balance event only', a
   expect(screen.queryByText('29 Chips')).toBeNull();
   expect(writes).toHaveLength(0);
 });
+
+it('rereads only affected Kings Club chats for the signed-in operator after Cashier sends and claims', async () => {
+  chips = 10;
+  render(chat());
+  await screen.findByText('10 Chips');
+  const notify = (
+    source: string,
+    affectedUserIds: string[],
+    userId = viewer,
+    clubId: string = KINGS_CLUB_UUID
+  ) =>
+    act(async () => {
+      events.dispatchEvent(
+        new CustomEvent('BALANCE_UPDATED', {
+          detail: { source, userId, clubId, affectedUserIds, amount: 999 },
+        })
+      );
+    });
+  const other = '30000000-0000-4000-8000-000000000003';
+  chips = 20;
+  await notify('cashier_trade', [other]);
+  await notify('cashier_trade', [recipient], other);
+  await notify('cashier_trade', [recipient], viewer, other);
+  expect(screen.getByText('10 Chips')).toBeTruthy();
+  await notify('cashier_trade', [other, recipient]);
+  await screen.findByText('20 Chips');
+  chips = 4;
+  await notify('cashier_trade_claim', [recipient]);
+  await screen.findByText('4 Chips');
+  chips = 0;
+  await notify('cashier_trade_bank_claim', [recipient]);
+  await screen.findByText('0 Chips');
+  expect(writes).toHaveLength(0);
+});

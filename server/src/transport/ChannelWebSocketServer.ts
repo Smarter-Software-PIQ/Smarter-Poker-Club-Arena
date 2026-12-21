@@ -7,7 +7,10 @@ import {
 import { defaultOpenSession } from '../services/supabase/pgListenSession.js';
 import { resolveEngineListenConnectionString } from '../services/leaseHeartbeatSession.js';
 import { privateRecordTransportReady } from '../services/supabase/privateRecordTransportReady.js';
-import { PrivateRecordSubscriptions } from './PrivateRecordSubscriptions.js';
+import {
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION,
+  PrivateRecordSubscriptions,
+} from './PrivateRecordSubscriptions.js';
 import { PrivateRecordListener } from '../services/supabase/privateRecordListener.js';
 import { privateRecordTopicAllowed } from '../services/supabase/client.js';
 import { reportError } from '../services/errorReporter.js';
@@ -98,13 +101,18 @@ import {
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
 import { upgradeSocketOpen } from './upgradeSocketGuard.js';
+import {
+  admitChannelFrame,
+  channelInboundBurst,
+  newChannelFrameRateState,
+} from './inboundFrameRate.js';
 
 /** B13: how long a club-membership verdict may be reused. */
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
 const CLUB_MEMBERSHIP_CACHE_MAX = 10_000;
 const MAX_PENDING_CLUB_JOINS = 64;
-const MAX_CLUB_SUBSCRIPTIONS_PER_USER = 64;
-const MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER = 64;
+export const MAX_CLUB_SUBSCRIPTIONS_PER_USER = 64;
+export const MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER = 64;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HAND_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PRESENCE_TABLE_ID_LEN = 64;
@@ -125,8 +133,20 @@ const HEARTBEAT_TIMEOUT_MS = 60_000;
  * the peer only ever sees 1006, so the reason never reaches a single client.
  */
 const TERMINATE_GRACE_MS = 250;
-const INBOUND_RATE_LIMIT = 30; // messages per second per connection
-const INBOUND_RATE_WINDOW_MS = 1_000;
+/**
+ * THE LARGEST SUBSCRIPTION REPLAY THIS SERVER PERMITS, IN FRAMES (2026-12-21). A fresh socket has no
+ * subscriptions, so the client re-sends every one it holds: a JOIN_CLUB and the latest UPDATE_PRESENCE per
+ * club, a JOIN_TOURNAMENT per tournament, a JOIN_PRIVATE_RECORD per topic and one JOIN_LOBBY. The caps above
+ * allow 64 clubs and 64 tournaments, and the old fixed limit closed the socket on frame 31 of that replay.
+ * The inbound allowance (inboundFrameRate.ts) is computed from these caps, so a replay of everything the
+ * server itself allows can never close the socket. The steady rate is unchanged.
+ */
+export const CHANNEL_PERMITTED_REPLAY_FRAMES =
+  MAX_CLUB_SUBSCRIPTIONS_PER_USER * 2 +
+  MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER +
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION +
+  1;
+export const CHANNEL_INBOUND_BURST = channelInboundBurst(CHANNEL_PERMITTED_REPLAY_FRAMES);
 const MAX_INBOUND_MESSAGE_BYTES = 8 * 1024;
 /* Enforced by the library while a message is still arriving; the
    MAX_INBOUND_MESSAGE_BYTES check only runs once a whole message has been
@@ -160,8 +180,9 @@ interface ConnectionState {
   userId: string;
   ws: WebSocket;
   lastPongAt: number;
-  inboundCount: number;
-  inboundWindowStart: number;
+  /** Frames this socket may still send right now, and when that was last refilled (inboundFrameRate.ts). */
+  inboundAllowance: number;
+  inboundRefilledAt: number;
   /**
    * Phase 5 audit (2026-09-06). This socket had no periodic re-check and no
    * per-user cap: Phase 5 gave both to the TABLE sockets and skipped this one,
@@ -565,8 +586,7 @@ export class ChannelWebSocketServer {
       userId,
       ws,
       lastPongAt: Date.now(),
-      inboundCount: 0,
-      inboundWindowStart: Date.now(),
+      ...newChannelFrameRateState(CHANNEL_INBOUND_BURST, Date.now()),
       token,
       nextReauthAt: staggeredReauthAt(REAUTH_INTERVAL_MS),
     };
@@ -966,14 +986,9 @@ export class ChannelWebSocketServer {
       conn.ws.readyState !== WebSocket.OPEN
     )
       return;
-    // Rate limiting — sliding window
-    const now = Date.now();
-    if (now - conn.inboundWindowStart >= INBOUND_RATE_WINDOW_MS) {
-      conn.inboundWindowStart = now;
-      conn.inboundCount = 0;
-    }
-    conn.inboundCount++;
-    if (conn.inboundCount > INBOUND_RATE_LIMIT) {
+    // The steady rate refills an allowance sized for the largest replay this server permits
+    // (CHANNEL_INBOUND_BURST). Nothing is dropped: a spent allowance is a flood and closes the socket.
+    if (!admitChannelFrame(conn, CHANNEL_INBOUND_BURST, Date.now())) {
       this.retireConnection(conn.ws, CLOSE_RATE_LIMITED, 'rate-limited');
       return;
     }

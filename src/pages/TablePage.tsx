@@ -1039,6 +1039,7 @@ import {
   type LastCompletedHandState,
 } from '../lib/lastCompletedHandGate';
 import { reportClientWarning, reportError } from '../utils/errorReporter';
+import { errorRetryDelayMs } from '../lib/errorBackoff';
 import {
   resolveSnapshotActionContext,
   resolveTurnChangeActionContext,
@@ -2344,16 +2345,18 @@ function LiveTablePage({
   const [chestRemoteSlots, setChestRemoteSlots] = useState<
     Record<string, { slot: number; auto: boolean }>
   >({});
-  const loadChestOfferRef = useRef<(awardId: string) => Promise<void>>(async () => {});
-  const loadChestOffer = useCallback(async (awardId: string) => {
-    if (!awardId) return;
+  /* Resolves false only when the read FAILED (an error, not "not yet"), so
+     the on-screen chest read can wait longer after an error. */
+  const loadChestOfferRef = useRef<(awardId: string) => Promise<boolean>>(async () => true);
+  const loadChestOffer = useCallback(async (awardId: string): Promise<boolean> => {
+    if (!awardId) return true;
     try {
       const { data, error } = await supabase.rpc('fn_mystery_bounty_offer', {
         p_award_id: awardId,
       });
-      if (error) return;
+      if (error) return false;
       const offer = parseMysteryChestOffer(data);
-      if (!offer) return;
+      if (!offer) return true;
       // A slow read from before the reveal must never replace the revealed
       // answer that already arrived (it would wipe what the chests held).
       setChestOffers((prev) => {
@@ -2362,8 +2365,10 @@ function LiveTablePage({
         if (JSON.stringify(prev[awardId]) === JSON.stringify(offer)) return prev;
         return { ...prev, [awardId]: offer };
       });
+      return true;
     } catch (err) {
       reportError(err, 'TablePage.loadChestOffer');
+      return false;
     }
   }, []);
   loadChestOfferRef.current = loadChestOffer;
@@ -2482,11 +2487,23 @@ function LiveTablePage({
     // what decides whether there are three chests to pick from at all.
     if (!currentChestOpened && !currentOfferMissing) return;
     let tries = 0;
+    const CHEST_OFFER_POLL_MS = 700;
+    // The 700 ms pace is unchanged while the read answers ("not yet" is an
+    // answer). A read that FAILED is not asked again at that pace: the ticks
+    // inside its growing wait are skipped (lib/errorBackoff).
+    let failedReads = 0;
+    let notBefore = 0;
     const id = setInterval(() => {
+      if (Date.now() < notBefore) return;
       tries += 1;
-      void loadChestOfferRef.current(currentChestId);
+      void loadChestOfferRef.current(currentChestId).then((answered) => {
+        failedReads = answered ? 0 : failedReads + 1;
+        notBefore = answered
+          ? 0
+          : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
+      });
       if (tries >= 20) clearInterval(id);
-    }, 700);
+    }, CHEST_OFFER_POLL_MS);
     return () => clearInterval(id);
   }, [currentChestId, currentChestOpened, currentOfferComplete, currentOfferMissing]);
   /* The chest on screen, for the tap broadcast (whose callback stays stable). */

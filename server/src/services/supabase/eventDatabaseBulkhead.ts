@@ -511,8 +511,14 @@ const eventDbPriorityOverride = new AsyncLocalStorage<EventDbPriority>();
  * under an explicit bulkhead priority override so its table/seat SELECTs jump
  * ahead of background sweep/rebuy traffic in the same tournament bulkhead.
  */
-export function runWithEventDbPriority<T>(priority: EventDbPriority, fn: () => T): T {
-  return eventDbPriorityOverride.run(priority, fn);
+export function runWithEventDbPriority<T>(
+  priority: EventDbPriority,
+  fn: () => PromiseLike<T>
+): Promise<T> {
+  // PostgREST builders start their fetch when consumed. Resolve inside the
+  // scope so admission sees this priority even when the caller awaits later
+  // in a sweep. Return one promise so observing it twice sends only one call.
+  return eventDbPriorityOverride.run(priority, () => Promise.resolve(fn()));
 }
 
 /** Active AsyncLocalStorage priority override, if any. */
@@ -1538,10 +1544,10 @@ export class EventDatabaseBulkhead {
   }
 
   /**
-   * Highest-priority tier this event's next admission will actually serve,
-   * accounting for its anti-starvation burst counters, non-high headroom cap,
-   * and rebuy cap. Lower rank wins across active (inFlight > 0) events:
-   *   0 = high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
+   * Local queue selection after burst and capacity limits. A table-waited
+   * change still uses the serialized queue, but competes as high across events
+   * when it is next to be served.
+   *   0 = general high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
     const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
@@ -1568,6 +1574,18 @@ export class EventDatabaseBulkhead {
       return 1;
     }
     return 2;
+  }
+
+  /** Keep local FIFO identical when ranking an event and taking its next call. */
+  private nextNormalOrLaneQueue(
+    state: EventState,
+    hasNormal: boolean,
+    hasRebuy: boolean
+  ): Waiter[] {
+    return hasRebuy &&
+      (!hasNormal || state.rebuyQueue[0].enqueuedAt < state.normalQueue[0].enqueuedAt)
+      ? state.rebuyQueue
+      : state.normalQueue;
   }
 
   /**
@@ -1651,36 +1669,35 @@ export class EventDatabaseBulkhead {
           state.rebuyQueue[0]?.priority === 'high'
             ? allowHigh && this.canAdmitRebuy(state)
             : allowNonHigh && this.canAdmitNonHigh(state) && this.canAdmitRebuy(state);
-        const nextIsRebuyOnly =
-          rank === 2 &&
-          !(allowNonHigh && this.canAdmitNonHigh(state) && state.normalQueue.length > 0) &&
-          canRebuyHere;
+        const hasNormal =
+          allowNonHigh && this.canAdmitNonHigh(state) && state.normalQueue.length > 0;
+        const nextIsRebuyOnly = rank === 2 && !hasNormal && canRebuyHere;
         const fairInFlight = nextIsRebuyOnly
           ? state.inFlight
           : state.inFlight - state.rebuyInFlight;
         const idle = fairInFlight === 0;
-        const headEnqueuedAt =
+        const head =
           rank === 0
-            ? (state.highQueue[0]?.enqueuedAt ?? Infinity)
+            ? state.highQueue[0]
             : rank === 1 || rank === 3
-              ? (state.midhandQueue[0]?.enqueuedAt ?? Infinity)
-              : Math.min(
-                  allowNonHigh && this.canAdmitNonHigh(state)
-                    ? (state.normalQueue[0]?.enqueuedAt ?? Infinity)
-                    : Infinity,
-                  canRebuyHere ? (state.rebuyQueue[0]?.enqueuedAt ?? Infinity) : Infinity
-                );
+              ? state.midhandQueue[0]
+              : this.nextNormalOrLaneQueue(state, hasNormal, canRebuyHere)[0];
+        // A parked seat move or bust must not lose its high priority to
+        // another event's stream of hand calls just because it shares a queue
+        // with purchases. Never lend that priority to an earlier normal read.
+        const fleetRank = head.priority === 'high' ? 0 : rank;
+        const headEnqueuedAt = head.enqueuedAt;
         const better =
           bestState === null ||
           (idle && !bestIdle) ||
           (idle === bestIdle &&
-            (rank < bestRank ||
-              (rank === bestRank &&
+            (fleetRank < bestRank ||
+              (fleetRank === bestRank &&
                 (fairInFlight < bestInFlight ||
                   (fairInFlight === bestInFlight && headEnqueuedAt < bestEnqueuedAt)))));
         if (better) {
           bestIdle = idle;
-          bestRank = rank;
+          bestRank = fleetRank;
           bestInFlight = fairInFlight;
           bestEnqueuedAt = headEnqueuedAt;
           bestKey = key;
@@ -1723,24 +1740,8 @@ export class EventDatabaseBulkhead {
           ? bestState.consecutiveMidhandServed + 1
           : 0;
         if (anyNormalReady) this.globalConsecutiveMidhandServed++;
-      } else if (hasNormal && hasRebuy) {
-        // FIFO fairness between general background reads and serialized rebuys
-        // once a rebuy slot is open, so rebuys cannot starve behind sweeps while
-        // high/midhand hand-path calls still outrank both.
-        waiter =
-          bestState.rebuyQueue[0].enqueuedAt < bestState.normalQueue[0].enqueuedAt
-            ? bestState.rebuyQueue.shift()!
-            : bestState.normalQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
-        bestState.consecutiveMidhandServed = 0;
-        this.globalConsecutiveMidhandServed = 0;
-      } else if (hasNormal) {
-        waiter = bestState.normalQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
-        bestState.consecutiveMidhandServed = 0;
-        this.globalConsecutiveMidhandServed = 0;
       } else {
-        waiter = bestState.rebuyQueue.shift()!;
+        waiter = this.nextNormalOrLaneQueue(bestState, hasNormal, hasRebuy).shift()!;
         bestState.consecutiveHighServed = 0;
         bestState.consecutiveMidhandServed = 0;
         this.globalConsecutiveMidhandServed = 0;

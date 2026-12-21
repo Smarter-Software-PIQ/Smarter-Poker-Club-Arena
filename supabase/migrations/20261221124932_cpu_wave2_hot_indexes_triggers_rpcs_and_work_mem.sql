@@ -916,9 +916,7 @@ BEGIN
       FROM cron.job j
       JOIN (
         VALUES
-          ('cleanup-hole-cards', '0 */6 * * *', '43 */6 * * *'),
           ('home-group-stale-sweep', '0 2 * * *', '22 2 * * *'),
-          ('home-view-log-prune', '0 3 * * *', '27 3 * * *'),
           ('home-groups-quality-refresh', '0 4 * * *', '49 4 * * *'),
           ('home-games-recurring-generate', '0 5 * * *', '11 5 * * *'),
           ('home-host-pending-nudge', '0 9 * * *', '19 9 * * *'),

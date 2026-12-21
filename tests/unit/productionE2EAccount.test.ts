@@ -505,12 +505,20 @@ describe('post-deploy production account', () => {
       join(directory, 'club-arena-production-e2e-account.json'),
       JSON.stringify({ id: USER_ID, email, password: 'unused' })
     );
+    let payoutReads = 0;
+    let joins = 0;
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/auth/v1/token?grant_type=password')) {
         return Response.json({ access_token: 'temporary-user-token' });
       }
+      if (url.includes('/weekly_accounting_payout_pauses?')) {
+        expect(joins).toBe(0);
+        return Response.json(++payoutReads === 1 ? [{ phase: 'paying' }] : []);
+      }
       if (url.includes('/rest/v1/rpc/fn_join_club')) {
+        expect(payoutReads).toBe(2);
+        joins++;
         return Response.json({ club_id: 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' });
       }
       if (url.includes('/rest/v1/club_members?') && init?.method !== 'PATCH') {
@@ -545,8 +553,13 @@ describe('post-deploy production account', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
     await expect(
-      prepareProductionE2EStaffMembership({ environment: env, fetchImpl: fetchMock })
+      prepareProductionE2EStaffMembership({
+        environment: env,
+        fetchImpl: fetchMock,
+        wait: async () => {},
+      })
     ).resolves.toMatchObject({ role: 'admin', status: 'active', chip_balance: 0 });
+    expect(joins).toBe(1);
     const roleUpdate = fetchMock.mock.calls.find(
       ([input, init]) => String(input).includes('/club_members?') && init?.method === 'PATCH'
     );
@@ -573,6 +586,7 @@ describe('post-deploy production account', () => {
       if (url.includes('/auth/v1/token?grant_type=password')) {
         return Response.json({ access_token: 'temporary-user-token' });
       }
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rest/v1/rpc/fn_join_club')) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_club_id: SHARK });
         return Response.json({ club_id: SHARK });
@@ -659,6 +673,7 @@ describe('post-deploy production account', () => {
           { id: DEFAULT_E2E_TEMPLATE_CLUB_ID, union_id: null, status: 'active' },
         ]);
       if (url.includes('/auth/v1/token?')) return Response.json({ access_token: 'test-token' });
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rpc/fn_join_club')) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_club_id: DEFAULT_E2E_TEMPLATE_CLUB_ID });
         return Response.json({ success: true });
@@ -1099,6 +1114,7 @@ describe('post-deploy production account', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/auth/v1/token')) return Response.json({ access_token: 'token' });
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rpc/fn_join_club')) return Response.json({ ok: true });
       if (init?.method === 'PATCH') {
         patches += 1;
@@ -1148,6 +1164,7 @@ describe('post-deploy production account', () => {
       const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.includes('/auth/v1/token')) return Response.json({ access_token: 'token' });
+        if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
         if (url.includes('/rpc/fn_join_club')) {
           joins++;
           if (scenario === 'transport') throw new Error('fetch failed');

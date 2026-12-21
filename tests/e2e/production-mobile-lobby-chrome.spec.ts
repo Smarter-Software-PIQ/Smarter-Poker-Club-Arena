@@ -26,6 +26,7 @@ import {
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
@@ -1739,15 +1740,15 @@ test.describe('the mobile lobby chrome on production', () => {
       }
       if (mode === 'mtt') {
         const files: Record<string, string> = {
+          bounty: 'game-card-icons/bounty-steel-target-v1.webp',
           pko: 'game-card-icons/progressive-ko-v1.webp',
-          mystery: 'game-card-icons/mystery-chest-v2.webp',
+          mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
           turbo: 'game-card-icons/turbo-wordmark-v1.webp',
           hyper: 'game-card-icons/hyper-turbo.png',
-          rebuy: 'game-card-icons/rebuy-addon-raised-chip-v1.png',
+          rebuy: 'game-card-icons/rebuy-addon-chip-stack-v1.webp',
         };
         expect(paint.backgrounds[1]).toContain(
-          files[paint.icon ?? ''] ??
-            (paint.symbol ? '/images/throwables/animated/rocket.webp' : 'chrome-arena-emblems-v2/')
+          files[paint.icon ?? ''] ?? 'chrome-arena-emblems-v2/'
         );
       }
       const readableCopy = await sampleRow.evaluate((row) =>
@@ -2234,6 +2235,7 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
+      await requireMembershipWindow(environment);
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',

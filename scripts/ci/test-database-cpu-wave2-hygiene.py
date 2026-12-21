@@ -572,9 +572,9 @@ def main():
             CREATE OR REPLACE FUNCTION cron.alter_job(p_jobid bigint, schedule text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
               BEGIN UPDATE cron.job SET schedule = COALESCE(alter_job.schedule, cron.job.schedule) WHERE jobid = p_jobid; END $$;
             INSERT INTO cron.job (jobid, jobname, schedule) VALUES
-              (9, 'cleanup-hole-cards', '0 */6 * * *'),
+              (9, 'cleanup-hole-cards', '23 */6 * * *'),
               (13, 'home-group-stale-sweep', '0 2 * * *'),
-              (25, 'home-view-log-prune', '0 3 * * *'),
+              (25, 'home-view-log-prune', '11 3 * * *'),
               (22, 'home-groups-quality-refresh', '0 4 * * *'),
               (18, 'home-games-recurring-generate', '0 5 * * *'),
               (15, 'home-host-pending-nudge', '0 9 * * *'),
