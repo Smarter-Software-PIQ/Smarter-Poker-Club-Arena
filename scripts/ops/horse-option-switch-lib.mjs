@@ -1194,6 +1194,7 @@ export function evaluatePreflight(input) {
     authorityEvidence = null,
     whitelistStates = undefined,
     perOptionStageCounters = false,
+    sourceFix = null,
   } = input;
 
   const failures = [];
@@ -1339,6 +1340,21 @@ export function evaluatePreflight(input) {
               : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
       });
     }
+  }
+
+  // 11b. A GRADE TAKEN BEFORE A SOURCE FIX IS NOT EVIDENCE (harden24, 2026-12-20; horse-source-fix-lib.mjs). An
+  // option named in docs/horse-source-fixes.json was graded (if ever) on code a later merged fix changed (#13811: the
+  // Omaha field draws shared the bettor's walk). Until its authority doc carries a Graded-Code line graded after the
+  // fix, it cannot be switched on or on_shadow, whatever its doc's evidence line says. A rollback is exempt. Shadow is
+  // allowed with a warning: shadow acts on nothing and is how the fresh evidence on the fixed code is gathered.
+  // sourceFix: { reason: string | null } from the CLI, or { unreadable: string } when the record could not be read.
+  if (sourceFix && !isRollback) {
+    if (sourceFix.reason && EVIDENCE_REQUIRED_STATES.includes(targetState))
+      failures.push({ code: 'GRADE_PREDATES_SOURCE_FIX', reason: sourceFix.reason });
+    else if (sourceFix.reason && targetState === 'shadow')
+      warnings.push({ code: 'GRADE_PREDATES_SOURCE_FIX', reason: `${sourceFix.reason} (shadow is allowed: it gathers that evidence)` });
+    else if (sourceFix.unreadable && targetState !== 'off')
+      warnings.push({ code: 'SOURCE_FIXES_UNREADABLE', reason: sourceFix.unreadable });
   }
 
   // 12. The database's own whitelist (public.ca_horse_option_whitelist, read through
