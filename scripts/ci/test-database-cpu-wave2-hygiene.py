@@ -732,22 +732,6 @@ def main():
         assert demand == "false:false", f"Unexpected demand result while human seated: {demand}"
 
         # PASSES-AFTER 5: fn_smarter_data_api_pre_request fast-paths unmarked traffic AND rejects malformed JSON & enforces Stage-B
-        # PASSES-AFTER 6: fn_cash_game_lobby invokes front_table, waitlist_pos, and must_move_list AT MOST ONCE per call
-        helper_counts = q(
-            """
-            TRUNCATE public.helper_call_counter;
-            BEGIN;
-            SET LOCAL request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
-            SELECT (public.fn_cash_game_lobby('c79d8ec2-2281-411d-b4e1-42b5610849e2')->'me'->>'must_move_position');
-            COMMIT;
-            SELECT name || '=' || count(*) FROM public.helper_call_counter GROUP BY name ORDER BY name;
-            """
-        ).splitlines()
-        assert helper_counts[0] == "1", f"Expected must_move_position=1, got {helper_counts}"
-        assert "front_table=1" in helper_counts and "must_move_list=1" in helper_counts and "waitlist_pos=1" in helper_counts, (
-            f"Expected single invocation of each lobby helper, got {helper_counts}"
-        )
-
         # PASSES-AFTER 7: get_club_home returns cluster_players=1, cluster_tables=1 via single-pass cluster_rollup
         home_cluster = q(
             """

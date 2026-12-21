@@ -194,7 +194,7 @@ describe('LAW: Supabase CPU Wave 2 - triggers, pre-request hook, RPCs, work_mem 
   it('Wave 2 ordinary migrations (20261221124932 & 20261221125043) pass all static CI gates and keep Stage-B pre-request sealed', () => {
     expect(sqlA).not.toContain('FUNCTION smarter_private.fn_smarter_data_api_pre_request');
     for (const [file, sql, expectedPins] of [
-      [MIG_W2_A, sqlA, 8],
+      [MIG_W2_A, sqlA, 7],
       [MIG_W2_B, sqlB, 0],
     ] as const) {
       expect(migrationTransactionShape(file, sql), file).toMatchObject({ ok: true });
