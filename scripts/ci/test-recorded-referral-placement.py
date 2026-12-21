@@ -31,7 +31,8 @@ TURNED_OFF = MIG / '20261218015640_turned_off_notification_types_stop_arriving.s
 NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261218044832_one_notification_switch_per_type.sql',
                            '20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql',
-                           '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql']
+                           '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql',
+                           '20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -684,6 +685,7 @@ try:
     setter_start = setter.index('CREATE OR REPLACE FUNCTION public.set_push_type_pref(')
     q(setter[setter_start:setter.index('$fn$;', setter_start) + len('$fn$;')])
     q("""CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);""")
+    q("""CREATE TABLE IF NOT EXISTS public.social_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid, sender_id uuid, is_deleted boolean DEFAULT false, created_at timestamptz DEFAULT now()); ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS conversation_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS sender_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS is_deleted boolean DEFAULT false; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();""")
     for successor in NOTIFICATION_SUCCESSORS:
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
