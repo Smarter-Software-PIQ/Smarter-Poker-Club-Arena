@@ -8,12 +8,21 @@
  * chips or 35-chip tournament ticket right inside the Club Arena lobby.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { masterBus } from '../../core/MasterBus';
 import styles from './KingsClubLobbyOfferStrip.module.css';
 
 export const KINGS_CLUB_UUID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 export const KINGS_CLUB_NUMBER = 25450;
 const DISMISS_KEY = 'ca_kc_lobby_offer_strip_dismissed';
+
+/** World Hub `/api/*` routes are same-origin on smarter.poker (not on static CDN `ca-static.*`). */
+function isWorldHubApiAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = String(window.location?.hostname || '').toLowerCase();
+  return !host.startsWith('ca-static.');
+}
 
 interface OfferStatusResponse {
   ok: boolean;
@@ -22,6 +31,12 @@ interface OfferStatusResponse {
   phoneVerified?: boolean;
   needsAlias?: boolean;
   needsClubJoin?: boolean;
+  autoUnlocked?: boolean;
+  playUrl?: string;
+  adOffer?: {
+    offerType?: 'chips25' | 'ticket35';
+    status?: string;
+  } | null;
   offer?: {
     offerType: 'chips25' | 'ticket35';
     status: string;
@@ -104,7 +119,15 @@ export default function KingsClubLobbyOfferStrip({
   }, []);
 
   useEffect(() => {
-    if (!isKingsClub || !userId || dismissed || typeof fetch !== 'function') return undefined;
+    if (
+      !isKingsClub ||
+      !userId ||
+      dismissed ||
+      typeof fetch !== 'function' ||
+      !isWorldHubApiAvailable()
+    ) {
+      return undefined;
+    }
     let cancelled = false;
     (async () => {
       const token = await getBearerToken();
@@ -118,6 +141,22 @@ export default function KingsClubLobbyOfferStrip({
         if (!res.ok || cancelled) return;
         const json = (await res.json().catch(() => null)) as OfferStatusResponse | null;
         if (!json?.ok || !json.offer || cancelled) return;
+        if (json.autoUnlocked && json.adOffer?.status === 'auto_issued') {
+          setStatusData(json);
+          setUnlocked({
+            ok: true,
+            playUrl: json.playUrl,
+            adOffer: json.adOffer,
+            nextTournament35: json.nextTournament35,
+          });
+          setOkMsg(
+            json.adOffer.offerType === 'ticket35'
+              ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
+              : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
+          );
+          masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+          return;
+        }
         if (
           json.offer.status === 'pending' &&
           (!json.phoneVerified || !json.emailVerified || json.needsAlias || json.needsClubJoin)
@@ -178,13 +217,14 @@ export default function KingsClubLobbyOfferStrip({
             ? 'Unlocked! Your 35 Free Tournament Ticket Is In Your KINGS CLUB Cashier.'
             : 'Unlocked! Your 25 Free Bankroll Builder Chips Are In Your KINGS CLUB Wallet.'
         );
+        masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
       } catch (err: unknown) {
         setErrMsg(err instanceof Error ? err.message : 'Could Not Verify Code');
       } finally {
         setBusy(false);
       }
     },
-    [busy, emailCode, getBearerToken]
+    [busy, emailCode, getBearerToken, userId]
   );
 
   const handleResend = useCallback(
@@ -262,13 +302,24 @@ export default function KingsClubLobbyOfferStrip({
             <span className={`${styles.tag} ${styles.tagEmerald}`}>{okMsg}</span>
           </div>
           <div className={styles.lead}>
-            <a href={cashierHref} className={`${styles.primaryBtn} ${styles.primaryBtnEmerald}`}>
-              {unlocked.nextTournament35?.name
-                ? 'Redeem & Open Next 35 Tournament'
-                : isTicket
-                  ? 'Redeem In Cashier Tickets'
-                  : 'Refresh Lobby Tables'}
-            </a>
+            {isTicket ? (
+              <a href={cashierHref} className={`${styles.primaryBtn} ${styles.primaryBtnEmerald}`}>
+                {unlocked.nextTournament35?.name
+                  ? 'Redeem & Open Next 35 Tournament'
+                  : 'Redeem In Cashier Tickets'}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  masterBus.emit('BALANCE_UPDATED', { source: 'kings_club_ad_offer', userId });
+                  handleDismiss();
+                }}
+                className={`${styles.primaryBtn} ${styles.primaryBtnEmerald}`}
+              >
+                Play Tables Now
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDismiss}
@@ -328,6 +379,17 @@ export default function KingsClubLobbyOfferStrip({
               Pick Poker Alias
             </a>
           )}
+          {statusData.phoneVerified &&
+            statusData.emailVerified &&
+            !statusData.needsAlias &&
+            statusData.needsClubJoin && (
+              <Link
+                to={`/invite/${KINGS_CLUB_UUID}?i=ZG9YGMZ`}
+                className={`${styles.primaryBtn} ${isTicket ? '' : styles.primaryBtnEmerald}`}
+              >
+                Join KINGS CLUB
+              </Link>
+            )}
           <button
             type="button"
             onClick={handleDismiss}

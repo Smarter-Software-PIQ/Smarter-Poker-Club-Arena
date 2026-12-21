@@ -24,7 +24,9 @@ const report = () => ({
 });
 
 describe('complete production lobby coverage', () => {
-  it('requires all ten first-attempt cases', () => {
+  it('requires all twelve first-attempt cases', () => {
+    expect(requiredLobbyCases).toHaveLength(12);
+    expect(new Set(requiredLobbyCases).size).toBe(12);
     expect(lobbyCoverage(report())).toEqual({ complete: true, missing: [] });
   });
   it('refuses an otherwise passing report missing both maintained Madness cases', () => {
@@ -43,6 +45,26 @@ describe('complete production lobby coverage', () => {
       if (mode === 'skipped') target.tests[0].results[0].status = 'skipped';
       if (mode === 'retried') target.tests[0].results[0].retry = 1;
       if (mode === 'duplicate') r.suites[0].specs.push(target);
+      expect(lobbyCoverage(r).complete, `${title}: ${mode}`).toBe(false);
+    }
+  });
+  it.each([390, 1440])('requires tutorial, install and promotion coverage at %ipx', (width) => {
+    const title = `Watch Tutorial, install guides and Club Promotions at ${width}px`;
+    expect(requiredLobbyCases).toContain(title);
+    const spec = readFileSync('tests/e2e/club-lobby.spec.ts', 'utf8');
+    expect(spec).toContain(
+      'test(`Watch Tutorial, install guides and Club Promotions at ${width}px`'
+    );
+    for (const mode of ['missing', 'skipped', 'retried', 'duplicate', 'other viewport']) {
+      const r = report();
+      const target = r.suites[0].specs.find((item) => item.title === title)!;
+      if (mode === 'missing')
+        r.suites[0].specs = r.suites[0].specs.filter((item) => item !== target);
+      if (mode === 'skipped') target.tests[0].results[0].status = 'skipped';
+      if (mode === 'retried') target.tests[0].results[0].retry = 1;
+      if (mode === 'duplicate') r.suites[0].specs.push(target);
+      if (mode === 'other viewport')
+        target.title = title.replace(String(width), width === 390 ? '1440' : '390');
       expect(lobbyCoverage(r).complete, `${title}: ${mode}`).toBe(false);
     }
   });

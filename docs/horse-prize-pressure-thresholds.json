@@ -1,0 +1,260 @@
+{
+  "schema": "horse-prize-pressure-thresholds/v1",
+  "why": "Every decision threshold and limit of the tournament prize-pressure (ICM) path, enumerated from the source on 2026-12-21 (icm24). A value moves only behind a registered Horse option whose authority file names it (changedBy); a change shipped as speed only never moves one. Law: server/src/engine/aPrizePressureThresholdOnlyMovesBehindAnOption.law.test.ts; root cause: docs/horse-root-causes.d/tournament-prize-pressure-cost-grew-with-the-field.md.",
+  "enumerated": ["IcmModel.ts", "HorseTournamentUtility.ts"],
+  "entries": [
+    {
+      "file": "IcmModel.ts",
+      "name": "EXACT_MAX_PLAYERS",
+      "kind": "const",
+      "baseline": "10",
+      "value": "10"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_MAX_TRIALS",
+      "kind": "const",
+      "baseline": "1_200",
+      "value": "1_200"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_MIN_TRIALS",
+      "kind": "const",
+      "baseline": "96",
+      "value": "96"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_TARGET_CLOCK_DRAWS",
+      "kind": "const",
+      "baseline": "240_000",
+      "value": "240_000"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ERROR_ALPHA",
+      "kind": "const",
+      "baseline": "0.001",
+      "value": "0.001"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "EXACT_STATE_COUNT",
+      "kind": "const",
+      "baseline": "1 << EXACT_MAX_PLAYERS",
+      "value": "1 << EXACT_MAX_PLAYERS"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_EXACT_EQUITY_CACHE_MAX",
+      "kind": "const",
+      "baseline": "4_096",
+      "value": "4_096"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES",
+      "kind": "const",
+      "baseline": "32",
+      "value": "32"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_ENTRIES_PER_SEAT",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES",
+      "kind": "const",
+      "baseline": "1_024",
+      "value": "1_024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MAX_BYTES",
+      "kind": "const",
+      "baseline": "64 * 1024 * 1024",
+      "value": "64 * 1024 * 1024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_SEAT_WINDOW",
+      "kind": "const",
+      "baseline": "4_096",
+      "value": "4_096"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_ENTRIES",
+      "kind": "const",
+      "baseline": "16",
+      "value": "16"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_BYTES",
+      "kind": "const",
+      "baseline": "8 * 1024 * 1024",
+      "value": "8 * 1024 * 1024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ESTIMATE_MEMO_MAX",
+      "kind": "const",
+      "baseline": "1_024",
+      "value": "1_024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ESTIMATE_MEMO_ENTRY_BYTES",
+      "kind": "const",
+      "baseline": "256",
+      "value": "256"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "PREFILTER_SLACK",
+      "kind": "const",
+      "baseline": "1.4",
+      "value": "1.4"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "PREFILTER_MARGIN",
+      "kind": "const",
+      "baseline": "1e-9",
+      "value": "1e-9"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "EPS",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "CONFIDENCE_Z_999",
+      "kind": "const",
+      "baseline": "3.291",
+      "value": "3.291"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_ACTION_ICM_VECTORS",
+      "kind": "const",
+      "baseline": "2_048",
+      "value": "2_048"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_UTILITY_OUTCOMES",
+      "kind": "const",
+      "baseline": "160",
+      "value": "160"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_EQUITY_CALIBRATION_ERROR",
+      "kind": "const",
+      "baseline": "0.025",
+      "value": "0.025"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MIN_EFFECTIVE_OUTCOMES",
+      "kind": "const",
+      "baseline": "8",
+      "value": "8"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX",
+      "kind": "const",
+      "baseline": "60",
+      "value": "60"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED",
+      "kind": "const",
+      "baseline": "200",
+      "value": "200",
+      "selectedBy": "holdemTournamentIcmCacheIsTableShared"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "OPPONENT_PRIZE_EQUITY_ZONE",
+      "kind": "const",
+      "baseline": "1.4",
+      "value": "1.4"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "OPPONENT_PRIZE_EQUITY_MIN_FACTOR",
+      "kind": "const",
+      "baseline": "1.05",
+      "value": "1.05"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "SATELLITE_SEAT_BUBBLE_CAP",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "PRIZE_PRICE_EQUITY_ITERATIONS",
+      "kind": "const",
+      "baseline": "600",
+      "value": "600"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "PRIZE_PRICE_MAX_DEPTH_BB",
+      "kind": "const",
+      "baseline": "25",
+      "value": "25"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_PRIZE_EQUITY_ITERATIONS",
+      "kind": "const",
+      "baseline": "600",
+      "value": "600"
+    },
+    {
+      "file": "HorseTournamentFutureHand.ts",
+      "name": "FUTURE_HAND_POLICY.maxIcmTrials",
+      "kind": "member",
+      "baseline": "128",
+      "value": "128"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "mcTrials",
+      "kind": "body",
+      "baseline": "f9f1282a28114f6f4698c666982c83a94e63cc6746dcdbc0c7ef21d26db32408",
+      "value": "f9f1282a28114f6f4698c666982c83a94e63cc6746dcdbc0c7ef21d26db32408"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "bubbleFactorOf",
+      "kind": "body",
+      "baseline": "65d0229af28b9038ca716bc08a8a1036472fb35bc14eb80f5feb13ae3fce7fb7",
+      "value": "65d0229af28b9038ca716bc08a8a1036472fb35bc14eb80f5feb13ae3fce7fb7"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "premiumFromBubbleFactor",
+      "kind": "body",
+      "baseline": "9b72f5f6bbeb5bc7e23179b875d5d86e56542bc17cb5c7a2f6887b64ddbbcd36",
+      "value": "9b72f5f6bbeb5bc7e23179b875d5d86e56542bc17cb5c7a2f6887b64ddbbcd36"
+    }
+  ]
+}

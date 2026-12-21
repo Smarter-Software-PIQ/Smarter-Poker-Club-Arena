@@ -49,6 +49,7 @@ import {
   type LightningLease,
 } from './LightningHandHost.js';
 import { lightningPoolVpipJudge, type LightningPoolVpipJudge } from './LightningPoolVpipJudge.js';
+import { lightningConsecutiveTimeouts } from './LightningConsecutiveTimeouts.js';
 import type { LightningHandBackend } from './LightningHandBackend.js';
 import type { LightningAutoRebuyReport } from './LightningAutoRebuy.js';
 import type { LightningConfig } from './LightningConfig.js';
@@ -1396,6 +1397,7 @@ export class LightningRegistry {
     this.proxies.delete(roomId);
     this.clearStampedPlayer(info.clusterId, info.userId);
     this.vpipJudge.resetSession(roomId);
+    lightningConsecutiveTimeouts.resetSession(roomId);
     try {
       this.closeRoom?.(roomId, reason);
     } catch {
@@ -1771,6 +1773,8 @@ export class LightningHosting {
       onPublicState: (h, state) => this.deps.observers?.state(h, state),
       onPublicEvent: (h, event) => this.deps.observers?.event(h, event),
       observedHands: (h, number) => this.deps.observers?.completedReceipts(h, number) ?? [],
+      emptyPoolThrottle: true,
+      hasPublicObservers: (clusterId) => this.deps.observers?.hasViewers(clusterId) ?? false,
       // LIGHTNING PHASE 12: hand_to_first_render starts at the first frame.
       onFirstFrame: (playerId, roomId, handId, atMs) =>
         registry.noteFirstFrame(roomId, playerId, handId, atMs),

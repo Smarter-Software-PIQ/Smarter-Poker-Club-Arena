@@ -1,0 +1,3 @@
+# tests/a-people-table-fit-counts-each-player-once.law.test.ts
+
+A people table's fit and drift read count each player once: every fit of people's play names its per-person error (a drift adapter whose answers carry the player, or a per-person error of its own), a player is one unit of the clustered error, and a cell one player gave over a third of the answers to is ONE_PLAYER (reported, never judged DRIFTED or IN); the Horses' own cells and pooled tables are clustered by hand. Before it the fits tallied spots: on the reproduction of 2026-12-21, 28 of 48 cells of the live Omaha people-fold table were one person's record and nothing said so.

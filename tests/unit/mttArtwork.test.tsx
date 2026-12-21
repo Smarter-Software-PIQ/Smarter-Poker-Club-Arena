@@ -48,6 +48,26 @@ describe('scheduled event artwork', () => {
       if (variant !== 'signup') expect(html).toContain('50,000 Guaranteed');
     }
   });
+  it('gives the daily mystery bounty bespoke art and shows its stored guarantee', () => {
+    const event = {
+      name: '100 Chip Mystery Bounty (NLH)',
+      guaranteed_prize: 40000,
+      status: 'REGISTERING',
+      is_mystery_bounty: true,
+    };
+    const previousName = { ...event, name: '100 Chip Mystery Bounty - 20K GTD (NLH)' };
+    expect(resolveMttTheme(previousName)).toEqual(resolveMttTheme(event));
+    expect(resolveMttTheme({ ...event, name: 'Sunday Mystery Bounty' }).id).not.toBe(
+      'daily-100-chip-mystery-bounty'
+    );
+    expect(resolveMttTheme({ ...event, mtt_artwork: { theme: 'shark' } }).id).toBe('shark');
+
+    for (const variant of ['card', 'details'] as const) {
+      const html = renderToStaticMarkup(<MttArtwork variant={variant} tournament={event} />);
+      expect(html).toContain('data-theme="daily-100-chip-mystery-bounty"');
+      expect(html).toContain('40,000 Guaranteed');
+    }
+  });
   it('preserves flight and event numbers', () => {
     for (const [name, result] of [
       ['Flight 2', 'Flight 2 10K'],

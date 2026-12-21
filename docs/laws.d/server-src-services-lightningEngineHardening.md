@@ -1,0 +1,3 @@
+# server/src/services/lightningEngineHardening.law.test.ts
+
+Active 1-2 AM Lightning taper exit pacing (humans halt taper), 3-hour marathon Lightning Horse session cap obeying hand-off floor and spacing, 5-minute LightningBankTheWin retry cooldown preventing permanently stranded 1,000bb+ stacks, cross-hand connected-AFK 3-timeout auto-sit-out via anchor engine (Law 10.5 uniform, zero DB writes in src/lightning), mid-taper human re-boost to 18 and on-demand dormant Lightning starter seeding, empty-pool Horse think-time throttling strictly below actionTimeMs - 3000 when zero humans play or spectate, and cold-boot mid-day restart auto-recovery.

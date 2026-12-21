@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   TRIVIA LIVE & COUNTDOWN LOBBY BANNER + CLUB TRIVIA PILL (#ClubArenaConsole)
+   TRIVIA LIVE & COUNTDOWN LOBBY BANNER + CLUB PROMOTIONS PILL (#ClubArenaConsole)
 
    Printed on the console's glass alongside LightningPrimeTimeBanner:
    engraved rule above and below, canonical Smarter.Poker inks only,
@@ -58,13 +58,13 @@
 
 .trivia-live-banner__link:active,
 .trivia-live-banner__dismiss:active,
-.lobby-club-trivia-pill:active {
+.lobby-club-promotions-pill:active {
   opacity: 0.72;
 }
 
 .trivia-live-banner__link:focus-visible,
 .trivia-live-banner__dismiss:focus-visible,
-.lobby-club-trivia-pill:focus-visible {
+.lobby-club-promotions-pill:focus-visible {
   outline: 2px solid #45adff;
   outline-offset: 2px;
 }
@@ -108,7 +108,7 @@
   cursor: pointer;
 }
 
-.lobby-club-trivia-pill {
+.lobby-club-promotions-pill {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -129,31 +129,31 @@
   line-height: 1.3;
 }
 
-.lobby-club-trivia-pill svg {
+.lobby-club-promotions-pill svg {
   color: #87d9ff;
   flex: 0 0 auto;
 }
 
-.lobby-club-trivia-pill__copy {
+.lobby-club-promotions-pill__copy {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
-.lobby-club-trivia-pill__label {
+.lobby-club-promotions-pill__label {
   color: #f3f6f8;
   font-weight: 700;
 }
 
-.lobby-club-trivia-pill__sub {
+.lobby-club-promotions-pill__sub {
   color: #87d9ff;
   font-size: 0.76em;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-.lobby-club-trivia-pill__cta {
+.lobby-club-promotions-pill__cta {
   padding: 3px 10px;
   border: 1px solid #87d9ff;
   border-radius: 999px;
