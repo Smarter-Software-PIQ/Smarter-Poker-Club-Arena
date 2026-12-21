@@ -4,6 +4,32 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json": {
+      "fit": "holdem-facing-bet-people-prior-recent",
+      "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",
+      "window": {
+        "from": "2026-12-07T06:00:00.000Z",
+        "to": "2026-12-21T18:00:00.000Z"
+      },
+      "windowHow": "declared before the fit (holdemfb24 LOG, 2026-12-21 12:04 PM Chicago): Dec 7 00:00 .. Dec 21 12:00 Chicago; fitted by horse-measured-table-refit.mjs --table holdem-facing-bet-people-prior-recent on that window (--each-person-once) and reproduced with --reproduce on a second run",
+      "storedSha256": "03bfb5698888bcabdce73776cf2bd16eca85721aab220e08453f3c09aefcf10b",
+      "status": "reproduced",
+      "cells": 258,
+      "equal": 258,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 258,
+          "equal": 258,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemFacingBetPeoplePriorTables.json": {
       "fit": "holdem-facing-bet-people-prior",
       "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",

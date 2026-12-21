@@ -177,7 +177,8 @@ describe('cells and their errors', () => {
 
 describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(16);
+    // 16 tables an ON or shadow option prices on (refit24) + the rolling recent people prior (holdemfb24)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(17);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();
