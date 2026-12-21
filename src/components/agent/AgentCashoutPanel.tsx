@@ -54,6 +54,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { formatRelativeShort } from '@/lib/date';
+import { sumChips } from '../../utils/cashierAmount';
 import { formatWalletChips } from '../../utils/format';
 import {
   fetchPlayerCashoutVerification,
@@ -749,7 +750,7 @@ function AgentCashoutContent({
                           <span className="acp-verify-cell">
                             <span className="acp-verify-label">Promo Locked</span>
                             <span className="acp-verify-val">
-                              {formatWalletChips(v.locked + v.profitLocked)}
+                              {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
                             </span>
                           </span>
                           <span className="acp-verify-cell">
