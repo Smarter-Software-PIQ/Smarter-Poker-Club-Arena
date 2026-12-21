@@ -30680,9 +30680,11 @@ export class HorseLogic {
               // mode does, so no machine-load clock can ever pick a tournament action through this arbiter.
               // Law: aTournamentPhase13ClockNeverDecides.law.test.ts.
               input.withinBudget =
-                (opts.phase13EvidenceMode && !teleLive) || jointPolicy.receipt.mode !== 'shadow'
+                opts.phase13EvidenceMode && !teleLive
                   ? () => true
-                  : () => performance.now() - utilityStarted < 4;
+                  : jointPolicy.receipt.mode !== 'shadow'
+                    ? () => true
+                    : () => performance.now() - utilityStarted < 4;
               if (phase13WorkMeter) input.withinBudget = phase13WorkMeter.withinBudget;
               const evaluated = evaluateTournamentUtilityDetailed(input);
               if (phase13WorkMeter) {
