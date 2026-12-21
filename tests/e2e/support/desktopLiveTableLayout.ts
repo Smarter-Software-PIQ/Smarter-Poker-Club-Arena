@@ -1,3 +1,4 @@
+import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -55,6 +56,7 @@ export interface DesktopTableLayout {
   boardCovered: { seat: string; kind: string; over: string }[];
   coveredStacks: { seat: string; over: string }[];
   portraitOverPlate: { portrait: string; plate: string }[];
+  unreadablePortraits: string[];
   offScreen: string[];
 }
 
@@ -66,13 +68,15 @@ export function desktopLayoutViolations(layout: DesktopTableLayout): string[] {
     ...layout.portraitOverPlate.map(
       ({ portrait, plate }) => `portrait of ${portrait} over the plate of ${plate}`
     ),
+    ...layout.unreadablePortraits.map((name) => `unreadable portrait pixels: ${name}`),
     ...layout.offScreen.map((name) => `plate outside the window: ${name}`),
   ];
 }
 
 /** One frame of the mounted desktop table, measured in the page. */
 export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLayout> {
-  return page.evaluate(async () => {
+  const portraits = await livePortraitSources(page);
+  const frame = (source: PortraitSource) => {
     const name = (element: Element | null | undefined) =>
       element?.closest('.seat')?.querySelector('.seat__name')?.textContent?.trim() ||
       element?.closest('.seat')?.getAttribute('data-seat-num') ||
@@ -163,49 +167,29 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
     }
 
     // Opaque portrait pixels, never the transparent image slot. A portrait
-    // whose pixels cannot be read is reported, never passed. Cross-origin
-    // portraits (e.g. Google OAuth avatars on lh3.googleusercontent.com) are
-    // decoded with anonymous CORS when the DOM element was loaded without it.
+    // whose pixels cannot be read is reported, never passed.
+    const unreadablePortraits: string[] = [];
     const portraitOverPlate: DesktopTableLayout['portraitOverPlate'] = [];
-    const decodedBySource = new Map<string, ImageData | null>();
     for (const avatar of document.querySelectorAll<HTMLImageElement>(
       '.seat:not(.seat--empty) .seat__avatar-img'
     )) {
       const owner = avatar.closest('.seat');
       const image = visible(avatar);
-      if (!owner || !image || !avatar.naturalWidth) continue;
-      const source = avatar.currentSrc || avatar.src;
-      let pixels: ImageData | null = decodedBySource.has(source)
-        ? (decodedBySource.get(source) ?? null)
-        : null;
-      if (!decodedBySource.has(source)) {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = avatar.naturalWidth;
-          canvas.height = avatar.naturalHeight;
-          const context = canvas.getContext('2d', { willReadFrequently: true })!;
-          context.drawImage(avatar, 0, 0);
-          pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-        } catch {
-          try {
-            const readable = new Image();
-            readable.crossOrigin = 'anonymous';
-            readable.src = source;
-            await readable.decode();
-            const canvas = document.createElement('canvas');
-            canvas.width = readable.naturalWidth;
-            canvas.height = readable.naturalHeight;
-            const context = canvas.getContext('2d', { willReadFrequently: true })!;
-            context.drawImage(readable, 0, 0);
-            pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-          } catch {
-            pixels = null;
-          }
-        }
-        decodedBySource.set(source, pixels);
+      if (!owner || !image) continue;
+      if (!avatar.complete || !avatar.naturalWidth || !avatar.naturalHeight) {
+        unreadablePortraits.push(name(avatar));
+        continue;
       }
-      if (!pixels) {
-        portraitOverPlate.push({ portrait: name(avatar), plate: 'unreadable portrait pixels' });
+      let pixels: ImageData;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = avatar.naturalWidth;
+        canvas.height = avatar.naturalHeight;
+        const context = canvas.getContext('2d', { willReadFrequently: true })!;
+        context.drawImage(source(avatar), 0, 0);
+        pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      } catch {
+        unreadablePortraits.push(name(avatar));
         continue;
       }
       const style = getComputedStyle(avatar);
@@ -224,22 +208,6 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
           detachedChairs.push(`${name(avatar)} (crown outside the stage)`);
       }
       if (owner.matches('.seat--hero')) continue;
-      // Non-bust portraits sit inside `.seat__avatar` (`overflow: hidden`,
-      // `border-radius: 50%`), so pixels clipped outside `.seat__avatar` never
-      // paint over a neighbour's plate.
-      const avatarFrame = !avatar.closest('.seat__avatar--bust')
-        ? avatar.closest<HTMLElement>('.seat__avatar')
-        : null;
-      const clipBox =
-        avatarFrame && getComputedStyle(avatarFrame).overflow === 'hidden'
-          ? avatarFrame.getBoundingClientRect()
-          : null;
-      const clipRadius =
-        clipBox && avatarFrame
-          ? parseFloat(getComputedStyle(avatarFrame).borderTopLeftRadius || '0') || 0
-          : 0;
-      const circularClip =
-        clipBox !== null && clipRadius >= Math.min(clipBox.width, clipBox.height) * 0.45;
       for (const plate of plates) {
         if (plate.seat === owner) continue;
         const firstX = Math.max(0, Math.floor((plate.box.left + 0.5 - left) / scale));
@@ -251,19 +219,6 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
           for (let x = firstX; x < lastX; x++) {
             const px = left + (x + 0.5) * scale;
             const py = top + (y + 0.5) * scale;
-            if (
-              clipBox &&
-              (px < clipBox.left || px > clipBox.right || py < clipBox.top || py > clipBox.bottom)
-            ) {
-              continue;
-            }
-            if (circularClip && clipBox) {
-              const rx = clipBox.width / 2;
-              const ry = clipBox.height / 2;
-              const dx = (px - (clipBox.left + rx)) / (rx || 1);
-              const dy = (py - (clipBox.top + ry)) / (ry || 1);
-              if (dx * dx + dy * dy > 1) continue;
-            }
             if (
               px > plate.box.left + 0.5 &&
               px < plate.box.right - 0.5 &&
@@ -298,9 +253,11 @@ export async function readDesktopTableLayout(page: Page): Promise<DesktopTableLa
       boardCovered,
       coveredStacks,
       portraitOverPlate,
+      unreadablePortraits,
       offScreen,
     };
-  });
+  };
+  return page.evaluate(frame, portraits).finally(() => portraits.dispose());
 }
 
 async function attachDesktopProof(testInfo: TestInfo, name: string, body: Buffer, type: string) {
