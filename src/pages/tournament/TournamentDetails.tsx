@@ -1359,6 +1359,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         name: tournament.name,
         buy_in_amount: tournament.buy_in_amount,
         buy_in_fee: tournament.buy_in_fee,
+        free_buy: tournament.free_buy ?? null,
+        tournament_type: tournament.tournament_type ?? null,
         bounty_amount: t.is_bounty ? t.bounty_amount || 0 : 0,
         is_pko: !!t.is_pko,
         is_mystery_bounty: !!t.is_mystery_bounty,

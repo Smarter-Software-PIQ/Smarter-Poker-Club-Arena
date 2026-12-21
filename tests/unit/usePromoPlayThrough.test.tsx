@@ -16,6 +16,7 @@ import { usePromoPlayThrough } from '../../src/hooks/usePromoPlayThrough';
 const state = vi.hoisted(() => ({
   read: vi.fn(),
   readMember: vi.fn(),
+  readMinimum: vi.fn(),
   readReview: vi.fn(),
   subscriptions: vi.fn<(events: string[], callback: (payload: unknown) => void) => void>(),
   user: { id: 'viewer' },
@@ -23,6 +24,9 @@ const state = vi.hoisted(() => ({
 vi.mock('../../src/services/PromoPlayThroughService', () => ({
   readMyPromoPlayThrough: state.read,
   readMemberPromoPlayThrough: state.readMember,
+}));
+vi.mock('../../src/lib/clubMinCashout', () => ({
+  readClubMinCashoutSetting: state.readMinimum,
 }));
 vi.mock('../../src/services/PromoIntegrityService', () => ({
   readPromoIntegrityReview: state.readReview,
@@ -268,4 +272,24 @@ it('discards a late roster read after the authorized member list or viewer chang
     members: undefined,
   });
   expect(state.readMember).toHaveBeenCalledTimes(2);
+});
+
+it('loads the configured minimum only on an owner check and clears it when owner scope ends', async () => {
+  state.readMember.mockResolvedValue({ member: figure(25) });
+  state.readMinimum.mockResolvedValueOnce({ minCashout: 60 }).mockResolvedValueOnce(null);
+  const hook = renderHook(({ owner }) => useMemberPromoPlayThrough('club-a', ['member'], owner), {
+    initialProps: { owner: true },
+  });
+  expect(state.readMinimum).not.toHaveBeenCalled();
+  await act(() => hook.result.current.reload());
+  expect(state.readMinimum).toHaveBeenCalledWith('club-a', expect.any(AbortSignal));
+  expect(hook.result.current.minCashout).toBe(60);
+  await act(() => hook.result.current.reload());
+  expect(hook.result.current.minCashout).toBeNull();
+  expect(hook.result.current.members?.member?.cashable).toBe(55);
+
+  hook.rerender({ owner: false });
+  expect(hook.result.current.requested).toBe(false);
+  await act(() => hook.result.current.reload());
+  expect(state.readMinimum).toHaveBeenCalledTimes(2);
 });

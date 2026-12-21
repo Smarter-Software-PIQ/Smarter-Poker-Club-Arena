@@ -231,6 +231,7 @@ export default function CashierMyWallets({
         isOpen={showDiamondWallet}
         onClose={() => setShowDiamondWallet(false)}
         onBuyClick={() => navigate(withClubContext('/vip', clubId))}
+        cashierDialog={consoleLayout}
       />
     </section>
   );

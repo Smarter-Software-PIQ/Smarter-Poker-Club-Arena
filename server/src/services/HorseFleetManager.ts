@@ -19,6 +19,7 @@ import {
   horseUnionCashTableAllowed,
   lightningGamesWithPlayingHumans,
   compareLightningStarters,
+  lightningEffectiveSeededAndTargets,
   lightningPoolTargetFor,
   lightningStarterGameSeats,
   lightningStarterSeatTarget,
@@ -3911,15 +3912,21 @@ export class HorseFleetManager {
          short-handed human, an opening feeder and the main order still come
          first. See fillFirstRank (HorseLoneTable.ts). */
       const seatedAt = (t: { id: string }) => (seatsByTable.get(t.id) ?? []).length;
-      /* A SEEDED LIGHTNING GAME STARTS FIRST (Dan 2026-11-13): one table of a
-         horse-seeded Lightning game that does not yet hold a full ring is
-         seated straight after a short-handed person and before the ordinary
-         order. See lightningStarterTables (HorseUnionCashPlan.ts). */
+      /* A SEEDED LIGHTNING GAME STARTS FIRST (Dan 2026-11-13) + ON-DEMAND DORMANT
+         SEEDING & MID-TAPER HUMAN RE-BOOST (2026-12-21): any Lightning game with
+         a playing human joins the starter set and lifts its pool target to at
+         least LIGHTNING_HUMAN_REBOOST_TARGET (18), so dormant stakes seed rapidly
+         and a human joining during a 1-2 AM taper immediately re-boosts the pool. */
+      const effectiveLightning = lightningEffectiveSeededAndTargets(
+        LIGHTNING_HORSE_SEEDED,
+        lightningPrimeTargets,
+        cashPlanLightningHumanGames
+      );
       const lightningStarters = lightningStarterGameSeats(
         tables,
         (tableId) => (seatsByTable.get(tableId) ?? []).length,
-        undefined,
-        lightningPrimeTargets
+        effectiveLightning.seeded,
+        effectiveLightning.targets
       );
       /* A PLAN GAME WITH NO TABLE STARTS BEFORE ANOTHER GAME'S EXTRA TABLE
          (2026-11-18). One plan for the three doors a start is taken through:
@@ -5161,7 +5168,7 @@ export class HorseFleetManager {
                 currentCount,
                 table.max_players,
                 lightningGameTotal,
-                lightningPoolTargetFor(String(table.cluster_id ?? ''), lightningPrimeTargets)
+                lightningPoolTargetFor(String(table.cluster_id ?? ''), effectiveLightning.targets)
               )
             );
           }

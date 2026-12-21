@@ -17,7 +17,7 @@ import {
 } from '../../utils/tournamentEntryWindow';
 import { titleCase } from '../../utils/titleCase';
 import { withClubContext } from '../../utils/clubScopedPath';
-import { IconTrophy } from '../icons/LobbyIcons';
+import { applyClubScope } from '../../utils/clubScope';
 
 interface EventRow extends TournamentEntryWindowRow {
   id: string;
@@ -34,7 +34,7 @@ interface Props {
   userId: string;
   triviaHref: string | null;
   onInvite: () => void;
-  tournaments: EventRow[];
+  tracked: boolean;
   onTournament: (id: string) => void;
 }
 export function openFreeroll(t: EventRow) {
@@ -48,9 +48,27 @@ export function openFreeroll(t: EventRow) {
   );
 }
 
+async function freerolls(clubId: string): Promise<EventRow[]> {
+  const club = await supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle();
+  if (club.error || !club.data) throw new Error('Club Scope Unavailable');
+  const query = supabase
+    .from('tournaments')
+    .select(
+      'id,name,buy_in_amount,buy_in_fee,status,current_players,max_players,is_private,is_vip_only,late_reg_mins,late_reg_levels,rebuy_levels,started_at,current_level,prize_pool_finalized,add_on_available,addon_from_start,addon_period_started_at,addon_period_ends_at'
+    )
+    .eq('buy_in_amount', 0)
+    .eq('buy_in_fee', 0)
+    .in('status', ['REGISTERING', 'RUNNING', 'STARTING_SOON', 'LATE_REG', 'LATE_REGISTRATION'])
+    .order('start_time');
+  applyClubScope(query, { clubId, unionId: club.data.union_id });
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []).filter(openFreeroll);
+}
+
 async function offers(clubId: string, userId: string) {
   const wheel = import('../../services/DiamondWheelService').then((m) => m.default);
-  const [profile, referral, state, welcome, bonus] = await Promise.allSettled([
+  const [profile, referral, state, welcome, bonus, events] = await Promise.allSettled([
     IS_NATIVE_BUILD
       ? null
       : supabase.from('profiles').select('phone_verified').eq('id', userId).maybeSingle(),
@@ -58,6 +76,7 @@ async function offers(clubId: string, userId: string) {
     wheel.then((w) => w.getStateV2(clubId)),
     wheel.then((w) => w.welcomeState(clubId)),
     wheel.then((w) => w.dailyBonusState(clubId)),
+    freerolls(clubId),
   ]);
   const quote = state.status === 'fulfilled' ? state.value : null;
   const free = welcome.status === 'fulfilled' ? welcome.value : null;
@@ -67,7 +86,14 @@ async function offers(clubId: string, userId: string) {
   const phone =
     profile.status === 'fulfilled' && !profile.value?.error ? profile.value?.data : null;
   return {
-    partial: (!IS_NATIVE_BUILD && !phone) || !invite || !quote || !daily || !free,
+    events: events.status === 'fulfilled' ? events.value : [],
+    partial:
+      events.status === 'rejected' ||
+      (!IS_NATIVE_BUILD && !phone) ||
+      !invite ||
+      !quote ||
+      !daily ||
+      !free,
     phone: phone && phone.phone_verified !== true,
     referral: invite?.offered === true,
     claim: invite?.offered === true && typeof invite.claim === 'string' ? invite.claim : null,
@@ -81,28 +107,14 @@ async function offers(clubId: string, userId: string) {
   };
 }
 
-export default function ClubPromotions(props: Props) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="club-offers">
-      <button
-        type="button"
-        className="club-offers-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <IconTrophy size={26} />
-        <span>
-          Club Promotions<small>Rewards, Bonuses And Freerolls</small>
-        </span>
-        <span aria-hidden="true">{open ? '−' : '+'}</span>
-      </button>
-      {open && <OfferList {...props} />}
-    </div>
-  );
-}
-
-function OfferList({ clubId, userId, onInvite, triviaHref, tournaments, onTournament }: Props) {
+export default function ClubPromotions({
+  clubId,
+  userId,
+  onInvite,
+  triviaHref,
+  tracked,
+  onTournament,
+}: Props) {
   const navigate = useNavigate();
   const { offer, localVip } = useVipMenuOffer(userId, true);
   const native = usesInAppStorefront();
@@ -152,7 +164,8 @@ function OfferList({ clubId, userId, onInvite, triviaHref, tournaments, onTourna
       : null;
   const path = '/clubs/' + clubId;
   return (
-    <section className="club-offers-list" aria-label="Club Promotions">
+    <section className="arena-case arena-ops-case club-offers-list" aria-label="Club Promotions">
+      <h2 className="arena-section-title">Member Rewards</h2>
       {notice && <div role="status">{notice}</div>}
       {!data && <div role="status">Checking Available Rewards</div>}
       {data?.partial && (
@@ -195,15 +208,17 @@ function OfferList({ clubId, userId, onInvite, triviaHref, tournaments, onTourna
           </small>
         </button>
       )}
-      <button type="button" onClick={onInvite}>
-        Refer A Friend
-        <small>
-          {data?.referral
-            ? 'Earn 10 Chips When A New Friend Signs Up Through Your Link And Verifies Their Email And Phone. Claim Here After They Open Club Arena On Their Own Device. One Reward Per Person, Phone And Device.'
-            : 'Share Your Personal Club Link'}
-        </small>
-      </button>
-      {tournaments.filter(openFreeroll).map((t) => (
+      {tracked && data?.referral && (
+        <button type="button" onClick={onInvite}>
+          Refer A Friend
+          <small>
+            Earn 10 Chips When A New Friend Signs Up Through Your Club Link And Verifies Their Email
+            And Phone. Claim Here After They Open Club Arena On Their Own Device. One Reward Per
+            Person, Phone And Device.
+          </small>
+        </button>
+      )}
+      {data?.events.map((t) => (
         <button type="button" key={t.id} onClick={() => onTournament(t.id)}>
           {titleCase(t.name)}
           <small>{t.is_vip_only ? 'VIP Freeroll' : 'Freeroll'} · View Tournament</small>
@@ -214,14 +229,8 @@ function OfferList({ clubId, userId, onInvite, triviaHref, tournaments, onTourna
           Club Trivia Freerolls<small>Private 5-Minute Games</small>
         </a>
       )}
-      <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
-        Daily Bonus
-      </button>
       <button type="button" onClick={() => navigate(withClubContext('/challenges', clubId))}>
         Daily Challenges
-      </button>
-      <button type="button" onClick={() => navigate(path + '/promotions')}>
-        More Club Offers<small>Active Promotions, Upcoming Events And Leaderboards</small>
       </button>
     </section>
   );

@@ -11,6 +11,9 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
+import InstallGuideButtons from './InstallGuideButtons';
+import PokerTutorial from './PokerTutorial';
+import { canWatchTutorial, isClubLanding, type InstallPlatform } from '../../lib/pokerTutorial';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { unionService } from '../../services/UnionService';
 import { useToast } from '../common/Toast';
@@ -237,6 +240,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const checkoutResumeHandledRef = useRef(false);
 
   const location = useLocation();
+  const [tutorialRequest, setTutorialRequest] = useState<{
+    scope: string;
+    install?: InstallPlatform;
+  } | null>(null);
+  const tutorialScope = `${user?.id}:${location.key}`;
+  useEffect(() => {
+    if (isOpen || tutorialRequest?.scope !== tutorialScope) setTutorialRequest(null);
+  }, [isOpen, tutorialRequest, tutorialScope]);
   const workspace = useClubWorkspace();
   const { canCreateUnion } = useCanCreateUnion();
   const { canOperateUnionNetwork } = useCanOperateUnionNetwork();
@@ -1273,6 +1284,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   // Do not leave an off-canvas tree full of focusable controls in the tab order.
   if (!isOpen) {
     if (showDeviceCheck) return <DeviceCheck isOpen onClose={() => setShowDeviceCheck(false)} />;
+    if (tutorialRequest?.scope === tutorialScope && user?.id) {
+      return (
+        <PokerTutorial
+          club={isClubLanding(location.pathname, workspace)}
+          install={tutorialRequest.install}
+          onReplayEnd={(unavailable) => {
+            setTutorialRequest(null);
+            if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
+          }}
+        />
+      );
+    }
     return showThemeSettings ? (
       <ThemeSettingsModal
         isOpen
@@ -1328,6 +1351,41 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             Close
           </button>
         </div>
+
+        {user?.id && !inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <>
+            <button
+              type="button"
+              className={styles.watchTutorial}
+              aria-label="Watch Tutorial"
+              onClick={() => {
+                setTutorialRequest({ scope: tutorialScope });
+                onClose();
+              }}
+            >
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle cx="20" cy="20" r="17" fill="#0b3269" stroke="#85d9ff" strokeWidth="2" />
+                <path d="M16 11.5L29 20L16 28Z" fill="#ecfaff" />
+              </svg>
+              <span>
+                Watch Tutorial
+                <small>
+                  {clubChoices.find((choice) => choice.id === workspace.clubUUID)?.name ||
+                    'Poker Arena'}{' '}
+                  · With Geeves
+                </small>
+              </span>
+              <b aria-hidden="true">›</b>
+            </button>
+            <InstallGuideButtons
+              drawer
+              onSelect={(install) => {
+                setTutorialRequest({ scope: tutorialScope, install });
+                onClose();
+              }}
+            />
+          </>
+        )}
 
         {/* Sign Up For VIP: the top setting (Dan 2026-12-17). What it says and
             whether it shows come from the server (src/lib/vipMenuOffer.ts); a

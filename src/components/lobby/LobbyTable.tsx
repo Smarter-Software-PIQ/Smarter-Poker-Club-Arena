@@ -4,7 +4,6 @@ import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { lobbyLightningMarker } from './lobbyLightningMarker';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import { FIXED_LIMIT_GAME_NAMES } from '../../lib/fixedLimitNames';
-import { AtlasSprite } from '../../throwables/AtlasSprite';
 import { useMttLobbyEntryCounts } from '../../hooks/useMttLobbyEntryCounts';
 import { isRecordedSatelliteTournament } from '../../utils/tournamentFilters';
 import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
@@ -423,66 +422,61 @@ const TOURNAMENT_ICON_LABELS: Record<TournamentFormatIcon, string> = {
   standard: 'Tournament',
 };
 
-function LobbyArtSymbol({ kind }: { kind: 'target' }) {
-  return (
-    <svg
-      className="lt-lobby-art-icon"
-      data-lobby-art={kind}
-      viewBox="0 0 66 66"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <AtlasSprite src="rocket" rect={[815, 105, 430, 435]} x={0} y={0} width={66} height={66} />
-    </svg>
-  );
-}
-
 function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
   const kind = tournamentFormatIcon(entry);
   if (!kind) return null;
   // The Spin board paints the rotor for every structure, including Deep Stack.
-  const label = entry.kind === 'spin' ? 'Spin Tournament' : TOURNAMENT_ICON_LABELS[kind];
+  const spin = entry.kind === 'spin';
+  const rebuy = kind === 'rebuy' && !spin;
+  const hasRebuy = rebuy && entry.rules.some((rule) => rule.key === 'rebuy');
+  const hasAddOn = rebuy && entry.rules.some((rule) => rule.key === 'addon');
+  const label = spin
+    ? 'Spin Tournament'
+    : hasRebuy && hasAddOn
+      ? 'Rebuy + Add On Tournament'
+      : TOURNAMENT_ICON_LABELS[kind];
   const badgeFiles: Partial<Record<TournamentFormatIcon, string>> = {
+    bounty: 'bounty-steel-target-v1.webp',
     pko: 'progressive-ko-v1.webp',
-    mystery: 'mystery-chest-v2.webp',
+    mystery: 'mystery-chest-cobalt-v1.webp',
     turbo: 'turbo-wordmark-v1.webp',
   };
-  const badge = entry.kind === 'spin' ? undefined : badgeFiles[kind];
-  const art = entry.kind === 'spin' ? null : kind === 'bounty' ? 'target' : null;
-  const chip =
-    entry.kind === 'spin' || (entry.kind === 'sng' && !badge && !art && kind !== 'rebuy');
+  const badge = spin ? undefined : badgeFiles[kind];
+  const chip = spin || (entry.kind === 'sng' && !badge && !rebuy);
   return (
     <span
       className="lt-tournament-icon"
       data-tournament-icon={kind}
-      data-lobby-symbol={badge ? kind : (art ?? undefined)}
+      data-lobby-symbol={badge ? kind : undefined}
       data-chip-icon={chip || undefined}
       role="img"
       aria-label={label}
       title={label}
     >
       {badge ? (
-        <img
-          className="lt-format-badge"
-          src={`${import.meta.env.BASE_URL}game-card-icons/${badge}`}
-          alt=""
-        />
-      ) : kind === 'rebuy' && entry.kind !== 'spin' ? (
+        <>
+          <img
+            className="lt-format-badge"
+            src={`${import.meta.env.BASE_URL}game-card-icons/${badge}`}
+            alt=""
+          />
+          {kind === 'bounty' && <span className="lt-format-caption">Bounty</span>}
+        </>
+      ) : rebuy ? (
         <>
           <img
             className="lt-rebuy-addon-art"
-            src={`${import.meta.env.BASE_URL}game-card-icons/rebuy-addon-raised-chip-v1.png`}
+            src={`${import.meta.env.BASE_URL}game-card-icons/rebuy-addon-chip-stack-v1.webp`}
             alt=""
             aria-hidden="true"
           />
-          <span className="lt-rebuy-addon-caption">
-            {entry.rules.some((rule) => rule.key === 'rebuy') &&
-            entry.rules.some((rule) => rule.key === 'addon') ? (
+          <span className="lt-format-caption">
+            {hasRebuy && hasAddOn ? (
               <>
-                <span>REBUY &amp; </span>
-                <span>ADD ON</span>
+                <span>Rebuy + </span>
+                <span>Add On</span>
               </>
-            ) : entry.rules.some((rule) => rule.key === 'rebuy') ? (
+            ) : hasRebuy ? (
               'REBUY'
             ) : entry.rules.some((rule) => rule.key === 'reentry') ? (
               'RE-ENTRY'
@@ -491,8 +485,6 @@ function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
             )}
           </span>
         </>
-      ) : art ? (
-        <LobbyArtSymbol kind={art} />
       ) : (
         <SignalIcon kind={kind} />
       )}

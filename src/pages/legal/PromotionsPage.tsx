@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import LegalDocumentLayout, {
   type LegalDocumentSection,
 } from '../../components/legal/LegalDocumentLayout';
+import { PROMOTIONS_LAST_UPDATED } from '../../components/legal/legalDates';
+import { PROMO_PLAY_THROUGH_TERMS } from '../../components/legal/promoPlayThroughTerms';
 
 const SECTIONS: LegalDocumentSection[] = [
   {
@@ -71,8 +73,32 @@ const SECTIONS: LegalDocumentSection[] = [
           <li>Series, Missions, Or Leaderboard Awards</li>
         </ul>
         <p>
+          All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
+          Promo-Funded Leaderboard Awards Are Credited As Promo Chips Subject To The 2x Profit And
+          4x Principal Play-Through Requirements. Review The Full{' '}
+          <Link to="/legal/tos#promo-play-through">Promo Play Through Rules</Link>.
+        </p>
+        <p>
           The Live Tournament Structure, Registration Screen, And Promotion Detail Control The
           Event-Specific Entry And Award Terms.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'promo-chips-play-through',
+    title: 'Promo Chips And Play-Through Requirements',
+    content: (
+      <>
+        <p>{PROMO_PLAY_THROUGH_TERMS}</p>
+        <p>
+          All Freeroll And Free Buy Winnings (Prizes, Bounties, And Satellite Awards) And
+          Promo-Funded Leaderboard Awards Are Issued As Promo Chips Subject To These Same 2x Profit
+          And 4x Principal Play-Through Requirements.
+        </p>
+        <p>
+          See Also{' '}
+          <Link to="/legal/tos#promo-play-through">Terms Of Service (Promo Play Through)</Link>.
         </p>
       </>
     ),
@@ -139,7 +165,7 @@ export default function PromotionsPage() {
       documentCode="CA-PRM-02"
       title="Promotion Rules"
       summary="The Eligibility, Live-Term Authority, Abuse Controls, And Dispute Process For Platform And Club Offers."
-      lastUpdated="August 29, 2026"
+      lastUpdated={PROMOTIONS_LAST_UPDATED}
       sections={SECTIONS}
     />
   );

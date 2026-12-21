@@ -80,15 +80,15 @@ export function parseClubMinCashoutSetting(data: unknown): ClubMinCashoutSetting
 
 /** Read the club's effective minimum cashout setting; null when unavailable. */
 export async function readClubMinCashoutSetting(
-  clubId: string
+  clubId: string,
+  signal?: AbortSignal
 ): Promise<ClubMinCashoutSetting | null> {
   if (!clubId) return null;
   try {
     const resolved = isUUID(clubId) ? clubId : await resolveClubUUID(clubId);
     if (!isUUID(resolved)) return null;
-    const { data, error } = await supabase.rpc('fn_club_min_cashout_setting', {
-      p_club_id: resolved,
-    });
+    const request = supabase.rpc('fn_club_min_cashout_setting', { p_club_id: resolved });
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (error) return null;
     return parseClubMinCashoutSetting(data);
   } catch {

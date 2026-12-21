@@ -43,6 +43,16 @@ describe('clusteredCells: each player counted once', () => {
     ]).x;
     expect(c).toMatchObject({ n: 2, players: 1, se: null });
   });
+  it('one player over a third of a cell is ONE_PLAYER: reported, never judged (the one-player-share rule)', () => {
+    const one = Array.from({ length: 30 }, () => ({ cell: 'x', player: 'A', y: 0 }));
+    const rest = Array.from({ length: 6 }, (_, i) => ({ cell: 'x', player: `p${i}`, y: i % 2 }));
+    const c = clusteredCells([...one, ...rest]).x;
+    expect(c.topShare).toBeCloseTo(30 / 36, 6);
+    expect(c.dominated).toBe(true);
+    const row = compareCells({ x: { value: 0.9, n: 100 } }, { x: c })[0];
+    expect(row.status).toBe('ONE_PLAYER');
+    expect(driftExit({ rows: [row] })).toBe(14);
+  });
   it('forty answers by one player do not count as forty players', () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ cell: 'x', player: 'A', y: i % 2 }));
     const few = [...many, { cell: 'x', player: 'B', y: 1 }, { cell: 'x', player: 'C', y: 0 }];
@@ -112,8 +122,15 @@ describe('adapters', () => {
         '2026-12-07T06:00:00.000Z',
         '2026-12-07T08:00:00.000Z'
       );
-      expect(sql).toMatch(/^\s*select/i);
-      expect(sql).not.toMatch(/hole_cards|showdown/);
+      expect(sql).toMatch(/^\s*(select|with)/i);
+      // a fold table reads public actions only; a shown-strength table reads cards of showdown entries with
+      // mucked = false only (never an unshown card)
+      if (a.cards === 'none') expect(sql).not.toMatch(/hole_cards|showdown/);
+      else {
+        expect(a.cards).toBe('shown');
+        expect(sql).toMatch(/mucked/);
+      }
+      expect(typeof a.kind).toBe('string');
       expect(a.tolerance).toBeGreaterThanOrEqual(0);
     }
   });

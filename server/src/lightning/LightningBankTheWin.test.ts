@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ASK_STALE_MS,
   MAX_LEAVE_ATTEMPTS,
+  RETRY_COOLDOWN_MS,
   decideLightningBankTheWin,
   noteLightningHandForBankTheWin,
   onLightningBankTheWin,
@@ -91,17 +92,42 @@ describe('the Lightning pre-filter', () => {
     expect(at(1_000 + ASK_STALE_MS + 1)).toEqual([HORSE]);
   });
 
-  it('stops after a leave, and after the bounded number of failed attempts', () => {
+  it('stops after a leave, cools down after a burst of failed attempts, and retries once cooldown elapses', () => {
     let settle: ((o: LightningBankOutcome, b?: number) => void) | null = null;
     onLightningBankTheWin((r) => (settle = r.settle));
     hand(700, 700, 'ps-done');
     settle!('done', 100);
     expect(hand(700, 700, 'ps-done')).toEqual([]);
+    const askAt = (now: number) =>
+      noteLightningHandForBankTheWin(
+        {
+          clusterId: 'c1',
+          maxBuyIn: 100,
+          participants: [
+            {
+              playerId: HORSE,
+              poolSessionId: 'ps-fail',
+              isHorse: true,
+              blindRole: 'none',
+              stackBefore: 700,
+            },
+          ],
+          stacksAfter: new Map([[HORSE, 700]]),
+        },
+        now
+      );
     for (let i = 0; i < MAX_LEAVE_ATTEMPTS; i++) {
-      expect(hand(700, 700, 'ps-fail')).toEqual([HORSE]);
+      expect(askAt(10_000 + i * 1_000)).toEqual([HORSE]);
       settle!('attempt_failed', 100);
     }
-    expect(hand(700, 700, 'ps-fail')).toEqual([]);
+    // Immediate retry is suppressed during cooldown (prevents retry storms)
+    const lastFailAt = 10_000 + (MAX_LEAVE_ATTEMPTS - 1) * 1_000;
+    expect(askAt(lastFailAt + 1_000)).toEqual([]);
+    expect(askAt(lastFailAt + RETRY_COOLDOWN_MS - 1)).toEqual([]);
+    // Once RETRY_COOLDOWN_MS elapses, the winning stack retries instead of staying stranded forever
+    expect(askAt(lastFailAt + RETRY_COOLDOWN_MS)).toEqual([HORSE]);
+    settle!('done', 100);
+    expect(askAt(lastFailAt + RETRY_COOLDOWN_MS + 1_000)).toEqual([]);
   });
 });
 

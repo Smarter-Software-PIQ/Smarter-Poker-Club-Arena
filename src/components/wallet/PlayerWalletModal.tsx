@@ -20,6 +20,7 @@
 
 import { formatWalletChips } from '../../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -347,7 +348,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
         ? 'Unavailable'
         : formatWalletChips(Number(balances.player_wallet));
 
-  return (
+  return createPortal(
     <div
       className="cbc-overlay wcm-overlay"
       role="dialog"
@@ -363,12 +364,11 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
         <SpadeConsole
           onClose={onClose}
           as="div"
-          eyebrow="Player Cashier"
+          eyebrow="Personal Club Statement"
           title="Player Wallet"
           titleId="player-wallet-title"
-          subtitle="Personal Club Statement"
           pill={loading ? 'Syncing' : error ? 'Attention' : 'Recorded'}
-          pillInk={loading ? 'gold' : error ? 'red' : 'green'}
+          pillInk={error ? 'red' : 'blue'}
           foot="foot"
         >
           <div className="cbc-bank">
@@ -492,6 +492,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
           </div>
         </SpadeConsole>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

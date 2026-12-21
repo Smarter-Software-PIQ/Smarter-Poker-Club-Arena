@@ -8,15 +8,35 @@ const mock = vi.hoisted(() => ({ rpc: vi.fn(), used: false, verified: false, mis
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     rpc: mock.rpc,
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: mock.missing ? null : { phone_verified: mock.verified },
-          }),
-        }),
-      }),
-    }),
+    from: (table: string) =>
+      table === 'tournaments'
+        ? {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            in() {
+              return this;
+            },
+            order() {
+              return this;
+            },
+            or() {
+              return this;
+            },
+            data: [],
+          }
+        : {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: mock.missing ? null : { phone_verified: mock.verified },
+                }),
+              }),
+            }),
+          },
   },
 }));
 vi.mock('../../src/hooks/useVipMenuOffer', () => ({
@@ -31,7 +51,7 @@ vi.mock('../../src/services/DiamondWheelService', () => ({
   },
 }));
 afterEach(cleanup);
-it('opens on demand, claims only the server selection and rechecks used rewards', async () => {
+it('claims only the server selection and rechecks used rewards', async () => {
   mock.rpc
     .mockResolvedValueOnce({ data: { offered: true, claim: 'reward' } })
     .mockResolvedValueOnce({ data: { paid: true } })
@@ -44,13 +64,12 @@ it('opens on demand, claims only the server selection and rechecks used rewards'
         userId="me"
         triviaHref="/trivia"
         onInvite={invite}
-        tournaments={[]}
+        tracked
         onTournament={vi.fn()}
       />
     </MemoryRouter>
   );
-  expect(mock.rpc).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Club Promotions'));
+
   expect(await screen.findByText('Free Diamond Spin')).toBeTruthy();
   expect(screen.getByText('Get 500 Diamonds')).toBeTruthy();
   expect(screen.getByText(/First Month.*25 Chips/)).toBeTruthy();
@@ -120,12 +139,12 @@ it('does not promise a phone reward when the account profile is missing', async 
         userId="missing"
         triviaHref={null}
         onInvite={vi.fn()}
-        tournaments={[]}
+        tracked
         onTournament={vi.fn()}
       />
     </MemoryRouter>
   );
-  fireEvent.click(screen.getByText('Club Promotions'));
+
   expect(await screen.findByText('Retry Unavailable Offers')).toBeTruthy();
   expect(screen.queryByText('Get 500 Diamonds')).toBeNull();
   expect(screen.queryByText(/Earn 10 Chips/)).toBeNull();

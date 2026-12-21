@@ -223,7 +223,7 @@ interface EngineHealth {
   wholeFleetStalled: boolean;
   /** The engine already names them (GameServer `stalledTables`); read them. */
   stalledTables?: { tableId: string; dealable: number; secsIdle: number }[];
-  maintenance?: { active?: boolean; phase?: string | null } | null;
+  maintenance?: { active?: boolean; phase?: string | null; schedule?: unknown } | null;
   equityGovernor?: { scale?: number; p50Ms?: number; p99Ms?: number } | null;
   telemetry?: { avgHandDurationMs?: number; avgHandsPerHour?: number } | null;
   tableLiveness: EngineTableLiveness[];
@@ -1018,7 +1018,12 @@ async function selectProgressingTournamentTable(
       minimumStableSeats,
       maxGameplaySilenceMs: MAX_GAMEPLAY_SILENCE_MS,
     }).verdict !== 'stalled'
-      ? await options.boardReader.nextStartLeadMs(gameFormat, [CLUB_ID, UNION_ID])
+      ? await options.boardReader.nextStartLeadMs(
+          gameFormat,
+          [CLUB_ID, UNION_ID],
+          lastScopedHealth.maintenance?.schedule,
+          pollBudgetMs()
+        )
       : 0;
   const originalTimeout = testInfo.timeout;
   const admissionAt = Date.now();

@@ -241,8 +241,7 @@ import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
 import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';
 import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
-import ClubPromotions from '../components/lobby/ClubPromotions';
-import { buildClubTriviaFreerollHref } from '../trivia/triviaLiveBannerModel';
+import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
@@ -1126,6 +1125,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          itself still applies, so an explicit tab change filters the linked
          game out and closes its card exactly as it does any other (#8072). */
   const [searchParams, setSearchParams] = useSearchParams();
+  const [plainArrival] = useState(() => !searchParams.size);
   const academySearch = searchParams.toString();
   const [showAcademyFirstTwenty, setShowAcademyFirstTwenty] = useState(() =>
     hasActiveAcademyGraduationHandoff(academySearch)
@@ -6220,6 +6220,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   return (
     <div className="club-home club-home--unified-mobile">
       <GlobalUXIndicators wsConnected={wsConnected} />
+      {plainArrival &&
+        !clubIdOverride &&
+        isVisible &&
+        !isAutomaticArena &&
+        !panelOpen &&
+        !showShareSheet &&
+        !showOpeningWizard &&
+        !showAcademyFirstTwenty &&
+        matchesClubParam(club, clubId) && <PokerTutorial club />}
 
       {/* ── NO CLUB MESSAGE ENTRY POPUP (Dan 2026-12-12) ─────────────────────
           "when new players join the kings club, or any other club, they get hit
@@ -6400,16 +6409,34 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 userId={currentUser?.id}
               />
             )}
-            {!isAutomaticArena && currentUser?.id && (
-              <ClubPromotions
-                key={club.id + currentUser.id}
-                clubId={club.id}
-                userId={currentUser.id}
-                triviaHref={buildClubTriviaFreerollHref(club.id)}
-                onInvite={() => setShowShareSheet(true)}
-                tournaments={tournaments}
-                onTournament={openTournamentLobby}
-              />
+            {!isAutomaticArena && (
+              <Link
+                to={`/clubs/${club.id}/promotions`}
+                className="lobby-club-promotions-pill"
+                data-testid="club-lobby-promotions-pill"
+                onClick={() => haptic.light()}
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="7" width="18" height="5" rx="1" />
+                  <path d="M5 12V21H19V12M12 7V21M12 7C1 7 9 -3 12 7C15 -3 23 7 12 7Z" />
+                </svg>
+                <span className="lobby-club-promotions-pill__copy">
+                  <span className="lobby-club-promotions-pill__label">Club Promotions</span>
+                  <span className="lobby-club-promotions-pill__sub">View Offers And Bonuses</span>
+                </span>
+                <span className="lobby-club-promotions-pill__cta" aria-hidden="true">
+                  Open
+                </span>
+              </Link>
             )}
             {isOwner && !isAutomaticArena && (
               <button
