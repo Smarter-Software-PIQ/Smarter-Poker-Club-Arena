@@ -145,14 +145,16 @@ describe('one tournament identity icon per card', () => {
         expect(icons[0].getAttribute('data-tournament-icon')).toBe(tournamentFormatIcon(entry));
         if (tournamentFormatIcon(entry) === 'rebuy') {
           expect(icons[0].querySelector('img')?.getAttribute('src')).toContain(
-            'rebuy-addon-raised-chip-v1.png'
+            'rebuy-addon-chip-stack-v1.webp'
           );
         } else if (['PKO', 'Mystery', 'Turbo'].includes(entry.name)) {
-          const file = { PKO: 'progressive-ko', Mystery: 'mystery-chest', Turbo: 'turbo-wordmark' }[
-            entry.name
-          ];
+          const file = {
+            PKO: 'progressive-ko-v1.webp',
+            Mystery: 'mystery-chest-cobalt-v1.webp',
+            Turbo: 'turbo-wordmark-v1.webp',
+          }[entry.name];
           expect(icons[0].querySelector('img')?.getAttribute('src')).toContain(
-            file + (file === 'mystery-chest' ? '-v2.webp' : '-v1.webp')
+            `game-card-icons/${file}`
           );
         } else {
           expect(icons[0].querySelector('svg')).not.toBeNull();
@@ -169,7 +171,8 @@ describe('one tournament identity icon per card', () => {
           expect(icons[0].getAttribute('aria-label')).toMatch(/Tournament/);
         }
         if (entry.name === 'Rebuy And Add On') {
-          expect(icons[0].textContent).toBe('REBUY & ADD ON');
+          expect(icons[0].textContent).toBe('Rebuy + Add On');
+          expect(icons[0]).toHaveAccessibleName('Rebuy + Add On Tournament');
         }
         if (entry.name === 'Rebuy') expect(icons[0].textContent).toBe('REBUY');
         if (entry.name === 'Add On Only') expect(icons[0].textContent).toBe('ADD ON');

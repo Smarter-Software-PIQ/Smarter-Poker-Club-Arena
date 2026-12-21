@@ -27,6 +27,11 @@
  * ENTITLEMENT is decided by the engine. `playerHudRenders` is presentation only: it reads the access the
  * engine sent and nothing else.
  */
+import {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+  PLAYER_HUD_TABLE_READS_PER_MINUTE,
+} from '../../../server/src/shared/playerHudRequestBudget';
 import { hudSeatBoxFor, hudSeatBoxIdsFrom } from './hudSeatBox';
 import { __resetHudStreamHiddenForTests } from './hudStreamerHide';
 import {
@@ -62,11 +67,14 @@ export const PLAYER_HUD_MIN_REQUEST_GAP_MS = 3_000;
  * PLAYER_HUD_TABLE_READS_PER_MINUTE requests in any minute, counting the popup and own-numbers reads too;
  * the next one waits for a free slot (it is still ONE trailing read per table). The rest of the engine's 60
  * is left for the viewer's own taps. A 429 means the engine's minute is spent: nothing automatic is asked
- * again until it is over. tests/client-request-pace.law.test.ts keeps these in step with the engine.
+ * again until it is over. The numbers live once, in server/src/shared/playerHudRequestBudget.ts, and the
+ * engine computes its cap from them (2026-12-21); tests/client-request-pace.law.test.ts pins that.
  */
-export const PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE = 60;
-export const PLAYER_HUD_TABLE_READS_PER_MINUTE = 40;
-export const PLAYER_HUD_BUDGET_WINDOW_MS = 60_000;
+export {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+  PLAYER_HUD_TABLE_READS_PER_MINUTE,
+};
 /** After a table read answers 404, that table is not asked again for this long, doubling to the ceiling. */
 export const PLAYER_HUD_UNAVAILABLE_FIRST_BACKOFF_MS = 60_000;
 export const PLAYER_HUD_UNAVAILABLE_BACKOFF_MS = 10 * 60_000;

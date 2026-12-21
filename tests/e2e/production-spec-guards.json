@@ -52,10 +52,12 @@
             "src/components/table/SeatSlot.css",
             "src/components/table/SeatSlot.tsx",
             "src/hooks/useDesktopTableFit.ts",
-            "tests/e2e/support/desktopLiveTableLayout.ts"
+            "tests/e2e/support/desktopLiveTableLayout.ts",
+            "tests/e2e/support/livePortraitSources.ts"
           ],
           "guards": [
             "tests/e2e/table-proportions.spec.ts",
+            "tests/e2e/mobile-lobby-chrome.spec.ts",
             "tests/desktop-live-table-layout-after-every-publish.law.test.ts"
           ]
         }

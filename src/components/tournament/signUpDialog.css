@@ -177,6 +177,16 @@
   text-align: center;
 }
 
+.signup-note--promo {
+  color: #d4e0ef;
+}
+
+.signup-promo-link {
+  color: #45adff;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
 /* ── Value inks ──────────────────────────────────────────────────────────── */
 
 .signup-value--bounty {

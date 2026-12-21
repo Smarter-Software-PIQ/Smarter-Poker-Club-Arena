@@ -30,12 +30,19 @@ describe('Wave 13: dealHand post-rest cashout-quarantine & seat-generation fence
     expect(allocateIdx).toBeGreaterThan(dealStart);
 
     const preAllocateSlice = src.slice(dealStart, allocateIdx);
-    expect(preAllocateSlice).toContain('await this.acquireSeatBoundary()');
-    expect(preAllocateSlice).toContain('(current.seat_id ?? null) === (p.seat_id ?? null)');
-    expect(preAllocateSlice).toContain(
-      "!(typeof current.stack === 'number' && current.stack <= 0)"
-    );
-    expect(preAllocateSlice).toContain('current.leave_pending !== true');
-    expect(preAllocateSlice).toContain('!this.isCashoutOutcomeUnconfirmed(p.occupancy_id)');
+    const lock = preAllocateSlice.indexOf('await this.acquireSeatBoundary()');
+    expect(lock).toBeGreaterThan(-1);
+    expect(
+      preAllocateSlice.indexOf('players = this.revalidateDealRoster(players);')
+    ).toBeGreaterThan(lock);
+    const selector = src.indexOf('private revalidateDealRoster(');
+    expect(selector).toBeGreaterThan(-1);
+    const checks = src.slice(selector, src.indexOf('\n  }', selector));
+    expect(checks).toContain('return players.filter(');
+    expect(checks).toContain('current.occupancy_id === p.occupancy_id');
+    expect(checks).toContain('(current.seat_id ?? null) === (p.seat_id ?? null)');
+    expect(checks).toContain("!(typeof current.stack === 'number' && current.stack <= 0)");
+    expect(checks).toContain('current.leave_pending !== true');
+    expect(checks).toContain('!this.isCashoutOutcomeUnconfirmed(p.occupancy_id)');
   });
 });

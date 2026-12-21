@@ -1,0 +1,259 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  LAW: VIP & PROMO CRITICAL FINANCIAL ALERTS NEVER FIRE ON TRANSIENT
+ *       CONCURRENCY SQLSTATES, VIP SETTLEMENT LOCKS PROFILES FIRST, AND
+ *       RESOLVED-TWIN TRIGGER CLOSES RESOLVES_EVENT_IDS TWINS (2026-12-21)
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * Class hardening for the Dec 21, 2026 07:56 AM Chicago Money-Integrity
+ * Daily Summary incidents:
+ *   - vip_signup_promo_diamonds (financial_alerts 3a848879-6821-40f0-a70d-f69636201d08)
+ *   - vip_signup_promo_chips    (financial_alerts a45adff9-2bbe-4144-90b9-da4c9b663824)
+ *   - StripeVipPaymentUnconfirmed (operational_alert_events 461931)
+ *
+ * Why this database is guarded from BOTH repositories:
+ *   World Hub and Club Arena share one Supabase PostgreSQL database
+ *   (kuklfnapbkmacvwxktbh). Without a symmetric required-CI law in Club Arena,
+ *   a future Club Arena migration touching fn_ca_signup_bonus,
+ *   fn_sp_grant_promo_signup_chips, fn_sp_vip_*, vip_signup_promo_note_chips,
+ *   or b_operational_alert_resolved_twin_closes_firing could silently
+ *   reintroduce:
+ *     1. AB-BA row-lock inversion between public.vip_subscriptions and public.profiles;
+ *     2. EXCEPTION WHEN OTHERS subtransactions that swallow transient concurrency
+ *        SQLSTATEs (40P01 deadlock_detected, 40001 serialization_failure,
+ *        55P03 lock_not_available, 57014 query_canceled) into false critical
+ *        financial_alerts rows;
+ *     3. A WHEN filter on b_operational_alert_resolved_twin_closes_firing that
+ *        drops World Hub resolves_event_ids / :resolved twins; or
+ *     4. Missing cross-repo alert-producer resolution contracts for worldhub.*
+ *        operational alert sources.
+ */
+const ROOT = join(__dirname, '..');
+const MIGRATIONS_DIR = join(ROOT, 'supabase', 'migrations');
+const REGISTRY_PATH = join(
+  ROOT,
+  'docs',
+  'reliability-controller',
+  'alert-producer-resolution.json'
+);
+const LAW_CUTOFF = '20261221000000';
+
+const VIP_PROFILE_FIRST_FUNCTIONS = new Set([
+  'public.fn_sp_settle_vip_paid_invoice',
+  'public.fn_sp_vip_signup_promo_award',
+  'public.fn_sp_vip_renewal_promo_award',
+  'public.fn_sp_vip_signup_promo_claim_chips',
+  'public.fn_sp_vip_promo_payment_reversed',
+]);
+
+const PROMO_DISBURSE_FUNCTIONS = new Set([
+  'public.fn_ca_signup_bonus',
+  'public.fn_sp_grant_promo_signup_chips',
+  'public.fn_sp_vip_renewal_promo_award',
+]);
+
+const REQUIRED_TRANSIENT_SQLSTATES = ['40P01', '40001', '55P03', '57014'] as const;
+
+export function stripSqlComments(sql: string): string {
+  return sql.replace(/--[^\n]*/g, '');
+}
+
+export function extractFunctionBodies(sql: string): Array<{ name: string; body: string }> {
+  const clean = stripSqlComments(sql);
+  const out: Array<{ name: string; body: string }> = [];
+  const re =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:public|smarter_private)\.[a-z0-9_]+)\s*\([^)]*\)[\s\S]*?AS\s+(\$[a-zA-Z0-9_]*\$)([\s\S]*?)\2/gi;
+  for (const m of clean.matchAll(re)) {
+    out.push({ name: m[1].toLowerCase(), body: m[3] });
+  }
+  return out;
+}
+
+export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
+  fnName: string,
+  body: string
+): boolean {
+  const catchesWhenOthers = /EXCEPTION\s+WHEN\s+OTHERS\s+THEN/i.test(body);
+  if (!catchesWhenOthers) return false;
+  const writesCriticalFinancialAlert =
+    /INSERT\s+INTO\s+public\.financial_alerts\b/i.test(body) && /'critical'/i.test(body);
+  const isPromoDisburseProducer = PROMO_DISBURSE_FUNCTIONS.has(fnName.toLowerCase());
+  if (!writesCriticalFinancialAlert && !isPromoDisburseProducer) return false;
+  return !REQUIRED_TRANSIENT_SQLSTATES.every((code) => body.includes(`'${code}'`));
+}
+
+export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: string): boolean {
+  const normalized = fnName.toLowerCase();
+  if (!VIP_PROFILE_FIRST_FUNCTIONS.has(normalized)) return false;
+  const profileLockIdx = body.search(
+    /FROM\s+public\.profiles\b[\s\S]{0,120}?FOR\s+(?:NO\s+KEY\s+)?UPDATE/i
+  );
+  if (profileLockIdx === -1) return true;
+  const advisoryIdx = body.indexOf('vip-paid-invoice:');
+  if (advisoryIdx !== -1 && advisoryIdx < profileLockIdx) return true;
+  if (normalized !== 'public.fn_sp_vip_promo_payment_reversed') {
+    for (const target of [
+      'public.vip_subscriptions',
+      'public.vip_signup_promo_awards',
+      'public.vip_renewal_promo_awards',
+      'fn_club_membership_lock',
+    ]) {
+      const idx = body.indexOf(target);
+      if (idx !== -1 && idx < profileLockIdx) return true;
+    }
+  }
+  return false;
+}
+
+export function resolvedTwinTriggerDropsResolvesEventIds(sql: string): boolean {
+  const clean = stripSqlComments(sql);
+  const m = clean.match(
+    /CREATE\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+b_operational_alert_resolved_twin_closes_firing\b([\s\S]*?)EXECUTE\s+FUNCTION/i
+  );
+  if (!m) return false;
+  const header = m[1];
+  return !(header.includes('resolves_event_ids') && header.includes(':resolved'));
+}
+
+describe('VIP money-integrity transient SQLSTATE, lock-order, and resolved-twin hardening', () => {
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+    .sort();
+
+  it('registers every World Hub operational alert producer (including worldhub.stripe-webhook) in alert-producer-resolution.json', () => {
+    const registry = JSON.parse(readFileSync(REGISTRY_PATH, 'utf8')).sources as Record<
+      string,
+      { kind: string; via?: string; resolvers?: string[]; reason?: string }
+    >;
+    const requiredWorldHubTwinProducers = [
+      'worldhub.cron-health',
+      'worldhub.deploy-monitor',
+      'worldhub.hetzner-silence',
+      'worldhub.push-health',
+      'worldhub.scheduled-job-watch',
+      'worldhub.stripe-webhook',
+      'worldhub.text-channel',
+      'worldhub.trivia-money-watch',
+      'worldhub.trivia-questions',
+    ];
+    for (const src of requiredWorldHubTwinProducers) {
+      expect(
+        registry[src],
+        `${src} must be registered in alert-producer-resolution.json`
+      ).toBeDefined();
+      expect(registry[src].kind, `${src} must resolve via twin-event`).toBe('twin-event');
+      expect(Boolean(registry[src].via), `${src} must declare its resolver via`).toBe(true);
+    }
+    expect(registry['worldhub.stripe-webhook'].via).toContain('vip_resolve_paid_invoice_alert');
+  });
+
+  it('FAIL-BEFORE proof: catches the exact pre-fix transient-swallowing, lock-order, and trigger-filter defects', () => {
+    const preFixRenewalSql = readFileSync(
+      join(MIGRATIONS_DIR, '20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql'),
+      'utf8'
+    );
+    const preFixRenewalBodies = extractFunctionBodies(preFixRenewalSql);
+    const preFixRenewal = preFixRenewalBodies.find(
+      (f) => f.name === 'public.fn_sp_vip_renewal_promo_award'
+    );
+    expect(preFixRenewal).toBeDefined();
+    expect(
+      functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
+        preFixRenewal!.name,
+        preFixRenewal!.body
+      )
+    ).toBe(true);
+    expect(vipFunctionViolatesProfileFirstLockOrder(preFixRenewal!.name, preFixRenewal!.body)).toBe(
+      true
+    );
+
+    const preFixBonusSql = readFileSync(
+      join(MIGRATIONS_DIR, '20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql'),
+      'utf8'
+    );
+    const preFixBonus = extractFunctionBodies(preFixBonusSql).find(
+      (f) => f.name === 'public.fn_ca_signup_bonus'
+    );
+    expect(preFixBonus).toBeDefined();
+    expect(
+      functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
+        preFixBonus!.name,
+        preFixBonus!.body
+      )
+    ).toBe(true);
+
+    const preFixTriggerSql = readFileSync(
+      join(
+        MIGRATIONS_DIR,
+        '20261031191120_mirror_alert_receipts_and_resolved_twins_are_informational.sql'
+      ),
+      'utf8'
+    );
+    expect(resolvedTwinTriggerDropsResolvesEventIds(preFixTriggerSql)).toBe(true);
+  });
+
+  it('PASS-AFTER & forward migration guard: no post-2026-12-21 migration swallows transient SQLSTATEs, inverts VIP profile locks, or drops resolves_event_ids twins', () => {
+    const fixedSample = `
+      CREATE OR REPLACE FUNCTION public.fn_sp_vip_renewal_promo_award(p_user_id uuid)
+      RETURNS jsonb LANGUAGE plpgsql AS $function$
+      DECLARE v_err text; v_state text;
+      BEGIN
+        PERFORM 1 FROM public.profiles p WHERE p.id = p_user_id FOR NO KEY UPDATE;
+        PERFORM pg_advisory_xact_lock(hashtextextended('vip-paid-invoice:x', 0));
+        PERFORM 1 FROM public.vip_subscriptions s WHERE s.user_id = p_user_id;
+        BEGIN
+          PERFORM public.fn_promo_disburse();
+        EXCEPTION WHEN OTHERS THEN
+          GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+          IF v_state IN ('40P01', '40001', '55P03', '57014', '53300') THEN RAISE; END IF;
+        END;
+        INSERT INTO public.financial_alerts (severity, source) VALUES ('critical', 'vip_renewal_promo_chips');
+        RETURN '{}'::jsonb;
+      END;
+      $function$;
+      CREATE TRIGGER b_operational_alert_resolved_twin_closes_firing
+        AFTER INSERT ON public.operational_alert_events FOR EACH ROW
+        WHEN (NEW.status = 'resolved' AND (jsonb_typeof(NEW.payload -> 'resolves_event_ids') = 'array' OR NEW.event_key LIKE '%:resolved'))
+        EXECUTE FUNCTION public.fn_operational_alert_resolved_twin_closes_firing();
+    `;
+    const [parsedSample] = extractFunctionBodies(fixedSample);
+    expect(
+      functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
+        parsedSample.name,
+        parsedSample.body
+      )
+    ).toBe(false);
+    expect(vipFunctionViolatesProfileFirstLockOrder(parsedSample.name, parsedSample.body)).toBe(
+      false
+    );
+    expect(resolvedTwinTriggerDropsResolvesEventIds(fixedSample)).toBe(false);
+
+    const postCutoff = files.filter((f) => f >= LAW_CUTOFF);
+    const violations: string[] = [];
+    for (const file of postCutoff) {
+      const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+      if (resolvedTwinTriggerDropsResolvesEventIds(sql)) {
+        violations.push(
+          `${file}: b_operational_alert_resolved_twin_closes_firing drops resolves_event_ids/:resolved`
+        );
+      }
+      for (const fn of extractFunctionBodies(sql)) {
+        if (functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(fn.name, fn.body)) {
+          violations.push(
+            `${file} (${fn.name}): catches WHEN OTHERS without propagating transient SQLSTATEs (40P01, 40001, 55P03, 57014)`
+          );
+        }
+        if (vipFunctionViolatesProfileFirstLockOrder(fn.name, fn.body)) {
+          violations.push(
+            `${file} (${fn.name}): violates canonical VIP lock order (must lock public.profiles FOR NO KEY UPDATE / FOR UPDATE first)`
+          );
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+});

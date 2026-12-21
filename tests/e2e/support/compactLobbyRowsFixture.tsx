@@ -46,7 +46,13 @@ const cashEntries = games.map((game, index) =>
   })
 );
 const tournamentSpecs = [
-  { id: 'daily-main', name: 'Daily Main Event', guaranteed_prize: 20000 },
+  {
+    id: 'daily-main',
+    name: 'Daily Main Event',
+    guaranteed_prize: 20000,
+    is_rebuy: true,
+    add_on_available: true,
+  },
   {
     id: 'satellite-nightly',
     name: 'Satellite Into Nightly 20K',
@@ -72,7 +78,6 @@ const tournamentSpecs = [
     label_as_new: true,
     buy_in_amount: 0,
     is_bounty: true,
-    is_pko: true,
   },
   {
     id: 'long-free-buy',

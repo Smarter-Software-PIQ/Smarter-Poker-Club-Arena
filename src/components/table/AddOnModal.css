@@ -615,3 +615,9 @@
 .addon-console.addon-console.addon-console .addon-console__topup-btn:active {
   filter: brightness(1.12);
 }
+.addon-console.addon-console.addon-console .addon-console__promo-note {
+  margin: 0 0 6px;
+  color: var(--sd-ice);
+  font-size: 13px;
+  line-height: 1.4;
+}

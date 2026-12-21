@@ -47,9 +47,10 @@ def settings():
     }
     try:
         for line in (HOME / ".env").read_text().splitlines():
-            if "=" in line and not line.startswith("#"):
-                k, v = line.split("=", 1)
-                cfg[k.strip()] = v.strip()
+            s = line.strip()
+            if "=" in s and not s.startswith("#"):
+                k, v = s.split("=", 1)
+                cfg[k.strip()] = v.strip().strip('"').strip("'")
     except OSError:
         pass
     for k in tuple(cfg.keys()):
@@ -224,7 +225,9 @@ def main():
                     tell("LEAD WATCHER PROGRAM ERRORS", "Its health check is failing. Run install.sh; if it "
                          "continues, ask Claude and mention errors.log.")
         except subprocess.TimeoutExpired:
-            pass
+            if not quiet("told_timeout"):
+                tell("LEAD WATCHER HEALTH CHECK TIMED OUT",
+                     "The lead watcher health check hung for over 120 seconds. Check the Mac Studio or re-run install.sh.")
     STATE.write_text(json.dumps(st))
     return 0
 

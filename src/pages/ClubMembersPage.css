@@ -1508,50 +1508,6 @@
   padding: 6px 6px calc(var(--bottom-nav-clearance, 74px) + 24px);
   font-family: 'Roboto Condensed', sans-serif;
 }
-.arena-workspace.club-members-page[data-players-mode='simple'] .arena-workspace-mast {
-  min-height: 0;
-  height: clamp(90px, 26.5vw, 142px);
-  padding: 0;
-  background: #02060b;
-  border: 4px solid transparent;
-  border-image: var(--arena-row) 13 / 6px stretch;
-}
-.arena-workspace.club-members-page[data-players-mode='simple'] .arena-mast-split::before {
-  border: 0;
-  inset: -4% auto auto -1%;
-  width: min(100%, 370cqh);
-  height: 134%;
-  background: url('../components/lobby/console-art/membership-obsidian-spade.webp') center/100% 100%;
-  mask-image:
-    linear-gradient(90deg, black 70%, transparent 100%),
-    linear-gradient(180deg, transparent 3%, black 6% 70%, transparent 74%);
-  mask-composite: intersect;
-}
-.arena-workspace.club-members-page[data-players-mode='simple']
-  .arena-mast-split
-  .arena-mast-lettering {
-  margin-inline: min(29%, 110cqh) 39px;
-  top: 0;
-}
-.arena-workspace.club-members-page[data-players-mode='simple']
-  .arena-mast-split
-  .arena-mast-lettering
-  > span {
-  max-width: 100%;
-  color: #74dfff;
-  font:
-    750 10px/1.25 Inter,
-    sans-serif;
-  letter-spacing: 0.21em;
-}
-.arena-workspace.club-members-page[data-players-mode='simple'] .arena-mast-split h1 {
-  font:
-    italic 900 clamp(14px, 11cqi, 36px)/1.1 'Roboto Condensed',
-    sans-serif;
-  letter-spacing: -0.025em;
-  -webkit-text-fill-color: currentColor;
-  background: none;
-}
 .arena-workspace.club-members-page[data-players-mode='simple'] .ca-page-bar {
   margin: 5px 0;
   padding: 0;
