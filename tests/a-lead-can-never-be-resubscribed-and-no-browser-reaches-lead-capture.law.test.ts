@@ -65,6 +65,16 @@ const EXTENSION = readFileSync(
 const extension = EXTENSION.split('\n')
   .filter((l) => !l.trim().startsWith('--'))
   .join('\n');
+const AUDIT_HARDENING = readFileSync(
+  resolve(
+    ROOT,
+    'supabase/migrations/20261221131058_lead_pipeline_atomic_claims_matched_user_and_capi_hardening.sql'
+  ),
+  'utf8'
+);
+const auditHardening = AUDIT_HARDENING.split('\n')
+  .filter((l) => !l.trim().startsWith('--'))
+  .join('\n');
 const code = MIGRATION.split('\n')
   .filter((l) => !l.trim().startsWith('--'))
   .join('\n');
@@ -78,8 +88,11 @@ function fnBody(name: string, src = code): string {
 
 const CALLABLE = ['fn_lead_capture_upsert', 'fn_lead_capture_unsubscribe', 'fn_lead_capture_stats'];
 const ALL_EDGE_CALLABLE = [
-  ...CALLABLE,
+  'fn_lead_capture_upsert_v2',
+  'fn_lead_capture_unsubscribe',
+  'fn_lead_capture_stats',
   'fn_lead_capture_welcome_claim',
+  'fn_lead_capture_welcome_unclaim',
   'fn_lead_capture_bounce',
   'fn_lead_capture_day_status',
   'fn_lead_capture_followup_due',
@@ -153,7 +166,7 @@ describe('lead capture law', () => {
   it('the Edge Function reads only the database URL and calls only the lead-capture functions', () => {
     const envReads = [...EDGE.matchAll(/Deno\.env\.get\('([A-Z_]+)'\)/g)].map((m) => m[1]);
     expect(envReads).toEqual(['SUPABASE_DB_URL']);
-    const called = [...EDGE.matchAll(/select\s+([a-z_.]+)\(/g)].map((m) => m[1]).sort();
+    const called = [...EDGE.matchAll(/select\s+([a-z0-9_.]+)\(/g)].map((m) => m[1]).sort();
     expect(called).toEqual(ALL_EDGE_CALLABLE.map((f) => `smarter_private.${f}`).sort());
     expect(EDGE).not.toMatch(/\b(insert into|update\s+\w+\s+set|delete from)\b/i);
   });
@@ -322,5 +335,26 @@ for p in [pathlib.Path(a) for a in sys.argv[1:]]:
         stdio: 'pipe',
       }
     );
+  });
+
+  it('the 2026-12-21 forensic hardening migration pins atomic advisory locks, ON CONFLICT DO UPDATE opt-outs, matched_user_id, lifetime VIP, u.deleted_at, phone-only intake, KingsClubJoined receipts, and Edge Function v3 null/empty guards', () => {
+    expect(auditHardening).not.toMatch(
+      /grant\s+execute[^;]*to\s+[^;]*(anon|authenticated|public)/i
+    );
+    expect(auditHardening).toMatch(/ALTER COLUMN email_sha256 DROP NOT NULL/i);
+    expect(auditHardening).toMatch(/KingsClubJoined/);
+    expect(auditHardening).toMatch(/pg_advisory_xact_lock\(hashtext\('lead_welcome_id:'/);
+    expect(auditHardening).toMatch(
+      /on conflict \(email\) do update set[\s\S]*is_active\s*=\s*false/i
+    );
+    expect(auditHardening).toMatch(/p\.vip_tier = 'lifetime'/);
+    expect(auditHardening).toMatch(/u\.deleted_at is null/);
+    expect(auditHardening).toMatch(/u\.id = coalesce\(lc\.matched_user_id, mi\.matched_user_id\)/);
+    expect(auditHardening).toMatch(/max\(last_used_at\) filter \(where revoked_at is null\)/);
+    expect(auditHardening).toMatch(/fn_lead_capture_welcome_unclaim/);
+    expect(auditHardening).toMatch(/fn_service_lead_welcome_unclaim/);
+    expect(auditHardening).toMatch(/fn_service_lead_eligibility_check/);
+    expect(EDGE).toContain('Array.isArray(parsed)');
+    expect(EDGE).toContain('trimmed.length > 0 ? trimmed : null');
   });
 });
