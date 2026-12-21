@@ -4,7 +4,7 @@
  * resumes, the cells of a table as one number each, the per-cell error (by person with the one-player-share rule, or
  * by hand), the cell-by-cell reproduction, and a refit that never writes under server/. Offline only: no database.
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
