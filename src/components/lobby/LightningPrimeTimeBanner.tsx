@@ -23,6 +23,7 @@ import { titleCase } from '../../utils/titleCase';
 import {
   PRIME_TIME_CLOSED,
   fetchLightningPrimeTime,
+  isLightningClubUuid,
   nextPrimeTimePollMs,
   primeTimeBannerGames,
   primeTimeCountLine,
@@ -52,7 +53,7 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
   useEffect(() => {
     let live = true;
     setState(PRIME_TIME_CLOSED);
-    if (!clubId) return undefined;
+    if (!isLightningClubUuid(clubId)) return undefined;
     const read = async () => {
       const next = await fetchLightningPrimeTime(clubId);
       if (!live) return;

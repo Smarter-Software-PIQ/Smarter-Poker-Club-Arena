@@ -6497,7 +6497,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
-            clubId={clubId}
+            clubId={club.id}
             onJoin={(gameId) => {
               haptic.medium();
               // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.

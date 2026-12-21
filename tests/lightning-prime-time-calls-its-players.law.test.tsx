@@ -169,15 +169,26 @@ describe('the banner shows only what the server says is running, 17:00 to 23:00'
     expect(nextPrimeTimePollMs(soon, NOW)).toBe(PRIME_TIME_MIN_POLL_MS);
   });
 
-  it('renders the live counts with one-tap join, and nothing when the server says closed', async () => {
+  it('renders the live counts with one-tap join, and nothing when the server says closed or clubId is a non-UUID slug', async () => {
+    const CLUB_UUID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
     vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     rpc.mockResolvedValue({ data: OPEN, error: null });
     const onJoin = vi.fn();
-    render(<LightningPrimeTimeBanner clubId="club-1" onJoin={onJoin} />);
+
+    // A URL slug like "kings-club" must NEVER hit fn_lightning_prime_time_lobby (22P02).
+    const slugRender = render(<LightningPrimeTimeBanner clubId="kings-club" onJoin={onJoin} />);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: 'club-1' });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(slugRender.container.innerHTML).toBe('');
+    cleanup();
+
+    render(<LightningPrimeTimeBanner clubId={CLUB_UUID} onJoin={onJoin} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_prime_time_lobby', { p_club_id: CLUB_UUID });
     const joins = screen.getAllByTestId('lightning-prime-time-join');
     expect(joins).toHaveLength(2);
     expect(joins[0].getAttribute('aria-label')).toBe(
@@ -191,18 +202,19 @@ describe('the banner shows only what the server says is running, 17:00 to 23:00'
     cleanup();
 
     rpc.mockResolvedValue({ data: { in_window: false, games: [] }, error: null });
-    const { container } = render(<LightningPrimeTimeBanner clubId="club-1" onJoin={onJoin} />);
+    const { container } = render(<LightningPrimeTimeBanner clubId={CLUB_UUID} onJoin={onJoin} />);
     await act(async () => {
       await Promise.resolve();
     });
     expect(container.innerHTML).toBe('');
   });
 
-  it('the lobby renders it and joins through the Lightning door', () => {
+  it('the lobby passes the resolved club UUID (club.id, never the URL slug clubId) and joins through the Lightning door', () => {
     expect(LOBBY).toContain(
       "import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';"
     );
-    expect(LOBBY).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
+    expect(LOBBY).toMatch(/<LightningPrimeTimeBanner\s+clubId=\{club\.id\}/);
+    expect(LOBBY).not.toMatch(/<LightningPrimeTimeBanner\s+clubId=\{clubId\}/);
     expect(LOBBY).toMatch(
       /onJoin=\{\(gameId\) => \{[\s\S]{0,300}navigate\(lightningJoinRoute\(gameId\)\);/
     );

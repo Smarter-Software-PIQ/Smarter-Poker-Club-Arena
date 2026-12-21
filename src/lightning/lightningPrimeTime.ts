@@ -108,9 +108,18 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
 }
 
+const CLUB_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** fn_lightning_prime_time_lobby takes p_club_id uuid; slugs like "kings-club" always 22P02. */
+export function isLightningClubUuid(value: unknown): value is string {
+  return typeof value === 'string' && CLUB_UUID_RE.test(value.trim());
+}
+
 export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTimeState> {
+  if (!isLightningClubUuid(clubId)) return PRIME_TIME_CLOSED;
   const { data, error } = await supabase.rpc('fn_lightning_prime_time_lobby', {
-    p_club_id: clubId,
+    p_club_id: clubId.trim(),
   });
   if (error) {
     reportError(error, 'lightningPrimeTime.fetch');
