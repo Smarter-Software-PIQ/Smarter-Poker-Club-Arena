@@ -30673,8 +30673,14 @@ export class HorseLogic {
                       opts.phase13EvidenceMode && !teleLive ? () => 0 : () => performance.now()
                     )
                   : null;
+              // slow24 (2026-12-20): the 4 ms clock is reached ONLY by a shadow receipt. A tournament decision is
+              // admitted shadow by horsePhase13AdmittedMode whatever the caller or authority says, so live the stop
+              // changes the receipt (utilityOwner phase7_unavailable, record field cs) and never the action. An
+              // offline candidate (the only way a tournament receipt can act here) runs to completion, as evidence
+              // mode does, so no machine-load clock can ever pick a tournament action through this arbiter.
+              // Law: aTournamentPhase13ClockNeverDecides.law.test.ts.
               input.withinBudget =
-                opts.phase13EvidenceMode && !teleLive
+                (opts.phase13EvidenceMode && !teleLive) || jointPolicy.receipt.mode !== 'shadow'
                   ? () => true
                   : () => performance.now() - utilityStarted < 4;
               if (phase13WorkMeter) input.withinBudget = phase13WorkMeter.withinBudget;
