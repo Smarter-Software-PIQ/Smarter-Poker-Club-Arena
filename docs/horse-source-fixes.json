@@ -13,7 +13,8 @@
         "server/src/engine/HorseOmahaFacingBetEvShownField.ts",
         "server/src/engine/HorsePlo6FacingBetPricedV2.ts",
         "server/src/engine/HorsePlo6MultiwayTurnField.ts",
-        "server/src/engine/HorsePlo6RiverDefence.ts"
+        "server/src/engine/HorsePlo6RiverDefence.ts",
+        "server/src/engine/HorsePlo6RiverShownRange.ts"
       ],
       "options": [
         "omahaFlopFacingBetEv",
