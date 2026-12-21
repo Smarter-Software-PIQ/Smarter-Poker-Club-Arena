@@ -21,6 +21,8 @@ import { describe, expect, it } from 'vitest';
 import { ENGINE_BETWEEN_HANDS_BUDGET_MS } from '../../config/handCompletionSpec.js';
 import {
   EventDatabaseBulkhead,
+  classifyEventDbOutcome,
+  type EventDbOutcome,
   type EventDbPermit,
   type EventDbPriority,
 } from './eventDatabaseBulkhead.js';
@@ -37,7 +39,10 @@ const EVENTS = 6;
 const PRIORITIES: EventDbPriority[] = ['high', 'midhand', 'high', 'normal', 'high', 'midhand'];
 const WARM_UP_MS = 3_000;
 
-async function replay(minute: Array<[number, number, number]>, transitHeadroom?: number) {
+async function replay(
+  minute: Array<[number, number, number]>,
+  { transitHeadroom, mixTiers = false }: { transitHeadroom?: number; mixTiers?: boolean } = {}
+) {
   let clock = 0;
   const bulkhead = new EventDatabaseBulkhead({
     now: () => clock,
@@ -45,19 +50,27 @@ async function replay(minute: Array<[number, number, number]>, transitHeadroom?:
     log: () => {},
     ...(transitHeadroom === undefined ? {} : { transitHeadroom }),
   });
-  const out = new Set<{ permit: EventDbPermit; answeredAt: number }>();
+  const out = new Set<{ permit: EventDbPermit; answeredAt: number; outcome: EventDbOutcome }>();
   const highWaits: number[] = [];
+  const served = Array.from({ length: EVENTS }, () => new Set<EventDbPriority>());
+  let completed = 0;
+  let slowReplies = 0;
   let seq = 0;
   const flush = async () => {
     for (let i = 0; i < 4; i++) await Promise.resolve();
   };
   const buckets = new Map(minute.map(([at, n, svc]) => [at, { n, svc }]));
-  const end = minute[minute.length - 1]![0] + 1_000;
-  for (clock = 0; clock <= end; clock++) {
+  // Count every reply before shutdown can bypass a blocked queue. The last
+  // bucket can itself have a service time above one second.
+  const expected = minute.reduce((sum, [, n]) => sum + n, 0);
+  const end = minute[minute.length - 1]![0] + 10_000;
+  for (clock = 0; clock <= end && completed < expected; clock++) {
     for (const call of [...out]) {
       if (call.answeredAt <= clock) {
         out.delete(call);
-        bulkhead.release(call.permit, 'ok');
+        completed++;
+        if (call.outcome === 'slow') slowReplies++;
+        bulkhead.release(call.permit, call.outcome);
       }
     }
     await flush();
@@ -65,11 +78,23 @@ async function replay(minute: Array<[number, number, number]>, transitHeadroom?:
     for (let i = 0; bucket && i < bucket.n; i++) {
       const n = seq++;
       const priority = PRIORITIES[n % PRIORITIES.length]!;
+      // Keep the original replay as a control. Rotating the starting event
+      // each cycle lets all three tiers contend within each tournament.
+      const event = (n + (mixTiers ? Math.floor(n / PRIORITIES.length) : 0)) % EVENTS;
       const askedAt = clock;
       const service = Math.max(1, bucket.svc);
-      const send = (permit: EventDbPermit) =>
-        out.add({ permit, answeredAt: clock + TRANSIT_MS + service });
-      const admitted = bulkhead.acquire(`event-${n % EVENTS}`, undefined, priority);
+      const send = (permit: EventDbPermit) => {
+        served[event]!.add(priority);
+        const elapsedMs = TRANSIT_MS + service;
+        // The trace has timings but no status codes. A successful reply
+        // still carries slow-call feedback when the round trip exceeds 2s.
+        out.add({
+          permit,
+          answeredAt: clock + elapsedMs,
+          outcome: classifyEventDbOutcome(200, undefined, elapsedMs),
+        });
+      };
+      const admitted = bulkhead.acquire(`event-${event}`, undefined, priority);
       if (admitted instanceof Promise) {
         void admitted.then((permit) => {
           if (priority === 'high' && askedAt >= WARM_UP_MS) highWaits.push(clock - askedAt);
@@ -82,8 +107,17 @@ async function replay(minute: Array<[number, number, number]>, transitHeadroom?:
     }
     await flush();
   }
+  expect(seq).toBe(expected);
+  expect(completed).toBe(expected);
+  expect(out.size).toBe(0);
+  expect(bulkhead.snapshot()).toMatchObject({
+    totalInFlight: 0,
+    parkedByPriority: { high: 0, midhand: 0, normal: 0, rebuy: 0 },
+  });
   bulkhead.openForShutdown();
   return {
+    served,
+    slowReplies,
     highCalls: highWaits.length,
     highParked: highWaits.filter((w) => w > 0).length,
     highOverBudget: highWaits.filter((w) => w > ENGINE_BETWEEN_HANDS_BUDGET_MS).length,
@@ -106,9 +140,25 @@ describe('a real evening replays through the bulkhead', () => {
     });
   }
 
+  it('drains the slowest recorded service time even in the final bucket', async () => {
+    const slowest = Math.max(...trace.minutes.flat().map(([, , service]) => service));
+    const run = await replay([[0, EVENTS, slowest]]);
+    expect(run.slowReplies).toBe(EVENTS);
+  });
+
+  it('admits all three priority tiers within each event on the same evening', async () => {
+    for (const minute of trace.minutes) {
+      const run = await replay(minute, { mixTiers: true });
+      for (const tiers of run.served) expect(tiers).toEqual(new Set(PRIORITIES));
+      expect(run.highCalls).toBeGreaterThan(500);
+      expect(run.highOverBudget).toBe(0);
+    }
+  });
+
   it('the same evening under the plain in-flight count parks between-hands calls (the control)', async () => {
     let parked = 0;
-    for (const minute of trace.minutes) parked += (await replay(minute, 1)).highParked;
+    for (const minute of trace.minutes)
+      parked += (await replay(minute, { transitHeadroom: 1 })).highParked;
     expect(parked).toBeGreaterThan(100);
   });
 });
