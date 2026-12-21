@@ -2,7 +2,7 @@
  * NEEDS YOUR ATTENTION (4) - DATABASE ROOT-CAUSE FIXES AND HARDENING (2026-12-21)
  *
  * Pins the authoritative SQL fixes and cross-migration invariants for
- * `20261221140208_attention_four_orphaned_checks_digest_proof_and_test_week_winddown.sql`:
+ * `20261221140208_attention4_orphans_digest_proof_test_week_winddown.sql`:
  *
  *  1. `public.fn_ca_orphaned_checks()` excludes per-user and per-operation
  *     interactive RPC doors (`p_user`, `p_operation`) while keeping all real
@@ -32,8 +32,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase/migrations');
-const FIX_FILE =
-  '20261221140208_attention_four_orphaned_checks_digest_proof_and_test_week_winddown.sql';
+const FIX_FILE = '20261221140208_attention4_orphans_digest_proof_test_week_winddown.sql';
 const sql = readFileSync(join(MIG_DIR, FIX_FILE), 'utf8');
 
 function newestMigrationMatching(

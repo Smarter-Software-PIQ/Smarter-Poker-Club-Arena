@@ -19,7 +19,7 @@
      - Delivery route: Protected squash merge -> `publish-club-arena.yml` -> Hetzner static publish (`ca-static.smarter.poker/build-info.json` + `smarter.poker/hub/club-arena/build-info.json`) -> `post-deploy-e2e.yml` & `desktop-table-layout-proof`.
   2. **Club Arena Database & Digest Proof (`ca-db`)**:
      - Branch: `agent/agy-2fdc3b56/fix/digest-attention-db-root-causes-20261221` (base `4cbbab648ea`)
-     - Migration: `supabase/migrations/20261221140208_attention_four_orphaned_checks_digest_proof_and_test_week_winddown.sql`
+     - Migration: `supabase/migrations/20261221140208_attention4_orphans_digest_proof_test_week_winddown.sql`
      - Delivery route: Protected squash merge -> `Dispatch Merged Migrations` -> `Apply Merged Migration` -> `-- @live-proof:` + live Supabase readback.
   3. **World Hub Cross-Repo Orphaned-Check Law (`wh`)**:
      - Branch: `agent/agy-2fdc3b56/fix/digest-room-health-and-rpc-law-20261221` (base `f069b03f901`)

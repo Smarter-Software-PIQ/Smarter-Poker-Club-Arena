@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Disposable PostgreSQL 17 red-before / green-after proof for
-20261221140208_attention_four_orphaned_checks_digest_proof_and_test_week_winddown.sql.
+20261221140208_attention4_orphans_digest_proof_test_week_winddown.sql.
 
 Proves on a real PostgreSQL 17 engine against exact live preimage MD5s:
   1. Orphaned checks (drift 6d2f6169-6678-4af3-a671-75290f3cff6d):
@@ -39,7 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MIG_1212 = ROOT / "supabase/migrations/20261212160015_interactive_doors_and_commander_rpcs_are_not_unrun_checks.sql"
-MIG_NEW = ROOT / "supabase/migrations/20261221140208_attention_four_orphaned_checks_digest_proof_and_test_week_winddown.sql"
+MIG_NEW = ROOT / "supabase/migrations/20261221140208_attention4_orphans_digest_proof_test_week_winddown.sql"
 MIG_TEST_WEEK_PRE = ROOT / "supabase/migrations/20261212172402_commander_test_week_20261212_varied_runner.sql"
 
 
