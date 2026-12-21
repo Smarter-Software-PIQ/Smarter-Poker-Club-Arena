@@ -18,6 +18,7 @@ import {
 import { titleCase } from '../../utils/titleCase';
 import { withClubContext } from '../../utils/clubScopedPath';
 import { applyClubScope } from '../../utils/clubScope';
+import { BANKROLL_CHALLENGE } from '../../config/bankrollChallengeRules';
 
 interface EventRow extends TournamentEntryWindowRow {
   id: string;
@@ -229,8 +230,41 @@ export default function ClubPromotions({
           Club Trivia Freerolls<small>Private 5-Minute Games</small>
         </a>
       )}
+      <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
+        Daily Bonus
+        <small>Claim Your Daily Streak Reward, Milestone Chests And 10-Day Bonus Spin</small>
+      </button>
       <button type="button" onClick={() => navigate(withClubContext('/challenges', clubId))}>
         Daily Challenges
+        <small>Complete Daily, Weekly And Monthly Missions For Rewards</small>
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate(withClubContext('/bankroll-challenge', clubId))}
+      >
+        {BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge
+        <small>
+          Turn {BANKROLL_CHALLENGE.startAmount} Signup Chips Into{' '}
+          {BANKROLL_CHALLENGE.targetAmount.toLocaleString()} Within{' '}
+          {BANKROLL_CHALLENGE.timeLimitDays} Days For A{' '}
+          {BANKROLL_CHALLENGE.bonusAmount.toLocaleString()} Chip Bonus
+        </small>
+      </button>
+      <button type="button" onClick={() => navigate(path + '/jackpot')}>
+        Bad Beat Jackpot
+        <small>View Live Jackpot Pool, Qualifying Hands And Recent Winners</small>
+      </button>
+      <button type="button" onClick={() => navigate(withClubContext('/rakeback', clubId))}>
+        Weekly Rakeback
+        <small>Track And Claim Your Weekly Rakeback Rewards</small>
+      </button>
+      <button type="button" onClick={() => navigate(withClubContext('/achievements', clubId))}>
+        Achievements &amp; Badges
+        <small>Unlock Milestone Badges, Streaks And Rewards</small>
+      </button>
+      <button type="button" onClick={() => navigate(withClubContext('/leaderboard', clubId))}>
+        Leaderboards
+        <small>Compete In Club And Arena Rankings</small>
       </button>
     </section>
   );

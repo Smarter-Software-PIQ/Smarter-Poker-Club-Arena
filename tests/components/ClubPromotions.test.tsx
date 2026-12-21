@@ -73,6 +73,13 @@ it('claims only the server selection and rechecks used rewards', async () => {
   expect(await screen.findByText('Free Diamond Spin')).toBeTruthy();
   expect(screen.getByText('Get 500 Diamonds')).toBeTruthy();
   expect(screen.getByText(/First Month.*25 Chips/)).toBeTruthy();
+  expect(screen.getByText('Daily Bonus')).toBeTruthy();
+  expect(screen.getByText('Daily Challenges')).toBeTruthy();
+  expect(screen.getByText(/25 To 1K Bankroll Challenge/)).toBeTruthy();
+  expect(screen.getByText('Bad Beat Jackpot')).toBeTruthy();
+  expect(screen.getByText('Weekly Rakeback')).toBeTruthy();
+  expect(screen.getByText('Achievements & Badges')).toBeTruthy();
+  expect(screen.getByText('Leaderboards')).toBeTruthy();
   fireEvent.click(screen.getByText('Refer A Friend'));
   expect(invite).toHaveBeenCalledOnce();
   mock.used = true;
