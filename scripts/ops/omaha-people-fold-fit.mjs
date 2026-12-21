@@ -70,7 +70,7 @@ const STREETS = ['preflop', 'flop', 'turn', 'river'];
 const WAGER_ACTS = new Set(['bet', 'raise', 'all_in', 'allin']);
 const sizeOf = (f) => (f < 0.4 ? 'a<40' : f < 0.7 ? 'b40-70' : f <= 1.1 ? 'c70-110' : 'd>110');
 
-function decisionsOf(h) {
+export function decisionsOf(h) {
   const pl = h.pl ?? [];
   const uidOf = new Map(pl.map((p) => [Number(p[0]), p[1]]));
   const level = { preflop: 0, flop: 0, turn: 0, river: 0 };
@@ -133,6 +133,38 @@ export function lineOf(d, prev, u) {
   return last === null ? 'chk' : last === u ? 'agg' : 'vsAgg';
 }
 
+/**
+ * The people answers of one hand's decisions (decisionsOf): per street (turn, river) the first wager of a heads-up
+ * street with nothing to call before it, and the answer of the other player when that player is a PERSON (not in
+ * `horses`, and the answer not made by the Horse policy). { street, u, line, size, fold, raise, eq } each. Exported
+ * for scripts/ops/horse-measured-table-drift-lib.mjs (stale24, 2026-12-20), which re-reads this table's cells on
+ * recent hands with each answering person counted once; the fit below files exactly these answers.
+ */
+export function peopleFoldAnswersOf(d, horses) {
+  const out = [];
+  for (const st of ['turn', 'river']) {
+    const sd = d.filter((x) => x.street === st);
+    const prev = STREETS[STREETS.indexOf(st) - 1];
+    const i = sd.findIndex((x) => x.raise);
+    if (i < 0) continue;
+    const b = sd[i];
+    if (b.streetLevel !== 0 || b.live !== 2 || !(b.pot > 0) || !(b.amt > 0)) continue;
+    const r = sd[i + 1];
+    // people only: a responder in the Horse list, or an answer the Horse policy made, never enters a cell
+    if (!r || r.u === b.u || horses.has(r.u) || r.origin === 'horse_policy') continue;
+    out.push({
+      street: st,
+      u: r.u,
+      line: lineOf(d, prev, b.u),
+      size: sizeOf(b.amt / b.pot),
+      fold: r.act === 'fold' ? 1 : 0,
+      raise: r.raise ? 1 : 0,
+      eq: b.amt / (b.pot + b.amt),
+    });
+  }
+  return out;
+}
+
 async function main() {
   if (argv[0] !== 'fit') {
     console.error('usage: fit --in <dir> --horses <json> --out <json> --version <label>');
@@ -184,23 +216,9 @@ async function main() {
       const t = String(h.created_at);
       if (!from || t < from) from = t;
       if (!to || t > to) to = t;
-      for (const st of ['turn', 'river']) {
-        const sd = d.filter((x) => x.street === st);
-        const prev = STREETS[STREETS.indexOf(st) - 1];
-        const i = sd.findIndex((x) => x.raise);
-        if (i < 0) continue;
-        const b = sd[i];
-        if (b.streetLevel !== 0 || b.live !== 2 || !(b.pot > 0) || !(b.amt > 0)) continue;
-        const r = sd[i + 1];
-        // people only: a responder in the Horse list, or an answer the Horse policy made, never enters a cell
-        if (!r || r.u === b.u || HORSE.has(r.u) || r.origin === 'horse_policy') continue;
-        const line = lineOf(d, prev, b.u);
-        const ratio = b.amt / b.pot;
-        const fold = r.act === 'fold' ? 1 : 0;
-        const raise = r.raise ? 1 : 0;
-        const eq = b.amt / (b.pot + b.amt);
-        add(`${v}|${st}|all|${sizeOf(ratio)}`, fold, raise, eq, r.u);
-        add(`${v}|${st}|${line}|${sizeOf(ratio)}`, fold, raise, eq, r.u);
+      for (const x of peopleFoldAnswersOf(d, HORSE)) {
+        add(`${v}|${x.street}|all|${x.size}`, x.fold, x.raise, x.eq, x.u);
+        add(`${v}|${x.street}|${x.line}|${x.size}`, x.fold, x.raise, x.eq, x.u);
       }
     }
   }

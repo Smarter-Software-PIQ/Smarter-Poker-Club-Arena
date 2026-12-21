@@ -1,0 +1,21 @@
+---
+group: Process Defects Found On The Way
+options: []
+kind: process
+guards:
+  [
+    tests/a-measured-table-declares-its-fit-window.law.test.ts,
+    tests/a-table-older-than-its-play-needs-an-acknowledgement.law.test.ts,
+    tests/unit/horseMeasuredTableDrift.test.ts,
+  ]
+---
+
+### A measured table goes stale when the play it measures changes (PLO lead-24 worker stale24, 2026-12-20)
+
+- Symptom: the calibrated PLO6 river table (plo6cal24, Dec 20) failed its held-out gate PESSIMISTIC: fitted Nov 1 - Dec 13 and tested on Dec 14-20 (2,070 priced wagers, 215 bettors), predicted minus actual -0.040 +/- 0.009 (limit 0.033); the largest size class -0.084 +/- 0.019. The Horses were winning more than the table said.
+- Why: the fit window was two regimes. In the week of Nov 1 (1,844 rows, 42% of the fit) the facing Horse won 0.151 of river wagers and bettors bluffed (beaten by more than half of holdings) 0.044 of them; since Nov 29 the Horse wins 0.25-0.26 and bettors bluff 0.17-0.18, stable week to week. Between the two the switch audit records about 100 Omaha option changes (Nov 15 - Dec 1; river bluff and bet-prior options on Nov 27-28). About 95% of the bettors pooled in these PLO6 tables are Horses (#13843's table: 7,056 of 7,387 wagers), so a Horse release that changes river betting changes what the table measures. The same holds for every measured table whose rows are Horse play (pooled, Horse-own, or people answering Horse wagers): it is a picture of the play in its fit window, and nothing re-read it after it shipped. No table recorded its window or whose play it measured in a form a check could read; 22 of the 64 tables the engine reads record no window at all.
+- Measured on Dec 7-20 hands (each player counted once; stale24 LOG): the live `omahaRiverBluffIsPricedOnRangeAdvantage` prices on `HorseOmahaOpeningBluffRangeTables.json`, whose Horse-own range cells (`heroCells`, fitted Nov 19-26, before the river options of Nov 27-28) drifted in 22 of 137 judged cells (e.g. PLO4 river out of position after his own turn wager: weak share 0.708 -> 0.625 over 4,799 shown hands). #13843's PLO6 table (fitted Nov 1 - Dec 20) blends the regimes: bettors' bluff share Nov 1-14 0.077 +/- 0.022 against Dec 7-20 0.177 +/- 0.021 (+3.3 SE; the largest size 0.044 -> 0.295, +4.2 SE). People-answer tables (people's folds) mostly held (1 drifted cell of 13 judged in each NLH table; Omaha too thin to judge most cells).
+- Rule: a measured table priced against what bettors do is (1) declared with its fit window, whose play it measures and the options whose changes change that play; (2) re-read for drift weekly and at every Horse release that changes the play it measures; (3) refitted on a rolling window (the newest weeks after the last change to that play), never a fixed window that straddles a change; (4) an option does not go on, on_shadow or shadow on a table fitted before the newest change to its play without a stated acknowledgement after a drift read.
+- Fix: `docs/horse-measured-tables.json` records every existing table (options, whose, measures, fitWindow or unknown with the reason, horseShare, playChangedBy, drift adapter), frozen; a NEW table is declared in its option declaration (`measuredTables`, `server/src/engine/horseOptions/HorseOptionDeclarations.ts`). `scripts/ops/horse-measured-table-drift.mjs` re-reads a table's cells on recent hands (exit 0 / 10 / 11 / 12 / 14). The switch's preflight check 11c (`STALE_TABLE_NOT_ACKNOWLEDGED`) warns and refuses until `--ack-stale-table <table>`.
+- Guard: `a-measured-table-declares-its-fit-window` (every table the engine imports or the reference decision sources name has a valid record; the frozen list's hash is pinned; a new undeclared table fails), `a-table-older-than-its-play-needs-an-acknowledgement` (11c refuses shadow / on_shadow / on, admits with the acknowledgement, exempts off and a rollback), `horseMeasuredTableDrift` (clustered errors, verdicts, exit codes, adapters).
+- Gap (open): the drift read is automated for four people-answer fold tables; the range tables, the people prior group, the PLO6 shown-hand table and the tournament jam tables were read by re-running their own generators on the window (stale24 LOG), not by the script. Rolling refits are not built: each stale table's refit is a new build with its own bars.
