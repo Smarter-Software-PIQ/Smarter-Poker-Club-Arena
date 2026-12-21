@@ -4,13 +4,17 @@ import { it, expect, vi, afterEach } from 'vitest';
 import ClubPromotions, { openFreeroll } from '../../src/components/lobby/ClubPromotions';
 import { readFileSync } from 'node:fs';
 
-const mock = vi.hoisted(() => ({ rpc: vi.fn(), used: false, verified: false }));
+const mock = vi.hoisted(() => ({ rpc: vi.fn(), used: false, verified: false, missing: false }));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     rpc: mock.rpc,
     from: () => ({
       select: () => ({
-        eq: () => ({ single: async () => ({ data: { phone_verified: mock.verified } }) }),
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: mock.missing ? null : { phone_verified: mock.verified },
+          }),
+        }),
       }),
     }),
   },
@@ -104,4 +108,26 @@ it('binds the payout to a fresh Midway attribution and independent identity rece
     'u.created_at >= c.launched_at',
   ])
     expect(sql).toContain(rule);
+});
+it('does not promise a phone reward when the account profile is missing', async () => {
+  mock.missing = true;
+  mock.verified = false;
+  mock.rpc.mockResolvedValue({ data: { offered: false } });
+  render(
+    <MemoryRouter>
+      <ClubPromotions
+        clubId="club"
+        userId="missing"
+        triviaHref={null}
+        onInvite={vi.fn()}
+        tournaments={[]}
+        onTournament={vi.fn()}
+      />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByText('Club Promotions'));
+  expect(await screen.findByText('Retry Unavailable Offers')).toBeTruthy();
+  expect(screen.queryByText('Get 500 Diamonds')).toBeNull();
+  expect(screen.queryByText(/Earn 10 Chips/)).toBeNull();
+  mock.missing = false;
 });

@@ -53,7 +53,7 @@ async function offers(clubId: string, userId: string) {
   const [profile, referral, state, welcome, bonus] = await Promise.allSettled([
     IS_NATIVE_BUILD
       ? null
-      : supabase.from('profiles').select('phone_verified').eq('id', userId).single(),
+      : supabase.from('profiles').select('phone_verified').eq('id', userId).maybeSingle(),
     supabase.rpc('fn_ca_promo_referral', { p_club_id: clubId, p_attribution_id: null }),
     wheel.then((w) => w.getStateV2(clubId)),
     wheel.then((w) => w.welcomeState(clubId)),
