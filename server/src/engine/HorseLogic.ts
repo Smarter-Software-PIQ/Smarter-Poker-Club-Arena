@@ -1531,6 +1531,13 @@ import {
   reshoveOwns,
   reshoveUnpricedOfLastDecision,
 } from './HorseHoldemTournamentShortStackReshove.js';
+import {
+  clearReshoveOcPending,
+  holdemShortStackReshoveOverCallsReference,
+  reshoveOcOfLastDecision,
+  reshoveOcOwns,
+  reshoveOcUnpricedOfLastDecision,
+} from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -15151,6 +15158,74 @@ export function commitUnderPotCall(
 }
 
 /**
+ * holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF; HorseHoldemTournamentShortStackReshoveOverCalls,
+ * lead-24 reshove22): the successor of holdemTournamentShortStackReshoveIsPricedOnEveryAnswer, the same node and canonical
+ * every-answer logic and bounty stand-down, priced on its own measured tables with over-calls (up to three callers, side
+ * pots). Run by holdemShortStackReshoveFinal ahead of both predecessors where its switch is on; fires its own receipts.
+ */
+function holdemShortStackReshoveOverCallsFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  const tele = telemetryOn(opts);
+  const t = trustedTournamentContext(gs);
+  const out = holdemShortStackReshoveOverCallsReference(decision, player, gs, opts, {
+    inScope:
+      holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)) &&
+      t !== undefined &&
+      t.satellite !== true,
+    bountyEvent:
+      gs.tournament?.isPko === true ||
+      gs.tournament?.isBounty === true ||
+      gs.tournament?.isMysteryBounty === true ||
+      (gs.tournament?.bountyFactor ?? 0) > 0,
+    bountyPricedElsewhere: holdemBountyPriceOptionOn(opts),
+    pairwiseFactor: (opponent, risk) =>
+      withOpponentPrizeEquity(true, () =>
+        opponentPayJumpFactor(
+          gs,
+          player.user_id,
+          player.stack + player.bet,
+          { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+          risk
+        )
+      ),
+  });
+  const rs = reshoveOcOfLastDecision();
+  const why = reshoveOcUnpricedOfLastDecision();
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'unpriced') noteFire('holdem_tournament_reshove_oc_unpriced_seen');
+    if (why === 'bounty_stand_down')
+      noteFire('holdem_tournament_reshove_oc_bounty_stand_down_seen');
+    if (rs) {
+      noteFire('holdem_tournament_reshove_oc_priced_seen');
+      if (rs.bubble > 1) noteFire('holdem_tournament_reshove_oc_prize_zone_seen');
+      if (!rs.changed) noteFire('holdem_tournament_reshove_oc_kept_seen');
+      if (rs.changed && (rs.off === 'raise' || rs.off === 'other'))
+        noteFire('holdem_tournament_reshove_oc_replaced_raise_seen');
+    }
+    if (rs?.changed === true && out !== decision) {
+      if (rs.shape === 'fold') noteFire('holdem_tournament_reshove_oc_fold');
+      else if (rs.shape === 'call') noteFire('holdem_tournament_reshove_oc_call');
+      else noteFire('holdem_tournament_reshove_oc_all_in');
+      noteDecisionRuleReceipt(
+        rs.shape === 'fold'
+          ? 'holdem_tournament_reshove_oc_fold'
+          : rs.shape === 'call'
+            ? 'holdem_tournament_reshove_oc_call'
+            : 'holdem_tournament_reshove_oc_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * holdemTournamentShortStackReshoveIsPriced (default OFF; HorseHoldemTournamentShortStackReshove): the LAST step of the
  * decision, after every rule and arbiter has answered (HorseLogic.decide's captured run). Where a Horse that is not in a
  * blind faces one first-in raise (and only callers) at 25bb effective or less and the answer is a fold, a call or an all
@@ -15168,6 +15243,9 @@ function holdemShortStackReshoveFinal(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
+  // holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF, lead-24 reshove22) takes precedence over both.
+  if (opts.holdemTournamentShortStackReshoveIsPricedWithOverCalls === true)
+    return holdemShortStackReshoveOverCallsFinal(decision, player, gs, opts);
   // The successor (holdemTournamentShortStackReshoveIsPricedOnEveryAnswer) prices every answer at the node and fires its
   // own receipts; it takes precedence where both switches are on.
   const every = opts.holdemTournamentShortStackReshoveIsPricedOnEveryAnswer === true;
@@ -15269,6 +15347,8 @@ export function holdemPremiumAggression(
   if (opts.holdemPremiumAggression === false) return input;
   // holdemTournamentShortStackReshoveIsPriced (default OFF): its priced fold, call or all in stands at the commit-time run.
   if (reshoveOwns(input)) return input;
+  // holdemTournamentShortStackReshoveIsPricedWithOverCalls (default OFF): its priced answer stands too.
+  if (reshoveOcOwns(input)) return input;
   // Hold'em tournament raise defence (default OFF): its priced answer is not re-ruled here.
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
@@ -29255,6 +29335,7 @@ export class HorseLogic {
     huDefendToPricePending = null;
     nearNutFlatExceptionUsed = false;
     clearReshovePending();
+    clearReshoveOcPending();
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
     horseSlowplayPricedPending = null;
