@@ -108,5 +108,13 @@
       },
       "b": {}
     }
-  ]
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "decisionRecordIdentity": [
+        1,
+        "holdemTournamentIcmClocksAreSharedPerTable: the per-hand rule receipt is written only when the live decision has a record identity; reads the identity, decides nothing"
+      ]
+    }
+  }
 }
