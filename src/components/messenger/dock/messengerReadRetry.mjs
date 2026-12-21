@@ -8,7 +8,11 @@ export const READ_RETRY_DELAYS_MS = Object.freeze([800, 2500]);
 export function isRetryableReadFailure(error) {
   const status = Number(error?.status);
   if (!Number.isFinite(status) || status === 0) return true; // network or unreadable response
-  return status === 408 || status === 429 || status >= 500;
+  // 429 is NOT retried here: these delays are shorter than the minute World
+  // Hub refused, so a retry would be refused too and count against the next
+  // one. The chat waits out the Retry-After instead (dockChatPacing.mjs).
+  if (status === 429) return false;
+  return status === 408 || status >= 500;
 }
 
 /**

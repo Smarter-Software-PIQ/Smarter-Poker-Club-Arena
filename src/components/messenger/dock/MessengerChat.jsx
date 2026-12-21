@@ -15,6 +15,8 @@ import {
   acknowledgeMessengerSend,
 } from './messengerSendOperation.mjs';
 import { persistReadWithRetry, readFailureMessage } from './messengerReadRetry.mjs';
+import { dockMessageReads, dockReadSaves } from './dockChatPacing.mjs';
+import { retryAfterMs } from '../../../lib/requestPacer.mjs';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
@@ -460,14 +462,17 @@ export default function MessengerChat({
       actorId,
       currentActor: () => identity.current,
     });
-    const data = await response.json();
+    // A refusal from a proxy may not be JSON; its status still decides.
+    const data = await response.json().catch(() => ({}));
     if (!response.ok || data.success !== true)
       throw Object.assign(new Error(data.error || 'Messages Are Unavailable'), {
         status: response.status,
+        retryAfter: data.retryAfter ?? response.headers?.get?.('Retry-After'),
       });
     return data;
   };
   const current = () => mounted.current && identity.current === actorId;
+  const paceKey = `${actorId}:${id}`;
   const continuity = useMemo(() => {
     let storage = null;
     try {
@@ -509,7 +514,7 @@ export default function MessengerChat({
     });
   };
   const load = useCallback(
-    async (before = null, anchor = null) => {
+    async (before = null, anchor = null, onRefused = null) => {
       const requestSequence = ++sequence.current;
       const previousHeight = scroll.current?.scrollHeight || 0;
       const position = continuity.state(id).position;
@@ -568,6 +573,12 @@ export default function MessengerChat({
         });
       } catch (failure) {
         if (current() && sequence.current === requestSequence) {
+          // "Too many requests" to a re-read nobody asked for is not shown:
+          // the caller waits out the refusal and reads again.
+          if (onRefused && failure.status === 429) {
+            onRefused(failure);
+            return;
+          }
           if ([401, 403, 404].includes(failure.status)) setMessages([]);
           setError(dockFailureText(failure));
         }
@@ -591,16 +602,25 @@ export default function MessengerChat({
     void continuity.read(id).then(() => {
       if (current()) void load();
     });
-    let refreshTimer = null;
+    // Re-reads nobody asked for (a realtime row, a return to the tab) are
+    // paced across every open chat: dockChatPacing.mjs.
+    const reread = () =>
+      dockMessageReads.schedule(paceKey, () => {
+        if (!current()) return undefined;
+        const anchor = !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null;
+        return load(null, anchor, (failure) => {
+          dockMessageReads.pauseFor(retryAfterMs(failure));
+          reread();
+        });
+      });
     const refresh = (payload) => {
       if (!current()) return;
-      clearTimeout(refreshTimer);
       if (payload?.eventType === 'INSERT' && !nearBottom.current) {
+        dockMessageReads.cancel(paceKey);
         setNewAvailable(true);
         return;
       }
-      const anchor = !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null;
-      refreshTimer = setTimeout(() => void load(null, anchor), 50);
+      reread();
     };
     const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const realtime = services.supabase
@@ -676,7 +696,8 @@ export default function MessengerChat({
         return;
       }
       if (document.visibilityState === 'visible') {
-        void load(null, !nearBottom.current ? visibleMessageBoundary(scroll.current)?.first : null);
+        // The tab's return fires visibilitychange and focus together: one read.
+        reread();
         void continuity.read(id);
       }
     };
@@ -705,7 +726,8 @@ export default function MessengerChat({
         URL.revokeObjectURL(pendingPreviewUrl.current);
         pendingPreviewUrl.current = null;
       }
-      clearTimeout(refreshTimer);
+      dockMessageReads.cancel(paceKey);
+      dockReadSaves.cancel(paceKey);
       clearTimeout(typingTimer.current);
       stop();
       services.supabase.removeChannel(realtime);
@@ -728,12 +750,23 @@ export default function MessengerChat({
     };
   }, [actorId, id, services, continuity, continuityOwner, load]);
 
-  const markVisible = useCallback(async () => {
+  // What is on screen has been read. The receipt is "read through the newest
+  // visible message", so it is saved once per pause, never once per message,
+  // and every open chat shares one budget (dockChatPacing.mjs).
+  const markVisible = useCallback(() => {
+    if (!engaged || !current() || document.visibilityState !== 'visible') return;
+    const boundary = visibleMessageBoundary(scroll.current);
+    if (!boundary || boundary.last === readThrough.current) return;
+    dockReadSaves.schedule(paceKey, () => saveRead.current());
+  }, [engaged, actorId, id, services]);
+  const saveRead = useRef(null);
+  saveRead.current = async () => {
     if (!engaged || !current() || reading.current || document.visibilityState !== 'visible') return;
     const boundary = visibleMessageBoundary(scroll.current);
     if (!boundary || boundary.last === readThrough.current) return;
     reading.current = true;
     let confirmed = false;
+    let refused = false;
     try {
       const saved = await persistReadWithRetry(
         () =>
@@ -744,7 +777,12 @@ export default function MessengerChat({
         { stillWanted: () => current() && document.visibilityState === 'visible' }
       );
       if (!saved.ok) {
-        if (!saved.abandoned && current()) setError(readFailureMessage(saved.error));
+        // World Hub said "too many": nothing is shown and nothing is sent
+        // inside the refused window. The receipt is saved after it.
+        if (Number(saved.error?.status) === 429) {
+          dockReadSaves.pauseFor(retryAfterMs(saved.error));
+          refused = true;
+        } else if (!saved.abandoned && current()) setError(readFailureMessage(saved.error));
         return;
       }
       const result = saved.value;
@@ -768,10 +806,10 @@ export default function MessengerChat({
     } finally {
       reading.current = false;
       const latest = visibleMessageBoundary(scroll.current);
-      if (confirmed && current() && latest && latest.last !== readThrough.current)
-        void markVisible();
+      if ((confirmed || refused) && current() && latest && latest.last !== readThrough.current)
+        queueMicrotask(markVisible);
     }
-  }, [engaged, actorId, id, services]);
+  };
   useEffect(() => {
     const frame = requestAnimationFrame(() => void markVisible());
     return () => cancelAnimationFrame(frame);
