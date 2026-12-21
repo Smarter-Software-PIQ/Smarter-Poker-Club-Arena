@@ -113,9 +113,10 @@ describe('cashKind classifies every variant the platform deals', () => {
   });
 });
 
-describe('the game bar does not offer a control that does nothing', () => {
-  it('opens the sheet in sort-only mode on ALL so Holdem-specific filters stay hidden', () => {
-    expect(src).toContain("sortOnly={gameType === 'ALL'}");
+describe('the game bar exposes full cash filters on ALL and scopes each cash tab strictly', () => {
+  it('enables full filters on cash ALL instead of sort-only mode and scopes cash allowedTypes to the active tab', () => {
+    expect(src).toContain("sortOnly={gameType === 'ALL' && !showsCash}");
+    expect(src).toContain('([gameType] as FilterGameType[])');
   });
 
   it('labels the streamlined chrome button Filters while exposing Cash Visibility and Sort on ALL', () => {
@@ -124,13 +125,13 @@ describe('the game bar does not offer a control that does nothing', () => {
     expect(src).toContain('cashVisibility={');
   });
 
-  it('the sheet hides the type tabs and every per-variant filter section in sortOnly mode', () => {
+  it('the sheet hides the type switcher unless multiple tabs are allowed and honours sortOnly mode', () => {
     const sheet = readFileSync(
       path.resolve(__dirname, '../..', 'src/components/lobby/AdvancedFilters.tsx'),
       'utf8'
     );
     expect(sheet).toContain('sortOnly?: boolean;');
-    expect(sheet).toContain('{!sortOnly && (');
+    expect(sheet).toContain('{!sortOnly && visibleTabs.length > 1 && (');
     expect(sheet).toContain('{!sortOnly && spec && (');
     // Sort By and Cash Visibility must NOT be behind the flag.
     expect(sheet).toMatch(/\{sortOptions && onSortChange && \(/);

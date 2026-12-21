@@ -27,6 +27,7 @@ import type { HorseDecision, SeatPlayer } from '../types.js';
 import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
 import { holdemShortStackReshoveReference } from './HorseHoldemTournamentShortStackReshove.js';
+import { holdemShortStackReshoveOverCallsReference } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
 import {
   buildRaiseDefenceSpot,
   type Act,
@@ -206,6 +207,29 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
     label: ' (a bounty event: stands down where it covers a live player)',
     reference: (d, p, gs, o) =>
       holdemShortStackReshoveReference(d, p, gs, o, {
+        inScope: true,
+        bountyEvent: true,
+        pairwiseFactor: () => null,
+      }),
+    spots: [...RESHOVE_SPOTS.slice(0, 40), ...SHORT_HERO_RESHOVE_SPOTS],
+  },
+  {
+    wrapper: 'holdemShortStackReshoveFinal',
+    option: 'holdemTournamentShortStackReshoveIsPricedWithOverCalls',
+    reference: (d, p, gs, o) =>
+      holdemShortStackReshoveOverCallsReference(d, p, gs, o, {
+        inScope: true,
+        bountyEvent: false,
+        pairwiseFactor: () => null,
+      }),
+    spots: [...RESHOVE_SPOTS, ...OPENER_SPOTS.slice(0, 20)],
+  },
+  {
+    wrapper: 'holdemShortStackReshoveFinal',
+    option: 'holdemTournamentShortStackReshoveIsPricedWithOverCalls',
+    label: ' (a bounty event: stands down where it covers a live player)',
+    reference: (d, p, gs, o) =>
+      holdemShortStackReshoveOverCallsReference(d, p, gs, o, {
         inScope: true,
         bountyEvent: true,
         pairwiseFactor: () => null,

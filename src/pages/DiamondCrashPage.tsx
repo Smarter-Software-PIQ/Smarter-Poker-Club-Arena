@@ -102,6 +102,7 @@ import { sealedChipPrize } from '../utils/sealedChipPrize';
 import { autoRunVerdict, cycleRunSize, type AutoRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+import { errorRetryDelayMs } from '../lib/errorBackoff';
 import { triggerHaptic } from '../services/HapticService';
 import FloorFeed from '../components/games/FloorFeed';
 import CrashPointsStrip from '../components/games/CrashPointsStrip';
@@ -527,6 +528,9 @@ function DiamondCrashGame() {
       let onBreak = false;
       let readingHistory = false;
       let revision = 0;
+      // Asks in a row that failed. An answer puts the page back on the game's
+      // own pace; an error waits longer each time (lib/errorBackoff).
+      let failedAsks = 0;
       const reconcile = async () => {
         if (!current() || readingHistory || document.hidden) return;
         readingHistory = true;
@@ -577,6 +581,7 @@ function DiamondCrashGame() {
           }
           if (next.round_id !== open.round_id)
             throw new Error('The Crash Response Belongs To A Different Round');
+          failedAsks = 0;
           if (next.status !== 'open') {
             finish(next);
             return;
@@ -597,11 +602,16 @@ function DiamondCrashGame() {
           onBreak = Boolean(next.frozen);
         } catch (err) {
           if (!current()) return;
+          failedAsks += 1;
           markChecking();
           void reconcile();
           reportError(err, 'DiamondCrashPage.tick');
         }
-        if (current()) pollRef.current = setTimeout(tick, onBreak ? BREAK_POLL_MS : POLL_MS);
+        if (current())
+          pollRef.current = setTimeout(
+            tick,
+            errorRetryDelayMs(onBreak ? BREAK_POLL_MS : POLL_MS, failedAsks)
+          );
       };
       pollRef.current = setTimeout(tick, POLL_MS);
     },

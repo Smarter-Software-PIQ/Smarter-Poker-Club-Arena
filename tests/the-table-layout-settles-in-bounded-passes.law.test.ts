@@ -135,3 +135,37 @@ describe('the table layout settles in a bounded number of passes', () => {
     expect(settle).toMatch(/export async function settle\(page: Page, budgetMs = 8000, /);
   });
 });
+
+describe('bounded cold and in-place all-in scenes', () => {
+  it('covers every non-hero chair once with the two full-ring sides independently proved', async () => {
+    const { wagerGroups } = await import('./e2e/support/thePostItSeat/wagerGroups');
+    for (const seats of [6, 9]) {
+      const groups = wagerGroups.filter((group) => group.seats === seats);
+      expect(groups.flatMap((group) => [...group.chairs])).toEqual(
+        Array.from({ length: seats - 1 }, (_, i) => i + 2)
+      );
+      for (const group of groups) {
+        expect(group.chairs.length).toBeLessThanOrEqual(5);
+        if (seats === 9) {
+          expect(group.chairs.filter((chair) => chair === 3 || chair === 8)).toHaveLength(1);
+        }
+      }
+    }
+    expect(settle).toContain('for (const { seats, chairs } of wagerGroups)');
+    expect(settle).toContain('for (const chair of chairs)');
+    expect(settle).toContain(
+      "expect(slides, 'each full-ring side needs the slide').toBeGreaterThanOrEqual(1)"
+    );
+  });
+
+  it('installs only the current document scene before the React bundle', () => {
+    const mount = settle.slice(
+      settle.indexOf('async function mount('),
+      settle.indexOf('const LONG_TASK_MS')
+    );
+    expect(mount).not.toContain('page.addInitScript');
+    expect(mount).toMatch(
+      /await page\.goto[\s\S]+await page\.evaluate[\s\S]+__SEAT_SCENE = s;[\s\S]+await page\.addScriptTag/
+    );
+  });
+});

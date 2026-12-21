@@ -216,8 +216,29 @@ function main() {
   const files = [...new Set(decision.runnable.map((t) => repoSpecPath(t.file)))];
   const grep = grepFor(decision.runnable.map((t) => t.title));
   const recheckReport = report.replace(/\.json$/, '') + '.superseded-recheck.json';
+  // --expected is the runtime, not necessarily the previously aligned
+  // assertions. Run 50854685609 restored an older Players spec after an
+  // unrelated recheck. The workflow stages each selected path, including
+  // mixed older assertions and newer support, so preserve that exact index.
+  execFileSync('git', ['diff', '--quiet', '--', ...RESTORED_PATHS]);
+  const untracked = execFileSync('git', [
+    'ls-files', '--others', '--exclude-standard', '--', ...RESTORED_PATHS,
+  ]);
+  if (untracked.length) {
+    throw new Error('Untracked verification inputs would be overwritten by the release recheck.');
+  }
+  const aligned = execFileSync('git', ['write-tree'], { encoding: 'utf8' }).trim();
+  function selectInputs(tree) {
+    // Restore removes tracked paths absent in the target. Overlay checkout
+    // could leak a successor-only helper into every remaining suite.
+    execFileSync(
+      'git',
+      ['restore', '--staged', '--worktree', '--source', tree, '--', ...RESTORED_PATHS],
+      { stdio: 'inherit' }
+    );
+  }
   function checkRelease(release, output, requireTest = false) {
-    execFileSync('git', ['checkout', release, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+    selectInputs(release);
     const run = spawnSync(
       'npx',
       ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', ...(requireTest ? [] : ['--pass-with-no-tests'])],
@@ -254,8 +275,10 @@ function main() {
       }
     }
   } finally {
-    execFileSync('git', ['checkout', expected, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+    selectInputs(aligned);
     execFileSync('git', ['clean', '-fdq', '--', 'tests/e2e'], { stdio: 'inherit' });
+    execFileSync('git', ['diff', '--quiet', aligned, '--', ...RESTORED_PATHS]);
+    console.log(`Restored verification inputs from aligned tree ${aligned} (runtime ${expected}).`);
   }
   if (rerunExit !== 0 && releaseChange(lastReport, live)) {
     const reason = `The release changed during verification of ${live}. No stable result for ${report}.`;

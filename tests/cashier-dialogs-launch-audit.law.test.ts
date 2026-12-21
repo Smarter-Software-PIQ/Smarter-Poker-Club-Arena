@@ -267,7 +267,7 @@ describe('D-12 (kept flat, see below) / D-13 / R-04: the Diamond Wallet', () => 
     // wallet: its X, its Back plate and Escape close the sheet, the desk's
     // Close word closes the wallet, and every one holds shut while it travels.
     expect(src).toContain('onClose={transferBusy ? undefined : closeSendSheet}');
-    expect(src).toContain('onClick={closeIfIdle} role="presentation"');
+    expect(src).toMatch(/onClick=\{closeIfIdle\}\s+role="presentation"/);
     expect(src).toContain('if (!transferBusyRef.current) onCloseRef.current();');
     expect(src).toContain('if (!transferBusyRef.current) setSendSheet(false);');
     expect(src).toMatch(/secondary: \{\s*label: 'Back',[\s\S]*?disabled: transferBusy,/);

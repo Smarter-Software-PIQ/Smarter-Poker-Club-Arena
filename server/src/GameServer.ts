@@ -122,6 +122,10 @@ import {
   backgroundDatabaseBulkhead,
   backgroundDbBulkheadPrometheusLines,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  cashAndServiceDbPrometheusLines,
+} from './services/supabase/cashAndServiceDbMetrics.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -268,6 +272,7 @@ import {
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
 import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
+import { failedTokenGuard } from './http/failedTokenGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -7010,6 +7015,7 @@ export class GameServer {
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
       backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7665,6 +7671,8 @@ export class GameServer {
       ...eventDbBulkheadPrometheusLines(),
       // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
       ...backgroundDbBulkheadPrometheusLines(),
+      // ── CASH & SERVICE NON-BULKHEAD POSTGREST POOL SHARE (40/40) ─────
+      ...cashAndServiceDbPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
       ...(() => {
         let parked = 0;
@@ -7751,6 +7759,8 @@ export class GameServer {
       ...wsTrustLimitPrometheusLines(),
       // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
       ...connectionFloodGuard.prometheusLines(),
+      // HTTP requests held back for a stream of refused tokens (2026-12-21, http/failedTokenGuard.ts).
+      ...failedTokenGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See

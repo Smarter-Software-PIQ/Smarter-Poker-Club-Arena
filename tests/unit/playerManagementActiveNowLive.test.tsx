@@ -6,7 +6,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LiveSeat } from '../../src/lib/clubLiveSeats';
 
@@ -179,17 +179,20 @@ it('re-ranks the loaded roster when a player sits down or comes online, with no 
 
   const strip = screen.getByRole('region', { name: 'Live Now' });
   const toggle = within(strip).getByRole('button', { name: /Live Now/ });
-  expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  fireEvent.click(toggle);
+  expect(strip).toHaveAttribute('data-expanded', 'true');
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(within(within(strip).getByRole('list')).getByRole('button')).toHaveAccessibleName(
     'Watch Bob At Table, Midnight Cash'
   );
   fireEvent.click(toggle);
+  expect(strip).toHaveAttribute('data-expanded', 'false');
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(
     within(strip).getByRole('button', { name: 'Watch Bob At Table, Midnight Cash' })
   ).toBeEnabled();
+  fireEvent.click(toggle);
+  expect(strip).toHaveAttribute('data-expanded', 'true');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Open Bob, Player, At A Table' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Watch At Table, Midnight Cash' })).toHaveTextContent(
     'Midnight Cash · 1/2'
@@ -236,4 +239,79 @@ it('opens the observer view from the row chip after revalidating access, and rep
   });
   expect(f.toast.error).toHaveBeenCalledWith('This Player Has Left The Table.');
   expect(f.navigate).toHaveBeenCalledTimes(1);
+});
+
+it('resets Live Now to expanded when everyone leaves or when switching clubs', async () => {
+  render(
+    <MemoryRouter initialEntries={['/clubs/kings-club/members']}>
+      <Link to="/clubs/sharks-club/members">Switch Club</Link>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+
+  const bobSeat = seat('u-bob', 'Bob', 'Midnight Cash');
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  const firstToggle = within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+    name: /Live Now/,
+  });
+  expect(firstToggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(firstToggle);
+  expect(firstToggle).toHaveAttribute('aria-expanded', 'false');
+
+  // While mounted on the same club, a periodic live-seats update preserves user collapse.
+  const amySeat = seat('u-amy', 'Amy', 'High Noon');
+  act(() => {
+    f.seatListener?.(
+      new Map([
+        ['u-bob', [bobSeat]],
+        ['u-amy', [amySeat]],
+      ]),
+      [bobSeat, amySeat]
+    );
+  });
+  expect(
+    within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+      name: /Live Now/,
+    })
+  ).toHaveAttribute('aria-expanded', 'false');
+
+  // Navigating to a different club scope resets Live Now to expanded by default.
+  fireEvent.click(screen.getByRole('link', { name: 'Switch Club' }));
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  const secondClubToggle = within(screen.getByRole('region', { name: 'Live Now' })).getByRole(
+    'button',
+    { name: /Live Now/ }
+  );
+  expect(secondClubToggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Collapsing again, then everyone leaving and returning, also re-opens expanded by default.
+  fireEvent.click(secondClubToggle);
+  expect(secondClubToggle).toHaveAttribute('aria-expanded', 'false');
+  act(() => {
+    f.seatListener?.(new Map(), []);
+  });
+  expect(screen.queryByRole('region', { name: 'Live Now' })).not.toBeInTheDocument();
+
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  expect(
+    within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+      name: /Live Now/,
+    })
+  ).toHaveAttribute('aria-expanded', 'true');
 });

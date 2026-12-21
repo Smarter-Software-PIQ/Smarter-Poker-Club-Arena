@@ -779,6 +779,23 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
     await reporter.stop();
   });
 
+  // Both eviction paths dispatch the PostgreSQL write through detachTableWork.
+  // The sweep resolving does not mean a second pool connection can read it yet.
+  function captureBlindOff(engine: ReturnType<typeof buildRealAnchorEngine>) {
+    const detached: Promise<unknown>[] = [];
+    const origDetach = engine.detachTableWork.bind(engine);
+    let writes = 0;
+    engine.detachTableWork = (label: string, work: PromiseLike<unknown>) => {
+      if (label === 'setCashSessionBlindOff') writes++;
+      detached.push(Promise.resolve(work));
+      return origDetach(label, work);
+    };
+    return async () => {
+      await Promise.all(detached);
+      expect(writes).toBe(1);
+    };
+  }
+
   it('(a) standUpPlayersWhosePoolSessionEnded on closed pool session with owed hands enters blind-off, plays 7 hands, and cashes out atomically', async () => {
     const { heroSeatId, heroOccupancyId, heroJoinedAt, heroPoolSessionId } =
       await seedMustMoveAndConvertToLightning();
@@ -800,12 +817,7 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
       [heroPoolSessionId]
     );
 
-    const detached: Promise<unknown>[] = [];
-    const origDetach = engine.detachTableWork.bind(engine);
-    engine.detachTableWork = (label: string, work: PromiseLike<unknown>) => {
-      detached.push(Promise.resolve(work));
-      return origDetach(label, work);
-    };
+    const awaitBlindOff = captureBlindOff(engine);
 
     // First sweep observes ended pool session; second sweep after confirmation window stands hero up
     // with confirmHandCount: true -> real PG17 fn_cash_session_set_blind_off re-enters pool & flips hr_blind_off!
@@ -816,7 +828,7 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
         ServerTableEngineDealing.POOL_ENDED_CONFIRM_MS
       ) + 1_000;
     await engine.standUpPlayersWhosePoolSessionEnded();
-    await Promise.all(detached);
+    await awaitBlindOff();
 
     const afterHold = await sql<{
       hr_blind_off: boolean;
@@ -979,7 +991,9 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
     engine.disconnectEngine.markClientSitOut(TABLE, HERO);
     // Advance clock past cash sit-out timeout (15m+) and run real evictExpiredSitOuts.
     clock += 20 * 60 * 1000;
+    const awaitBlindOff = captureBlindOff(engine);
     await engine.evictExpiredSitOuts({ sitOutOnly: true });
+    await awaitBlindOff();
 
     // Real fn_cash_session_set_blind_off flipped hr_blind_off = true, cleared is_sitting_out, and re-entered pool!
     const afterEvict = await sql<{

@@ -1,6 +1,6 @@
 """Regression suite for lead_watcher.py against stand-ins for Meta and the mail server."""
 import email, email.policy, re, shutil
-import importlib.util, json, os, socket, socketserver, sqlite3, subprocess, sys, tempfile, threading, time
+import importlib.util, json, os, socketserver, sqlite3, subprocess, sys, tempfile, threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -28,8 +28,12 @@ def all_title_case(text):
     return bad
 
 
+RECENT_UTC = datetime.now(timezone.utc) - timedelta(hours=3)
+RECENT_HOUR_PREFIX = RECENT_UTC.strftime("%Y-%m-%dT%H")
+
+
 def lead(i, name, email=None, ad="Lightning Ad 1"):
-    d = {"id": str(i), "created_time": f"2026-12-17T21:{i % 60:02d}:05+0000", "form_id": "1049630888175929",
+    d = {"id": str(i), "created_time": f"{RECENT_HOUR_PREFIX}:{i % 60:02d}:05+0000", "form_id": "1049630888175929",
          "field_data": [{"name": "full_name", "values": [name]},
                         {"name": "email", "values": [email or f"player{i}@gmail.com"]},
                         {"name": "phone_number", "values": ["+15555550100"]}]}
@@ -107,6 +111,7 @@ class Fake(BaseHTTPRequestHandler):
                 "unsubscribe": "fn_lead_capture_unsubscribe",
                 "stats": "fn_lead_capture_stats",
                 "welcome_claim": "fn_lead_capture_welcome_claim",
+                "welcome_unclaim": "fn_lead_capture_welcome_unclaim",
                 "bounce": "fn_lead_capture_bounce",
                 "day_status": "fn_lead_capture_day_status",
                 "followup_due": "fn_lead_capture_followup_due",
@@ -121,7 +126,7 @@ class Fake(BaseHTTPRequestHandler):
             return self.reply(400, {})
         body = parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
         S["next_id"] += 1
-        new = {"id": str(S["next_id"]), "created_time": "2026-12-17T22:10:00+0000",
+        new = {"id": str(S["next_id"]), "created_time": f"{RECENT_HOUR_PREFIX}:10:00+0000",
                "field_data": json.loads(body["field_data"][0])}
         S["tests"] = [new]
         self.reply(200, {"id": new["id"]})
@@ -157,6 +162,10 @@ def rpc(self, fn, a):
         return self.reply(200, {"result": {"leads": len(c), "on_list": sum(D["list"].get(norm(x["p_email"])) is True for x in c),
                                 "unsubscribed": sum(D["list"].get(norm(x["p_email"])) is False for x in c),
                                 "no_email": sum(norm(x["p_email"]) is None for x in c), "with_account": len(D.get("accounts", {}))}})
+    if fn == "fn_lead_capture_welcome_unclaim":
+        lid = a.get("p_lead_id")
+        D.setdefault("welcomed", set()).discard(lid)
+        return self.reply(200, {"result": True})
     if fn == "fn_lead_capture_welcome_claim":
         lid = a.get("p_lead_id")
         if lid in D.get("welcomed", set()):
@@ -425,7 +434,7 @@ fresh(); Path(home).mkdir(exist_ok=True); d = sqlite3.connect(Path(home, "seen.d
 d.execute("CREATE TABLE seen(lead_id TEXT PRIMARY KEY, submitted_at TEXT, first_seen_at TEXT, status TEXT, "
           "delivered TEXT DEFAULT '[]', attempts INTEGER DEFAULT 0, alerted_at TEXT)")
 d.execute("CREATE TABLE state(key TEXT PRIMARY KEY, value TEXT)")
-d.execute("INSERT INTO seen VALUES('601','2026-12-17T21:01:05+0000','x','alerted','[\"file\",\"stdout\"]',1,'x')"); d.commit(); d.close()
+d.execute(f"INSERT INTO seen VALUES('601','{RECENT_HOUR_PREFIX}:01:05+0000','x','alerted','[\"file\",\"stdout\"]',1,'x')"); d.commit(); d.close()
 S["leads"] = [lead(601, "Already Alerted"), lead(602, "Fresh One")]
 out = run(); assert out.count(NEW) == 1 and "Fresh One" in out and "Already Alerted" not in out
 ok("the version-1 seen list upgrades in place: old leads stay silent, new ones alert")
@@ -840,5 +849,515 @@ r_wk = subprocess.run([sys.executable, "-I", str(HERE / "lead_watcher.py"), "eod
                       env=dict(BASE, LEAD_WATCHER_HOME=home, **EOD_V6), capture_output=True, text=True)
 assert r_wk.returncode == 0 and "WEEKLY EXECUTIVE ROLLUP" in r_wk.stdout
 ok("supercharged EOD email includes live conversions, VIP, Meta ad spend (CPL/CPS), reconciliation, tappable links, CSV attachment, weekly rollup, and strictly one daily email")
+
+# 42 silent iMessage delivery failure (e.g. error 22 / remote user not registered) is caught via chat.db,
+#    triggers automatic email fallback with lead details, keeps lead pending for retry, and alerts watchdog
+fresh()
+fake_chat_db = Path(home, "fake_chat.db")
+fake_bin = Path(home, "fake_bin"); fake_bin.mkdir()
+c_conn = sqlite3.connect(fake_chat_db)
+c_conn.executescript("""
+    CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT);
+    CREATE TABLE message (ROWID INTEGER PRIMARY KEY, is_from_me INTEGER, is_sent INTEGER, is_delivered INTEGER, error INTEGER, service TEXT);
+    CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+    INSERT INTO chat (ROWID, chat_identifier) VALUES (1, '+17088863172');
+    INSERT INTO message (ROWID, is_from_me, is_sent, is_delivered, error, service) VALUES (10, 1, 1, 1, 0, 'iMessage');
+    INSERT INTO chat_message_join (chat_id, message_id) VALUES (1, 10);
+""")
+c_conn.commit(); c_conn.close()
+mode_file = Path(home, "imsg_mode.txt"); mode_file.write_text("fail22")
+fake_osa = fake_bin / "osascript"
+fake_osa.write_text(f"""#!{sys.executable}
+import sqlite3, sys
+from pathlib import Path
+args = " ".join(sys.argv[1:])
+if "service type = SMS" in args:
+    sys.exit(1)
+mode = Path({str(mode_file)!r}).read_text().strip()
+conn = sqlite3.connect({str(fake_chat_db)!r})
+nxt = (conn.execute("SELECT MAX(ROWID) FROM message").fetchone()[0] or 0) + 1
+if mode == "fail22":
+    conn.execute("INSERT INTO message (ROWID, is_from_me, is_sent, is_delivered, error, service) VALUES (?, 1, 0, 0, 22, 'iMessage')", (nxt,))
+else:
+    conn.execute("INSERT INTO message (ROWID, is_from_me, is_sent, is_delivered, error, service) VALUES (?, 1, 1, 1, 0, 'iMessage')", (nxt,))
+conn.execute("INSERT INTO chat_message_join (chat_id, message_id) VALUES (1, ?)", (nxt,))
+conn.commit(); conn.close()
+""")
+fake_osa.chmod(0o755)
+S.update(leads=[lead(4201, "Missed Text Lead", "missed@gmail.com")], tests=[], mail=[])
+imsg_env = dict(
+    PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+    CHANNELS="imessage",
+    IMESSAGE_TO="+17088863172",
+    IMESSAGE_VERIFY="on",
+    IMESSAGE_VERIFY_WAIT="1",
+    IMESSAGE_EMAIL_FALLBACK="on",
+    MESSAGES_DB=str(fake_chat_db),
+    TWILIO_ENV_FILE="off",
+    NOTICE_EMAIL_TO="owner@smarter.poker",
+    SMTP_HOST="127.0.0.1",
+    SMTP_PORT=MAILENV["SMTP_PORT"],
+    SMTP_PASSWORD="pw",
+    SMTP_INSECURE_TEST="yes",
+)
+run(**imsg_env)
+row42 = sqlite3.connect(Path(home, "seen.db")).execute("SELECT status, delivered FROM seen WHERE lead_id='4201'").fetchone()
+assert row42[0] == "pending", row42
+deliv42 = json.loads(row42[1])
+assert "imessage" not in deliv42 and "email_fallback" in deliv42, deliv42
+subjects42 = [parts(x[1])[0]["Subject"] for x in S["mail"]]
+assert any("text fallback" in s for s in subjects42), subjects42
+assert any("LEAD ALERTS ARE NOT GETTING THROUGH" in s for s in subjects42), subjects42
+fb_mail = [x[1] for x in S["mail"] if "text fallback" in parts(x[1])[0]["Subject"]][0]
+assert "Missed Text Lead" in fb_mail and "Messages error 22" in fb_mail, fb_mail
+# Watchdog also flags the chat.db error 22 via email notice
+S["mail"].clear()
+run("watchdog", **imsg_env)
+wd_subjects = [parts(x[1])[0]["Subject"] for x in S["mail"]]
+assert wd_subjects == ["TEXT ALERTS ARE NOT DELIVERING"], wd_subjects
+# Once iMessage recovers (is_sent=1, error=0), the pending lead completes delivery without sending a second fallback email
+S["mail"].clear()
+mode_file.write_text("ok")
+run(**imsg_env)
+row42_after = sqlite3.connect(Path(home, "seen.db")).execute("SELECT status, delivered FROM seen WHERE lead_id='4201'").fetchone()
+assert row42_after[0] == "alerted" and "imessage" in json.loads(row42_after[1]), row42_after
+assert not any("text fallback" in parts(x[1])[0]["Subject"] for x in S["mail"]), S["mail"]
+ok("silent iMessage failure (error 22) is caught via chat.db, sends one email fallback with lead details, alerts watchdog, and auto-retries on recovery")
+
+# 43 Twilio SMS channel: verified delivery, carrier failure detection, per-check circuit breaker, and email fallback
+fresh()
+tw_state = {"mode": "ok", "posts": [], "polls": 0}
+class FakeTwilio(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        body = parse_qs(self.rfile.read(n).decode("utf-8"))
+        tw_state["posts"].append({k: v[0] for k, v in body.items()})
+        self.send_response(201); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(json.dumps({"sid": "SM_TEST_001", "status": "queued", "error_code": None}).encode())
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        if self.path.endswith("/Messages/SM_TEST_001.json"):
+            tw_state["polls"] += 1
+            if tw_state["mode"] == "ok":
+                self.wfile.write(json.dumps({"sid": "SM_TEST_001", "status": "delivered", "error_code": None}).encode())
+            else:
+                self.wfile.write(json.dumps({"sid": "SM_TEST_001", "status": "undelivered", "error_code": 30034, "error_message": "Unregistered number"}).encode())
+        else:
+            self.wfile.write(json.dumps({"sid": "AC_TEST_SID", "status": "active"}).encode())
+tw_srv = HTTPServer(("127.0.0.1", 0), FakeTwilio)
+threading.Thread(target=tw_srv.serve_forever, daemon=True).start()
+tw_base = f"http://127.0.0.1:{tw_srv.server_port}"
+tw_secret = "TW_SUPER_SECRET_TOKEN_999999"
+sms_env = dict(
+    CHANNELS="sms",
+    SMS_TO="+17088863172",
+    TWILIO_ACCOUNT_SID="AC_TEST_SID",
+    TWILIO_AUTH_TOKEN=tw_secret,
+    TWILIO_PHONE_NUMBER="+15550005976",
+    TWILIO_API_BASE=tw_base,
+    TWILIO_ENV_FILE="off",
+    SMS_VERIFY_WAIT="1",
+    IMESSAGE_EMAIL_FALLBACK="on",
+    NOTICE_EMAIL_TO="owner@smarter.poker",
+    SMTP_HOST="127.0.0.1",
+    SMTP_PORT=MAILENV["SMTP_PORT"],
+    SMTP_PASSWORD="pw",
+    SMTP_INSECURE_TEST="yes",
+)
+# 43a: happy path delivers via Twilio SMS with no fallback email and zero secret leakage
+S.update(leads=[lead(4301, "SMS Happy Lead", "smshappy@gmail.com")], tests=[], mail=[])
+run(**sms_env)
+assert len(tw_state["posts"]) == 1 and tw_state["posts"][0]["To"] == "+17088863172"
+assert "SMS Happy Lead" in tw_state["posts"][0]["Body"]
+r43a = sqlite3.connect(Path(home, "seen.db")).execute("SELECT status, delivered FROM seen WHERE lead_id='4301'").fetchone()
+assert r43a[0] == "alerted" and "sms" in json.loads(r43a[1]), r43a
+assert not S["mail"]
+assert tw_secret not in log()
+# 43b: carrier failure trips circuit breaker after 1 POST for 2 leads, emails fallback for both, and retries on recovery
+tw_state.update(mode="fail", posts=[], polls=0)
+S.update(leads=[lead(4301, "SMS Happy Lead", "smshappy@gmail.com"),
+                lead(4302, "SMS Fail One", "fail1@gmail.com"),
+                lead(4303, "SMS Fail Two", "fail2@gmail.com")], mail=[])
+run(**sms_env)
+lead_posts = [p for p in tw_state["posts"] if "SMS Fail" in p["Body"]]
+assert len(lead_posts) == 1, f"circuit breaker must stop after 1 failed lead POST, got {len(lead_posts)}"
+fb_subs = [parts(x[1])[0]["Subject"] for x in S["mail"]]
+assert sum("text fallback" in s for s in fb_subs) == 2, fb_subs
+assert any("LEAD ALERTS ARE NOT GETTING THROUGH" in s for s in fb_subs), fb_subs
+# Recovery delivers both pending leads via Twilio SMS with no duplicate fallback emails
+tw_state.update(mode="ok", posts=[], polls=0)
+S["mail"].clear()
+run(**sms_env)
+assert len(tw_state["posts"]) == 2, tw_state["posts"]
+assert not any("text fallback" in parts(x[1])[0]["Subject"] for x in S["mail"])
+tw_srv.shutdown()
+ok("Twilio SMS channel verifies delivery, trips per-check circuit breaker on carrier failure, sends email fallback, never leaks secrets, and recovers cleanly")
+
+# 44 delayed Twilio SID carrier-rejection audit + Twilio low-balance check + FAST_LEAD_FETCH
+fresh()
+tw2 = {"phase": "sent", "balance": "4.50"}
+class FakeTwilioDelayed(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(n)
+        self.send_response(201); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(json.dumps({"sid": "SM_DELAY_001", "status": "queued", "error_code": None}).encode())
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        if self.path.endswith("/Balance.json"):
+            self.wfile.write(json.dumps({"balance": tw2["balance"], "currency": "USD"}).encode())
+        elif self.path.endswith("/Messages/SM_DELAY_001.json"):
+            if tw2["phase"] == "sent":
+                self.wfile.write(json.dumps({"sid": "SM_DELAY_001", "status": "sent", "error_code": None}).encode())
+            else:
+                self.wfile.write(json.dumps({"sid": "SM_DELAY_001", "status": "undelivered", "error_code": 30007, "error_message": "Carrier filtered"}).encode())
+        else:
+            self.wfile.write(json.dumps({"sid": "AC_TEST_SID", "status": "active"}).encode())
+tw2_srv = HTTPServer(("127.0.0.1", 0), FakeTwilioDelayed)
+threading.Thread(target=tw2_srv.serve_forever, daemon=True).start()
+tw2_env = dict(
+    CHANNELS="sms",
+    SMS_TO="+17088863172",
+    TWILIO_ACCOUNT_SID="AC_TEST_SID",
+    TWILIO_AUTH_TOKEN="TW_TOK_44",
+    TWILIO_PHONE_NUMBER="+15550005976",
+    TWILIO_API_BASE=f"http://127.0.0.1:{tw2_srv.server_port}",
+    TWILIO_ENV_FILE="off",
+    SMS_VERIFY_WAIT="0",
+    SMS_LOW_BALANCE_USD="10",
+    FAST_LEAD_FETCH="on",
+    IMESSAGE_EMAIL_FALLBACK="on",
+    NOTICE_EMAIL_TO="owner@smarter.poker",
+    SMTP_HOST="127.0.0.1",
+    SMTP_PORT=MAILENV["SMTP_PORT"],
+    SMTP_PASSWORD="pw",
+    SMTP_INSECURE_TEST="yes",
+)
+S.update(leads=[lead(4401, "Delayed Carrier Lead", "delayed@gmail.com")], tests=[], mail=[])
+run(**tw2_env)
+assert not S["mail"]
+# On next poll, carrier flips SM_DELAY_001 to undelivered (30007) -> delayed email fallback + owner notice fire
+tw2["phase"] = "undelivered"
+run(**tw2_env)
+d_subs = [parts(x[1])[0]["Subject"] for x in S["mail"]]
+assert any("delayed SMS fallback" in s for s in d_subs), d_subs
+assert any("LEAD ALERTS ARE NOT GETTING THROUGH" in s for s in d_subs), d_subs
+d_fb = [x[1] for x in S["mail"] if "delayed SMS fallback" in parts(x[1])[0]["Subject"]][0]
+assert "Delayed Carrier Lead" in d_fb and "30007" in d_fb, d_fb
+# Doctor flags low Twilio balance ($4.50 < $10.00) and passes once topped up ($25.00)
+r_low = subprocess.run([sys.executable, "-I", str(HERE / "lead_watcher.py"), "doctor"],
+                       env=dict(BASE, LEAD_WATCHER_HOME=home, **tw2_env), capture_output=True, text=True)
+assert not r_low.stderr, r_low.stderr
+assert "FIX   Twilio SMS balance is $4.50 USD" in r_low.stdout, r_low.stdout
+tw2["balance"] = "25.00"
+r_ok = subprocess.run([sys.executable, "-I", str(HERE / "lead_watcher.py"), "doctor"],
+                      env=dict(BASE, LEAD_WATCHER_HOME=home, **tw2_env), capture_output=True, text=True)
+assert not r_ok.stderr, r_ok.stderr
+assert "OK    Twilio SMS balance is $25.00 USD" in r_ok.stdout, r_ok.stdout
+tw2_srv.shutdown()
+ok("delayed Twilio carrier rejection (30007) triggers email fallback on next poll, low Twilio balance is flagged by doctor, and FAST_LEAD_FETCH works cleanly")
+
+# 45 Meta rate-limit (error 4 on HTTP 403) cooldown backoff, X-App-Usage capture, and zero extra /leads call on >=25 nested overlap
+fresh()
+rl_state = {"mode": "ok", "calls": [], "usage": '{"call_count":88,"total_cputime":10,"total_time":12}'}
+big_leads = [lead(4500 + i, f"Lead {i}", f"lead{i}@gmail.com") for i in range(25)]
+class FakeMetaRateLimit(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        rl_state["calls"].append(self.path)
+        if rl_state["mode"] == "ratelimit":
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-App-Usage", '{"call_count":100,"total_cputime":0,"total_time":15}')
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"code": 4, "message": "(#4) Application request limit reached"}}).encode())
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("X-App-Usage", rl_state["usage"])
+        self.end_headers()
+        if "/me/accounts" in self.path:
+            self.wfile.write(json.dumps({"data": [{"id": "P1", "access_token": "EAA" + "p" * 80}]}).encode())
+        elif "/leadgen_forms" in self.path:
+            self.wfile.write(json.dumps({"data": [{"id": "F1", "name": "V3", "status": "ACTIVE", "leads": {"data": big_leads}}]}).encode())
+        elif "/test_leads" in self.path:
+            self.wfile.write(json.dumps({"data": []}).encode())
+        else:
+            self.wfile.write(json.dumps({"data": big_leads}).encode())
+rl_srv = HTTPServer(("127.0.0.1", 0), FakeMetaRateLimit)
+threading.Thread(target=rl_srv.serve_forever, daemon=True).start()
+rl_env = dict(GRAPH_BASE=f"http://127.0.0.1:{rl_srv.server_port}", PAGE_IDS="P1", FORM_ID="F1", FAST_LEAD_FETCH="on")
+# First baseline run seeds seen.db with the 25 leads and records X-App-Usage = 88.0
+run("baseline", **rl_env)
+con = sqlite3.connect(Path(home) / "seen.db")
+assert con.execute("SELECT value FROM state WHERE key='meta_usage_pct'").fetchone()[0] == "88.0"
+# Second run with all 25 nested leads overlapping seen.db must NOT call /F1/leads at all!
+rl_state["calls"].clear()
+run("once", **rl_env)
+assert not any("/F1/leads" in c for c in rl_state["calls"]), f"must not call per-form /leads when nested 25 overlap seen.db: {rl_state['calls']}"
+# Meta error 4 on HTTP 403 triggers cooldown without immediate LEAD WATCHER IS BLIND, and next check skips Meta completely
+rl_state["mode"] = "ratelimit"
+rl_state["calls"].clear()
+run("once", **rl_env)
+assert "LEAD WATCHER IS BLIND" not in (Path(home) / "alerts.log").read_text() if (Path(home) / "alerts.log").exists() else True
+assert con.execute("SELECT value FROM state WHERE key='meta_cooldown_until'").fetchone() is not None
+rl_state["calls"].clear()
+run("once", **rl_env)
+assert len(rl_state["calls"]) == 0, f"cooldown must skip Meta API calls completely, got {rl_state['calls']}"
+con.close()
+rl_srv.shutdown()
+ok("Meta error 4 (HTTP 403) enters cooldown without blind spam, skips API calls during cooldown, captures X-App-Usage, and avoids extra /leads calls on >=25 nested overlap")
+
+# 46 v7.0: phone/typo quality badges, instant existing-player badge, real-time conversion alerts (seeded, no backlog blast, no dupes), and off-Mac sanitized backup (never .env)
+fresh()
+conv_state = {
+    "status": {
+        "4601": {"signed_up": True, "username": "oldplayer", "is_vip": False, "vip_tier": None},
+        "4602": {"signed_up": False, "username": None, "is_vip": False, "vip_tier": None},
+    }
+}
+class FakeLeadCaptureV7(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(n).decode() or "{}")
+        act = body.get("action")
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        if act == "day_status":
+            ids = body.get("p_lead_ids") or body.get("lead_ids") or []
+            self.wfile.write(json.dumps({"result": {i: conv_state["status"].get(i, {}) for i in ids}}).encode())
+        elif act == "stats":
+            self.wfile.write(json.dumps({"result": {"leads": 2, "unsubscribed": 0}}).encode())
+        else:
+            self.wfile.write(json.dumps({"result": "added"}).encode())
+lc_srv = HTTPServer(("127.0.0.1", 0), FakeLeadCaptureV7)
+threading.Thread(target=lc_srv.serve_forever, daemon=True).start()
+backup_dir = Path(home) / "offmac_archive"
+v7_env = dict(
+    SUPABASE_URL=f"http://127.0.0.1:{lc_srv.server_port}",
+    SUPABASE_PUBLISHABLE_KEY="pk_test",
+    LEAD_SYNC_KEY="k" * 40,
+    LIST_SYNC="on",
+    SMTP_INSECURE_TEST="yes",
+    CONVERSION_ALERTS="on",
+    CONVERSION_CHECK_MINUTES="1",
+    BACKUP_ARCHIVE_DIR=str(backup_dir),
+)
+# Lead 4601 has typo email + intl phone + ALREADY SIGNED UP; Lead 4602 is new US phone
+l4601 = lead(4601, "Intl Typo", "typo@gmal.com")
+l4601["field_data"][2]["values"] = ["+639272728909"]
+l4602 = lead(4602, "US Fresh", "fresh@gmail.com")
+l4602["field_data"][2]["values"] = ["+17085551234"]
+S.update(leads=[l4601, l4602], tests=[], mail=[])
+run("check", **v7_env)
+alog = (Path(home) / "alerts.log").read_text()
+assert "[Intl Phone (+639...)]" in alog, alog
+assert "email domain typo (gmal.com -> gmail.com?)" in alog, alog
+assert "Account: ALREADY SIGNED UP (@oldplayer)" in alog, alog
+assert "[US Phone]" in alog, alog
+# First run seeded 4601 silently -> NO backlog LEAD SIGNED UP! blast
+assert "LEAD SIGNED UP!" not in alog, alog
+# Sanitized off-Mac backup exists with lead_watcher.py + seen.backup.db and NEVER copies .env or alerts.log
+assert (backup_dir / "lead_watcher.py").is_file()
+assert (backup_dir / "seen.backup.db").is_file()
+assert not list(backup_dir.glob(".env*")), "MUST NEVER copy .env to off-Mac backup!"
+assert not (backup_dir / "alerts.log").exists(), "MUST NEVER copy PII alerts.log to off-Mac backup!"
+# Now 4602 signs up and upgrades to VIP -> triggers exactly ONE signup alert and ONE VIP alert
+con = sqlite3.connect(Path(home) / "seen.db")
+con.execute("DELETE FROM state WHERE key='last_conversion_check'")
+con.commit()
+conv_state["status"]["4602"] = {"signed_up": True, "username": "usfresh99", "is_vip": True, "vip_tier": "Monthly VIP"}
+run("once", **v7_env)
+alog2 = (Path(home) / "alerts.log").read_text()
+assert alog2.count("LEAD SIGNED UP!") == 1 and "@usfresh99" in alog2, alog2
+assert alog2.count("LEAD UPGRADED TO VIP!") == 1 and "Monthly VIP" in alog2, alog2
+# Re-running conversion check does NOT duplicate either alert
+con.execute("DELETE FROM state WHERE key='last_conversion_check'")
+con.commit()
+run("once", **v7_env)
+alog3 = (Path(home) / "alerts.log").read_text()
+assert alog3.count("LEAD SIGNED UP!") == 1 and alog3.count("LEAD UPGRADED TO VIP!") == 1
+# A newly arriving lead that is ALREADY signed up shows Account: ALREADY SIGNED UP on the lead alert
+# and does NOT also trigger a redundant LEAD SIGNED UP! conversion alert in the same run
+l4603 = lead(4603, "Already Member", "member@gmail.com")
+conv_state["status"]["4603"] = {"signed_up": True, "username": "existingpro", "is_vip": False, "vip_tier": None}
+S.update(leads=[l4601, l4602, l4603])
+con.execute("DELETE FROM state WHERE key='last_conversion_check'")
+con.commit(); con.close()
+run("once", **v7_env)
+alog4 = (Path(home) / "alerts.log").read_text()
+assert "Account: ALREADY SIGNED UP (@existingpro)" in alog4, alog4
+assert alog4.count("LEAD SIGNED UP!") == 1, f"must not double-text LEAD SIGNED UP! for already-signed-up lead: {alog4}"
+lc_srv.shutdown()
+ok("v7.0 phone/typo quality badges, instant existing-player lookup (pre-upsert + no duplicate conversion text), real-time signup/VIP conversion alerts (seeded, zero dupes), and sanitized off-Mac backup (zero secrets) all pass")
+
+# 47 Static AST undefined-name gate across lead_watcher.py & watchdog.py + EOD dry-run under CHANNELS=sms
+import ast, builtins
+for src_name in ("lead_watcher.py", "watchdog.py"):
+    src_path = HERE / src_name
+    tree = ast.parse(src_path.read_text(), filename=str(src_path))
+    mod_names = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__package__"}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            mod_names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for a in node.names:
+                mod_names.add(a.asname or a.name.split(".")[0])
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name): mod_names.add(n.id)
+    undef = []
+    def _chk_fn(fn, outer):
+        loc = set(outer)
+        for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs: loc.add(a.arg)
+        if fn.args.vararg: loc.add(fn.args.vararg.arg)
+        if fn.args.kwarg: loc.add(fn.args.kwarg.arg)
+        def _col(nd):
+            for ch in ast.iter_child_nodes(nd):
+                if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    loc.add(ch.name); continue
+                if isinstance(ch, ast.Name) and isinstance(ch.ctx, ast.Store): loc.add(ch.id)
+                elif isinstance(ch, ast.ExceptHandler) and ch.name: loc.add(ch.name)
+                elif isinstance(ch, (ast.Import, ast.ImportFrom)):
+                    for a in ch.names: loc.add(a.asname or a.name.split(".")[0])
+                elif isinstance(ch, ast.comprehension):
+                    for n in ast.walk(ch.target):
+                        if isinstance(n, ast.Name): loc.add(n.id)
+                _col(ch)
+        _col(fn)
+        def _scn(nd, cv):
+            for ch in ast.iter_child_nodes(nd):
+                if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _chk_fn(ch, loc); continue
+                if isinstance(ch, ast.Lambda):
+                    lv = set(cv) | {a.arg for a in ch.args.args}
+                    _scn(ch.body, lv); continue
+                if isinstance(ch, ast.Name) and isinstance(ch.ctx, ast.Load):
+                    if ch.id not in loc and ch.id not in cv:
+                        undef.append(f"{src_name}:{ch.lineno} ({fn.name}): {ch.id}")
+                _scn(ch, cv)
+        _scn(fn, set())
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _chk_fn(node, mod_names)
+    assert not undef, f"Undefined variable names found (potential NameError): {undef}"
+# Also run EOD --dry-run explicitly with CHANNELS=sms + live Twilio balance mock + weekly rollup
+fresh()
+eod_tw_state = {"bal": "24.50", "msg_sid": "SM_EOD_SMS_1"}
+class FakeTwilioEod(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        if "Balance.json" in self.path:
+            self.wfile.write(json.dumps({"balance": eod_tw_state["bal"], "currency": "USD"}).encode())
+        else:
+            self.wfile.write(json.dumps({"sid": eod_tw_state["msg_sid"], "status": "sent", "error_code": None}).encode())
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.send_response(201); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(json.dumps({"sid": eod_tw_state["msg_sid"], "status": "queued", "error_code": None}).encode())
+eod_tw_srv = HTTPServer(("127.0.0.1", 0), FakeTwilioEod)
+threading.Thread(target=eod_tw_srv.serve_forever, daemon=True).start()
+eod_sms_env = dict(
+    CHANNELS="sms", SMS_TO="+17088863172",
+    TWILIO_ACCOUNT_SID="AC_eod_test", TWILIO_AUTH_TOKEN="tok_eod_test", TWILIO_PHONE_NUMBER="+15550001111",
+    TWILIO_API_BASE=f"http://127.0.0.1:{eod_tw_srv.server_port}", TWILIO_ENV_FILE="off",
+    NOTICE_EMAIL_TO="owner@smarter.poker", SMTP_INSECURE_TEST="yes",
+)
+S.update(leads=[lead(4701, "EOD SMS Lead", "eodsms@gmail.com")], tests=[], mail=[])
+run("once", **eod_sms_env)
+# Zero-PII invariant: pending_sms_sids in seen.db must NEVER store the lead's name, email, or phone!
+raw_db = Path(home, "seen.db").read_bytes() + (Path(home, "seen.db-wal").read_bytes() if Path(home, "seen.db-wal").exists() else b"")
+assert b"EOD SMS Lead" not in raw_db and b"eodsms@gmail.com" not in raw_db and b"5555550100" not in raw_db, "seen.db leaked PII in pending_sms_sids!"
+eod_chi_day = RECENT_UTC.astimezone(lw.CHICAGO).date().isoformat()
+r_eod_sms = subprocess.run(
+    [sys.executable, "-I", str(HERE / "lead_watcher.py"), "eod", "--dry-run", "--weekly", eod_chi_day],
+    env=dict(BASE, LEAD_WATCHER_HOME=home, **eod_sms_env),
+    capture_output=True, text=True,
+)
+eod_tw_srv.shutdown()
+assert r_eod_sms.returncode == 0 and not r_eod_sms.stderr, (r_eod_sms.returncode, r_eod_sms.stderr)
+assert "EOD SMS Lead" in r_eod_sms.stdout, r_eod_sms.stdout
+assert "Texted (SMS): 1 / 1" in r_eod_sms.stdout, r_eod_sms.stdout
+assert "Alert: Texted" in r_eod_sms.stdout, r_eod_sms.stdout
+assert "Twilio SMS balance: $24.50 USD." in r_eod_sms.stdout, r_eod_sms.stdout
+assert "(+17088863172)." in r_eod_sms.stdout, r_eod_sms.stdout
+assert "WEEKLY EXECUTIVE ROLLUP" in r_eod_sms.stdout, r_eod_sms.stdout
+assert lw._welcome_label("skipped (has_account)", None) == "Skipped (has account)"
+ok("static AST undefined-name scan passes, EOD SMS+weekly+Twilio-balance counts Texted (SMS) accurately, pending_sms_sids stores zero PII, and welcome skip reasons are explicit")
+
+# 48 signup_link_problem sends a bot-identified User-Agent (zero /i/ZG9YGMZ click inflation) and eod_summary failure never promotes lead_watcher.good.py
+ua_seen = []
+class FakeUaCheck(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        ua_seen.append(self.headers.get("User-Agent", ""))
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+ua_srv = HTTPServer(("127.0.0.1", 0), FakeUaCheck)
+threading.Thread(target=ua_srv.serve_forever, daemon=True).start()
+cfg_ua = dict(lw.DEFAULTS, SIGNUP_HEALTH_CHECK="on", SIGNUP_HEALTH_URL=f"http://127.0.0.1:{ua_srv.server_port}/i/ZG9YGMZ")
+assert lw.signup_link_problem(cfg_ua) is None
+ua_srv.shutdown()
+assert ua_seen and "bot" in ua_seen[0].lower() and lw.VERSION in ua_seen[0], ua_seen
+ok("signup_link_problem sends a versioned bot User-Agent so /i/ZG9YGMZ click_count is never inflated")
+
+# 49 v7.3 selftest passes under FAST_LEAD_FETCH=on (even right after a recent test_leads check)
+fresh()
+S.update(leads=[lead(4901, "Existing Real", "real49@gmail.com")], tests=[lead(4902, "Old Test", "t@fb.com", ad=None)])
+run("once", FAST_LEAD_FETCH="on")
+st_out = run("selftest", FAST_LEAD_FETCH="on")
+assert "Lead watcher self-test PASSED" in st_out and "SELF-TEST PASSED" in (Path(home) / "selftest_result.txt").read_text(), st_out
+ok("selftest succeeds under FAST_LEAD_FETCH=on even immediately after a normal check")
+
+# 50 v7.3 welcome_unclaim releases DB claim on SMTP failure so lead retries cleanly instead of permanently burning claim
+fresh()
+S.update(leads=[lead(5001, "Retry Welcome", "retry50@gmail.com")], tests=[], mail=[])
+db_env = dict(MAILENV, SUPABASE_URL=f"http://127.0.0.1:{srv.server_port}", SUPABASE_PUBLISHABLE_KEY="pk", LEAD_SYNC_KEY=SYNC_KEY, LIST_SYNC="on")
+run("once", **dict(db_env, SMTP_PORT="1"))
+assert S["mail"] == [] and "5001" not in S["db"]["welcomed"], f"failed SMTP must unclaim 5001, got {S['db']['welcomed']}"
+run("once", **db_env)
+assert [m[0] for m in S["mail"]] == ["retry50@gmail.com"], S["mail"]
+ok("SMTP failure calls welcome_unclaim so leads retry cleanly when mail recovers instead of burning the claim")
+
+# 51 v7.3 IMAP hardening: multi-line STOP + HTML-only STOP honored, 4xx delay DSN never permanently suppresses, checks.log masks email PII
+ml_stop = email.message_from_bytes(reply_mail("ml@example.com", "Re: Welcome", "Hi there,\nPlease unsubscribe me from these emails."), policy=email.policy.default)
+assert lw.wants_stop(ml_stop) is True
+html_stop = email.message_from_string("From: h@example.com\r\nSubject: Re: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<div>Hello</div><div>Please remove me</div>", policy=email.policy.default)
+assert lw.wants_stop(html_stop) is True
+delay_dsn = email.message_from_string("From: mailer-daemon@mx.example\r\nSubject: Delivery Status Notification (Delay)\r\nContent-Type: text/plain\r\n\r\nAction: delayed\r\nStatus: 4.4.1\r\nFinal-Recipient: rfc822; validlead@gmail.com\r\nDelivery is delayed, will keep trying.\r\n", policy=email.policy.default)
+assert lw.extract_bounced_email(delay_dsn, "mailer-daemon@mx.example") is None
+hard_dsn = email.message_from_string("From: mailer-daemon@mx.example\r\nSubject: Delivery Status Notification (Failure)\r\nContent-Type: text/plain\r\n\r\nAction: failed\r\nStatus: 5.1.1\r\nFinal-Recipient: rfc822; deadaddr@gmail.com\r\n550 User unknown.\r\n", policy=email.policy.default)
+assert lw.extract_bounced_email(hard_dsn, "mailer-daemon@mx.example") == "deadaddr@gmail.com"
+assert "secret@gmail.com" not in lw._mask_email("secret@gmail.com") and "@gmail.com" in lw._mask_email("secret@gmail.com")
+ok("multi-line and HTML-only STOP opt-outs work, 4xx delay DSNs never suppress valid leads, and checks.log masks emails")
+
+# 52 v7.3 parse_alert_log_lead strips quality badges from Phone, last_check_time ignores WATCHDOG/skipped lines and respects CST/CDT fold
+fresh()
+Path(home, "alerts.log").write_text("[lead 5201] logged now\nName: Intl Lead\nPhone: +441234567890 [Intl Phone (+441...)]\nEmail: intl@example.com\nAd: Ad X\n\n")
+prev_home = lw.HOME
+lw.HOME = Path(home)
+try:
+    parsed_log = lw.parse_alert_log_lead("5201")
+    assert parsed_log["phone"] == "+441234567890", parsed_log
+    Path(home, "checks.log").write_text(
+        "2026-11-01 01:30:00 CST | ok | forms 1 | leads found 0 | new 0 | alerted 0\n"
+        "2026-11-01 01:35:00 CST | skipped: the previous check is still running\n"
+        "2026-11-01 01:40:00 CST | WATCHDOG: test\n"
+    )
+    lct = lw.last_check_time()
+    assert lct is not None and lct.minute == 30 and lct.fold == 1, lct
+finally:
+    lw.HOME = prev_home
+ok("parse_alert_log_lead strips phone quality badges, and last_check_time handles DST CST fold=1 while ignoring WATCHDOG/skipped lines")
+
+# 53 v7.3 personal_signup_url called once per lead (cached for welcome email)
+fresh()
+S.update(leads=[lead(5301, "Once Mint", "once53@gmail.com")], tests=[], mail=[])
+run("once", **dict(db_env, PREFILL_LINK_API=f"http://127.0.0.1:{srv.server_port}/api/internal/lead-prefill-link"))
+assert S["prefill_calls"] == 1, f"expected exactly 1 prefill call (cached for welcome), got {S['prefill_calls']}"
+ok("personal_signup_url is minted once per lead (cached across SMS alert and welcome email)")
 
 print(f"\nALL {len(passed)} GROUPS PASSED")

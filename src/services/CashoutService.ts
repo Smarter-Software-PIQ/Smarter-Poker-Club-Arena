@@ -1,4 +1,4 @@
-import { formatBelowMinCashoutMessage } from '../lib/clubMinCashout';
+import { formatBelowMinCashoutMessage, formatCooldownActiveMessage } from '../lib/clubMinCashout';
 import { cashoutNote } from '../utils/cashoutNote';
 import { formatWalletChips } from '../utils/format';
 import { validateCashoutAmount } from '../utils/cashoutAmount';
@@ -150,6 +150,8 @@ export class CashoutRefusedError extends Error {
  */
 const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_below_min_cashout: 'Amount Is Below This Club Minimum Cash Out.',
+  cashier_cooldown_active:
+    'Cash Out Cooldown Is Active. Please Wait Before Requesting Another Cash Out.',
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
   cashier_request_already_terminal: 'That Cashout Was Already Decided.',
@@ -196,6 +198,11 @@ function definitiveCashoutRefusal(
     const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
     const parsedMin = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
     return new CashoutRefusedError(formatBelowMinCashoutMessage(parsedMin), code, token, context);
+  }
+  if (code === '23514' && token === 'cashier_cooldown_active') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const iso = timestampValue(rawDetail) ? rawDetail : null;
+    return new CashoutRefusedError(formatCooldownActiveMessage(iso), code, token, context);
   }
   const words =
     code === '23514'

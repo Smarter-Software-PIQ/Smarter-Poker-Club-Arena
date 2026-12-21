@@ -45,6 +45,7 @@
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { observationCollector } from './measured-table-observations.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -121,6 +122,10 @@ async function fit() {
   }
   const nb = BIN_EDGES.length - 1;
   const HORSE = new Set(JSON.parse(readFileSync(resolve(arg('horses')), 'utf8')).map((r) => r.id));
+  // --observations-out <file> (refit24 2026-12-21; changes no output): per cell, the tallies of each PERSON (people's
+  // cells) or each HAND (the Horses' own heroCells, prefix 'hero|'), for the refit's clustered error
+  const obsOut = argv.includes('--observations-out') ? arg('observations-out') : null;
+  const obs = obsOut ? observationCollector(WEAK_EDGE) : null;
   const families = { people: new Map(), horse: new Map() };
   let cells = families.people;
   const cell = (k) => {
@@ -216,6 +221,13 @@ async function fit() {
           const hole = shown.get(u);
           if (hole) p = strength(hole, sb);
           const lost = laterFold(u) || (shown.size > 0 && !shown.has(u));
+          if (obs)
+            for (const k of [`${v}|${st}|${role}|${line}`, `${v}|${st}|${role}|${line}|${tex}`])
+              obs.observe(
+                HORSE.has(u) ? `hero|${k}` : k,
+                HORSE.has(u) ? `hand:${h.id}` : `person:${u}`,
+                p
+              );
           for (const k of [
             `${v}|${st}|${role}`,
             `${v}|${st}|${role}|${line}`,
@@ -329,6 +341,7 @@ async function fit() {
     heroCells: heroOut,
   };
   writeFileSync(resolve(arg('out')), JSON.stringify(tables, null, 1) + '\n');
+  if (obs) writeFileSync(resolve(obsOut), JSON.stringify(obs.toJSON()) + '\n');
   console.log(
     JSON.stringify(
       {

@@ -531,6 +531,67 @@ export function icmTableSharedCacheReadOnly(): boolean {
   return icmTableSharedCacheReadOnlyActive;
 }
 
+/**
+ * OPTION holdemTournamentIcmClocksAreSharedPerTable (icm24, PLO lead-24, 2026-12-21; default OFF, read `=== true`).
+ *
+ * WHY. In a big field every deciding seat built its own Monte Carlo clock population because the generator seed
+ * holds the seat's index: at one table, in one hand, with not one stack at another table changed, eight Horses built
+ * eight populations of up to 240,000 clocks for the Phase 7 utility and eight more for the icmRisk survival premium
+ * (icm24 profile: 8.4 Phase 7 builds per hand = the deciding seats, 7.6 icmRisk builds; 4-5 ms of a 13.5 ms decision
+ * at 201-800 players left). The seat-seeded population cannot be reused without changing its numbers, so the reuse
+ * is an option, never a speed-only change.
+ *
+ * WHAT. Under withIcmClocksSharedPerTable(true): (1) the Phase 7 utility input carries clocksSharedPerTable, so its
+ * action estimator is the table-shared population (seed without the seat: one per table field snapshot, table seats
+ * mutable, every other stack exact); (2) bubbleFactor called WITHOUT table indices (the icmRisk premium) reads ONE
+ * all-player population keyed by field size, trial count and payout curve only (its clocks do not depend on any
+ * stack), instead of one per hero index. Same trial rule, same caps, same exact path at 10 or fewer, same
+ * HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX: it never sets icmTableSharedCacheActive, which selects the 200-player limit.
+ * Off, nothing here is read and every key, seed and value is what it was.
+ */
+let icmClocksSharedPerTableActive = false;
+let icmClocksSharedServes = 0;
+
+export function withIcmClocksSharedPerTable<T>(on: boolean, fn: () => T): T {
+  const previous = icmClocksSharedPerTableActive;
+  icmClocksSharedPerTableActive = on;
+  try {
+    return fn();
+  } finally {
+    icmClocksSharedPerTableActive = previous;
+  }
+}
+
+export function icmClocksSharedPerTableOn(): boolean {
+  return icmClocksSharedPerTableActive;
+}
+
+/** Receipt only: how many Monte Carlo estimators the shared clocks served since the process started (monotonic). */
+export function icmClocksSharedServeCount(): number {
+  return icmClocksSharedServes;
+}
+
+/**
+ * GRADE REFERENCE SCOPE (icm24 bars B6; tools only: the law aHorseDecisionNeverEntersTheIcmReferenceScope keeps it
+ * out of src/engine and src/services). Inside fn every Monte Carlo population draws `scale` times the trials of the
+ * trial rule from a generator salted by `salt`, in cache entries of their own. scale 1 and salt 0 are exactly the
+ * live estimator (nothing changes: the trial count, the seed and every key are the live ones).
+ */
+let referenceScale = 1;
+let referenceSalt = 0;
+export function withIcmReferenceClocksForGrade<T>(scale: number, salt: number, fn: () => T): T {
+  const previous = [referenceScale, referenceSalt] as const;
+  referenceScale = Number.isSafeInteger(scale) && scale >= 1 ? scale : 1;
+  referenceSalt = Number.isSafeInteger(salt) && salt >= 0 ? salt : 0;
+  try {
+    return fn();
+  } finally {
+    [referenceScale, referenceSalt] = previous;
+  }
+}
+const referenceKeyPrefix = (): string =>
+  referenceScale === 1 && referenceSalt === 0 ? '' : `R${referenceScale}:${referenceSalt}|`;
+
 /** Conservative per-entry memory estimate for `estimateMemo` (string key + result object + Map overhead, N-M12). */
 const MC_ESTIMATE_MEMO_ENTRY_BYTES = 256;
 
@@ -618,13 +679,16 @@ export function icmEstimatorCacheCapacity(): number {
 
 /** The trial count construction uses: a pure function of the live count and the caller's cap. */
 function monteCarloTrials(live: number, maximumTrials: number): number {
-  return Math.min(
-    mcTrials(live),
-    Math.max(
-      MC_MIN_TRIALS,
-      Math.min(
-        MC_MAX_TRIALS,
-        Number.isFinite(maximumTrials) ? Math.floor(maximumTrials) : MC_MAX_TRIALS
+  return (
+    referenceScale *
+    Math.min(
+      mcTrials(live),
+      Math.max(
+        MC_MIN_TRIALS,
+        Math.min(
+          MC_MAX_TRIALS,
+          Number.isFinite(maximumTrials) ? Math.floor(maximumTrials) : MC_MAX_TRIALS
+        )
       )
     )
   );
@@ -663,7 +727,7 @@ function monteCarloEstimatorKey(
     if (stack > 0) live++;
     fixed.push(mutableSet.has(index) ? '*' : String(stack));
   }
-  return `${reference.length}|${heroIdx}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
+  return `${referenceKeyPrefix()}${reference.length}|${heroIdx}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
 }
 
 function monteCarloTableSharedKey(
@@ -680,7 +744,7 @@ function monteCarloTableSharedKey(
     if (stack > 0) live++;
     fixed.push(mutableSet.has(index) ? '*' : String(stack));
   }
-  return `T|${reference.length}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
+  return `${referenceKeyPrefix()}T|${reference.length}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
 }
 
 function evictMcEstimatorCacheIfNeeded(): void {
@@ -996,6 +1060,7 @@ function sharedMonteCarloEquityEstimator(
 ): IcmEquityEstimator {
   const readOnly = icmTableSharedCacheReadOnlyActive;
   if (!readOnly) noteSeatServed(seatOwner);
+  if (tableShared && icmClocksSharedPerTableActive) icmClocksSharedServes++;
   if (tableShared) {
     const key = monteCarloTableSharedKey(reference, prizes, mutable, maximumTrials);
     const cached = mcEstimatorCache.get(key);
@@ -1431,7 +1496,11 @@ function fillClockPopulation(
   flatRemote: Float64Array
 ): void {
   let seed =
-    0x9e3779b9 ^ ((heroIdx + 1) * 0x85ebca6b) ^ (fieldLength * 0xc2b2ae35) ^ (prizesLength << 16);
+    0x9e3779b9 ^
+    ((heroIdx + 1) * 0x85ebca6b) ^
+    (fieldLength * 0xc2b2ae35) ^
+    (prizesLength << 16) ^
+    Math.imul(referenceSalt, 0x27d4eb2d);
   const drawCount = drawSlots.length;
   const draws = new Float64Array(drawCount);
   const sortScratch = new Float64Array(fixedCount);
@@ -1721,6 +1790,36 @@ export function bubbleFactor(
       payouts,
       heroIdx,
       mut,
+      MC_MAX_TRIALS,
+      seatOwner,
+      true
+    );
+    const now = est.estimate(stacks).equity;
+    const gain = est.estimate(up).equity - now;
+    const busts = (down[heroIdx] ?? 0) <= 0;
+    const downEq =
+      busts && bustPaysPlace
+        ? (cleanPayouts(payouts)[cleanStacks(stacks).filter((s) => s > 0).length - 1] ?? 0)
+        : busts
+          ? 0
+          : est.estimate(down).equity;
+    const loss = now - downEq;
+    if (gain <= 1e-12) return 5;
+    return bubbleFactorOf(now, loss, gain, busts);
+  }
+
+  // holdemTournamentIcmClocksAreSharedPerTable (default OFF): the icmRisk premium (no table indices) reads ONE
+  // all-player population whose clocks depend on no stack and no seat: every hero of this field size shares it.
+  if (
+    icmClocksSharedPerTableActive &&
+    mutableIndices === undefined &&
+    stacks.filter((s) => Number.isFinite(s) && s > 0).length > EXACT_MAX_PLAYERS
+  ) {
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      heroIdx,
+      stacks.map((_, index) => index),
       MC_MAX_TRIALS,
       seatOwner,
       true

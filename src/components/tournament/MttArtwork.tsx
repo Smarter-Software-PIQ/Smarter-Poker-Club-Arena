@@ -19,7 +19,15 @@ import { totalBuyIn } from '../../utils/buyIn';
 import { gameTypeLabel } from '../../utils/handFormat';
 import './MttArtwork.css';
 
+import dailyMysteryScene from './mtt-art/daily-100-chip-mystery-bounty.webp';
 import { signatureScenes, libraryScenes } from './mttScenes';
+
+const dailyMystery = {
+  id: 'daily-100-chip-mystery-bounty',
+  name: '100 Chip Mystery Bounty',
+  category: 'Signature',
+  src: dailyMysteryScene,
+};
 const themes = [
   ['nightly', 'Night skyline'],
   ['mystery', 'Mystery vault'],
@@ -117,6 +125,7 @@ export function resolveMttTheme(tournament: unknown) {
   const special = indexed.get(name.split(' (')[0].trim().replace(/ +/g, '-'));
   if (!art.rotation || art.rotation === 'fixed') {
     if (special) return special;
+    if (/^100 chip mystery bounty(?: - 20k gtd)?(?: \(nlh\))?$/.test(name)) return dailyMystery;
     if (name.startsWith('monday knockout')) return MTT_THEMES[10];
     if (name.startsWith('nightly ')) return MTT_THEMES[0];
     if (name.startsWith('sunday ') && !name.includes('satellite')) return MTT_THEMES[2];
@@ -189,7 +198,7 @@ export function MttArtwork({
             : rawStatus;
   const motion = ['break', 'cancelled', 'canceled'].includes(status)
     ? 0
-    : (art.motion ?? automaticMotion(status, t));
+    : (art.motion ?? (theme === dailyMystery ? 0 : automaticMotion(status, t)));
   const layers = visible ? motionLayers(motion) : undefined;
   useEffect(() => {
     setVisible(false);

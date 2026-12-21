@@ -205,11 +205,17 @@ import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
+import {
+  isUUID,
+  resolveClubUUID,
+  resolveClubUUIDSync,
+  resolveKnownClubUUIDSync,
+} from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
+import KingsClubLobbyOfferStrip from '../components/club/KingsClubLobbyOfferStrip';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
@@ -240,7 +246,7 @@ import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
 import LightningPrimeTimeBanner from '../components/lobby/LightningPrimeTimeBanner';
 import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
-import { buildClubTriviaFreerollHref } from '../trivia/triviaLiveBannerModel';
+import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
@@ -1124,6 +1130,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          itself still applies, so an explicit tab change filters the linked
          game out and closes its card exactly as it does any other (#8072). */
   const [searchParams, setSearchParams] = useSearchParams();
+  const [plainArrival] = useState(() => !searchParams.size);
   const academySearch = searchParams.toString();
   const [showAcademyFirstTwenty, setShowAcademyFirstTwenty] = useState(() =>
     hasActiveAcademyGraduationHandoff(academySearch)
@@ -2234,7 +2241,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   // the device (clubIdResolver) — the wallet and every realtime filter that
   // keys on this can bind in the first render instead of one roundtrip later.
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(() =>
-    clubId ? resolveClubUUIDSync(clubId) : null
+    clubId ? resolveKnownClubUUIDSync(clubId) : null
   );
 
   useEffect(() => {
@@ -2428,9 +2435,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       setResolvedClubId(null);
       return;
     }
+    let cancelled = false;
     resolveClubUUID(clubId)
-      .then(setResolvedClubId)
+      .then((uuid) => {
+        if (!cancelled) setResolvedClubId(uuid);
+      })
       .catch((e) => console.warn('[ClubHomePage] Failed to resolve clubId:', e));
+    return () => {
+      cancelled = true;
+    };
   }, [clubId]);
 
   /* Saved Advanced Filters are keyed per club, so they can only be read once
@@ -2795,10 +2808,10 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   useMasterBusChannel({
     channelName: clubId ? `club-members-${clubId}` : null,
     table: 'club_members',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
+    filter: resolvedClubId && isUUID(resolvedClubId) ? `club_id=eq.${resolvedClubId}` : null,
     event: '*',
     onPayload: handleMemberUpdate,
-    enabled: !!resolvedClubId && !isAutomaticArena,
+    enabled: !!resolvedClubId && !isAutomaticArena && isUUID(resolvedClubId),
   });
 
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──
@@ -4120,17 +4133,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        later edit cannot accidentally filter the unstamped state. */
     const tables = boardTables;
 
-    /* Advanced Filters apply to the tab they were saved on. On ALL there is no
-       single tab to read, so they do not apply. Fixed-limit has its own explicit
-       Include Limit control and is off by default (owner November 3). */
-    const advType = gameType === 'ALL' ? null : (gameType as FilterGameType);
-    const advSpec = advType && advType !== 'ALL' ? FILTER_SPECS[advType] : undefined;
-    const advValue = advType ? advFilters[advType] : undefined;
+    /* Advanced Filters apply to the active cash tab, including ALL (Dan 2026-12-21).
+       Fixed-limit stays opt-in on ALL unless Include Limit is toggled or the player
+       explicitly selects a fixed-limit game chip in ALL filters. */
+    const advType = gameType as FilterGameType;
+    const advSpec = FILTER_SPECS[advType];
+    const advValue = advFilters[advType];
+    const explicitFixedLimit =
+      gameType === 'ALL' && Boolean(advValue?.games.some((key) => isFixedLimitVariant(key)));
 
     const rows = tables.filter((table) => {
       if (!cashBoardVisible(table as unknown as LobbyTableRow, showEmptyTables)) return false;
       if (gameType !== 'ALL' && cashKind(table) !== gameType) return false;
-      if (!cashVariantVisible(table.game_variant, gameType, includeFixedLimit)) return false;
+      if (
+        !cashVariantVisible(table.game_variant, gameType, includeFixedLimit || explicitFixedLimit)
+      )
+        return false;
 
       if (gameType === 'ALL' && cashStatusFilter === 'RUNNING') {
         const status = String(table.status).toUpperCase();
@@ -4207,7 +4225,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
    * same answer, so it is computed once here rather than twice in the markup.
    */
   const narrowing = useMemo(() => {
-    const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+    const fSpec =
+      gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
     const fVal = advFilters[gameType as FilterGameType];
     const allStatusFiltered = gameType === 'ALL' && allStatusFilter !== 'ALL';
     const filtered =
@@ -4220,7 +4239,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       tabbed: gameType !== 'ALL',
       any: filtered || gameType !== 'ALL' || favoritesOnly,
     };
-  }, [gameType, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
+  }, [gameType, showsCash, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
 
   /**
    * Clear EVERY narrowing at once.
@@ -6204,12 +6223,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     <button
       type="button"
       className={`game-bar__filter-btn ${(() => {
-        if (gameType === 'ALL') {
-          return sortKey !== 'recommended' || includeFixedLimit || showEmptyTables ? 'is-set' : '';
-        }
-        const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+        const fSpec =
+          gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
         const fVal = advFilters[gameType as FilterGameType];
-        const isFilt = fSpec && fVal && isFilterActive(fSpec, fVal);
+        const isFilt = Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
+        if (gameType === 'ALL') {
+          return isFilt || sortKey !== 'recommended' || includeFixedLimit || showEmptyTables
+            ? 'is-set'
+            : '';
+        }
         return isFilt || sortKey !== 'recommended' || (showsCash && showEmptyTables)
           ? 'is-set'
           : '';
@@ -6229,6 +6251,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   return (
     <div className="club-home club-home--unified-mobile">
       <GlobalUXIndicators wsConnected={wsConnected} />
+      {plainArrival &&
+        !clubIdOverride &&
+        isVisible &&
+        !isAutomaticArena &&
+        !panelOpen &&
+        !showShareSheet &&
+        !showOpeningWizard &&
+        !showAcademyFirstTwenty &&
+        matchesClubParam(club, clubId) && <PokerTutorial club />}
 
       {/* ── NO CLUB MESSAGE ENTRY POPUP (Dan 2026-12-12) ─────────────────────
           "when new players join the kings club, or any other club, they get hit
@@ -6402,44 +6433,42 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               message={club.lobby_message}
               canEdit={noticeEditable}
             />
-            {!isAutomaticArena &&
-              (() => {
-                const clubTriviaHref = buildClubTriviaFreerollHref(club.id);
-                if (!clubTriviaHref) return null;
-                return (
-                  <a
-                    href={clubTriviaHref}
-                    className="lobby-club-trivia-pill"
-                    data-testid="club-lobby-trivia-pill"
-                    onClick={() => haptic.light()}
-                  >
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.3 1-1.3 1.9" />
-                      <circle cx="12" cy="16.8" r="0.7" fill="currentColor" />
-                    </svg>
-                    <span className="lobby-club-trivia-pill__copy">
-                      <span className="lobby-club-trivia-pill__label">Club Trivia</span>
-                      <span className="lobby-club-trivia-pill__sub">
-                        Private 5-Min Club Freerolls
-                      </span>
-                    </span>
-                    <span className="lobby-club-trivia-pill__cta" aria-hidden="true">
-                      Open
-                    </span>
-                  </a>
-                );
-              })()}
+            {!isAutomaticArena && (
+              <KingsClubLobbyOfferStrip
+                clubId={club.id}
+                clubNumber={club.club_id}
+                userId={currentUser?.id}
+              />
+            )}
+            {!isAutomaticArena && (
+              <Link
+                to={`/clubs/${club.id}/promotions`}
+                className="lobby-club-promotions-pill"
+                data-testid="club-lobby-promotions-pill"
+                onClick={() => haptic.light()}
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="7" width="18" height="5" rx="1" />
+                  <path d="M5 12V21H19V12M12 7V21M12 7C1 7 9 -3 12 7C15 -3 23 7 12 7Z" />
+                </svg>
+                <span className="lobby-club-promotions-pill__copy">
+                  <span className="lobby-club-promotions-pill__label">Club Promotions</span>
+                  <span className="lobby-club-promotions-pill__sub">View Offers And Bonuses</span>
+                </span>
+                <span className="lobby-club-promotions-pill__cta" aria-hidden="true">
+                  Open
+                </span>
+              </Link>
+            )}
             {isOwner && !isAutomaticArena && (
               <button
                 type="button"
@@ -6500,7 +6529,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
-            clubId={clubId}
+            clubId={club.id}
             highlighted={lightningHighlighted}
             onJoin={(gameId) => {
               haptic.medium();
@@ -6946,7 +6975,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               initialType={gameType as FilterGameType}
               allowedTypes={
                 gameSection === 'cash'
-                  ? (CASH_TYPES as FilterGameType[])
+                  ? ([gameType] as FilterGameType[])
                   : (TOURNAMENT_TYPES as FilterGameType[])
               }
               onClose={() => {
@@ -6971,7 +7000,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   ? SORT_OPTIONS.filter((option) => option.key !== 'starting_soon')
                   : SORT_OPTIONS
               }
-              sortOnly={gameType === 'ALL'}
+              sortOnly={gameType === 'ALL' && !showsCash}
               noteVisibility={
                 notedFilter.options.length > 0
                   ? {

@@ -206,7 +206,7 @@ describe('Players tab large-roster performance and cache integrity', () => {
     expect(SEARCH).toContain('useDebounce(searchQuery, ROSTER_SEARCH_DEBOUNCE_MS)');
     expect(SEARCH).toContain('export const ROSTER_SEARCH_DEBOUNCE_MS = 260;');
     expect(PAGE_CODE).toContain('useCommittedRosterSearch(searchQuery, hydratedSearch)');
-    expect(PAGE_CODE).toContain('search: debouncedSearch');
+    expect(PAGE_CODE).toContain('search: querySearch');
   });
 
   it('uses server cursor pages rather than presenting a truncated roster as complete', () => {
@@ -255,14 +255,14 @@ describe('Players tab large-roster performance and cache integrity', () => {
 });
 
 describe('Players tab operational continuity', () => {
-  it('keeps views in the URL, but keeps typed player searches private to the account', () => {
+  it('keeps views in the URL and resets typed player searches on leave', () => {
     expect(PAGE_CODE).toContain("readFilter(searchParams.get('view'))");
     expect(PAGE_CODE).toContain("readSort(searchParams.get('sort'))");
     expect(PAGE_CODE).toContain("next.delete('q')");
     expect(PAGE_CODE).toContain('await loadRosterWorkspace(user.id, id)');
     expect(WORKSPACE.replace(/\s*\.\s*/g, '.')).toContain("supabase.from('user_page_preferences')");
     expect(WORKSPACE).toContain('sessionStorage.getItem(rosterWorkspaceKey(viewer, club))');
-    expect(WORKSPACE).toContain('sessionStorage.getItem(rosterSearchKey(viewer, club))');
+    expect(WORKSPACE).toContain('sessionStorage.removeItem(rosterSearchKey(viewer, club))');
     expect(WORKSPACE).not.toContain('localStorage');
     expect(PAGE_CODE).toContain('const canonicalWorkspaceQuery = useMemo(() => {');
     expect(PAGE_CODE).toContain('setSearchParams(canonicalWorkspaceQuery, { replace: true })');

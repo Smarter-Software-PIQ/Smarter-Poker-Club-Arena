@@ -223,7 +223,7 @@ interface EngineHealth {
   wholeFleetStalled: boolean;
   /** The engine already names them (GameServer `stalledTables`); read them. */
   stalledTables?: { tableId: string; dealable: number; secsIdle: number }[];
-  maintenance?: { active?: boolean; phase?: string | null } | null;
+  maintenance?: { active?: boolean; phase?: string | null; schedule?: unknown } | null;
   equityGovernor?: { scale?: number; p50Ms?: number; p99Ms?: number } | null;
   telemetry?: { avgHandDurationMs?: number; avgHandsPerHour?: number } | null;
   tableLiveness: EngineTableLiveness[];
@@ -1018,7 +1018,12 @@ async function selectProgressingTournamentTable(
       minimumStableSeats,
       maxGameplaySilenceMs: MAX_GAMEPLAY_SILENCE_MS,
     }).verdict !== 'stalled'
-      ? await options.boardReader.nextStartLeadMs(gameFormat, [CLUB_ID, UNION_ID])
+      ? await options.boardReader.nextStartLeadMs(
+          gameFormat,
+          [CLUB_ID, UNION_ID],
+          lastScopedHealth.maintenance?.schedule,
+          pollBudgetMs()
+        )
       : 0;
   const originalTimeout = testInfo.timeout;
   const admissionAt = Date.now();
@@ -1153,6 +1158,8 @@ async function selectProgressingTournamentTable(
   // All chained reads share an inner deadline. Leave the poll time to receive
   // their settled outcome; never launch a fresh 15s request at its boundary.
   const progressReadDeadline = progressDeadline - 1_000;
+  const initiallyExcluded = excluded.size;
+  const progressIntervals = [2_000, 3_000, 5_000, 5_000] as const;
   const selection = {
     baselines,
     facts: options.boardReader
@@ -1245,7 +1252,7 @@ async function selectProgressingTournamentTable(
         },
         {
           timeout: Math.max(1, progressDeadline - Date.now()),
-          intervals: [2_000, 3_000, 5_000, 5_000],
+          intervals: [...progressIntervals],
           message:
             `none of ${baselines.length} already-running ${gameFormat.toUpperCase()} tables ` +
             `started their next hand inside ${CAUSAL_HAND_TIMEOUT_MS}ms`,
@@ -1254,6 +1261,29 @@ async function selectProgressingTournamentTable(
       .toBe(true);
   } catch (error) {
     operationalPollFailure.rethrowIfPresent();
+    // A heads-up SNG can end on the very first hand. Keep looking for a
+    // replacement until the poll cannot fit another interval. Only a proven
+    // ending in THIS poll and empty rediscovery may request the independent
+    // catalogue check. No running, paused or failed board can be excused.
+    if (
+      Date.now() + progressIntervals.at(-1)! >= progressDeadline &&
+      excluded.size > initiallyExcluded &&
+      !selection.baselines.length &&
+      !selection.failed.size &&
+      !selection.retired.size &&
+      lastScopedHealth.tableLiveness.length === 0 &&
+      before.tableLiveness.length === 0
+    ) {
+      throw new AbsentCertifiableSubject(
+        `Every admitted ${gameFormat.toUpperCase()} board ended before navigation and no replacement appeared`,
+        {
+          gameFormat,
+          boardsEndedBeforeNavigation: [...excluded].slice(initiallyExcluded),
+          lastScopedHealth,
+          lastCandidateHealth: before,
+        }
+      );
+    }
     throw error;
   } finally {
     if (pausedCandidates.length)

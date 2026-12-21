@@ -667,26 +667,14 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     if (!resolvedClubId || !user?.id || workspaceScope !== exportScopeKey) return;
-    // Each save is an account write (fn_save_page_preferences). A typed search
-    // is saved once it settles, as the same debounced value the roster reads,
-    // never once per keystroke. Filter, sort and columns still save at once,
-    // and opening a player saves the visible search as it stands.
+    // Filter, sort and columns persist per account/club; typed search resets on page leave.
     writeRosterWorkspace(user.id, resolvedClubId, {
-      search: debouncedSearch.slice(0, 120),
+      search: '',
       filter,
       sort: sortKey,
       columns: [...columns],
     });
-  }, [
-    columns,
-    debouncedSearch,
-    exportScopeKey,
-    filter,
-    resolvedClubId,
-    sortKey,
-    user?.id,
-    workspaceScope,
-  ]);
+  }, [columns, exportScopeKey, filter, resolvedClubId, sortKey, user?.id, workspaceScope]);
 
   /* EVERY AUTOMATIC RE-READ GOES THROUGH HERE (Dan 2026-10-25, "ONCE EVERY
      180 SECONDS IS FINE, NOTHING SOONER"). Live signals, channel rejoins, a
@@ -998,7 +986,7 @@ export default function ClubMembersPage() {
   }, [refresh, resolvedClubId]);
 
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster:${resolvedClubId.toLowerCase()}` : null,
     restartKey: recordBindingRef.current.generation,
     event: 'record_changed',
     enabled: !!resolvedClubId && !!user?.id,
@@ -1254,14 +1242,19 @@ export default function ClubMembersPage() {
 
   const walletChannelDegradedRef = useRef(false);
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId.toLowerCase()}` : null,
     restartKey: realtimeRetries.wallet,
     event: 'wallet_changed',
     enabled: !!resolvedClubId && !!user?.id,
     onPayload: (value) => {
       const payload = (value as { payload?: { club_id?: string; user_id?: string } } | null)
         ?.payload;
-      if (payload?.club_id === resolvedClubId && typeof payload.user_id === 'string') {
+      if (
+        typeof payload?.club_id === 'string' &&
+        resolvedClubId &&
+        payload.club_id.toLowerCase() === resolvedClubId.toLowerCase() &&
+        typeof payload.user_id === 'string'
+      ) {
         wallets.refresh(payload.user_id);
       }
     },
@@ -1582,14 +1575,17 @@ export default function ClubMembersPage() {
     (userId: string) => {
       if (!routeClub || workspaceScope !== exportScopeKey) return;
       if (resolvedClubId && user?.id) {
-        writeRosterWorkspace(user.id, resolvedClubId, currentWorkspace);
-        writeRosterReturnPosition(user.id, resolvedClubId, {
-          version: 1,
-          entryKey: location.key,
-          workspace: currentWorkspace,
-          viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
-          windowTop: window.scrollY,
-        });
+        const persistedWorkspace = { ...currentWorkspace, search: '' };
+        writeRosterWorkspace(user.id, resolvedClubId, persistedWorkspace);
+        if (!currentWorkspace.search.trim()) {
+          writeRosterReturnPosition(user.id, resolvedClubId, {
+            version: 1,
+            entryKey: location.key,
+            workspace: persistedWorkspace,
+            viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
+            windowTop: window.scrollY,
+          });
+        }
       }
       navigate(`/clubs/${routeClub}/members/${userId}`, { state: { rosterClub: routeClub } });
     },
@@ -1957,6 +1953,7 @@ export default function ClubMembersPage() {
       </div>
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
+          key={exportScopeKey}
           seats={liveSeats.seats}
           onWatch={watchTable}
           scope={summary.viewer_role === 'owner' ? 'club' : 'downline'}

@@ -1,0 +1,644 @@
+/**
+ * PHASE 2 HAND-GAP & 40/40 DB-POOL HARDENING LAWS (2026-12-21)
+ *
+ * Regression & architectural invariants for:
+ *   - Item 1: Single-RTT `fn_ca_read_tournament_balancer_board` consumption in
+ *             `TournamentManagerBase.liveTournamentTableIdsWithPlayers` with
+ *             seamless `PGRST202` / partial fallback to 3-way `fetchAllRows`.
+ *   - Item 2: `Promise.race([first, second])` overlap hedging on `pendingSeatMoves`
+ *             (`fetchPendingSeatMovesWithHedge`) during `next_hand_rest`.
+ *   - Item 3: Pre-warmed & in-flight coalesced `refreshRakeConfig()` inside
+ *             `startPreDealReadOverlap()` on active cash-table rests.
+ *   - Item 4: Concurrent `Promise.all` execution of `table_seats` busted check
+ *             and `usersWithPendingLedgerChips` inside `waitForRebuyDecisions`.
+ *   - Item 5: Transit-aware overlap hedge delay (`computePreDealHedgeDelayMs`:
+ *             `clamp(round(transitFloorMs * 3.5), 300, halfRest)`, defaulting
+ *             to `halfRest` when unmeasured).
+ *   - Item 7: Top-of-boundary `'high'`-priority hand-number pre-allocation in
+ *             `prepareNextHand()` overlapping `runDeferredBankTheWinExits()`.
+ *   - Item 9: Dominant between-hands slow-phase (`top_phase`, `top_phase_ms`)
+ *             stamped onto `pendingPriorHandCadence` for `fn_ca_hand_gap_watch`.
+ *   - Item 11: Non-bulkhead `CashAndServiceDbTracker` (`cashAndServiceDb` on
+ *              `/health` and `poker_cash_service_db_*` on `/metrics`) closing
+ *              `40/40` PostgREST `db_pool` observability.
+ *   - Item 12: Deterministic 60-table (45 MTT + 15 cash) + 12-worker background
+ *              history-miss multi-lane stress replay law.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ServerTableEngine } from '../engine/ServerTableEngine.js';
+import * as freeze from '../maintenance/freezeState.js';
+import {
+  BackgroundDatabaseBulkhead,
+  isBackgroundDbContinuation,
+  runInBackgroundDbLane,
+  runWithBackgroundDbContinuation,
+} from '../services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  CASH_AND_SERVICE_RESERVED_POOL_SHARE,
+  CASH_AND_SERVICE_UNALLOCATED_HEADROOM,
+  CashAndServiceDbTracker,
+  cashAndServiceDbMetrics,
+  POSTGREST_DB_POOL_SIZE,
+} from '../services/supabase/cashAndServiceDbMetrics.js';
+import { supabase } from '../services/supabase/client.js';
+import {
+  EVENT_DB_TRANSIT_MIN_SAMPLES,
+  EventDatabaseBulkhead,
+  getEventDbPriorityOverride,
+} from '../services/supabase/eventDatabaseBulkhead.js';
+import * as walletsSvc from '../services/supabase/wallets.js';
+import { TournamentManager } from '../tournament/TournamentManager.js';
+
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
+const TABLE_ID = '11111111-1111-4111-8111-111111111111';
+const CLUSTER_ID = '22222222-2222-4222-8222-222222222222';
+const TOURNAMENT_ID = '33333333-3333-4333-8333-333333333333';
+
+const createdEngines: any[] = [];
+
+function makeTestEngine(opts: { tournament?: boolean; cluster?: boolean } = {}) {
+  const e = new ServerTableEngine(TABLE_ID) as any;
+  createdEngines.push(e);
+  e.running = true;
+  e.lifecycleCanMutate = () => true;
+  e.isCurrentEngine = () => true;
+  e.isBetweenHands = () => true;
+  e.isTournamentTable = () => Boolean(opts.tournament);
+  e.tableInfo = {
+    id: TABLE_ID,
+    club_id: '44444444-4444-4444-8444-444444444444',
+    cluster_id: opts.tournament || opts.cluster === false ? null : CLUSTER_ID,
+    tournament_id: opts.tournament ? TOURNAMENT_ID : null,
+    nit_game: false,
+  };
+  e.getEngineLeaseAuthority = () => ({ scope: 'cash', verified: true, generation: TABLE_ID });
+  e.acquireSeatBoundary = vi.fn(async () => vi.fn());
+  e.seatedPlayers = [];
+  e.announcedSeatMoves = new Set();
+  e.heldForSwap = new Set();
+  e.leaveHeldByClock = new Map();
+  e.hub = { emitEvent: vi.fn() };
+  e.broadcastCurrentState = vi.fn();
+  e.stop = vi.fn(() => new Promise(() => {}));
+  vi.spyOn(freeze, 'isMaintenanceFrozen').mockReturnValue(false);
+  return e;
+}
+
+afterEach(() => {
+  for (const e of createdEngines.splice(0)) {
+    e.preciseTimer?.dispose?.();
+  }
+  cashAndServiceDbMetrics.resetForTest();
+  (ServerTableEngine as any).pendingSeatMovesReadOverlap = false;
+  (ServerTableEngine as any).floorReadOverlap = false;
+  (TournamentManager as any).balancerBoardRpcUnavailableUntilMs = 0;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('Item 1: Single-RTT fn_ca_read_tournament_balancer_board consumption & transparent fallback', () => {
+  it('loads multi-table balancer board in 1 RPC round-trip with 0 PostgREST table scans and populates reserved roster chairs', async () => {
+    const fakeServer: any = {
+      registerTable: vi.fn(),
+      unregisterTable: vi.fn(),
+      getTableEngine: vi.fn(),
+      ownsTournamentTableEngine: () => true,
+    };
+    const m = new TournamentManager(
+      TOURNAMENT_ID,
+      fakeServer,
+      'club-1',
+      performance.now() + 60_000
+    ) as any;
+    m.running = true;
+    m.lifecycleEpoch.begin();
+    m.useBalancerBoardRpc = true;
+    m.eliminationMutationAllowed = () => true;
+    const tA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+    const tB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+    m.tableEngines.set(tA, { getCurrentButtonSeat: () => 2 });
+    m.tableEngines.set(tB, { getCurrentButtonSeat: () => 5 });
+
+    const fromSpy = vi.spyOn(supabase, 'from');
+    const rpcSpy = vi.spyOn(supabase, 'rpc').mockResolvedValueOnce({
+      data: {
+        ok: true,
+        truncated: false,
+        tables: [
+          { id: tA, max_players: 9 },
+          { id: tB, max_players: 9 },
+        ],
+        seats: [
+          { table_id: tA, user_id: 'u-1', stack: 5000, seat_number: 1 },
+          { table_id: tA, user_id: 'u-2', stack: 4800, seat_number: 2 },
+          { table_id: tB, user_id: 'u-3', stack: 6200, seat_number: 4 },
+        ],
+        roster: [
+          { table_id: tA, seat_number: 1 },
+          { table_id: tA, seat_number: 2 },
+          { table_id: tB, seat_number: 4 },
+          { table_id: tB, seat_number: 7 }, // unrecorded bust still holding chair 7
+        ],
+      },
+      error: null,
+    } as any);
+
+    const liveIds = await m.liveTournamentTableIdsWithPlayers(true);
+    expect(liveIds).toEqual([tA, tB]);
+    expect(rpcSpy).toHaveBeenCalledTimes(1);
+    expect(rpcSpy).toHaveBeenCalledWith('fn_ca_read_tournament_balancer_board', {
+      p_tournament_id: TOURNAMENT_ID,
+    });
+    expect(fromSpy).not.toHaveBeenCalled();
+
+    const board = await m.loadBalancerTables(liveIds, 'balanceAtBoundary');
+    expect(fromSpy).not.toHaveBeenCalled();
+    expect(board).toHaveLength(2);
+    expect(board[0]).toMatchObject({
+      tableId: tA,
+      playerCount: 2,
+      maxSeats: 9,
+      buttonSeat: 2,
+      reservedSeats: [],
+    });
+    expect(board[1]).toMatchObject({
+      tableId: tB,
+      playerCount: 1,
+      maxSeats: 9,
+      buttonSeat: 5,
+      reservedSeats: [7],
+    });
+  });
+
+  it('falls back seamlessly in the same call when fn_ca_read_tournament_balancer_board answers PGRST202', async () => {
+    const fakeServer: any = {
+      registerTable: vi.fn(),
+      unregisterTable: vi.fn(),
+      getTableEngine: vi.fn(),
+      ownsTournamentTableEngine: () => true,
+    };
+    const m = new TournamentManager(
+      TOURNAMENT_ID,
+      fakeServer,
+      'club-1',
+      performance.now() + 60_000
+    ) as any;
+    m.running = true;
+    m.lifecycleEpoch.begin();
+    m.useBalancerBoardRpc = true;
+    const tA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+
+    const rpcSpy = vi.spyOn(supabase, 'rpc').mockResolvedValueOnce({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find function' },
+    } as any);
+
+    const queriedRelations: string[] = [];
+    vi.spyOn(supabase, 'from').mockImplementation(((relation: string) => {
+      queriedRelations.push(relation);
+      const rows =
+        relation === 'tables'
+          ? [{ id: tA, max_players: 9 }]
+          : relation === 'table_seats'
+            ? [{ id: 's-1', table_id: tA, user_id: 'u-1', stack: 5000, seat_number: 1 }]
+            : [{ id: 'r-1', table_id: tA, seat_number: 1 }];
+      const builder: any = {
+        select: () => builder,
+        eq: () => builder,
+        in: () => builder,
+        is: () => builder,
+        order: () => builder,
+        gt: () => builder,
+        limit: () => Promise.resolve({ data: rows, error: null }),
+      };
+      return builder;
+    }) as any);
+
+    const liveIds = await m.liveTournamentTableIdsWithPlayers(true);
+    expect(rpcSpy).toHaveBeenCalledTimes(1);
+    expect(liveIds).toEqual([tA]);
+    expect(queriedRelations.sort()).toEqual(['table_seats', 'tables', 'tournament_players']);
+  });
+});
+
+describe('Items 2 & 5: Transit-aware Promise.race overlap hedging on operator_floor and pending_seat_moves', () => {
+  it('tightens pre-deal hedge delay from 750 ms to clamp(transitFloor * 3.5, 300, 750) and races [first, second] on pendingSeatMoves', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:00:00Z'));
+
+    const e = makeTestEngine({ tournament: false, cluster: true });
+    // Cold start (no transit floor yet): defaults to 750 ms.
+    expect(e.computePreDealHedgeDelayMs()).toBe(750);
+
+    // Feed 8 answered 100 ms cash PostgREST samples -> transitFloorMs = floor(100 * 0.9) = 90 ms -> hedgeDelay = round(90 * 3.5) = 315 ms.
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const att = cashAndServiceDbMetrics.onStart();
+      cashAndServiceDbMetrics.onEnd(att, true, false, 100);
+    }
+    expect(cashAndServiceDbMetrics.snapshot().transitFloorMs).toBe(90);
+    expect(e.computePreDealHedgeDelayMs()).toBe(315);
+
+    vi.spyOn(supabase, 'rpc').mockResolvedValue({
+      data: { hold: null, close: null },
+      error: null,
+    } as any);
+
+    // Case 1: first pendingSeatMoves stalls 1,100 ms; second launches at 315 ms and answers in 80 ms (t = 395 ms).
+    let calls = 0;
+    e.fetchPendingSeatMoves = vi.fn(() => {
+      calls++;
+      const delay = calls === 1 ? 1100 : 80;
+      return new Promise((r) => setTimeout(() => r([]), delay));
+    });
+
+    e.nextHandNotBeforeMs = Date.now() + 1500;
+    const t0 = Date.now();
+    e.startPreDealReadOverlap();
+    expect(calls).toBe(1);
+
+    let settledAtOffset = -1;
+    const announceDone = e.announcePendingSeatMoves().then((ok: boolean) => {
+      expect(ok).toBe(true);
+      settledAtOffset = Date.now() - t0;
+    });
+
+    await vi.advanceTimersByTimeAsync(314);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(2); // t = 316 ms -> hedge launches second at t = 315 ms
+    expect(calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(85); // t = 401 ms -> second resolves at t = 395 ms
+    await announceDone;
+    expect(settledAtOffset).toBe(395);
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+
+  it('keeps first pendingSeatMoves reply when first finishes shortly after hedge fires while second stalls', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:05:00Z'));
+
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const att = cashAndServiceDbMetrics.onStart();
+      cashAndServiceDbMetrics.onEnd(att, true, false, 100);
+    }
+
+    const e = makeTestEngine({ tournament: false, cluster: true });
+    vi.spyOn(supabase, 'rpc').mockResolvedValue({
+      data: { hold: null, close: null },
+      error: null,
+    } as any);
+
+    let calls = 0;
+    e.fetchPendingSeatMoves = vi.fn(() => {
+      calls++;
+      const delay = calls === 1 ? 390 : 950;
+      return new Promise((r) => setTimeout(() => r([]), delay));
+    });
+
+    e.nextHandNotBeforeMs = Date.now() + 1500;
+    const t0 = Date.now();
+    e.startPreDealReadOverlap();
+
+    let settledAtOffset = -1;
+    const announceDone = e.announcePendingSeatMoves().then(() => {
+      settledAtOffset = Date.now() - t0;
+    });
+
+    await vi.advanceTimersByTimeAsync(400);
+    await announceDone;
+    expect(calls).toBe(2);
+    expect(settledAtOffset).toBe(390);
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+});
+
+describe('Items 3, 4, 7, & 9: Coalesced pre-deal rake warm-up, parallel cash-bust poll, high-priority allocation, and top_phase cadence', () => {
+  it('Item 3: pre-warms expired cash refreshRakeConfig in startPreDealReadOverlap and coalesces concurrent readNextHandInputs call', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:10:00Z'));
+    const e = makeTestEngine({ tournament: false, cluster: false });
+    e.nextHandNotBeforeMs = Date.now() + 1500;
+    e.lastRakeRefreshAtMs = 1; // expired past 60s TTL after initial boot load
+    e.readKillSettingsForRefresh = vi.fn(async () => null);
+    vi.spyOn(supabase, 'rpc').mockResolvedValue({
+      data: { hold: null, close: null },
+      error: null,
+    } as any);
+
+    let resolveRule!: (v: any) => void;
+    let tableQueries = 0;
+    vi.spyOn(supabase, 'from').mockImplementation(((relation: string) => {
+      if (relation === 'tables') tableQueries++;
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () =>
+              new Promise((r) => {
+                resolveRule = r;
+              }),
+          }),
+        }),
+      } as any;
+    }) as any);
+
+    e.startPreDealReadOverlap();
+    expect(tableQueries).toBe(1);
+
+    // Concurrent refreshRakeConfig() inside readNextHandInputs() joins the in-flight promise.
+    const joined = e.refreshRakeConfig(false);
+    expect(tableQueries).toBe(1);
+
+    resolveRule({
+      data: {
+        rake_percent: 5,
+        rake_cap_bb: 3,
+        union_id: null,
+        club: { default_rake_percent: 5, rake_cap: 3, union_id: null },
+      },
+      error: null,
+    });
+    await joined;
+    expect(tableQueries).toBe(1);
+  });
+
+  it('Item 4: standUpBustedCashPlayers dispatches readSeatWalletBalances and resumeBustWindowsFromRecord concurrently before usersWithPendingLedgerChips', async () => {
+    const e = makeTestEngine({ tournament: false, cluster: false });
+    e.bustRebuyWindowApplies = () => true;
+    e.seatedPlayers = [
+      {
+        user_id: 'user-busted-1',
+        username: 'Hero1',
+        seat_number: 1,
+        occupancy_id: 'occ-1',
+        stack: 0,
+        is_horse: false,
+      },
+    ];
+    const started: string[] = [];
+    let releaseWallets!: (v: Map<string, number>) => void;
+    let releaseResume!: () => void;
+
+    vi.spyOn(walletsSvc, 'readSeatWalletBalances').mockImplementation(() => {
+      started.push('readSeatWalletBalances');
+      return new Promise<Map<string, number>>((r) => {
+        releaseWallets = r;
+      });
+    });
+    e.resumeBustWindowsFromRecord = vi.fn(() => {
+      started.push('resumeBustWindowsFromRecord');
+      return new Promise<void>((r) => {
+        releaseResume = r;
+      });
+    });
+    e.usersWithPendingLedgerChips = vi.fn(async () => {
+      started.push('usersWithPendingLedgerChips');
+      return new Set(['user-busted-1']);
+    });
+
+    const standUpPromise = e.standUpBustedCashPlayers();
+    await Promise.resolve();
+    // Wallet read and accepted-hand resume read MUST be in flight together before ledger read starts!
+    expect(started).toEqual(['readSeatWalletBalances', 'resumeBustWindowsFromRecord']);
+
+    releaseWallets(new Map([['user-busted-1', 1000]]));
+    releaseResume();
+    await standUpPromise;
+    expect(started).toEqual([
+      'readSeatWalletBalances',
+      'resumeBustWindowsFromRecord',
+      'usersWithPendingLedgerChips',
+    ]);
+  });
+
+  it('Items 7 & 9: prepareNextHand starts high-priority allocation before deferred bank-the-win exits and awaitNextHandRest stamps top_phase onto cadence', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T12:15:00Z'));
+    const e = makeTestEngine({ tournament: false, cluster: false });
+    const events: string[] = [];
+    let seenPriority: string | undefined;
+
+    e.allocateGlobalHandNumber = vi.fn(async () => {
+      seenPriority = getEventDbPriorityOverride();
+      events.push('allocate:start');
+      return 1_000_123;
+    });
+    e.runDeferredBankTheWinExits = vi.fn(async () => {
+      events.push('bank_the_win:run');
+    });
+    e.canSkipRedundantPreDealLeaveSweep = () => true;
+    e.readNextHandInputs = vi.fn(async () => {
+      events.push('roster:read');
+      return [];
+    });
+
+    await e.prepareNextHand();
+    expect(events).toEqual(['allocate:start', 'bank_the_win:run', 'roster:read']);
+    expect(seenPriority).toBe('high');
+
+    // Stamp dominant non-rest slow phase onto pendingPriorHandCadence at rest completion.
+    const now = Date.now();
+    e.lastCompletionAtMs = now - 1920;
+    e.gapSawIdle = false;
+    e.gapHadRebuyPause = false;
+    e.loopPhase = 'next_hand_rest';
+    e.gapPhaseName = 'next_hand_rest';
+    e.gapPhaseSinceMs = now;
+    e.gapPhaseMs = {
+      next_hand_rest: 1500,
+      load_next_hand_inputs: 95,
+      operator_floor_boundary: 325,
+    };
+    e.pendingPriorHandCadence = {
+      hold_ms: 1850,
+      rest_ms: 1500,
+      rebuy_pause_ms: 0,
+      all_in_showdown: true,
+      bets_sweep_owed: false,
+    };
+    e.nextHandNotBeforeMs = null;
+
+    await e.awaitNextHandRest();
+    expect(e.pendingPriorHandCadence.top_phase).toBe('operator_floor_boundary');
+    expect(e.pendingPriorHandCadence.top_phase_ms).toBe(325);
+  });
+});
+
+describe('Items 11 & 12: 40/40 PostgREST pool observability & 60-table multi-lane contention replay law', () => {
+  it('Item 11: CashAndServiceDbTracker accounts for the 40/40 db_pool split and emits Prometheus gauges without parking', () => {
+    let clock = 1000;
+    const tracker = new CashAndServiceDbTracker({ now: () => clock });
+    expect(POSTGREST_DB_POOL_SIZE).toBe(40);
+    expect(CASH_AND_SERVICE_RESERVED_POOL_SHARE).toBe(12);
+    expect(CASH_AND_SERVICE_UNALLOCATED_HEADROOM).toBe(16);
+
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const warm = tracker.onStart();
+      clock += 90;
+      tracker.onEnd(warm, true, false);
+    }
+
+    const a1 = tracker.onStart();
+    clock += 20;
+    const a2 = tracker.onStart();
+    const snapMid = tracker.snapshot();
+    expect(snapMid.inFlight).toBe(2);
+    expect(snapMid.inTransit).toBe(2);
+    expect(snapMid.poolHeldEstimate).toBe(0);
+    expect(snapMid.transitFloorMs).toBe(81);
+
+    clock += 110; // a1 and a2 now exceed the 81 ms transit floor -> holding 2 pool connections
+    const snapHeld = tracker.snapshot();
+    expect(snapHeld.inTransit).toBe(0);
+    expect(snapHeld.poolHeldEstimate).toBe(2);
+    expect(snapHeld.peakInFlight).toBe(2);
+
+    tracker.onEnd(a1, true, false);
+    tracker.onEnd(a2, false, true);
+    const snapDone = tracker.snapshot();
+    const expectedAdmitted = EVENT_DB_TRANSIT_MIN_SAMPLES * 2 + 2;
+    expect(snapDone.inFlight).toBe(0);
+    expect(snapDone.admittedTotal).toBe(expectedAdmitted);
+    expect(snapDone.failuresTotal).toBe(1);
+
+    const prom = tracker.toPrometheusLines().join('\n');
+    expect(prom).toContain('poker_cash_service_db_in_flight 0');
+    expect(prom).toContain('poker_cash_service_db_in_flight_peak 2');
+    expect(prom).toContain(`poker_cash_service_db_admitted_total ${expectedAdmitted}`);
+    expect(prom).toContain('poker_cash_service_db_failures_total 1');
+
+    const gsSrc = readFileSync(resolve(REPO_ROOT, 'server/src/GameServer.ts'), 'utf8');
+    expect(gsSrc).toContain('cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),');
+    expect(gsSrc).toContain('...cashAndServiceDbPrometheusLines(),');
+  });
+
+  it('Item 12: 60-table (45 MTT + 15 cash) + 12-worker history-miss contention replay keeps high-priority wait at 0 ms and total wire pressure bounded', async () => {
+    let clock = 10_000;
+    const eventBh = new EventDatabaseBulkhead({ now: () => clock });
+    const bgBh = new BackgroundDatabaseBulkhead({ now: () => clock, log: () => {} });
+    const cashTracker = new CashAndServiceDbTracker({ now: () => clock });
+
+    // Seed 90 ms transit floor on all 3 planes (>= EVENT_DB_TRANSIT_MIN_SAMPLES).
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const p = eventBh.acquire('tourn-1', undefined, 'normal');
+      const permit = p instanceof Promise ? await p : p;
+      clock += 90;
+      eventBh.release(permit, 'ok');
+
+      const bp = bgBh.acquire('warmup', undefined);
+      const bPermit = bp instanceof Promise ? await bp : bp;
+      clock += 90;
+      bgBh.release(bPermit, true);
+
+      const cp = cashTracker.onStart();
+      clock += 90;
+      cashTracker.onEnd(cp, true, false);
+    }
+
+    // 1) 45 MTT tables across 3 tournaments burst 45 midhand/normal requests (15 per event).
+    const activeNonHigh: any[] = [];
+    const pendingNonHigh: Array<Promise<any>> = [];
+    for (let t = 0; t < 45; t++) {
+      const eventKey = `tourn-${(t % 3) + 1}`;
+      const res = eventBh.acquire(eventKey, undefined, t % 2 === 0 ? 'midhand' : 'normal');
+      if (res instanceof Promise) {
+        pendingNonHigh.push(res.then((permit) => activeNonHigh.push(permit)));
+      } else {
+        activeNonHigh.push(res);
+      }
+    }
+    // Total nonHigh admitted onto the wire MUST remain strictly below PostgREST's 40-connection pool!
+    expect(activeNonHigh.length).toBeLessThan(POSTGREST_DB_POOL_SIZE);
+    expect(activeNonHigh.length).toBeLessThanOrEqual(36);
+
+    // Advance clock past transit floor so nonHigh calls actively hold pool connections,
+    // then 8 fast midhand calls finish so totalHeld = 28 (> maxAllEvents = 24, < heldOverflowCeiling = 36)
+    // while 9 nonHigh waiters remain parked behind maxAllEventsNonHigh = 16.
+    clock += 130;
+    for (let i = 0; i < 8; i++) {
+      eventBh.release(activeNonHigh.pop(), 'ok');
+    }
+
+    // 2) Simultaneously, 15 cash tables execute unparked between-hands & settlement queries,
+    //    AND 12 background workers suffer HorseOwnPublicHistory cache misses (4 active + 8 parked).
+    const activeCash = Array.from({ length: 15 }, () => cashTracker.onStart());
+    expect(cashTracker.snapshot().inFlight).toBe(15);
+
+    const bgPrimaryActive: any[] = [];
+    const bgPrimaryQueued: Array<Promise<any>> = [];
+    for (let w = 0; w < 12; w++) {
+      const res = runInBackgroundDbLane('horse_own_public_history', () =>
+        bgBh.acquire('horse_own_public_history', undefined)
+      );
+      if (res instanceof Promise) bgPrimaryQueued.push(res);
+      else bgPrimaryActive.push(res);
+    }
+    expect(bgPrimaryActive.length).toBe(10); // Wire ceiling reserves 2 of 12 wire slots for other sources!
+    expect(bgPrimaryQueued.length).toBe(2);
+
+    // Another background source (TournamentBrainContext) is admitted immediately without waiting!
+    const brainRes = runInBackgroundDbLane('tournament_brain_context', () =>
+      bgBh.acquire('tournament_brain_context', undefined)
+    );
+    expect(brainRes instanceof Promise).toBe(false);
+    bgBh.release(brainRes as any, true);
+
+    // 3) All 3 tournaments + a 4th tournament fire `high`-priority between-hands calls
+    //    (`operator_floor`, `load_seats`, `allocate_hand_number`): EVERY call admits synchronously (0 ms wait)!
+    for (const eventKey of ['tourn-1', 'tourn-2', 'tourn-3', 'tourn-4']) {
+      const highRes = eventBh.acquire(eventKey, undefined, 'high');
+      expect(highRes instanceof Promise).toBe(false);
+      eventBh.release(highRes as any, 'ok');
+    }
+    expect(eventBh.snapshot().parkTimeoutsTotal).toBe(0);
+
+    // 4) Background primary Worker 0 finishes Call 1 and fires its continuation Call 2 (`hand_history`),
+    //    jumping ahead of the 2 unstarted primary waiters!
+    clock += 120; // active background calls cross transit floor
+    let continuationResolvedFirst = false;
+    let primaryWaiterResolved = false;
+    void bgPrimaryQueued[0].then((p) => {
+      primaryWaiterResolved = true;
+      bgBh.release(p, true);
+    });
+
+    // Release 7 of the 10 active background calls so inFlight drops from 10 -> 3 (< 4 maxInFlight) on next release.
+    for (let i = 0; i < 6; i++) {
+      bgBh.release(bgPrimaryActive.pop(), true);
+    }
+    // At inFlight = 4 (all past transit floor), queue a continuation waiter behind the 2 primary waiters:
+    const contPromise = runInBackgroundDbLane('horse_own_public_history', () =>
+      runWithBackgroundDbContinuation(() => {
+        expect(isBackgroundDbContinuation()).toBe(true);
+        return bgBh.acquire('horse_own_public_history', undefined);
+      })
+    );
+    expect(contPromise instanceof Promise).toBe(true);
+    const contDone = (contPromise as Promise<any>).then((cp) => {
+      continuationResolvedFirst = !primaryWaiterResolved;
+      bgBh.release(cp, true);
+    });
+
+    // Releasing 1 slot wakes the continuation waiter BEFORE the queued primary waiter!
+    bgBh.release(bgPrimaryActive.pop(), true);
+    await contDone;
+    expect(continuationResolvedFirst).toBe(true);
+
+    // Drain remaining active handles cleanly.
+    while (bgPrimaryActive.length > 0) bgBh.release(bgPrimaryActive.pop(), true);
+    for (const qp of bgPrimaryQueued.slice(1)) bgBh.release(await qp, true);
+    for (const cp of activeCash) cashTracker.onEnd(cp, true, false);
+    while (activeNonHigh.length > 0) {
+      eventBh.release(activeNonHigh.pop(), 'ok');
+    }
+    await Promise.all(pendingNonHigh);
+    while (activeNonHigh.length > 0) {
+      eventBh.release(activeNonHigh.pop(), 'ok');
+    }
+
+    expect(bgBh.snapshot().parkTimeoutsTotal).toBe(0);
+    expect(cashTracker.snapshot().inFlight).toBe(0);
+    expect(cashTracker.snapshot().admittedTotal).toBe(EVENT_DB_TRANSIT_MIN_SAMPLES * 2 + 15);
+  });
+});

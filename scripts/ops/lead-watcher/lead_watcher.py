@@ -23,6 +23,7 @@ Files:
 Meta rule enforced in code: every request is a read (GET) except creating and deleting
 TEST leads during a self-test. Nothing here can touch campaigns, ads, budgets or forms.
 """
+import base64
 import csv
 import email as email_lib
 import email.policy
@@ -50,13 +51,14 @@ from html import escape as html_escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-VERSION = "6.0"
+VERSION = "7.3"
 HOME = Path(os.environ.get("LEAD_WATCHER_HOME") or Path(__file__).resolve().parent)
 CHICAGO = ZoneInfo("America/Chicago")
 OVERLAP_HOURS = 72
 BLIND_AFTER_FAILURES = 3
 BLIND_REPEAT_HOURS = 24
 APP_BLOCKED_SUBCODE = 5258005     # Meta has blocked the whole app; a new token does not help
+RATE_LIMIT_CODES = {4, 17, 32, 613, 80001}
 ACCESS_ERROR_CODES = {10, 100, 102, 190, 200, 283, 294}
 TOKEN_SHAPE = re.compile(r"EAA[A-Za-z0-9]{60,600}")
 EMAIL_SHAPE = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
@@ -64,6 +66,12 @@ REQUIRED_PERMISSIONS = ("ads_management", "leads_retrieval", "pages_manage_ads",
                         "pages_read_engagement", "pages_show_list")
 THROWAWAY_DOMAINS = ("mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "yopmail.com",
                      "trashmail.com", "sharklasers.com", "getnada.com", "dispostable.com", "maildrop.cc")
+EMAIL_DOMAIN_TYPOS = {
+    "gmal.com": "gmail.com", "gmial.com": "gmail.com", "gamil.com": "gmail.com", "gnail.com": "gmail.com",
+    "gmail.co": "gmail.com", "gmaill.com": "gmail.com", "yaho.com": "yahoo.com", "yahooo.com": "yahoo.com",
+    "yahoo.co": "yahoo.com", "hotmal.com": "hotmail.com", "hotmial.com": "hotmail.com",
+    "outlok.com": "outlook.com", "iclod.com": "icloud.com", "icloud.co": "icloud.com", "aol.co": "aol.com",
+}
 NEVER_EMAIL_DOMAINS = ("example.com", "example.org", "example.net", "test.com", "fb.com", "facebook.com")
 
 DEFAULTS = {
@@ -71,8 +79,22 @@ DEFAULTS = {
     "FORM_ID": "1049630888175929",
     "PAGE_IDS": "1426450423895828,61596956500163",
     "GRAPH_BASE": "https://graph.facebook.com/v25.0",
-    "CHANNELS": "mac",                 # comma list of: mac, imessage, email, stdout
+    "CHANNELS": "mac",                 # comma list of: mac, imessage, sms, email, stdout
     "IMESSAGE_TO": "",
+    "SMS_TO": "",                      # recipient for Twilio SMS (falls back to IMESSAGE_TO if blank)
+    "TWILIO_ACCOUNT_SID": "",          # optional override (otherwise read from TWILIO_ENV_FILE)
+    "TWILIO_AUTH_TOKEN": "",           # optional override (otherwise read from TWILIO_ENV_FILE)
+    "TWILIO_PHONE_NUMBER": "",         # optional override (otherwise read from TWILIO_ENV_FILE)
+    "TWILIO_ENV_FILE": "/Users/smarter.poker/Documents/.env",
+    "TWILIO_API_BASE": "https://api.twilio.com",
+    "SMS_VERIFY_WAIT": "4",            # seconds to poll Twilio status for immediate carrier failure
+    "SMS_LOW_BALANCE_USD": "10",       # warn when Twilio balance drops below this amount
+    "FAST_LEAD_FETCH": "off",          # on: single-call /{page}/leadgen_forms?fields=...,leads.limit(25){...}
+    "EXTRA_CHECKS_PER_RUN": "1",       # number of follow-up polls spaced by SECOND_CHECK_AFTER inside one check run
+    "IMESSAGE_VERIFY": "on",           # verify Messages.app actually delivered via chat.db (catch error 22 etc.)
+    "IMESSAGE_VERIFY_WAIT": "8",       # seconds to wait for Messages.app to confirm sent or error
+    "IMESSAGE_EMAIL_FALLBACK": "on",   # email full lead details once if text delivery fails
+    "MESSAGES_DB": "",                 # optional chat.db override (default ~/Library/Messages/chat.db)
     "SECOND_CHECK_AFTER": "150",       # seconds; 0 turns the second check off
     "PURGE_DAYS": "30",
     "DAILY_REPORT_HOUR": "8",
@@ -98,6 +120,9 @@ DEFAULTS = {
     "SIGNUP_HEALTH_URL": "",           # optional override for local test stand-ins
     "FOLLOWUP_EMAILS": "off",          # 24h & 72h follow-up emails for leads who have not signed up yet
     "FOLLOWUP_CHECK_MINUTES": "30",
+    "CONVERSION_ALERTS": "off",        # real-time SMS to owner when a recent lead signs up or upgrades to VIP
+    "CONVERSION_CHECK_MINUTES": "15",
+    "BACKUP_ARCHIVE_DIR": "",          # optional off-Mac/SSD2 dir for sanitized code + seen.db backup (never .env)
     "REPLY_ALERTS": "on",              # instant text alert when a known lead replies to Support@Smarter.Poker
     "DOH_BASE": "https://dns.google/resolve",
     # Marketing list: each real lead is added to the Smarter.Poker email list in the database.
@@ -119,6 +144,46 @@ class AccessError(Exception):
 
 class TransientError(Exception):
     pass
+
+
+class RateLimitError(TransientError):
+    """Meta Graph API rate-limit (codes 4, 17, 32, 613, 80001). Never a revoked token; requires cooldown."""
+    pass
+
+
+_META_USAGE = {"max_pct": 0.0, "updated_at": None}
+
+
+def _record_meta_usage(headers):
+    """Parse Meta X-App-Usage / X-Page-Usage / X-Business-Use-Case-Usage headers for adaptive throttling."""
+    if not headers:
+        return
+    peak = 0.0
+    for hname in ("X-App-Usage", "X-Page-Usage"):
+        raw = headers.get(hname)
+        if not raw:
+            continue
+        try:
+            d = json.loads(raw)
+            for k in ("call_count", "total_cputime", "total_time"):
+                peak = max(peak, float(d.get(k) or 0))
+        except Exception:
+            pass
+    buc = headers.get("X-Business-Use-Case-Usage")
+    if buc:
+        try:
+            parsed = json.loads(buc)
+            for entries in parsed.values():
+                if isinstance(entries, list):
+                    for item in entries:
+                        if isinstance(item, dict):
+                            for k in ("call_count", "total_cputime", "total_time"):
+                                peak = max(peak, float(item.get(k) or 0))
+        except Exception:
+            pass
+    if peak > 0:
+        _META_USAGE["max_pct"] = peak
+        _META_USAGE["updated_at"] = now().isoformat()
 
 
 class WelcomeTemplateError(Exception):
@@ -213,14 +278,18 @@ def _request(method, url, token, params=None):
         req.add_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
+            _record_meta_usage(r.headers)
             return json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
+        _record_meta_usage(getattr(e, "headers", None))
         try:
             err = json.loads(e.read().decode()).get("error", {})
         except Exception:
             err = {}
         code, msg = err.get("code"), err.get("message", f"HTTP {e.code}")
         text = f"Meta error {code}: {msg}" if code else f"Meta answered HTTP {e.code}"
+        if code in RATE_LIMIT_CODES or e.code == 429:
+            raise RateLimitError(text)
         if err.get("error_subcode") == APP_BLOCKED_SUBCODE:
             text += (" Meta has blocked the whole \"Smarter Poker Lead Alerts\" app, so a new token will NOT fix it. "
                      "Sign in at developers.facebook.com as Daniel: the usual cause is \"Account confirmation needed\" "
@@ -252,6 +321,8 @@ def page_token(cfg):
     try:
         data = graph_get(f"{cfg['GRAPH_BASE']}/me/accounts", cfg["META_TOKEN"],
                          {"fields": "id,access_token", "limit": 100}).get("data", [])
+    except RateLimitError:
+        raise
     except TransientError:
         return cfg["META_TOKEN"]
     wanted = {p.strip() for p in cfg["PAGE_IDS"].split(",") if p.strip()}
@@ -263,7 +334,25 @@ def page_token(cfg):
     return cfg["META_TOKEN"]
 
 
-LEAD_FIELDS = "id,created_time,ad_id,ad_name,form_id,field_data"
+LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,form_id,field_data"
+
+
+def _phone_sha256(phone):
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if len(digits) == 10:
+        digits = "1" + digits
+    if not (7 <= len(digits) <= 15):
+        return None
+    return hashlib.sha256(digits.encode("utf-8")).hexdigest()
+
+
+def _mask_email(addr):
+    addr = (addr or "").strip().lower()
+    if "@" not in addr:
+        return "(invalid)"
+    local, domain = addr.split("@", 1)
+    h = hashlib.sha256(addr.encode("utf-8")).hexdigest()[:8]
+    return f"{local[:1]}***@{domain}#{h}"
 
 
 def _paged(url, token, params):
@@ -288,6 +377,8 @@ def discover_forms(cfg, token, db=None):
             for f in _paged(f"{cfg['GRAPH_BASE']}/{pid}/leadgen_forms", token, {"fields": "id,name,status", "limit": 100}):
                 found[f["id"]] = f.get("name") or f["id"]
             listed = True
+        except RateLimitError:
+            raise
         except (AccessError, TransientError) as e:
             problem = problem or str(e)     # one of the two page IDs is a profile and can never list forms
     ids = list(dict.fromkeys(known + list(found)))
@@ -297,9 +388,113 @@ def discover_forms(cfg, token, db=None):
     return ids, None if listed else (problem or "no Page ID is set")
 
 
-def fetch_all_leads(cfg, token, since, db=None):
+def fetch_all_leads(cfg, token, since, db=None, cache=None):
     """Leads from every form. One unreadable form never hides the others; if none can be read, raises.
+    When FAST_LEAD_FETCH=on, expands nested leads.limit(25) directly on /{page}/leadgen_forms so all
+    forms are discovered and read in a single Meta Page API call (falling back per-form only when
+    all 25 nested leads are unseen and newer than `since`).
     Returns (leads, form IDs, problems)."""
+    if cfg.get("FAST_LEAD_FETCH", "off").lower() == "on":
+        known = [cfg["FORM_ID"]] + (json.loads(get_state(db, "known_forms", "[]")) if db else [])
+        all_pids = [p.strip() for p in cfg["PAGE_IDS"].split(",") if p.strip()]
+        pids = all_pids
+        used_cached_pids = False
+        if len(all_pids) > 1:
+            cached_valid = cache.get("valid_page_ids") if cache else None
+            if not cached_valid and db is not None:
+                raw_vp = get_state(db, "valid_page_ids")
+                raw_vp_at = get_state(db, "valid_page_ids_at")
+                if raw_vp and raw_vp_at:
+                    try:
+                        if now() - datetime.fromisoformat(raw_vp_at) < timedelta(hours=24):
+                            parsed_vp = [p for p in json.loads(raw_vp) if p in all_pids]
+                            if parsed_vp:
+                                cached_valid = parsed_vp
+                    except Exception:
+                        pass
+            if cached_valid:
+                pids = cached_valid
+                used_cached_pids = True
+        found, nested, listed, problem, ok_pids = {}, {}, False, None, []
+        fields = f"id,name,status,leads_count,leads.limit(25){{{LEAD_FIELDS}}}"
+
+        def _fetch_pids(target_pids):
+            nonlocal listed, problem
+            for pid in target_pids:
+                try:
+                    batch = list(_paged(f"{cfg['GRAPH_BASE']}/{pid}/leadgen_forms", token, {"fields": fields, "limit": 50}))
+                    any_nested = any(isinstance(f.get("leads"), dict) and isinstance(f["leads"].get("data"), list) for f in batch)
+                    for f in batch:
+                        fid = f["id"]
+                        found[fid] = f.get("name") or fid
+                        # When Meta omits 'leads' on an empty form (leads_count == 0 or sibling forms had nested leads),
+                        # treat it as 0 leads without hammering /{fid}/leads.
+                        if isinstance(f.get("leads"), dict) and isinstance(f["leads"].get("data"), list):
+                            nested[fid] = f["leads"]["data"]
+                        elif f.get("leads_count") == 0 or any_nested:
+                            nested[fid] = []
+                    listed = True
+                    ok_pids.append(pid)
+                except RateLimitError:
+                    raise
+                except (AccessError, TransientError) as e:
+                    problem = problem or str(e)
+
+        _fetch_pids(pids)
+        if not ok_pids and used_cached_pids:
+            # Cached valid_page_ids failed: fall back to all configured PAGE_IDS immediately.
+            _fetch_pids([p for p in all_pids if p not in pids])
+            used_cached_pids = False
+        if ok_pids and len(all_pids) > 1 and not used_cached_pids:
+            if cache is not None:
+                cache["valid_page_ids"] = ok_pids
+            if db is not None:
+                set_state(db, "valid_page_ids", json.dumps(ok_pids))
+                set_state(db, "valid_page_ids_at", now().isoformat())
+        ids = list(dict.fromkeys(known + list(found)))
+        if db and set(ids) - set(known):
+            log_check("now also watching lead form: " + ", ".join(found[i] for i in ids if i not in known))
+            set_state(db, "known_forms", json.dumps(ids))
+        problems = [f"could not list the Page's lead forms ({problem})"] if not listed else []
+        leads, errors = {}, []
+        for fid in ids:
+            if fid in nested and len(nested[fid]) < 25:
+                for l in nested[fid]:
+                    if since is None or parse_time(l["created_time"]) > since:
+                        leads[l["id"]] = l
+                continue
+            if fid in nested:
+                # If the oldest of the 25 is already <= since, OR any of the 25 is already in seen.db,
+                # the 25-lead window already bridges cleanly into our seen history: ZERO extra API calls!
+                oldest = min((parse_time(l["created_time"]) for l in nested[fid] if l.get("created_time")), default=None)
+                overlaps_seen = False
+                if db is not None and nested[fid]:
+                    nids = [l["id"] for l in nested[fid] if l.get("id")]
+                    if nids:
+                        ph = ",".join("?" for _ in nids)
+                        overlaps_seen = db.execute(f"SELECT 1 FROM seen WHERE lead_id IN ({ph}) LIMIT 1", nids).fetchone() is not None
+                if overlaps_seen or (since is not None and oldest is not None and oldest <= since):
+                    for l in nested[fid]:
+                        if since is None or parse_time(l["created_time"]) > since:
+                            leads[l["id"]] = l
+                    continue
+            try:
+                for l in fetch_form_leads(cfg, token, since, fid):
+                    leads[l["id"]] = l
+            except RateLimitError:
+                raise
+            except (AccessError, TransientError) as e:
+                if fid in nested:
+                    for l in nested[fid]:
+                        if since is None or parse_time(l["created_time"]) > since:
+                            leads[l["id"]] = l
+                else:
+                    errors.append(e)
+                    problems.append(f"could not read lead form {fid} ({e})")
+        if ids and len(errors) == len(ids):
+            raise errors[0]
+        return list(leads.values()), ids, problems
+
     ids, problem = discover_forms(cfg, token, db)
     problems = [f"could not list the Page's lead forms ({problem})"] if problem else []
     leads, errors = {}, []
@@ -307,6 +502,8 @@ def fetch_all_leads(cfg, token, since, db=None):
         try:
             for l in fetch_form_leads(cfg, token, since, fid):
                 leads[l["id"]] = l
+        except RateLimitError:
+            raise
         except (AccessError, TransientError) as e:
             errors.append(e)
             problems.append(f"could not read lead form {fid} ({e})")
@@ -345,6 +542,22 @@ def looks_like_test(lead):
     return "<test lead" in blob or "test player fake" in blob or f["email"].lower().endswith("@example.com")
 
 
+def lead_quality_badge(lead):
+    """Short phone-region / quality badge for quick triage on incoming lead SMS."""
+    f = lead_fields(lead)
+    raw = f["phone"].strip()
+    digits = re.sub(r"\D", "", raw)
+    if not digits:
+        return "No Phone"
+    if (len(digits) == 10 and not raw.startswith("+")) or (len(digits) == 11 and digits.startswith("1")):
+        return "US Phone"
+    if raw.startswith("+") and not raw.startswith("+1"):
+        return f"Intl Phone ({raw[:4]}...)"
+    if len(digits) < 10:
+        return "Short/Invalid Phone"
+    return "Intl/Other Phone"
+
+
 def lead_flags(lead):
     """Things worth a second look before you call. Flag only: a lead is never dropped."""
     f, flags = lead_fields(lead), []
@@ -353,25 +566,32 @@ def lead_flags(lead):
         flags.append("phone number looks wrong")
     if f["email"] and not EMAIL_SHAPE.fullmatch(f["email"]):
         flags.append("email address looks wrong")
-    elif f["email"].lower().endswith(tuple("@" + d for d in THROWAWAY_DOMAINS)):
-        flags.append("throwaway email address")
+    elif f["email"]:
+        dom = f["email"].rsplit("@", 1)[-1].lower()
+        if dom in THROWAWAY_DOMAINS:
+            flags.append("throwaway email address")
+        elif dom in EMAIL_DOMAIN_TYPOS:
+            flags.append(f"email domain typo ({dom} -> {EMAIL_DOMAIN_TYPOS[dom]}?)")
     if f["name"] and (re.search(r"\d", f["name"]) or len(f["name"]) < 3):
         flags.append("name looks made up")
     return flags
 
 
-def format_alert(lead, is_test=False, retry=False, note="", signup_url=""):
+def format_alert(lead, is_test=False, retry=False, note="", signup_url="", account_status=""):
     f = lead_fields(lead)
     ad = lead.get("ad_name") or (f"ad ID {lead['ad_id']}" if lead.get("ad_id") else "not provided by Meta")
     head = "TEST LEAD, NOT A REAL PLAYER" if is_test else "NEW SMARTER POKER LEAD"
+    flags = lead_flags(lead)
+    badge = lead_quality_badge(lead)
     return "\n".join([
         head + (" (resent after a failed delivery)" if retry else ""),
         f"Name: {f['name'] or '(no name given)'}",
-        f"Phone: {f['phone'] or '(no phone given)'}",
+        f"Phone: {f['phone'] or '(no phone given)'}" + (f" [{badge}]" if not is_test else ""),
         f"Email: {f['email'] or '(no email given)'}",
         f"Time: {chicago(parse_time(lead['created_time']))}",
         f"Ad: {ad}",
-    ] + ([f"Check: {'; '.join(lead_flags(lead))}"] if lead_flags(lead) and not is_test else [])
+    ] + ([f"Account: {account_status}"] if account_status and not is_test else [])
+      + ([f"Check: {'; '.join(flags)}"] if flags and not is_test else [])
       + ([note] if note else [])
       + ([f"Personal signup link: {signup_url}"] if signup_url and not is_test else [])
       + [f"Lead ID {lead['id']}"])
@@ -386,6 +606,331 @@ def osascript(lines, *args):
     subprocess.run(cmd + list(args), check=True, capture_output=True, timeout=30)
 
 
+def _messages_db_path(cfg):
+    raw = (cfg.get("MESSAGES_DB") or "").strip()
+    return Path(raw) if raw else (Path.home() / "Library" / "Messages" / "chat.db")
+
+
+def _messages_recipient_needle(recipient):
+    s = (recipient or "").strip()
+    if "@" in s:
+        return s.lower()
+    digits = re.sub(r"\D+", "", s)
+    return digits[-10:] if len(digits) >= 10 else s
+
+
+def _messages_latest_outgoing(db_path, recipient):
+    """Read-only lookup of the latest outgoing message to recipient in macOS Messages chat.db.
+    Returns (rowid, is_sent, is_delivered, error, service) or None if unavailable."""
+    if not db_path or not db_path.exists():
+        return None
+    needle = _messages_recipient_needle(recipient)
+    if not needle:
+        return None
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        row = conn.execute(
+            "SELECT m.ROWID, COALESCE(m.is_sent, 0), COALESCE(m.is_delivered, 0), "
+            "COALESCE(m.error, 0), COALESCE(m.service, '') "
+            "FROM message m "
+            "JOIN chat_message_join cmj ON cmj.message_id = m.ROWID "
+            "JOIN chat c ON c.ROWID = cmj.chat_id "
+            "WHERE m.is_from_me = 1 AND lower(c.chat_identifier) LIKE ? "
+            "ORDER BY m.ROWID DESC LIMIT 1",
+            (f"%{needle}%",),
+        ).fetchone()
+        return row
+    except sqlite3.Error:
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _messages_error_label(code):
+    if code == 22:
+        return "Messages error 22 (recipient not registered on iMessage)"
+    return f"Messages error {code}"
+
+
+def _verify_messages_delivery(db_path, recipient, before_rowid, wait_seconds):
+    """Wait for Messages.app to settle the outgoing row after osascript returns.
+    Returns (ok, reason). osascript exits 0 before IDS rejects with error 22, so
+    reading chat.db is the only reliable proof that the text actually left the Mac."""
+    deadline = time.monotonic() + max(0.2, float(wait_seconds))
+    last = None
+    while True:
+        row = _messages_latest_outgoing(db_path, recipient)
+        if row and row[0] > before_rowid:
+            last = row
+            _, is_sent, is_delivered, err, _ = row
+            if err != 0:
+                return False, _messages_error_label(err)
+            if is_sent or is_delivered:
+                return True, ""
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.35)
+    if last is None:
+        return False, "Messages did not record an outgoing message"
+    return False, "Messages did not confirm delivery (still unsent)"
+
+
+def _send_messages_service(service_type, body, recipient):
+    osascript(["on run argv", 'tell application "Messages"',
+               f"set svc to 1st account whose service type = {service_type}",
+               "send (item 1 of argv) to participant (item 2 of argv) of svc",
+               "end tell", "end run"], body, recipient)
+
+
+def _messages_db_readable(db_path):
+    """True only when chat.db exists AND this process actually has permission to read it
+    (launchd processes without macOS Full Disk Access see exists()=True but sqlite3 raises)."""
+    if not db_path or not db_path.exists():
+        return False
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        conn.execute("SELECT 1 FROM message LIMIT 1").fetchone()
+        return True
+    except sqlite3.Error:
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _twilio_creds(cfg):
+    """Load Twilio credentials from cfg or TWILIO_ENV_FILE (read-only, never logged or copied)."""
+    sid = (cfg.get("TWILIO_ACCOUNT_SID") or "").strip()
+    tok = (cfg.get("TWILIO_AUTH_TOKEN") or "").strip()
+    frm = (cfg.get("TWILIO_PHONE_NUMBER") or "").strip()
+    env_file = (cfg.get("TWILIO_ENV_FILE") or "").strip()
+    if (not (sid and tok and frm)) and env_file and env_file.lower() not in ("off", "none", "false") and Path(env_file).exists():
+        try:
+            for line in Path(env_file).read_text().splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k == "TWILIO_ACCOUNT_SID" and not sid:
+                    sid = v
+                elif k == "TWILIO_AUTH_TOKEN" and not tok:
+                    tok = v
+                elif k == "TWILIO_PHONE_NUMBER" and not frm:
+                    frm = v
+        except OSError:
+            pass
+    return sid, tok, frm
+
+
+def _twilio_send(cfg, to_number, body):
+    """Send carrier SMS via Twilio REST API and verify acceptance (plus brief delivery poll)."""
+    sid, tok, frm = _twilio_creds(cfg)
+    if not (sid and tok and frm):
+        raise RuntimeError("Twilio SMS requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER")
+    if not to_number:
+        raise RuntimeError("SMS_TO (or IMESSAGE_TO) is not set")
+    base = (cfg.get("TWILIO_API_BASE") or "https://api.twilio.com").rstrip("/")
+    auth = base64.b64encode(f"{sid}:{tok}".encode("utf-8")).decode("ascii")
+    payload = urllib.parse.urlencode({"From": frm, "To": to_number, "Body": body}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base}/2010-04-01/Accounts/{sid}/Messages.json",
+        data=payload,
+        headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            msg = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            err_body = json.loads(e.read().decode("utf-8", "replace"))
+            code = err_body.get("code")
+            emsg = err_body.get("message") or e.reason
+            detail = f"code {code}: {emsg}" if code else str(emsg)
+        except Exception:
+            detail = f"HTTP {e.code} {e.reason}"
+        raise RuntimeError(f"Twilio SMS rejected ({detail})") from None
+    except Exception as e:
+        raise RuntimeError(f"Twilio SMS network error ({e.__class__.__name__})") from None
+
+    msid = msg.get("sid")
+    status = str(msg.get("status") or "").lower()
+    err_code = msg.get("error_code")
+    err_msg = msg.get("error_message")
+    if not msid or err_code is not None or status in ("failed", "undelivered"):
+        raise RuntimeError(f"Twilio SMS {status or 'failed'} (code {err_code}: {err_msg or 'unknown'})")
+
+    delivered_confirmed = (status == "delivered")
+    try:
+        wait_s = float(cfg.get("SMS_VERIFY_WAIT") or 4)
+    except ValueError:
+        wait_s = 4.0
+    if wait_s > 0 and not delivered_confirmed:
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            time.sleep(min(1.5, max(0.1, deadline - time.monotonic())))
+            greq = urllib.request.Request(
+                f"{base}/2010-04-01/Accounts/{sid}/Messages/{msid}.json",
+                headers={"Authorization": f"Basic {auth}"},
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(greq, timeout=15) as gr:
+                    g = json.loads(gr.read().decode("utf-8"))
+                gstatus = str(g.get("status") or "").lower()
+                gerr = g.get("error_code")
+                gmsg = g.get("error_message")
+                if gerr is not None or gstatus in ("failed", "undelivered"):
+                    raise RuntimeError(f"Twilio SMS {gstatus} (code {gerr}: {gmsg or 'undelivered'})")
+                if gstatus == "delivered":
+                    delivered_confirmed = True
+                    break
+            except RuntimeError:
+                raise
+            except Exception:
+                break
+    return msid, delivered_confirmed
+
+
+def _twilio_balance(cfg):
+    """Returns (balance_float, currency) or (None, error_str)."""
+    sid, tok, _ = _twilio_creds(cfg)
+    if not (sid and tok):
+        return None, "Twilio credentials missing"
+    base = (cfg.get("TWILIO_API_BASE") or "https://api.twilio.com").rstrip("/")
+    auth = base64.b64encode(f"{sid}:{tok}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(
+        f"{base}/2010-04-01/Accounts/{sid}/Balance.json",
+        headers={"Authorization": f"Basic {auth}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        return float(d["balance"]), str(d.get("currency") or "USD")
+    except Exception as e:
+        return None, f"could not read Twilio balance ({e.__class__.__name__})"
+
+
+def audit_pending_sms_sids(cfg, db):
+    """Re-check Twilio SIDs that were still 'sent'/'queued' after the initial 4s poll so delayed
+    carrier rejections (e.g. 30007 / 30034) trigger an automatic email fallback and owner alert."""
+    raw = get_state(db, "pending_sms_sids")
+    if not raw:
+        return
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        set_state(db, "pending_sms_sids", None)
+        return
+    if not items:
+        return
+    sid, tok, _ = _twilio_creds(cfg)
+    if not (sid and tok):
+        return
+    base = (cfg.get("TWILIO_API_BASE") or "https://api.twilio.com").rstrip("/")
+    auth = base64.b64encode(f"{sid}:{tok}".encode("utf-8")).decode("ascii")
+    kept, cutoff = {}, now() - timedelta(minutes=30)
+    for lead_id, info in items.items():
+        msid = info.get("sid")
+        sent_at = info.get("at")
+        if not msid:
+            continue
+        try:
+            greq = urllib.request.Request(
+                f"{base}/2010-04-01/Accounts/{sid}/Messages/{msid}.json",
+                headers={"Authorization": f"Basic {auth}"},
+                method="GET",
+            )
+            with urllib.request.urlopen(greq, timeout=15) as gr:
+                g = json.loads(gr.read().decode("utf-8"))
+            st = str(g.get("status") or "").lower()
+            err = g.get("error_code")
+            emsg = g.get("error_message")
+            if st == "delivered":
+                continue
+            if err is not None or st in ("failed", "undelivered"):
+                detail = f"Twilio SMS {st or 'failed'} (code {err}: {emsg or 'undelivered'})"
+                log_check(f"delayed SMS delivery failure for lead {lead_id}: {detail}")
+                row = db.execute("SELECT delivered FROM seen WHERE lead_id=?", (lead_id,)).fetchone()
+                deliv = [c for c in (json.loads(row[0]) if row else []) if c != "sms"]
+                if row:
+                    db.execute("UPDATE seen SET delivered=? WHERE lead_id=?", (json.dumps(deliv), lead_id))
+                    db.commit()
+                if (cfg.get("IMESSAGE_EMAIL_FALLBACK", "on").lower() == "on"
+                        and "email_fallback" not in deliv and "email" not in deliv):
+                    fb_to = (cfg.get("ALERT_EMAIL_TO") or cfg.get("NOTICE_EMAIL_TO") or "").strip()
+                    if fb_to and cfg.get("SMTP_PASSWORD"):
+                        logged = parse_alert_log_lead(lead_id)
+                        if logged:
+                            lead_body = (
+                                f"Lead ID: {lead_id}\n"
+                                f"Name: {logged.get('name') or '(no name)'}\n"
+                                f"Phone: {logged.get('phone') or '(no phone)'}\n"
+                                f"Email: {logged.get('email') or '(no email)'}\n"
+                                f"Ad: {logged.get('ad') or '(not provided)'}"
+                            )
+                        else:
+                            lead_body = f"Lead ID {lead_id} (see alerts.log on Mac)"
+                        try:
+                            send("email", dict(cfg, ALERT_EMAIL_TO=fb_to),
+                                 "New Smarter Poker lead (delayed SMS fallback)",
+                                 f"[Automatic email fallback: carrier rejected SMS after send — {detail}]\n\n{lead_body}")
+                            if row:
+                                deliv.append("email_fallback")
+                                db.execute("UPDATE seen SET delivered=? WHERE lead_id=?", (json.dumps(deliv), lead_id))
+                                db.commit()
+                        except Exception:
+                            pass
+                notice_once_a_day(cfg, db, "channel-sms", "LEAD ALERTS ARE NOT GETTING THROUGH",
+                                  f"A lead text was later rejected by the carrier ({detail}). "
+                                  f"Lead details were sent by email fallback when possible.")
+                continue
+        except Exception:
+            pass
+        try:
+            if sent_at and datetime.fromisoformat(sent_at) >= cutoff:
+                kept[lead_id] = info
+        except ValueError:
+            pass
+    set_state(db, "pending_sms_sids", json.dumps(kept) if kept else None)
+
+
+def _twilio_account_check(cfg):
+    """Returns (ok, detail) checking Twilio credentials and active account status."""
+    sid, tok, frm = _twilio_creds(cfg)
+    if not (sid and tok and frm):
+        return False, "Twilio SMS credentials or phone number missing"
+    base = (cfg.get("TWILIO_API_BASE") or "https://api.twilio.com").rstrip("/")
+    auth = base64.b64encode(f"{sid}:{tok}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(
+        f"{base}/2010-04-01/Accounts/{sid}.json",
+        headers={"Authorization": f"Basic {auth}"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        st = str(d.get("status") or "").lower()
+        if st == "active":
+            return True, f"Twilio SMS account is active (from ...{frm[-4:]})"
+        return False, f"Twilio SMS account status is '{st or 'unknown'}'"
+    except Exception as e:
+        return False, f"Twilio SMS check failed ({e.__class__.__name__})"
+
+
 def send(channel, cfg, title, body):
     """Lead text is passed as arguments, never pasted into a script, so it cannot run as code."""
     if channel == "stdout":
@@ -394,13 +939,40 @@ def send(channel, cfg, title, body):
         osascript(["on run argv",
                    'display notification (item 1 of argv) with title (item 2 of argv) sound name "Glass"',
                    "end run"], body, title)
+    elif channel == "sms":
+        to_number = (cfg.get("SMS_TO") or cfg.get("IMESSAGE_TO") or "").strip()
+        return _twilio_send(cfg, to_number, body)
     elif channel == "imessage":
         if not cfg["IMESSAGE_TO"]:
             raise RuntimeError("IMESSAGE_TO is not set")
-        osascript(["on run argv", 'tell application "Messages"',
-                   "set svc to 1st account whose service type = iMessage",
-                   "send (item 1 of argv) to participant (item 2 of argv) of svc",
-                   "end tell", "end run"], body, cfg["IMESSAGE_TO"])
+        verify = cfg.get("IMESSAGE_VERIFY", "on").lower() == "on"
+        db_path = _messages_db_path(cfg) if verify else None
+        can_verify = verify and _messages_db_readable(db_path)
+        before = _messages_latest_outgoing(db_path, cfg["IMESSAGE_TO"]) if can_verify else None
+        before_rowid = before[0] if before else 0
+        _send_messages_service("iMessage", body, cfg["IMESSAGE_TO"])
+        if can_verify:
+            try:
+                wait_s = float(cfg.get("IMESSAGE_VERIFY_WAIT") or 8)
+            except ValueError:
+                wait_s = 8.0
+            ok, reason = _verify_messages_delivery(db_path, cfg["IMESSAGE_TO"], before_rowid, wait_s)
+            if not ok:
+                # Automatic SMS fallback: prefer Twilio SMS if configured and recipient is phone-shaped.
+                sid, tok, frm = _twilio_creds(cfg)
+                sms_to = (cfg.get("SMS_TO") or cfg.get("IMESSAGE_TO") or "").strip()
+                if sid and tok and frm and sms_to and "@" not in sms_to:
+                    return _twilio_send(cfg, sms_to, body)
+                sms_ok = False
+                try:
+                    sms_before = _messages_latest_outgoing(db_path, cfg["IMESSAGE_TO"])
+                    sms_rowid = sms_before[0] if sms_before else before_rowid
+                    _send_messages_service("SMS", body, cfg["IMESSAGE_TO"])
+                    sms_ok, _ = _verify_messages_delivery(db_path, cfg["IMESSAGE_TO"], sms_rowid, wait_s)
+                except Exception:
+                    sms_ok = False
+                if not sms_ok:
+                    raise RuntimeError(f"iMessage failed to deliver: {reason}")
     elif channel == "email":
         if not (cfg["ALERT_EMAIL_TO"] and cfg["SMTP_PASSWORD"]):
             raise RuntimeError("email alerts need ALERT_EMAIL_TO and the mailbox password")
@@ -491,7 +1063,7 @@ def notice(cfg, key, title, body, send_email=True):
         if ch == "email":
             continue
         try:
-            send(ch, cfg, title, f"{title}\n{body}" if ch == "imessage" else body)
+            send(ch, cfg, title, f"{title}\n{body}" if ch in ("imessage", "sms") else body)
         except Exception:
             pass
     if send_email and cfg["NOTICE_EMAIL_TO"] and cfg["SMTP_PASSWORD"]:     # second route, so a dead text channel is not silent
@@ -538,7 +1110,7 @@ def title_case(text):
     return re.sub(r"(^|[\s(\"'])([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
 
 
-def personal_signup_url(cfg, lead):
+def personal_signup_url(cfg, lead, skip_followups=False):
     """Requests a zero-PII encrypted ?p= signup prefill URL for this lead via World Hub.
     Always falls back cleanly to cfg['SIGNUP_URL'] on any error or when not configured."""
     api = (cfg.get("PREFILL_LINK_API") or "").strip()
@@ -561,6 +1133,23 @@ def personal_signup_url(cfg, lead):
         "phone": f["phone"],
         "inviteCode": m.group(1) if m else "ZG9YGMZ",
     }
+    if lead.get("id") or lead.get("lead_id"):
+        payload["leadgenId"] = str(lead.get("id") or lead.get("lead_id")).strip()
+    if lead.get("ad_id"):
+        payload["adId"] = str(lead.get("ad_id")).strip()
+    if lead.get("adset_id") or lead.get("adgroup_id"):
+        payload["adgroupId"] = str(lead.get("adset_id") or lead.get("adgroup_id")).strip()
+    if lead.get("form_id"):
+        payload["formId"] = str(lead.get("form_id")).strip()
+    if lead.get("ad_name"):
+        payload["adName"] = str(lead.get("ad_name")).strip()
+    if lead.get("form_name"):
+        payload["formName"] = str(lead.get("form_name")).strip()
+    pids = [p.strip() for p in (cfg.get("PAGE_IDS") or "").split(",") if p.strip()]
+    if pids:
+        payload["pageId"] = pids[0]
+    if skip_followups or (cfg.get("FOLLOWUP_EMAILS") or "off").lower() == "on":
+        payload["skipFollowups"] = True
     req = urllib.request.Request(api, data=json.dumps(payload).encode(), method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("x-lead-key", key)
@@ -593,7 +1182,10 @@ def signup_link_problem(cfg, db=None):
                     return None
             except ValueError:
                 pass
-    req = urllib.request.Request(target, method="GET", headers={"User-Agent": "SmarterPoker-LeadWatcher/6.0"})
+    req = urllib.request.Request(
+        target, method="GET",
+        headers={"User-Agent": f"SmarterPoker-LeadWatcher/{VERSION} (health-check bot)"},
+    )
     try:
         with urllib.request.urlopen(req, timeout=12) as r:
             status = getattr(r, "status", 200)
@@ -897,9 +1489,9 @@ def test_email_request(cfg, db):
         log_check("test email NOT sent: the address in send_test_email is not a valid email address")
         return
     if not cfg["SMTP_PASSWORD"]:
-        if get_state(db, "test_email_waiting") != to:
-            set_state(db, "test_email_waiting", to)
-            log_check(f"test email to {to} is waiting: no mailbox password saved yet (run install.sh)")
+        if get_state(db, "test_email_waiting") != "1":
+            set_state(db, "test_email_waiting", "1")
+            log_check("test email is waiting: no mailbox password saved yet (run install.sh)")
             notice(cfg, now().strftime("testmail-wait %Y-%m-%d %H:%M"), "Test welcome email is waiting",
                    f"It will go to {to} as soon as the Support@Smarter.Poker mailbox password is saved. "
                    f"Run: bash ~/.smarter-poker/lead-watcher/install.sh")
@@ -959,6 +1551,7 @@ def list_live(cfg, db):
     if not isinstance(st, dict) or "leads" not in st:
         return False
     set_state(db, "list_sync_live", now().isoformat())
+    set_state(db, "last_db_heartbeat", now().isoformat())
     log_check("marketing list is online: adding leads and processing STOP replies from now on")
     return True
 
@@ -968,6 +1561,7 @@ ACTIONS = {
     "fn_lead_capture_unsubscribe": "unsubscribe",
     "fn_lead_capture_stats": "stats",
     "fn_lead_capture_welcome_claim": "welcome_claim",
+    "fn_lead_capture_welcome_unclaim": "welcome_unclaim",
     "fn_lead_capture_bounce": "bounce",
     "fn_lead_capture_day_status": "day_status",
     "fn_lead_capture_followup_due": "followup_due",
@@ -1017,6 +1611,8 @@ def sync_contacts(cfg, db, token, by_id, failed):
     for lead_id, submitted, ad_name, tries in rows:
         try:
             lead = by_id.get(lead_id) or graph_get(f"{cfg['GRAPH_BASE']}/{lead_id}", token, {"fields": LEAD_FIELDS})
+        except RateLimitError:
+            raise
         except (AccessError, TransientError) as e:
             db.execute("UPDATE seen SET list_attempts=list_attempts+1, list_status=? WHERE lead_id=?",
                        ("failed (Meta no longer returns this lead)" if tries >= 20 else None, lead_id))
@@ -1027,7 +1623,12 @@ def sync_contacts(cfg, db, token, by_id, failed):
         try:
             status = db_rpc(cfg, "fn_lead_capture_upsert", {
                 "p_lead_id": lead_id, "p_email": f["email"], "p_full_name": f["name"], "p_phone": f["phone"],
-                "p_ad_name": lead.get("ad_name") or ad_name or None, "p_submitted_at": lead.get("created_time") or submitted})
+                "p_ad_name": lead.get("ad_name") or ad_name or None,
+                "p_submitted_at": lead.get("created_time") or submitted,
+                "p_ad_id": lead.get("ad_id") or None,
+                "p_form_id": lead.get("form_id") or None,
+                "p_phone_sha256": _phone_sha256(f["phone"]),
+            })
         except ListSyncError as e:
             failed.append(f"{lead_id}: marketing list sync failed ({e})")
             notice_once_a_day(cfg, db, "list-sync", "LEADS ARE NOT REACHING THE MARKETING LIST",
@@ -1055,21 +1656,51 @@ def is_stop(text):
     return bool(STOP_START.match(text) or STOP_ANYWHERE.search(text))
 
 
+def _part_text(part):
+    if part is None:
+        return ""
+    if hasattr(part, "get_content"):
+        try:
+            return part.get_content() or ""
+        except Exception:
+            pass
+    try:
+        raw = part.get_payload(decode=True)
+        if isinstance(raw, bytes):
+            return raw.decode("utf-8", "replace")
+        return str(raw or "")
+    except Exception:
+        return ""
+
+
 def wants_stop(msg):
-    """True when a reply is clearly an opt-out: the subject, or the first line the person typed."""
+    """True when a reply is clearly an opt-out: the subject, or the first few typed lines
+    (plain text or HTML-only fallback) before any quoted reply header."""
     subject = re.sub(r"^\s*((re|fwd?)\s*:\s*)+", "", msg["Subject"] or "", flags=re.I)
     if is_stop(subject):
         return True
-    part = msg.get_body(("plain",)) if msg.is_multipart() else msg
-    try:
-        text = part.get_content() if part else ""
-    except Exception:
-        text = ""
+    part = msg.get_body(("plain",)) if (msg.is_multipart() and hasattr(msg, "get_body")) else msg
+    ctype = (part.get_content_type() or "").lower() if part is not None else ""
+    text = _part_text(part) if ctype != "text/html" else ""
+    if not text.strip():
+        html_part = (msg.get_body(("html",)) if (msg.is_multipart() and hasattr(msg, "get_body"))
+                     else (part if ctype == "text/html" else None))
+        if html_part is not None:
+            raw_html = _part_text(html_part)
+            text = re.sub(r"<(br|p|div|/p|/div|li)[^>]*>", "\n", raw_html, flags=re.I)
+            text = re.sub(r"<[^>]+>", " ", text)
+    checked = 0
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith(">"):
             continue
-        return is_stop(line)
+        if re.match(r"^(on .+ wrote:|from:|sent:|subject:|_{3,}|-{3,})", line, re.I):
+            break
+        if is_stop(line):
+            return True
+        checked += 1
+        if checked >= 5:
+            break
     return False
 
 
@@ -1077,6 +1708,13 @@ BOUNCE_SENDERS = ("mailer-daemon@", "postmaster@", "mail-daemon@", "bounce@", "b
 BOUNCE_SUBJECT = re.compile(
     r"(delivery status notification|undelivered mail|mail delivery fail|returned mail|"
     r"failure notice|undeliverable|address not found|user unknown)", re.I)
+BOUNCE_TRANSIENT = re.compile(
+    r"(action\s*:\s*(delayed|relayed|expanded)|status\s*:\s*4\.\d+\.\d+|"
+    r"delivery\s+(?:is\s+)?delayed|temporary\s+(?:failure|error|problem)|will\s+keep\s+trying)", re.I)
+BOUNCE_PERMANENT = re.compile(
+    r"(action\s*:\s*failed|status\s*:\s*5\.\d+\.\d+|\b5[0-5]\d\b|"
+    r"permanent(?:ly)?\s+fail|address\s+not\s+found|user\s+unknown|no\s+such\s+user|"
+    r"mailbox\s+unavailable|does\s+not\s+exist|undeliverable|recipient\s+address\s+rejected)", re.I)
 BOUNCE_RCPT_PATTERNS = (
     re.compile(r"(?:Final-Recipient|Original-Recipient)\s*:\s*rfc822\s*;\s*([^\s<>\"']+)", re.I),
     re.compile(r"(?:was not delivered to|could not be delivered to|failed permanently:?|recipient address rejected:?)\s*<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24})>?", re.I),
@@ -1102,7 +1740,8 @@ def _msg_plain_text(msg):
 
 
 def extract_bounced_email(msg, sender):
-    """Detects a hard-bounce DSN in Support@Smarter.Poker and extracts the bounced lead address."""
+    """Detects a permanent hard-bounce DSN in Support@Smarter.Poker and extracts the bounced address.
+    Ignores temporary 4xx delivery delay notices so valid leads are never permanently suppressed."""
     subj = msg["Subject"] or ""
     is_dsn = (
         any(sender.startswith(p) for p in BOUNCE_SENDERS)
@@ -1112,6 +1751,9 @@ def extract_bounced_email(msg, sender):
     if not is_dsn:
         return None
     text = _msg_plain_text(msg)
+    combined = f"{subj}\n{text}"
+    if BOUNCE_TRANSIENT.search(combined) and not BOUNCE_PERMANENT.search(combined):
+        return None
     for pat in BOUNCE_RCPT_PATTERNS:
         for m in pat.finditer(text):
             cand = m.group(1).strip().strip("<>.,;'\"").lower()
@@ -1151,6 +1793,7 @@ def process_stop_replies(cfg, db):
         return 0
     set_state(db, "stop_last_check", now().isoformat())
     host, port = cfg["IMAP_HOST"], as_int(cfg, "IMAP_PORT")
+    box = None
     try:
         if cfg["SMTP_INSECURE_TEST"] == "yes" and host in ("127.0.0.1", "localhost"):
             box = imaplib.IMAP4(host, port)
@@ -1158,17 +1801,23 @@ def process_stop_replies(cfg, db):
             box = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=30)
         box.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
         typ, data = box.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise imaplib.IMAP4.error(f"INBOX select failed ({typ})")
         validity = (box.untagged_responses.get("UIDVALIDITY") or [b"0"])[0].decode()
         if get_state(db, "stop_uidvalidity") != validity:
             set_state(db, "stop_uidvalidity", validity)
             set_state(db, "stop_last_uid", 0)
         since = (now() - timedelta(days=14)).strftime("%d-%b-%Y")
         typ, data = box.uid("SEARCH", None, "SINCE", since)
+        if typ != "OK":
+            raise imaplib.IMAP4.error(f"UID SEARCH failed ({typ})")
         last_uid = int(get_state(db, "stop_last_uid", "0"))
-        uids = sorted(int(u) for u in (data[0] or b"").split() if int(u) > last_uid)
+        uids = sorted(int(u) for u in (data[0] or b"").split() if u.isdigit() and int(u) > last_uid)
         done, bounced, replies = 0, 0, 0
         for uid in uids[:200]:
-            typ, parts = box.uid("FETCH", str(uid), "(BODY.PEEK[]<0.30000>)")
+            typ, parts = box.uid("FETCH", str(uid), "(BODY.PEEK[]<0.65536>)")
+            if typ != "OK" or not parts:
+                continue
             raw = next((p[1] for p in parts if isinstance(p, tuple)), b"")
             msg = email_lib.message_from_bytes(raw, policy=email.policy.default)
             sender = parseaddr(msg["From"] or "")[1].lower()
@@ -1177,13 +1826,13 @@ def process_stop_replies(cfg, db):
                 res = db_rpc(cfg, "fn_lead_capture_bounce", {"p_email": bounced_addr})
                 if res == "suppressed":
                     bounced += 1
-                    log_check(f"suppressed bounced email {bounced_addr}")
+                    log_check(f"suppressed bounced email {_mask_email(bounced_addr)}")
             elif sender and not sender.endswith("@smarter.poker"):
                 if wants_stop(msg):
                     result = db_rpc(cfg, "fn_lead_capture_unsubscribe", {"p_email": sender})
                     if result == "unsubscribed":
                         done += 1
-                        log_check(f"unsubscribed {sender} (replied STOP)")
+                        log_check(f"unsubscribed {_mask_email(sender)} (replied STOP)")
                 elif (
                     cfg.get("REPLY_ALERTS", "on").lower() == "on"
                     and not any(sender.startswith(p) for p in BOUNCE_SENDERS)
@@ -1208,27 +1857,32 @@ def process_stop_replies(cfg, db):
                             send_email=False,
                         )
                         replies += 1
-                        log_check(f"hot lead reply alerted for {sender} (uid {uid})")
+                        log_check(f"hot lead reply alerted for lead {known[0]} (uid {uid})")
             set_state(db, "stop_last_uid", uid)
-        box.logout()
         set_state(db, "daily_notice_stop-replies", None)
         if bounced:
             log_check(f"bounces suppressed this pass: {bounced}")
         if replies:
             log_check(f"lead replies alerted this pass: {replies}")
         return done
-    except (imaplib.IMAP4.error, OSError, ssl.SSLError, ListSyncError) as e:
+    except (imaplib.IMAP4.error, OSError, ssl.SSLError, ListSyncError, ValueError) as e:
         why = f"{e.__class__.__name__}: {str(e)[:120]}"
         log_check(f"STOP replies could not be checked: {why}")
         notice_once_a_day(cfg, db, "stop-replies", "STOP REPLIES ARE NOT BEING PROCESSED",
                           f"The watcher could not read the Support@Smarter.Poker inbox to find people asking to "
                           f"be removed ({why}). Until fixed, check the inbox by hand for STOP replies.")
         return 0
+    finally:
+        if box is not None:
+            try:
+                box.logout()
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------- seen list
 
-SEEN_COLUMNS = {"ad_name": "TEXT", "is_test": "INTEGER DEFAULT 0", "email_fp": "TEXT", "dup_of": "TEXT",
+SEEN_COLUMNS = {"ad_name": "TEXT", "ad_id": "TEXT", "is_test": "INTEGER DEFAULT 0", "email_fp": "TEXT", "dup_of": "TEXT",
                 "list_status": "TEXT", "list_attempts": "INTEGER DEFAULT 0",
                 "welcome_status": "TEXT", "welcome_attempts": "INTEGER DEFAULT 0"}
 
@@ -1339,32 +1993,260 @@ def handle_failure(cfg, db, reason, access):
         log_check(f"unsubscribed by STOP reply {stopped} (while Meta is blocked)")
 
 
-def run_check(cfg, db, baseline=False, cache=None):
+def _append_capped_ids(existing_json, new_ids, cap=500):
+    try:
+        arr = json.loads(existing_json or "[]")
+        if not isinstance(arr, list):
+            arr = []
+    except ValueError:
+        arr = []
+    seen = set(arr)
+    for lid in new_ids:
+        s = str(lid)
+        if s not in seen:
+            arr.append(s)
+            seen.add(s)
+    return arr[-cap:]
+
+
+def _mark_conv_notified(db, lead_id, signed_up=False, is_vip=False):
+    """Record a lead as already notified for signup/VIP (insertion-ordered cap, never lexicographic)."""
+    lid = str(lead_id)
+    if signed_up:
+        arr = _append_capped_ids(get_state(db, "conv_notified_signups"), [lid])
+        set_state(db, "conv_notified_signups", json.dumps(arr))
+    if is_vip:
+        arr = _append_capped_ids(get_state(db, "conv_notified_vips"), [lid])
+        set_state(db, "conv_notified_vips", json.dumps(arr))
+
+
+def _lookup_lead_account_status(cfg, db, lead_id, lead=None):
+    """Best-effort instant check for whether a newly arrived lead already has a Smarter.Poker account or VIP.
+    Upserts the lead into Supabase first (if not yet synced) so fn_lead_capture_day_status can match
+    brand-new leads against existing Smarter.Poker profiles immediately on the first SMS.
+    Returns (status_text, added_to_list_int)."""
+    if list_blocker(cfg, db):
+        return "", 0
+    added = 0
+    try:
+        if lead is not None:
+            row = db.execute("SELECT list_status, submitted_at, ad_name FROM seen WHERE lead_id=?", (str(lead_id),)).fetchone()
+            if row and row[0] is None:
+                f = lead_fields(lead)
+                st_up = db_rpc(cfg, "fn_lead_capture_upsert", {
+                    "p_lead_id": str(lead_id), "p_email": f["email"], "p_full_name": f["name"],
+                    "p_phone": f["phone"], "p_ad_name": lead.get("ad_name") or row[2] or None,
+                    "p_submitted_at": lead.get("created_time") or row[1],
+                    "p_ad_id": lead.get("ad_id") or None,
+                    "p_form_id": lead.get("form_id") or None,
+                    "p_phone_sha256": _phone_sha256(f["phone"]),
+                })
+                if st_up in LIST_DONE:
+                    db.execute("UPDATE seen SET list_status=?, list_attempts=list_attempts+1 WHERE lead_id=?",
+                               (st_up, str(lead_id)))
+                    db.commit()
+                    added = int(st_up == "added")
+        res = db_rpc(cfg, "fn_lead_capture_day_status", {"p_lead_ids": [str(lead_id)]})
+        st = res.get(str(lead_id)) if isinstance(res, dict) else None
+        if not isinstance(st, dict):
+            return "", added
+        uname = (st.get("username") or "").strip()
+        if st.get("is_vip"):
+            _mark_conv_notified(db, lead_id, signed_up=True, is_vip=True)
+            tier = f" ({st['vip_tier']})" if st.get("vip_tier") else ""
+            return f"ALREADY VIP{tier}" + (f" (@{uname})" if uname else ""), added
+        if st.get("signed_up"):
+            _mark_conv_notified(db, lead_id, signed_up=True, is_vip=False)
+            return "ALREADY SIGNED UP" + (f" (@{uname})" if uname else ""), added
+    except Exception:
+        pass
+    return "", added
+
+
+def process_conversion_alerts(cfg, db):
+    """Checks recent 14-day real leads against Supabase every CONVERSION_CHECK_MINUTES (zero Meta API calls).
+    Texts the owner once when a lead creates an account and once when they upgrade to VIP.
+    First run seeds already-converted historical leads silently to prevent any backlog blast."""
+    if (cfg.get("CONVERSION_ALERTS") or "off").lower() != "on":
+        return 0
+    if list_blocker(cfg, db):
+        return 0
+    mins = max(1, as_int(cfg, "CONVERSION_CHECK_MINUTES"))
+    last = get_state(db, "last_conversion_check")
+    if last:
+        try:
+            if now() - datetime.fromisoformat(last) < timedelta(minutes=mins):
+                return 0
+        except ValueError:
+            pass
+    cutoff = (now() - timedelta(days=14)).isoformat()
+    rows = db.execute("SELECT lead_id, ad_name FROM seen WHERE is_test=0 AND submitted_at >= ? ORDER BY submitted_at DESC LIMIT 400",
+                      (cutoff,)).fetchall()
+    set_state(db, "last_conversion_check", now().isoformat())
+    if not rows:
+        return 0
+    ad_by_id = {r[0]: (r[1] or "not provided") for r in rows}
+    try:
+        status_map = db_rpc(cfg, "fn_lead_capture_day_status", {"p_lead_ids": list(ad_by_id.keys())})
+    except Exception:
+        return 0
+    if not isinstance(status_map, dict):
+        return 0
+    raw_signups = get_state(db, "conv_notified_signups") or "[]"
+    raw_vips = get_state(db, "conv_notified_vips") or "[]"
+    try:
+        seen_signups = set(json.loads(raw_signups))
+        seen_vips = set(json.loads(raw_vips))
+    except ValueError:
+        seen_signups, seen_vips = set(), set()
+    seeded = get_state(db, "conversion_alerts_seeded") == "1"
+    sent_count = 0
+    new_signups, new_vips = [], []
+    for lid, st in status_map.items():
+        if not isinstance(st, dict):
+            continue
+        uname = (st.get("username") or "").strip()
+        ad = ad_by_id.get(lid, "not provided")
+        if st.get("signed_up") and lid not in seen_signups:
+            seen_signups.add(lid)
+            new_signups.append(lid)
+            if seeded:
+                info = parse_alert_log_lead(lid) or {}
+                who = f"{info.get('name')} (@{uname})" if info.get("name") and uname else (f"@{uname}" if uname else info.get("name") or f"Lead {lid}")
+                notice(cfg, f"conv-signup-{lid}", "LEAD SIGNED UP!",
+                       f"Player: {who}\nAd: {ad}\nLead ID: {lid}", send_email=False)
+                sent_count += 1
+        if st.get("is_vip") and lid not in seen_vips:
+            seen_vips.add(lid)
+            new_vips.append(lid)
+            if seeded:
+                info = parse_alert_log_lead(lid) or {}
+                who = f"{info.get('name')} (@{uname})" if info.get("name") and uname else (f"@{uname}" if uname else info.get("name") or f"Lead {lid}")
+                tier = f" ({st['vip_tier']})" if st.get("vip_tier") else ""
+                notice(cfg, f"conv-vip-{lid}", "LEAD UPGRADED TO VIP!",
+                       f"Player: {who}{tier}\nAd: {ad}\nLead ID: {lid}", send_email=False)
+                sent_count += 1
+    if new_signups:
+        set_state(db, "conv_notified_signups", json.dumps(_append_capped_ids(raw_signups, new_signups)))
+    if new_vips:
+        set_state(db, "conv_notified_vips", json.dumps(_append_capped_ids(raw_vips, new_vips)))
+    if not seeded:
+        set_state(db, "conversion_alerts_seeded", "1")
+    return sent_count
+
+
+OFFMAC_BACKUP_FILES = ("lead_watcher.py", "watchdog.py", "test_run.py", "install.sh", "RUNBOOK.txt", "logo.png")
+
+
+def sync_offmac_backup(cfg, db):
+    """Daily (and per-version) sanitized backup of code + seen.db to external archive dir (e.g. SSD2).
+    NEVER copies .env, secrets, or alerts.log (PII). Actively removes any stray .env if present."""
+    raw_dir = (cfg.get("BACKUP_ARCHIVE_DIR") or "").strip()
+    if not raw_dir:
+        return False
+    dest = Path(raw_dir)
+    if not dest.parent.exists():
+        return False
+    today = now().astimezone(CHICAGO).strftime("%Y-%m-%d")
+    tag = f"{today}|v{VERSION}"
+    if get_state(db, "last_offmac_backup") == tag and (dest / "lead_watcher.py").exists():
+        return False
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        script_dir = Path(__file__).resolve().parent
+        for fname in OFFMAC_BACKUP_FILES:
+            src = (HOME / fname) if (HOME / fname).is_file() else (script_dir / fname)
+            if src.is_file():
+                tmp = dest / f"{fname}.tmp"
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dest / fname)
+        # Clean SQLite online backup of seen.db (IDs/status only, zero PII)
+        db_tmp = dest / "seen.backup.db.tmp"
+        dst_conn = sqlite3.connect(db_tmp)
+        try:
+            db.backup(dst_conn)
+        finally:
+            dst_conn.close()
+        os.replace(db_tmp, dest / "seen.backup.db")
+        # Hard security invariant: never allow any .env file in the archive backup directory
+        for stray in dest.glob(".env*"):
+            try:
+                stray.unlink()
+            except OSError:
+                pass
+        set_state(db, "last_offmac_backup", tag)
+        log_check(f"off-Mac sanitized backup updated ({dest} | v{VERSION})")
+        return True
+    except OSError:
+        return False
+
+
+def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_leads=False):
     """One check. Returns 0 when Meta was read successfully."""
+    audit_pending_sms_sids(cfg, db)
+    if fast_tick:
+        set_state(db, "last_run_at", now().isoformat())
     problem = token_problem(cfg["META_TOKEN"])
     if problem:
         handle_failure(cfg, db, problem, True)
         return 1
+    cd_raw = get_state(db, "meta_cooldown_until")
+    if cd_raw:
+        try:
+            cd_until = datetime.fromisoformat(cd_raw)
+            if now() < cd_until:
+                log_check(f"cooling down from Meta rate limit until {chicago(cd_until)} (skipping API call)")
+                return 0
+        except ValueError:
+            pass
     last_ok = get_state(db, "last_success")
     since = datetime.fromisoformat(last_ok) - timedelta(hours=OVERLAP_HOURS) if last_ok else None
     try:
-        token = page_token(cfg)
-        leads, form_ids, form_problems = fetch_all_leads(cfg, token, since, db)
+        token = (cache.get("token") if (fast_tick and cache and cache.get("token")) else None) or page_token(cfg)
+        leads, form_ids, form_problems = fetch_all_leads(cfg, token, since, db, cache=cache)
+    except RateLimitError as e:
+        streak = int(get_state(db, "rate_limit_streak", "0")) + 1
+        set_state(db, "rate_limit_streak", streak)
+        wait_mins = min(15, 5 * streak)
+        cd_until = now() + timedelta(minutes=wait_mins)
+        set_state(db, "meta_cooldown_until", cd_until.isoformat())
+        handle_failure(cfg, db, f"{e} (cooling down {wait_mins}m until {chicago(cd_until)})", False)
+        return 1
     except AccessError as e:
+        if cache is not None:
+            cache.pop("token", None)
         handle_failure(cfg, db, str(e), True)
         return 1
     except TransientError as e:
         handle_failure(cfg, db, str(e), False)
         return 1
+    set_state(db, "meta_cooldown_until", None)
+    set_state(db, "rate_limit_streak", 0)
+    if _META_USAGE.get("max_pct", 0) > 0:
+        set_state(db, "meta_usage_pct", f"{_META_USAGE['max_pct']:.1f}")
+        set_state(db, "meta_usage_at", _META_USAGE.get("updated_at") or now().isoformat())
     test_ids = set()
-    for fid in form_ids:
-        try:
-            for t in fetch_test_leads(cfg, token, fid):
-                test_ids.add(t["id"])
-                if t["id"] not in {l["id"] for l in leads}:
-                    leads.append(t)
-        except (AccessError, TransientError):
-            pass    # test leads are a bonus; real leads were read fine
+    fast_mode = cfg.get("FAST_LEAD_FETCH", "off").lower() == "on"
+    check_tests = force_test_leads or (not (fast_tick and fast_mode))
+    if check_tests and fast_mode and not force_test_leads:
+        last_tc = get_state(db, "last_test_leads_check")
+        if last_tc:
+            try:
+                if now() - datetime.fromisoformat(last_tc) < timedelta(minutes=60):
+                    check_tests = False
+            except ValueError:
+                pass
+    if check_tests:
+        for fid in form_ids:
+            try:
+                for t in fetch_test_leads(cfg, token, fid):
+                    test_ids.add(t["id"])
+                    if t["id"] not in {l["id"] for l in leads}:
+                        leads.append(t)
+            except (AccessError, TransientError):
+                pass    # test leads are a bonus; real leads were read fine
+        if fast_mode:
+            set_state(db, "last_test_leads_check", now().isoformat())
 
     blind_since = get_state(db, "blind_since")
     if blind_since and get_state(db, "last_blind_alert"):
@@ -1399,15 +2281,17 @@ def run_check(cfg, db, baseline=False, cache=None):
         dup = db.execute("SELECT lead_id FROM seen WHERE email_fp=? AND is_test=0 ORDER BY submitted_at LIMIT 1",
                          (fp,)).fetchone() if fp else None
         db.execute(
-            "INSERT INTO seen(lead_id, submitted_at, first_seen_at, status, ad_name, is_test, email_fp, dup_of) "
-            "VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO seen(lead_id, submitted_at, first_seen_at, status, ad_name, ad_id, is_test, email_fp, dup_of) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
             (lead["id"], lead["created_time"], now().isoformat(),
-             "baseline" if baseline else "pending", lead.get("ad_name") or "", is_test, fp,
+             "baseline" if baseline else "pending", lead.get("ad_name") or "", lead.get("ad_id") or "", is_test, fp,
              dup[0] if dup else ("recovery" if recovery == "restored" else None)))
         new += 1
     db.commit()
 
-    alerted, failed = 0, []
+    alerted, pre_listed, failed = 0, 0, []
+    broken_channels = {}
+    minted_urls = {}
     pending = db.execute("SELECT lead_id, delivered, attempts, is_test, dup_of FROM seen "
                          "WHERE status='pending' ORDER BY submitted_at").fetchall()
     for lead_id, delivered_json, attempts, is_test, dup_of in pending:
@@ -1415,7 +2299,13 @@ def run_check(cfg, db, baseline=False, cache=None):
         try:
             lead = by_id.get(lead_id) or graph_get(
                 f"{cfg['GRAPH_BASE']}/{lead_id}", token, {"fields": LEAD_FIELDS})
+        except RateLimitError:
+            raise
         except (AccessError, TransientError) as e:
+            next_tries = (attempts or 0) + 1
+            db.execute("UPDATE seen SET attempts=?, status=? WHERE lead_id=?",
+                       (next_tries, "failed" if next_tries >= 20 else "pending", lead_id))
+            db.commit()
             failed.append(f"{lead_id}: could not re-read lead ({e})")
             continue
         by_id[lead_id] = lead
@@ -1423,34 +2313,90 @@ def run_check(cfg, db, baseline=False, cache=None):
                 if dup_of == "recovery" else
                 "Note: same email as an earlier lead, so this is probably the same person" if dup_of else "")
         personal_url = ""
+        acct_status = ""
         if not is_test:
-            purl, is_personal = personal_signup_url(cfg, lead)
+            # Upsert + check existing Smarter.Poker account BEFORE minting prefill link so Resend follow-ups
+            # are never scheduled for existing accounts, VIPs, or repeat leads.
+            acct_status, pre_add = _lookup_lead_account_status(cfg, db, lead_id, lead=lead)
+            pre_listed += pre_add
+            purl, is_personal = personal_signup_url(cfg, lead, skip_followups=bool(dup_of or acct_status))
             if is_personal:
                 personal_url = purl
-        body = format_alert(lead, bool(is_test), retry=attempts > 0 and bool(delivered), note=note, signup_url=personal_url)
+                minted_urls[lead_id] = purl
+        body = format_alert(lead, bool(is_test), retry=attempts > 0 and bool(delivered), note=note,
+                            signup_url=personal_url, account_status=acct_status)
         title = "TEST lead (not a real player)" if is_test else "New Smarter Poker lead"
         ok = True
         for ch in channels(cfg):
             if ch in delivered:
                 continue
+            if ch in broken_channels:
+                ok = False
+                detail = broken_channels[ch]
+                failed.append(f"{lead_id}: {ch} delivery failed ({detail})")
+                if (ch in ("imessage", "sms")
+                        and cfg.get("IMESSAGE_EMAIL_FALLBACK", "on").lower() == "on"
+                        and "email_fallback" not in delivered
+                        and "email" not in delivered):
+                    fb_to = (cfg.get("ALERT_EMAIL_TO") or cfg.get("NOTICE_EMAIL_TO") or "").strip()
+                    if fb_to and cfg.get("SMTP_PASSWORD"):
+                        try:
+                            fb_cfg = dict(cfg, ALERT_EMAIL_TO=fb_to)
+                            fb_body = (f"[Automatic email fallback: text alert failed — {detail}]\n\n"
+                                       + body)
+                            send("email", fb_cfg, f"{title} (text fallback)", fb_body)
+                            delivered.append("email_fallback")
+                            db.execute("UPDATE seen SET delivered=? WHERE lead_id=?", (json.dumps(delivered), lead_id))
+                            db.commit()
+                        except Exception:
+                            pass
+                continue
             try:
                 if ch == "file":
-                    write_alert_file(f"[lead {lead_id}]", format_alert(lead, bool(is_test), note=note, signup_url=personal_url))
+                    write_alert_file(f"[lead {lead_id}]", format_alert(lead, bool(is_test), note=note,
+                                                                       signup_url=personal_url, account_status=acct_status))
                 else:
-                    send(ch, cfg, title, body)
+                    res = send(ch, cfg, title, body)
+                    if ch in ("sms", "imessage") and isinstance(res, tuple) and len(res) == 2:
+                        msid, confirmed = res
+                        if msid and not confirmed:
+                            try:
+                                pend = json.loads(get_state(db, "pending_sms_sids") or "{}")
+                            except ValueError:
+                                pend = {}
+                            pend[lead_id] = {"sid": msid, "at": now().isoformat()}
+                            set_state(db, "pending_sms_sids", json.dumps(pend))
                 delivered.append(ch)
                 db.execute("UPDATE seen SET delivered=? WHERE lead_id=?", (json.dumps(delivered), lead_id))
                 db.commit()
             except Exception as e:
                 ok = False
-                failed.append(f"{lead_id}: {ch} delivery failed ({e.__class__.__name__})")
+                detail = str(e).strip() or e.__class__.__name__
+                broken_channels[ch] = detail
+                failed.append(f"{lead_id}: {ch} delivery failed ({detail})")
+                if (ch in ("imessage", "sms")
+                        and cfg.get("IMESSAGE_EMAIL_FALLBACK", "on").lower() == "on"
+                        and "email_fallback" not in delivered
+                        and "email" not in delivered):
+                    fb_to = (cfg.get("ALERT_EMAIL_TO") or cfg.get("NOTICE_EMAIL_TO") or "").strip()
+                    if fb_to and cfg.get("SMTP_PASSWORD"):
+                        try:
+                            fb_cfg = dict(cfg, ALERT_EMAIL_TO=fb_to)
+                            fb_body = (f"[Automatic email fallback: text alert failed — {detail}]\n\n"
+                                       + body)
+                            send("email", fb_cfg, f"{title} (text fallback)", fb_body)
+                            delivered.append("email_fallback")
+                            db.execute("UPDATE seen SET delivered=? WHERE lead_id=?", (json.dumps(delivered), lead_id))
+                            db.commit()
+                        except Exception:
+                            pass
         db.execute("UPDATE seen SET attempts=attempts+1, status=?, alerted_at=? WHERE lead_id=?",
                    ("alerted" if ok else "pending", now().isoformat() if ok else None, lead_id))
         db.commit()
         alerted += ok
 
     # Sync real leads to Supabase BEFORE welcome emails so cross-system welcome_claim sees every row.
-    listed = sync_contacts(cfg, db, token, by_id, failed)
+    listed = pre_listed + sync_contacts(cfg, db, token, by_id, failed)
 
     # Welcome emails: real leads only, once each, never before the alert went out,
     # guarded by signup-link health check + atomic cross-system welcome_claim.
@@ -1471,6 +2417,8 @@ def run_check(cfg, db, baseline=False, cache=None):
                 try:
                     lead = by_id.get(lead_id) or graph_get(
                         f"{cfg['GRAPH_BASE']}/{lead_id}", token, {"fields": LEAD_FIELDS})
+                except RateLimitError:
+                    raise
                 except (AccessError, TransientError):
                     continue
                 repeat = db.execute("SELECT dup_of FROM seen WHERE lead_id=?", (lead_id,)).fetchone()[0]
@@ -1488,34 +2436,49 @@ def run_check(cfg, db, baseline=False, cache=None):
                                (lead_id,))
                     db.commit()
                     continue
+                claimed_in_db = False
                 if use_claim:
                     try:
                         claim = db_rpc(cfg, "fn_lead_capture_welcome_claim",
                                        {"p_lead_id": lead_id, "p_source": "mac_watcher"})
                     except ListSyncError as e:
-                        # If the Edge Function temporarily fails or rejects, wait safely rather than double-emailing.
-                        if not e.config:
-                            failed.append(f"{lead_id}: welcome claim deferred ({e})")
-                            break
-                        claim = "claimed"
+                        # Fail closed: wait safely rather than risking a double-email or emailing an opt-out.
+                        failed.append(f"{lead_id}: welcome claim deferred ({e})")
+                        break
+                    if claim == "not_synced":
+                        failed.append(f"{lead_id}: welcome claim deferred (lead not synced to DB yet)")
+                        continue
                     if claim in ("already_sent", "has_account", "suppressed"):
                         db.execute("UPDATE seen SET welcome_status=? WHERE lead_id=?",
                                    (f"skipped ({claim})", lead_id))
                         db.commit()
                         continue
+                    claimed_in_db = (claim == "claimed")
                 # Mark it "sending" BEFORE sending. A crash mid-send leaves it "sending" for good, which is
-                # never retried, so a lead can never get two emails. Only a known failure is retried.
+                # never retried, so a lead can never get two emails. Known pre-send failures release the claim.
                 db.execute("UPDATE seen SET welcome_attempts=welcome_attempts+1, welcome_status='sending' "
                            "WHERE lead_id=?", (lead_id,))
                 db.commit()
+
+                def _release_claim():
+                    if claimed_in_db:
+                        try:
+                            db_rpc(cfg, "fn_lead_capture_welcome_unclaim",
+                                   {"p_lead_id": lead_id, "p_source": "mac_watcher"})
+                        except ListSyncError:
+                            pass
+
                 try:
-                    send_url, _ = personal_signup_url(cfg, lead)
+                    send_url = minted_urls.get(lead_id)
+                    if not send_url:
+                        send_url, _ = personal_signup_url(cfg, lead)
                     send_welcome(cfg, lead, signup_url=send_url)
                     db.execute("UPDATE seen SET welcome_status=? WHERE lead_id=?",
                                (f"sent {now().isoformat()}", lead_id))
                     welcomed += 1
                 except WelcomeTemplateError as e:
-                    # The email itself is wrong. Send it to nobody until it is fixed.
+                    # The email itself is wrong. Release DB claim and send to nobody until fixed.
+                    _release_claim()
                     db.execute("UPDATE seen SET welcome_status=NULL, welcome_attempts=welcome_attempts-1 "
                                "WHERE lead_id=?", (lead_id,))
                     db.commit()
@@ -1525,7 +2488,8 @@ def run_check(cfg, db, baseline=False, cache=None):
                                       f"anyone: {e}. Lead alerts are not affected.")
                     break
                 except MAIL_SYSTEM_ERRORS as e:
-                    # The mailbox or network is the problem, not this lead: keep the lead queued, tell the owner.
+                    # The mailbox or network is the problem, not this lead: release claim, keep queued, tell owner.
+                    _release_claim()
                     db.execute("UPDATE seen SET welcome_status=NULL, welcome_attempts=welcome_attempts-1 "
                                "WHERE lead_id=?", (lead_id,))
                     db.commit()
@@ -1537,6 +2501,7 @@ def run_check(cfg, db, baseline=False, cache=None):
                                       f"affected.")
                     break
                 except Exception as e:
+                    _release_claim()
                     tries = db.execute("SELECT welcome_attempts FROM seen WHERE lead_id=?", (lead_id,)).fetchone()[0]
                     db.execute("UPDATE seen SET welcome_status=? WHERE lead_id=?",
                                ("failed (gave up after 3 tries)" if tries >= 3 else None, lead_id))
@@ -1549,15 +2514,46 @@ def run_check(cfg, db, baseline=False, cache=None):
 
     stopped = process_stop_replies(cfg, db)
     followed_up = process_followups(cfg, db)
+    conv_alerts = process_conversion_alerts(cfg, db)
+    # Periodic lightweight Supabase heartbeat (every 4h) so cloud >6h silence canary never false-alarms overnight.
+    if not list_blocker(cfg, db):
+        if listed or welcomed or stopped or followed_up or conv_alerts:
+            set_state(db, "last_db_heartbeat", now().isoformat())
+        else:
+            last_hb = get_state(db, "last_db_heartbeat")
+            hb_due = True
+            if last_hb:
+                try:
+                    hb_due = now() - datetime.fromisoformat(last_hb) >= timedelta(hours=4)
+                except ValueError:
+                    hb_due = True
+            if hb_due:
+                try:
+                    db_rpc(cfg, "fn_lead_capture_stats", {})
+                    set_state(db, "last_db_heartbeat", now().isoformat())
+                except ListSyncError:
+                    pass
     for ch in channels(cfg)[1:]:
-        if any(f": {ch} delivery failed" in f for f in failed):
+        ch_fails = [f for f in failed if f": {ch} delivery failed" in f]
+        if ch_fails:
             streak = int(get_state(db, f"fail_streak_{ch}", "0")) + 1
             set_state(db, f"fail_streak_{ch}", streak)
-            if streak >= 3:
+            hard_text = ((ch == "imessage" and any("Messages error" in f for f in ch_fails))
+                         or (ch == "sms" and any("Twilio SMS" in f for f in ch_fails)))
+            if streak >= (1 if hard_text else 3):
+                extra = ""
+                if ch == "sms":
+                    extra = (f" Last error: {ch_fails[-1].split('delivery failed ', 1)[-1]}. "
+                             f"Check Twilio account/number status. Lead details are being emailed as a fallback when possible.")
+                elif ch == "imessage":
+                    extra = (f" Last error: {ch_fails[-1].split('delivery failed ', 1)[-1]}. "
+                             f"Check iPhone Settings -> Messages -> Send & Receive for {cfg['IMESSAGE_TO']} "
+                             f"(or Messages on the Mac). Lead details are being emailed as a fallback when possible.")
+                else:
+                    extra = " If this is text messages, open Messages on the Mac and make sure it is signed in."
                 notice_once_a_day(cfg, db, f"channel-{ch}", "LEAD ALERTS ARE NOT GETTING THROUGH",
-                                  f"The '{ch}' alert route has failed {streak} checks in a row. Leads are still "
-                                  f"recorded on the Mac and will be re-sent when it works again. If this is text "
-                                  f"messages, open Messages on the Mac and make sure it is signed in.")
+                                  f"The '{ch}' alert route has failed {streak} check(s) in a row. Leads are still "
+                                  f"recorded on the Mac and will be re-sent when it works again.{extra}")
         elif pending:
             set_state(db, f"fail_streak_{ch}", 0)
     if recovery:
@@ -1583,6 +2579,8 @@ def run_check(cfg, db, baseline=False, cache=None):
         line += f" | added to marketing list {listed}"
     if stopped:
         line += f" | unsubscribed by STOP reply {stopped}"
+    if conv_alerts:
+        line += f" | conversion alerts sent {conv_alerts}"
     if followed_up:
         line += f" | follow-up emails sent {followed_up}"
     if baseline:
@@ -1679,6 +2677,17 @@ def daily_report(cfg, db):
     if delayed:
         body.append(f"Delivery problems in the last 24 hours: {delayed} checks had an alert or email that "
                     f"needed a retry. See checks.log on the Mac.")
+    if "sms" in channels(cfg):
+        bal, cur = _twilio_balance(cfg)
+        if bal is not None:
+            try:
+                floor = float(cfg.get("SMS_LOW_BALANCE_USD") or 10)
+            except ValueError:
+                floor = 10.0
+            if bal < floor:
+                body.append(f"WARNING: Twilio SMS balance is low (${bal:.2f} {cur}, below ${floor:.2f}). Top up Twilio so lead texts do not stop.")
+            else:
+                body.append(f"Twilio SMS balance: ${bal:.2f} {cur}.")
     wb = welcome_blocker(cfg)
     body.append("Welcome emails: on." if not wb else f"Welcome emails: off ({wb}).")
     try:
@@ -1777,6 +2786,8 @@ def parse_alert_log_lead(lead_id):
             for prefix, key in (("Name: ", "name"), ("Phone: ", "phone"), ("Email: ", "email"), ("Ad: ", "ad")):
                 if line.startswith(prefix):
                     val = line[len(prefix):].strip()
+                    if key == "phone":
+                        val = re.sub(r"\s+\[[^\]]+\]\s*$", "", val).strip()
                     if not val.startswith("(no "):
                         info[key] = val
         return info
@@ -1789,6 +2800,12 @@ def _welcome_label(welcome_status, wb):
         return "Sent"
     if "same person" in s:
         return "Skipped (repeat)"
+    if "has_account" in s:
+        return "Skipped (has account)"
+    if "already_sent" in s:
+        return "Skipped (already sent)"
+    if "suppressed" in s:
+        return "Skipped (suppressed)"
     if s.startswith("skipped"):
         return "Skipped"
     if s.startswith("failed"):
@@ -1836,14 +2853,20 @@ def fetch_ad_spend(cfg, ad_ids, since_date, until_date=None):
 
 
 def fetch_day_conversion_status(cfg, db, lead_ids):
-    """Read-only Supabase lookup for live account & VIP conversion status of lead_ids."""
+    """Read-only Supabase lookup for live account & VIP conversion status of lead_ids (batched in chunks of 400)."""
     if not lead_ids or list_blocker(cfg, db):
         return {}
-    try:
-        res = db_rpc(cfg, "fn_lead_capture_day_status", {"p_lead_ids": list(lead_ids[:500])})
-        return res if isinstance(res, dict) else {}
-    except ListSyncError:
-        return {}
+    ids = list(dict.fromkeys(str(i) for i in lead_ids if i))
+    merged = {}
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        try:
+            res = db_rpc(cfg, "fn_lead_capture_day_status", {"p_lead_ids": chunk})
+            if isinstance(res, dict):
+                merged.update(res)
+        except ListSyncError:
+            break
+    return merged
 
 
 def _fmt_money(v):
@@ -1884,6 +2907,17 @@ def _eod_health_lines(cfg, db):
     bounces = sum("suppressed bounced email" in l for l in lines)
     fups = sum("follow-up email (" in l and "sent for lead" in l for l in lines)
     out = [f"Watcher checks (24h): {ok} ok, {blocked} blocked."]
+    if "sms" in channels(cfg):
+        bal, cur = _twilio_balance(cfg)
+        if bal is not None:
+            try:
+                floor = float(cfg.get("SMS_LOW_BALANCE_USD") or 10)
+            except ValueError:
+                floor = 10.0
+            if bal < floor:
+                out.append(f"WARNING — Twilio SMS balance is low (${bal:.2f} {cur}, below ${floor:.2f}).")
+            else:
+                out.append(f"Twilio SMS balance: ${bal:.2f} {cur}.")
     if unsubs or bounces or fups:
         out.append(f"Inbox & follow-ups (24h): {unsubs} STOP opt-outs, {bounces} bounces suppressed, {fups} follow-ups sent.")
     if not token_problem(cfg["META_TOKEN"]):
@@ -1919,26 +2953,30 @@ def _weekly_rollup(cfg, db, end_date, by_id=None):
     cur_end = datetime(end_date.year, end_date.month, end_date.day, 0, 0, 0, tzinfo=CHICAGO) + timedelta(days=1)
     prev_start = cur_start - timedelta(days=7)
     rows = db.execute(
-        "SELECT lead_id, submitted_at, ad_name FROM seen WHERE is_test=0 AND status!='baseline' ORDER BY submitted_at ASC"
+        "SELECT lead_id, submitted_at, ad_name, ad_id FROM seen WHERE is_test=0 AND status!='baseline' ORDER BY submitted_at ASC"
     ).fetchall()
     cur_rows, prev_rows = [], []
-    for lid, sub, ad in rows:
+    for lid, sub, ad, ad_id in rows:
         dt = parse_time(sub).astimezone(CHICAGO)
         if cur_start <= dt < cur_end:
-            cur_rows.append((lid, ad or "not provided by Meta"))
+            cur_rows.append((lid, ad or "not provided by Meta", ad_id or ""))
         elif prev_start <= dt < cur_start:
-            prev_rows.append((lid, ad or "not provided by Meta"))
+            prev_rows.append((lid, ad or "not provided by Meta", ad_id or ""))
     conv = fetch_day_conversion_status(cfg, db, [r[0] for r in cur_rows + prev_rows])
     cur_leads = len(cur_rows)
     prev_leads = len(prev_rows)
-    cur_signups = sum(1 for lid, _ in cur_rows if conv.get(lid, {}).get("signed_up"))
-    prev_signups = sum(1 for lid, _ in prev_rows if conv.get(lid, {}).get("signed_up"))
-    cur_vip = sum(1 for lid, _ in cur_rows if conv.get(lid, {}).get("is_vip"))
-    ad_ids = {by_id[lid].get("ad_id") for lid, _ in cur_rows if by_id and lid in by_id and by_id[lid].get("ad_id")}
+    cur_signups = sum(1 for lid, _, _ in cur_rows if conv.get(lid, {}).get("signed_up"))
+    prev_signups = sum(1 for lid, _, _ in prev_rows if conv.get(lid, {}).get("signed_up"))
+    cur_vip = sum(1 for lid, _, _ in cur_rows if conv.get(lid, {}).get("is_vip"))
+    ad_ids = {
+        (ad_id or (by_id[lid].get("ad_id") if by_id and lid in by_id else "") or "")
+        for lid, _, ad_id in cur_rows
+    }
+    ad_ids.discard("")
     spend_map = fetch_ad_spend(cfg, ad_ids, cur_start.date(), end_date)
     cur_spend = sum(v["spend"] for v in spend_map.values()) if spend_map else None
     ad_stats = {}
-    for lid, ad in cur_rows:
+    for lid, ad, _ in cur_rows:
         st = ad_stats.setdefault(ad, {"leads": 0, "signups": 0})
         st["leads"] += 1
         if conv.get(lid, {}).get("signed_up"):
@@ -2000,7 +3038,7 @@ def eod_day_leads(cfg, db, target_date, token=None, by_id=None):
             ad_id = ""
             flags = []
         delivered = json.loads(delivered_json or "[]")
-        texted = "imessage" in delivered
+        texted = ("sms" in delivered) or ("imessage" in delivered)
         cv = conv_map.get(lead_id) or {}
         items.append({
             "lead_id": lead_id,
@@ -2060,14 +3098,20 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
     if by_id:
         day_start = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=CHICAGO)
         day_end = day_start + timedelta(days=1)
+        excluded_ids = {
+            r[0] for r in db.execute("SELECT lead_id FROM seen WHERE is_test=1 OR status='baseline'").fetchall()
+        }
         meta_day_ids = {
             lid for lid, l in by_id.items()
-            if not looks_like_test(l) and day_start <= parse_time(l["created_time"]).astimezone(CHICAGO) < day_end
+            if lid not in excluded_ids and not looks_like_test(l)
+            and day_start <= parse_time(l["created_time"]).astimezone(CHICAGO) < day_end
         }
         seen_day_ids = {x["lead_id"] for x in items}
         missing_from_seen = meta_day_ids - seen_day_ids
         if missing_from_seen:
             reconcile_issues.append(f"{len(missing_from_seen)} Meta lead(s) not yet in watcher seen list")
+    elif count > 0:
+        reconcile_issues.append("Meta live check unavailable — showing local watcher + DB records")
     unalerted = sum(1 for x in items if x["status"] != "alerted")
     if unalerted:
         reconcile_issues.append(f"{unalerted} lead(s) still pending alert delivery")
@@ -2112,6 +3156,8 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
     subject = f"Smarter.Poker End-of-Day Lead Summary — {day_short} ({count} {lead_word})" + (" [Preview]" if preview else "")
 
     # Plain-text body
+    text_via = "SMS" if "sms" in channels(cfg) else "iMessage"
+    text_to = (cfg.get("SMS_TO") or cfg.get("IMESSAGE_TO") or "").strip()
     plain_lines = [
         "SMARTER.POKER END-OF-DAY LEAD SUMMARY",
         f"Date: {day_long} (12:00 AM – 11:59 PM {tz_abbr})",
@@ -2120,7 +3166,7 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
         "",
         f"Total Real Leads: {count}" + (f" ({repeat_count} repeat)" if repeat_count else ""),
         f"Signed Up (Accounts): {signed_up_count} / {count} ({conv_pct}%)" + (f" | VIP: {vip_count}" if vip_count else ""),
-        f"Texted (iMessage): {texted_count} / {count}" + (f" (Alerted: {alerted_count} / {count})" if texted_count != alerted_count else ""),
+        f"Texted ({text_via}): {texted_count} / {count}" + (f" (Alerted: {alerted_count} / {count})" if texted_count != alerted_count else ""),
         f"Welcome Emails Sent: {welcome_count} / {count}",
         f"Marketing List Synced: {list_count} / {count}",
     ]
@@ -2165,7 +3211,7 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
     plain_lines.extend([
         "",
         "For verification only — CSV attached. Individual leads are alerted in real time by text"
-        + (f" ({cfg['IMESSAGE_TO']})." if cfg.get("IMESSAGE_TO") else "."),
+        + (f" ({text_to})." if text_to else "."),
     ])
 
     # HTML body
@@ -2271,7 +3317,7 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
         )
 
     health_html = "".join(f'<div style="font-size:11px;color:#94a3b8;padding:1px 0;">&bull; {html_escape(h)}</div>' for h in health_lines)
-    imsg_note = f" ({html_escape(cfg['IMESSAGE_TO'])})" if cfg.get("IMESSAGE_TO") else ""
+    imsg_note = f" ({html_escape(text_to)})" if text_to else ""
     spend_stat = _fmt_money(total_spend) if total_spend is not None else "—"
     html = f"""<!doctype html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:0;background:#06080c;{F}">
@@ -2362,16 +3408,17 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
 
 def eod_summary(cfg, db, token=None, by_id=None):
     """Sends one end-of-day verification email summarizing all real leads for the day.
-    Email-only (never texts). Retries on SMTP failure until delivered once per calendar day."""
+    Email-only (never texts). Retries on SMTP failure until delivered once per calendar day.
+    Returns True when sent, None when not due/disabled/already sent, False on failure."""
     to_addr = eod_recipient(cfg)
     if not (to_addr and cfg["SMTP_PASSWORD"]):
-        return False
+        return None
     target_date = eod_target_date(cfg, now().astimezone(CHICAGO))
     if target_date is None:
-        return False
+        return None
     target_str = target_date.strftime("%Y-%m-%d")
     if get_state(db, "last_eod_summary") == target_str:
-        return False
+        return None
     try:
         msg, count = build_eod_summary(cfg, db, target_date, token=token, by_id=by_id, to_addr=to_addr)
         smtp_send(cfg, msg)
@@ -2426,7 +3473,7 @@ def selftest(cfg, db, reason="asked"):
         row = None
         for attempt in range(1, 7):
             time.sleep(as_int(cfg, "SELFTEST_WAIT"))
-            run_check(cfg, db)
+            run_check(cfg, db, force_test_leads=True)
             row = db.execute("SELECT status, delivered, attempts FROM seen WHERE lead_id=?",
                              (lead_id,)).fetchone()
             if row and row[0] == "alerted":
@@ -2439,7 +3486,7 @@ def selftest(cfg, db, reason="asked"):
                                  f"{', '.join(json.loads(row[1])) or 'nothing'}). See checks.log for which failed.")
         took = int(time.time() - started)
         steps.append(f"alert went out via {', '.join(json.loads(row[1]))} after about {took} seconds")
-        run_check(cfg, db)
+        run_check(cfg, db, force_test_leads=True)
         again = db.execute("SELECT attempts FROM seen WHERE lead_id=?", (lead_id,)).fetchone()
         copies = (HOME / "alerts.log").read_text().count(f"[lead {lead_id}]")
         if again[0] != row[2] or copies != 1:
@@ -2481,8 +3528,14 @@ def last_check_time():
     if not log.exists():
         return None
     for line in reversed(log.read_text().splitlines()):
+        if " | WATCHDOG:" in line or " | skipped: the previous check is still running" in line:
+            continue
         try:
-            return datetime.strptime(line[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=CHICAGO)
+            dt = datetime.strptime(line[:19], "%Y-%m-%d %H:%M:%S")
+            tz_tok = line[20:24].strip().split()[0] if len(line) > 20 else ""
+            # During the November DST fall-back hour, CST is fold=1 and CDT is fold=0.
+            fold = 1 if tz_tok == "CST" else 0
+            return dt.replace(tzinfo=CHICAGO, fold=fold)
         except ValueError:
             continue
     return None
@@ -2511,17 +3564,33 @@ def watchdog(cfg):
     elif crashing:
         problem = ("The lead watcher is hitting program errors (see errors.log in its folder). "
                    "Checks may be incomplete. Re-run install.sh, and if it continues, ask Claude to look.")
+    elif ("imessage" in channels(cfg)
+          and cfg.get("IMESSAGE_VERIFY", "on").lower() == "on"
+          and cfg.get("IMESSAGE_TO")):
+        latest = _messages_latest_outgoing(_messages_db_path(cfg), cfg["IMESSAGE_TO"])
+        if latest and latest[3] != 0 and not latest[1] and not latest[2]:
+            problem = (f"Text alerts to {cfg['IMESSAGE_TO']} are failing with {_messages_error_label(latest[3])}. "
+                       f"Check iPhone Settings -> Messages -> Send & Receive (make sure the phone number is checked "
+                       f"for iMessage) or Messages on the Mac.")
     last_alert = st.get("last_alert")
     if problem:
-        if not last_alert or now() - datetime.fromisoformat(last_alert) >= timedelta(hours=6):
+        kind = "stale" if stale else ("crash" if crashing else "imessage")
+        if not last_alert or st.get("kind") != kind or now() - datetime.fromisoformat(last_alert) >= timedelta(hours=6):
             st["last_alert"] = now().isoformat()
-            st["kind"] = "stale" if stale else "crash"
-            notice(cfg, now().strftime("watchdog %Y-%m-%d %H:%M"),
-                   "LEAD WATCHER HAS STOPPED" if stale else "LEAD WATCHER PROGRAM ERRORS", problem)
-    elif last_alert and st.get("kind") == "stale":
+            st["kind"] = kind
+            title = ("LEAD WATCHER HAS STOPPED" if stale
+                     else "LEAD WATCHER PROGRAM ERRORS" if crashing
+                     else "TEXT ALERTS ARE NOT DELIVERING")
+            notice(cfg, now().strftime(f"watchdog-{kind} %Y-%m-%d %H:%M"), title, problem)
+    elif last_alert and st.get("kind") in ("stale", "imessage"):
+        was_kind = st.get("kind")
         st["last_alert"] = None
-        notice(cfg, now().strftime("watchdog-ok %Y-%m-%d %H:%M"), "Lead watcher is running again",
-               f"Checks have resumed. Last check: {chicago(last)}.")
+        if was_kind == "imessage":
+            notice(cfg, now().strftime("watchdog-imessage-ok %Y-%m-%d %H:%M"), "Text alerts are delivering again",
+                   f"Messages confirmed delivery to {cfg['IMESSAGE_TO']} again.")
+        else:
+            notice(cfg, now().strftime("watchdog-ok %Y-%m-%d %H:%M"), "Lead watcher is running again",
+                   f"Checks have resumed. Last check: {chicago(last)}.")
     st["last_run"] = now().isoformat()
     path.write_text(json.dumps(st))
     return 0
@@ -2566,17 +3635,46 @@ def doctor(cfg):
         line(bool(cfg["ALERT_EMAIL_TO"] and cfg["SMTP_PASSWORD"]),
              "backup alert emails are set up" if cfg["ALERT_EMAIL_TO"] and cfg["SMTP_PASSWORD"]
              else "the email alert channel is on but has no address or mailbox password")
+    if "sms" in chans:
+        to_num = (cfg.get("SMS_TO") or cfg.get("IMESSAGE_TO") or "").strip()
+        line(bool(to_num), f"Twilio SMS recipient is set ({to_num})" if to_num
+             else "SMS alerts are on but no phone number is set (SMS_TO / IMESSAGE_TO)")
+        tw_ok, tw_detail = _twilio_account_check(cfg)
+        line(tw_ok, tw_detail)
+        bal, cur = _twilio_balance(cfg)
+        try:
+            floor = float(cfg.get("SMS_LOW_BALANCE_USD") or 10)
+        except ValueError:
+            floor = 10.0
+        if bal is not None:
+            line(bal >= floor, f"Twilio SMS balance is ${bal:.2f} {cur}" + (f" (low: below ${floor:.2f})" if bal < floor else ""))
     if "imessage" in chans:
         line(bool(cfg["IMESSAGE_TO"]), "a phone number is set for text alerts" if cfg["IMESSAGE_TO"]
              else "text alerts are on but no phone number is set")
+        if cfg["IMESSAGE_TO"] and cfg.get("IMESSAGE_VERIFY", "on").lower() == "on":
+            db_path = _messages_db_path(cfg)
+            if not _messages_db_readable(db_path):
+                print(f"INFO  Messages chat.db not readable ({db_path}); grant Full Disk Access to verify iMessage delivery")
+            else:
+                latest = _messages_latest_outgoing(db_path, cfg["IMESSAGE_TO"])
+                if latest:
+                    _, is_sent, is_delivered, err, svc = latest
+                    if err != 0 and not is_sent and not is_delivered:
+                        line(False, f"latest {svc or 'iMessage'} to {cfg['IMESSAGE_TO']} failed: {_messages_error_label(err)}")
+                    elif is_sent or is_delivered:
+                        line(True, f"latest {svc or 'iMessage'} to {cfg['IMESSAGE_TO']} was delivered cleanly")
     wb = welcome_blocker(cfg)
     print("INFO  welcome emails: " + ("on" if not wb else f"off ({wb})"))
     eod_to = eod_recipient(cfg)
     eod_raw_h = (cfg.get("EOD_SUMMARY_HOUR") or "").strip().lower()
-    if eod_raw_h in ("", "off", "none", "false") or as_int(cfg, "EOD_SUMMARY_HOUR") >= 24 or as_int(cfg, "EOD_SUMMARY_HOUR") < 0:
+    try:
+        eod_parsed_h = int(eod_raw_h) if eod_raw_h not in ("", "off", "none", "false") else -1
+    except ValueError:
+        eod_parsed_h = -1
+    if eod_parsed_h < 0 or eod_parsed_h >= 24:
         print("INFO  end-of-day lead summary email: off")
     elif eod_to and cfg["SMTP_PASSWORD"]:
-        eh, em = as_int(cfg, "EOD_SUMMARY_HOUR"), max(0, min(59, as_int(cfg, "EOD_SUMMARY_MINUTE")))
+        eh, em = eod_parsed_h, max(0, min(59, as_int(cfg, "EOD_SUMMARY_MINUTE")))
         when = f"12:{em:02d} AM Central (completed day)" if eh == 0 else f"{eh % 12 or 12}:{em:02d} {'PM' if eh >= 12 else 'AM'} Central"
         line(True, f"end-of-day lead summary email goes to {eod_to} at {when}")
     else:
@@ -2596,7 +3694,8 @@ def doctor(cfg):
     else:
         try:
             st = db_rpc(cfg, "fn_lead_capture_stats", {})
-            line(True, f"the marketing list accepts this watcher ({st['leads']} leads saved so far)")
+            lead_cnt = st.get("leads", "?") if isinstance(st, dict) else "?"
+            line(isinstance(st, dict) and "leads" in st, f"the marketing list accepts this watcher ({lead_cnt} leads saved so far)")
         except ListSyncError as e:
             if cfg["LIST_SYNC"].lower() == "auto":
                 print(f"INFO  marketing list not online yet ({e}); sync starts by itself once it is")
@@ -2605,6 +3704,25 @@ def doctor(cfg):
     mode = oct((HOME / ".env").stat().st_mode & 0o777) if (HOME / ".env").exists() else None
     line(mode == "0o600", "settings file is private to this user" if mode == "0o600"
          else f"settings file permissions are {mode}, expected 0o600")
+    print("INFO  conversion alerts: " + ("on" if (cfg.get("CONVERSION_ALERTS") or "off").lower() == "on" else "off"))
+    bdir = (cfg.get("BACKUP_ARCHIVE_DIR") or "").strip()
+    if bdir:
+        bp = Path(bdir)
+        no_env = not any(bp.glob(".env*")) if bp.exists() else True
+        has_code = (bp / "lead_watcher.py").is_file() and (bp / "seen.backup.db").is_file()
+        line(has_code and no_env,
+             f"off-Mac sanitized backup is present at {bdir} (zero secrets)" if (has_code and no_env)
+             else f"off-Mac backup issue at {bdir} (present={has_code}, clean={no_env})")
+    if sys.platform == "darwin" and cfg.get("SMTP_INSECURE_TEST") != "yes":
+        try:
+            pm = subprocess.run(["pmset", "-g"], capture_output=True, text=True, timeout=5)
+            m = re.search(r"^\s*sleep\s+(\d+)", pm.stdout, re.M)
+            if m:
+                sval = int(m.group(1))
+                line(sval == 0, "Mac sleep is disabled (sleep=0) for uninterrupted alerts" if sval == 0
+                     else f"Mac sleep is set to {sval} min (set sleep=0 so polling never pauses)")
+        except Exception:
+            pass
     return 0 if ok else 1
 
 
@@ -2623,16 +3741,22 @@ def show(db):
         print("  " + line)
 
 
-def keep_good_copy():
-    """After a clean run, remember this exact program as the last known good one (used for rollback)."""
+def keep_good_copy(db=None):
+    """After a clean run, remember this exact program as the last known good one (used for rollback).
+    Compares errors.log growth against last acknowledged error size so one historic stderr byte never
+    freezes lead_watcher.good.py forever."""
     me, good, err = Path(__file__).resolve(), HOME / "lead_watcher.good.py", HOME / "errors.log"
-    if err.exists() and err.stat().st_size:
+    err_size = err.stat().st_size if err.exists() else 0
+    last_err = int(get_state(db, "last_good_err_size", "0")) if db is not None else 0
+    if err_size > last_err:
         return
     data = me.read_bytes()
     if not good.exists() or hashlib.sha256(good.read_bytes()).digest() != hashlib.sha256(data).digest():
         tmp = HOME / "lead_watcher.good.tmp"
         tmp.write_bytes(data)
         os.replace(tmp, good)
+        if db is not None:
+            set_state(db, "last_good_err_size", err_size)
         log_check(f"version {VERSION} ran clean and is now the last known good copy")
 
 
@@ -2704,6 +3828,7 @@ def main(argv):
     gap_notice(cfg, db)
     check_cache = {}
     rc = run_check(cfg, db, cache=check_cache)
+    eod_res = None
     if rc == 0:
         why = selftest_due(cfg, db)
         if why:
@@ -2715,14 +3840,30 @@ def main(argv):
         if not get_state(db, "last_selftest"):
             set_state(db, "last_selftest", now().isoformat())   # start the monthly clock
         daily_report(cfg, db)
-        eod_summary(cfg, db, token=check_cache.get("token"), by_id=check_cache.get("by_id"))
+        eod_res = eod_summary(cfg, db, token=check_cache.get("token"), by_id=check_cache.get("by_id"))
     test_email_request(cfg, db)
-    if rc == 0:
-        keep_good_copy()
+    if rc == 0 and eod_res is not False:
+        keep_good_copy(db)
+        sync_offmac_backup(cfg, db)
     pause = as_int(cfg, "SECOND_CHECK_AFTER")
+    extra = max(1, as_int(cfg, "EXTRA_CHECKS_PER_RUN"))
     if pause > 0:
-        time.sleep(pause)
-        rc = run_check(load_config(), db)
+        for _ in range(extra):
+            cd_raw = get_state(db, "meta_cooldown_until")
+            if cd_raw:
+                try:
+                    if now() < datetime.fromisoformat(cd_raw):
+                        break   # cooling down from Meta rate limit: exit cleanly, do not sleep-hammer
+                except ValueError:
+                    pass
+            eff_pause = pause
+            usage_pct = _META_USAGE.get("max_pct", 0.0)
+            if usage_pct >= 85:
+                eff_pause = max(pause * 4, 150)
+            elif usage_pct >= 70:
+                eff_pause = max(pause * 2, 75)
+            time.sleep(eff_pause)
+            rc = run_check(load_config(), db, cache=check_cache, fast_tick=True)
     return rc
 
 

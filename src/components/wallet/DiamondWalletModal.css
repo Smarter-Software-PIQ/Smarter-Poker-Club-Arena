@@ -35,6 +35,11 @@
   color-scheme: dark;
 }
 
+.diamond-wallet-backdrop.cbc-overlay.wcm-overlay {
+  z-index: 10010;
+  overflow: hidden;
+}
+
 /* The dialog is the console and nothing else. Its name is deliberately not
    one metallic-popups.css paints a steel shell on. */
 .dwc {

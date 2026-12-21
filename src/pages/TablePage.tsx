@@ -13,6 +13,7 @@ import { heroCardRecoveryReadCanApply } from '../lib/heroCardRecoveryRead';
 import { nextBustRebuyClock } from '../utils/bustRebuyDeadline';
 import { earlyHeroCardsReady, type EarlyHeroCards } from '../utils/earlyHeroCards';
 import { tournamentAddOnEntryBoundaryPassed } from '../utils/tournamentAddOnBoundary';
+import { isFreerollTournamentLike } from '../lib/freerollPromoDisclosure';
 import { useTopUpAccounting } from '../hooks/useTopUpAccounting';
 import {
   autoTopUpRequest,
@@ -1039,6 +1040,7 @@ import {
   type LastCompletedHandState,
 } from '../lib/lastCompletedHandGate';
 import { reportClientWarning, reportError } from '../utils/errorReporter';
+import { errorRetryDelayMs } from '../lib/errorBackoff';
 import {
   resolveSnapshotActionContext,
   resolveTurnChangeActionContext,
@@ -2344,16 +2346,18 @@ function LiveTablePage({
   const [chestRemoteSlots, setChestRemoteSlots] = useState<
     Record<string, { slot: number; auto: boolean }>
   >({});
-  const loadChestOfferRef = useRef<(awardId: string) => Promise<void>>(async () => {});
-  const loadChestOffer = useCallback(async (awardId: string) => {
-    if (!awardId) return;
+  /* Resolves false only when the read FAILED (an error, not "not yet"), so
+     the on-screen chest read can wait longer after an error. */
+  const loadChestOfferRef = useRef<(awardId: string) => Promise<boolean>>(async () => true);
+  const loadChestOffer = useCallback(async (awardId: string): Promise<boolean> => {
+    if (!awardId) return true;
     try {
       const { data, error } = await supabase.rpc('fn_mystery_bounty_offer', {
         p_award_id: awardId,
       });
-      if (error) return;
+      if (error) return false;
       const offer = parseMysteryChestOffer(data);
-      if (!offer) return;
+      if (!offer) return true;
       // A slow read from before the reveal must never replace the revealed
       // answer that already arrived (it would wipe what the chests held).
       setChestOffers((prev) => {
@@ -2362,8 +2366,10 @@ function LiveTablePage({
         if (JSON.stringify(prev[awardId]) === JSON.stringify(offer)) return prev;
         return { ...prev, [awardId]: offer };
       });
+      return true;
     } catch (err) {
       reportError(err, 'TablePage.loadChestOffer');
+      return false;
     }
   }, []);
   loadChestOfferRef.current = loadChestOffer;
@@ -2482,11 +2488,23 @@ function LiveTablePage({
     // what decides whether there are three chests to pick from at all.
     if (!currentChestOpened && !currentOfferMissing) return;
     let tries = 0;
+    const CHEST_OFFER_POLL_MS = 700;
+    // The 700 ms pace is unchanged while the read answers ("not yet" is an
+    // answer). A read that FAILED is not asked again at that pace: the ticks
+    // inside its growing wait are skipped (lib/errorBackoff).
+    let failedReads = 0;
+    let notBefore = 0;
     const id = setInterval(() => {
+      if (Date.now() < notBefore) return;
       tries += 1;
-      void loadChestOfferRef.current(currentChestId);
+      void loadChestOfferRef.current(currentChestId).then((answered) => {
+        failedReads = answered ? 0 : failedReads + 1;
+        notBefore = answered
+          ? 0
+          : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
+      });
       if (tries >= 20) clearInterval(id);
-    }, 700);
+    }, CHEST_OFFER_POLL_MS);
     return () => clearInterval(id);
   }, [currentChestId, currentChestOpened, currentOfferComplete, currentOfferMissing]);
   /* The chest on screen, for the tap broadcast (whose callback stays stable). */
@@ -17956,6 +17974,7 @@ function LiveTablePage({
               walletBalance,
               endsAtMs: resolvedEndMs,
               timeRemaining: remainingSeconds,
+              isFreeBuy: addonData.isFreeBuy === true,
             });
             return { opened: true };
           } catch (error) {
@@ -18008,6 +18027,13 @@ function LiveTablePage({
             addOnChips: tournamentRow?.addon_chips ?? tournamentRow?.starting_chips,
             addOnFee: 0,
             endsAt: tournamentRow?.addon_period_ends_at,
+            isFreeBuy: isFreerollTournamentLike(
+              tournamentRow as {
+                buy_in_amount?: number | null;
+                free_buy?: boolean | null;
+                tournament_type?: string | null;
+              } | null
+            ),
             recoveredFromPersistedState: true,
           });
         };
@@ -18022,7 +18048,7 @@ function LiveTablePage({
           const { data, error } = await supabase
             .from('tournaments')
             .select(
-              'add_on_available, addon_cost, addon_chips, buy_in_amount, starting_chips, status, addon_period_triggered, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, addon_from_start'
+              'add_on_available, addon_cost, addon_chips, buy_in_amount, free_buy, tournament_type, starting_chips, status, addon_period_triggered, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, addon_from_start'
             )
             .eq('id', table.tournament_id)
             .maybeSingle();
@@ -18197,7 +18223,7 @@ function LiveTablePage({
           const { data: tournData, error: tournError } = await supabase
             .from('tournaments')
             .select(
-              'name, format_contract, is_bounty, is_pko, is_mystery_bounty, mystery_bounty_stage, mystery_bounty_regular_pool_percent, bounty_amount, spin_multiplier, spin_locked_tiers, spin_reveal_at, prize_pool, buy_in_amount, buy_in_fee, max_players, starting_chips, status, blind_structure, current_level, level_started_at, started_at, variant, tournament_type, satellite_target_id, satellite_target, final_table_triggered, add_on_available, addon_cost, addon_chips, addon_period_triggered, addon_period_started_at, addon_period_ends_at, late_reg_levels, rebuy_levels, late_reg_mins, addon_from_start, all_in_or_fold, blind_speed, club_id, union_id, prize_pool_finalized, start_time, is_rebuy, is_reentry'
+              'name, format_contract, is_bounty, is_pko, is_mystery_bounty, mystery_bounty_stage, mystery_bounty_regular_pool_percent, bounty_amount, spin_multiplier, spin_locked_tiers, spin_reveal_at, prize_pool, buy_in_amount, buy_in_fee, free_buy, max_players, starting_chips, status, blind_structure, current_level, level_started_at, started_at, variant, tournament_type, satellite_target_id, satellite_target, final_table_triggered, add_on_available, addon_cost, addon_chips, addon_period_triggered, addon_period_started_at, addon_period_ends_at, late_reg_levels, rebuy_levels, late_reg_mins, addon_from_start, all_in_or_fold, blind_speed, club_id, union_id, prize_pool_finalized, start_time, is_rebuy, is_reentry'
             )
             .eq('id', table.tournament_id)
             .maybeSingle();

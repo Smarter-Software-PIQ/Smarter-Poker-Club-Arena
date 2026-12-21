@@ -1,4 +1,8 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
+import {
+  invalidatePloLightningPostHumanDemandCache,
+  readPloLightningPostHumanDemandCoalesced,
+} from './ploLightningPostHumanDemandCache.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
   invalidateHourlyDrainCandidateCache,
@@ -15,6 +19,7 @@ import {
   horseUnionCashTableAllowed,
   lightningGamesWithPlayingHumans,
   compareLightningStarters,
+  lightningEffectiveSeededAndTargets,
   lightningPoolTargetFor,
   lightningStarterGameSeats,
   lightningStarterSeatTarget,
@@ -791,6 +796,7 @@ export class HorseFleetManager {
   /** A cash chair was vacated (cash-out committed). See lightningPrimeTables. */
   seatVacated(tableId: string): void {
     if (!this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     if (!this.lightningPrimeTables.has(tableId)) return;
     this.lightningRefillsAsked++;
     if (this.seeding) {
@@ -1404,6 +1410,7 @@ export class HorseFleetManager {
 
     // This is the synchronous ownership fence. No await may precede it.
     this.isRunning = false;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     onCashSeatCommitted(null);
     onCashSeatVacated(null);
     if (this.lightningRefillTimer) clearTimeout(this.lightningRefillTimer);
@@ -1864,6 +1871,7 @@ export class HorseFleetManager {
    */
   rescueLoneHumanOnArrival(tableId: string): void {
     if (!tableId || !this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
     if (this.loneHumanRescueInFlight.has(tableId)) return;
     const nowMs = Date.now();
     const minDelayMs = Math.max(
@@ -3810,7 +3818,9 @@ export class HorseFleetManager {
         cashPlanLightningGames
       );
       const ploDemand = await readPloLightningDemand(() =>
-        supabase.rpc('fn_plo_lightning_post_human_demand')
+        readPloLightningPostHumanDemandCoalesced(supabase, () =>
+          supabase.rpc('fn_plo_lightning_post_human_demand')
+        )
       );
       /* A game's second table follows its Main 1 (Dan 2026-11-06). */
       const cashPlanSecondTables = horseCashPlanSecondTables(
@@ -3902,15 +3912,21 @@ export class HorseFleetManager {
          short-handed human, an opening feeder and the main order still come
          first. See fillFirstRank (HorseLoneTable.ts). */
       const seatedAt = (t: { id: string }) => (seatsByTable.get(t.id) ?? []).length;
-      /* A SEEDED LIGHTNING GAME STARTS FIRST (Dan 2026-11-13): one table of a
-         horse-seeded Lightning game that does not yet hold a full ring is
-         seated straight after a short-handed person and before the ordinary
-         order. See lightningStarterTables (HorseUnionCashPlan.ts). */
+      /* A SEEDED LIGHTNING GAME STARTS FIRST (Dan 2026-11-13) + ON-DEMAND DORMANT
+         SEEDING & MID-TAPER HUMAN RE-BOOST (2026-12-21): any Lightning game with
+         a playing human joins the starter set and lifts its pool target to at
+         least LIGHTNING_HUMAN_REBOOST_TARGET (18), so dormant stakes seed rapidly
+         and a human joining during a 1-2 AM taper immediately re-boosts the pool. */
+      const effectiveLightning = lightningEffectiveSeededAndTargets(
+        LIGHTNING_HORSE_SEEDED,
+        lightningPrimeTargets,
+        cashPlanLightningHumanGames
+      );
       const lightningStarters = lightningStarterGameSeats(
         tables,
         (tableId) => (seatsByTable.get(tableId) ?? []).length,
-        undefined,
-        lightningPrimeTargets
+        effectiveLightning.seeded,
+        effectiveLightning.targets
       );
       /* A PLAN GAME WITH NO TABLE STARTS BEFORE ANOTHER GAME'S EXTRA TABLE
          (2026-11-18). One plan for the three doors a start is taken through:
@@ -5152,7 +5168,7 @@ export class HorseFleetManager {
                 currentCount,
                 table.max_players,
                 lightningGameTotal,
-                lightningPoolTargetFor(String(table.cluster_id ?? ''), lightningPrimeTargets)
+                lightningPoolTargetFor(String(table.cluster_id ?? ''), effectiveLightning.targets)
               )
             );
           }
@@ -7359,7 +7375,9 @@ export class HorseFleetManager {
         cashPlanLightningGames
       );
       const ploDemand = await readPloLightningDemand(() =>
-        supabase.rpc('fn_plo_lightning_post_human_demand')
+        readPloLightningPostHumanDemandCoalesced(supabase, () =>
+          supabase.rpc('fn_plo_lightning_post_human_demand')
+        )
       );
       /* A game's second table follows its Main 1 (Dan 2026-11-06). */
       const cashPlanSecondTables = horseCashPlanSecondTables(

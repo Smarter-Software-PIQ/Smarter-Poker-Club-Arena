@@ -173,7 +173,9 @@ describe('Track A Client UX & Binding Design Laws', () => {
       Date.parse('2026-12-21T16:00:00+00:00')
     );
 
-    render(<LightningPrimeTimeBanner clubId="club-1" onJoin={vi.fn()} />);
+    render(
+      <LightningPrimeTimeBanner clubId="11111111-1111-4111-8111-111111111111" onJoin={vi.fn()} />
+    );
     await act(async () => {
       await Promise.resolve();
     });

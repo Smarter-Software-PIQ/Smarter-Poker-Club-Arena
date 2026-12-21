@@ -846,7 +846,7 @@ function CashierTradeWorkspace() {
   /** Claim Back list guard (launch audit 2026-10-09, P-03): bumped with the rest. */
   const reversibleSeqRef = useRef(0);
 
-  const [search, setSearch] = usePlayerPreference('CashierTradePage:search', '');
+  const [search, setSearch] = useState('');
   const rosterSearchRef = useRef<HTMLInputElement>(null);
   const [roleFilter, setRoleFilter] = usePlayerPreference('CashierTradePage:roleFilter', 'all');
   const [groupByRole, setGroupByRole] = usePlayerPreference('CashierTradePage:groupByRole', false);
@@ -861,7 +861,7 @@ function CashierTradeWorkspace() {
   const [visibleCount, setVisibleCount] = useState(25);
 
   const [records, setRecords] = useState<TradeRecordRow[]>([]);
-  const [recordQuery, setRecordQuery] = usePlayerPreference('CashierTradePage:recordQuery', '');
+  const [recordQuery, setRecordQuery] = useState('');
   const [recordDirection, setRecordDirection] = usePlayerPreference<'all' | 'in' | 'out'>(
     'CashierTradePage:recordDirection',
     'all'
@@ -1047,6 +1047,7 @@ function CashierTradeWorkspace() {
   const [pendingRecovery, setPendingRecovery] = useState<CashierTransferRecovery | null>(null);
   const [transferRecovery, setTransferRecovery] = useState<CashierTransferRecovery | null>(null);
   const receiptReview = useRef(0);
+  const openingRecovery = useRef<Promise<void> | null>(null);
   const repeatNotice = useRef<HTMLDivElement>(null);
   const [repeatTicket, setRepeatTicket] = useState<{
     signature: string;
@@ -3097,7 +3098,7 @@ function CashierTradeWorkspace() {
     const confirmed = new Set<string>();
     let closed = false;
     let refusedCount = 0;
-    void restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
+    const opening = restoreDurableCashierTransfers(user.id, clubUuid, async (saved) => {
       if (!current()) throw new Error('Cashier View Changed');
       try {
         const refused = new Set<string>();
@@ -3135,9 +3136,13 @@ function CashierTradeWorkspace() {
           else toast?.success?.('Original Receipts Confirmed. No New Transfer Was Submitted');
         }
       })
-      .catch((error) => reportError(error, 'CashierTradePage.Recovery_read'));
+      .catch((error) => {
+        reportError(error, 'CashierTradePage.Recovery_read');
+      });
+    openingRecovery.current = opening;
     return () => {
       live = false;
+      openingRecovery.current = null;
     };
   }, [user?.id, clubUuid]);
 
@@ -4281,7 +4286,16 @@ function CashierTradeWorkspace() {
         void loadTicketBook();
         if (tab === 'tickets') void loadTickets();
       }
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade', userId: user.id });
+      // Keep the operator's wallet refresh and tell open chats which members to reread.
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade',
+        userId: user.id,
+        clubId: clubUuid,
+        affectedUserIds:
+          kind === 'send'
+            ? receiptRows.filter((row) => row.outcome === 'Confirmed').map((row) => row.userId)
+            : [],
+      });
     }
     if (failed.length > 0) {
       // The one branch that did not exist. A batch where every target failed
@@ -4421,7 +4435,12 @@ function CashierTradeWorkspace() {
         operation.operationId
       );
       claimOpIdsRef.current.delete(row.transaction_id);
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade_claim', userId: user?.id || '' });
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade_claim',
+        userId: user?.id || '',
+        clubId: clubUuid,
+        affectedUserIds: [row.to_user_id],
+      });
       void loadReversible();
       // A confirmed claim toasts and closes its sheet (Dan, 2026-10-22).
       setClaimOpen(false);
@@ -4828,7 +4847,12 @@ function CashierTradeWorkspace() {
       setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
       if (!ownerReceipt?.queuedOnly) setClaimOpen(false);
-      masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade_bank_claim', userId: user.id });
+      masterBus.emit('BALANCE_UPDATED', {
+        source: 'cashier_trade_bank_claim',
+        userId: user.id,
+        clubId: clubUuid,
+        affectedUserIds: ownerReceipt?.queuedOnly ? [] : [target.userId],
+      });
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimToBank');
@@ -4929,6 +4953,14 @@ function CashierTradeWorkspace() {
     if (!user?.id || !clubUuid || !pendingRecovery || pendingRecovery.clubId !== clubUuid) return;
     if (busyRef.current || amountModal || pendingRecovery.userId !== user.id) return;
     const review = ++receiptReview.current;
+    // Review can start while the opening read is still migrating the same
+    // local journal. Keep unresolved intents viewable, but order both final
+    // acknowledgements after the reservation has finished writing its mirror.
+    const opening = openingRecovery.current;
+    const acknowledgeReviewedTransfer = async (row: CashierTransferRecovery) => {
+      await opening;
+      await clearDurableCashierTransfer(row);
+    };
     const saved =
       readCashierTransferRecoveryBySubmission(user.id, clubUuid, pendingRecovery.submissionId) ||
       pendingRecovery;
@@ -4951,7 +4983,7 @@ function CashierTradeWorkspace() {
           Date.now() - saved.createdAt >= CASHIER_SEND_REVIEW_MS &&
           (await closeSingleSend(saved, 'aged')))
       ) {
-        await clearDurableCashierTransfer(saved);
+        await acknowledgeReviewedTransfer(saved);
         if (reviewIsCurrent()) {
           setPendingRecovery(readCashierTransferRecovery(user.id, clubUuid));
           toast?.info?.('Send Closed. No Chips Were Sent');
@@ -5021,7 +5053,7 @@ function CashierTradeWorkspace() {
       };
     });
     if (pendingTargets.length === 0) {
-      await clearDurableCashierTransfer(saved);
+      await acknowledgeReviewedTransfer(saved);
       if (!reviewIsCurrent()) return;
       setPendingRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
       if (refused.size) {

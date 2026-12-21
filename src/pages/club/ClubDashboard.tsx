@@ -325,10 +325,7 @@ export default function ClubDashboard() {
   const [members, setMembers] = useState<ClubMemberRow[]>([]);
   const [memberTotal, setMemberTotal] = useState(0);
   const [memberPage, setMemberPage] = useState(0);
-  const [memberSearch, setMemberSearch] = usePlayerPreference(
-    'club/ClubDashboard:memberSearch',
-    ''
-  );
+  const [memberSearch, setMemberSearch] = useState('');
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState(false);
   const membersReadyRef = useRef(false);

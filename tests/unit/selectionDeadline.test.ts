@@ -65,7 +65,7 @@ function actualSelector(
       { deadline: 90000, ...options }
     );
 }
-const emptyHealth = { tableLiveness: [] };
+const emptyHealth = { tableLiveness: [], maintenance: { schedule: { frequency: 'three-hourly' } } };
 const occupiedHealth = {
   tableLiveness: [{ tableId: 't', gameFormat: 'sng', clubId: 'club', seated: 2, dealable: 2 }],
 };
@@ -326,6 +326,13 @@ it.each([
       );
       await expect(select()).rejects.toMatchObject({ name: 'AbsentCertifiableSubject' });
       expect(observed).toHaveBeenCalledWith(budget);
+      if (naturalStarts && !excludeTableIds.length)
+        expect(nextStartLeadMs).toHaveBeenCalledWith(
+          'sng',
+          ['club', 'union'],
+          emptyHealth.maintenance.schedule,
+          90_000
+        );
       expect(nextStartLeadMs).toHaveBeenCalledTimes(
         naturalStarts && !excludeTableIds.length ? 1 : 0
       );

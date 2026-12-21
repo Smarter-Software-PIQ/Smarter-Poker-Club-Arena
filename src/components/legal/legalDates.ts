@@ -21,3 +21,6 @@ export const TERMS_REVISION = '2026-11-16-87a8e57589a09136';
 
 /** The Privacy Policy page. */
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
+
+/** The Promotion Rules page (/legal/promotions). */
+export const PROMOTIONS_LAST_UPDATED = 'December 21, 2026';

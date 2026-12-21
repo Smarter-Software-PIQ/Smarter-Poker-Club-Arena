@@ -268,10 +268,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
   const [rangeProblem, setRangeProblem] = useState<keyof typeof RANGE_PROBLEM_WORD | null>(null);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = usePlayerPreference<StatementFilters>(
-    'CashierStatementsPage:filters',
-    EMPTY_STATEMENT_FILTERS
-  );
+  const [filters, setFilters] = useState<StatementFilters>(EMPTY_STATEMENT_FILTERS);
   const [draft, setDraft] = useState<StatementFilters>(filters);
   const committedFiltersKey = JSON.stringify(filters);
   useEffect(() => {

@@ -25,6 +25,7 @@ import { useEffect, useId, useRef } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import {
+  isRealtimeTopicRefusal,
   isRealtimeTransportLoss,
   noteRealtimeTransportLoss,
   noteRealtimeTransportRecovered,
@@ -193,6 +194,7 @@ export function useMasterBusChannel({
 
     const subscribeChannel = () => {
       if (!alive) return;
+      masterBus.cancelChannelRecovery?.(registryKey);
       const generation = ++subscriptionGeneration;
       admission?.abort();
       if (acquiredChannel) masterBus.removeRegisteredChannel(registryKey, acquiredChannel);
@@ -240,6 +242,7 @@ export function useMasterBusChannel({
         (status: string, err?: Error) => {
           if (!alive || generation !== subscriptionGeneration) return;
           if (status === 'SUBSCRIBED') {
+            masterBus.cancelChannelRecovery?.(registryKey);
             noteRealtimeTransportRecovered();
             backoff.noteSubscribed();
             gate.recovered();
@@ -255,6 +258,9 @@ export function useMasterBusChannel({
              consumer went blind with nothing to tell it. */
           if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             backoff.noteFailure(generation);
+            if (!isRealtimeTopicRefusal(err)) {
+              masterBus.scheduleChannelRecovery?.(registryKey);
+            }
             // One degradation episode reports, notifies and toasts ONCE; the
             // retries inside it stay quiet (realtimeDegradationPolicy.ts).
             if (!gate.shouldNotify()) return;
@@ -280,7 +286,7 @@ export function useMasterBusChannel({
               reportError(cbErr, 'useMasterBusChannel.onSubscriptionError_threw');
             }
             const message = degradedToastRef.current;
-            if (message && claimDegradedToast(channelName)) {
+            if (message && claimDegradedToast(channelName, message)) {
               try {
                 showDegradedToast(message, channelName);
               } catch (toastErr) {
@@ -296,7 +302,10 @@ export function useMasterBusChannel({
     // Register the factory FIRST so that if the very first subscribe attempt
     // dies, the health monitor can recover it. Recovery goes through the
     // shared backoff: immediate after one failure, then 1 s .. 30 s + jitter.
-    masterBus.registerChannelFactory?.(registryKey, () => backoff.run(subscribeChannel));
+    masterBus.registerChannelFactory?.(registryKey, () => {
+      masterBus.cancelChannelRecovery?.(registryKey);
+      backoff.run(subscribeChannel);
+    });
 
     // Initial subscription
     subscribeChannel();
@@ -305,6 +314,7 @@ export function useMasterBusChannel({
     // this component intentionally tore down) and remove the channel.
     return () => {
       alive = false;
+      masterBus.cancelChannelRecovery?.(registryKey);
       backoff.cancel();
       admission?.abort();
       masterBus.removeChannelFactory?.(registryKey);
