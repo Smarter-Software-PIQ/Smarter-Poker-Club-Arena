@@ -54,7 +54,10 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               "20261218141053_invoice_correction_check_keeps_its_plan_between_calls.sql",
               "20261219192232_social_messages_conv_live_newest_index.sql",
               # 20261220012922 copies older Settings-page offs into the bell switch once.
-              "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql"]
+              "20261220012922_an_earlier_settings_off_carries_into_the_bell_switch.sql",
+              # 20261221125043 adds idx_social_messages_conv_unread_live and
+              # idx_push_outbox_accounting_notif_id_fk; index-only, preserves all message send/claim semantics.
+              "20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
