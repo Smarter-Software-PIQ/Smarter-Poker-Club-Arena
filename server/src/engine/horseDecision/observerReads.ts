@@ -11,6 +11,7 @@ import {
   takeEntryFloorRead,
   type EntryFloorRead,
 } from './entryReadFloorReceipt.js';
+import { markFloorPfrRead, takeFloorPfrRead, type FloorPfrRead } from './floorPfrReadReceipt.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
 import { bettingStructureFor } from '../BettingStructure.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
@@ -946,28 +947,56 @@ export class HorseObserverReads {
     // state (never added to the entry's counters, never learned into). With the option off nothing below runs and the
     // states are what they were. Memory only: no await, no database read, no timer. While a seed started after READY
     // is running, nothing is laid (the decision reads today's values) and the receipt says so.
+    // preflopRaiseReadsTheFloorRecordWindowed (default off; readsB2-24, BARS-B2 R2): the same floor's pfr windows, in
+    // their own map, laid only when that option is on (so each option's reads act only under its own switch).
     let entryFloorReads: Map<string, EntryFloorRead> | undefined;
+    let floorPfrReads: Map<string, FloorPfrRead> | undefined;
     takeEntryFloorRead();
-    if (carriedOpts?.observerEntryReadsTheFloorRecordWindowed === true) {
+    takeFloorPfrRead();
+    const entryFloorOn = carriedOpts?.observerEntryReadsTheFloorRecordWindowed === true;
+    const floorPfrOn = carriedOpts?.preflopRaiseReadsTheFloorRecordWindowed === true;
+    if (entryFloorOn || floorPfrOn) {
       try {
-        if (this.entryReadFloor.seeding) markEntryFloorRead(true);
-        else {
+        if (this.entryReadFloor.seeding) {
+          if (entryFloorOn) markEntryFloorRead(true);
+          if (floorPfrOn) markFloorPfrRead(true);
+        } else {
           const gs = request.gameState;
-          entryFloorReads = this.entryReadFloor.view(
-            (Array.isArray(gs.players) ? gs.players : []).map((p) => p.user_id),
-            gs.gameVariant,
-            gs.gameMode === 'tournament' || gs.tournament ? 'tournament' : 'cash',
-            request.decisionTimeMs
-          );
-          markEntryFloorRead(false);
+          const seated = (Array.isArray(gs.players) ? gs.players : []).map((p) => p.user_id);
+          const floorMode = gs.gameMode === 'tournament' || gs.tournament ? 'tournament' : 'cash';
+          if (entryFloorOn) {
+            entryFloorReads = this.entryReadFloor.view(
+              seated,
+              gs.gameVariant,
+              floorMode,
+              request.decisionTimeMs
+            );
+            markEntryFloorRead(false);
+          }
+          if (floorPfrOn) {
+            floorPfrReads = this.entryReadFloor.pfrView(
+              seated,
+              gs.gameVariant,
+              floorMode,
+              request.decisionTimeMs
+            );
+            markFloorPfrRead(false);
+          }
         }
       } catch {
         entryFloorReads = undefined;
+        floorPfrReads = undefined;
         this.entryReadFloorUnavailable = true;
       }
     }
     const lay = <S extends HorseMindSandbox>(state: S): S =>
-      entryFloorReads ? { ...state, entryFloorReads } : state;
+      entryFloorReads || floorPfrReads
+        ? {
+            ...state,
+            ...(entryFloorReads ? { entryFloorReads } : {}),
+            ...(floorPfrReads ? { floorPfrReads } : {}),
+          }
+        : state;
     const styleFloorState = lay(
       styleFloorMaps ? { ...executionState, styleMaps: styleFloorMaps } : executionState
     );

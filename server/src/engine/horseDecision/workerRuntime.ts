@@ -1022,6 +1022,21 @@ export function entryReadFloorArming(floor: HorseEntryReadFloor): EntryReadFloor
   );
 }
 
+/**
+ * Whether the entry-read floor is armed by these switch states: while observerEntryReadsTheFloorRecordWindowed or
+ * preflopRaiseReadsTheFloorRecordWindowed says `on` (one floor, one seed, one arming; BARS-B2 R1). Both off: unarmed,
+ * nothing filed or read (main exactly). The runtime's job arming and the boot peek (worker.ts) both ask this.
+ */
+export function entryReadFloorArmedBy(states: {
+  observerEntryReadsTheFloorRecordWindowed?: string;
+  preflopRaiseReadsTheFloorRecordWindowed?: string;
+}): boolean {
+  return (
+    states.observerEntryReadsTheFloorRecordWindowed === 'on' ||
+    states.preflopRaiseReadsTheFloorRecordWindowed === 'on'
+  );
+}
+
 /** This process's entry-read floor arming: off until the live switch says on. */
 export const liveEntryReadFloorArming = entryReadFloorArming(liveEntryReadFloor);
 
@@ -1736,6 +1751,7 @@ export class HorseDecisionWorkerRuntime {
       'holdemProfileCompletenessCap',
       'styleEvidenceIsTheSameOnEveryWorker',
       'observerEntryReadsTheFloorRecordWindowed',
+      'preflopRaiseReadsTheFloorRecordWindowed',
     ] as const;
     let switched: Partial<Record<(typeof carried)[number], boolean | undefined>>;
     try {
@@ -1846,12 +1862,12 @@ export class HorseDecisionWorkerRuntime {
   }
   /**
    * observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the entry-read floor learns, and its seed read runs,
-   * only while the switch says `on`. Read from the states applyProcessSwitches has just refreshed (no second read).
+   * only while the switch says `on` for it or for preflopRaiseReadsTheFloorRecordWindowed (which reads the same floor's
+   * pfr window; BARS-B2 R1). Read from the states applyProcessSwitches has just refreshed (no second read).
    */
   private applyEntryReadFloorArming(): void {
-    (this.deps.entryReadFloorArming ?? liveEntryReadFloorArming).set(
-      this.optionSwitch.current().observerEntryReadsTheFloorRecordWindowed === 'on'
-    );
+    const states = this.optionSwitch.current();
+    (this.deps.entryReadFloorArming ?? liveEntryReadFloorArming).set(entryReadFloorArmedBy(states));
   }
   private featureAuthorityAdmitted = false;
   private tournamentFlagAdmission: HorseTournamentFlagAdmission | null = null;

@@ -1761,6 +1761,7 @@ import {
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
+import { takeFloorPfrRead } from './horseDecision/floorPfrReadReceipt.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -18493,6 +18494,21 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
       if (entryFloorRead.seeding) noteDecisionRuleReceipt('entry_floor_read_seeding', null, final);
       if (entryFloorRead.read) noteDecisionRuleReceipt('entry_floor_read', null, final);
       if (entryFloorRead.differs) noteDecisionRuleReceipt('entry_floor_read_differs', null, final);
+    }
+  }
+  // preflopRaiseReadsTheFloorRecordWindowed PER-HAND RECEIPTS (readsB2-24, telemetry only): this decision's pfr rate
+  // took the seated players' windows from the worker's entry-read floor as of its own time (or, seeding, did not);
+  // whether it returned a value different from today's read.
+  if (omahaDecideDepth === 1) {
+    const floorPfrRead = takeFloorPfrRead();
+    if (
+      floorPfrRead &&
+      opts.preflopRaiseReadsTheFloorRecordWindowed === true &&
+      telemetryOn(opts)
+    ) {
+      if (floorPfrRead.seeding) noteDecisionRuleReceipt('floor_pfr_read_seeding', null, final);
+      if (floorPfrRead.read) noteDecisionRuleReceipt('floor_pfr_read', null, final);
+      if (floorPfrRead.differs) noteDecisionRuleReceipt('floor_pfr_read_differs', null, final);
     }
   }
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {
