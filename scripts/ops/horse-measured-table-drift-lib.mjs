@@ -23,11 +23,22 @@ import {
 } from './holdem-people-river-fold-fit.mjs';
 import { turnAnswerOf } from './holdem-people-turn-fold-fit.mjs';
 import { multiwayRiverAnswers, multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
+import { raiseAnswers } from './omaha-people-raise-fold-fit.mjs';
+import {
+  TOP_REGIONS,
+  riverFirstBetOf,
+  turnFirstBetOf,
+} from './holdem-people-facing-bet-prior-fit.mjs';
+import { parseHand } from './horse-hand-audit-holdem-lib.mjs';
+import { PULL_KINDS } from './horse-measured-table-pull.mjs';
 import { EXIT_REPORT_TOO_FEW, reportExit } from './ops-report-exit-codes.mjs';
 
 export const DEFAULT_MIN_PLAYERS = 5;
 /** A stored cell fitted on fewer answers than this is THIN too: the table itself reads its parent there. */
 export const DEFAULT_MIN_STORED_N = 10;
+/** The one-player-share rule (refit24, 2026-12-21): a people cell whose largest player gave more than this share of
+ *  its answers is that player's record, not the population's; it is reported (ONE_PLAYER), never judged. */
+export const ONE_PLAYER_SHARE_MAX = 1 / 3;
 
 /**
  * Recent value per cell from answers [{ cell, player, y }]: { n, players, value, se }. se is the cluster-robust
@@ -63,15 +74,26 @@ export function clusteredCells(answers) {
       for (const g of players.values()) s += (g.y - value * g.n) ** 2;
       se = Math.sqrt((G / (G - 1)) * s) / N;
     }
-    out[cell] = { n: N, players: G, value, se };
+    let top = 0;
+    for (const g of players.values()) top = Math.max(top, g.n);
+    out[cell] = {
+      n: N,
+      players: G,
+      value,
+      se,
+      topShare: top / N,
+      dominated: top / N > ONE_PLAYER_SHARE_MAX,
+    };
   }
   return out;
 }
 
 /**
  * Stored against recent, cell by cell. stored: { cell: { value, n } }; recent: clusteredCells output. Returns rows
- * { cell, stored, storedN, recent, n, players, se, diff, limit, status } with status DRIFTED, IN, THIN (too few
- * recent players, no error, or a stored cell fitted on fewer than minStoredN answers) or NOT_SEEN (a stored cell no recent answer reached), sorted by cell.
+ * { cell, stored, storedN, recent, n, players, se, topShare, diff, limit, status } with status DRIFTED, IN, THIN (too
+ * few recent players, no error, or a stored cell fitted on fewer than minStoredN answers), ONE_PLAYER (the one-player-
+ * share rule: one player gave over a third of the recent answers; reported, never judged) or NOT_SEEN (a stored cell
+ * no recent answer reached), sorted by cell.
  */
 export function compareCells(
   stored,
@@ -101,8 +123,11 @@ export function compareCells(
     }
     const diff = s.value - r.value;
     const thin =
-      r.players < minPlayers || r.se === null || (Number.isFinite(s.n) && s.n < minStoredN);
-    const limit = r.se === null ? null : 2 * r.se + tolerance;
+      r.players < minPlayers ||
+      r.se === null ||
+      r.se === undefined ||
+      (Number.isFinite(s.n) && s.n < minStoredN);
+    const limit = r.se === null || r.se === undefined ? null : 2 * r.se + tolerance;
     rows.push({
       cell,
       stored: s.value,
@@ -110,10 +135,17 @@ export function compareCells(
       recent: r.value,
       n: r.n,
       players: r.players,
-      se: r.se,
+      se: r.se ?? null,
+      topShare: r.topShare ?? null,
       diff,
       limit,
-      status: thin ? 'THIN' : Math.abs(diff) > limit ? 'DRIFTED' : 'IN',
+      status: thin
+        ? 'THIN'
+        : r.dominated === true
+          ? 'ONE_PLAYER'
+          : Math.abs(diff) > limit
+            ? 'DRIFTED'
+            : 'IN',
     });
   }
   return rows;
@@ -148,12 +180,17 @@ from hand_history h
 where h.created_at >= '%FROM%' and h.created_at < '%TO%' and h.tournament_id is null and h.game_variant in ('plo4','plo5')`;
 
 /**
- * One adapter per table the drift read knows. Every pull is SELECT-only and reads public actions and the seated
- * accounts only (no hole card: these tables are fold shares). quantity names the cells' unit for the report.
- * needsHorses: the answers need the Horse list (`select id from profiles where is_horse`).
+ * One adapter per table whose answers the drift read takes hand by hand (each answer filed under its player, so the
+ * error is clustered by player). Every pull is SELECT-only. kind: the page set of scripts/ops/horse-measured-table-pull.mjs
+ * the CLI reads (pages shared with the refits); cards: 'none' (public actions and the seated accounts only) or 'shown'
+ * (also the cards of showdown entries with mucked = false; never an unshown card). quantity names the cells' unit.
+ * needsHorses: the answers need the Horse list (`select id from profiles where is_horse`). The other tables an ON or
+ * shadow option prices on are re-read by refitting them with their own fit script (horse-measured-table-fits.mjs).
  */
 export const DRIFT_ADAPTERS = Object.freeze({
   'holdem-people-river-fold': {
+    kind: 'nlh-actions',
+    cards: 'none',
     table: 'src/engine/HorseHoldemPeopleRiverFoldTables.json',
     quantity: "a person's fold share to the first wager of a heads-up NLH cash river",
     tolerance: 0.03,
@@ -172,6 +209,8 @@ export const DRIFT_ADAPTERS = Object.freeze({
     storedOf: (t) => shareCells(t.cells, 'fold'),
   },
   'holdem-people-turn-fold': {
+    kind: 'nlh-actions',
+    cards: 'none',
     table: 'src/engine/HorseHoldemPeopleTurnFoldTables.json',
     quantity: "a person's fold share to the first wager of a heads-up NLH cash turn",
     tolerance: 0.03,
@@ -191,6 +230,8 @@ export const DRIFT_ADAPTERS = Object.freeze({
     storedOf: (t) => shareCells(t.cells, 'fold'),
   },
   'omaha-people-fold': {
+    kind: 'plo-actions',
+    cards: 'none',
     table: 'src/engine/HorseOmahaPeopleFoldTables.json',
     quantity: "a person's fold share to the first wager of a heads-up PLO4/PLO5 cash turn or river",
     tolerance: 0.03,
@@ -218,6 +259,8 @@ export const DRIFT_ADAPTERS = Object.freeze({
     storedOf: (t) => shareCells(t.cells, 'fold'),
   },
   'omaha-multiway-river-fold': {
+    kind: 'plo-multiway',
+    cards: 'none',
     table: 'src/engine/HorseOmahaMultiwayRiverFoldTables.json',
     quantity:
       "a person's fold share to the first wager of a PLO4/PLO5 cash river made into two or more opponents",
@@ -236,6 +279,91 @@ export const DRIFT_ADAPTERS = Object.freeze({
       );
     },
     storedOf: (t) => shareCells(t.cells, 'fold'),
+  },
+  'holdem-facing-bet-people-prior': {
+    kind: 'nlh-shown',
+    cards: 'shown',
+    table: 'src/engine/HorseHoldemFacingBetPeoplePriorTables.json',
+    quantity:
+      "the not-top share (outside the strongest 20% of holdings on the board) of a person's FIRST bet of a heads-up NLH turn or river, shown cards and the hidden bets the public record marks",
+    tolerance: 0.03,
+    needsHorses: false,
+    pullSql: (from, to) => PULL_KINDS['nlh-shown'].sql(from, to),
+    rowsOf: (rows) => PULL_KINDS['nlh-shown'].rows(rows),
+    answersOf(row) {
+      let H;
+      try {
+        H = parseHand(row);
+      } catch {
+        return [];
+      }
+      if (!H) return [];
+      const out = [];
+      const t = turnFirstBetOf(H);
+      if (t && t.region !== null) {
+        const y = t.spread
+          ? t.spread.slice(TOP_REGIONS).reduce((a, b) => a + b, 0)
+          : t.region >= TOP_REGIONS
+            ? 1
+            : 0;
+        for (const fmt of t.fmt === 'cash' ? ['cash', 'any'] : ['any'])
+          for (const size of [t.size, 'all'])
+            for (const ln of [t.line, 'all'])
+              for (const pt of [t.pot, 'all'])
+                out.push({ cell: `turn|${fmt}|${size}|${ln}|${pt}`, player: t.uid, y });
+      }
+      const r = riverFirstBetOf(H);
+      if (r && r.region !== null) {
+        const y = r.region >= TOP_REGIONS ? 1 : 0;
+        for (const fmt of r.fmt === 'cash' ? ['cash', 'any'] : ['any'])
+          for (const size of [r.size, 'all'])
+            for (const ln of [r.line, 'all'])
+              for (const pt of [r.pot, 'all'])
+                out.push({ cell: `river|${fmt}|${size}|${ln}|${pt}`, player: r.uid, y });
+      }
+      return out;
+    },
+    storedOf: (t) =>
+      Object.fromEntries(
+        Object.entries(t.cells ?? {})
+          .map(([k, h]) => {
+            const s = h.reduce((a, b) => a + b, 0);
+            return [
+              k,
+              { value: s > 0 ? h.slice(TOP_REGIONS).reduce((a, b) => a + b, 0) / s : NaN, n: s },
+            ];
+          })
+          .filter(([, c]) => Number.isFinite(c.value))
+      ),
+  },
+  'omaha-people-raise-fold': {
+    kind: 'plo-people-export',
+    cards: 'shown',
+    table: 'src/engine/HorseOmahaPeopleRaiseFold.data.ts',
+    quantity:
+      "a person's fold share to a postflop raise (a Horse's or a person's) in PLO4/PLO5 cash, by street, HU/MW, pot type, size and position",
+    tolerance: 0.03,
+    needsHorses: false,
+    pullSql: (from, to) => PULL_KINDS['plo-people-export'].sql(from, to),
+    rowsOf: (rows) => PULL_KINDS['plo-people-export'].rows(rows),
+    answersOf(h) {
+      const out = [];
+      for (const x of raiseAnswers(h))
+        for (let d = 1; d <= x.keys.length; d++)
+          out.push({
+            cell: `${x.game}|${x.keys.slice(0, d).join('|')}`,
+            player: x.u,
+            y: x.fold ? 1 : 0,
+          });
+      return out;
+    },
+    // the stored table is a .data.ts module: its cells are [answers, folds]
+    storedOf: (m) =>
+      Object.fromEntries(
+        Object.entries(m.OMAHA_PEOPLE_RAISE_FOLD_CELLS ?? m.cells ?? {})
+          .filter(([, v]) => Number(v[0]) > 0)
+          .map(([k, v]) => [k, { value: Number(v[1]) / Number(v[0]), n: Number(v[0]) }])
+      ),
   },
 });
 

@@ -46,10 +46,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  box-sizing: border-box;
+  padding: max(10px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   /* Black, not grey, and no blur: the console floats on the same black as the
      page behind it. */
-  background: rgb(0 0 0 / 90%) !important;
+  background: rgb(0 0 0 / 76%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -57,9 +59,10 @@
 .cbc-panel.wcm.ac-popup {
   display: flex;
   flex-direction: column;
-  width: min(100%, 420px);
+  width: min(100%, 560px);
   max-width: none;
   max-height: 85vh;
+  max-height: min(100%, 90dvh);
   overflow: hidden;
   padding: 0 !important;
   border: 0 !important;
@@ -90,6 +93,8 @@
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 /* Direct children of the glass are laid out, never squashed: the console body
@@ -412,7 +417,7 @@
 }
 
 .cbc-tab--on,
-.cbc-seg .cbc-seg-on,
+.cbc-seg button[aria-pressed='true'],
 .cbc-chip--on {
   color: #f4f7fb !important;
   text-shadow:
@@ -442,10 +447,6 @@
   white-space: nowrap;
   font-size: 2.8cqw;
   letter-spacing: 0.04em;
-}
-
-.cbc-destination-label {
-  text-align: center;
 }
 
 .cbc-chips {
@@ -845,13 +846,9 @@
 
 /* ── 375px first ─────────────────────────────────────────────────────────── */
 
-@media (max-width: 400px) {
-  .cbc-overlay.wcm-overlay {
-    padding: 8px;
-  }
-
+@media (max-width: 600px), (max-height: 550px) {
   .cbc-panel.wcm.ac-popup {
-    max-height: 94vh;
+    max-height: 100%;
   }
 }
 
@@ -863,23 +860,8 @@
   min-height: 44px;
 }
 
-/* Club Bank uses the same native-ratio transfer rows and width as Send Out.
-   Its ledger and mint remain in this wallet-owned dialog. */
-.cbc-panel.wcm.ac-popup.cbc-bank-transfer {
-  width: min(100%, 560px);
-  max-height: 94dvh;
-}
 .wcm [hidden] {
   display: none !important;
-}
-.cbc-bank-transfer .cbc-tabs {
-  gap: 1cqw 3cqw;
-  flex-wrap: nowrap;
-}
-.cbc-bank-transfer .cbc-tab {
-  font-size: 3cqw;
-  letter-spacing: 0.06em;
-  color: #45adff !important;
 }
 
 /* A complete engraved search boundary, with the same blue ink as its label. */
@@ -891,4 +873,227 @@
 .cbc-panel .cbc-input.cbc-search:focus-visible {
   outline: 2px solid #45adff;
   outline-offset: 2px;
+}
+
+/* The Cashier wallets share the Arena's balance, key and ledger treatments. */
+.wcm .sc--sd {
+  --cashier-wallet-row: url('../lobby/console-art/chrome-row.webp');
+  --cashier-wallet-readout: url('../lobby/console-art/chrome-readout.webp');
+  --cashier-wallet-well: #081625;
+  --ink-white: var(--sd-white);
+  --ink-silver: var(--sd-silver);
+  --ink-muted: var(--sd-silver-dim);
+  --ink-blue: var(--sd-ice);
+  --ink-red: var(--sd-red);
+}
+
+.wcm .sc--sd :is(.cbc-bank, .diamond-wallet-modal__custody-balances) {
+  padding: 10px 12px;
+  border: 6px solid transparent;
+  border-image: var(--cashier-wallet-readout) 21 / 8px stretch;
+  background: var(--cashier-wallet-well);
+  box-shadow: none;
+}
+
+.wcm .sc--sd :is(.cbc-bank > span, .diamond-wallet-modal__custody-balances dt) {
+  color: var(--sd-ice);
+  font:
+    700 14px/1.25 'Rajdhani',
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.wcm .sc--sd :is(.cbc-bank strong, .diamond-wallet-modal__custody-balances dd) {
+  color: var(--sd-white);
+  font:
+    800 clamp(19px, 5.6cqw, 28px)/1.15 'Roboto Condensed',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+  text-shadow: none;
+  white-space: normal;
+}
+
+.wcm
+  .sc--sd
+  :is(
+    .cbc-bank-sub,
+    .cbc-totals span,
+    .cbc-ledger-head,
+    .cbc-member-role,
+    .cbc-label,
+    .cbc-row .sc-label
+  ) {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.wcm .sc--sd :is(.cbc-row, .cbc-member, .cbc-tx, .wdesk__row, .cbc-totals > div) {
+  border: 4px solid transparent !important;
+  border-image: var(--cashier-wallet-row) 13 / 6px stretch !important;
+  background: var(--cashier-wallet-well) !important;
+  box-shadow: none !important;
+  padding: 6px 8px;
+}
+
+.wcm .sc--sd :is(.cbc-row, .cbc-totals) strong {
+  overflow: visible;
+  font-size: clamp(13px, 3.7cqw, 18px);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.wcm .sc--sd .cbc-totals {
+  gap: 5px;
+  padding-top: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.wcm .sc--sd :is(.cbc-tx-mid, .cbc-tx-foot, .cbc-tx-when, .wdesk__rowSub) {
+  font-size: 12px;
+  color: var(--sd-silver);
+  overflow-wrap: anywhere;
+}
+
+.wcm .sc--sd .cbc-tx-mid {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.wcm .sc--sd :is(.cbc-member-name, .cbc-member-bal, .cbc-tx-type, .cbc-tx-amount) {
+  font-size: max(14px, 3.4cqw);
+  letter-spacing: normal;
+}
+
+.wcm .sc--sd :is(.cbc-member-id, .cbc-member-block) {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+
+.wcm .sc--sd :is(.cbc-member-name, .cbc-member-role, .wdesk__rowName) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.wcm .sc--sd .cbc-list {
+  gap: 4px;
+  max-height: min(224px, 32dvh);
+}
+
+.wcm .sc--sd :is(.cbc-tabs, .cbc-source, .cbc-chips, .wdesk__words) {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.wcm .sc--sd :is(.cbc-tabs, .wdesk__words) > button {
+  flex: 1 1 auto;
+}
+
+.wcm .sc--sd .wdesk__more,
+.wcm .sc--sd .promo-progress__retry,
+.wcm
+  .sc--sd
+  :is(
+    .cbc-word,
+    .cbc-x,
+    .cbc-actions button,
+    .cbc-more,
+    .cbc-undo,
+    .cbc-mint,
+    .cbc-export,
+    .cbc-source button,
+    .diamond-wallet-modal__custody-balances button
+  ) {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 4px solid transparent !important;
+  border-image: var(--sd-stat) 11 / 5px stretch !important;
+  background: var(--cashier-wallet-well) !important;
+  box-shadow: none !important;
+  color: var(--sd-silver) !important;
+  font:
+    700 15px/1.15 'Rajdhani',
+    sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
+  text-decoration: none;
+}
+
+.wcm .sc--sd .cbc-source button > span {
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.wcm .sc--sd .cbc-source button[aria-checked='true'] {
+  border-image-source: var(--sd-active) !important;
+  background: var(--sd-cobalt-mid) !important;
+  color: var(--sd-white) !important;
+}
+
+.wcm .sc--sd .cbc-undo {
+  color: var(--sd-red) !important;
+}
+
+.wcm .sc--sd :is(.cbc-input, .cbc-input.cbc-search, .cbc-tx select) {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  box-shadow: none !important;
+  color: var(--sd-white) !important;
+  color-scheme: dark;
+  font:
+    500 16px/1.3 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.wcm .sc--sd :is(.cbc-note, .cbc-blurb, .cbc-empty, .cbc-warn, .cbc-confirmbox) {
+  font-size: 13px;
+  text-shadow: none;
+}
+
+.wcm .sc--sd :is(.wdesk__headingTitle, .wdesk__headingMeta) {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.wcm .sc--sd .wdesk__rowInfo {
+  min-width: 0;
+}
+
+.wcm .sc--sd .wdesk__rowFigure {
+  font-variant-numeric: tabular-nums;
+}
+
+.wcm .sc--sd .wdesk__in {
+  color: var(--sd-ice);
+}
+
+.wcm .sc--sd .wdesk__out {
+  color: var(--sd-red);
+}
+
+.wcm .sc--sd :is(button, input, select):focus-visible {
+  outline: 2px solid var(--sd-ice) !important;
+  outline-offset: -2px;
+}
+
+.wcm .sc--sd .sc__body button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.wcm .sc--sd .sc__body button:enabled:active {
+  filter: brightness(0.86);
 }

@@ -380,7 +380,7 @@ export default function ClubDetailPage() {
   >([]);
   // Bumped after an approve/deny to re-fetch the pending-members list.
   const [pendingRefresh, setPendingRefresh] = useState(0);
-  const [memberSearch, setMemberSearch] = usePlayerPreference('ClubDetailPage:memberSearch', '');
+  const [memberSearch, setMemberSearch] = useState('');
   const [tables, setTables] = useState<ClubTable[]>([]);
   const [loading, setLoading] = useState(true);
   const [onlineCount, setOnlineCount] = useState(0);

@@ -122,6 +122,10 @@ import {
   backgroundDatabaseBulkhead,
   backgroundDbBulkheadPrometheusLines,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  cashAndServiceDbPrometheusLines,
+} from './services/supabase/cashAndServiceDbMetrics.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -7011,6 +7015,7 @@ export class GameServer {
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
       backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7666,6 +7671,8 @@ export class GameServer {
       ...eventDbBulkheadPrometheusLines(),
       // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
       ...backgroundDbBulkheadPrometheusLines(),
+      // ── CASH & SERVICE NON-BULKHEAD POSTGREST POOL SHARE (40/40) ─────
+      ...cashAndServiceDbPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
       ...(() => {
         let parked = 0;

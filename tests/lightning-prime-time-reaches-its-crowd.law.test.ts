@@ -120,10 +120,13 @@ describe('the fleet fills a ruled game to the pool the database rules', () => {
   it('the fleet reads that list and raises a seeded game past two rings', () => {
     expect(FLEET).toContain("supabase.rpc('fn_lightning_prime_time_targets')");
     expect(FLEET).toMatch(
-      /lightningStarterGameSeats\(\s*tables,\s*\(tableId\) => \(seatsByTable\.get\(tableId\) \?\? \[\]\)\.length,\s*undefined,\s*lightningPrimeTargets\s*\)/
+      /lightningEffectiveSeededAndTargets\(\s*LIGHTNING_HORSE_SEEDED,\s*lightningPrimeTargets,\s*cashPlanLightningHumanGames\s*\)/
     );
     expect(FLEET).toMatch(
-      /lightningPoolTargetFor\(String\(table\.cluster_id \?\? ''\), lightningPrimeTargets\)/
+      /lightningStarterGameSeats\(\s*tables,\s*\(tableId\) => \(seatsByTable\.get\(tableId\) \?\? \[\]\)\.length,\s*effectiveLightning\.seeded,\s*effectiveLightning\.targets\s*\)/
+    );
+    expect(FLEET).toMatch(
+      /lightningPoolTargetFor\(\s*String\(table\.cluster_id \?\? ''\),\s*effectiveLightning\.targets\s*\)/
     );
     expect(PLAN).toContain('if (total >= lightningPoolTargetFor(gameId, primeTargets)) continue;');
   });

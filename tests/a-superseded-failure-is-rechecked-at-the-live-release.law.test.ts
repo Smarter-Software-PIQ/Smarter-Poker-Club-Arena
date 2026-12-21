@@ -192,6 +192,10 @@ describe('a superseded failure is re-checked at the live release', () => {
         join(ROOT, 'scripts/ci/recheck-superseded-failures.mjs'),
         join(dir, 'scripts/ci/recheck-superseded-failures.mjs')
       );
+      writeFileSync(join(dir, '.gitignore'), 'tests/e2e/.auth/\n');
+      mkdirSync(join(dir, 'tests/e2e/.auth'));
+      const session = join(dir, 'tests/e2e/.auth/state.json');
+      writeFileSync(session, 'fixture');
       writeFileSync(join(dir, 'playwright.config.ts'), '');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'one');
       writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'one');
@@ -199,6 +203,24 @@ describe('a superseded failure is re-checked at the live release', () => {
       git('add', '.');
       git('commit', '-qm', 'superseded');
       const expected = git('rev-parse', 'HEAD');
+      const paths = [
+        'tests/e2e',
+        'playwright.config.ts',
+        'scripts/ci/await-engine-gameplay.mjs',
+        'scripts/ci/platform-freeze-window.mjs',
+      ];
+      const align = (sha: string, ...files: string[]) =>
+        git('restore', '--staged', '--worktree', '--source', sha, '--', ...files);
+      writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'retained');
+      writeFileSync(join(dir, 'tests/e2e/retained-only.ts'), 'retained');
+      writeFileSync(join(dir, 'playwright.config.ts'), 'retained');
+      git('add', '.');
+      git('commit', '-qm', 'qualified verification source on retained runtime');
+      const retained = git('rev-parse', 'HEAD');
+      git('rm', '-q', 'tests/e2e/retained-only.ts');
+      writeFileSync(join(dir, 'tests/e2e/live-only.ts'), 'two');
+      git('add', 'tests/e2e/live-only.ts');
+      writeFileSync(join(dir, 'playwright.config.ts'), 'two');
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'two');
       writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'two');
       writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'two');
@@ -211,7 +233,14 @@ describe('a superseded failure is re-checked at the live release', () => {
       );
       // Stands in for Playwright: passes only when told the live release.
       const npx = join(dir, 'bin/npx');
-      writeFileSync(npx, `#!/bin/sh\n[ -z "$REAL_DEFECT" ] && [ "$LIVE_SHA" = "${live}" ]\n`);
+      writeFileSync(
+        npx,
+        `#!/bin/sh
+git diff --quiet "${live}" -- ${paths.join(' ')} || exit 1
+touch tests/e2e/recheck-scratch.ts
+[ -z "$REAL_DEFECT" ] && [ "$LIVE_SHA" = "${live}" ]
+`
+      );
       chmodSync(npx, 0o755);
       writeFileSync(
         join(dir, 'report.json'),
@@ -247,14 +276,44 @@ describe('a superseded failure is re-checked at the live release', () => {
             },
           }
         ).status;
-      expect(run({})).toBe(NON_VERDICT_EXIT);
-      expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+      const runAligned = (extra: Record<string, string>) => {
+        const before = git('write-tree');
+        const exit = run(extra);
+        expect(git('write-tree')).toBe(before);
+        expect(git('diff', '--name-only', '--', ...paths)).toBe('');
+        expect(git('ls-files', '--others', '--exclude-standard', '--', ...paths)).toBe('');
+        expect(readFileSync(session, 'utf8')).toBe('fixture');
+        return exit;
+      };
+      // Retention keeps newer verification source even though --expected names
+      // the older runtime. A mixed ancestor can retain just its newer harness.
+      align(retained, ...paths);
+      expect(runAligned({})).toBe(NON_VERDICT_EXIT);
+      const outstanding = join(dir, 'tests/e2e/already-present.ts');
+      writeFileSync(outstanding, 'untracked');
+      expect(run({})).toBe(1);
+      expect(readFileSync(outstanding, 'utf8')).toBe('untracked');
+      rmSync(outstanding);
+      writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'unstaged');
+      expect(run({})).toBe(1);
+      expect(readFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'utf8')).toBe('unstaged');
+      align(expected, ...paths);
+      align(live, ...paths.slice(1));
+      expect(runAligned({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+      // A forward publish selects newer inputs even while HEAD stays behind.
+      align(live, ...paths);
+      git('switch', '--detach', expected);
+      align(live, ...paths);
+      expect(runAligned({})).toBe(NON_VERDICT_EXIT);
+      align(expected, ...paths);
+      git('switch', '--detach', live);
       // A second publish can land between the preflight and the closing read.
       writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'three');
       writeFileSync(join(dir, 'scripts/ci/await-engine-gameplay.mjs'), 'three');
       writeFileSync(join(dir, 'scripts/ci/platform-freeze-window.mjs'), 'three');
       git('commit', '-qam', 'second publish');
       const newer = git('rev-parse', 'HEAD');
+      align(expected, ...paths);
       writeFileSync(
         join(dir, 'scripts/ci/classify-superseded-failure.mjs'),
         `const actual = process.argv[2] === '${live}' && !process.env.DISAGREE ? '${newer}' : '${live}';
@@ -310,18 +369,19 @@ echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}'
 [ "$LIVE_SHA" = "${newer}" ] && [ "$(cat tests/e2e/a.spec.ts)" = three ] && [ "$(cat scripts/ci/await-engine-gameplay.mjs)" = three ] && [ "$(cat scripts/ci/platform-freeze-window.mjs)" = three ] && [ -z "$REAL_DEFECT" ]
 `
       );
-      expect(run({})).toBe(NON_VERDICT_EXIT);
+      expect(runAligned({})).toBe(NON_VERDICT_EXIT);
       expect(readFileSync(join(dir, 'tests/e2e/a.spec.ts'), 'utf8')).toBe('one');
       for (const name of ['await-engine-gameplay', 'platform-freeze-window']) {
         expect(readFileSync(join(dir, 'scripts/ci', name + '.mjs'), 'utf8')).toBe('one');
       }
-      expect(run({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
-      expect(run({ DISAGREE: '1' })).toBe(1);
-      expect(run({ SKIPPED: '1' })).toBe(1);
+      align(retained, ...paths);
+      expect(runAligned({ REAL_DEFECT: '1' })).toBe(REPRODUCED_EXIT);
+      expect(runAligned({ DISAGREE: '1' })).toBe(1);
+      expect(runAligned({ SKIPPED: '1' })).toBe(1);
       const mixed = JSON.parse(mismatch(live, newer));
       mixed.suites[0].specs[0].tests[0].results[0].errors.push({ message: 'cleanup failed' });
       writeFileSync(join(dir, 'skew.json'), JSON.stringify(mixed));
-      expect(run({})).toBe(REPRODUCED_EXIT);
+      expect(runAligned({})).toBe(REPRODUCED_EXIT);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

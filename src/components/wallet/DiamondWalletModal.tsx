@@ -34,6 +34,7 @@ interface DiamondWalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   onBuyClick?: () => void;
+  cashierDialog?: boolean;
 }
 
 interface DiamondTransaction {
@@ -217,6 +218,7 @@ export default function DiamondWalletModal({
   isOpen,
   onClose,
   onBuyClick,
+  cashierDialog = false,
 }: DiamondWalletModalProps) {
   const { user } = useAuthUser();
   const [transactions, setTransactions] = useState<DiamondTransaction[]>([]);
@@ -468,7 +470,6 @@ export default function DiamondWalletModal({
   useEffect(() => {
     if (!isOpen) return undefined;
     if (sendSheet) {
-      sheetReturnRef.current = document.activeElement as HTMLElement | null;
       const frame = window.requestAnimationFrame(() => {
         const sheet = dialogRef.current?.querySelector<HTMLElement>('.dwc-sheet');
         const controls = Array.from(sheet?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
@@ -519,7 +520,15 @@ export default function DiamondWalletModal({
   /* Portaled to <body> (2026-10-17), as the union desk is, so no host page's
      stacking context can put its nav or header over the desk. */
   return createPortal(
-    <div className="diamond-wallet-backdrop" onClick={closeIfIdle} role="presentation">
+    <div
+      className={
+        cashierDialog
+          ? 'diamond-wallet-backdrop cbc-overlay wcm-overlay'
+          : 'diamond-wallet-backdrop'
+      }
+      onClick={closeIfIdle}
+      role="presentation"
+    >
       <div
         ref={dialogRef}
         className="wdesk__trap"
@@ -528,6 +537,7 @@ export default function DiamondWalletModal({
       >
         <WalletDesk
           deskRef={deskRef}
+          cashierDialog={cashierDialog}
           ariaLabel="Diamond Wallet"
           art={`${import.meta.env.BASE_URL}images/diamond-icon.png`}
           name="Diamond Wallet"
@@ -539,7 +549,10 @@ export default function DiamondWalletModal({
             {
               label: 'Send Diamonds',
               lit: true,
-              onClick: () => setSendSheet(true),
+              onClick: (event) => {
+                sheetReturnRef.current = event.currentTarget;
+                setSendSheet(true);
+              },
               disabled: transferBusy || !user?.id,
               'aria-label': 'Send Diamonds',
             },
@@ -558,6 +571,8 @@ export default function DiamondWalletModal({
               <div className="dwc-sheet" onClick={closeSendSheet}>
                 <div
                   className="dwc"
+                  role={cashierDialog ? 'dialog' : undefined}
+                  aria-modal={cashierDialog || undefined}
                   aria-labelledby="dwc-title"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -574,7 +589,7 @@ export default function DiamondWalletModal({
                     title="Send Diamonds"
                     titleId="dwc-title"
                     pill={transferBusy ? 'Sending' : 'Friends'}
-                    pillInk={transferBusy ? 'gold' : 'blue'}
+                    pillInk="blue"
                     plates={{
                       secondary: {
                         label: 'Back',

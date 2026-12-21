@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClubTriviaFreerollHref,
@@ -15,6 +15,13 @@ import {
   type StorageLike,
 } from '../src/trivia/triviaLiveBannerModel';
 import { TriviaLiveBanner } from '../src/components/lobby/TriviaLiveBanner';
+
+// This fixture owns the schedule and clock. Keep a cold SDK import and its
+// session refresh outside the simulated 12-minute countdown.
+vi.mock('../src/lib/authToken', () => ({
+  getCachedAccessToken: () => null,
+  getFreshAccessToken: async () => 'fixture',
+}));
 
 const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -36,6 +43,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.sessionStorage.clear();
 });
 
@@ -191,6 +199,10 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
       );
     });
 
+    expect(okFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/trivia/nightly/schedule'),
+      expect.objectContaining({ headers: { Authorization: 'Bearer fixture' } })
+    );
     const banner = screen.getByTestId('trivia-live-banner');
     expect(banner.textContent).toContain('12:00');
     const cta = screen.getByTestId('trivia-live-banner-cta');
@@ -202,7 +214,7 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     expect(screen.queryByTestId('trivia-live-banner')).toBeNull();
   });
 
-  it('builds validated Club Trivia freeroll deep-links and obeys Club Arena UI & no-hover laws in ClubHomePage', () => {
+  it('retains live Trivia and validated deep links while the lobby opens its own club promotions', () => {
     const clubUuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     expect(buildClubTriviaFreerollHref(clubUuid, 'https://smarter.poker')).toBe(
       `https://smarter.poker/hub/trivia/tournaments?tab=club-nights&clubId=${clubUuid}`
@@ -220,8 +232,12 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     expect(lobbySrc).toContain(
       '<TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />'
     );
-    expect(lobbySrc).toContain('data-testid="club-lobby-trivia-pill"');
-    expect(lobbySrc).toContain('buildClubTriviaFreerollHref(club.id)');
+    expect(lobbySrc).toContain('data-testid="club-lobby-promotions-pill"');
+    expect(lobbySrc).toContain('to={`/clubs/${club.id}/promotions`}');
+    expect(lobbySrc).toContain('Club Promotions');
+    expect(lobbySrc).toContain('View Offers And Bonuses');
+    expect(lobbySrc).not.toContain('club-lobby-trivia-pill');
+    expect(read('src/App.tsx')).toContain('path="clubs/:clubId/promotions"');
 
     // UI guards: zero dollar signs, zero em/en-dashes, zero :hover, zero horse-identity tokens
     for (const [name, src] of [

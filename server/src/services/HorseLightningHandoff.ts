@@ -87,6 +87,14 @@ export type LightningHandoffVerdict =
   /** Another discretionary exit left this pool too recently: stay for now. */
   | 'hold_spacing';
 
+/** True when a ruled pool currently holds more seated players than its live target (e.g. during taper). Pure. */
+export function lightningTaperOverTarget(
+  rule: LightningPrimeRule | undefined,
+  seatedInPool: number
+): boolean {
+  return !!rule && rule.target > 0 && seatedInPool > rule.target;
+}
+
 /** The verdict for one discretionary Horse exit from one game. Pure. */
 export function lightningHandoffVerdict(p: {
   rule: LightningPrimeRule | undefined;
@@ -129,6 +137,17 @@ export class LightningPoolHandoff {
   /** Is this game a ruled pool in its window now? */
   isRuled(gameId: string | null | undefined): boolean {
     return !!gameId && this.rules.has(gameId);
+  }
+
+  /** Ruled game ids tracked in this cycle's hand-off view. */
+  ruledGameIds(): string[] {
+    return [...this.rules.keys()];
+  }
+
+  /** True while a ruled pool sits above its current target (taper wind-down). */
+  taperOverTarget(gameId: string | null | undefined): boolean {
+    if (!gameId) return false;
+    return lightningTaperOverTarget(this.rules.get(gameId), this.seated.get(gameId) ?? 0);
   }
 
   verdict(gameId: string | null | undefined, hard: boolean): LightningHandoffVerdict {

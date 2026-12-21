@@ -108,7 +108,7 @@ export function AvatarGallery({
   const [customFailed, setCustomFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
-  const [search, setSearch] = usePlayerPreference('avatarGallery.search', '', 'global');
+  const [search, setSearch] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // ── Style tab: frames + auras ───────────────────────────────────────────
@@ -143,7 +143,11 @@ export function AvatarGallery({
 
   // Keep the preview honest if the caller swaps the current avatar underneath us
   useEffect(() => {
-    if (isOpen && pendingAvatarWritesRef.current === 0) {
+    if (!isOpen) {
+      setSearch('');
+      return;
+    }
+    if (pendingAvatarWritesRef.current === 0) {
       selectedAvatarRef.current = currentAvatarUrl;
       confirmedAvatarRef.current = currentAvatarUrl;
       setSelectedAvatar(currentAvatarUrl);

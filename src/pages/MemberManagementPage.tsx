@@ -453,10 +453,9 @@ export default function MemberManagementPage() {
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Wallet Connection Could Not Be Established.',
   });
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId.toLowerCase()}` : null,
     event: 'wallet_changed',
     enabled: !!resolvedClubId && !!user?.id,
     onPayload: (value) => {
@@ -469,7 +468,6 @@ export default function MemberManagementPage() {
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Wallet Connection Could Not Be Established.',
   });
 
   useMasterBusBroadcastChannel({
@@ -485,7 +483,6 @@ export default function MemberManagementPage() {
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Member Connection Could Not Be Established.',
   });
   useMasterBusSubscriptions(['CLUB_UPDATED', 'MEMBER_ROLE_CHANGED', 'AGENT_UPDATED'], (payload) => {
     const change = payload as { clubId?: string; userId?: string } | null;
@@ -1743,6 +1740,7 @@ function PageHeader({ onBack, club }: { onBack?: () => void; club?: string }) {
     <>
       <ArenaWorkspaceHeader
         area="record"
+        layout="player-management"
         title="Player Record"
         context={
           club && !/^[0-9a-f]{8}-/i.test(club) ? toTitleCase(club.replace(/[-_]/g, ' ')) : undefined

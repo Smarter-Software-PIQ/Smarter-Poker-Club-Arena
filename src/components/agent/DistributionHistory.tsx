@@ -46,7 +46,7 @@ export default function DistributionHistory({ userId, clubId }: DistributionHist
     '30d',
     clubId
   );
-  const [searchTerm, setSearchTerm] = usePlayerPreference('distributionHistory.search', '', clubId);
+  const [searchTerm, setSearchTerm] = useState('');
   const isMounted = useIsMounted();
 
   const loadHistory = useCallback(async () => {

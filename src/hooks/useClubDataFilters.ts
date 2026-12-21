@@ -1,4 +1,4 @@
-import type { SetStateAction } from 'react';
+import { useState, type SetStateAction } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePlayerPreference } from './usePlayerPreference';
 
@@ -12,14 +12,14 @@ export function useClubDataFilters(prefix: string) {
   const [params, setParams] = useSearchParams();
   const [savedGame, saveGame] = usePlayerPreference<ClubDataGame>(`${prefix}:game`, 'ALL');
   const [savedStakes, saveStakes] = usePlayerPreference<ClubDataStakes>(`${prefix}:stakes`, 'ALL');
-  const [savedSearch, saveSearch] = usePlayerPreference(`${prefix}:searchInput`, '');
+  const [typedSearch, setTypedSearch] = useState('');
   const game = (
     games.includes(params.get('dataGame') ?? '') ? params.get('dataGame') : savedGame
   ) as ClubDataGame;
   const stake = (
     stakes.includes(params.get('dataStakes') ?? '') ? params.get('dataStakes') : savedStakes
   ) as ClubDataStakes;
-  const searchInput = params.get('dataSearch') ?? savedSearch;
+  const searchInput = params.get('dataSearch') ?? typedSearch;
   const write = (nextGame: ClubDataGame, nextStakes: ClubDataStakes, nextSearch: string) => {
     const next = new URLSearchParams(params);
     next.set('dataGame', nextGame);
@@ -47,13 +47,13 @@ export function useClubDataFilters(prefix: string) {
       write(game, next, searchInput);
     },
     setSearchInput: (next: string) => {
-      saveSearch(next);
+      setTypedSearch(next);
       write(game, stake, next);
     },
     clearFilters: () => {
       saveGame('ALL');
       saveStakes('ALL');
-      saveSearch('');
+      setTypedSearch('');
       write('ALL', 'ALL', '');
     },
   };

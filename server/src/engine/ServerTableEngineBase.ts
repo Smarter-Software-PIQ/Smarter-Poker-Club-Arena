@@ -44,7 +44,11 @@ import {
 import type { PrivateHandContinuation } from './PrivateHandContinuation.js';
 import { retainHandContinuation } from '../services/supabase/handContinuation.js';
 import { stagePostCommitF06PermitHint } from '../services/supabase/postCommitF06Hint.js';
-import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import {
+  eventDatabaseBulkhead,
+  runWithEventDbPriority,
+} from '../services/supabase/eventDatabaseBulkhead.js';
+import { cashAndServiceDbMetrics } from '../services/supabase/cashAndServiceDbMetrics.js';
 import { CooperativeHandPause } from './CooperativeHandPause.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
 import {
@@ -1305,11 +1309,29 @@ export abstract class ServerTableEngineBase {
     }
   }
 
+  /**
+   * Transit-aware hedge delay for read-only pre-deal overlap checks (`readOperatorFloor`
+   * and `fetchPendingSeatMovesWithHedge`). Defaults to `NEXT_HAND_REST_MS / 2` (750 ms)
+   * when no transit floor has been observed yet, and tightens to
+   * `clamp(round(transitFloorMs * 3.5), 300, halfRest)` once real HTTP transit is
+   * measured so a stalled socket gets up to 1,200 ms of hidden rest window instead of 750 ms.
+   */
+  protected computePreDealHedgeDelayMs(): number {
+    const halfRest = HAND_COMPLETION.NEXT_HAND_REST_MS / 2;
+    const floorMs = this.isTournamentTable()
+      ? eventDatabaseBulkhead.snapshot().transitFloorMs
+      : cashAndServiceDbMetrics.snapshot().transitFloorMs;
+    if (typeof floorMs !== 'number' || !Number.isFinite(floorMs) || floorMs <= 0) {
+      return halfRest;
+    }
+    return Math.min(halfRest, Math.max(300, Math.round(floorMs * 3.5)));
+  }
+
   private async readOperatorFloor(sequence: number, restDeadline?: number | null): Promise<void> {
     // The installed RPC is a pure SELECT. In two live breaches it took
     // 2272/2236 ms over HTTP while other reads answered in about 100 ms.
-    // After half a rest, a fresh snapshot can replace a stalled one. Only
-    // the chosen snapshot may publish. A timeout never permits a deal.
+    // After the transit-aware hedge delay (default half a rest), a fresh snapshot
+    // races the stalled one. Only the chosen snapshot may publish. A timeout never permits a deal.
     const read = async () => {
       try {
         return await supabase.rpc('fn_ca_operator_floor_state', { p_table_id: this.tableId });
@@ -1319,18 +1341,18 @@ export abstract class ServerTableEngineBase {
     };
     const first = read();
     let selected = first;
-    const halfRest = HAND_COMPLETION.NEXT_HAND_REST_MS / 2;
+    const hedgeDelayMs = this.computePreDealHedgeDelayMs();
     if (
       typeof restDeadline === 'number' &&
       Number.isFinite(restDeadline) &&
-      restDeadline - Date.now() > halfRest &&
+      restDeadline - Date.now() > hedgeDelayMs &&
       !this.operatorFloorPaused
     ) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const slow = await Promise.race([
         first.then(() => false),
         new Promise<boolean>((resolve) => {
-          timer = this.tableTimeout('operator_floor_rest', () => resolve(true), halfRest);
+          timer = this.tableTimeout('operator_floor_rest', () => resolve(true), hedgeDelayMs);
         }),
       ]).finally(() => clearTimeout(timer));
       if (
@@ -6785,20 +6807,26 @@ export abstract class ServerTableEngineBase {
     promise: Promise<PendingSeatMove[] | null>;
   } | null = null;
 
+  // Across ALL tables, at most one extra pendingSeatMoves hedge read outstanding.
+  private static pendingSeatMovesReadOverlap = false;
+
   /**
    * Overlap the read-only `pendingSeatMoves` query with `prepareNextHand()`
    * on clustered cash tables (incident 1e532243). `announcePendingSeatMoves()`
    * consumes this result only when all three move-plan generations are still
    * unchanged; any plan committed in the meantime forces a fresh inline read.
    */
-  protected startPreparedPendingSeatMoves(wrap?: <T>(work: Promise<T>) => Promise<T>): void {
+  protected startPreparedPendingSeatMoves(
+    wrap?: <T>(work: Promise<T>) => Promise<T>,
+    restDeadline?: number | null
+  ): void {
     this.preparedPendingSeatMoves = null;
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id || !this.lifecycleCanMutate())
       return;
     const tableGen = tableMovesPlannedGeneration(this.tableId);
     const gameGen = gameWideMovesPlannedGeneration(this.tableInfo.cluster_id);
     const planGen = movesPlannedGeneration(this.tableInfo.cluster_id);
-    const raw = this.fetchPendingSeatMoves();
+    const raw = this.fetchPendingSeatMovesWithHedge(restDeadline);
     const promise = wrap ? wrap(raw) : raw;
     promise.catch(() => undefined);
     this.preparedPendingSeatMoves = { tableGen, gameGen, planGen, promise };
@@ -6806,6 +6834,46 @@ export abstract class ServerTableEngineBase {
 
   protected clearPreparedPendingSeatMoves(): void {
     this.preparedPendingSeatMoves = null;
+  }
+
+  private async fetchPendingSeatMovesWithHedge(
+    restDeadline?: number | null
+  ): Promise<PendingSeatMove[] | null> {
+    const first = this.fetchPendingSeatMoves();
+    let selected = first;
+    const hedgeDelayMs = this.computePreDealHedgeDelayMs();
+    if (
+      typeof restDeadline === 'number' &&
+      Number.isFinite(restDeadline) &&
+      restDeadline - Date.now() > hedgeDelayMs
+    ) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = await Promise.race([
+        first.then(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = this.tableTimeout('pending_seat_moves_rest', () => resolve(true), hedgeDelayMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (
+        slow &&
+        !ServerTableEngineBase.pendingSeatMovesReadOverlap &&
+        Date.now() < restDeadline &&
+        this.lifecycleCanMutate() &&
+        !this.isNextHandPaused() &&
+        !isMaintenanceFrozen()
+      ) {
+        ServerTableEngineBase.pendingSeatMovesReadOverlap = true;
+        const second = this.fetchPendingSeatMoves();
+        selected = Promise.race([first, second]);
+        this.detachTableWork(
+          'pending_seat_moves_overlap',
+          Promise.allSettled([first, second]).then(() => {
+            ServerTableEngineBase.pendingSeatMovesReadOverlap = false;
+          })
+        );
+      }
+    }
+    return await selected;
   }
 
   private async fetchPendingSeatMoves(): Promise<PendingSeatMove[] | null> {
@@ -14125,11 +14193,49 @@ export abstract class ServerTableEngineBase {
    * A rule the player was sold under the game's name follows the row.
    */
   private rakeClubEmbedUnavailable = false;
+  private inFlightRakeRefresh: Promise<void> | null = null;
+
+  /**
+   * Pre-warm the throttled 60s cash-table `refreshRakeConfig()` at the start of
+   * `startPreDealReadOverlap()` during an active hand rest once initial startup
+   * config has loaded (`lastRakeRefreshAtMs > 0`). Coalesces through
+   * `inFlightRakeRefresh` so `readNextHandInputs()` awaits the already-started
+   * read instead of launching a fresh round-trip after seat-boundary setup.
+   */
+  protected startPreparedRakeConfig(
+    wrap?: <T>(work: Promise<T>) => Promise<T>,
+    restDeadline?: number | null
+  ): void {
+    if (!this.tableInfo || this.isTournamentTable() || this.dealingHaltLock) return;
+    if (restDeadline === null || restDeadline === undefined || this.lastRakeRefreshAtMs <= 0)
+      return;
+    if (Date.now() - this.lastRakeRefreshAtMs < RAKE_CONFIG_TTL_MS) return;
+    const raw = this.refreshRakeConfig(false);
+    const work = wrap ? wrap(raw) : raw;
+    work.catch(() => undefined);
+  }
 
   protected async refreshRakeConfig(force = false): Promise<void> {
     if (!this.tableInfo || this.isTournamentTable()) return;
+    if (!force && this.inFlightRakeRefresh != null) {
+      return this.inFlightRakeRefresh;
+    }
     const now = Date.now();
     if (!force && now - this.lastRakeRefreshAtMs < RAKE_CONFIG_TTL_MS) return;
+    if (!force) {
+      let tracked: Promise<void> | null = null;
+      tracked = this.performRefreshRakeConfig(force, now).finally(() => {
+        if (this.inFlightRakeRefresh === tracked) {
+          this.inFlightRakeRefresh = null;
+        }
+      });
+      this.inFlightRakeRefresh = tracked;
+      return tracked;
+    }
+    return this.performRefreshRakeConfig(force, now);
+  }
+
+  private async performRefreshRakeConfig(force: boolean, now: number): Promise<void> {
     this.lastRakeRefreshAtMs = now;
     this.lastRakeHaltRefreshAtMs = now;
     try {

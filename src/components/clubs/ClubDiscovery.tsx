@@ -98,7 +98,7 @@ const rowAnimationStyle = (shown: boolean) => ({
 
 export const ClubDiscovery: React.FC<ClubDiscoveryProps> = ({ onJoinRequest, onViewClub }) => {
   const [clubs, setClubs] = useState<Club[]>([]);
-  const [search, setSearch] = usePlayerPreference('clubDiscovery.search', '', 'global');
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = usePlayerPreference<Filter>(
     'clubDiscovery.filter',
     'popular',
