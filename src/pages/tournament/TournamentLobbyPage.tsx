@@ -1,4 +1,5 @@
 import { MttFileDownload } from '../../components/tournament/MttFileDownload';
+import { pokerSpinSceneForGame } from '../../components/lobby/pokerSpinScene';
 import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
 import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
 import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
@@ -1177,7 +1178,13 @@ function TournamentLobbyBoard() {
         )}
         <details className={styles.eventDetails}>
           <summary className="lobby-row">
-            <strong>
+            <strong
+              data-board-scene={
+                getTournamentFormatKind(tournament) === 'spin'
+                  ? pokerSpinSceneForGame(tournament.gameType)
+                  : undefined
+              }
+            >
               {scene && <img alt="" src={scene} loading="lazy" />}
               <span>{title}</span>
             </strong>

@@ -125,11 +125,16 @@ const NOUNS = [
 ];
 
 interface CompleteProfileModalProps {
+  profileAvatar?: string | null;
   isOpen: boolean;
   onComplete: () => void;
 }
 
-export default function CompleteProfileModal({ isOpen, onComplete }: CompleteProfileModalProps) {
+export default function CompleteProfileModal({
+  isOpen,
+  onComplete,
+  profileAvatar,
+}: CompleteProfileModalProps) {
   const { user, setUser } = useUserStore();
   const [alias, setAlias] = useState('');
   const [realName, setRealName] = useState('');
@@ -144,6 +149,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
   const [aliasLocalError, setAliasLocalError] = useState<string | null>(null);
   const [isCheckingAlias, setIsCheckingAlias] = useState(false);
 
+  const [galleryAvatar, setGalleryAvatar] = useState<string>();
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
 
   const checkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,6 +183,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
     } else {
+      setGalleryAvatar(undefined);
       setMounted(false);
       setIsSuccess(false);
       aliasTouchedRef.current = false;
@@ -271,8 +278,10 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   if (!isOpen || !user) return null;
 
-  const storedAvatar =
-    user.avatar_url && !missingPokerAvatar(user.avatar_url) ? user.avatar_url : null;
+  // The gallery owns its own saves and rollbacks. The confirmed profile
+  // comes next, including when a session stub is still in the store.
+  const saved = galleryAvatar ?? (profileAvatar === undefined ? user.avatar_url : profileAvatar);
+  const storedAvatar = saved && !missingPokerAvatar(saved) ? saved : null;
   const currentAvatar = storedAvatar || assignedPokerAvatar(user.id);
   const hasAvatar = !!currentAvatar;
 
@@ -332,10 +341,9 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
          this modal showing "Welcome!", closing, and then re-appearing on the
          next load with no explanation. If the avatar did not land, say so and
          stay open. */
-      const avatarWrite =
-        currentAvatar && currentAvatar !== user.avatar_url
-          ? avatarService.setUserAvatar(user.id, currentAvatar)
-          : Promise.resolve(true);
+      const avatarWrite = !storedAvatar
+        ? avatarService.setUserAvatar(user.id, currentAvatar)
+        : Promise.resolve(true);
       const [{ error: profileError }, avatarSaved] = await Promise.all([profileWrite, avatarWrite]);
 
       if (profileError) {
@@ -428,7 +436,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                 pillInk={canSubmit ? 'green' : 'gold'}
                 plates={{
                   secondary: {
-                    label: user.avatar_url ? 'Change Avatar' : 'Select Avatar',
+                    label: storedAvatar ? 'Change Avatar' : 'Select Avatar',
                     onClick: () => setShowAvatarGallery(true),
                   },
                   primary: {
@@ -550,6 +558,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
         isOpen={showAvatarGallery}
         onClose={() => setShowAvatarGallery(false)}
         onAvatarChanged={(newUrl) => {
+          setGalleryAvatar(newUrl);
           setUser({ ...user, avatar_url: newUrl });
         }}
       />
