@@ -794,39 +794,53 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_run_scheduled_leak_audit(integer)
 -- promo-principal-product-expiry pg_cron job (calling fn_ca_promo_expire_principal)
 -- so zero new pg_cron slots are added and docs/attestation/cron-roster.tsv stays exact.
 
--- @probe-for: public.fn_ca_purge_horse_notifications
--- @probe-for: public.fn_ca_promo_close_busted_dust_grants
--- @probe-for: public.fn_ca_promo_run_scheduled_leak_audit
+-- @probe-for: public.fn_ca_promo_notice_profit_unlocked
 DO $probe$
-DECLARE
-  v_err text;
 BEGIN
   BEGIN
-    PERFORM public.fn_ca_purge_horse_notifications(100);
-  EXCEPTION WHEN OTHERS THEN
-    v_err := SQLERRM;
-    IF v_err NOT LIKE '%service_role_required%' THEN
-      RAISE;
-    END IF;
+    PERFORM public.fn_ca_promo_notice_profit_unlocked(NULL::uuid, NULL::timestamptz);
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
   END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
-  BEGIN
-    PERFORM public.fn_ca_promo_close_busted_dust_grants(10);
-  EXCEPTION WHEN OTHERS THEN
-    v_err := SQLERRM;
-    IF v_err NOT LIKE '%service_role_required%' THEN
-      RAISE;
-    END IF;
-  END;
+-- @probe-for: public.fn_ca_purge_horse_notifications
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_purge_horse_notifications(100);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
-  BEGIN
-    PERFORM public.fn_ca_promo_run_scheduled_leak_audit(2);
-  EXCEPTION WHEN OTHERS THEN
-    v_err := SQLERRM;
-    IF v_err NOT LIKE '%service_role_required%' THEN
-      RAISE;
-    END IF;
-  END;
+-- @probe-for: public.fn_ca_promo_close_busted_dust_grants
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_close_busted_dust_grants(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_expire_principal
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_expire_principal(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_run_scheduled_leak_audit
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_run_scheduled_leak_audit(1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 DO $postcheck$
