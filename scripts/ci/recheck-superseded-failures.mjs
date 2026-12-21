@@ -46,7 +46,14 @@ import { pathToFileURL } from 'node:url';
 export const NON_VERDICT_EXIT = 3;
 export const REPRODUCED_EXIT = 4;
 const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
-const RESTORED_PATHS = ['tests/e2e', 'playwright.config.ts'];
+// Keep the support imports on the same release during the recheck and
+// restore them together on every exit, including a second publication.
+const RESTORED_PATHS = [
+  'tests/e2e',
+  'playwright.config.ts',
+  'scripts/ci/await-engine-gameplay.mjs',
+  'scripts/ci/platform-freeze-window.mjs',
+];
 /** Every variable a production spec reads as the client release it must find live. */
 export const CLIENT_RELEASE_ENV = ['LIVE_SHA', 'DOWNLINE_JOURNEY_SHA', 'EXPECTED_CLIENT_SHA'];
 

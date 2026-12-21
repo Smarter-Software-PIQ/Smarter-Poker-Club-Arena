@@ -91,8 +91,8 @@ try:
  CREATE TRIGGER promo_entry AFTER UPDATE OF chip_balance ON club_members FOR EACH ROW EXECUTE FUNCTION fixture_ticket_journal();
  SELECT fn_ca_promo_play_through_record_grant('{C}','{H}',5,'agent_promo','older');
  """)
- def issue(role):
-  items=json.dumps([dict(user_id=H,amount=25,idempotency_key='promo-'+role)])
+ def issue(role,key=None):
+  items=json.dumps([dict(user_id=H,amount=25,idempotency_key=key or 'promo-'+role)])
   return json.loads(sql(actor(I)+f"UPDATE club_members SET role='{role}' WHERE user_id='{I}'; SELECT fn_cashier_promo_ticket_batch('{C}','{items}','{W}')").splitlines()[-1])['results'][0]
  promo_migration=next((root/'supabase/migrations').glob('*_promo_tickets_fund_their_exact_tournament_buy_in.sql'))
  # Reproduce the original cash-first error in a transaction before installing.
@@ -104,7 +104,15 @@ try:
  SELECT promo_amount FROM ca_promo_entry_fee_funding;
  ROLLBACK;""")
  assert baseline.splitlines()[-1]=='0',baseline
+ # Same club, sender, holder and price, but guards-25 already bought a cash ticket.
+ prior=issue('owner','guards-25')
+ assert prior['success'] and prior['replayed'] and prior['ticket_id']==ticket3 and prior['source']=='player_wallet',prior
  sql(promo_migration.read_text())
+ collision=issue('owner','guards-25')
+ assert collision['success'] is False and collision['error']=='That Retry Key Belongs To A Different Ticket',collision
+ check("SELECT promo_wallet_balance=150 FROM agents")
+ check(f"SELECT count(*)=1 AND bool_and(metadata->>'ticket_id'='{ticket3}') FROM chip_transactions WHERE metadata->>'idempotency_key'='guards-25'")
+ check("SELECT NOT EXISTS(SELECT 1 FROM chip_ledger WHERE category='ticket_issue')")
  assert issue('admin')['success'] is False
  for role in ('owner','co_owner','super_agent','agent','sub_agent'):
   issued=issue(role)
@@ -112,6 +120,26 @@ try:
   assert issue(role)['replayed']
   if role=='owner':promo=issued['ticket_id']
   if role=='agent':second=issued['ticket_id']
+ # Corrupt only a fixture escrow. Require the exact refusal and check all
+ # admission effects inside the transaction before restoring the original leg.
+ check(f"""BEGIN;
+ UPDATE chip_ledger SET amount=24.99 WHERE category='ticket_issue' AND to_entity_id='{promo}';
+ DO $case$
+ BEGIN
+  PERFORM fn_ca_use_cashier_entry_ticket('{B}','{promo}','{H}');
+  RAISE EXCEPTION 'Mismatched escrow was accepted';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'promo_ticket_issue_ledger_mismatch' THEN RAISE; END IF;
+ END $case$;
+ SELECT (SELECT status='issued' FROM tournament_tickets WHERE id='{promo}')
+  AND (SELECT chip_balance=110 FROM club_members WHERE user_id='{H}')
+  AND NOT EXISTS(SELECT 1 FROM chip_transactions WHERE transaction_type='tournament_ticket_redeem' AND metadata->>'ticket_id'='{promo}')
+  AND NOT EXISTS(SELECT 1 FROM chip_ledger WHERE category='ticket_redeem' AND from_entity_id='{promo}')
+  AND NOT EXISTS(SELECT 1 FROM ca_promo_play_through_grants WHERE source_ref='promo_ticket_redeem:{promo}')
+  AND NOT EXISTS(SELECT 1 FROM tournament_players)
+  AND NOT EXISTS(SELECT 1 FROM ca_promo_entry_fee_funding);
+ ROLLBACK;""")
+ print('PASS: cash ticket key cannot confirm promo issuance, mismatched escrow cannot fund entry')
  check("SELECT promo_wallet_balance=25 FROM agents")
  check("SELECT count(*)=5 FROM chip_transactions WHERE metadata->>'promo_chip_play'='true'")
  check(f"SELECT fn_ca_find_cashier_entry_ticket_for('{W}','{H}')->>'ticket_id' IS NULL")

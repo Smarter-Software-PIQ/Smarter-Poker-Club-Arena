@@ -1503,7 +1503,9 @@ jobs:
             # to prevent, pointed the other way.
             # Local CSS/component/art fixtures execute with these assertions.
             # Retarget their inputs too; a later spec can import new source.
-            git checkout "$LIVE" -- tests/e2e src public
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -2838,7 +2840,9 @@ jobs:
             # to prevent, pointed the other way.
             # Local CSS/component/art fixtures execute with these assertions.
             # Retarget their inputs too; a later spec can import new source.
-            git checkout "$LIVE" -- tests/e2e src public
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e src public scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY
@@ -3355,7 +3359,9 @@ jobs:
             # one, and restoring $HERE's harness over it would be exactly the
             # roll-back-to-a-weaker-guard that the ancestor branch above exists
             # to prevent, pointed the other way.
-            git checkout "$LIVE" -- tests/e2e
+            # Playwright support directly imports these two modules. A new
+            # support file against an old export fails before any test loads.
+            git checkout "$LIVE" -- tests/e2e scripts/ci/await-engine-gameplay.mjs scripts/ci/platform-freeze-window.mjs
             echo "specs=$LIVE" >> $GITHUB_OUTPUT
             echo "Production is serving \`$LIVE\`, a later commit than this run's \`$HERE\`." >> $GITHUB_STEP_SUMMARY
             echo "The whole suite was re-targeted onto \`$LIVE\` so the assertions match the bundle the browser loads." >> $GITHUB_STEP_SUMMARY

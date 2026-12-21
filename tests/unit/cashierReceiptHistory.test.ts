@@ -47,3 +47,13 @@ describe('cashier receipt history', () => {
     ).toBeUndefined();
   });
 });
+
+it('only maps promo history to its exact wallet, ticket and transaction', () => {
+  const receipt = { success: true, ticket_id: ticket, transaction_id: id, source: 'promo_wallet' };
+  const lookup = (row: unknown) =>
+    cashierTicketTransactionId({ tickets: [{ ticket_key: key, receipt: row }] }, key, true);
+  expect(lookup(receipt)).toBe(id);
+  expect(lookup({ ...receipt, source: 'player_wallet' })).toBeUndefined();
+  expect(lookup({ ...receipt, source: undefined })).toBeUndefined();
+  expect(lookup({ ...receipt, ticket_id: null })).toBeUndefined();
+});

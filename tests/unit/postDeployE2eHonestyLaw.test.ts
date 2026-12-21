@@ -789,29 +789,26 @@ describe('all required live-table subjects must pass before certification', () =
     'an already-running table stays live and recovers one owner after a network loss',
   ];
   function report() {
-    return {
-      errors: [],
-      suites: [
+    const pass = (title: string) => ({
+      title,
+      file: 'production-live-table-realtime.spec.ts',
+      ok: true,
+      tests: [
         {
-          suites: [
-            {
-              specs: titles.map((title) => ({
-                title,
-                file: 'production-live-table-realtime.spec.ts',
-                ok: true,
-                tests: [
-                  {
-                    projectName: 'webkit-live-table-realtime',
-                    expectedStatus: 'passed',
-                    status: 'expected',
-                    results: [{ status: 'passed' }],
-                  },
-                ],
-              })),
-            },
-          ],
+          projectName: 'webkit-live-table-realtime',
+          expectedStatus: 'passed',
+          status: 'expected',
+          results: [{ status: 'passed' }],
         },
       ],
+    });
+    const layouts = [320, 375, 393, 430].map((width) => ({
+      title: `${width}px physical phone`,
+      specs: [pass('occupied six and nine seat cash layouts preserve mobile displays')],
+    }));
+    return {
+      errors: [],
+      suites: [{ suites: [{ specs: titles.map(pass), suites: layouts }] }],
     };
   }
   function inspect(value: unknown) {
@@ -841,7 +838,23 @@ describe('all required live-table subjects must pass before certification', () =
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  it('accepts all four named successful WebKit cases', () => {
+  it.each(['absent', 'missing', 'duplicate', 'skipped', 'wrong width', 'wrong project', 'retried'])(
+    'refuses %s phone layout evidence even with four passing games',
+    (reason) => {
+      const value = report();
+      const layouts = value.suites[0].suites[0].suites;
+      const test = layouts[0].specs[0].tests[0];
+      if (reason === 'absent') layouts.length = 0;
+      if (reason === 'missing') layouts.shift();
+      if (reason === 'duplicate') layouts.push(structuredClone(layouts[0]));
+      if (reason === 'skipped') test.results[0].status = 'skipped';
+      if (reason === 'wrong width') layouts[0].title = '400px physical phone';
+      if (reason === 'wrong project') test.projectName = 'chromium';
+      if (reason === 'retried') test.results.unshift({ status: 'failed' });
+      expect(inspect(value)).toBe(false);
+    }
+  );
+  it('accepts all four games and four mobile layouts in WebKit', () => {
     expect(inspect(report())).toBe(true);
   });
   it.each(['skipped', 'failed', 'timedOut', 'interrupted'])(
