@@ -92,7 +92,8 @@ interface CalibBand {
   n: number;
   obs: number;
   se: number;
-  hist: Record<string, number>;
+  /** Opener-class counts of the sample, in HOLDEM_CLASSES order. */
+  hist: number[];
 }
 interface CalibCell extends CalibBand {
   players: number;
@@ -123,7 +124,9 @@ const cellEquity = (cell: string, cls: string): number => {
 /** Observed minus priced equity over a fit sample, with a range builder (the shipped path unless a variant is given). */
 function gap(cell: string, s: CalibBand, eq: (cell: string, cls: string) => number): number {
   let sum = 0;
-  for (const [cls, n] of Object.entries(s.hist)) sum += n * eq(cell, cls);
+  s.hist.forEach((n, i) => {
+    if (n > 0) sum += n * eq(cell, HOLDEM_CLASSES[i]);
+  });
   return s.obs - sum / s.n;
 }
 type Shape = 'fold' | 'call' | 'all_in' | 'raise';
@@ -328,6 +331,7 @@ describe('the re-raised opener is priced against per-hand-class ranges (holdemTo
   it('B1: the classes, the association scores and beta, every cell lookup, the tilted equities and the realisation equal the independent calculation (rangeclass24/fit/indep6.py)', () => {
     expect([...RERAISED_OPENER_BY_CLASS_CLASSES]).toEqual([...HOLDEM_CLASSES]);
     expect([...INDEP.classes]).toEqual([...HOLDEM_CLASSES]);
+    expect([...CALIB.classes]).toEqual([...HOLDEM_CLASSES]);
     INDEP.g.forEach((g: number, i: number) =>
       expect(reraisedOpenerClassScore(i)).toBeCloseTo(g, 9)
     );

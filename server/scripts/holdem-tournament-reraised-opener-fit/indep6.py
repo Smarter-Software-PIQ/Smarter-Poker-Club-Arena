@@ -29,6 +29,7 @@ def eq(cellk, hero):
         n = sum(1 for a, b in COMBOS[v] if a not in (k0, k1) and b not in (k0, k1))
         num += r[v] * n * EQ[hero, v]; den += r[v] * n
     return num / den
+H = lambda h: [int(h.get(c, 0)) for c in CLASSES]   # opener-class counts in class order
 cells = []
 for kind, depth, seat, ratio, acted in itertools.product(('raise', 'jam'), (8, 18, 30, 55), ('sb', 'bb', 'other'), (None, 2.2, 3.0, 4.1), (None, 1, 3, 5, 8, 9)):
     if kind == 'jam' and (ratio is not None or acted is not None): continue
@@ -44,7 +45,8 @@ for ip, spr in itertools.product((True, False), (0.0, 0.8, 1.6, 2.9, 4.0, 7.5, 2
 json.dump(dict(source='rangeclass24/fit/indep6.py from fit6.json (no engine code)', classes=CLASSES, g=[round(float(x), 12) for x in G], beta=F['beta'],
                cells=cells, equities=eqs, realisation=real), open(OUT_I, 'w'), indent=1)
 json.dump(dict(source='rangeclass24/fit/fit6.py (fit sample of every own cell: opener-class counts, observed class-level equity of his real class, SE clustered by re-raiser)',
-               cut=CAL['cut'], cells={k: dict(n=c['n'], players=c['players'], obs=c['obs'], se=c['se'], hist=c['hist']) for k, c in CAL['cells'].items()}, priced=CAL['priced']),
+               cut=CAL['cut'], classes=CLASSES, cells={k: dict(n=c['n'], players=c['players'], obs=c['obs'], se=c['se'], hist=H(c['hist'])) for k, c in CAL['cells'].items()},
+               priced={k: {bi: dict(n=b['n'], obs=b['obs'], se=b['se'], hist=H(b['hist'])) for bi, b in bands.items()} for k, bands in CAL['priced'].items()}),
           open(OUT_C, 'w'), separators=(',', ':'))
 print(len(cells), len(eqs), len(real), len(CAL['cells']))
 sys.stdout.flush(); os._exit(0)
