@@ -489,7 +489,7 @@ describe('LAW: user_page_preferences single-flight coalescer and bounded L1 cach
     );
     expect(net.selectCalls).toBe(2);
     for (const ws of workspaces) {
-      expect(ws.search).toBe('HighRoller');
+      expect(ws.search).toBe('');
       expect(ws.filter).toBe('online');
       expect(ws.sort).toBe('fees');
     }
@@ -499,15 +499,17 @@ describe('LAW: user_page_preferences single-flight coalescer and bounded L1 cach
       ...defaultRosterWorkspace(),
       search: 'UpdatedSearch',
       filter: 'agents' as const,
+      sort: 'wallet' as const,
     };
     writeRosterWorkspace(owner, 'club-coalesce', updated);
     await waitFor(() =>
       expect(net.rows.get(`${owner}:roster:workspace:club-coalesce`)?.value).toMatchObject({
-        search: 'UpdatedSearch',
+        search: '',
         filter: 'agents',
+        sort: 'wallet',
       })
     );
     const reloaded = await loadRosterWorkspace(owner, 'club-coalesce');
-    expect(reloaded).toMatchObject({ search: 'UpdatedSearch', filter: 'agents' });
+    expect(reloaded).toMatchObject({ search: '', filter: 'agents', sort: 'wallet' });
   });
 });

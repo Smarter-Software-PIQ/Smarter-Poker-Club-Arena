@@ -272,12 +272,12 @@
     700 calc(4.65cqw * var(--fit, 1))/1 Inter,
     sans-serif;
 }
-[data-membership] :is(.lobby-club-message, .lobby-club-trivia-pill) {
+[data-membership] :is(.lobby-club-message, .lobby-club-promotions-pill) {
   background: linear-gradient(155deg, #0b2233, #101922 42%, #020608 90%);
   padding-block: 4px;
   line-height: 1.15;
 }
-[data-membership] :is(.lobby-club-message, .lobby-club-trivia-pill) svg {
+[data-membership] :is(.lobby-club-message, .lobby-club-promotions-pill) svg {
   width: 24px;
   height: 24px;
 }

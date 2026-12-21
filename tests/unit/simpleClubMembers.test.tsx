@@ -1012,7 +1012,7 @@ it('keeps workspace controls unavailable until the account workspace resolves, t
   expect(f.workspaceWrite).toHaveBeenLastCalledWith(
     f.actor.user.id,
     '00000000-0000-0000-0000-000000000043',
-    expect.objectContaining({ search: 'Preference Proof', filter: 'online', sort: 'name' })
+    expect.objectContaining({ search: '', filter: 'online', sort: 'name' })
   );
   let resolveNext!: (value: unknown) => void;
   f.workspaceRead = new Promise((done) => {

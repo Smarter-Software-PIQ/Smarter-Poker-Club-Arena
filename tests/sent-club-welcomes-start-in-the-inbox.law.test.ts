@@ -10,18 +10,27 @@ const files = readdirSync(DIR)
   .sort();
 
 /** The newest migration that states the whole function, and that function's text. */
+function bodyInFile(file: string, name: string): string {
+  const header = new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\(`, 'i');
+  const sql = readFileSync(join(DIR, file), 'utf8');
+  const start = sql.search(header);
+  if (start < 0) throw new Error(`${file} does not define public.${name}`);
+  const rest = sql.slice(start);
+  const end = rest.search(/\$function\$\s*;/);
+  return rest.slice(0, end > 0 ? end : rest.length);
+}
+
 function latest(name: string): { file: string; body: string } {
   const header = new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\(`, 'i');
   for (const file of [...files].reverse()) {
     const sql = readFileSync(join(DIR, file), 'utf8');
     const start = sql.search(header);
     if (start < 0) continue;
-    const rest = sql.slice(start);
-    const end = rest.search(/\$function\$\s*;/);
-    return { file, body: rest.slice(0, end > 0 ? end : rest.length) };
+    return { file, body: bodyInFile(file, name) };
   }
   throw new Error(`no migration defines public.${name}`);
 }
+const RESTORATION_FILE = '20261204051632_sent_club_welcomes_start_in_the_inbox.sql';
 const code = (body: string) => body.replace(/--[^\n]*/g, '');
 const squash = (text: string) => text.replace(/\s+/g, ' ');
 
@@ -51,7 +60,7 @@ describe('sent club welcomes start in the inbox', () => {
   });
 
   it('is installed over a known preimage and proves nothing else changed', () => {
-    const sql = readFileSync(join(DIR, inbox.file), 'utf8');
+    const sql = readFileSync(join(DIR, RESTORATION_FILE), 'utf8');
     expect(sql).toContain('478a2af653f3f321bcdbfe053151d669');
     expect(sql).toContain('30f13b0dd7777dd94fb9f363aa8c846f');
     expect(code(sql).match(/SET LOCAL ca\.allow_function_rollback[^;]*;/gi)).toEqual([
@@ -66,8 +75,9 @@ describe('sent club welcomes start in the inbox', () => {
       join(ROOT, 'tests', 'fixtures', 'messenger-unanswered-welcome', 'production-inbox.sql'),
       'utf8'
     );
+    const restoredBody = bodyInFile(RESTORATION_FILE, 'fn_get_user_conversations');
     expect(squash(code(previous))).not.toContain('club_welcome');
-    expect(squash(code(inbox.body)).trimEnd()).toBe(
+    expect(squash(code(restoredBody)).trimEnd()).toBe(
       squash(code(previous))
         .replace(/\$function\$\s*;\s*$/, '')
         .trimEnd()

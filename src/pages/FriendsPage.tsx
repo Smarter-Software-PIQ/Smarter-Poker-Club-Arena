@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -155,7 +154,7 @@ export default function FriendsPage() {
      "Build Your Poker Circle". This is what tells them apart. */
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('FriendsPage:searchQuery', '');
+  const [searchQuery, setSearchQuery] = useState('');
   const [visibleFriendCount, setVisibleFriendCount] = useState(FRIENDS_PAGE_SIZE);
   const [connectionDiagnostics, setConnectionDiagnostics] = useState<ConnectionDiagnostics>({
     unavailableProfiles: 0,

@@ -1792,10 +1792,10 @@ export default function WalletCashierModal({
 
   const cashierTitle =
     walletType === 'promo_wallet'
-      ? 'PROMO WALLET'
+      ? 'Promo Wallet'
       : walletType === 'agent_wallet'
-        ? 'AGENT WALLET'
-        : 'CLUB BANK';
+        ? 'Agent Wallet'
+        : 'Club Bank';
 
   /* THE FOOT PAINTS BOTH PLATES, so it is only used where there are genuinely
      two actions: the send and claim forms, which have a cancel and a confirm.
@@ -1871,11 +1871,7 @@ export default function WalletCashierModal({
         aria-label={`${cashierTitle} Cashier`}
         onClick={closeIfIdle}
       >
-        <div
-          ref={panelRef}
-          className={`cbc-panel wcm ac-popup${bankTransfer ? ' cbc-bank-transfer' : ''}`}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div ref={panelRef} className="cbc-panel wcm ac-popup" onClick={(e) => e.stopPropagation()}>
           <SpadeConsole
             onClose={inFlight || showMint ? undefined : closeIfIdle}
             as="div"
@@ -1890,17 +1886,10 @@ export default function WalletCashierModal({
                travelling or the Chip Mint is up, exactly as the cashout sheet
                and the mint hide theirs; the overlay, Escape and every Close
                word guard the same. */
-            className={bankTransfer || personalClaim ? transferStyles.console : undefined}
-            eyebrow={
-              ownerClaim
-                ? clubName || 'Club Arena'
-                : bankTransfer
-                  ? `${clubName || 'Club Arena'} · Club Bank`
-                  : clubName || 'Club Arena'
-            }
-            title={bankTransfer ? (tab === 'claim' ? 'Claim Back' : 'Send Out') : cashierTitle}
-            pill={bankTransfer ? (inFlight ? 'Working' : 'Ready') : roleLabel(viewerRole)}
-            pillInk={bankTransfer ? (inFlight ? 'blue' : 'green') : 'blue'}
+            className={transferStyles.walletDialog}
+            eyebrow={clubName || 'Club Arena'}
+            title={cashierTitle}
+            pill={inFlight ? 'Working' : roleLabel(viewerRole)}
             foot={formTab ? 'plates' : 'foot'}
             plates={
               formTab
@@ -1933,10 +1922,7 @@ export default function WalletCashierModal({
                 : undefined
             }
           >
-            <button type="button" className="cbc-word" disabled={inFlight} onClick={refresh}>
-              Refresh Balances
-            </button>
-            <div className="cbc-bank" hidden={bankTransfer}>
+            <div className="cbc-bank">
               <span>
                 {walletType === 'promo_wallet'
                   ? promoBalanceLabel(promoSource)
@@ -1961,6 +1947,9 @@ export default function WalletCashierModal({
               {/* The line a send may draw past the float, printed only when
                   there is one, so a prepaid agent reads what they always read. */}
             </div>
+            <button type="button" className="cbc-word" disabled={inFlight} onClick={refresh}>
+              Refresh Balances
+            </button>
 
             {/* TWO PROMO ACCOUNTS, ONE SWITCH (2026-09-05). Offered only when the
                 viewer can stand at both: a Club Bank role who also holds a
@@ -2235,15 +2224,19 @@ export default function WalletCashierModal({
                     <p role="alert">Wallet Search Is Unavailable. Edit Your Search To Retry.</p>
                   )}
                   <div className="cbc-field" hidden={showRecipientCard}>
-                    <label className="cbc-label cbc-destination-label">
+                    <span className="cbc-label">
                       {tab === 'claim' ? 'Claim From' : 'Send Into'}
-                    </label>
-                    <div className="cbc-seg">
+                    </span>
+                    <div
+                      className="cbc-seg"
+                      role="group"
+                      aria-label={tab === 'claim' ? 'Claim From' : 'Send Into'}
+                    >
                       {destinations.map((key) => (
                         <button
                           key={key}
                           disabled={inFlight}
-                          className={destination === key ? 'cbc-seg-on' : ''}
+                          aria-pressed={destination === key}
                           onClick={() => setDestination(key)}
                         >
                           {destinationLabel(key)}
@@ -2254,10 +2247,7 @@ export default function WalletCashierModal({
 
                   {/* Recipient (send) or holder (claim) */}
                   {showRecipientCard && recipient && (
-                    /* Outside the Club Bank the dialog is not the transfer
-                       console, so the card brings the console's scope with it
-                       (its frame and inks are scoped to .console). */
-                    <div className={bankTransfer ? undefined : transferStyles.console}>
+                    <div>
                       <section
                         ref={revealOnMount}
                         className={transferStyles.playerCard}
@@ -2516,30 +2506,25 @@ export default function WalletCashierModal({
                   )}
                   {/* Amount */}
                   <div className="cbc-field">
-                    <label className={bankTransfer ? transferStyles.entryRow : undefined}>
-                      {bankTransfer && <span className={transferStyles.entryRowSlot}>Amount</span>}
-                      <span className={bankTransfer ? transferStyles.entryRowPlate : undefined}>
-                        <span className="cbc-label" hidden={bankTransfer}>
-                          Amount
-                        </span>
-                        <input
-                          id="cbc-amount"
-                          disabled={inFlight}
-                          className={bankTransfer ? transferStyles.entryInput : 'cbc-input'}
-                          type="text"
-                          inputMode="decimal"
-                          min={0.01}
-                          step={0.01}
-                          value={formatCashierAmountInput(amount)}
-                          onChange={(e) => setAmount(cashierAmountInputValue(e.target.value))}
-                          placeholder="Chips"
-                          /* aria-label was the EMPTY STRING, which is worse than
+                    <label className={`cbc-field ${transferStyles.entryRow}`}>
+                      <span className="cbc-label">Amount</span>
+                      <input
+                        id="cbc-amount"
+                        disabled={inFlight}
+                        className="cbc-input"
+                        type="text"
+                        inputMode="decimal"
+                        min={0.01}
+                        step={0.01}
+                        value={formatCashierAmountInput(amount)}
+                        onChange={(e) => setAmount(cashierAmountInputValue(e.target.value))}
+                        placeholder="Chips"
+                        /* aria-label was the EMPTY STRING, which is worse than
                          absent: it overrides the visible <label> and announces an
                          unnamed spin button to a screen reader on the one field
                          that decides how much money moves. */
-                          aria-label={tab === 'claim' ? 'Chips To Claim Back' : 'Chips To Send'}
-                        />
-                      </span>
+                        aria-label={tab === 'claim' ? 'Chips To Claim Back' : 'Chips To Send'}
+                      />
                     </label>
                     {bankTransfer && (
                       <div className={transferStyles.modalTotal}>
@@ -2796,6 +2781,7 @@ export default function WalletCashierModal({
                     <div className="cbc-chips">
                       <button
                         className={typeFilter === null ? 'cbc-chip cbc-chip--on' : 'cbc-chip'}
+                        aria-pressed={typeFilter === null}
                         onClick={() => setTypeFilter(null)}
                       >
                         Everything
@@ -2804,6 +2790,7 @@ export default function WalletCashierModal({
                         <button
                           key={t}
                           className={typeFilter === t ? 'cbc-chip cbc-chip--on' : 'cbc-chip'}
+                          aria-pressed={typeFilter === t}
                           onClick={() => setTypeFilter(t)}
                         >
                           {enumToTitleCase(t)}

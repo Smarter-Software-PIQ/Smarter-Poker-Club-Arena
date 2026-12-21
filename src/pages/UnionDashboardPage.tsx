@@ -42,6 +42,13 @@ import { reportError } from '../utils/errorReporter';
 import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
+import UnionMinCashoutPanel from '../components/union/UnionMinCashoutPanel';
+import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
+import {
+  fetchUnionMinCashoutSetting,
+  type UnionClubMinCashoutItem,
+  type UnionMinCashoutSetting,
+} from '../lib/clubMinCashout';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
@@ -319,11 +326,23 @@ export default function UnionDashboardPage() {
     }[]
   >([]);
   const [rosterLoading, setRosterLoading] = useState(false);
-  const [rosterSearch, setRosterSearch] = usePlayerPreference(
-    'UnionDashboardPage:rosterSearch',
-    ''
-  );
+  const [rosterSearch, setRosterSearch] = useState('');
   const [clubs, setClubs] = useState<EnrichedClub[]>([]);
+  const [clubMinCashoutMap, setClubMinCashoutMap] = useState<
+    Record<string, UnionClubMinCashoutItem>
+  >({});
+
+  const applyUnionMinCashout = useCallback((setting: UnionMinCashoutSetting | null) => {
+    if (!setting) {
+      setClubMinCashoutMap({});
+      return;
+    }
+    const next: Record<string, UnionClubMinCashoutItem> = {};
+    for (const item of setting.clubs) {
+      next[item.clubId] = item;
+    }
+    setClubMinCashoutMap(next);
+  }, []);
 
   /* THE JACKPOT TILE FOLLOWS THE SHARED POLL (BBJ phase 3.2, 2026-09-06).
      `fn_bbj_pool_for_club` is union-aware server-side, so ANY club in this
@@ -413,8 +432,8 @@ export default function UnionDashboardPage() {
   const [clawbackForm, setClawbackForm] = useState({ target: '', amount: '', reason: '' });
 
   // Search / Filter
-  const [clubSearch, setClubSearch] = usePlayerPreference('UnionDashboardPage:clubSearch', '');
-  const [agentSearch, setAgentSearch] = usePlayerPreference('UnionDashboardPage:agentSearch', '');
+  const [clubSearch, setClubSearch] = useState('');
+  const [agentSearch, setAgentSearch] = useState('');
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState<Record<string, string>>({});
@@ -428,7 +447,7 @@ export default function UnionDashboardPage() {
   const [annClub, setAnnClub] = useState('');
 
   // Admin search
-  const [adminSearch, setAdminSearch] = usePlayerPreference('UnionDashboardPage:adminSearch', '');
+  const [adminSearch, setAdminSearch] = useState('');
   const [adminResults, setAdminResults] = useState<
     { id: string; display_name?: string; username?: string }[]
   >([]);
@@ -481,6 +500,7 @@ export default function UnionDashboardPage() {
     setSuccess(null);
     setLoading(Boolean(user?.id && unionRef));
     setClubs([]);
+    setClubMinCashoutMap({});
     setAgents([]);
     setAdmins([]);
     setWallets(null);
@@ -609,6 +629,9 @@ export default function UnionDashboardPage() {
     );
     const enrichedClubs = baseClubs.map((c, i) => clubWithMoneyPanel(c, panels[i]));
     if (isCurrent()) setClubs(enrichedClubs);
+    void fetchUnionMinCashoutSetting(uid).then((minSetting) => {
+      if (isCurrent()) applyUnionMinCashout(minSetting);
+    });
 
     // Load agents across clubs
     let loadedAgents: UnionAgent[] = [];
@@ -1439,6 +1462,9 @@ export default function UnionDashboardPage() {
               </div>
 
               {/* Wallet Summary */}
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
+              )}
               {wallets && (
                 <div className="admin-stats-grid" style={{ marginTop: '16px' }}>
                   {(
@@ -1684,7 +1710,38 @@ export default function UnionDashboardPage() {
                           ID: {club.club_id}
                         </div>
                       </div>
-                      <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                        {clubMinCashoutMap[club.id] && (
+                          <span
+                            className="admin-badge"
+                            data-testid={`union-club-min-badge-${club.id}`}
+                            style={{
+                              background:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? 'rgba(245, 158, 11, 0.2)'
+                                  : 'rgba(69, 153, 255, 0.16)',
+                              color:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? '#FBBF24'
+                                  : '#7DD3FC',
+                            }}
+                          >
+                            {clubMinCashoutMap[club.id].effectiveMinCashout > 0
+                              ? `Min ${formatWalletChips(clubMinCashoutMap[club.id].effectiveMinCashout)}`
+                              : 'No Min'}{' '}
+                            ({clubMinCashoutMap[club.id].source === 'club' ? 'Custom' : 'Union Std'}
+                            )
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div
                       style={{
@@ -3380,6 +3437,17 @@ export default function UnionDashboardPage() {
                 <div className="admin-card" style={{ padding: '20px', marginBottom: '16px' }}>
                   <SpinActivationPanel clubId={unionId} />
                 </div>
+              )}
+
+              {authorizedUnionId && (
+                <UnionMinCashoutPanel
+                  unionId={authorizedUnionId}
+                  onUpdated={applyUnionMinCashout}
+                />
+              )}
+
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
               )}
 
               {isLead ? (

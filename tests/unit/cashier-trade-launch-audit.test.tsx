@@ -4011,7 +4011,7 @@ it.each(['aged', 'closed mirror', 'lost close reply'])(
   }
 );
 
-it.each(['restore', 'review', 'partial'])(
+it.each(['restore', 'review', 'delayed restore', 'partial'])(
   'keeps refused sends out of mixed batch recovery during %s',
   async (mode) => {
     const [a, b, c] = PLAYER_IDS;
@@ -4063,12 +4063,31 @@ it.each(['restore', 'review', 'partial'])(
           }) as never)
         : backend(name, args)
     );
+    let release: (() => void) | undefined;
+    const acknowledge = vi.spyOn(cashierJournal, 'clearDurableCashierTransfer').mockClear();
+    if (mode === 'delayed restore') {
+      const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+        const result = original(name, args);
+        if (name !== 'fn_cashier_browser_recovery_reserve') return result;
+        return new Promise((resolve) => {
+          release = () => resolve(result);
+        }) as never;
+      });
+    }
     mountCashier();
     await synchronized();
     if (mode !== 'restore') {
       const button = await screen.findByRole('button', { name: 'Review And Retry' });
+      if (mode === 'delayed restore') await waitFor(() => expect(release).toBeDefined());
       available = true;
       fireEvent.click(button);
+      if (mode === 'delayed restore') {
+        await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+        const earlyAcknowledgements = acknowledge.mock.calls.length;
+        await act(async () => release!());
+        expect(earlyAcknowledgements).toBe(0);
+      }
     }
     if (mode === 'partial') {
       const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
@@ -4083,11 +4102,16 @@ it.each(['restore', 'review', 'partial'])(
       expect(toastMocks.success).not.toHaveBeenCalledWith(
         expect.stringMatching(/receipt.*confirmed/i)
       );
-      if (mode === 'review') {
+      if (mode === 'review' || mode === 'delayed restore') {
+        expect(durableRows.size).toBe(0);
+        expect(acknowledge).toHaveBeenCalledWith(
+          expect.objectContaining({ submissionId: saved.submissionId })
+        );
         const receipt = await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
         expect(receipt).toHaveTextContent('Confirmed Total: 10 Chips');
         expect(receipt).toHaveTextContent('1 Refused');
       }
     }
+    acknowledge.mockRestore();
   }
 );

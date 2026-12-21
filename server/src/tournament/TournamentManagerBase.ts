@@ -6365,6 +6365,90 @@ export abstract class TournamentManagerBase {
    * table has always been representable, it was simply never in the list.
    */
   protected prefetchRosterOnNextBoardRead = false;
+  protected useBalancerBoardRpc: boolean = !process.env.VITEST;
+  private static balancerBoardRpcUnavailableUntilMs = 0;
+  private static readonly BALANCER_BOARD_RPC_RETRY_MS = 60_000;
+
+  private async tryReadBalancerBoardViaRpc(
+    lifecycle: ReturnType<TournamentManagerBase['captureLifecycleToken']>,
+    capturedEpoch: number,
+    capturedAtMs: number
+  ): Promise<string[] | null | 'fallback'> {
+    if (typeof supabase.rpc !== 'function') return 'fallback';
+    try {
+      const { data, error } = await supabase.rpc('fn_ca_read_tournament_balancer_board', {
+        p_tournament_id: this.tournamentId,
+      });
+      if (lifecycle && !this.lifecycleIsCurrent(lifecycle)) return null;
+      if (error) {
+        const code = String((error as { code?: unknown }).code ?? '');
+        if (code === 'PGRST202' || code === '42883') {
+          TournamentManagerBase.balancerBoardRpcUnavailableUntilMs =
+            Date.now() + TournamentManagerBase.BALANCER_BOARD_RPC_RETRY_MS;
+        }
+        return 'fallback';
+      }
+      const board = data as {
+        ok?: unknown;
+        truncated?: unknown;
+        tables?: unknown;
+        seats?: unknown;
+        roster?: unknown;
+      } | null;
+      if (
+        !board ||
+        typeof board !== 'object' ||
+        board.ok !== true ||
+        board.truncated === true ||
+        !Array.isArray(board.tables) ||
+        !Array.isArray(board.seats) ||
+        !Array.isArray(board.roster)
+      ) {
+        return 'fallback';
+      }
+      const liveTables = board.tables as Array<{ id?: string; max_players?: number | null }>;
+      const ids = liveTables.map((t) => String(t.id ?? '')).filter(Boolean);
+      if (ids.length === 0) return [];
+      const seats = board.seats as Array<{
+        table_id?: string;
+        user_id?: string;
+        stack?: number | null;
+        seat_number?: number | null;
+      }>;
+      const holding = new Set(seats.map((s) => String(s.table_id ?? '')).filter(Boolean));
+      if (
+        this.balanceBoardEpoch === capturedEpoch &&
+        seats.every((s) => typeof s.user_id === 'string' && s.user_id.length > 0)
+      ) {
+        const tablesById = new Map<string, { id: string; max_players: number | null }>();
+        for (const row of liveTables) {
+          if (row.id) tablesById.set(row.id, { id: row.id, max_players: row.max_players ?? null });
+        }
+        this.lastLiveBoardPrefetch = {
+          epoch: capturedEpoch,
+          capturedAtMs,
+          tablesById,
+          seats: seats.map((s) => ({
+            table_id: String(s.table_id),
+            user_id: String(s.user_id),
+            stack: s.stack === null || s.stack === undefined ? null : Number(s.stack),
+            seat_number:
+              s.seat_number === null || s.seat_number === undefined ? null : Number(s.seat_number),
+          })),
+          roster: (
+            board.roster as Array<{ table_id?: string | null; seat_number?: number | null }>
+          ).map((r) => ({
+            table_id: r.table_id ?? null,
+            seat_number:
+              r.seat_number === null || r.seat_number === undefined ? null : Number(r.seat_number),
+          })),
+        };
+      }
+      return ids.filter((id) => holding.has(id));
+    } catch {
+      return 'fallback';
+    }
+  }
 
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
@@ -6376,6 +6460,14 @@ export abstract class TournamentManagerBase {
     const capturedEpoch = this.balanceBoardEpoch;
     const capturedAtMs = Date.now();
     this.lastLiveBoardPrefetch = null;
+    if (
+      withRoster &&
+      this.useBalancerBoardRpc &&
+      Date.now() >= TournamentManagerBase.balancerBoardRpcUnavailableUntilMs
+    ) {
+      const rpcIds = await this.tryReadBalancerBoardViaRpc(lifecycle, capturedEpoch, capturedAtMs);
+      if (rpcIds !== 'fallback') return rpcIds;
+    }
     const options = (label: string) => ({
       label,
       shouldContinue: () => this.lifecycleIsCurrent(lifecycle),

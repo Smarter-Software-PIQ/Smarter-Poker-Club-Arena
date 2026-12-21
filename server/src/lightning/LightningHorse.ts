@@ -510,6 +510,32 @@ export function lightningHorseThinkTimeMs(input: {
 }
 
 /**
+ * Empty-pool think-time throttle (2026-12-21): when a Lightning hand has zero
+ * human participants AND zero human spectators (neither in a player room nor on
+ * any public anchor table), scale ordinary Horse turn think time gently to cut
+ * background CPU/DB hand churn while remaining strictly below the turn clock.
+ * Fast-fold reaction times are untouched; any hand with a human player or human
+ * spectator is byte-identical.
+ */
+export const LIGHTNING_EMPTY_POOL_THINK_SCALE = 1.65;
+export const LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS = 3_000;
+
+export function lightningEmptyPoolThinkTimeMs(input: {
+  baseThinkMs: number;
+  actionTimeMs: number;
+  workerFallback: boolean;
+  emptyPool: boolean;
+}): number {
+  if (!input.emptyPool || input.workerFallback) return input.baseThinkMs;
+  const scaled = Math.round(input.baseThinkMs * LIGHTNING_EMPTY_POOL_THINK_SCALE);
+  const safeCeiling = Math.max(
+    input.baseThinkMs,
+    input.actionTimeMs - LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS
+  );
+  return Math.min(scaled, safeCeiling);
+}
+
+/**
  * The physical engine's commit-side shaping of a horse's answer, unchanged
  * except that a Lightning hand has no table commitment cap: aliases, AoF,
  * check/call by what is owed, a fold with nothing owed is a check, a sized

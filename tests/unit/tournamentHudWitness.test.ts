@@ -450,14 +450,26 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
   });
   it('reads only imminent final seats and never turns a refused read into an empty board', async () => {
     vi.useFakeTimers();
+    const now = Date.parse('2026-12-21T15:50:18.104Z');
     vi.setSystemTime(now);
+    const schedule = {
+      timeZone: 'America/Chicago',
+      frequency: 'three-hourly',
+      policyId: 'three-hourly-01Gw7aDs',
+      startHour: 4,
+      startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+      startMinute: 0,
+      durationMs: 300_000,
+      hourlyCashFreeze: false,
+    };
+    const latest = Date.parse('2026-12-21T15:58:00Z') - now - 90_000;
     const email = 'ca-customization-cert-postdeploy-start@example.invalid';
     vi.stubEnv('SP_EMAIL', email);
     vi.stubEnv('SP_PASS', 'local-fixture-only');
     vi.stubEnv('SUPABASE_URL', 'https://hud-start.example.invalid');
     vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'local-fixture-public-key');
     const queries: URLSearchParams[] = [];
-    const starts = [240_000, null, 960_001];
+    const starts = [240_000, null, 960_001, 566_411, latest, latest - 1, 1, 1, 1];
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       if (url.pathname === '/auth/v1/token')
@@ -478,8 +490,10 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
     let reader: Awaited<ReturnType<typeof createHudClockReader>> | undefined;
     try {
       reader = await createHudClockReader();
-      expect(await reader.nextStartLeadMs('sng', ['club', 'union'])).toBe(240_000);
-      expect(await reader.nextStartLeadMs('spin', ['club', 'union'])).toBe(0);
+      expect(await reader.nextStartLeadMs('sng', ['club', 'union'], schedule, 90_000)).toBe(
+        240_000
+      );
+      expect(await reader.nextStartLeadMs('spin', ['club', 'union'], schedule, 90_000)).toBe(0);
       for (const [i, query] of queries.entries()) {
         expect(Object.fromEntries(query)).toMatchObject({
           select: 'start_time',
@@ -496,8 +510,21 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
           'lte.' + new Date(now + (i ? 16 : 6) * 60_000).toISOString(),
         ]);
       }
-      await expect(reader.nextStartLeadMs('spin', ['club'])).rejects.toThrow('Invalid natural');
-      await expect(reader.nextStartLeadMs('sng', ['club'])).rejects.toThrow('Cannot read natural');
+      await expect(reader.nextStartLeadMs('spin', ['club'], schedule, 90_000)).rejects.toThrow(
+        'Invalid natural'
+      );
+      // 50829754284 waited into last_hand for a 15:59:44.515Z Spin.
+      const spin = (clock: unknown, reserve = 90_000) =>
+        reader!.nextStartLeadMs('spin', ['club'], clock, reserve);
+      expect(await spin(schedule)).toBe(0);
+      expect(await spin(schedule)).toBe(0);
+      expect(await spin(schedule)).toBe(latest - 1);
+      await expect(spin(undefined)).rejects.toThrow(/schedule/);
+      await expect(spin({ ...schedule, policyId: 'unknown' })).rejects.toThrow(/schedule/);
+      await expect(spin(schedule, 0)).rejects.toThrow(/budget/);
+      await expect(reader.nextStartLeadMs('sng', ['club'], schedule, 90_000)).rejects.toThrow(
+        'Cannot read natural'
+      );
     } finally {
       await reader?.close();
       vi.useRealTimers();

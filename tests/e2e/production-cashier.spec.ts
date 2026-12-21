@@ -856,6 +856,48 @@ test.describe('Production Cashier Certification', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(agentWallet).toBeFocused();
+
+    for (const width of [393, 1280]) {
+      await page.setViewportSize({ width, height: 852 });
+      for (const [label, title] of [
+        ['Player Wallet', 'Player Wallet'],
+        ['Club Balance', 'Club Bank'],
+        ['Agent Wallet', 'Agent Wallet'],
+        ['Promo Wallet', 'Promo Wallet'],
+        ['Diamond Wallet', 'Diamond Wallet'],
+      ]) {
+        const launcher = balances.getByRole('button', { name: `Open ${label}`, exact: true });
+        // Staff roles can open these drawers only when they hold the corresponding wallet.
+        if (label === 'Player Wallet' && !(await launcher.count())) continue;
+        await launcher.click();
+        const wallet = page.getByRole('dialog', { name: new RegExp(`^${title}( Cashier)?$`, 'i') });
+        await expect(wallet.getByRole('heading', { name: title, exact: true })).toBeVisible();
+        const shell = wallet.locator('[data-console-skin="smarterdesign"]');
+        await expect(shell).toHaveCSS('border-image-source', /chrome-case\.webp/);
+        const close = wallet.getByTestId('sc-close');
+        const target = await close.boundingBox();
+        expect(target?.width).toBeGreaterThanOrEqual(44);
+        expect(target?.height).toBeGreaterThanOrEqual(44);
+        const body = shell.locator('.sc__body');
+        expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        if (label === 'Diamond Wallet') {
+          await wallet.getByRole('button', { name: 'Earned', exact: true }).click();
+          await expect(wallet.getByRole('button', { name: 'Earned', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+          );
+          await wallet.getByRole('button', { name: 'All', exact: true }).click();
+          await wallet.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
+          await expect(page.getByRole('dialog', { name: 'Send Diamonds' })).toBeVisible();
+          await page.keyboard.press('Escape');
+          await expect(wallet.getByRole('button', { name: 'Send Diamonds' })).toBeFocused();
+        }
+        await close.click();
+        await expect(wallet).toBeHidden();
+        await expect(launcher).toBeFocused();
+      }
+    }
+    await page.setViewportSize({ width: 393, height: 852 });
     // Dan 2026-12-10: tickets are found on the top row with their own count,
     // never only inside the collapsed tools drawer.
     const ticketsKey = actions.getByRole('button', {
@@ -1420,7 +1462,7 @@ test.describe('Production Cashier Certification', () => {
     expect(money.club_promo_wallet).not.toBeNull();
     const expectedPromo = Number(money.club_promo_wallet);
     expect(Number.isFinite(expectedPromo)).toBe(true);
-    const promoDialog = page.getByRole('dialog', { name: 'PROMO WALLET Cashier', exact: true });
+    const promoDialog = page.getByRole('dialog', { name: 'Promo Wallet Cashier', exact: true });
     const promoFigure = promoDialog.locator('.cbc-bank strong');
     const printedPromo = expectedPromo.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -1461,7 +1503,7 @@ test.describe('Production Cashier Certification', () => {
     const ownNumber = String(ownRows[0].player_number || '');
     expect(typeof ownName === 'string' && ownName.trim().length > 0).toBe(true);
     expect(ownNumber).toMatch(/^\d+$/);
-    const agentDialog = page.getByRole('dialog', { name: 'AGENT WALLET Cashier', exact: true });
+    const agentDialog = page.getByRole('dialog', { name: 'Agent Wallet Cashier', exact: true });
     await agentDialog.getByRole('tab', { name: 'Claim Back', exact: true }).click();
     const ownWalletRead = page.waitForResponse(
       (response) =>

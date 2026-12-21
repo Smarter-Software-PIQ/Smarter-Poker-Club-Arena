@@ -199,6 +199,28 @@
       "kind": "twin-event",
       "via": "World Hub deploy error poll resolved twin"
     },
+    "worldhub.auth-anomaly": {
+      "kind": "informational",
+      "since": "2026-12-21 (VIP money-integrity & cross-repo alert-resolution audit)",
+      "reason": "World Hub hourly security anomaly burst summary; reviewed per episode in operational_alert_events"
+    },
+    "worldhub.cron-health": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/cronFailureAlerts.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.csp-report": {
+      "kind": "informational",
+      "since": "2026-12-21 (VIP money-integrity & cross-repo alert-resolution audit)",
+      "reason": "World Hub CSP violation episode spike summary; reviewed per episode in operational_alert_events"
+    },
+    "worldhub.deploy-monitor": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/deploy-monitor.js resolved twin (resolves_event_ids)"
+    },
+    "worldhub.hetzner-silence": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/hetznerSilence.mjs resolved twin (resolves_event_ids)"
+    },
     "worldhub.provider-account-watch": {
       "kind": "in-function",
       "resolvers": ["fn_provider_account_observe"],
@@ -208,6 +230,22 @@
     "worldhub.push-health": {
       "kind": "twin-event",
       "via": "World Hub push-health resolved twin"
+    },
+    "worldhub.scheduled-job-watch": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/scheduledJobWatch.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.stripe-webhook": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/store/vipPromoAwards.mjs resolvePaidVipWebhookAlerts and smarter_private.vip_resolve_paid_invoice_alert (:resolved twin + resolves_event_ids when paid VIP invoice settles)"
+    },
+    "worldhub.text-channel": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/ops/textChannel.mjs resolved twin (resolves_event_ids)"
+    },
+    "worldhub.trivia-money-watch": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/trivia/moneyWatch.mjs resolved twin (resolves_event_ids)"
     },
     "worldhub.trivia-questions": {
       "kind": "twin-event",
