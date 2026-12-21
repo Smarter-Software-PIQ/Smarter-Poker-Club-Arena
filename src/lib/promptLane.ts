@@ -19,7 +19,7 @@
  *
  *   SOFT ASKS take turns, in SOFT_ASK_ORDER, and only while no gate holds:
  *   the daily bonus sheet, then the analytics question, then notifications,
- *   then the staff two-factor enrolment prompt. One at a time. The ask on
+ *   the staff two-factor enrolment prompt and the poker tutorial. One at a time. The ask on
  *   screen keeps its turn until it is answered - a later ask never pushes it
  *   off - and a gate that appears mid-way hides it until the gate is answered.
  *
@@ -37,7 +37,13 @@ import { useEffect, useSyncExternalStore } from 'react';
 export type PromptGate = 'terms' | 'age' | 'welcome' | 'profile' | 'notice';
 
 /** The order soft asks are shown in when more than one is waiting. */
-export const SOFT_ASK_ORDER = ['daily-bonus', 'analytics-consent', 'push', 'staff-2fa'] as const;
+export const SOFT_ASK_ORDER = [
+  'daily-bonus',
+  'analytics-consent',
+  'push',
+  'staff-2fa',
+  'poker-tutorial',
+] as const;
 export type SoftAsk = (typeof SOFT_ASK_ORDER)[number];
 
 /* Counted, not flags: a host can mount the same prompt twice in passing (the

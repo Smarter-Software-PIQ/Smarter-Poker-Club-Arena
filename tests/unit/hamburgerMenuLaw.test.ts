@@ -232,13 +232,17 @@ describe('7. Sign Up For VIP is the top setting for every player who is not a me
      tests/the-vip-signup-row-reads-one-server-decision.law.test.ts. */
   const PLATE = read('src/components/vip/VipSignupPlate.tsx');
 
-  it('renders the plate above Table Studio and every other row in the drawer', () => {
+  it('puts Watch Tutorial in the header, with VIP still above Table Studio and all settings', () => {
     const railAt = MENU.indexOf('className={styles.utilityRail}');
     const vipAt = MENU.indexOf('<VipSignupPlate');
     const studioAt = MENU.indexOf('aria-label="Open Table Studio"');
     const profileAt = MENU.indexOf('className={styles.profilePlate}');
     expect(railAt).toBeGreaterThan(-1);
-    expect(vipAt).toBeGreaterThan(railAt);
+    const tutorialAt = MENU.indexOf('aria-label="Watch Tutorial"');
+    expect(tutorialAt).toBeGreaterThan(railAt);
+    expect(vipAt).toBeGreaterThan(tutorialAt);
+    expect(MENU).toContain('<PokerTutorial');
+    expect(MENU).toContain('With Geeves');
     expect(studioAt).toBeGreaterThan(vipAt);
     expect(profileAt).toBeGreaterThan(vipAt);
     expect(MENU.slice(railAt, vipAt)).not.toContain('className={styles.navItem}');

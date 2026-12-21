@@ -2,6 +2,26 @@
   "version": 1,
   "about": "Production-only browser specs (run only by post-deploy-e2e.yml, never before merge) and the pre-merge guards of each contract they assert. scripts/ci/production-spec-guards.mjs reads this; tests/production-only-specs-have-pre-merge-guards.law.test.ts keeps it true.",
   "specs": {
+    "tests/e2e/club-lobby.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "Watch Tutorial replays without admission, and the lobby opens the current club's promotions",
+          "sources": [
+            "src/components/navigation/HamburgerMenu.tsx",
+            "src/components/navigation/PokerTutorial.tsx",
+            "src/components/home/PendingInviteForward.tsx",
+            "src/lib/promptLane.ts",
+            "src/lib/pokerTutorial.ts",
+            "src/pages/ClubHomePage.tsx"
+          ],
+          "guards": [
+            "tests/unit/pokerTutorial.test.tsx",
+            "tests/unit/hamburgerMenuLaw.test.ts",
+            "tests/trivia-live-banner-and-club-freeroll.test.tsx"
+          ]
+        }
+      ]
+    },
     "tests/e2e/production-customization-realtime.spec.ts": {
       "contracts": [
         {
@@ -67,7 +87,6 @@
   "unmapped": [
     "tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts",
     "tests/e2e/club-data-deep.spec.ts",
-    "tests/e2e/club-lobby.spec.ts",
     "tests/e2e/daily-challenges-accessibility-responsive.spec.ts",
     "tests/e2e/daily-missions-database-settlement.spec.ts",
     "tests/e2e/diamond-arena-route.spec.ts",
