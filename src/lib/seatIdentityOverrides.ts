@@ -137,6 +137,8 @@ export interface SeatIdentityOverrides {
    * touches anything but the three identity fields.
    */
   apply<T extends SeatLike | null>(players: readonly T[]): T[];
+  /** Partial seat reads do not prove an engine re-read or a departure. */
+  bootstrap<T extends SeatLike | null>(players: readonly T[]): T[];
   /** How many players currently carry an override (for tests and telemetry). */
   size(): number;
   /** Forget everything - table change, unmount. */
@@ -149,8 +151,13 @@ export function createSeatIdentityOverrides(): SeatIdentityOverrides {
 
   return {
     record(change, existing) {
-      const identity = mergeSeatIdentity(existing, change);
       const engineSaw = engineSeen.get(change.userId);
+      // A second event can arrive while the first paint is still queued.
+      // Use the latest delivered identity, including explicit removals.
+      const identity = mergeSeatIdentity(
+        overrides.get(change.userId)?.identity ?? engineSaw ?? existing,
+        change
+      );
       // The engine already publishes exactly this. Nothing to hold.
       if (engineSaw && sameIdentity(engineSaw, identity)) {
         overrides.delete(change.userId);
@@ -189,6 +196,14 @@ export function createSeatIdentityOverrides(): SeatIdentityOverrides {
       for (const id of Array.from(overrides.keys())) if (!seated.has(id)) overrides.delete(id);
       for (const id of Array.from(engineSeen.keys())) if (!seated.has(id)) engineSeen.delete(id);
       return out;
+    },
+
+    bootstrap(players) {
+      return players.map((player) => {
+        if (!player) return player;
+        const held = overrides.get(player.id);
+        return held ? { ...player, ...held.identity } : player;
+      });
     },
 
     size() {

@@ -69,6 +69,27 @@ import {
 const tableArtFixture = (name: string) =>
   resolve(process.cwd(), 'tests/e2e/fixtures/table-art', name);
 
+// Executed inside the browser after mounting the real table.
+async function settleFiniteCardLayout() {
+  const pending = () =>
+    document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          (animation.playState === 'running' || animation.pending) &&
+          !(animation as CSSAnimation).animationName?.startsWith('spTimer') &&
+          animation.effect?.getComputedTiming().iterations !== Infinity
+      );
+  for (let phase = 0; phase < 3; phase++) {
+    await Promise.all(pending().map((animation) => animation.finished.catch(() => {})));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    if (!pending().length) return;
+  }
+  throw new Error('Finite Card Layout Animation Did Not Settle');
+}
+
 /* process.cwd(), not __dirname: importing the .mjs harness puts this file in ES
    module scope, where __dirname does not exist. hero-card-row.spec.ts resolves
    the same way, and Playwright runs from the project root. */
@@ -1166,25 +1187,7 @@ for (const [width, heightOverride] of occupiedViewports)
         // Metadata can legitimately start the existing reveal-size transition.
         // Observe its actual completion after artwork placement; never measure
         // an intermediate card width or suppress an owed animation.
-        await page.evaluate(async () => {
-          const pending = () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  (animation.playState === 'running' || animation.pending) &&
-                  !(animation as CSSAnimation).animationName?.startsWith('spTimer') &&
-                  animation.effect?.getComputedTiming().iterations !== Infinity
-              );
-          for (let phase = 0; phase < 3; phase++) {
-            await Promise.all(pending().map((animation) => animation.finished.catch(() => {})));
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-            );
-            if (!pending().length) return;
-          }
-          throw new Error('Finite Card Layout Animation Did Not Settle');
-        });
+        await page.evaluate(settleFiniteCardLayout);
         const art = await page.locator('.seat:not(.seat--empty)').evaluateAll((seats) =>
           seats.map((seat) => ({
             hero: seat.classList.contains('seat--hero'),
@@ -7273,6 +7276,9 @@ test.describe('cold scaled phone full ring and dealer geometry', () => {
                 requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
               );
             });
+            // Two frames can land mid-deal and partway through the
+            // action panel's 12px entrance. Compare the actual resting edges.
+            await page.evaluate(settleFiniteCardLayout);
             const measure = () =>
               page.evaluate(() => {
                 const box = (selector: string) =>

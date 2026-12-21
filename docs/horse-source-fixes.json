@@ -13,7 +13,8 @@
         "server/src/engine/HorseOmahaFacingBetEvShownField.ts",
         "server/src/engine/HorsePlo6FacingBetPricedV2.ts",
         "server/src/engine/HorsePlo6MultiwayTurnField.ts",
-        "server/src/engine/HorsePlo6RiverDefence.ts"
+        "server/src/engine/HorsePlo6RiverDefence.ts",
+        "server/src/engine/HorsePlo6RiverShownRange.ts"
       ],
       "options": [
         "omahaFlopFacingBetEv",
@@ -24,7 +25,7 @@
         "plo6FacingBetIsPriced",
         "plo6FacingBetIsPricedV2"
       ],
-      "why": "The multiway field of the five Omaha joint samplers was drawn with the bettor's golden-ratio walk (docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md). The seven options are the ones that pass a field to those samplers (walk23's counting replay: with them forced on, 10,127 of 37,758 multiway decisions draw a field; with the live rows 0). Every grade of them was taken on the shared walk."
+      "why": "The multiway field of the five Omaha joint samplers was drawn with the bettor's golden-ratio walk (docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md). The seven options are the ones that pass a field to those samplers (walk23's counting replay: with them forced on, 10,127 of 37,758 multiway decisions draw a field; with the live rows 0). Every grade of them was taken on the shared walk. The sixth reader, HorsePlo6RiverShownRange (#13843), was added after the fix and had no earlier grade to invalidate."
     }
   ]
 }
