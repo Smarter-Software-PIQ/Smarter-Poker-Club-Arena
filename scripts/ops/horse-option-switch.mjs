@@ -71,6 +71,7 @@ import {
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
 import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
+import { SOURCE_FIXES_FILE, gradePredatesFixReason, parseSourceFixes } from './horse-source-fix-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -260,6 +261,23 @@ function resolveAuthorityEvidence(flags, readFileBuffer) {
   } catch {
     return 'unreadable';
   }
+}
+
+/** check 11b: { reason } (null = the option's grade is not older than any recorded fix to its code) or { unreadable }. */
+export function resolveSourceFix(option, readFile) {
+  let fixes;
+  try {
+    fixes = parseSourceFixes(readFile(SOURCE_FIXES_FILE));
+  } catch (e) {
+    return { reason: null, unreadable: `${SOURCE_FIXES_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): grades were not checked against recorded source fixes` };
+  }
+  let doc = '';
+  try {
+    doc = readFile(`docs/horse-option-authority.d/${option}.md`);
+  } catch {
+    doc = '';
+  }
+  return { reason: gradePredatesFixReason(option, doc, fixes) };
 }
 
 function resolveEvidenceSha(flags, readFileBuffer) {
@@ -486,6 +504,7 @@ async function runPreflightCore(option, targetState, flags, deps) {
     authorityEvidence,
     whitelistStates,
     perOptionStageCounters,
+    sourceFix: safeState === 'off' ? null : resolveSourceFix(safeOpt, deps.readFile),
   });
 
   return {

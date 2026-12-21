@@ -438,7 +438,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
       }),
       calibration: allCalibrated,
     });
-    expect(rc).toBe(1);
+    expect(rc).toBe(11);
     expect(out.join('\n')).toMatch(/\| optR \|.*ROLLBACK-CANDIDATE/);
   });
   it('values a replay layer decision with the same code, live arm OFF counted as minus', () => {

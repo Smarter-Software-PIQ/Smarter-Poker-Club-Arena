@@ -136,6 +136,11 @@ const tally = {
   heldBehind: 0,
   /** The most hands held at once since this process started. */
   heldPeak: 0,
+  /**
+   * Horse decisions of written hands that the row could not keep (its cut marker, horseDecisionRecordsThatFit: past
+   * the 400th, or past the table's 65,536-byte check). The hand itself is written; these decisions are not in it.
+   */
+  decisionsCut: 0,
   /** Hands LOST, by cause. The only fields that count a hand with no record. */
   lostOverflow: 0,
   lostRefused: 0,
@@ -446,7 +451,9 @@ async function send(item: Held): Promise<number> {
     if (error) throw error;
     if (mine !== generation) return 0;
     tally.handsWritten += 1;
-    tally.decisionsWritten += row.decisions.length;
+    for (const d of row.decisions)
+      if ('cut' in d) tally.decisionsCut += d.cut;
+      else tally.decisionsWritten += 1;
     if (item.late) tally.handsWrittenLate += 1;
     // The database answered a write sent after the last rest step: the stall is over.
     if (sentUnder === stall) {
