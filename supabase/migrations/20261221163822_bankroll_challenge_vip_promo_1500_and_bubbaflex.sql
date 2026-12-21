@@ -974,6 +974,13 @@ BEGIN
             CASE WHEN v_clean THEN NULL ELSE 'chips_before_signup_bonus' END,
             CASE WHEN v_clean THEN NULL ELSE clock_timestamp() END)
     ON CONFLICT (user_id) DO NOTHING;
+  ELSIF COALESCE(v_had_active_challenge, false) THEN
+    UPDATE public.ca_bankroll_challenge_entries
+       SET target_amount = 1500,
+           updated_at = clock_timestamp()
+     WHERE user_id = p_user_id
+       AND status = 'active'
+       AND target_amount < 1500;
   END IF;
 
   BEGIN
