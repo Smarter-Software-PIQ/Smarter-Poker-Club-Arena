@@ -3977,3 +3977,84 @@ it.each(['aged', 'closed mirror', 'lost close reply'])(
     );
   }
 );
+
+it.each(['restore', 'review', 'partial'])(
+  'keeps refused sends out of mixed batch recovery during %s',
+  async (mode) => {
+    const [a, b, c] = PLAYER_IDS;
+    const opIds = {
+      [a]: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      [b]: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+      [c]: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+    };
+    const targetIds = mode === 'partial' ? [a, b, c] : [a, b];
+    const saved = {
+      ...priorTicket,
+      kind: 'send' as const,
+      source: 'agent_wallet' as const,
+      targetIds,
+      opIds: Object.fromEntries(targetIds.map((id) => [id, opIds[id]])),
+      destinations: Object.fromEntries(targetIds.map((id) => [id, 'player_wallet' as const])),
+      targetAmounts: Object.fromEntries(targetIds.map((id) => [id, 10])),
+      failures: targetIds.map((userId) => ({ userId, name: 'Player', message: 'Unknown' })),
+      createdAt: Date.now(),
+    };
+    expect(writeCashierTransferRecovery(saved)).toBe(true);
+    state.roster = [player(2, 100)];
+    let available = mode === 'restore';
+    const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+      name === 'fn_cashier_recovery_receipts'
+        ? (Promise.resolve({
+            data: {
+              tickets: [],
+              operations: available
+                ? [
+                    {
+                      operation_id: opIds[a],
+                      receipt: { success: true, transaction_id: 'actual' },
+                    },
+                    {
+                      operation_id: opIds[b],
+                      receipt: {
+                        op_id: opIds[b],
+                        success: false,
+                        closed_without_send: true,
+                        refused: true,
+                      },
+                    },
+                  ]
+                : [],
+            },
+            error: null,
+          }) as never)
+        : backend(name, args)
+    );
+    mountCashier();
+    await synchronized();
+    if (mode !== 'restore') {
+      const button = await screen.findByRole('button', { name: 'Review And Retry' });
+      available = true;
+      fireEvent.click(button);
+    }
+    if (mode === 'partial') {
+      const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+      fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+      await waitFor(() => expect(batchWrites()).toHaveLength(1));
+      expect(
+        state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')?.args.p_items
+      ).toEqual([expect.objectContaining({ user_id: c, op_id: opIds[c] })]);
+    } else {
+      await waitFor(() => expect(readCashierTransferRecoveries(USER_ID, CLUB_A)).toHaveLength(0));
+      expect(batchWrites()).toHaveLength(0);
+      expect(toastMocks.success).not.toHaveBeenCalledWith(
+        expect.stringMatching(/receipt.*confirmed/i)
+      );
+      if (mode === 'review') {
+        const receipt = await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+        expect(receipt).toHaveTextContent('Confirmed Total: 10 Chips');
+        expect(receipt).toHaveTextContent('1 Refused');
+      }
+    }
+  }
+);

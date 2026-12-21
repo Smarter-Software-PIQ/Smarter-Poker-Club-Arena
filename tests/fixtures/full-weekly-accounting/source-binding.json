@@ -1,4 +1,15 @@
 {
+  "cashierRefusalReceiptAudit20261220": {
+    "reason": "Review of final send refusals. The dashboard test now separates read-only receipt lookup from payments. Deferred response, remount, malformed success, double click and original operation key assertions remain. It also checks a single receipt read of the same key.",
+    "verification": "Both dashboard flows and canonical wallet paths passed in 30 focused cases.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "previousSHA256": "10a6ac5cd00135fe4d6466c17a8508d6d5901fadf6ff5ce8591f66d94391221b",
+        "currentSHA256": "ca3aba71ebd2d303863c9b9e0adbd165c7d967474e7dc9630e1e66ab3b881f69"
+      }
+    ]
+  },
   "cashierStatementToolEntry20261124": {
     "reason": "The club cashier now has one view. Both weekly statement checks open Requests, Tickets And Tools when collapsed and then select the existing Settlement Record tab.",
     "verification": "Reviewed both changed selectors. The authorized weekly funding, club payments, retained chips, failed reads and club-switch isolation assertions are preserved. The focused Cashier checks passed."
@@ -352,7 +363,7 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "10a6ac5cd00135fe4d6466c17a8508d6d5901fadf6ff5ce8591f66d94391221b",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "ca3aba71ebd2d303863c9b9e0adbd165c7d967474e7dc9630e1e66ab3b881f69",
     "tests/unit/CashoutRequestModal.test.tsx": "4fb4bf2887dfea6aa387de9dea9af3d8f33cf79a1864ae0c8af42e46190c321d",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",

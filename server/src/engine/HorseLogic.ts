@@ -291,6 +291,7 @@ import {
   plo6RiverFacingVerdict,
   type Plo6RiverFacingVerdict,
 } from './HorsePlo6RiverFacingComposition.js';
+import { plo6ShownVerdict, type Plo6ShownVerdict } from './HorsePlo6RiverShownRange.js';
 import { plo6RiverBluffV2Rule } from './HorsePlo6RiverBluffV2.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
@@ -14580,6 +14581,88 @@ function plo6RiverFacingBetIsCompositionPricedRule(
   return decision;
 }
 
+let plo6ShownMemo: {
+  player: SeatPlayer;
+  gs: HorseGameStateV2;
+  cards: string;
+  answer: Plo6ShownVerdict | null;
+} | null = null;
+/** The plo6RiverFacingBetIsPricedOnShownHands verdict at this node (memoized on the node; reads no option). */
+export function plo6ShownVerdictOf(
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): Plo6ShownVerdict | null {
+  const cards = JSON.stringify([
+    player.cards ?? [],
+    gs.communityCards ?? [],
+    gs.toCall ?? null,
+    gs.pot,
+  ]);
+  const memo = plo6ShownMemo;
+  if (memo && memo.player === player && memo.gs === gs && memo.cards === cards) return memo.answer;
+  let answer: Plo6ShownVerdict | null = null;
+  try {
+    answer = plo6ShownVerdict(player, gs);
+  } catch {
+    answer = null;
+  }
+  plo6ShownMemo = { player, gs, cards, answer };
+  return answer;
+}
+
+/**
+ * plo6RiverFacingBetIsPricedOnShownHands (default off; HorsePlo6RiverShownRange.ts, PLO lead-24 plo6river24
+ * 2026-12-20): outermost on the PLO6 cash river facing a wager (heads-up or multiway). The bettor's range is what PLO6
+ * bettors of his wager cell show (PLO6 only, each player counted once, dominated cells refused). A fold becomes the
+ * call when equity - price >= 2 x the error; a call becomes the fold when price - equity >= 2 x the error. A raise is
+ * never made or removed; inside the band, or with no usable cell, the decision stands. Per-hand rule receipt
+ * plo6_river_shown_priced_changed at every change.
+ */
+function plo6RiverFacingBetIsPricedOnShownHandsRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.plo6RiverFacingBetIsPricedOnShownHands !== true) return decision;
+  if (decision.action !== 'fold' && decision.action !== 'call' && decision.action !== 'all_in')
+    return decision;
+  const v = plo6ShownVerdictOf(player, gs);
+  const tele = telemetryOn(opts);
+  if (!v) return decision;
+  const stack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+  const isCall =
+    decision.action === 'call' ||
+    (decision.action === 'all_in' && (player.bet || 0) + stack <= (gs.currentBet || 0) + 0.005);
+  const changed = (out: HorseDecision): HorseDecision => {
+    noteDecisionRuleReceipt(
+      'plo6_river_shown_priced_changed',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: out.action, amount: out.amount ?? null }
+    );
+    return out;
+  };
+  if (decision.action === 'fold') {
+    if (!v.callPriced) return decision;
+    if (tele) noteFire('plo6_river_shown_priced_called');
+    const d: HorseDecision = v.allInCall
+      ? { ...decision, action: 'all_in' }
+      : { ...decision, action: 'call', amount: Math.round(v.paid * 100) / 100 };
+    if (d.action === 'all_in') delete d.amount;
+    delete d.continuationGuard;
+    return changed(d);
+  }
+  if (isCall) {
+    if (!v.foldPriced) return decision;
+    if (tele) noteFire('plo6_river_shown_priced_folded');
+    const d: HorseDecision = { ...decision, action: 'fold' };
+    delete d.amount;
+    delete d.continuationGuard;
+    return changed(d);
+  }
+  return decision;
+}
+
 /** plo6FacingBetIsPricedV2, then plo6FacingBetIsLinePriced outermost (each off: its input unchanged). */
 function plo6FacingBetIsPricedV2ThenLinePriced(
   decision: HorseDecision,
@@ -14587,10 +14670,16 @@ function plo6FacingBetIsPricedV2ThenLinePriced(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
-  // plo6RiverFacingBetIsCompositionPriced (default off) answers outermost of the three
-  return plo6RiverFacingBetIsCompositionPricedRule(
-    plo6FacingBetIsLinePricedRule(
-      plo6FacingBetIsPricedV2Rule(decision, player, gs, opts),
+  // plo6RiverFacingBetIsCompositionPriced (default off) answers outermost of the three;
+  // plo6RiverFacingBetIsPricedOnShownHands (default off) answers outermost of all four
+  return plo6RiverFacingBetIsPricedOnShownHandsRule(
+    plo6RiverFacingBetIsCompositionPricedRule(
+      plo6FacingBetIsLinePricedRule(
+        plo6FacingBetIsPricedV2Rule(decision, player, gs, opts),
+        player,
+        gs,
+        opts
+      ),
       player,
       gs,
       opts
@@ -14637,6 +14726,25 @@ function pairedBoardFold(
     v86MultiStreetUnblocked: opts.v86MultiStreetUnblocked !== false,
   });
   if (!mustFold) return decision;
+  // plo6RiverFacingBetIsPricedOnShownHands (default off): PLO6 cash river, where the call is priced on what PLO6
+  // bettors of the cell show (equity - price >= 2 x the error) this owner-ruled fold stands aside.
+  if (opts.plo6RiverFacingBetIsPricedOnShownHands === true) {
+    const v = plo6ShownVerdictOf(player, gs);
+    const stackNow = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+    const asCall =
+      decision.action === 'call' ||
+      (decision.action === 'all_in' &&
+        (player.bet || 0) + stackNow <= (gs.currentBet || 0) + 0.005);
+    if (v && v.callPriced && asCall) {
+      if (telemetryOn(opts)) noteFire('plo6_river_shown_priced_paired_fold_not_run');
+      noteDecisionRuleReceipt(
+        'plo6_river_shown_priced_changed',
+        { action: 'fold', amount: null },
+        { action: decision.action, amount: decision.amount ?? null }
+      );
+      return decision;
+    }
+  }
   // plo6RiverFacingBetIsCompositionPriced (default off): PLO6 cash heads-up river, where the call is priced on the
   // measured composition (P(call better) >= 0.75) this owner-ruled fold stands aside (lead ruling 2026-12-08).
   if (opts.plo6RiverFacingBetIsCompositionPriced === true) {
@@ -15423,6 +15531,8 @@ function cashThreeBetSizingSpot(
  * The second successor holdemTournamentReraisedOpenerIsPricedBySize (default OFF, lead-23 reraise22) runs here too:
  * the exact public line only, the re-raise size in the measured range, and it stands aside (the handed answer
  * untouched, whatever it is) where the engine's own 4-bet line is measured to be worth more than the best priced answer.
+ * The third successor holdemTournamentReraisedOpenerIsPricedByHandClass (default OFF, lead-24 rangeclass24) runs here
+ * too: the second's node and answers, priced against per-hand-class ranges (exact opener position, opener-hand association).
  */
 function holdemOpenerReraiseFinal(
   decision: HorseDecision,
@@ -15433,10 +15543,13 @@ function holdemOpenerReraiseFinal(
   // The successor (holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer) prices every answer at the node and fires
   // its own receipts; it takes precedence where both switches are on.
   // The second successor (holdemTournamentReraisedOpenerIsPricedBySize) takes precedence over both and fires its own
-  // receipts.
-  const bySize = opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
-  const every = !bySize && opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
-  if (!bySize && !every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true)
+  // receipts. The third (holdemTournamentReraisedOpenerIsPricedByHandClass) takes precedence over all three and fires
+  // its own receipts.
+  const byClass = opts.holdemTournamentReraisedOpenerIsPricedByHandClass === true;
+  const bySize = !byClass && opts.holdemTournamentReraisedOpenerIsPricedBySize === true;
+  const every =
+    !byClass && !bySize && opts.holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer === true;
+  if (!byClass && !bySize && !every && opts.holdemTournamentOpenerFacingReraiseIsPriced !== true)
     return decision;
   const tele = telemetryOn(opts);
   const out = holdemOpenerReraiseReference(decision, player, gs, opts, {
@@ -15455,6 +15568,33 @@ function holdemOpenerReraiseFinal(
   });
   const orr = openerReraiseOfLastDecision();
   const why = openerReraiseUnpricedOfLastDecision();
+  if (tele && byClass) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'unpriced') noteFire('holdem_reraised_opener_class_unpriced_seen');
+    if (why === 'strong_hand') noteFire('holdem_reraised_opener_class_strong_hand_seen');
+    if (orr) {
+      noteFire('holdem_reraised_opener_class_priced_seen');
+      if (orr.bubble > 1) noteFire('holdem_reraised_opener_class_prize_zone_seen');
+      if (orr.stoodAside === true) noteFire('holdem_reraised_opener_class_stood_aside_seen');
+      else if (!orr.changed) noteFire('holdem_reraised_opener_class_kept_seen');
+      if (orr.changed && (orr.off === 'raise' || orr.off === 'other'))
+        noteFire('holdem_reraised_opener_class_replaced_raise_seen');
+    }
+    if (orr?.changed === true && out !== decision) {
+      if (orr.shape === 'fold') noteFire('holdem_reraised_opener_class_fold');
+      else if (orr.shape === 'call') noteFire('holdem_reraised_opener_class_call');
+      else noteFire('holdem_reraised_opener_class_all_in');
+      noteDecisionRuleReceipt(
+        orr.shape === 'fold'
+          ? 'holdem_reraised_opener_class_fold'
+          : orr.shape === 'call'
+            ? 'holdem_reraised_opener_class_call'
+            : 'holdem_reraised_opener_class_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
   if (tele && bySize) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'unpriced') noteFire('holdem_tournament_reraised_opener_unpriced_seen');
@@ -15507,7 +15647,7 @@ function holdemOpenerReraiseFinal(
       );
     }
   }
-  if (tele && !every && !bySize) {
+  if (tele && !every && !bySize && !byClass) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
     if (why === 'kept_raise') noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
     if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_unpriced_seen');

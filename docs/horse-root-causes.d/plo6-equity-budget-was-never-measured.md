@@ -3,6 +3,7 @@ group: PLO6
 options: [plo6EquityBudgetIsMeasured]
 guards: [aPlo6EquityBudgetIsMeasured.law.test.ts]
 ---
+
 ### plo6EquityBudgetIsMeasured (PR pending, plo6-bluff 2026-12-08)
 
 Owner order 2026-12-08 2:44 PM CST: PLO6 Horse play is audited and improved fully; this supersedes the 2026-11-19 "PLO6 never" notes for this option.
@@ -12,3 +13,4 @@ Owner order 2026-12-08 2:44 PM CST: PLO6 Horse play is audited and improved full
 - Fix: `HorsePlo6EquityBudget.ts` (default OFF): a PLO6 high cash postflop decision runs at equity depth 2.5 through the existing equity-depth bracket of the second look in `HorseLogic.decideCaptured`; the load governor still applies after the multiplier. 2.5 is the largest depth whose measured decision cost stays under the 3x relative-cost law (depth 3 measured p99 3.08). Determinism stays with `horseEstimatesAreSeededPerNode` (already covers PLO6).
 - Guard: `aPlo6EquityBudgetIsMeasured.law.test.ts` (a real PLO6 node draws 2.3-2.5x the option-off Monte Carlo samples and names the option per hand; PLO5, tournaments and preflop are identical; cost < 3x). Proven to fail with the wiring removed (the decision's depth forced to 1): 1 failing test.
 - Gap (open): stream dependence that comes from the class-A dice (the unpriced PLO6 roll tables) is untouched by a budget; it is the river and turn roll lanes' work.
+- Judge (resolved 2026-12-20, plo6river24): the 98 newly wrong of its audited replay are seed flips of mixed decisions (85 of 98 at nodes whose option-off action repeats in under 75% of 40 seeds; 67 are bet/check, none a river facing bet); at 60x they split ON right 36, OFF right 26, indifferent 36. The verdict-only three-seed replay was the wrong judge for a noise-reduction build; the rule for later PLO6 grades is in `plo6-river-facing-bet-family.md`. The option's evidence state is unchanged (it was graded once).
