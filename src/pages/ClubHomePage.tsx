@@ -207,6 +207,7 @@ import { isFixedLimitVariant } from '../lib/bettingStructure';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { resolveClubUUID, resolveClubUUIDSync } from '../utils/clubIdResolver';
 const activeClubHomeTableChannelKeys = new Set<string>();
+let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -1651,9 +1652,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId]);
 
-  const clubHomeMountUidRef = useRef(
-    `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-  );
+  const clubHomeMountUidRef = useRef(0);
+  if (clubHomeMountUidRef.current === 0) {
+    nextClubHomeMountSeq += 1;
+    clubHomeMountUidRef.current = nextClubHomeMountSeq;
+  }
   const clubHomeChannelInstanceRef = useRef(0);
   // ── Realtime subscription: live table updates (player counts, status) ──
   useEffect(() => {
