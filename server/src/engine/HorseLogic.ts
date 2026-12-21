@@ -1290,6 +1290,9 @@ import {
   withIcmTableSharedCache,
   pairwiseBubbleFactor,
   icmBustPaysPlaceOn,
+  icmClocksSharedPerTableOn,
+  icmClocksSharedServeCount,
+  withIcmClocksSharedPerTable,
 } from './IcmModel.js';
 // PROOF OF RECEIPT (Dan 2026-08-26): live decisions stamp the layers that
 // actually executed. Gated on opts.telemetry — league/benchmark/tests never
@@ -4226,6 +4229,49 @@ export function payJumpBubbleFactor(
  */
 let opponentPrizeEquityOn = false;
 const OPPONENT_PRIZE_EQUITY_OPTION = 'holdemTournamentAllInIsPricedOnOpponentPrizeEquity' as const;
+/**
+ * The ICM cache scopes of one decision. holdemTournamentIcmCacheIsTableShared (default OFF) as before; and OPTION
+ * holdemTournamentIcmClocksAreSharedPerTable (icm24, 2026-12-21; default OFF, read `=== true`): in a No Limit Hold'em
+ * tournament decision the prize-pressure Monte Carlo clocks are the table's, not the seat's
+ * (IcmModel.withIcmClocksSharedPerTable). Any other game, cash, or the option unset: fn runs exactly as before.
+ * Per-hand rule receipt here, at the change site: holdem_tournament_icm_clocks_shared_per_table_decided when a shared
+ * population served this decision.
+ */
+function withIcmScopesOfDecision(
+  opts: HorseDecideOpts,
+  gs: HorseGameStateV2,
+  fn: () => HorseDecision
+): HorseDecision {
+  return withIcmTableSharedCache(opts.holdemTournamentIcmCacheIsTableShared === true, () =>
+    withIcmClocksSharedDecision(opts, gs, fn)
+  );
+}
+
+function withIcmClocksSharedDecision(
+  opts: HorseDecideOpts,
+  gs: HorseGameStateV2,
+  fn: () => HorseDecision
+): HorseDecision {
+  if (
+    opts.holdemTournamentIcmClocksAreSharedPerTable !== true ||
+    !isTournamentMode(gs) ||
+    String(gs.gameVariant ?? '').toLowerCase() !== 'nlh'
+  )
+    return fn();
+  const servedBefore = icmClocksSharedServeCount();
+  const decided = withIcmClocksSharedPerTable(true, fn);
+  if (icmClocksSharedServeCount() !== servedBefore && telemetryOn(opts)) {
+    noteFire('holdem_tournament_icm_clocks_shared_per_table_seen');
+    if (decisionRecordIdentity() !== null)
+      noteDecisionRuleReceipt(
+        'holdem_tournament_icm_clocks_shared_per_table_decided',
+        null,
+        decided
+      );
+  }
+  return decided;
+}
+
 export function withOpponentPrizeEquity<T>(on: boolean, fn: () => T): T {
   const previous = opponentPrizeEquityOn;
   opponentPrizeEquityOn = on;
@@ -13157,6 +13203,9 @@ function buildPhase7UtilityInput(
     ...(opts && opts.holdemTournamentIcmCacheIsTableShared === true
       ? { tableSharedIcmCache: true }
       : {}),
+    // holdemTournamentIcmClocksAreSharedPerTable (default OFF): the action estimator is the table's clock population
+    // (withIcmClocksSharedDecision sets the scope for NLH tournament decisions only).
+    ...(icmClocksSharedPerTableOn() ? { clocksSharedPerTable: true as const } : {}),
     // Tournament stacks and awards use whole chips. Model the same button-
     // ordered odd-chip and unmatched-contribution rules as final settlement.
     settlement: {
@@ -28906,7 +28955,7 @@ export class HorseLogic {
     return withOpponentPrizeEquity(
       opts.holdemTournamentAllInIsPricedOnOpponentPrizeEquity === true,
       () =>
-        withIcmTableSharedCache(opts.holdemTournamentIcmCacheIsTableShared === true, () =>
+        withIcmScopesOfDecision(opts, gameState, () =>
           withIcmBustPaysPlace(
             opts.icmBustPaysPlace === true || opts.nashPushFoldIcm === true,
             () => {

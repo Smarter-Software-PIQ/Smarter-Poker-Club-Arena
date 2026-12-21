@@ -211,6 +211,8 @@ import {
   resolveClubUUIDSync,
   resolveKnownClubUUIDSync,
 } from '../utils/clubIdResolver';
+const activeClubHomeTableChannelKeys = new Set<string>();
+let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -1656,6 +1658,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId]);
 
+  const clubHomeMountUidRef = useRef(0);
+  if (clubHomeMountUidRef.current === 0) {
+    nextClubHomeMountSeq += 1;
+    clubHomeMountUidRef.current = nextClubHomeMountSeq;
+  }
   const clubHomeChannelInstanceRef = useRef(0);
   // ── Realtime subscription: live table updates (player counts, status) ──
   useEffect(() => {
@@ -1666,8 +1673,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     let activeChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     clubHomeChannelInstanceRef.current += 1;
     const mountInstanceId = clubHomeChannelInstanceRef.current;
+    const baseChannelKey = `club-tables-${clubId}`;
     const channelKey =
-      mountInstanceId > 1 ? `club-tables-${clubId}-${mountInstanceId}` : `club-tables-${clubId}`;
+      mountInstanceId > 1 || activeClubHomeTableChannelKeys.has(baseChannelKey)
+        ? `${baseChannelKey}-${clubHomeMountUidRef.current}-${mountInstanceId}`
+        : baseChannelKey;
+    activeClubHomeTableChannelKeys.add(channelKey);
     let playingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let occupancyTimer: ReturnType<typeof setInterval> | null = null;
     /* The jackpot feeds are ref-counted per club and per pool, so a table open
@@ -1705,7 +1716,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       stopRealtimeFeeds();
       setWsConnected(false);
       const resolvedId = await resolveClubUUID(clubId);
-      if (!isCurrent()) return;
+      if (!isCurrent() || !resolvedId) return;
       // UNION LAW (Dan 2026-08-20): remember the club the player entered
       // through. Buy-ins draw chips from THIS club and rake is earned for it,
       // so the club context must survive the hop into a union table.
@@ -2219,17 +2230,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     return () => {
       isMounted = false;
+      activeClubHomeTableChannelKeys.delete(channelKey);
       stopRealtimeFeeds();
       // Drop the factory FIRST. Removing the channel while its factory is
       // still registered is an invitation for the health monitor to rebuild
       // the one we are deliberately tearing down.
-      masterBus.removeChannelFactory(`club-tables-${clubId}`);
-      if (mountInstanceId > 1) masterBus.removeChannelFactory(channelKey);
-      if (activeChannel) {
-        if (mountInstanceId > 1) {
-          masterBus.removeRegisteredChannel(channelKey, activeChannel);
-        } else {
+      if (channelKey === `club-tables-${clubId}`) {
+        masterBus.removeChannelFactory(`club-tables-${clubId}`);
+        if (activeChannel) {
           masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
+        }
+      } else {
+        masterBus.removeChannelFactory(channelKey);
+        if (activeChannel) {
+          masterBus.removeRegisteredChannel(channelKey, activeChannel);
         }
       }
     };
@@ -3880,6 +3894,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
         clubId: resolvedId,
         isUnion: Boolean(clubData.is_union),
+        quiet: lobbyPainted,
       });
 
       // From here the authoritative data is in hand; the fast path above must
@@ -4133,17 +4148,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
        later edit cannot accidentally filter the unstamped state. */
     const tables = boardTables;
 
-    /* Advanced Filters apply to the tab they were saved on. On ALL there is no
-       single tab to read, so they do not apply. Fixed-limit has its own explicit
-       Include Limit control and is off by default (owner November 3). */
-    const advType = gameType === 'ALL' ? null : (gameType as FilterGameType);
-    const advSpec = advType && advType !== 'ALL' ? FILTER_SPECS[advType] : undefined;
-    const advValue = advType ? advFilters[advType] : undefined;
+    /* Advanced Filters apply to the active cash tab, including ALL (Dan 2026-12-21).
+       Fixed-limit stays opt-in on ALL unless Include Limit is toggled or the player
+       explicitly selects a fixed-limit game chip in ALL filters. */
+    const advType = gameType as FilterGameType;
+    const advSpec = FILTER_SPECS[advType];
+    const advValue = advFilters[advType];
+    const explicitFixedLimit =
+      gameType === 'ALL' && Boolean(advValue?.games.some((key) => isFixedLimitVariant(key)));
 
     const rows = tables.filter((table) => {
       if (!cashBoardVisible(table as unknown as LobbyTableRow, showEmptyTables)) return false;
       if (gameType !== 'ALL' && cashKind(table) !== gameType) return false;
-      if (!cashVariantVisible(table.game_variant, gameType, includeFixedLimit)) return false;
+      if (
+        !cashVariantVisible(table.game_variant, gameType, includeFixedLimit || explicitFixedLimit)
+      )
+        return false;
 
       if (gameType === 'ALL' && cashStatusFilter === 'RUNNING') {
         const status = String(table.status).toUpperCase();
@@ -4220,7 +4240,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
    * same answer, so it is computed once here rather than twice in the markup.
    */
   const narrowing = useMemo(() => {
-    const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+    const fSpec =
+      gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
     const fVal = advFilters[gameType as FilterGameType];
     const allStatusFiltered = gameType === 'ALL' && allStatusFilter !== 'ALL';
     const filtered =
@@ -4233,7 +4254,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       tabbed: gameType !== 'ALL',
       any: filtered || gameType !== 'ALL' || favoritesOnly,
     };
-  }, [gameType, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
+  }, [gameType, showsCash, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
 
   /**
    * Clear EVERY narrowing at once.
@@ -6206,12 +6227,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     <button
       type="button"
       className={`game-bar__filter-btn ${(() => {
-        if (gameType === 'ALL') {
-          return sortKey !== 'recommended' || includeFixedLimit || showEmptyTables ? 'is-set' : '';
-        }
-        const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
+        const fSpec =
+          gameType === 'ALL' && !showsCash ? undefined : FILTER_SPECS[gameType as FilterGameType];
         const fVal = advFilters[gameType as FilterGameType];
-        const isFilt = fSpec && fVal && isFilterActive(fSpec, fVal);
+        const isFilt = Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
+        if (gameType === 'ALL') {
+          return isFilt || sortKey !== 'recommended' || includeFixedLimit || showEmptyTables
+            ? 'is-set'
+            : '';
+        }
         return isFilt || sortKey !== 'recommended' || (showsCash && showEmptyTables)
           ? 'is-set'
           : '';
@@ -6509,7 +6533,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
-            clubId={clubId}
+            clubId={club.id}
             onJoin={(gameId) => {
               haptic.medium();
               // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
@@ -6954,7 +6978,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               initialType={gameType as FilterGameType}
               allowedTypes={
                 gameSection === 'cash'
-                  ? (CASH_TYPES as FilterGameType[])
+                  ? ([gameType] as FilterGameType[])
                   : (TOURNAMENT_TYPES as FilterGameType[])
               }
               onClose={() => {
@@ -6979,7 +7003,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   ? SORT_OPTIONS.filter((option) => option.key !== 'starting_soon')
                   : SORT_OPTIONS
               }
-              sortOnly={gameType === 'ALL'}
+              sortOnly={gameType === 'ALL' && !showsCash}
               noteVisibility={
                 notedFilter.options.length > 0
                   ? {
