@@ -1578,7 +1578,7 @@ BEGIN
         'welcome_back_chips',
         'Bankroll Challenge Reinstated At 1,500 Target',
         format(
-          'Your Bankroll Challenge In %s Is Active Again Following Your $1 VIP Signup Promo (500 Diamonds And 25 Chips). Reach 1,500 Chips Within Your 45-Day Window To Claim The 2,500 Chip Bonus.',
+          'Your Bankroll Challenge In %s Is Active Again Following Your First-Month VIP Signup Promo (500 Diamonds And 25 Chips). Reach 1,500 Chips Within Your 45-Day Window To Claim The 2,500 Chip Bonus.',
           COALESCE(v_club_name, 'Club')
         ),
         '/hub/club-arena/bankroll-challenge',
