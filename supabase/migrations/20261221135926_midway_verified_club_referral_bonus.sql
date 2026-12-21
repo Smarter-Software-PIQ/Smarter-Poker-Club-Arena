@@ -135,13 +135,17 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_referral(uuid,uuid) TO authenticate
 -- @probe-for: public.fn_ca_promo_referral
 DO $probe$
 BEGIN
-  IF auth.uid() IS NULL THEN
-    BEGIN
-      PERFORM public.fn_ca_promo_referral(gen_random_uuid(),NULL);
-      RAISE EXCEPTION 'Signed Out Referral Read Succeeded';
-    EXCEPTION WHEN invalid_authorization_specification THEN NULL;
-    END;
-  END IF;
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM set_config('request.jwt.claims','{}',true);
+  BEGIN
+    PERFORM public.fn_ca_promo_referral(gen_random_uuid(),NULL);
+    RAISE EXCEPTION 'Signed Out Referral Read Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END
 $probe$;
 COMMIT;
