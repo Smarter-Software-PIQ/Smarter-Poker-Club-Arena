@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { reserveChipMint } from '../src/services/ChipMintRecovery';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 
@@ -184,10 +185,12 @@ describe('the superseded cashier is no longer callable by a session', () => {
 
 describe('the client passes the keys the server now expects', () => {
   it('the mint sends p_op_id and holds it across a failure', () => {
-    expect(MINT_UI).toContain('p_op_id: opIdRef.current');
-    // Held across a failure is the whole point; cleared on success only.
-    expect(MINT_UI).toContain('if (!opIdRef.current) opIdRef.current = uuid();'); // uuid(): never throws on http / old Safari (final sweep 2026-09-08)
-    expect(MINT_UI).toContain('setDiamondsAndResetKey');
+    // MOVED 2026-12-22: the key was a ref that died with the sheet. It lives in
+    // ChipMintRecovery now; tests/chip-mint-key-outlives-the-sheet.test.tsx
+    // renders the lost answer, the close and the reopen.
+    expect(MINT_UI).toContain('p_op_id: operationId');
+    expect(MINT_UI).toContain('reserveChipMint(userId, club, d)');
+    expect(MINT_UI).not.toContain('opIdRef');
   });
 
   it('changing the amount retires the key', () => {
@@ -196,9 +199,10 @@ describe('the client passes the keys the server now expects', () => {
      * success for a mint the user did not ask for - a worse bug than the one
      * the key was added to fix.
      */
-    expect(MINT_UI).toMatch(
-      /setDiamondsAndResetKey = \(v: string\) => \{\s*\n\s*opIdRef\.current = null;/
-    );
+    localStorage.clear();
+    const club = reserveChipMint('user-a', 'club-a', 100);
+    expect(reserveChipMint('user-a', 'club-a', 200).operationId).not.toBe(club.operationId);
+    expect(reserveChipMint('user-a', 'club-a', 100)).toEqual({ ...club, resumed: true });
   });
 
   it('the staff pull no longer has a service wrapper that mints its own op id', () => {

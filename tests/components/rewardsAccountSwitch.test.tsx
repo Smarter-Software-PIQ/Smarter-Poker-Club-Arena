@@ -39,7 +39,12 @@ vi.mock('@/stores/useWalletStore', () => {
     }),
   };
 });
-vi.mock('@/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} }));
+const tab = vi.hoisted(() => ({ returns: () => {} }));
+vi.mock('@/hooks/useVisibilityRefresh', () => ({
+  useVisibilityRefresh: (refresh: () => void) => {
+    tab.returns = refresh;
+  },
+}));
 vi.mock('@/hooks/useRealtimeFinancials', () => ({ useRealtimeFinancials: () => {} }));
 vi.mock('@/hooks/useDiamondWalletSummary', () => ({
   useDiamondWalletSummary: () => ({ summary: undefined, load: async () => {} }),
@@ -224,6 +229,31 @@ describe('Rewards page account ownership', () => {
       (screen.getByRole('button', { name: 'Claim Daily Diamonds' }) as HTMLButtonElement).disabled
     ).toBe(false);
     expect(fixtures.progress.mock.calls.at(-1)?.[0]).toMatchObject({ expectedUserId: accountB });
+  });
+
+  it('a new day gives the claim back without reopening the wallet', async () => {
+    fixtures.progress
+      .mockResolvedValueOnce(progress(4, true))
+      .mockResolvedValueOnce(progress(4, false))
+      .mockResolvedValueOnce(progress(5, true));
+    render(
+      <MemoryRouter>
+        <PlayerWalletPage />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+    // Midnight passed while the tab was away.
+    await act(async () => tab.returns());
+    expect(screen.getByRole('button', { name: 'Claim Daily Diamonds' })).toBeEnabled();
+    // Opening the pane again asks again too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
   });
 
   it('a delayed old-player progress read cannot replace the new player', async () => {

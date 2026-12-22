@@ -6,12 +6,10 @@
  * and a notice on every take-back, tickets outstanding on the club's books,
  * and an owner's daily ticket limit.
  *
- * Server side: migration 20261211012558.
+ * Server side: migration 20261211012558. A take-back goes through
+ * fn_cashier_cancel_ticket_with_reason, called by the Cashier page itself.
  *
  *   readTicketBook(clubId)                 -> fn_cashier_ticket_book
- *   cancelTicketWithReason(ticketId, why)  -> fn_cashier_cancel_ticket_with_reason
- *                                             (moves the escrow through the
- *                                             existing fn_cancel_tournament_ticket)
  *   setTicketSendLimit(clubId, limit)      -> fn_cashier_set_ticket_send_limit
  *
  * A book that could not be read is `null`, never an empty book: "you hold no
@@ -99,14 +97,6 @@ export async function readTicketBook(clubId: string): Promise<TicketBook | null>
   return parseTicketBook(data);
 }
 
-export interface TicketCancelResult {
-  success: boolean;
-  error?: string;
-  replayed?: boolean;
-  refund_wallet?: string;
-  reason?: string;
-}
-
 /** The reason the server will keep: spaces collapsed, ends trimmed. */
 export function cleanTicketReason(reason: string): string {
   return reason.replace(/\s+/g, ' ').trim();
@@ -117,21 +107,6 @@ export function ticketReasonError(reason: string): string | null {
   if (clean.length < TICKET_REASON_MIN || clean.length > TICKET_REASON_MAX)
     return `Give A Reason Between ${TICKET_REASON_MIN} And ${TICKET_REASON_MAX} Characters`;
   return null;
-}
-
-export async function cancelTicketWithReason(
-  ticketId: string,
-  reason: string
-): Promise<TicketCancelResult> {
-  const { data, error } = await supabase.rpc('fn_cashier_cancel_ticket_with_reason', {
-    p_ticket_id: ticketId,
-    p_reason: cleanTicketReason(reason),
-  });
-  if (error) throw error;
-  const res = data as TicketCancelResult | null;
-  if (!res || typeof res.success !== 'boolean')
-    throw new Error('Ticket Outcome Needs Verification');
-  return res;
 }
 
 export async function setTicketSendLimit(
