@@ -52051,7 +52051,6 @@ export class HorseLogic {
     if (!isCall) return decision;
     const history = gs.actionHistory ?? [];
     const onStreet = history.filter((x) => x.stage === 'turn');
-    if (onStreet.some((x) => x.action === 'fold')) return decision;
     const wagers = onStreet.filter(
       (x) => x.action === 'bet' || x.action === 'raise' || x.action === 'all_in'
     );
