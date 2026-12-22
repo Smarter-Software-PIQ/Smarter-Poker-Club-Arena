@@ -187,7 +187,7 @@ describe('deep sweep two (2026-09-08): the wiring across the boundaries', () => 
       'src/services/WalletService.ts',
       'src/services/SpinActivationService.ts',
       'src/components/modals/CreateClubModal.tsx',
-      'src/components/wallet/ChipMintModal.tsx',
+      'src/services/ChipMintRecovery.ts',
       'src/components/wallet/DepositWithdrawModal.tsx',
     ]) {
       const src = read(p);
