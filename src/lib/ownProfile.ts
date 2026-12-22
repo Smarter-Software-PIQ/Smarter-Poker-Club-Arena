@@ -424,7 +424,7 @@ export function ownProfile(
         return executeCoalescedOwnProfileRead(scope, userId, specs, signal);
       },
       single() {
-        return fallback().single();
+        return fallback().single(); // single-allow: delegates caller's explicit .single() builder method unchanged
       },
       then(onfulfilled?: (value: unknown) => unknown, onrejected?: (reason: unknown) => unknown) {
         return fallback().then(onfulfilled, onrejected);
