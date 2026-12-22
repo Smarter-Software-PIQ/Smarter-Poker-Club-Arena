@@ -1061,9 +1061,18 @@ export default function HandHistoryPage() {
             id="hh-search-input"
             className="hh-search__input arena-ops-well"
             type="search"
+            autoComplete="off"
+            spellCheck={false}
             value={search}
             placeholder="Hand Number, Opponent, Tag Or Note"
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && search) {
+                e.preventDefault();
+                e.stopPropagation();
+                setSearch('');
+              }
+            }}
           />
           {variantsPresent.length > 1 && (
             <select
@@ -1138,7 +1147,8 @@ export default function HandHistoryPage() {
               key={mode}
               className={`hh-filter-chip${gameMode === mode ? ' active' : ''}`}
               aria-pressed={gameMode === mode}
-              onClick={() =>
+              onClick={() => {
+                if (mode !== gameMode) setSearch('');
                 setSearchParams((current) => {
                   const next = new URLSearchParams(current);
                   next.set('gameMode', mode);
@@ -1146,8 +1156,8 @@ export default function HandHistoryPage() {
                   next.delete('statsSession');
                   next.delete('statsMetric');
                   return next;
-                })
-              }
+                });
+              }}
             >
               {mode === 'cash' ? 'Cash Games' : 'Tournaments'}
             </button>

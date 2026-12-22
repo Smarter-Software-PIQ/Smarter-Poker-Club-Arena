@@ -409,13 +409,18 @@ export default function SearchPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const searchRequestIdRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lastOwnUrlQueryRef = useRef(queryFromUrl.trim());
 
   useEffect(() => {
     document.title = 'Community Search | Smarter Poker';
   }, []);
 
   useEffect(() => {
-    if (searchParams.has('q')) setQuery(queryFromUrl);
+    const normalizedUrlQuery = queryFromUrl.trim();
+    if (normalizedUrlQuery !== lastOwnUrlQueryRef.current) {
+      lastOwnUrlQueryRef.current = normalizedUrlQuery;
+      setQuery(queryFromUrl);
+    }
   }, [queryFromUrl, searchParams]);
 
   useEffect(() => {
@@ -447,6 +452,7 @@ export default function SearchPage() {
 
   const updateLocation = useCallback(
     (nextQuery: string, nextCategory = category, replace = true) => {
+      lastOwnUrlQueryRef.current = nextQuery.trim();
       const next = new URLSearchParams(searchParams);
       next.delete('tab');
       if (nextCategory === 'all') next.delete('type');
@@ -654,6 +660,32 @@ export default function SearchPage() {
     }
   };
 
+  const stripQueryFromCurrentHistoryEntry = useCallback(() => {
+    lastOwnUrlQueryRef.current = '';
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('q')) return;
+      url.searchParams.delete('q');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    } catch {
+      /* non-standard location */
+    }
+  }, []);
+
+  const leaveSearchTo = useCallback(
+    (destination: string, shouldRemember = true) => {
+      if (shouldRemember) rememberSearch(query);
+      stripQueryFromCurrentHistoryEntry();
+      navigate(destination);
+    },
+    [navigate, query, rememberSearch, stripQueryFromCurrentHistoryEntry]
+  );
+
   const openTable = async (table: TableHit) => {
     setBusyId(table.id);
     try {
@@ -661,6 +693,7 @@ export default function SearchPage() {
          between the search and the tap, and stale access must not route. */
       const access = await PlayerSearchService.getTableWatchAccess(table.id);
       if (access.can_watch) {
+        stripQueryFromCurrentHistoryEntry();
         navigate(`/table/${table.id}?observer=1`);
         return;
       }
@@ -670,6 +703,7 @@ export default function SearchPage() {
             ? 'Your membership request is still pending'
             : 'Join the club to sit at this table'
         );
+        stripQueryFromCurrentHistoryEntry();
         navigate(clubDestination({ id: table.club_id || '', slug: table.club_slug }));
         return;
       }
@@ -698,10 +732,26 @@ export default function SearchPage() {
     updateLocation(query, scope, false);
   };
 
-  const clearQuery = () => {
+  const clearQuery = useCallback(() => {
+    lastOwnUrlQueryRef.current = '';
     setQuery('');
+    updateLocation('', category, true);
+    void search('');
     inputRef.current?.focus();
-  };
+  }, [category, search, updateLocation]);
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        lastOwnUrlQueryRef.current = '';
+        setQuery('');
+        updateLocation('', category, true);
+        void search('');
+      }
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [category, search, updateLocation]);
 
   const clearHistory = () => {
     setRecentSearches([]);
@@ -799,11 +849,19 @@ export default function SearchPage() {
               id="community-search"
               type="search"
               autoComplete="off"
+              spellCheck={false}
               enterKeyHint="search"
               maxLength={64}
               placeholder="Player, Club, Club Number, Table, Or Tournament"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearQuery();
+                }
+              }}
               autoFocus
             />
             {query && (
@@ -1003,10 +1061,7 @@ export default function SearchPage() {
                           <button
                             className={styles.cardPrimary}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(clubDestination(club));
-                            }}
+                            onClick={() => leaveSearchTo(clubDestination(club))}
                             aria-label={`Open ${club.name}`}
                           >
                             <span className={styles.avatar} data-shape="square">
@@ -1066,17 +1121,17 @@ export default function SearchPage() {
                           </button>
                           <div className={`${styles.actions} arena-switch`}>
                             {club.is_union && (
-                              <button type="button" onClick={() => navigate(`/unions/${club.id}`)}>
+                              <button
+                                type="button"
+                                onClick={() => leaveSearchTo(`/unions/${club.id}`, false)}
+                              >
                                 Union Hub
                               </button>
                             )}
                             <button
                               className={styles.primaryAction}
                               type="button"
-                              onClick={() => {
-                                rememberSearch(query);
-                                navigate(clubDestination(club));
-                              }}
+                              onClick={() => leaveSearchTo(clubDestination(club))}
                             >
                               Open Lobby
                             </button>
@@ -1098,10 +1153,7 @@ export default function SearchPage() {
                           <button
                             className={styles.cardPrimary}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(`/profile/${player.id}`);
-                            }}
+                            onClick={() => leaveSearchTo(`/profile/${player.id}`)}
                             aria-label={`Open ${name}`}
                           >
                             <span className={styles.avatar}>
@@ -1160,7 +1212,9 @@ export default function SearchPage() {
                               <button
                                 className={styles.primaryAction}
                                 type="button"
-                                onClick={() => navigate(`/messages?compose=${player.id}`)}
+                                onClick={() =>
+                                  leaveSearchTo(`/messages?compose=${player.id}`, false)
+                                }
                               >
                                 Message
                               </button>
@@ -1243,11 +1297,12 @@ export default function SearchPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(
+                                leaveSearchTo(
                                   clubDestination({
                                     id: table.club_id || '',
                                     slug: table.club_slug,
-                                  })
+                                  }),
+                                  false
                                 )
                               }
                             >
@@ -1279,10 +1334,7 @@ export default function SearchPage() {
                         <button
                           className={styles.cardPrimary}
                           type="button"
-                          onClick={() => {
-                            rememberSearch(query);
-                            navigate(`/tournaments/${tournament.id}`);
-                          }}
+                          onClick={() => leaveSearchTo(`/tournaments/${tournament.id}`)}
                           aria-label={`Open ${formatTournamentTitle(tournament.name)}`}
                         >
                           <span className={styles.avatar} data-shape="square">
@@ -1367,11 +1419,12 @@ export default function SearchPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(
+                                leaveSearchTo(
                                   clubDestination({
                                     id: tournament.club_id || '',
                                     slug: tournament.club_slug,
-                                  })
+                                  }),
+                                  false
                                 )
                               }
                             >
@@ -1381,10 +1434,7 @@ export default function SearchPage() {
                           <button
                             className={styles.primaryAction}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(`/tournaments/${tournament.id}`);
-                            }}
+                            onClick={() => leaveSearchTo(`/tournaments/${tournament.id}`)}
                           >
                             {tournament.is_registered
                               ? 'Open Lobby'

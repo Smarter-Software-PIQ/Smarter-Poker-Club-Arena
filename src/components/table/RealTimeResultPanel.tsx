@@ -270,54 +270,95 @@ export default function RealTimeResultPanel({
   useEffect(() => {
     if (!isOpen || !tableId) return undefined;
     let cancelled = false;
-    (async () => {
-      try {
-        // readLocalSession, not a GoTrue round trip: the house rule (enforced
-        // by .husky/pre-push) is that no component blocks on the auth server
-        // for an id the JWT already sitting in localStorage carries. Same
-        // value, no network, no hang when GoTrue is slow.
-        const uid = readLocalSession()?.userId;
-        if (!uid || cancelled) return;
-        /* A random key, never the account id (2026-12-08): this channel is
-           public, and an account id here named every watcher of the table to
-           anyone holding its id, anonymous tables included. */
-        const key = randomPresenceKey('observer');
-        const ch = supabase.channel(`table-observers-${tableId}`, {
-          config: { presence: { key } },
-        });
-        ch.on('presence', { event: 'sync' }, () => {
-          if (cancelled) return;
-          const state = ch.presenceState() as Record<string, Array<{ name?: string }>>;
-          const list = Object.entries(state)
-            .filter(([id]) => id !== key)
-            .map(([id, metas]) => ({ id, name: metas?.[0]?.name || 'Observer' }));
-          setObservers(list);
-        });
-        /* THE REF IS CLAIMED BEFORE THE AWAIT (2026-09-10). It used to be
-           assigned after `await ch.subscribe(...)`, and the cleanup below
-           reads the ref - so closing the card mid-subscribe found the ref
-           empty and leaked one live channel plus a presence track per
-           open/close, on a table that stays mounted for hours. Now the
-           cleanup always finds the channel, and a subscribe that completes
-           after cancellation removes itself. */
-        channelRef.current = ch;
-        await ch.subscribe(async (status: string) => {
-          if (cancelled) return;
-          if (status === 'SUBSCRIBED') await ch.track({ name: 'Observer' });
-        });
-        if (cancelled && channelRef.current !== ch) {
-          try {
-            supabase.removeChannel(ch);
-          } catch {
-            /* already gone */
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryAttempt = 0;
+    const OBSERVER_BACKOFF_MS = [1500, 3000, 6000, 12000, 30000] as const;
+
+    const connectObserverPresence = () => {
+      (async () => {
+        try {
+          // readLocalSession, not a GoTrue round trip: the house rule (enforced
+          // by .husky/pre-push) is that no component blocks on the auth server
+          // for an id the JWT already sitting in localStorage carries. Same
+          // value, no network, no hang when GoTrue is slow.
+          const uid = readLocalSession()?.userId;
+          if (!uid || cancelled) return;
+          /* A random key, never the account id (2026-12-08): this channel is
+             public, and an account id here named every watcher of the table to
+             anyone holding its id, anonymous tables included. */
+          const key = randomPresenceKey('observer');
+          const ch = supabase.channel(`table-observers-${tableId}`, {
+            config: { presence: { key } },
+          });
+          ch.on('presence', { event: 'sync' }, () => {
+            if (cancelled) return;
+            const state = ch.presenceState() as Record<string, Array<{ name?: string }>>;
+            const list = Object.entries(state)
+              .filter(([id]) => id !== key)
+              .map(([id, metas]) => ({ id, name: metas?.[0]?.name || 'Observer' }));
+            setObservers(list);
+          });
+          /* THE REF IS CLAIMED BEFORE THE AWAIT (2026-09-10). It used to be
+             assigned after `await ch.subscribe(...)`, and the cleanup below
+             reads the ref - so closing the card mid-subscribe found the ref
+             empty and leaked one live channel plus a presence track per
+             open/close, on a table that stays mounted for hours. Now the
+             cleanup always finds the channel, and a subscribe that completes
+             after cancellation removes itself. */
+          channelRef.current = ch;
+          await ch.subscribe(async (status: string) => {
+            if (cancelled) return;
+            if (status === 'SUBSCRIBED') {
+              retryAttempt = 0;
+              await ch.track({ name: 'Observer' });
+            } else if (
+              (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') &&
+              channelRef.current === ch
+            ) {
+              (
+                ch as unknown as { __retiredByRealtimeFailure?: boolean }
+              ).__retiredByRealtimeFailure = true;
+              channelRef.current = null;
+              try {
+                void ch.unsubscribe?.();
+              } catch {
+                /* retiring failed observer channel */
+              }
+              try {
+                supabase.removeChannel(ch);
+              } catch {
+                /* already gone */
+              }
+              const delay =
+                OBSERVER_BACKOFF_MS[Math.min(retryAttempt, OBSERVER_BACKOFF_MS.length - 1)];
+              retryAttempt += 1;
+              if (retryTimer) clearTimeout(retryTimer);
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                if (!cancelled) connectObserverPresence();
+              }, delay);
+            }
+          });
+          if (cancelled && channelRef.current !== ch) {
+            try {
+              supabase.removeChannel(ch);
+            } catch {
+              /* already gone */
+            }
           }
+        } catch (e) {
+          reportError(e, 'RealTimeResultPanel.presence');
         }
-      } catch (e) {
-        reportError(e, 'RealTimeResultPanel.presence');
-      }
-    })();
+      })();
+    };
+
+    connectObserverPresence();
     return () => {
       cancelled = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       const ch = channelRef.current;
       channelRef.current = null;
       if (ch) {

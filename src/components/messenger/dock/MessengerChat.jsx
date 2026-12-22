@@ -622,22 +622,55 @@ export default function MessengerChat({
       }
       reread();
     };
-    const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const realtime = services.supabase
-      .channel(`dock-conversation:${actorId}:${id}:${instanceSuffix}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'social_messages',
-          filter: `conversation_id=eq.${id}`,
-        },
-        refresh
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED' && current()) void load();
-      });
+    const CHAT_RECONNECT_STEPS = [1500, 3000, 6000, 12000, 30000];
+    let activeRealtime = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let disposed = false;
+
+    const connectConversationChannel = () => {
+      if (disposed || !current()) return;
+      const isInitialConnect = reconnectAttempt === 0;
+      const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const realtime = services.supabase.channel(
+        `dock-conversation:${actorId}:${id}:${instanceSuffix}`
+      );
+      activeRealtime = realtime;
+      realtime
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'social_messages',
+            filter: `conversation_id=eq.${id}`,
+          },
+          refresh
+        )
+        .subscribe((status) => {
+          if (disposed || activeRealtime !== realtime) return;
+          if (status === 'SUBSCRIBED' && current()) {
+            reconnectAttempt = 0;
+            if (isInitialConnect) void load();
+            else reread();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            realtime.__retiredByRealtimeFailure = true;
+            activeRealtime = null;
+            try {
+              realtime.unsubscribe?.();
+            } catch {
+              /* retiring failed chat channel */
+            }
+            services.supabase.removeChannel(realtime);
+            const delay =
+              CHAT_RECONNECT_STEPS[Math.min(reconnectAttempt, CHAT_RECONNECT_STEPS.length - 1)];
+            reconnectAttempt += 1;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectConversationChannel, delay);
+          }
+        });
+    };
+    connectConversationChannel();
     const rawLive = services.supabase.channel(`typing:${id}`);
     const liveWasJoined = rawLive?.state === 'joined' || rawLive?.state === 'joining';
     const onTyping = (event) => {
@@ -696,6 +729,11 @@ export default function MessengerChat({
         return;
       }
       if (document.visibilityState === 'visible') {
+        if (!activeRealtime && !disposed) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+          connectConversationChannel();
+        }
         // The tab's return fires visibilitychange and focus together: one read.
         reread();
         void continuity.read(id);
@@ -729,8 +767,13 @@ export default function MessengerChat({
       dockMessageReads.cancel(paceKey);
       dockReadSaves.cancel(paceKey);
       clearTimeout(typingTimer.current);
+      disposed = true;
+      clearTimeout(reconnectTimer);
       stop();
-      services.supabase.removeChannel(realtime);
+      if (activeRealtime) {
+        services.supabase.removeChannel(activeRealtime);
+        activeRealtime = null;
+      }
       liveListeners.typing.delete(onTyping);
       liveListeners.readReceipt.delete(onReadReceipt);
       if (

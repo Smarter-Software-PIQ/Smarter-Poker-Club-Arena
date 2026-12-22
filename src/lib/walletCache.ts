@@ -37,6 +37,12 @@
 
 export const WALLET_CACHE_PREFIX = 'wallet_cache_';
 
+import {
+  publishCrossTabWalletCache,
+  publishCrossTabWalletClear,
+  subscribeWalletCacheUpdates,
+} from './walletLiveSync';
+
 /** Bump when the shape of any cached payload changes. Old entries are ignored. */
 const WALLET_CACHE_VERSION = 'v1';
 
@@ -123,8 +129,15 @@ export function writeWalletCache<T>(key: string, data: T): void {
  * FRESH_WINDOW, useSpinsWallet's, the TTL) then believed the data was newer
  * than it was, and skipped the refetch that would have corrected it.
  */
-function persistEnvelope<T>(key: string, envelope: CacheEnvelope<T>): void {
+function persistEnvelope<T>(
+  key: string,
+  envelope: CacheEnvelope<T>,
+  broadcast: boolean = true
+): void {
   memory.set(key, envelope);
+  if (broadcast) {
+    publishCrossTabWalletCache(key, envelope);
+  }
   const value = JSON.stringify(envelope);
   try {
     localStorage.setItem(key, value);
@@ -162,7 +175,9 @@ export function writeWalletCacheDebounced<T>(
   data: T,
   flushMs: number = DEFAULT_FLUSH_MS
 ): void {
-  memory.set(key, { at: Date.now(), data });
+  const envelope = { at: Date.now(), data };
+  memory.set(key, envelope);
+  publishCrossTabWalletCache(key, envelope);
   const existing = pendingFlush.get(key);
   if (existing) clearTimeout(existing);
   pendingFlush.set(
@@ -170,7 +185,7 @@ export function writeWalletCacheDebounced<T>(
     setTimeout(() => {
       pendingFlush.delete(key);
       const env = memory.get(key);
-      if (env) persistEnvelope(key, env);
+      if (env) persistEnvelope(key, env, false);
     }, flushMs)
   );
 }
@@ -221,11 +236,30 @@ export function dedupedFetch<T>(key: string, fetcher: () => Promise<T>): Promise
  * alongside the localStorage prefix purge in clearUserCaches — sessionless
  * memory must not outlive the account either.
  */
-export function clearWalletMemoryCache(): void {
+export function clearWalletMemoryCache(broadcast: boolean = true): void {
   // Cancel pending debounced flushes FIRST — a timer firing after the purge
   // would re-write the signed-out account's last balance to localStorage.
   for (const timer of pendingFlush.values()) clearTimeout(timer);
   pendingFlush.clear();
   memory.clear();
   inflight.clear();
+  if (broadcast) {
+    publishCrossTabWalletClear();
+  }
 }
+
+// Keep sibling browser tabs' in-memory caches coherent with verified writes
+// and sign-out clears without issuing duplicate Supabase roundtrips.
+subscribeWalletCacheUpdates(
+  (event) => {
+    if (event.type === 'CLEAR') {
+      clearWalletMemoryCache(false);
+      return;
+    }
+    const current = memory.get(event.key);
+    if (!current || event.envelope.at >= current.at) {
+      memory.set(event.key, event.envelope);
+    }
+  },
+  { permanent: true }
+);

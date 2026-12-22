@@ -1042,6 +1042,13 @@ textarea:focus-visible,
   }
 }
 
+@media (max-width: 768px) {
+  input[type='search']:not([type='checkbox']):not([type='radio']):not([type='range']),
+  input[role='searchbox']:not([type='checkbox']):not([type='radio']):not([type='range']) {
+    font-size: max(16px, 1rem);
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════════
    TOUCH TARGETS — REACHABLE WITHOUT REDRAWING THE CHIP (2026-08-23)
    ═══════════════════════════════════════════════════════════════════════════════

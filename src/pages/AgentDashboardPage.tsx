@@ -216,7 +216,13 @@ function AgentDashboardContent() {
   const cashoutInFlight = useRef(false);
   const cashoutReadGeneration = useRef(0);
 
-  const [tab, setTab] = useState<AgentTab>('overview');
+  const [tab, setTabState] = useState<AgentTab>('overview');
+  const setTab = useCallback((next: AgentTab) => {
+    setTabState((prev) => {
+      if (prev !== next) setPlayerSearch('');
+      return next;
+    });
+  }, []);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1487,10 +1493,20 @@ function AgentDashboardContent() {
       {tab === 'players' && (
         <section className="arena-case arena-ops-case" aria-label="Players">
           <input
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
             className="arena-ops-well"
             placeholder="Search Players By Name..."
             value={playerSearch}
             onChange={(e) => setPlayerSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && playerSearch) {
+                e.preventDefault();
+                e.stopPropagation();
+                setPlayerSearch('');
+              }
+            }}
           />
           <ArenaReadings
             label="Player Summary"

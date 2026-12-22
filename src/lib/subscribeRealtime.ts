@@ -1,6 +1,11 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { realtimeAdmission } from './realtimeAdmission';
+import {
+  refreshExpiringRealtimeJwtIfNeeded,
+  type MinimalAuthSessionClient,
+  type MinimalRealtimeAuthTarget,
+} from './realtimeAuthFreshness';
 
 // Public SDK controls during the October 13 provider incident returned valid
 // acknowledgments 20.4–33.6s after join. Keep the push alive for those replies
@@ -18,6 +23,16 @@ export async function subscribeRealtime(
 ): Promise<void> {
   try {
     await realtimeAdmission.ready(supabase.realtime, signal);
+    if (!signal.aborted) {
+      const refreshTask = refreshExpiringRealtimeJwtIfNeeded(
+        (supabase as unknown as { auth?: MinimalAuthSessionClient }).auth,
+        supabase.realtime as unknown as MinimalRealtimeAuthTarget,
+        signal
+      );
+      if (refreshTask) {
+        await refreshTask;
+      }
+    }
     if (!signal.aborted) {
       channel.timeout = PAGE_REALTIME_JOIN_TIMEOUT_MS;
       let retired = false;
