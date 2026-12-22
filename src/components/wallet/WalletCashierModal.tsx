@@ -10,7 +10,7 @@ import {
   type ClaimSource,
   CLAIM_SOURCE_LABELS,
 } from '../../services/ownerWalletClaim';
-import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
+import PromoChipRulesHelp from './PromoChipRulesHelp';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import {
@@ -2055,7 +2055,7 @@ export default function WalletCashierModal({
             <div className="cbc-body">
               {tab === 'send' &&
                 (spendWallet === 'promo_wallet' || destination === 'promo_wallet') && (
-                  <p className="cbc-note">{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>
+                  <PromoChipRulesHelp />
                 )}
 
               {walletType === 'agent_wallet' && tab === 'send' && holdsPlayerWallet(viewerRole) && (

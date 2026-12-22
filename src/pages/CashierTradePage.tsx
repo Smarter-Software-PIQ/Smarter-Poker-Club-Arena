@@ -22,7 +22,7 @@ import CashierActions, {
 import '../components/ops/ArenaOps.css';
 import { BUY_IN_LADDER } from '../utils/buyIn';
 import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
-import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
+import PromoChipRulesHelp from '../components/wallet/PromoChipRulesHelp';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   SEND_SOURCE_LABELS,
@@ -8215,7 +8215,7 @@ function CashierTradeWorkspace() {
                     sendSource === 'club_promo_wallet' ||
                     promoAnyDestinationSelected)) ||
                   (amountModal === 'ticket' && ticketSource === 'promo_wallet')) && (
-                  <p>{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>
+                  <PromoChipRulesHelp />
                 )}
                 {promoCappedSelected && isAgentRole(myRole) && (
                   <>
