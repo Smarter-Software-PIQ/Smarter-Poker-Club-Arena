@@ -63,11 +63,12 @@
       ]
     },
     {
-      "id": "server/src/engine/HorseLogic.ts#horse_postflop_value_priced_per_caller_decided",
+      "id": "server/src/engine/HorseLogic.ts#horse_knockout_head_current_applied",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
         {
           "receipts": [
+            "horse_knockout_head_current_applied",
             "horse_postflop_value_priced_per_caller_decided",
             "horse_postflop_flips_converged_ev_decided",
             "horse_postflop_priced_never_rolled_decided",
@@ -77,6 +78,7 @@
             "horse_preflop_priced_never_rolled_decided"
           ],
           "options": [
+            "horseKnockoutHeadIsCurrentNextHand",
             "horsePostflopValueIsPricedPerCaller",
             "horsePostflopFlipsAreDecidedByConvergedEv",
             "horsePostflopIsPricedNeverRolled",
@@ -465,8 +467,9 @@
       ],
       "why": "holdemAllInCallReference: one price, two range sources; the precomputed range is read when its option is on (rejamPre), else the measured range: precomputed first, measured only when precomputed is off."
     },
-    "server/src/engine/HorseLogic.ts#horse_postflop_value_priced_per_caller_decided@horse_postflop_value_priced_per_caller_decided": {
+    "server/src/engine/HorseLogic.ts#horse_knockout_head_current_applied@horse_knockout_head_current_applied": {
       "order": [
+        "horseKnockoutHeadIsCurrentNextHand",
         "horsePostflopValueIsPricedPerCaller",
         "horsePostflopFlipsAreDecidedByConvergedEv",
         "horsePostflopIsPricedNeverRolled",
@@ -475,7 +478,7 @@
         "preflopDecisionIsDeterministic",
         "horsePreflopIsPricedNeverRolled"
       ],
-      "why": "legs of one computation in HorseLogic.decide (the per-decision \"decided\" receipts written once the decision is final): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in HorseLogic.decide (the per-decision \"decided\" receipts written once the decision is final): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). horseKnockoutHeadIsCurrentNextHand (evfix25, 2026-12-22) is the outermost frame of decide: it only replaces the bounty heads the decision reads, before every other leg, and then the whole decision runs once on them, so it cannot take a decision away from another option."
     },
     "server/src/engine/HorseLogic.ts#horse_tournament_utility_work_budget_decided@horse_tournament_utility_work_budget_decided": {
       "order": [
