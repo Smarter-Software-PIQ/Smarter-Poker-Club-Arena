@@ -1,14 +1,25 @@
 import { useCallback, useEffect } from 'react';
-import { readMyPromoPlayThrough } from '../services/PromoPlayThroughService';
+import * as PromoPlayThroughService from '../services/PromoPlayThroughService';
 import { useRequestedPromoRead } from './useRequestedPromoRead';
 
 export function usePromoPlayThrough(
   clubId: string | null | undefined,
   userId: string | undefined,
-  cashoutRequested = false
+  cashoutRequested = false,
+  autoRefresh = false
 ) {
   const read = useCallback(
-    (_input: undefined, signal: AbortSignal) => readMyPromoPlayThrough(clubId!, signal),
+    async (_input: undefined, signal: AbortSignal) => {
+      try {
+        const refresh = PromoPlayThroughService.refreshMyPromoPlayThrough;
+        if (typeof refresh === 'function') {
+          return await refresh(clubId!, signal);
+        }
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+      return await PromoPlayThroughService.readMyPromoPlayThrough(clubId!, signal);
+    },
     [clubId]
   );
   const { result, request } = useRequestedPromoRead(
@@ -20,8 +31,9 @@ export function usePromoPlayThrough(
     if (clubId && userId) return request(undefined);
   }, [clubId, userId, request]);
 
+  const shouldAutoLoad = cashoutRequested || autoRefresh;
   useEffect(() => {
-    if (!cashoutRequested) return;
+    if (!shouldAutoLoad) return;
     let current = true;
     queueMicrotask(() => {
       if (current) void reload();
@@ -29,13 +41,16 @@ export function usePromoPlayThrough(
     return () => {
       current = false;
     };
-  }, [cashoutRequested, reload]);
+  }, [shouldAutoLoad, reload]);
 
+  const summary = result?.value ?? null;
   return {
-    summary: result?.value ?? null,
+    summary,
     requested: result !== null,
     loading: result?.loading ?? false,
     error: result?.error ?? false,
+    refreshedLive: summary?.refreshed_live ?? false,
+    computedAt: summary?.computed_at ?? null,
     reload,
   };
 }

@@ -75,6 +75,7 @@ import {
   seatFirstPartnerHoldStatus,
 } from '../utils/seatFirstPartnerHold';
 import { isUUID } from '../utils/clubIdResolver';
+import { triggerPostSessionPromoRefresh } from '../services/PromoPlayThroughService';
 import { readLocalSession } from '../lib/authUtils';
 import { TableLoadFailureOverlay } from '../components/table/TableLoadFailureOverlay';
 import { InviteLandedLateOverlay } from '../components/table/InviteLandedLateOverlay';
@@ -14404,6 +14405,10 @@ function LiveTablePage({
           // one silently won. Emitting them here, before navigating, keeps the
           // order deterministic.
           // The app-root result card owns closing this table after acknowledgement.
+          const postLeaveClubId = actualClubIdRef.current || lightningClubId;
+          if (postLeaveClubId) {
+            void triggerPostSessionPromoRefresh(postLeaveClubId);
+          }
           showLobbyNow();
 
           // The client-side "Session Complete" notification that sat here is gone
@@ -14803,6 +14808,10 @@ function LiveTablePage({
       // with no seat and made the table impossible to close while watching.
       heroSeatRef.current = 0; // FIX 132: Clear on force leave
       applySeatRemoved(undefined, { announce: false });
+      const postForceLeaveClubId = actualClubIdRef.current || lightningClubId;
+      if (postForceLeaveClubId) {
+        void triggerPostSessionPromoRefresh(postForceLeaveClubId);
+      }
 
       /* The results card. Same payload, same host and the same deferred-cashout
          reconciliation as `handleLeaveTable` — one card, two doors, so the tab

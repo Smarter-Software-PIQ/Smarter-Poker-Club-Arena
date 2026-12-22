@@ -154,6 +154,10 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
       'pineapple',
       'short_deck',
     ]);
+    // 2026-12-21: Dan removed the 9-max 3-handed rake discount, moving the v2
+    // contract digest (short_deck, pineapple) while FLH stays on frozen v1.
+    const RETIRED_2026_10_22_V2_DIGEST =
+      '0abc9fa4e6e850989e0007a8f5be682ac1a14725c11a6272641533a2000884e2';
     for (const [variant, generation] of [
       ['short_deck', 1],
       ['pineapple', 2],
@@ -164,7 +168,10 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
         phase: 'phase12',
         variant,
         packVersion: REMAINING_VARIANT_PACKS[variant].version,
-        contractDigest: PHASE12_RUNNING_CONTRACT_DIGESTS[variant],
+        contractDigest:
+          variant === 'flh'
+            ? PHASE12_RUNNING_CONTRACT_DIGESTS[variant]
+            : RETIRED_2026_10_22_V2_DIGEST,
         sourceSha: 'da94e43740fa4940e7d1f6e4488264c2b6ffb58a',
         approvalGeneration: generation,
         expiresAt: null,
@@ -183,7 +190,7 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
     });
     expect(RETIRED_2026_10_17_PHASE12_SELECTIONS.pineapple).toMatchObject({
       sourceSha: 'd9190c9ef413abbb38c63128b3532df8f9b4756c',
-      contractDigest: PHASE12_RUNNING_CONTRACT_DIGESTS.pineapple,
+      contractDigest: RETIRED_2026_10_22_V2_DIGEST,
       approvalGeneration: 1,
     });
     expect(RETIRED_2026_10_16_PHASE12_SELECTIONS.flh).toMatchObject({
@@ -270,6 +277,9 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
       RETIRED_2026_10_22_PHASE12_SELECTIONS.pineapple!,
       RETIRED_2026_10_22_PHASE12_SELECTIONS.short_deck!,
     ]) {
+      // FLH stays on frozen v1 (refused by policy_digest_mismatch); v2 packs
+      // (pineapple, short_deck) also moved contract digest on 2026-12-21 when
+      // the 9-max 3-handed rake discount was removed.
       expect(
         admitHorsePhase12ReleaseAuthority(
           previous.variant,
@@ -278,7 +288,7 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
         )
       ).toEqual({
         status: 'refused',
-        reason: 'policy_digest_mismatch',
+        reason: previous.variant === 'flh' ? 'policy_digest_mismatch' : 'contract_digest_mismatch',
         transient: false,
       });
       for (const [path, digest] of [

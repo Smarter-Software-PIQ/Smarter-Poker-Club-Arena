@@ -251,20 +251,29 @@ describe('the engine and the trigger agree on who owns what', () => {
       expect(sheetIds.has(r.id), r.id).toBe(true);
     }
   });
-  // Owner order 2026-12-21 raises the daily mystery guarantee. Its native PostgreSQL
-  // regression compares the entire before/after board, including the two feeder rows.
-  const dailyMysteryIncrease = '20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql';
-  const dailyMysteryFields = [
-    'config,name',
-    'config,guaranteedPrize',
-    'config,midwayWeeklyTerms,name',
-    'config,midwayWeeklyTerms,guaranteed_prize',
-    'config,satelliteTargetName',
-  ];
+  // Owner orders 2026-12-21 raise the daily mystery guarantee, and raise paid
+  // Midway guaranteed schedules under 1,000 chips (250 -> 500, 500/750 -> 1,000)
+  // along with their short_description.
+  const approvedProjections: Record<string, readonly string[]> = {
+    '20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql': [
+      'config,name',
+      'config,guaranteedPrize',
+      'config,midwayWeeklyTerms,name',
+      'config,midwayWeeklyTerms,guaranteed_prize',
+      'config,satelliteTargetName',
+    ],
+    '20261222055000_midway_paid_guarantees_floor.sql': [
+      'config,guaranteedPrize',
+      'config,midwayWeeklyTerms,guaranteed_prize',
+      'config,midwayWeeklyTerms,short_description',
+    ],
+  };
+  const dailyMysteryFields =
+    approvedProjections['20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql']!;
 
   it('catalog projections preserve event config outside precisely approved fields', () => {
     for (const { f, sql } of migrationTexts().filter(({ sql }) => isProjection(sql))) {
-      const approved = f === dailyMysteryIncrease ? dailyMysteryFields : [];
+      const approved = approvedProjections[f] ?? [];
       expect(projectionProblems(sql, approved), f).toEqual([]);
     }
   });
