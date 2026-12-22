@@ -1,0 +1,146 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-21 PLO lead-24 worker shortcalls24 (owner order Dec 21: short stacks must understand the value and position they are in, how important it is to finish in the money, and protect their stack). Successor of holdemTournamentAllInCallIsPriced at the preflop call of an all in. Measured on hands dealt Dec 4-21 (lane shortcalls24; bars hashed before this wiring): near the money a Horse's cold call of an all in at 15 bb or less loses -13.6 +/- 2.2 bp of the prizes paid (n 1,134) with that option on, because a lone first-in all in is answered by the chip Nash first-caller chart (no prize, nobody behind) where the live price stands aside, and where it runs it reads one over-caller at half his Nash range; folds of all ins give nothing away at any stage or depth (n 15,012). Default off (read === true). Where on, a preflop answer that puts chips in against an all in is judged by the call valued against folding in prize money: exact Malmuth-Harville without clocks, the players behind at their measured rates of over-calling, side pots, cover, the pot fought out without the Horse when it folds, and the measured cost of waiting; the call, or a re-raise over the same all in, becomes a fold only where the fold is worth more by over one standard error. It adds no call, raise or all in. Stand-asides: satellites, All-In-Or-Fold, entry still open, after the Horse's own voluntary chips, deeper than 25 bb effective, a 20+ bb stack against an all in of 8 bb or less, a covered all in in a knockout event. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_all_in_call_prize_priced_seen",
+        "consumer": "HorseLogic.holdemAllInCallPrizeFinal (holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls)",
+        "note": "default-off holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls: a preflop call of (or re-raise over) an all in was priced on prize value with the players behind; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_prize_unpriced_seen",
+        "consumer": "HorseLogic.holdemAllInCallPrizeFinal (holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls)",
+        "note": "the call was on the node but an input was missing (a stack slot, the ladder, the bounty money, more than three opponents in the pot): the call stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_call_prize_fold",
+        "consumer": "HorseLogic.holdemAllInCallPrizeFinal (holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls)",
+        "note": "folding was worth more prize money than the call by more than the error of the range read: the call or re-raise became a fold; every changed decision carries it",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_all_in_call_prize_fold"]
+  },
+  "costLaw": "engine/aHoldemTournamentAllInCallIsPricedOnPrizeAndOverCalls.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_all_in_call_priced_on_prize_and_over_calls_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 33,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentAllInCallPrize.ts": "the default-off preflop call of an all in priced on prize value with over-callers (PLO lead-24 shortcalls24, 2026-12-21, holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls): call against fold in prize money for a cold call at 25 bb effective or less; only a call or a re-raise over the all in can become a fold",
+    "src/engine/HorsePrizeValueExact.ts": "the exact Malmuth-Harville prize value of one player by quadrature, no clocks and no draw (PLO lead-24 shortcalls24, 2026-12-21); read only by the default-off holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+    "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": "the generated measured rates at which players continue at their first answer to a preflop all in, by callers so far, kind of all in, role, chips to add and stack share, and the all-in player's share when called once (server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs: each player once) the default-off holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls reads; read only through HorseHoldemTournamentAllInCallPrize.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": {
+      "options": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"],
+      "whose": "mixed",
+      "measures": "no-limit hold'em tournament hands (no satellite, no All-In-Or-Fold, entry closed) with a preflop all in: every player's FIRST answer to it (continue or fold) by callers of it so far, first in or over a raise, his role (nothing posted, small blind, big blind, raised or called before), chips to add and stack share; and the all-in player's share of the pot when one player called; public actions and stacks only; each player counted once, no cell above a 0.30 one-player share",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-21",
+        "recorded": "its generated header: 2026-12-04T06:00:00Z to 2026-12-21T17:40:00Z"
+      },
+      "horseShare": 0.997,
+      "horseShareRecorded": "counted on the lane's pull of the same window: 39 people of 1,039 answering players (719 of 239,065 answers)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
+      "fit": "holdem-tournament-all-in-answers"
+    }
+  }
+}

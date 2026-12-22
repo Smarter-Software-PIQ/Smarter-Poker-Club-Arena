@@ -4,7 +4,9 @@
   "enumerated": [
     "IcmModel.ts",
     "HorseTournamentUtility.ts",
-    "HorseHoldemTournamentShortStackOpenJamPrize.ts"
+    "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+    "HorseHoldemTournamentAllInCallPrize.ts",
+    "HorsePrizeValueExact.ts"
   ],
   "entries": [
     {
@@ -268,6 +270,96 @@
       "value": "5",
       "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
       "note": "the factor clamp of the default-off short-stack open-jam prize price (the same clamp as IcmModel.bubbleFactorOf); read only by that option's module"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_MAX_OPPONENTS",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the computed multiway all-in table holds the Horse against at most three"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_MIN_BRANCH",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "a combination of answers behind less likely than this is not followed"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_SHARE",
+      "kind": "const",
+      "baseline": "0.14",
+      "value": "0.14",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "measured on Horses' real folds of 2026-12-04 to 2026-12-21: the share of an orbit's forced bets a stack of 18 bb or less loses in prize value over the next orbit, 0.14 +/- 0.05; read again weekly by scripts/ops/horse-tournament-prize-by-decision.mjs"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_FULL_BB",
+      "kind": "const",
+      "baseline": "15",
+      "value": "15",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the waiting share is whole at this depth and below"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_NONE_BB",
+      "kind": "const",
+      "baseline": "21",
+      "value": "21",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "and gone from this depth (measured 0.02 +/- 0.06 at 18 to 30 bb)"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_CLEAR_SE",
+      "kind": "const",
+      "baseline": "1",
+      "value": "1",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "standard errors of the measured range the price must clear before it overturns the live answer"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_CALL_PRIZE_BIG_STACK_BB",
+      "kind": "const",
+      "baseline": "20",
+      "value": "20",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the owner's big-stack line (HorseShortAllInCallFloor SHORT_ALL_IN_CALLER_MIN_BB)"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_CALL_PRIZE_SHORT_ALL_IN_BB",
+      "kind": "const",
+      "baseline": "8",
+      "value": "8",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "a 20+ bb stack is never made to fold to an all in of this size or less: measured losses there -3.3 +/- 1.5 bp"
+    },
+    {
+      "file": "HorsePrizeValueExact.ts",
+      "name": "PRIZE_VALUE_LOG_STEP",
+      "kind": "const",
+      "baseline": "0.3",
+      "value": "0.3",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "quadrature step in log time; the law holds the value to 1e-3 of the pool"
+    },
+    {
+      "file": "HorsePrizeValueExact.ts",
+      "name": "PRIZE_VALUE_COUNT_SPREAD",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "standard deviations of the finishing count kept"
     }
   ]
 }

@@ -149,12 +149,24 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-tournament-all-in-answers': {
+    what: 'NLH tournament hands (no satellite, no All-In-Or-Fold, entry closed) with a preflop all in: stacks, preflop actions and the recorded equity of players all in preflop (server/scripts/holdem-tournament-all-in-answer-fit/all-in-answers-export.sql; no hole card)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-tournament-all-in-answer-fit/all-in-answers-export.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 12,
+    cards: 'none',
+  },
 });
 
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
 export function reshoveSql(from, to) {
-  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql')
+  return sqlFile(
+    'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
+  )
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

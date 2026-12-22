@@ -243,12 +243,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,15 +271,58 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
   return out;
 }
+
+// ------------------------------------------------------- the all-in answer table (shortcalls24, 2026-12-21)
+/** HorseHoldemTournamentAllInAnswers.data.ts as one number per cell (a rate; count: its answers). */
+export function allInAnswerCells(m) {
+  const out = {};
+  for (const [part, cellsOf] of [
+    ['answer', m.ALL_IN_ANSWER_RATES],
+    ['called', m.ALL_IN_CALLED_SHARE],
+  ])
+    for (const [k, c] of Object.entries(cellsOf ?? {}))
+      out[`${part}:${k}`] = { value: Number(c.rate), n: Number(c.events) };
+  return out;
+}
+/** Each cell's own error: the table holds it (standard error over players, each player once; the fit refuses a cell
+ *  where one player holds over 30% of the answers). */
+export const allInAnswerRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cut = k.indexOf(':');
+      const t = (k.startsWith('answer:') ? m.ALL_IN_ANSWER_RATES : m.ALL_IN_CALLED_SHARE)?.[
+        k.slice(cut + 1)
+      ];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.players) || 0,
+          value: c.value,
+          se: t ? Number(t.se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
 
 // --------------------------------------------------------------------------------------------------- the fits
 const pagesOf = (dir) =>
@@ -829,6 +885,33 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-tournament-all-in-answers': {
+    table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
+    kind: 'nlh-tournament-all-in-answers',
+    unit: 'person (each player once; no cell with one player above 30% of its answers)',
+    generator: 'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-21T17:40:00Z',
+      how: 'declared at the fit (its generated header records both ends): Dec 4 00:00 to Dec 21 11:40 AM Chicago, the hands the lane bars were settled on',
+    },
+    steps: (ctx) => [
+      node([
+        'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'answers.data.ts'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'answers.data.ts',
+    cells: (m) => allInAnswerCells(m),
+    recent: (ctx, refit, cells) => allInAnswerRecent(cells, refit),
   },
 });
 

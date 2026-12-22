@@ -1546,6 +1546,13 @@ import {
   reshoveOcOwns,
   reshoveOcUnpricedOfLastDecision,
 } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
+import {
+  priceAllInCallOnPrize,
+  type AllInAnswerRole,
+  type AllInCallOpponent,
+  type AllInCallPlayer,
+  type AllInCallPrice as AllInCallPrizePrice,
+} from './HorseHoldemTournamentAllInCallPrize.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -15520,6 +15527,247 @@ function holdemShortStackReshoveFinal(
 }
 
 /**
+ * holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls (default OFF; PLO lead-24 worker shortcalls24, 2026-12-21;
+ * HorseHoldemTournamentAllInCallPrize.ts): a preflop answer that puts chips in against an all in. The call and the fold are
+ * valued in prize money over the whole field, with the players still behind over-calling at their measured rates, side pots,
+ * cover, and the measured cost of waiting; the answer becomes a fold only where the fold is worth more by more than the error
+ * of the range it read. It makes no call, raise or all in. It supersedes the live price
+ * (holdemTournamentAllInCallIsPriced, its code untouched) and the chip Nash first-caller chart on this node.
+ */
+export interface AllInCallPrizeNote {
+  readonly status: 'priced' | 'unpriced';
+  readonly price: AllInCallPrizePrice | null;
+  readonly changed: boolean;
+}
+let allInCallPrizeLast: AllInCallPrizeNote | null = null;
+/** What the option last priced (tests, the replay and the grade; read by nothing that decides). */
+export function allInCallPrizeOfLastDecision(): AllInCallPrizeNote | null {
+  return allInCallPrizeLast;
+}
+/** A 20+ bb stack is never made to fold to an all in this short: the measured losses there are small, and the owner's order is
+ *  that a big stack does not turn passive against short all ins (his under-3-bb rule stays a floor of its own). */
+export const ALL_IN_CALL_PRIZE_BIG_STACK_BB = 20;
+export const ALL_IN_CALL_PRIZE_SHORT_ALL_IN_BB = 8;
+
+/** The price of this decision's call, or null outside the node; 'unpriced' inside it when an input is missing. */
+export function holdemAllInCallPrize(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): AllInCallPrizePrice | 'unpriced' | null {
+  if (gs.stage !== 'preflop' || gs.allInOrFold === true) return null;
+  if (!holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant))) return null;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0) || !(gs.currentBet > player.bet)) return null;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.satellite === true || !((t.playersLeft ?? 0) > 2)) return null;
+  // an open field: a bust can be bought back and the places paid are not settled
+  if (t.lateRegistrationOpen === true || t.reentryOpen === true || t.rebuyOpen === true)
+    return null;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+  );
+  const totalOf = (p: SeatPlayer) => p.stack + p.bet;
+  const inPot = live.filter((p) => p.is_all_in === true || p.bet >= gs.currentBet - 1e-9);
+  if (!inPot.some((p) => p.is_all_in === true && p.bet >= gs.currentBet - 1e-9)) return null;
+  const heroTotal = totalOf(player);
+  const deepest = Math.max(...inPot.map(totalOf));
+  if (Math.min(heroTotal, deepest) / bb > HOLDEM_TOURNAMENT_ALL_IN_CALL_MAX_BB) return null;
+  const history = (gs.actionHistory ?? [])
+    .filter((a) => a.stage === 'preflop')
+    .map((a) => ({ seat: a.seat, action: a.action, amount: Number(a.amount) || 0 }));
+  const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
+  const roles = preflopRoles(history, allInSeats, bb);
+  // the Horse has raised, called or limped already: another option's spot
+  if (roles.has(player.seat)) return null;
+  // the big stack against a short all in (the owner's rule, and the wider stand-aside above)
+  const shoves = inPot.filter((p) => p.is_all_in === true);
+  if (shortAllInSpot(player, gs) !== null) return null;
+  if (
+    heroTotal / bb >= ALL_IN_CALL_PRIZE_BIG_STACK_BB &&
+    Math.max(...shoves.map(totalOf)) / bb <= ALL_IN_CALL_PRIZE_SHORT_ALL_IN_BB
+  )
+    return null;
+  const bountyEvent =
+    t.isPko === true ||
+    t.isBounty === true ||
+    t.isMysteryBounty === true ||
+    (t.bountyFactor ?? 0) > 0;
+  let bountyPerChip = 0;
+  if (bountyEvent) {
+    // a head to win is priced by the bounty options; here only a call the Horse cannot collect on
+    if (holdemBountyPriceOptionOn(opts)) return null;
+    if (shoves.some((p) => totalOf(p) <= heroTotal + 1e-9)) return null;
+  }
+  if (inPot.length > 3) return 'unpriced';
+  if (!(payoutWeightOfPools(t) > 0)) return 'unpriced';
+  const payouts = Array.isArray(t.payoutPct) ? t.payoutPct : [];
+  if (!payouts.some((x) => x > 0) || !t.stackByUser || !Array.isArray(t.stacks)) return 'unpriced';
+  const inputs = realIcmInputs(gs, t, heroTotal, player.user_id);
+  if (!inputs) return 'unpriced';
+  // the field: every slot that is not a player still in this hand; this table's folded players at what they have now
+  const used = new Set<number>([inputs.heroIdx]);
+  const slotOf = (p: SeatPlayer): number => {
+    const seen = Object.hasOwn(t.stackByUser!, p.user_id) ? t.stackByUser![p.user_id] : undefined;
+    if (typeof seen !== 'number' || !(seen > 0)) return -1;
+    const i = inputs.stacks.findIndex((v, k) => !used.has(k) && Math.abs(v - seen) <= 0.005);
+    if (i >= 0) used.add(i);
+    return i;
+  };
+  for (const p of live) if (slotOf(p) < 0) return 'unpriced';
+  const field: number[] = [];
+  for (const p of gs.players)
+    if (p.seat !== player.seat && !live.includes(p) && slotOf(p) >= 0) field.push(p.stack);
+  inputs.stacks.forEach((v, i) => {
+    if (!used.has(i) && v > 0) field.push(v);
+  });
+  if (bountyEvent) {
+    // the bounty money still in play, spread over the chips in play, in the ladder's units
+    const kind = dueHeadKind(t);
+    const pool = t.prizePoolCents ?? 0;
+    const remaining =
+      kind === null
+        ? Number.NaN
+        : kind === 'mystery'
+          ? (t.mysteryChestsLeft ?? Number.NaN) * (t.mysteryMeanCents ?? Number.NaN)
+          : (t.meanBountyCents ?? Number.NaN) * (t.playersLeft ?? Number.NaN);
+    const chips =
+      heroTotal + live.reduce((a, p) => a + totalOf(p), 0) + field.reduce((a, v) => a + v, 0);
+    const ladder = payouts.reduce((a, x) => a + (x > 0 ? x : 0), 0);
+    if (!(remaining >= 0) || !(pool > 0) || !(chips > 0)) return 'unpriced';
+    bountyPerChip = ((remaining / pool) * ladder) / chips;
+  }
+  const blinds = gs.blindSeats as
+    | { smallBlind?: number | null; bigBlind?: number | null }
+    | undefined;
+  const roleOf = (p: SeatPlayer): AllInAnswerRole => {
+    const r = roles.get(p.seat);
+    if (r && 'raiseIndex' in r) return 'raiser';
+    if (r && !(r.kind === 'caller' && r.ofJam)) return 'caller';
+    return p.seat === blinds?.bigBlind ? 'bb' : p.seat === blinds?.smallBlind ? 'sb' : 'open';
+  };
+  const depthOf = (p: SeatPlayer): number =>
+    Math.min(
+      totalOf(p),
+      Math.max(heroTotal, ...live.filter((q) => q.seat !== p.seat).map(totalOf))
+    ) / bb;
+  let raises = 0;
+  const opponents: AllInCallOpponent[] = [];
+  const order = new Map<number, number>();
+  for (const p of inPot) {
+    const r = roles.get(p.seat);
+    const raised = r !== undefined && 'raiseIndex' in r ? r : null;
+    if (raised) raises = Math.max(raises, raised.raiseIndex);
+    order.set(opponents.length, raised ? -raised.raiseIndex : 1);
+    let jam: AllInCallOpponent['jam'] = null;
+    if (raised) {
+      const role = raised.raiseIndex <= 1 ? 'open' : raised.raiseIndex === 2 ? 'rejam' : 'over3';
+      // players still to act behind a first-in all in: everybody who had not answered when it was made
+      const at = history.findIndex(
+        (a) =>
+          a.seat === p.seat && (a.action === 'all_in' || a.action === 'raise' || a.action === 'bet')
+      );
+      const acted = new Set(history.slice(0, Math.max(0, at)).map((a) => a.seat));
+      const behind = gs.players.filter(
+        (q) => q.seat !== p.seat && q.is_sitting_out !== true && !acted.has(q.seat)
+      ).length;
+      jam = { role, depthBB: depthOf(p), behind: Math.max(1, behind) };
+    }
+    opponents.push({ total: totalOf(p), bet: p.bet, role: roleOf(p), jam });
+  }
+  if (raises === 0) return 'unpriced';
+  const inOrder = opponents
+    .map((o, i) => ({ o, k: order.get(i) as number }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.o);
+  const max = Math.max(...gs.players.map((p) => p.seat)) + 1;
+  const behind: AllInCallPlayer[] = live
+    .filter((p) => !inPot.includes(p))
+    .sort((a, b) => ((a.seat - player.seat + max) % max) - ((b.seat - player.seat + max) % max))
+    .map((p) => ({ total: totalOf(p), bet: p.bet, role: roleOf(p) }));
+  const dealt = dealtHorseTableSize(gs, player.seat);
+  const orbitChips =
+    (gs.smallBlind ?? bb / 2) +
+    bb +
+    anteOrbitCostBB(gs.ante ?? 0, dealt, bb, gs.bigBlindAnte === true) * bb;
+  return (
+    priceAllInCallOnPrize({
+      hero: player.cards as Card[],
+      heroTotal,
+      heroBet: player.bet,
+      level: gs.currentBet,
+      pot: gs.pot ?? 0,
+      bigBlind: bb,
+      orbitChips,
+      kind: raises >= 2 ? 'over' : 'first',
+      inPot: inOrder,
+      behind,
+      field,
+      payouts,
+      bountyPerChip,
+    }) ?? 'unpriced'
+  );
+}
+
+/** The priced answer: where folding is worth more than the call by more than its error, every answer that puts chips in
+ *  (the call, or a re-raise over the all in) becomes the fold; anywhere else the answer handed in stands. One answer at a
+ *  node whatever the engine's draw handed in (aFinalStepOptionAnswerIsOneFunctionOfTheState.law). Off: untouched. */
+export function holdemAllInCallPrizeReference(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  allInCallPrizeLast = null;
+  if (opts.holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls !== true) return decision;
+  if (gs.stage !== 'preflop' || decision.action === 'fold' || decision.action === 'check')
+    return decision;
+  const price = holdemAllInCallPrize(player, gs, opts);
+  if (price === null) return decision;
+  if (price === 'unpriced') {
+    allInCallPrizeLast = { status: 'unpriced', price: null, changed: false };
+    return decision;
+  }
+  // the binding floors (a short all in, the last crumbs at a price) keep their calls
+  const folded: HorseDecision = { action: 'fold', thinkTime: decision.thinkTime };
+  const changed =
+    price.verdict === 'fold' &&
+    price.clear &&
+    shortAllInCallFloorOutsideGraph(folded, player, gs).action === 'fold';
+  allInCallPrizeLast = { status: 'priced', price, changed };
+  return changed ? folded : decision;
+}
+
+/** The LAST step of the decision, after the re-shove options' last step: the priced answer above, with its receipts. */
+function holdemAllInCallPrizeFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls !== true) {
+    allInCallPrizeLast = null;
+    return decision;
+  }
+  const out = holdemAllInCallPrizeReference(decision, player, gs, opts);
+  const note = allInCallPrizeLast as AllInCallPrizeNote | null;
+  if (note !== null && telemetryOn(opts)) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (note.status === 'unpriced') noteFire('holdem_tournament_all_in_call_prize_unpriced_seen');
+    else noteFire('holdem_tournament_all_in_call_prize_priced_seen');
+    if (note.changed) {
+      noteFire('holdem_tournament_all_in_call_prize_fold');
+      noteDecisionRuleReceipt(
+        'holdem_tournament_all_in_call_prize_fold',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: null }
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * Dan 2026-10-25: in no-limit hold'em a premium (QQ+, AK) is never played
  * passively, and a dominated offsuit hand folds to a big 3-bet. See
  * HorseHoldemPremiumAggression.ts. Applied after every other layer, and the
@@ -29116,15 +29364,20 @@ export class HorseLogic {
                   decidePriced
                 );
               const runCaptured = () =>
-                holdemShortStackReshoveFinal(
-                  HorseLogic.decideCaptured(
+                holdemAllInCallPrizeFinal(
+                  holdemShortStackReshoveFinal(
+                    HorseLogic.decideCaptured(
+                      player,
+                      effectiveGs,
+                      style,
+                      mods,
+                      opts,
+                      rangeCapture,
+                      planReadCapture
+                    ),
                     player,
                     effectiveGs,
-                    style,
-                    mods,
-                    opts,
-                    rangeCapture,
-                    planReadCapture
+                    opts
                   ),
                   player,
                   effectiveGs,
