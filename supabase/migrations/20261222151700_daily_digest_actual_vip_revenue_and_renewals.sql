@@ -191,9 +191,14 @@ BEGIN
   SELECT prosrc INTO v_src
     FROM pg_proc
    WHERE oid = 'public.fn_sp_daily_metrics_compute(date)'::regprocedure;
-  IF v_src IS NULL OR strpos(v_src, '''vip_renewals''') = 0 OR strpos(v_src, 'vip_signup_promo_awards') = 0 THEN
-    RAISE EXCEPTION 'fn_sp_daily_metrics_compute missing vip_renewals or vip_signup_promo_awards';
+  IF v_src IS NULL
+     OR strpos(v_src, '''vip_renewals''') = 0
+     OR strpos(v_src, 'vip_signup_promo_awards') = 0
+     OR strpos(v_src, 'max_degraded_run') = 0 THEN
+    RAISE EXCEPTION 'fn_sp_daily_metrics_compute missing vip_renewals, vip_signup_promo_awards, or max_degraded_run';
   END IF;
 END $verify$;
+
+-- @probe-exempt: public.fn_sp_daily_metrics_compute full-day digest compute exceeds the 12s install budget; the changed sales queries are exercised directly in the backfill DO block above.
 
 COMMIT;
