@@ -1,6 +1,6 @@
 # Home Games: Tonight Stays Tonight, And A Direct Write Cannot Approve Itself
 
-Two files recorded byte for byte from World Hub (branch
+Three files recorded byte for byte from World Hub (branch
 `claude/home-games-direct-write-guard`), which holds the screens and tests.
 
 - `20261222072903_home_game_direct_write_guard`: row security lets a signed-in
@@ -21,10 +21,15 @@ Two files recorded byte for byte from World Hub (branch
   co-host's stream alerts the owner, not the co-host.
 
 Nothing here moves a chip or a diamond, adds a schedule or touches a live
-relation. Both are ordinary installs. The deployed callers keep working:
+relation. All are ordinary installs. The deployed callers keep working:
 signatures are unchanged and the new argument has a default.
 
 Regression guard: World Hub `home-game-direct-write-guard-postgres.test.mjs` and
 `home-game-evening-dates-postgres.test.mjs` load production's own bodies on
 PostgreSQL 17, show each defect first, then install the file and show it gone;
 the second pins the server clock to an evening in both standard and daylight time.
+
+`20261222081000_home_game_saved_search_checked` adds one key, `checked`, to a
+player's own saved search list: true once the alert sweep has finished a check of
+that search. World Hub's daily Home Games live check reads it, so a sweep that
+silently stops is reported instead of looking like a quiet week.
