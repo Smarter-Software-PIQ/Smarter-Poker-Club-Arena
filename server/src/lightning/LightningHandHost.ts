@@ -201,6 +201,7 @@ import {
   observeLightningHand,
   type LightningObservationDeps,
 } from './LightningHorseObservation.js';
+import { invalidateExactHorseOpponentProfilesCache } from '../services/horseExactOpponentProfilesCache.js';
 import { recordLightningHorseResults } from './LightningHorseResults.js';
 import { buildLightningStatsFacts, type LightningFactsBuilder } from './LightningHandFacts.js';
 import { horseDailyRollupContract } from '../services/HorseDailyRollupContract.js';
@@ -2272,7 +2273,8 @@ export class LightningHandHost {
       'fold',
       false,
       decision.fast?.optionReceipts,
-      decision.hudReadInstants
+      decision.hudReadInstants,
+      decision.ownVpip
     );
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
@@ -2337,7 +2339,9 @@ export class LightningHandHost {
     decided: unknown,
     fallback: boolean,
     receipts: unknown,
-    hudReadInstants?: unknown
+    hudReadInstants?: unknown,
+    /** RECORD ONLY (2026-12-21): the pool floor read the decision received (`ov`) */
+    ownVpip?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2357,6 +2361,7 @@ export class LightningHandHost {
           optionReceipts: fallback ? undefined : receipts,
           hudReadInstants,
           workerShard: this.decisionRecordWorkerShard(),
+          ownVpip,
         });
         return;
       }
@@ -3189,7 +3194,8 @@ export class LightningHandHost {
           shaped.action,
           !intended,
           fast?.optionReceipts,
-          decision.hudReadInstants
+          decision.hudReadInstants,
+          decision.ownVpip
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
@@ -4021,6 +4027,12 @@ export class LightningHandHost {
       });
       if (out.ok) {
         this.state = 'complete';
+        const committedActorIds = (handRow.actions as ReadonlyArray<{ userId?: unknown }>)
+          .map((a) => a.userId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0);
+        if (committedActorIds.length > 0) {
+          invalidateExactHorseOpponentProfilesCache(committedActorIds);
+        }
         const publicFrame = publicHandStatsFrame({
           tableId: '',
           handNumber: this.handNumber,

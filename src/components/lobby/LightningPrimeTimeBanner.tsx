@@ -1,17 +1,13 @@
 /**
- * LIGHTNING PRIME TIME, IN THE LOBBY (2026-12-18).
- *
- * Dan 2026-12-17: "LIGHTNING GAMES FOR HOLDEM AND PLO NEED TO BE RUNNING WITH
- * 15+ PLAYERS FROM 5PM CST UNTIL 11PM CST EVERY SINGLE DAY". On 2026-12-18 the
- * floor held (17 and 15 playing on three tables each) and every census
- * counted nobody arriving: the lobby never said the games were on.
+ * LIGHTNING PRIME TIME, IN THE LOBBY (2026-12-18; daily 10 AM-1 AM + off-hours
+ * opt-in & 5 PM peak alert 2026-12-21).
  *
  * Server truth only. fn_lightning_prime_time_lobby says whether the window is
- * open, which games are actually running (on, live, Lightning, a live table)
- * and the live counts; outside 17:00-23:00 Chicago, for a game that is off,
- * or for a club outside the ruled game's union, it names nothing and this
- * renders nothing. The client clock is used only to hide the banner at the
- * end instant the server named and to decide when to ask again.
+ * open, which games are actually running (on, live, Lightning, a live table),
+ * the live counts, next_starts_at for the member's union, and both alert
+ * switches (daily morning open + optional 5 PM peak). Outside the window, a
+ * member of a union with a scheduled rule sees a compact off-hours strip with
+ * both alert opt-ins; non-members or unscheduled responses render nothing.
  *
  * One tap joins: the same door a Lightning card opens (lightningJoinRoute).
  * Printed on the glass like the maintenance banner: engraved rules, the
@@ -26,7 +22,10 @@ import {
   nextPrimeTimePollMs,
   primeTimeBannerGames,
   primeTimeCountLine,
+  primeTimeOffHoursNextStart,
+  resolveLightningClubUuid,
   setLightningPrimeTimeAlerts,
+  setLightningPrimeTimeEveningAlerts,
   type PrimeTimeState,
 } from '../../lightning/lightningPrimeTime';
 import '../console/SpadeConsole.css';
@@ -41,20 +40,28 @@ const CHICAGO_TIME = new Intl.DateTimeFormat('en-US', {
 export interface LightningPrimeTimeBannerProps {
   clubId: string | null | undefined;
   onJoin: (gameId: string) => void;
+  highlighted?: boolean;
 }
 
-export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeBannerProps) {
+export function LightningPrimeTimeBanner({
+  clubId,
+  onJoin,
+  highlighted = false,
+}: LightningPrimeTimeBannerProps) {
   const [state, setState] = useState<PrimeTimeState>(PRIME_TIME_CLOSED);
   const [, setTick] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [savingEvening, setSavingEvening] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let live = true;
     setState(PRIME_TIME_CLOSED);
-    if (!clubId) return undefined;
+    const resolvedClubId = resolveLightningClubUuid(clubId);
+    if (!resolvedClubId) return undefined;
     const read = async () => {
-      const next = await fetchLightningPrimeTime(clubId);
+      const next = await fetchLightningPrimeTime(resolvedClubId);
       if (!live) return;
       setState(next);
       timer.current = setTimeout(read, nextPrimeTimePollMs(next, serverNow()));
@@ -67,13 +74,20 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
   }, [clubId]);
 
   /* The end instant is the server's; re-render once it passes so the banner
-     hides on time even between reads. */
+     transitions cleanly even between reads. */
   useEffect(() => {
     if (state.endsAtMs === null || !state.inWindow) return undefined;
     const wait = Math.max(0, state.endsAtMs - serverNow()) + 250;
     const t = setTimeout(() => setTick((n) => n + 1), wait);
     return () => clearTimeout(t);
   }, [state.endsAtMs, state.inWindow]);
+
+  useEffect(() => {
+    if (!highlighted || !sectionRef.current) return;
+    if (typeof sectionRef.current.scrollIntoView === 'function') {
+      sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [highlighted, state.games.length]);
 
   const toggleAlerts = useCallback(async () => {
     if (saving) return;
@@ -83,13 +97,67 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
     if (next !== null) setState((s) => ({ ...s, alerts: next }));
   }, [saving, state.alerts]);
 
-  const games = primeTimeBannerGames(state, serverNow());
-  if (games.length === 0) return null;
+  const toggleEveningAlerts = useCallback(async () => {
+    if (savingEvening) return;
+    setSavingEvening(true);
+    const next = await setLightningPrimeTimeEveningAlerts(!state.eveningAlerts);
+    setSavingEvening(false);
+    if (next !== null) setState((s) => ({ ...s, eveningAlerts: next }));
+  }, [savingEvening, state.eveningAlerts]);
+
+  const nowMs = serverNow();
+  const games = primeTimeBannerGames(state, nowMs);
+  const offHoursNext = primeTimeOffHoursNextStart(state, nowMs);
+
+  const alertControls = (
+    <div className="lightning-prime-banner__footer">
+      <button
+        type="button"
+        className="lightning-prime-banner__alerts sc-ink--muted"
+        aria-pressed={state.alerts}
+        disabled={saving}
+        data-testid="lightning-prime-time-alerts"
+        onClick={() => void toggleAlerts()}
+      >
+        {state.alerts ? 'Daily Lightning Alert: On' : 'Daily Lightning Alert: Off'}
+      </button>
+      <button
+        type="button"
+        className="lightning-prime-banner__alerts sc-ink--muted"
+        aria-pressed={state.eveningAlerts}
+        disabled={savingEvening}
+        data-testid="lightning-prime-time-evening-alerts"
+        onClick={() => void toggleEveningAlerts()}
+      >
+        {state.eveningAlerts ? '5 PM Peak Alert: On' : '5 PM Peak Alert: Off'}
+      </button>
+    </div>
+  );
+
+  if (games.length === 0) {
+    if (offHoursNext === null) return null;
+    const opensAt = CHICAGO_TIME.format(new Date(offHoursNext));
+    return (
+      <section
+        ref={sectionRef}
+        className={`lightning-prime-banner lightning-prime-banner--offhours${highlighted ? ' lightning-prime-banner--highlighted' : ''}`}
+        aria-label="Lightning Schedule"
+        data-testid="lightning-prime-time-offhours"
+      >
+        <p className="lightning-prime-banner__eyebrow sc-ink--silver">
+          {`Lightning .50/1.00 Opens At ${opensAt} Central`}
+        </p>
+        {alertControls}
+      </section>
+    );
+  }
+
   const until = state.endsAtMs !== null ? CHICAGO_TIME.format(new Date(state.endsAtMs)) : '';
 
   return (
     <section
-      className="lightning-prime-banner"
+      ref={sectionRef}
+      className={`lightning-prime-banner${highlighted ? ' lightning-prime-banner--highlighted' : ''}`}
       aria-label="Lightning Prime Time"
       data-testid="lightning-prime-time-banner"
     >
@@ -120,16 +188,7 @@ export function LightningPrimeTimeBanner({ clubId, onJoin }: LightningPrimeTimeB
           );
         })}
       </ul>
-      <button
-        type="button"
-        className="lightning-prime-banner__alerts sc-ink--muted"
-        aria-pressed={state.alerts}
-        disabled={saving}
-        data-testid="lightning-prime-time-alerts"
-        onClick={() => void toggleAlerts()}
-      >
-        {state.alerts ? 'Daily Lightning Alert: On' : 'Daily Lightning Alert: Off'}
-      </button>
+      {alertControls}
     </section>
   );
 }

@@ -36,7 +36,22 @@ type Node = {
   onMixed?: boolean;
 };
 
-function fixture(name: string, nodes: Node[], withFallback: boolean) {
+/** Ordinary river checks the live arm reproduces on every seed: the SELF-CHECK (inputs24, 2026-12-21) needs at least
+ *  30 live decisions in the option's cells before any verdict is JUDGED. `bad` makes the live Horse bet where every
+ *  seed checks (a replay that does not reproduce its own live arm). */
+const filler = (n: number, bad = false): Node[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `f${i}`,
+    live: false,
+    acts: false,
+    recorded: bad ? 'raise' : 'check',
+    neither: 'check',
+    fallback: 'check',
+    on: 'check',
+  }));
+
+function fixture(name: string, given: Node[], withFallback: boolean, extra: Node[] = filler(40)) {
+  const nodes = [...given, ...extra];
   const dir = join(work, name);
   mkdirSync(join(dir, 'replay/ext'), { recursive: true });
   mkdirSync(join(dir, 'replay/out'), { recursive: true });
@@ -178,6 +193,21 @@ describe('the guard replay and a pre-empted option', () => {
       /PRE-EMPTION: .* by the pair together vs neither 6; of those, made the same by the fallback when .* is off 2/
     );
     expect(r.out).toMatch(/VERDICT: JUDGED/);
+  });
+  it('a replay that does not reproduce its own live arm is NOT JUDGEABLE whatever its receipts say (SELF-CHECK)', () => {
+    const r = value(fixture('selfcheck', six, true, [...filler(20), ...filler(20, true)]));
+    expect(r.status).toBe(75);
+    const j = r.json();
+    expect(j.self_check.status).toBe('FAIL');
+    expect(j.self_check.failing).toEqual(['plo river']);
+    expect(j.verdict.status).toBe('NOT JUDGEABLE');
+    expect(r.out).toMatch(/SELF-CHECK FAIL: the live arm `on`/);
+    expect(r.out).toMatch(/changed UNKNOWN/);
+    // too few live decisions to check: never JUDGED
+    const few = value(fixture('few', six, true, []));
+    expect(few.status).toBe(75);
+    expect(few.json().verdict.status).toBe('NOT JUDGEABLE');
+    expect(few.json().self_check.status).toBe('TOO FEW');
   });
   it('a two-arm run (no fallback) reads as before and prints no pair line', () => {
     const r = value(
