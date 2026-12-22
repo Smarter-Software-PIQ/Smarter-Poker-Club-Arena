@@ -20,6 +20,12 @@ q(enhancement)
 q(enhancement,'already exists')
 # 20261222035517: the review token covers the move, not the whole club.
 scoped=next((ROOT/'supabase/migrations').glob('*_a_member_move_is_refused_only_when_that_move_changed.sql')).read_text()
+# This fixture models member moves only, so only that probe can run here; the
+# ledger and dispute probes run on production's full schema in the rehearsal.
+for name in ['fn_my_wallet_ledger','fn_dispute_submit_receipt_core_20261006']:
+ start=scoped.index('-- @probe-for: public.'+name); end=scoped.index('END $probe$;',start)+len('END $probe$;')
+ scoped=scoped[:start]+scoped[end:]
+assert scoped.count('@probe-for')==1
 q('SET check_function_bodies=off;'+scoped)
 q('SET check_function_bodies=off;'+scoped)
 for n in [2,3,4,7]:

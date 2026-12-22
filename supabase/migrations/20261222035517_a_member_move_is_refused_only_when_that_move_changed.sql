@@ -401,4 +401,104 @@ GRANT EXECUTE ON FUNCTION public.fn_my_wallet_ledger(uuid, integer, integer) TO 
 REVOKE ALL ON FUNCTION public.fn_dispute_submit_receipt_core_20261006(text, text, uuid, numeric, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_cashier_statement_filters(timestamptz, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Each corrected definer runs once here, and everything it did is undone. With a
+-- real club the probe reaches the corrected lines; on an empty copy it proves
+-- the refusal. Nothing a probe reads or writes outlives its block.
+
+-- @probe-for: public.fn_preview_club_assignment
+DO $probe$
+DECLARE v record; v_out jsonb;
+BEGIN
+  SELECT c.id AS club_id, c.owner_id, a.user_id AS agent_id, m.user_id AS member_id INTO v
+    FROM public.agents a
+    JOIN public.clubs c ON c.id = a.club_id AND c.owner_id IS NOT NULL
+    JOIN public.club_members am ON am.club_id = a.club_id AND am.user_id = a.user_id
+     AND am.role IN ('super_agent', 'agent', 'sub_agent')
+    JOIN public.club_members m ON m.club_id = a.club_id AND m.role IN ('member', 'player')
+     AND m.user_id <> a.user_id
+   WHERE a.status = 'active'
+     AND public.fn_cashier_member_is_active(am.club_id, am.user_id)
+     AND public.fn_cashier_member_is_active(m.club_id, m.user_id)
+   LIMIT 1;
+  IF FOUND THEN
+    PERFORM set_config('request.jwt.claim.sub', v.owner_id::text, true);
+    PERFORM set_config('request.jwt.claims',
+      jsonb_build_object('sub', v.owner_id, 'role', 'authenticated')::text, true);
+    v_out := public.fn_preview_club_assignment(v.club_id, ARRAY[v.member_id], v.agent_id);
+    IF nullif(v_out->>'review_token', '') IS NULL OR (v_out->>'selected_count')::int <> 1 THEN
+      RAISE EXCEPTION 'the assignment preview returned no review';
+    END IF;
+  ELSE
+    BEGIN
+      PERFORM public.fn_preview_club_assignment(gen_random_uuid(), ARRAY[gen_random_uuid()], gen_random_uuid());
+      RAISE EXCEPTION 'a signed-out assignment preview succeeded';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_my_wallet_ledger
+DO $probe$
+DECLARE v record; v_out jsonb;
+BEGIN
+  -- An owner with no agents row: the case that answered null.
+  SELECT c.id AS club_id, c.owner_id INTO v
+    FROM public.clubs c
+   WHERE c.owner_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.agents a WHERE a.club_id = c.id AND a.user_id = c.owner_id)
+   LIMIT 1;
+  IF FOUND THEN
+    PERFORM set_config('request.jwt.claim.sub', v.owner_id::text, true);
+    PERFORM set_config('request.jwt.claims',
+      jsonb_build_object('sub', v.owner_id, 'role', 'authenticated')::text, true);
+    v_out := public.fn_my_wallet_ledger(v.club_id, 5, 0);
+    IF (v_out->>'authorized')::boolean IS NOT TRUE
+       OR jsonb_path_exists(v_out->'balances', '$.* ? (@ == null)') THEN
+      RAISE EXCEPTION 'an owner with no agent wallet read a balance as unknown';
+    END IF;
+  ELSE
+    v_out := public.fn_my_wallet_ledger(gen_random_uuid(), 5, 0);
+    IF (v_out->>'authorized')::boolean IS NOT FALSE THEN
+      RAISE EXCEPTION 'a signed-out wallet statement succeeded';
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_dispute_submit_receipt_core_20261006
+DO $probe$
+DECLARE v record; v_first jsonb; v_again jsonb;
+BEGIN
+  SELECT c.id AS club_id, c.owner_id INTO v
+    FROM public.clubs c
+    JOIN public.club_members m ON m.club_id = c.id AND m.user_id = c.owner_id AND m.status = 'active'
+   LIMIT 1;
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(v.owner_id, gen_random_uuid())::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', current_setting('request.jwt.claim.sub'), 'role', 'authenticated')::text, true);
+  IF v.club_id IS NOT NULL THEN
+    v_first := public.fn_dispute_submit_receipt_core_20261006(
+      'agent_settlement', 'probe-20261222035517', v.club_id, 0, 'migration probe, undone');
+    v_again := public.fn_dispute_submit_receipt_core_20261006(
+      'agent_settlement', 'probe-20261222035517', v.club_id, 0, 'migration probe, undone');
+    IF (v_first->>'ok')::boolean IS NOT TRUE OR v_again->>'reason' IS DISTINCT FROM 'already_open' THEN
+      RAISE EXCEPTION 'the dispute duplicate check did not hold: % then %', v_first, v_again;
+    END IF;
+  ELSE
+    v_first := public.fn_dispute_submit_receipt_core_20261006(
+      'agent_settlement', 'probe-20261222035517', gen_random_uuid(), 0, 'migration probe, undone');
+    IF v_first->>'reason' IS DISTINCT FROM 'club_not_found' THEN
+      RAISE EXCEPTION 'a dispute against no club was not refused: %', v_first;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
