@@ -31,13 +31,14 @@ function latestBody(name: string): string {
 }
 
 describe('beating a horse never costs a paid VIP reward', () => {
-  it('both kinds of pair evidence skip a pair whose other player is a horse', () => {
+  it('pair evidence skips a pair whose other player is a horse', () => {
+    // Since 20261222161221 the check reads one kind of pair evidence: the promo
+    // integrity case is no evidence against anybody, horse or person
+    // (tests/an-ordinary-pot-is-not-chip-dumping.law.test.ts).
     const sql = latestBody('smarter_private.bankroll_challenge_has_chip_dumping');
-    expect(sql.match(/AND o\.is_horse/g)).toHaveLength(2);
+    expect(sql.match(/AND o\.is_horse/g)).toHaveLength(1);
     expect(sql).toContain('CASE WHEN ct.player_a = p_user THEN ct.player_b ELSE ct.player_a END');
-    expect(sql).toContain(
-      'CASE WHEN c.source_user_id = p_user THEN c.recipient_id ELSE c.source_user_id END'
-    );
+    expect(sql).not.toContain('ca_promo_integrity_cases');
   });
 
   it('a paid renewal that gets no chips raises a critical alert, and a paid one closes it', () => {
