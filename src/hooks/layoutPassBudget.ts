@@ -23,16 +23,14 @@
  * at once, so real changes are never delayed. A legitimate burst (a deal,
  * a showdown) needs a few dozen passes at most, far below the limit.
  *
- * A FLOOD OF COSTLY PASSES LEAVES THE PAGE ROOM TO WORK (2026-12-22). The count
- * above bounds how MANY passes run, not how much of the device they take. A
- * pass that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone; a desktop
- * takes a few) is charged to an allowance of LAYOUT_PASS_ALLOWANCE_MS, paid
- * back at one millisecond for every LAYOUT_PASS_REST_RATIO the table does not
- * spend placing. While the allowance lasts every request runs at once; past
- * it the next pass waits (at most LAYOUT_PASS_HOLD_MS), whoever asked, so a
- * long flood takes about a fifth of the main thread. The request is kept: the
- * pass after the wait reads the table as it is then. The passes that change
- * nothing never get this far (tablePicture.ts).
+ * AN UNFINISHED PASS IS NOT STARTED OVER AT ONCE (2026-12-22). A pass that
+ * meets a card still in the air stops, and the next small event used to start
+ * the whole measurement again only to stop at the same place: 47 of 58 passes
+ * in a brisk game, 70 ms and more each on a budget phone. `pause` is how long
+ * the next look may wait while something is still landing. It follows from
+ * what the last pass cost, so a quick device waits about a frame and a slow
+ * one keeps most of its time for the player. The landing itself ends it. The
+ * passes that would change nothing do not run at all (tablePicture.ts).
  *
  * Pure and clock-injected so tests/the-table-layout-settles-in-bounded-passes.law.test.ts
  * can drive it without a browser.
@@ -40,12 +38,8 @@
 export const LAYOUT_PASS_STREAK_LIMIT = 90;
 export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
-/** A pass quicker than this is never charged. */
-export const LAYOUT_PASS_COSTLY_MS = 100;
-/** Costly passes may use this much at once before the next one waits. */
-export const LAYOUT_PASS_ALLOWANCE_MS = 500;
-/** Milliseconds of other work that pay back one millisecond of costly passes. */
-export const LAYOUT_PASS_REST_RATIO = 4;
+/** After an unfinished pass, the next look may wait this many times its cost. */
+export const LAYOUT_PASS_PAUSE_RATIO = 4;
 
 export interface LayoutPassBudget {
   /**
@@ -57,11 +51,8 @@ export interface LayoutPassBudget {
   ran(now: number): void;
   /** The pass that started last ended at `now`. */
   finished(now: number): void;
-  /** How long after an unfinished pass the next look may still wait at `now`:
-   *  LAYOUT_PASS_REST_RATIO times what the pass cost, about a frame on a desktop. */
+  /** How much longer the look after an unfinished pass may wait at `now`. */
   pause(now: number): number;
-  /** How long a flood of costly passes must still wait at `now`. */
-  rest(now: number): number;
   /** Self-driven passes in the current unbroken run. */
   readonly streak: number;
 }
@@ -78,24 +69,16 @@ export function createLayoutPassBudget(
   let lastActivity = -Infinity;
   let heldUntil = 0;
   let startedAt = 0;
-  // What costly passes still owe, as it stood when the last pass ended.
-  let owed = 0;
-  let endedAt = 0;
-  let lastCost = 0;
-  const owedAt = (now: number) => Math.max(0, owed - (now - endedAt) / LAYOUT_PASS_REST_RATIO);
-  const rest = (now: number) =>
-    Math.min(holdMs, Math.max(0, owedAt(now) - LAYOUT_PASS_ALLOWANCE_MS) * LAYOUT_PASS_REST_RATIO);
+  let pausedUntil = 0;
   return {
-    rest,
-    pause: (now) =>
-      Math.max(0, endedAt + Math.min(holdMs, lastCost * LAYOUT_PASS_REST_RATIO) - now),
+    pause: (now) => Math.max(0, pausedUntil - now),
     request(external, now) {
       if (external || now - lastActivity > quietMs) {
         streak = 0;
         heldUntil = 0;
       }
       lastActivity = now;
-      return Math.max(rest(now), now < heldUntil ? heldUntil - now : 0);
+      return now < heldUntil ? heldUntil - now : 0;
     },
     ran(now) {
       lastActivity = now;
@@ -104,10 +87,7 @@ export function createLayoutPassBudget(
       if (streak >= limit) heldUntil = now + holdMs;
     },
     finished(now) {
-      const cost = now - startedAt;
-      lastCost = cost;
-      owed = owedAt(startedAt) + (cost > LAYOUT_PASS_COSTLY_MS ? cost : 0);
-      endedAt = now;
+      pausedUntil = now + Math.min(holdMs, (now - startedAt) * LAYOUT_PASS_PAUSE_RATIO);
     },
     get streak() {
       return streak;

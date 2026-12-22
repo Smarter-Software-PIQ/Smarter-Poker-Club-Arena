@@ -13,17 +13,16 @@
  * times in an unbroken run, then once per LAYOUT_PASS_HOLD_MS; any outside
  * event clears that at once. Since 2026-12-22 a pass already known to change
  * nothing does not run, an unfinished one is not started over for every small
- * event, and a flood of costly passes leaves the page most of its time. The settle check records what broke each quiet
+ * event while a card is still in the air. The settle check records what broke each quiet
  * run inside its loop. src/hooks/layoutPassBudget.ts,
  * tests/e2e/support/thePostItSeat/sceneCases.ts.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  LAYOUT_PASS_COSTLY_MS,
   LAYOUT_PASS_HOLD_MS,
   LAYOUT_PASS_QUIET_MS,
-  LAYOUT_PASS_REST_RATIO,
+  LAYOUT_PASS_PAUSE_RATIO,
   LAYOUT_PASS_STREAK_LIMIT,
   createLayoutPassBudget,
 } from '../src/hooks/layoutPassBudget';
@@ -82,64 +81,19 @@ describe('the table layout settles in a bounded number of passes', () => {
     }
   });
 
-  /** Something asks for a pass every frame, half of it from outside. */
-  function flood(cost: number, seconds = 30) {
-    const budget = createLayoutPassBudget();
-    let t = 0;
-    let spent = 0;
-    let longestWait = 0;
-    let external = false;
-    while (t < seconds * 1000) {
-      external = !external;
-      const wait = budget.request(external, t);
-      longestWait = Math.max(longestWait, wait);
-      t += Math.max(wait, 16);
-      budget.ran(t);
-      t += cost;
-      budget.finished(t);
-      spent += cost;
-    }
-    return { share: spent / t, longestWait };
-  }
-
-  /* 2026-12-22: budget Android phones waited 3 to 10 s to run a tap. The count
-     above was never reached; each pass simply cost 150 ms and more. */
-  it.each([[120], [200]])(
-    'a flood of passes that cost %i ms each leaves the page most of its time',
-    (cost) => {
-      const { share, longestWait } = flood(cost);
-      expect(share).toBeLessThanOrEqual(0.25);
-      expect(longestWait).toBeLessThanOrEqual(LAYOUT_PASS_HOLD_MS);
-    }
-  );
-
-  it('an isolated change is never made to wait, however slow the device', () => {
-    const budget = createLayoutPassBudget();
-    for (let t = 0; t < 20_000; t += 2_000) {
-      expect(budget.request(t % 4_000 === 0, t)).toBe(0);
-      budget.ran(t);
-      budget.finished(t + 300);
-    }
-  });
-
-  it('a device whose passes are not costly is never charged', () => {
-    const budget = createLayoutPassBudget();
-    for (let t = 0; t < 1_000; t += LAYOUT_PASS_COSTLY_MS) {
-      budget.ran(t);
-      budget.finished(t + LAYOUT_PASS_COSTLY_MS);
-      expect(budget.rest(t + LAYOUT_PASS_COSTLY_MS)).toBe(0);
-    }
-  });
-
   it('an unfinished pass is not started over at once, and the pause ends', () => {
     const budget = createLayoutPassBudget();
     budget.ran(0);
     budget.finished(50);
-    expect(budget.pause(50)).toBe(50 * LAYOUT_PASS_REST_RATIO);
-    expect(budget.pause(50 + 50 * LAYOUT_PASS_REST_RATIO)).toBe(0);
+    expect(budget.pause(50)).toBe(50 * LAYOUT_PASS_PAUSE_RATIO);
+    expect(budget.pause(50 + 50 * LAYOUT_PASS_PAUSE_RATIO)).toBe(0);
     budget.ran(1_000);
     budget.finished(1_900);
     expect(budget.pause(1_900)).toBe(LAYOUT_PASS_HOLD_MS);
+    // It holds nothing by itself: whoever asks still runs at once.
+    expect(budget.request(false, 1_900)).toBe(0);
+    // The hook only waits while something it needs is still landing.
+    expect(hook).toMatch(/return pause > 0 && stillLanding\(\) \? pause : 0;/);
   });
 
   /* 2026-12-22: over ten ordinary turns 123 passes ran and none changed a

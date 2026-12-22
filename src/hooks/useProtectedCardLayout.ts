@@ -59,9 +59,6 @@ import {
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
-/** What an unfinished pass waits for, besides the seat itself. */
-const ARRIVALS = '.seat__cards, .seat__avatar-wrap, .seat__action';
-
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -3225,12 +3222,14 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        // Bounded in number (240), and in time by layoutPassBudget.ts.
+        // Self-bounded (240 looks), and paused while a card is in the air.
         if (!keepPaint && carryOverPasses++ < 240)
           requestAnimationFrame(() => {
             if (!active) return;
             mustPlace = true;
-            runWhenRested();
+            const pause = pauseLeft();
+            if (pause > 0) runLater(pause);
+            else runFrame();
           });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
@@ -3302,36 +3301,40 @@ export function useProtectedCardLayout(
         if (active) runFrame();
       }, wait);
     };
-    const runWhenRested = () => {
-      const wait = budget.rest(performance.now());
-      if (wait > 0) runLater(wait);
-      else runFrame();
-    };
-    /** Something a pass waits for is still landing: a card, a caption, a seat. */
-    const stillLanding = () =>
-      (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
+    /** What a pass waits for is still landing: the cards, and until the
+     *  portraits have their permanent slots, the seats and captions too. */
+    const stillLanding = () => {
+      const waitsFor = artwork.ready()
+        ? '.seat__cards'
+        : '.seat__cards, .seat__avatar-wrap, .seat__action';
+      return (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
         const target = (animation.effect as KeyframeEffect | null)?.target;
         return (
           animation.playState === 'running' &&
-          Boolean(target && (target.matches('.seat') || target.closest(ARRIVALS))) &&
+          Boolean(target?.closest(waitsFor)) &&
           Number.isFinite(animation.effect?.getComputedTiming().iterations)
         );
       });
+    };
+    /** How long an unfinished pass may wait before it is looked at again. */
+    const pauseLeft = () => {
+      const pause = ranToItsEnd ? 0 : budget.pause(performance.now());
+      return pause > 0 && stillLanding() ? pause : 0;
+    };
     const request = (external: boolean) => {
       if (external) mustPlace = true;
       // The last pass stopped because something had not landed. Starting over
       // for every small event in between only stops at the same place, so the
       // next look waits its turn; the landing itself asks again and runs now.
-      else if (!ranToItsEnd) {
-        const pause = budget.pause(performance.now());
-        if (pause > 0 && stillLanding()) {
+      else {
+        const pause = pauseLeft();
+        if (pause > 0) {
           runLater(pause);
           return;
         }
       }
       const wait = budget.request(external, performance.now());
-      // An outside event ends a hold: whatever is left to wait is the rest.
-      if (heldTimer !== null && (external || wait === 0)) {
+      if (heldTimer !== null && wait === 0) {
         clearTimeout(heldTimer);
         heldTimer = null;
       }
