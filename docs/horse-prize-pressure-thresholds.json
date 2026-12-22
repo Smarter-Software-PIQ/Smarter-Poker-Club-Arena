@@ -5,8 +5,7 @@
     "IcmModel.ts",
     "HorseTournamentUtility.ts",
     "HorseHoldemTournamentShortStackOpenJamPrize.ts",
-    "HorseHoldemTournamentAllInCallPrize.ts",
-    "HorsePrizeValueExact.ts"
+    "HorseHoldemTournamentAllInCallPrize.ts"
   ],
   "entries": [
     {
@@ -414,24 +413,6 @@
       "value": "8",
       "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
       "note": "a 20+ bb stack is never made to fold to an all in of this size or less: measured losses there -3.3 +/- 1.5 bp"
-    },
-    {
-      "file": "HorsePrizeValueExact.ts",
-      "name": "PRIZE_VALUE_LOG_STEP",
-      "kind": "const",
-      "baseline": "0.3",
-      "value": "0.3",
-      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
-      "note": "quadrature step in log time; the law holds the value to 1e-3 of the pool"
-    },
-    {
-      "file": "HorsePrizeValueExact.ts",
-      "name": "PRIZE_VALUE_COUNT_SPREAD",
-      "kind": "const",
-      "baseline": "5",
-      "value": "5",
-      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
-      "note": "standard deviations of the finishing count kept"
     }
   ]
 }

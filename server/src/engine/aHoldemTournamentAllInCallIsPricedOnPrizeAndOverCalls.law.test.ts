@@ -26,7 +26,7 @@ import { HorseMind } from './HorseMind.js';
 import { fastRandom, seedFastRandom } from './HorseEval.js';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { icmEstimatorCacheStats } from './IcmModel.js';
-import { PrizeField } from './HorsePrizeValueExact.js';
+import { PrizeValue } from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 import {
   ALL_IN_CALL_WAITING_FULL_BB,
   ALL_IN_CALL_WAITING_NONE_BB,
@@ -206,14 +206,10 @@ function exact(stacks: number[], payouts: number[], hero: number): number {
 /** the engine's figure for the same field, split into fixed players and players of the hand */
 function engineEquity(stacks: number[], payouts: number[], hero: number, inHand: number): number {
   const rest = stacks.filter((_, i) => i !== hero);
-  const total = stacks.reduce((a, b) => a + b, 0);
-  const f = new PrizeField(
-    rest.slice(inHand),
-    payouts,
-    total,
-    Math.min(...stacks.filter((s) => s > 0))
-  );
-  return f.equity(stacks[hero], f.curve(rest.slice(0, inHand)));
+  const live = stacks.filter((x) => x > 0);
+  const mean = live.reduce((a, b) => a + b, 0) / live.length;
+  const f = new PrizeValue(rest.slice(inHand), payouts, inHand, mean);
+  return f.of(stacks[hero], rest.slice(0, inHand));
 }
 /** the waiting share at a stack of `bb` big blinds */
 const waitingOf = (bb: number) =>

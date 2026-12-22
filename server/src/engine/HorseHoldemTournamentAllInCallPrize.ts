@@ -17,7 +17,7 @@
  *    layer it contests with one player is the class equity against his range, with two or three the computed multiway table;
  *  - FOLD: the all in is answered by the players behind at their measured rates without the Horse, and the pot goes to one of
  *    those left in it (somebody else's bust is worth money to a Horse that folded);
- *  - each final state is the Horse's exact Malmuth-Harville equity (HorsePrizeValueExact: no clocks), less the measured share
+ *  - each final state is the Horse's exact Malmuth-Harville equity (PrizeValue, the open-jam option's: computed, no draw), less the measured share
  *    of an orbit's forced bets that waiting really costs a short stack, on both sides alike; in a bounty event plus the bounty
  *    money still in play that its chips stand for.
  * The all in is read from the measured range of its role (HorseHoldemTournamentJamByRole), a caller as the top of all hands at
@@ -38,7 +38,10 @@ import {
   ALL_IN_ANSWER_RATES,
   ALL_IN_CALLED_SHARE,
 } from './HorseHoldemTournamentAllInAnswers.data.js';
-import { PrizeField } from './HorsePrizeValueExact.js';
+import {
+  PrizeValue,
+  shortOpenJamPrizeWork,
+} from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 
 /** The multiway table holds the Horse against at most three opponents. */
 export const ALL_IN_CALL_MAX_OPPONENTS = 3;
@@ -238,17 +241,17 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   // ---- the prize value of a state
   const everyone = [s.heroTotal, ...s.inPot.map((o) => o.total), ...s.behind.map((p) => p.total)];
   const total = everyone.reduce((a, b) => a + b, 0) + s.field.reduce((a, b) => a + b, 0);
-  const field = new PrizeField(
-    s.field,
-    s.payouts,
-    total,
-    Math.min(...everyone) * 0.05,
-    everyone.length - 1
-  );
+  const live = everyone.length + s.field.filter((x) => x > 0).length;
+  const spent = shortOpenJamPrizeWork();
+  let work = 0;
+  const field = new PrizeValue(s.field, s.payouts, everyone.length - 1, total / live);
+  const prize = (chips: number, others: readonly number[]): number => {
+    // the hand's own players, folded in anew for every state at every grid point (about 70 of them)
+    work += 35 * others.length * (others.length + 1);
+    return field.of(chips, others);
+  };
   const value = (chips: number, others: readonly number[]): number => {
-    // the players an outcome does not change come first in `others`: the field shares what they have in common
-    const c = field.curve(others);
-    const v = field.equity(chips, c);
+    const v = prize(chips, others);
     if (!(chips > 0)) return v;
     const short = clamp01(
       (ALL_IN_CALL_WAITING_NONE_BB - chips / bb) /
@@ -258,7 +261,7 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
       short > 0
         ? ALL_IN_CALL_WAITING_SHARE *
           short *
-          (v - field.equity(Math.max(chips - s.orbitChips, chips * 0.02), c))
+          (v - prize(Math.max(chips - s.orbitChips, chips * 0.02), others))
         : 0;
     return v - wait + s.bountyPerChip * chips;
   };
@@ -425,6 +428,6 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
     clear: Math.abs(gap) > ALL_IN_CALL_CLEAR_SE * error,
     equity,
     overCalled,
-    work: field.work,
+    work: work + shortOpenJamPrizeWork() - spent,
   };
 }

@@ -124,7 +124,6 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentAllInCallPrize.ts": "the default-off preflop call of an all in priced on prize value with over-callers (PLO lead-24 shortcalls24, 2026-12-21, holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls): call against fold in prize money for a cold call at 25 bb effective or less; only a call or a re-raise over the all in can become a fold",
-    "src/engine/HorsePrizeValueExact.ts": "the exact Malmuth-Harville prize value of one player by quadrature, no clocks and no draw (PLO lead-24 shortcalls24, 2026-12-21); read only by the default-off holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
     "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": "the generated measured rates at which players continue at their first answer to a preflop all in, by callers so far, kind of all in, role, chips to add and stack share, and the all-in player's share when called once (server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs: each player once) the default-off holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls reads; read only through HorseHoldemTournamentAllInCallPrize.ts"
   },
   "measuredTables": {
