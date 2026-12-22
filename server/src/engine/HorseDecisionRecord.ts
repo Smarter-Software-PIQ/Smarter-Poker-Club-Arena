@@ -232,6 +232,16 @@ export interface HorseDecisionRecordEntry {
    * or key names it.
    */
   readonly ov?: HorseDecisionRecordOwnVpip;
+  /**
+   * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD. [seat, hands] of each live opponent whose lifetime
+   * public profile was warm on the engine main thread when this decision was asked (OpponentHudStore
+   * opponentKnowledgeHeldBySeat): the hands the platform holds on that player in this game family. Read beside `or`
+   * (the hands the deciding Horse's own memory held), it shows every decision that read a thin record while the
+   * platform's was not. Carried whether or not a packet was attached; absent for a game with no lifetime profile.
+   * Read after the decision key is built, kept beside the snapshot, never in the snapshot, the worker request or the
+   * key; by seat, never by a person id; no decision reads it.
+   */
+  readonly kh?: Array<[number, number]>;
 }
 
 /**
@@ -870,6 +880,8 @@ export function horseDecisionRecordEntry(
     workerShard?: unknown;
     /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
     ownVpip?: unknown;
+    /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
+    knowledgeHeld?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -910,6 +922,7 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const kh = cleanOpponentRecords(node.knowledgeHeld);
     return {
       o,
       s,
@@ -927,6 +940,7 @@ export function horseDecisionRecordEntry(
       ...(sk ? { sk: 1 as const } : {}),
       ...(w !== undefined ? { w } : {}),
       ...(ov ? { ov } : {}),
+      ...(kh ? { kh } : {}),
     };
   } catch {
     return null;
@@ -1058,6 +1072,9 @@ const ENTRY_FIELD_INPUTS: {
   ov: (v, into) => {
     into.node.ownVpip = v;
   },
+  kh: (v, into) => {
+    into.node.knowledgeHeld = v;
+  },
 };
 
 /**
@@ -1090,6 +1107,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   sk: 'when_it_applies',
   w: 'always',
   ov: 'when_it_applies',
+  kh: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */
