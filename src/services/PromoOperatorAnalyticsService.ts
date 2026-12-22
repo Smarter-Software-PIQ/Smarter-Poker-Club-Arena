@@ -13,6 +13,7 @@
  */
 import { supabase } from '../lib/supabase';
 import { resolveClubUUID } from '../utils/clubIdResolver';
+import { downloadCsv } from '../utils/downloadCsv';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuidString = (value: string): boolean => UUID_RE.test(value);
@@ -547,16 +548,7 @@ export function formatAuditExportCsv(payload: PromoAuditExportPayload): string {
 }
 
 export function triggerCsvDownload(csv: string, filename: string): void {
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) return;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadCsv(filename, csv);
 }
 
 function parsePresetsPayload(
