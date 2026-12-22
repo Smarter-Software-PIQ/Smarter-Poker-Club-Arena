@@ -2,7 +2,7 @@
 -- AUTHOR:       Home Games (audit of 2026-12-22).
 -- AFFECTS:      smarter_private.hg_saved_search_list: one more key, 'checked'.
 -- IRREVERSIBLE: no.
--- @live-proof: position('''checked'', s.baselined' IN pg_get_functiondef('smarter_private.hg_saved_search_list(uuid)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('smarter_private.hg_saved_search_list(uuid)'::regprocedure)) = 'a65306763bbe2b1601db1834301d26a6'
 --
 -- WHY: a player who turned alerts on had no way to know the server had ever
 -- looked, and neither did the daily live check: a sweep that silently stopped
