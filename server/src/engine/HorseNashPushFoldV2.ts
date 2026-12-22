@@ -196,7 +196,8 @@ const CALL_UP_TO_KEPT = new Map<string, Float64Array | null>();
  * nashV2CallProbability of all 169 classes (DATA.classes order) at once: the same thresholds and the same arithmetic,
  * with the thresholds of a (players behind, caller kind, ante, bubble) cell read once and kept. Null where a class has
  * no threshold (nashV2CallProbability is null there). Read by holdemFirstCallerRangeKept
- * (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole, default OFF) and by nothing else.
+ * (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole, default OFF) and by shortStackOpenJamPrize
+ * (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost, default OFF), and by nothing else.
  */
 export function nashV2CallProbabilities(args: {
   jammerBehind: number;
