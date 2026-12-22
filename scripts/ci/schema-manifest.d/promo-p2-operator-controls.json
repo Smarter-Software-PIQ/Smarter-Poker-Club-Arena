@@ -1,0 +1,19 @@
+{
+  "_owner": "agent/antigravity/feat/promo-p2-operator-risk-caps-and-roi",
+  "functions": [
+    "fn_ca_resolve_club_cashout_caps_internal",
+    "fn_club_effective_cashout_caps",
+    "fn_union_cashout_risk_controls",
+    "fn_set_union_cashout_risk_controls",
+    "fn_set_club_cashout_risk_controls",
+    "fn_ca_expire_club_stale_cashouts",
+    "fn_cashout_union_rescue_escalate",
+    "fn_ca_promo_operator_expiring_humans",
+    "fn_ca_promo_player_forensic_ledger",
+    "fn_ca_freeroll_shared_infra_flags",
+    "fn_ca_promo_roi_summary",
+    "fn_ca_promo_audit_export",
+    "fn_ca_promo_campaign_presets",
+    "fn_set_promo_campaign_preset"
+  ]
+}

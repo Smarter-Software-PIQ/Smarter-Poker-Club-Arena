@@ -1,0 +1,4 @@
+{
+  "_owner": "fix/a-join-reads-the-referrer-saved-at-signup",
+  "functions": ["signup_record_referrer"]
+}

@@ -79,3 +79,13 @@ No card is a significant loss: the lowest is omahaRiverValueBetInPositionIsPrice
 - Replay: fixed 6; newlyWrong 2; changed 8; unchanged 861; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm RBB vs off; replayed 869 of 869
 - Replay: fixed 27; newlyWrong 4; changed 33; unchanged 2664; unjudged 2; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm RBB vs off; replayed 2697 of 2697
 - Note (2026-11-26, river range refit on people only, v3-2026-11-26-people): arm RBB is this option alone, the opponent's public river fold and unopened-wager records as of the decision installed for every arm (seeds 1,7,42); sets are the PLO hand audits' tier-A postflop nodes placed at their node; verdict-only. Before the refit (pooled range): 9 / 4 and 29 / 7.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all (a river fold record of Nov 17 to 26 was installed).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 29 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 55 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 24 are the same, 4 disappear, 30 appear, 1 become another action.
+- Chips against people per changed decision, from the decision on: +1.9 +/- 6.7 bb (n 2) then, +9.3 +/- 5.2 bb (n 31) now; without the most frequent person none valued then, none valued now; against Horses +4.2 +/- 13.5 bb (n 2) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 20 changes without memory, 39 with what a live Horse holds, 17 the same.
+- Finding: **CANNOT TELL (restated for information)**. River decisions with nothing to call do not reproduce live yet (excess +4.6% +/- 0.7, n 1,302).

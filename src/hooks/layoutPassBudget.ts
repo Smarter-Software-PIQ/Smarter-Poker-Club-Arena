@@ -23,12 +23,28 @@
  * at once, so real changes are never delayed. A legitimate burst (a deal,
  * a showdown) needs a few dozen passes at most, far below the limit.
  *
+ * AN UNFINISHED PASS IS NOT STARTED OVER AT ONCE (2026-12-22). A pass that
+ * meets a card still in the air stops, and the next small event used to start
+ * the whole measurement again only to stop at the same place: 47 of 58 passes
+ * in a brisk game, 70 ms and more each on a budget phone. `pause` is how long
+ * the next look may wait while something is still landing. It follows from
+ * what the last pass cost, so a quick device waits about a frame and a slow
+ * one keeps most of its time for the player. The landing itself ends it. A pass
+ * that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone, never a desktop) is
+ * followed by the same pause while anything on the table is still moving, even
+ * if it finished: the table is placed again as soon as it is still. The
+ * passes that would change nothing do not run at all (tablePicture.ts).
+ *
  * Pure and clock-injected so tests/the-table-layout-settles-in-bounded-passes.law.test.ts
  * can drive it without a browser.
  */
 export const LAYOUT_PASS_STREAK_LIMIT = 90;
 export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
+/** After an unfinished pass, the next look may wait this many times its cost. */
+export const LAYOUT_PASS_PAUSE_RATIO = 4;
+/** A pass this long marks a device that cannot afford one per small event. */
+export const LAYOUT_PASS_COSTLY_MS = 100;
 
 export interface LayoutPassBudget {
   /**
@@ -36,8 +52,14 @@ export interface LayoutPassBudget {
    * frame, or how many milliseconds it must wait first.
    */
   request(external: boolean, now: number): number;
-  /** A pass ran at `now`. */
+  /** A pass started at `now`. */
   ran(now: number): void;
+  /** The pass that started last ended at `now`. */
+  finished(now: number): void;
+  /** How much longer the look after an unfinished pass may wait at `now`. */
+  pause(now: number): number;
+  /** The last pass cost more than LAYOUT_PASS_COSTLY_MS. */
+  readonly costly: boolean;
   /** Self-driven passes in the current unbroken run. */
   readonly streak: number;
 }
@@ -53,7 +75,11 @@ export function createLayoutPassBudget(
   // continues the run instead of starting a fresh one.
   let lastActivity = -Infinity;
   let heldUntil = 0;
+  let startedAt = 0;
+  let pausedUntil = 0;
+  let lastCost = 0;
   return {
+    pause: (now) => Math.max(0, pausedUntil - now),
     request(external, now) {
       if (external || now - lastActivity > quietMs) {
         streak = 0;
@@ -64,8 +90,16 @@ export function createLayoutPassBudget(
     },
     ran(now) {
       lastActivity = now;
+      startedAt = now;
       streak++;
       if (streak >= limit) heldUntil = now + holdMs;
+    },
+    finished(now) {
+      lastCost = now - startedAt;
+      pausedUntil = now + Math.min(holdMs, lastCost * LAYOUT_PASS_PAUSE_RATIO);
+    },
+    get costly() {
+      return lastCost > LAYOUT_PASS_COSTLY_MS;
     },
     get streak() {
       return streak;

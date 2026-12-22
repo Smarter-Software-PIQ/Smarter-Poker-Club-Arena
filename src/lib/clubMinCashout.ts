@@ -50,6 +50,15 @@ export interface UnionMinCashoutSetting {
   clubs: UnionClubMinCashoutItem[];
 }
 
+export type CashoutAuditSettingKey =
+  | 'min_cashout'
+  | 'cashout_cooldown_hours'
+  | 'max_cashout_per_request'
+  | 'max_daily_cashout'
+  | 'cashout_auto_expire_hours'
+  | 'cashout_union_rescue_escalate'
+  | 'promo_campaign_presets';
+
 export interface CashoutSettingsAuditEntry {
   id: string;
   scopeType: 'club' | 'union';
@@ -57,9 +66,11 @@ export interface CashoutSettingsAuditEntry {
   actorId: string;
   actorName: string;
   actorUsername: string | null;
-  settingKey: 'min_cashout' | 'cashout_cooldown_hours';
+  settingKey: CashoutAuditSettingKey;
   oldValue: number | null;
   newValue: number | null;
+  oldRaw?: unknown;
+  newRaw?: unknown;
   createdAt: string;
 }
 
@@ -435,10 +446,21 @@ export async function fetchCashoutSettingsAudit(
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
       const e = raw as Record<string, unknown>;
       if (typeof e.id !== 'string' || typeof e.created_at !== 'string') continue;
-      const key =
-        e.setting_key === 'cashout_cooldown_hours' ? 'cashout_cooldown_hours' : 'min_cashout';
+      const validKeys: ReadonlySet<string> = new Set([
+        'min_cashout',
+        'cashout_cooldown_hours',
+        'max_cashout_per_request',
+        'max_daily_cashout',
+        'cashout_auto_expire_hours',
+        'cashout_union_rescue_escalate',
+        'promo_campaign_presets',
+      ]);
+      const key: CashoutAuditSettingKey =
+        typeof e.setting_key === 'string' && validKeys.has(e.setting_key)
+          ? (e.setting_key as CashoutAuditSettingKey)
+          : 'min_cashout';
       const numOrNull = (v: unknown): number | null => {
-        if (v === null || v === undefined) return null;
+        if (v === null || v === undefined || typeof v === 'object') return null;
         const n = Number(v);
         return Number.isFinite(n) ? n : null;
       };
@@ -453,6 +475,8 @@ export async function fetchCashoutSettingsAudit(
         settingKey: key,
         oldValue: numOrNull(e.old_value),
         newValue: numOrNull(e.new_value),
+        oldRaw: e.old_value ?? null,
+        newRaw: e.new_value ?? null,
         createdAt: e.created_at,
       });
     }

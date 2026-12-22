@@ -1,5 +1,5 @@
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
-import ClubPromotions from '../components/lobby/ClubPromotions';
+import ClubPromotions, { type PromoView } from '../components/lobby/ClubPromotions';
 import { buildClubTriviaFreerollHref } from '../trivia/triviaLiveBannerModel';
 import InstallGuideButtons from '../components/navigation/InstallGuideButtons';
 import PokerTutorial from '../components/navigation/PokerTutorial';
@@ -89,11 +89,17 @@ function PromotionsAccount({
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = usePlayerPreference<'all' | 'active' | 'upcoming'>(
-    'PromotionsPage:filter',
-    'active'
-  );
+  const offersFor = useRef<string | null>(null);
+  /* ONE PILL MENU FILTERS THE WHOLE PAGE (Dan, 2026-12-22): Active, Upcoming,
+     Micro Tasks, All Offers. It opens on All Offers so nothing is hidden until
+     the player asks for less. */
+  const [view, setView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
+  const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
+  /* The count boxes total everything on the page, not only the club's own
+     offer rows: the rewards this player can take now are Active, the free
+     events still to start are Upcoming. */
+  const [memberOffers, setMemberOffers] = useState({ ready: 0, events: 0 });
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -163,10 +169,19 @@ function PromotionsAccount({
   const inviteScope = `${clubId || ''}:${user?.id || ''}`;
   const [offerClub, setOfferClub] = useState<{ scope: string; id: string } | null>(null);
   const [shortInvite, setShortInvite] = useState<{ scope: string; url: string } | null>(null);
+  const [resolvedClub, setResolvedClub] = useState<{
+    scope: string;
+    uuid: string;
+  } | null>(null);
   useEffect(() => {
     if (!clubId || !user?.id) return;
     let alive = true;
     const scope = `${clubId}:${user.id}`;
+    resolveClubUUID(clubId)
+      .then((uuid) => {
+        if (alive) setResolvedClub({ scope, uuid });
+      })
+      .catch((err) => reportError(err, 'PromotionsPage.resolveClubUUID'));
     resolveClubUUID(clubId)
       .then((uuid) => getMyInviteLink(uuid))
       .then((link) => {
@@ -177,6 +192,13 @@ function PromotionsAccount({
       alive = false;
     };
   }, [clubId, user?.id]);
+
+  const resolvedClubUuid =
+    resolvedClub && resolvedClub.scope === inviteScope
+      ? resolvedClub.uuid
+      : clubId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)
+        ? clubId
+        : null;
 
   // The short link needs no player number; only the old ref link does.
   const referralLink =
@@ -321,8 +343,12 @@ function PromotionsAccount({
   );
 
   const loadPromotions = async (getIsMounted?: () => boolean) => {
-    setLoading(true);
-    setLoadError(null);
+    // A refresh keeps the offers on screen until a newer answer replaces them.
+    const held = offersFor.current === (clubId ?? '');
+    if (!held) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       let query = supabase
         .from('promotions')
@@ -347,10 +373,13 @@ function PromotionsAccount({
 
       if (error) throw error;
       setPromotions(data || []);
+      setLoadError(null);
+      offersFor.current = clubId ?? '';
     } catch (error) {
       if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
       reportError(error, 'PromotionsPage.Failed_to_load_promotions');
-      setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
+      if (!held)
+        setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
       toast.error('Failed to load promotions');
     }
     if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
@@ -455,12 +484,22 @@ function PromotionsAccount({
         showHelp={false}
         status={loading ? 'Reading Offers' : loadError ? 'Offers Unavailable' : 'Offer Index Live'}
         statusTone={loading ? 'attention' : loadError ? 'danger' : 'live'}
-        metrics={[
-          { label: 'Active', value: loading ? '-' : formatInt(countFor('active')), tone: 'live' },
-          { label: 'Upcoming', value: loading ? '-' : formatInt(countFor('upcoming')) },
-          { label: 'All Offers', value: loading ? '-' : formatInt(promotions.length) },
-        ]}
       />
+      <div className="promo-view-pills" role="group" aria-label="Offer View">
+        {(
+          [
+            ['active', 'Active', countFor('active') + memberOffers.ready],
+            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.events],
+            ['micro', 'Micro Tasks', 0],
+            ['all', 'All Offers', promotions.length + memberOffers.ready + memberOffers.events],
+          ] as const
+        ).map(([key, label, total]) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+            <b>{loading ? '-' : formatInt(total)}</b>
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
       <div className="arena-switch arena-ops-keys arena-ops-primary">
         <button type="button" onClick={() => navigate(withClubContext('/bonuses', clubId))}>
           Daily Bonus
@@ -479,6 +518,8 @@ function PromotionsAccount({
           tracked={Boolean(shortInvite?.scope === inviteScope && shortInvite.url)}
           triviaHref={buildClubTriviaFreerollHref(offerClub.id)}
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
+          onSummary={setMemberOffers}
+          view={view}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (
@@ -497,147 +538,142 @@ function PromotionsAccount({
         </>
       )}
 
-      <section className="arena-case arena-ops-case" aria-label="Club Offers">
-        <h2 className="arena-section-title">
-          Club Offers
-          <small>
-            {filteredPromos.length} {filter.charAt(0).toUpperCase() + filter.slice(1)}
-          </small>
-        </h2>
-        <div className="arena-switch" role="group" aria-label="Offer View">
-          {(['active', 'upcoming', 'all'] as const).map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f.charAt(0).toUpperCase() + f.slice(1)}
-            </button>
-          ))}
-        </div>
+      {view !== 'micro' && (
+        <section className="arena-case arena-ops-case" aria-label="Club Offers">
+          <h2 className="arena-section-title">
+            Club Offers
+            <small>
+              {filteredPromos.length} {filter.charAt(0).toUpperCase() + filter.slice(1)}
+            </small>
+          </h2>
 
-        {loading ? (
-          <ArenaState tone="loading" title="Reading The Offer Index" />
-        ) : loadError ? (
-          <ArenaState
-            tone="error"
-            title="Offers Unavailable"
-            message={loadError}
-            actions={
-              <button type="button" onClick={() => void loadPromotions()}>
-                Try Again
-              </button>
-            }
-          />
-        ) : filteredPromos.length === 0 ? (
-          <ArenaState
-            tone="empty"
-            title={
-              filter === 'active'
-                ? 'No Active Promotions'
-                : filter === 'upcoming'
-                  ? 'No Upcoming Promotions'
-                  : 'No Promotions'
-            }
-            message={
-              filter === 'active'
-                ? 'There Are No Promotions Running Right Now. Check Back Soon.'
-                : filter === 'upcoming'
-                  ? 'No Promotions Are Scheduled Yet. Stay Tuned.'
-                  : 'No Promotions Have Been Created For This Club Yet.'
-            }
-          />
-        ) : (
-          <ul className="promo-list arena-ops-rows arena-ops-rows--single" aria-label="Offers">
-            {filteredPromos.map((promo, index) => {
-              const running = new Date(promo.end_date) > now && new Date(promo.start_date) <= now;
-              const endingSoon =
-                running && new Date(promo.end_date).getTime() - now.getTime() < 86400000;
-              const claimed = claimedIds.has(promo.id);
-              const claiming = claimingId === promo.id;
-              return (
-                /* One chrome row: the render beside the words, the figures on
+          {loading ? (
+            <ArenaState tone="loading" title="Reading The Offer Index" />
+          ) : loadError ? (
+            <ArenaState
+              tone="error"
+              title="Offers Unavailable"
+              message={loadError}
+              actions={
+                <button type="button" onClick={() => void loadPromotions()}>
+                  Try Again
+                </button>
+              }
+            />
+          ) : filteredPromos.length === 0 ? (
+            <ArenaState
+              tone="empty"
+              title={
+                filter === 'active'
+                  ? 'No Active Promotions'
+                  : filter === 'upcoming'
+                    ? 'No Upcoming Promotions'
+                    : 'No Promotions'
+              }
+              message={
+                filter === 'active'
+                  ? 'There Are No Promotions Running Right Now. Check Back Soon.'
+                  : filter === 'upcoming'
+                    ? 'No Promotions Are Scheduled Yet. Stay Tuned.'
+                    : 'No Promotions Have Been Created For This Club Yet.'
+              }
+            />
+          ) : (
+            <ul className="promo-list arena-ops-rows arena-ops-rows--single" aria-label="Offers">
+              {filteredPromos.map((promo, index) => {
+                const running = new Date(promo.end_date) > now && new Date(promo.start_date) <= now;
+                const endingSoon =
+                  running && new Date(promo.end_date).getTime() - now.getTime() < 86400000;
+                const claimed = claimedIds.has(promo.id);
+                const claiming = claimingId === promo.id;
+                return (
+                  /* One chrome row: the render beside the words, the figures on
                    one line, Claim a chrome key at the end. The stagger still
                    lifts each row in, from the sheet rather than inline. */
-                <li
-                  key={promo.id}
-                  className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
-                  data-type={promo.type}
-                >
-                  <span className="promo-row__render" aria-hidden="true">
-                    <ThrowableImage
-                      throwableId={getTypeRender(promo.type)}
-                      size={96}
-                      loading="lazy"
-                    />
-                  </span>
-                  <span className="promo-row__lines">
-                    <span className="promo-row__type">{formatPromoType(promo.type)}</span>
-                    <span className="promo-row__title">{promo.title}</span>
-                    {promo.description && (
-                      <span className="promo-row__desc">{promo.description}</span>
-                    )}
-                    <span className="promo-row__meta">
-                      <span className="promo-row__fact">
-                        <span className="promo-row__label">Runs</span>
-                        <span className="promo-row__figure">
-                          {formatDate(promo.start_date)} To {formatDate(promo.end_date)}
-                        </span>
-                      </span>
-                      {promo.prize_pool != null && promo.prize_pool > 0 && (
-                        <span className="promo-row__fact">
-                          <span className="promo-row__label">Prize</span>
-                          <span className="promo-row__figure" data-tone="gold">
-                            {compactChips(promo.prize_pool)}
-                          </span>
-                        </span>
+                  <li
+                    key={promo.id}
+                    className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
+                    data-type={promo.type}
+                  >
+                    <span className="promo-row__render" aria-hidden="true">
+                      <ThrowableImage
+                        throwableId={getTypeRender(promo.type)}
+                        size={96}
+                        loading="lazy"
+                      />
+                    </span>
+                    <span className="promo-row__lines">
+                      <span className="promo-row__type">{formatPromoType(promo.type)}</span>
+                      <span className="promo-row__title">{promo.title}</span>
+                      {promo.description && (
+                        <span className="promo-row__desc">{promo.description}</span>
                       )}
-                      {running && (
+                      <span className="promo-row__meta">
                         <span className="promo-row__fact">
-                          <span className="promo-row__label">Left</span>
-                          <span
-                            className="promo-row__figure"
-                            data-tone={endingSoon ? 'red' : 'gold'}
-                          >
-                            {getTimeRemaining(promo.end_date)}
+                          <span className="promo-row__label">Runs</span>
+                          <span className="promo-row__figure">
+                            {formatDate(promo.start_date)} To {formatDate(promo.end_date)}
                           </span>
+                        </span>
+                        {promo.prize_pool != null && promo.prize_pool > 0 && (
+                          <span className="promo-row__fact">
+                            <span className="promo-row__label">Prize</span>
+                            <span className="promo-row__figure" data-tone="gold">
+                              {compactChips(promo.prize_pool)}
+                            </span>
+                          </span>
+                        )}
+                        {running && (
+                          <span className="promo-row__fact">
+                            <span className="promo-row__label">Left</span>
+                            <span
+                              className="promo-row__figure"
+                              data-tone={endingSoon ? 'red' : 'gold'}
+                            >
+                              {getTimeRemaining(promo.end_date)}
+                            </span>
+                          </span>
+                        )}
+                      </span>
+                      {/* Leaderboard promotions carry their standings in the same row. */}
+                      {promo.type === 'leaderboard' && (
+                        <span className="promo-row__board">
+                          <LeaderboardCard
+                            promotionId={promo.id}
+                            title={`${promo.title || 'Leaderboard'} Rankings`}
+                            limit={5}
+                            showCurrentUser={true}
+                            variant="glass"
+                          />
                         </span>
                       )}
                     </span>
-                    {/* Leaderboard promotions carry their standings in the same row. */}
-                    {promo.type === 'leaderboard' && (
-                      <span className="promo-row__board">
-                        <LeaderboardCard
-                          promotionId={promo.id}
-                          title={`${promo.title || 'Leaderboard'} Rankings`}
-                          limit={5}
-                          showCurrentUser={true}
-                          variant="glass"
-                        />
-                      </span>
-                    )}
-                  </span>
-                  {/* Claim: active, non-leaderboard promos (leaderboard payouts are
+                    {/* Claim: active, non-leaderboard promos (leaderboard payouts are
                       ranked, not manually claimed). */}
-                  {promo.type !== 'leaderboard' &&
-                    running &&
-                    (claimed ? (
-                      <span className="promo-row__claimed">Claimed</span>
-                    ) : (
-                      <span className="arena-switch promo-row__action">
-                        <button
-                          type="button"
-                          className={claiming ? 'promo-word--busy' : undefined}
-                          disabled={claiming}
-                          aria-busy={claiming || undefined}
-                          onClick={() => handleClaimPromo(promo.id)}
-                        >
-                          {claiming ? 'Claiming' : 'Claim'}
-                        </button>
-                      </span>
-                    ))}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                    {promo.type !== 'leaderboard' &&
+                      running &&
+                      (claimed ? (
+                        <span className="promo-row__claimed">Claimed</span>
+                      ) : (
+                        <span className="arena-switch promo-row__action">
+                          <button
+                            type="button"
+                            className={claiming ? 'promo-word--busy' : undefined}
+                            disabled={claiming}
+                            aria-busy={claiming || undefined}
+                            onClick={() => handleClaimPromo(promo.id)}
+                          >
+                            {claiming ? 'Claiming' : 'Claim'}
+                          </button>
+                        </span>
+                      ))}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* THE DIAMOND GAMES (Dan 2026-09-07; restored 2026-09-11). The wheel,
           the board and the curve are a promotion the club runs, so the door
@@ -662,6 +698,7 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>
     </StandardContentLayout>

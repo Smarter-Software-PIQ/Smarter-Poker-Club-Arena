@@ -152,6 +152,8 @@ const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_below_min_cashout: 'Amount Is Below This Club Minimum Cash Out.',
   cashier_cooldown_active:
     'Cash Out Cooldown Is Active. Please Wait Before Requesting Another Cash Out.',
+  cashier_max_cashout_exceeded: 'Amount Exceeds This Club Maximum Cash Out Per Request.',
+  cashier_daily_cashout_cap_exceeded: 'Amount Exceeds This Club 24-Hour Cash Out Limit.',
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
   cashier_request_already_terminal: 'That Cashout Was Already Decided.',
@@ -187,7 +189,7 @@ function definitiveCashoutRefusal(
       error.hint === 'promo_winnings_play_through_locked')
   ) {
     return new CashoutRefusedError(
-      'Promo Play Through Is Still Required. Promo Chips Unlock After Four Times Their Original Amount In Fees. Promo Winnings Unlock After Two Times. Your Own Cash And Rakeback Stay Withdrawable.',
+      'This Cashout Includes Locked Promo Chips. Pay Twice The Promo Amount In Fees To Cash Out What You Won, And Four Times To Cash Out The Free Chips. Your Own Chips And Rakeback Can Always Be Cashed Out.',
       code,
       error.hint,
       context
@@ -203,6 +205,24 @@ function definitiveCashoutRefusal(
     const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
     const iso = timestampValue(rawDetail) ? rawDetail : null;
     return new CashoutRefusedError(formatCooldownActiveMessage(iso), code, token, context);
+  }
+  if (code === '23514' && token === 'cashier_max_cashout_exceeded') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const parsedMax = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    const msg =
+      parsedMax !== null && Number.isFinite(parsedMax) && parsedMax > 0
+        ? `Maximum Cash Out Per Request Is ${formatWalletChips(parsedMax)} Chips.`
+        : CASHOUT_DEFINITIVE_23514.cashier_max_cashout_exceeded;
+    return new CashoutRefusedError(msg, code, token, context);
+  }
+  if (code === '23514' && token === 'cashier_daily_cashout_cap_exceeded') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const parsedRem = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    const msg =
+      parsedRem !== null && Number.isFinite(parsedRem) && parsedRem >= 0
+        ? `Daily Cash Out Limit Reached. Remaining 24-Hour Allowance: ${formatWalletChips(parsedRem)} Chips.`
+        : CASHOUT_DEFINITIVE_23514.cashier_daily_cashout_cap_exceeded;
+    return new CashoutRefusedError(msg, code, token, context);
   }
   const words =
     code === '23514'
@@ -636,10 +656,10 @@ async function mutateCashout(
           const summary = await readMyPromoPlayThrough(context.clubId);
           assertCashoutCurrent(context);
           refused.message =
-            `This Cashout Was Blocked By Promo Play Through. Current Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
-            `Promo Chips: ${formatWalletChips(summary.fee_remaining)} More Chips In Fees To Reach Four Times. ` +
-            `Promo Winnings: ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More Chips In Fees To Reach Two Times. ` +
-            'The Same Fees Count Toward Both Requirements. Your Own Cash And Rakeback Stay Withdrawable.';
+            `This Cashout Includes Locked Promo Chips. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
+            `Pay ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More In Fees To Cash Out Your Promo Winnings. ` +
+            `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your Free Chips. ` +
+            'Every Fee Counts Toward Both. Your Own Chips And Rakeback Can Always Be Cashed Out.';
         } catch (readError) {
           assertCashoutCurrent(context);
           reportError(readError, 'CashoutService.PromoRefusalDetails');
