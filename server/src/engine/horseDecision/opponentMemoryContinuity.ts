@@ -19,6 +19,7 @@
  * In a test (strict) the first two throw.
  */
 import type { HorseObserverViewNote } from './observerReads.js';
+import { oneMemoryFamilyOf } from './oneOpponentMemory.js';
 
 export type OpponentMemoryFinding =
   | 'observer_memory_not_own_view'
@@ -42,7 +43,7 @@ export class OpponentMemoryContinuity {
   check(
     request: {
       player?: { user_id?: unknown } | null;
-      gameState?: { players?: unknown } | null;
+      gameState?: { players?: unknown; gameVariant?: unknown } | null;
     },
     records: ReadonlyArray<readonly [number, number]>,
     note: HorseObserverViewNote | null,
@@ -63,13 +64,15 @@ export class OpponentMemoryContinuity {
     for (const p of players as Array<{ user_id?: unknown; seat?: unknown } | null>)
       if (p && typeof p.user_id === 'string' && typeof p.seat === 'number')
         bySeat.set(p.seat, p.user_id);
-    let mine = this.last.get(hero);
-    if (mine) this.last.delete(hero);
+    // a Horse's memory of a player is one per card family (Hold'em, Omaha, short deck): a count is compared inside it
+    const memory = `${oneMemoryFamilyOf(String(request.gameState?.gameVariant ?? ''))}|${hero}`;
+    let mine = this.last.get(memory);
+    if (mine) this.last.delete(memory);
     else {
       mine = new Map();
       if (this.last.size >= this.maxHorses) this.last.delete(this.last.keys().next().value!);
     }
-    this.last.set(hero, mine); // least recently decided first
+    this.last.set(memory, mine); // least recently decided first
     for (const [seat, n] of records) {
       const opponent = bySeat.get(seat);
       if (opponent === undefined) continue;

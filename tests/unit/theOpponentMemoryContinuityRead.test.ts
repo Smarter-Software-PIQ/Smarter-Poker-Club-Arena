@@ -72,6 +72,13 @@ describe('the live read of a Horse`s opponent memory', () => {
     const fell = { ...clean, falls_all: 9000, falls_at_dealt_change: 8500, falls_same_class: 7000 };
     expect(judge(fell)).toMatchObject({ verdict: 'WATCH', exit: 10 });
     expect(judge(fell, { zeroFalls: true })).toMatchObject({ verdict: 'ACT', exit: 11 });
+    // with the one memory on, only a mirrored hand still on its way to another worker is forgiven
+    const lag = { ...clean, falls_all: 4, falls_beyond_lag: 0 };
+    expect(judge(lag, { zeroFalls: true })).toMatchObject({ verdict: 'PASS', exit: 0 });
+    expect(judge({ ...lag, falls_beyond_lag: 1 }, { zeroFalls: true })).toMatchObject({
+      verdict: 'ACT',
+      exit: 11,
+    });
     const empty = judge({ ...clean, by_disposition: { p: 38000, cu: 2000 } });
     expect(empty).toMatchObject({ verdict: 'WATCH', exit: 10 });
     expect(state(empty, 'C4')).toBe('WATCH');
