@@ -35,8 +35,8 @@
 .arena-workspace.lightning-entry-page .lightning-entry__redirect {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border: 1px solid rgb(69 173 255 / 35%);
-  border-radius: 10px;
+  border-top: 1px solid rgb(69 173 255 / 35%);
+  border-bottom: 1px solid rgb(69 173 255 / 35%);
   background: rgb(11 20 34 / 84%);
 }
 
@@ -62,8 +62,8 @@
   width: 100%;
   min-height: 44px;
   padding: 8px 10px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 8px;
+  border: 0;
+  border-top: 1px solid rgb(255 255 255 / 12%);
   background: rgb(255 255 255 / 6%);
   color: #fff;
   font-size: 13px;
