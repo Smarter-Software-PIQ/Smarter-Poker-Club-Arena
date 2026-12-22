@@ -37,7 +37,7 @@
 -- @live-proof: SELECT to_regprocedure('smarter_private.referral_waiting_on(uuid)') IS NOT NULL AND pg_get_functiondef('public.fn_settle_signup_referral(uuid)'::regprocedure) LIKE '%referral_waiting_on%' AND NOT has_table_privilege('authenticated', 'public.referrals', 'INSERT')
 BEGIN;
 SET LOCAL lock_timeout = '1s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '8s';
 
 -- Refuse to overwrite a body this file was not written against.
 DO $pre$
