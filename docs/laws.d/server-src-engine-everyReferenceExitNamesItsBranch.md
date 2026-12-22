@@ -1,0 +1,3 @@
+# server/src/engine/everyReferenceExitNamesItsBranch.law.test.ts
+
+Every exit of the Horse reference evaluators (`HorseLogic` `decidePostflop`, `decidePreflopV7Glue`, `decidePreflop`; `HorsePreflop` `decidePreflopV7`, `decidePreflopV7Core`) returns through `decidedAt('<code>', decision)` with a code declared once in `HorseDecisionBranch.ts` and used once, so a stored decision record names the branch that decided (`b`) instead of only "reference". `decidedAt` returns the same object, draws no random number and records only inside an open live decision scope; the record keeps closed, rounded inputs only (`in`), never an opponent's cards. Record only.

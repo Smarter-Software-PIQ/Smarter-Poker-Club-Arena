@@ -29825,6 +29825,7 @@ export class HorseLogic {
           );
           decision = limpOnly.decision;
           if (limpOnly.receipt === 'vpip_floor_limp_only_limp') vpipFloorLimpMadePending = true;
+          if (decision !== beforeCallDown) decidedAt('v.floor_limp', decision);
           if (tele && limpOnly.receipt !== null) {
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
             if (limpOnly.receipt === 'vpip_floor_limp_only_limp')
@@ -29883,6 +29884,7 @@ export class HorseLogic {
           if (limpTargetCd !== undefined)
             decision = vpipFloorCallDown(decision, player, gs, vpipFloorCallRand(), limpTargetCd);
           else decision = vpipFloorCallDown(decision, player, gs, vpipFloorCallRand());
+          if (decision !== beforeCallDown) decidedAt('v.floor_call_down', decision);
         }
         if (
           tele &&
@@ -36950,6 +36952,7 @@ export class HorseLogic {
         })
       : null;
     const intent = byLimp ? byLimp.intent : intentToday;
+    if (byLimp) decidedAt('v.floor_by_limp', intent);
     // The trim changed this preflop choice: its receipt names the kind of action before and after. Kinds only
     // (an intent's jam is an all_in, its raiseTo a raise; HorseHandOptionReceipts keeps only action words).
     if (trimOffIntent && trimOffIntent.a !== intent.a) {

@@ -8,7 +8,8 @@
  *
  * WHAT. Every exit of the reference evaluators (HorseLogic decidePostflop, decidePreflopV7Glue, decidePreflop; HorsePreflop
  * decidePreflopV7, decidePreflopV7Core) returns through decidedAt(code, decision), which names the exit and hands the
- * decision back untouched. The last exit taken is the branch the reference decided on; the record keeps it as `b`.
+ * decision back untouched. The last exit taken is the branch that decided; the record keeps it as `b`. The three VPIP-floor steps after the
+ * preflop exits that can replace the action with no receipt of their own name themselves the same way (`v.`).
  *
  * NEVER IN THE WAY. decidedAt returns its argument (the same object), draws no random number, reads only the action word
  * and writes one module variable, and only inside an open live decision scope (BrainTelemetry): a counterfactual run with
@@ -399,6 +400,10 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
   'f.price_call',
   'f.river_small_bet_catch',
   'f.price_fold',
+  // v. a VPIP-floor step that replaced the preflop exit's action (it has no rule receipt of its own)
+  'v.floor_limp',
+  'v.floor_call_down',
+  'v.floor_by_limp',
 ] as const);
 
 export type HorseDecisionBranch = (typeof HORSE_DECISION_BRANCHES)[number];

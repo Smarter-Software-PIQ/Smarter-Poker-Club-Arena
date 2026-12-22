@@ -27,7 +27,9 @@ import {
 type Field = { field: string; presence: string };
 // a plain .mjs ops script with no type declarations: loaded through a path the type checker does not follow
 const READBACK: string = '../../../scripts/ops/horse-decision-record-readback.mjs';
-const { buildSql, declaredFields, judge, RECORD_SOURCE } = (await import(READBACK)) as {
+const { buildSql, declaredFields, judge, RECORD_SOURCE, VAGUE_MAX_RATE, VAGUE_SQL } = (await import(
+  READBACK
+)) as {
   buildSql: (fields: Field[], sinceMs: number, untilMs: number) => string;
   declaredFields: (source: string) => Field[];
   judge: (
@@ -36,6 +38,8 @@ const { buildSql, declaredFields, judge, RECORD_SOURCE } = (await import(READBAC
     opts?: { min?: number }
   ) => { verdict: string; exit: number };
   RECORD_SOURCE: string;
+  VAGUE_MAX_RATE: number;
+  VAGUE_SQL: string;
 };
 
 const source = readFileSync(resolve(__dirname, '../../..', RECORD_SOURCE), 'utf8');
@@ -113,6 +117,19 @@ describe('the record-field read-back reads every declared field', () => {
     expect(
       (judge(fields, base) as unknown as { unrecorded: unknown; exit: number }).unrecorded
     ).toBeNull();
+  });
+
+  it('E: a release whose records leave the deciding branch unnamed above the limit FAILS', () => {
+    expect(VAGUE_MAX_RATE).toBeLessThanOrEqual(0.02);
+    expect(buildSql(fields, 0, 1000)).toContain(`AND ${VAGUE_SQL}), 'fields'`);
+    expect(VAGUE_SQL).toContain("NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in'");
+    const all = Object.fromEntries(fields.map((f) => [f.field, 10_000]));
+    const at = (vague: number) =>
+      judge(fields, { hands: 900, decisions: 10_000, fields: all, vague });
+    // Dec 19-22 2026, before the codes: "reference" or the bare preflop range play on most decisions
+    expect([at(8000).verdict, at(8000).exit]).toEqual(['FAIL', 11]);
+    expect(at(201).exit).toBe(11);
+    expect(at(200).exit).toBe(0);
   });
 
   it('C: one SELECT, counts only', () => {

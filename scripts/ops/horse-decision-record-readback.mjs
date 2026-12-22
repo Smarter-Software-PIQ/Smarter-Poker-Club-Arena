@@ -15,7 +15,8 @@
  *          [--sql] [--from-json file] [--supabase-workdir dir]
  *   --since: the boot instant of the release that carries the change (a hand dealt before it is not read).
  * Exit (scripts/ops/ops-report-exit-codes.mjs): 0 PASS (every "always" field stored on at least 99% of decisions);
- * 10 an "always" field stored on fewer than 99% (WATCH); 11 FAIL: an "always" field stored on 0 decisions; 14 fewer
+ * 10 an "always" field stored on fewer than 99% (WATCH); 11 FAIL: an "always" field stored on 0 decisions, or the
+ * vague share above VAGUE_MAX_RATE; 14 fewer
  * than --min decisions since the boot (run again later); 64 bad arguments; 70 a failed read.
  * HANDS WITHOUT A RECORD (inputs24, 2026-12-21): the same read counts the hands dealt in the window that have no
  * record row, and of those the hands where a Horse seat took an action of its own (any action of a Horse seat that is
@@ -23,6 +24,11 @@
  * folds the small blind heads-up; blinds put both all-in); "hands with a Horse decision and no record" is a record
  * defect and makes the verdict WATCH (exit 10) at least, with the count named. On Dec 21 8:13-9:13 AM Chicago it was 14
  * hands without a record, 0 with a Horse decision (all 14 heads-up walks).
+ * THE BRANCH THAT DECIDED (branchrec24, 2026-12-22): the same read counts the decisions whose record does not say which
+ * branch decided them (VAGUE_SQL: the route names no rule, only "reference" or the preflop range play, and there is no
+ * branch code `b`, or a later step with no name changed that branch's action, `ba`; a wager or call
+ * that became all-in by the size of the stack is the same action). Before the field it was most of a
+ * week's play. Above VAGUE_MAX_RATE the verdict is FAIL (exit 11): a release dropped the codes or added exits without one.
  * Security: one bounded read-only SELECT (the exploit report's read-only session: read-only transaction, statement
  * timeout); it returns counts only, never a record, a hand id or a player.
  */
@@ -43,6 +49,11 @@ export const RECORD_SOURCE = 'server/src/engine/HorseDecisionRecord.ts';
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const MAX_HOURS = 48;
 export const WATCH_RATE = 0.99;
+/** The largest share of decisions whose record may leave the deciding branch unnamed. */
+export const VAGUE_MAX_RATE = 0.02;
+/** One stored decision `x` that does not say what decided it. */
+export const VAGUE_SQL =
+  "(x->>'r' IN ('reference', 'unrecorded', 'no_worker_record') OR x->>'r' LIKE 't6:%' OR x->>'r' LIKE 'pf_%') AND (NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in' AND x->>'ba' IN ('call', 'bet', 'raise'))))";
 
 /** The declared fields and their class, read from the record source: [{ field, presence }]. Throws if absent. */
 export function declaredFields(sourceText) {
@@ -70,7 +81,7 @@ export function buildSql(fields, sinceMs, untilMs) {
   const per = fields
     .map(({ field }) => `'${field}', count(*) FILTER (WHERE x ? 'o' AND x ? '${field}')`)
     .join(', ');
-  return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'fields', (SELECT json_build_object(${per}) FROM e), 'unrecorded', (SELECT json_build_object('hands', count(*), 'with_horse_decision', count(*) FILTER (WHERE hd)) FROM (SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(h.actions) a JOIN jsonb_array_elements(h.players) pl ON (pl->>'seat') = (a->>'seat') JOIN public.profiles p ON p.id::text = (pl->>'userId') WHERE p.is_horse AND coalesce(a->>'origin', '') <> 'forced' AND coalesce(a->>'action', '') <> 'return') hd FROM public.hand_history h WHERE h.created_at >= '${s}'::timestamptz AND h.created_at < '${u}'::timestamptz AND NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)) q)) AS readback`;
+  return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'vague', (SELECT count(*) FROM e WHERE x ? 'o' AND ${VAGUE_SQL}), 'fields', (SELECT json_build_object(${per}) FROM e), 'unrecorded', (SELECT json_build_object('hands', count(*), 'with_horse_decision', count(*) FILTER (WHERE hd)) FROM (SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(h.actions) a JOIN jsonb_array_elements(h.players) pl ON (pl->>'seat') = (a->>'seat') JOIN public.profiles p ON p.id::text = (pl->>'userId') WHERE p.is_horse AND coalesce(a->>'origin', '') <> 'forced' AND coalesce(a->>'action', '') <> 'return') hd FROM public.hand_history h WHERE h.created_at >= '${s}'::timestamptz AND h.created_at < '${u}'::timestamptz AND NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)) q)) AS readback`;
 }
 
 /** The verdict from the counts: { verdict, exit, rows, decisions, hands, cut }. */
@@ -81,10 +92,17 @@ export function judge(fields, counts, { min = 200 } = {}) {
     return { field, presence, n, rate: decisions ? n / decisions : 0 };
   });
   const always = rows.filter((r) => r.presence === 'always');
+  // absent from a read made before the branch codes: not judged, reported as not read
+  const vague =
+    counts?.vague === undefined
+      ? null
+      : { n: Number(counts.vague), rate: decisions ? Number(counts.vague) / decisions : 0 };
   let verdict = 'PASS';
   let exit = EXIT_CLEAN;
   if (decisions < min) [verdict, exit] = ['TOO FEW', EXIT_REPORT_TOO_FEW];
   else if (always.some((r) => r.n === 0)) [verdict, exit] = ['FAIL', EXIT_REPORT_ACT];
+  else if (vague !== null && vague.rate > VAGUE_MAX_RATE)
+    [verdict, exit] = ['FAIL', EXIT_REPORT_ACT];
   else if (always.some((r) => r.rate < WATCH_RATE)) [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
   // a hand where a Horse decided and no record was stored (absent from an older read: not judged, reported as unknown)
   const unrecorded = counts?.unrecorded
@@ -96,6 +114,7 @@ export function judge(fields, counts, { min = 200 } = {}) {
   if (unrecorded && unrecorded.withHorseDecision > 0 && exit === EXIT_CLEAN)
     [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
   return {
+    vague,
     unrecorded,
     verdict,
     exit,
@@ -115,6 +134,9 @@ export function formatText(j, { sinceMs, untilMs }) {
     j.unrecorded
       ? `Hands dealt without a record: ${j.unrecorded.hands}; hands with a Horse decision and no record: ${j.unrecorded.withHorseDecision}${j.unrecorded.withHorseDecision > 0 ? ' (RECORD DEFECT)' : ''}.`
       : 'Hands with a Horse decision and no record: not read.',
+    j.vague
+      ? `Decisions whose record does not name the deciding branch: ${j.vague.n} (${(100 * j.vague.rate).toFixed(2)}%, limit ${(100 * VAGUE_MAX_RATE).toFixed(0)}%).`
+      : 'Decisions whose record does not name the deciding branch: not read.',
     '',
     '| Field | Declared | Stored on | Rate |',
     '|---|---|---|---|',
@@ -122,10 +144,12 @@ export function formatText(j, { sinceMs, untilMs }) {
     '',
     `VERDICT=${j.verdict}${
       j.verdict === 'FAIL'
-        ? ` (stored on 0 decisions: ${j.rows
-            .filter((r) => r.presence === 'always' && r.n === 0)
-            .map((r) => r.field)
-            .join(', ')})`
+        ? ` (${[
+            ...j.rows
+              .filter((r) => r.presence === 'always' && r.n === 0)
+              .map((r) => `${r.field} stored on 0 decisions`),
+            ...(j.vague && j.vague.rate > VAGUE_MAX_RATE ? ['deciding branch not named'] : []),
+          ].join(', ')})`
         : ''
     }`,
   ];
