@@ -20,7 +20,7 @@ const PHASE3_MIG_PATH = resolve(
 const PHASE3_MIG = readFileSync(PHASE3_MIG_PATH, 'utf8');
 const PHASE4_MIG_PATH = resolve(
   ROOT,
-  'supabase/migrations/20261222081500_alertmanager_daily_window_resolution_and_notification_link_parity.sql'
+  'supabase/migrations/20261222081500_alert_twin_daily_window_and_notif_link_parity.sql'
 );
 const PHASE4_MIG = readFileSync(PHASE4_MIG_PATH, 'utf8');
 const ROSTER = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
