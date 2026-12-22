@@ -670,6 +670,8 @@ REVOKE ALL ON FUNCTION smarter_private.promo_campaign_left(smarter_private.promo
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaign_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.promo_campaigns_for(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_club_promo_ready(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_promo_ready(uuid) TO authenticated;
 REVOKE ALL ON FUNCTION public.fn_club_promo_claim(uuid, uuid, text), public.fn_club_promo_engine(uuid, text, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_club_promo_claim(uuid, uuid, text), public.fn_club_promo_engine(uuid, text, jsonb) TO authenticated;
 
