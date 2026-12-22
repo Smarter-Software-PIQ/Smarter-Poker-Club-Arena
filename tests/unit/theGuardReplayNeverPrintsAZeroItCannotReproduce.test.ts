@@ -45,7 +45,23 @@ type Spec = {
 };
 
 /** One heads-up PLO4 river: a person (seat 1) checks, the Horse (seat 2) decides at ord 3. */
-function fixture(name: string, specs: Spec[], liveState = 'on') {
+function fixture(name: string, given: Spec[], liveState = 'on') {
+  // 40 ordinary river checks every arm reproduces: the SELF-CHECK (inputs24, 2026-12-21) needs 30 live decisions in
+  // the option's cells before a verdict is JUDGED; these leave every count of the cases below unchanged.
+  const specs = [
+    ...given,
+    ...Array.from(
+      { length: 40 },
+      (_, i): Spec => ({
+        id: `q${i}`,
+        live: false,
+        replayActs: false,
+        recorded: 'check',
+        off: 'check',
+        on: 'check',
+      })
+    ),
+  ];
   const dir = join(work, name);
   mkdirSync(join(dir, 'replay/ext'), { recursive: true });
   mkdirSync(join(dir, 'replay/out'), { recursive: true });
@@ -184,7 +200,7 @@ describe('the replay layer prints a count only for an option it reproduces', () 
       fixture('reproduced', [bluffed('h1'), bluffed('h2'), bluffed('h3'), quiet('h4'), quiet('h5')])
     );
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain('replay nodes 5, changed 3');
+    expect(r.out).toContain('replay nodes 45, changed 3');
     expect(r.out).toContain('RECONCILE REPRODUCED: live receipt hands 3');
     expect(r.out).not.toContain('UNKNOWN');
     expect(r.json().reconcile.status).toBe('REPRODUCED');

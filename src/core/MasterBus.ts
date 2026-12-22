@@ -23,6 +23,8 @@ import { useWalletStore } from '../stores/useWalletStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useUserStore } from '../stores/useUserStore';
 import { realtimeChannelService } from '../services/RealtimeChannelService';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { bumpWalletMutationEpoch } from '../lib/walletLiveSync';
 import { supabase } from '../lib/supabase';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { reportError, reportWarning } from '../utils/errorReporter';
@@ -1730,35 +1732,63 @@ class MasterBusCore {
   ): void {
     if (fromBroadcast && MasterBusCore.LOCAL_ONLY_EVENTS.has(type)) return;
 
-    // Private account invalidations can also travel over this browser's shared
-    // BroadcastChannel. Refuse another account before any subscriber sees them.
+    // Private account and wallet invalidations can also travel over this browser's
+    // shared BroadcastChannel. Refuse another account before any subscriber sees them.
     if (
       [
         'PROFILE_UPDATED',
         'SETTINGS_UPDATED',
         'DIAMOND_BALANCE_CHANGED',
+        'BALANCE_UPDATED',
+        'WALLET_REFRESHED',
+        'CHIPS_ADDED',
+        'CHIPS_DISTRIBUTED',
+        'CHIPS_WITHDRAWN',
         'NOTIFICATION_READ',
         'NOTIFICATION_DISMISSED',
         'NOTIFICATION_PREFS_CHANGED',
       ].includes(type)
     ) {
-      const account = payload as { userId?: string; source?: string };
-      const privateProfile =
-        account.source === 'profile-account' || account.source === 'appearance-signal';
-      if (type !== 'PROFILE_UPDATED' || privateProfile) {
-        const currentUserId = useUserStore.getState().user?.id;
-        const isNotifEvent =
-          type === 'NOTIFICATION_READ' ||
-          type === 'NOTIFICATION_DISMISSED' ||
-          type === 'NOTIFICATION_PREFS_CHANGED';
-        if (fromBroadcast && isNotifEvent) {
-          // Cross-tab notification broadcasts must carry an explicit owner id
-          // matching this tab's signed-in account — fail closed if missing or mismatched.
-          if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
-        } else if (account.userId && account.userId !== currentUserId) {
-          if (currentUserId || !isNotifEvent) return;
+      const account = payload as { userId?: string; source?: string } | null;
+      if (account && typeof account === 'object') {
+        const privateProfile =
+          account.source === 'profile-account' || account.source === 'appearance-signal';
+        if (type !== 'PROFILE_UPDATED' || privateProfile) {
+          const currentUserId =
+            typeof useUserStore.getState === 'function'
+              ? useUserStore.getState()?.user?.id
+              : undefined;
+          const isNotifEvent =
+            type === 'NOTIFICATION_READ' ||
+            type === 'NOTIFICATION_DISMISSED' ||
+            type === 'NOTIFICATION_PREFS_CHANGED';
+          if (fromBroadcast && isNotifEvent) {
+            // Cross-tab notification broadcasts must carry an explicit owner id
+            // matching this tab's signed-in account — fail closed if missing or mismatched.
+            if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
+          } else if (account.userId && account.userId !== currentUserId) {
+            if (currentUserId || !isNotifEvent) return;
+          }
         }
       }
+    }
+
+    // Bump monotonic read-your-own-writes wallet epoch on local financial mutations
+    // so any pre-mutation background SELECT already in flight cannot overwrite state.
+    if (
+      !fromBroadcast &&
+      (type === 'CHIPS_ADDED' ||
+        type === 'CHIPS_DISTRIBUTED' ||
+        type === 'CHIPS_WITHDRAWN' ||
+        type === 'CASHOUT_REQUESTED' ||
+        type === 'CASHOUT_CANCELLED' ||
+        (type === 'DIAMOND_BALANCE_CHANGED' &&
+          (payload as { source?: string } | null)?.source !== 'profile-account'))
+    ) {
+      const currentUserId =
+        typeof useUserStore.getState === 'function' ? useUserStore.getState()?.user?.id : undefined;
+      const ownerId = (payload as { userId?: string } | null)?.userId ?? currentUserId ?? null;
+      bumpWalletMutationEpoch(ownerId);
     }
     const event: BusEvent<typeof payload> = {
       type,
@@ -2027,6 +2057,10 @@ class MasterBusCore {
       clearInterval(this.healthCheckInterval);
       this.healthCheckInterval = null;
     }
+    this.pendingRecoveryTimers.forEach((timer) => clearTimeout(timer));
+    this.pendingRecoveryTimers.clear();
+    this.deferredWakeRecoveries.clear();
+    this.cleanupRecoveryWakeListeners?.();
 
     // Close cross-tab channel
     if (this.broadcastChannel) {
@@ -2208,11 +2242,10 @@ class MasterBusCore {
 
   private pendingRecoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private deferredWakeRecoveries = new Set<string>();
-  private recoveryWakeListenersArmed = false;
+  private cleanupRecoveryWakeListeners: (() => void) | null = null;
 
   private armRecoveryWakeListeners(): void {
-    if (this.recoveryWakeListenersArmed || typeof window === 'undefined') return;
-    this.recoveryWakeListenersArmed = true;
+    if (this.cleanupRecoveryWakeListeners || typeof window === 'undefined') return;
     const flushDeferred = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -2221,9 +2254,26 @@ class MasterBusCore {
       keys.forEach((key) => this.scheduleChannelRecovery(key));
     };
     window.addEventListener('online', flushDeferred);
+    window.addEventListener('pageshow', flushDeferred);
+    window.addEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', flushDeferred);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', flushDeferred);
     }
+    this.cleanupRecoveryWakeListeners = () => {
+      window.removeEventListener('online', flushDeferred);
+      window.removeEventListener('pageshow', flushDeferred);
+      window.removeEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+      conn?.removeEventListener?.('change', flushDeferred);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', flushDeferred);
+      }
+      this.cleanupRecoveryWakeListeners = null;
+    };
   }
 
   /**

@@ -14,6 +14,8 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import { SpadeConsole } from '../console/SpadeConsole';
+import { validateCashoutAmount } from '../../utils/cashoutAmount';
+import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import styles from './DisputeSubmitModal.module.css';
 
 interface DisputeSubmitModalProps {
@@ -97,18 +99,21 @@ export default function DisputeSubmitModal({
       toast.error('Please provide a reason for the dispute');
       return;
     }
-    const parsedAmount = Number(amount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      toast.error('Please enter a valid amount');
+    // disputes.amount holds two decimals. A third was rounded on write, so the
+    // filed dispute no longer matched the request and read as a failure.
+    const checked = validateCashoutAmount(amount);
+    if (!checked.ok) {
+      toast.error(checked.error);
       return;
     }
+    const parsedAmount = checked.amount;
 
     submitLockRef.current = true;
     setSubmitting(true);
     try {
       await DisputeService.submitDispute(user.id, {
         targetType,
-        targetId: targetId || 'general',
+        targetId: targetId.trim() || 'general',
         clubId,
         amount: parsedAmount,
         reason: reason.trim(),
@@ -120,7 +125,9 @@ export default function DisputeSubmitModal({
       // line and nobody, in error reporting or anywhere else, ever learned that disputes
       // were failing to file.
       reportError(err, 'DisputeSubmitModal.handleSubmit', { clubId, targetType });
-      toast.error('Failed to submit dispute. Please try again.');
+      // The service words each refusal ("You already have an open dispute about
+      // this"); "try again" over one of those can never succeed.
+      toast.error(safeErrorMessage(err, 'Failed To Submit Dispute. Please Try Again.'));
     }
     submitLockRef.current = false;
     if (isMounted.current) setSubmitting(false);

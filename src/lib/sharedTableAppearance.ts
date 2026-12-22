@@ -169,6 +169,39 @@ function observationKey(hand: string | number) {
   return 'ca:shared-table:1:' + (Number(hand) % 256);
 }
 
+// Defer localStorage JSON serialization off the HAND_STARTED / HAND_COMPLETE animation
+// frame while keeping synchronous read-after-write consistency via pendingObservations.
+const PENDING_OBSERVATIONS_CAP = 64;
+const pendingObservations = new Map<string, ObservedTable>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let pagehideHooked = false;
+
+export function flushObservedTableWrites(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pendingObservations.size === 0) return;
+  const entries = Array.from(pendingObservations.entries());
+  pendingObservations.clear();
+  for (const [key, value] of entries) {
+    setLocalStorage(key, value);
+  }
+}
+
+function scheduleObservedTableFlush(): void {
+  if (
+    !pagehideHooked &&
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    pagehideHooked = true;
+    window.addEventListener('pagehide', flushObservedTableWrites);
+  }
+  if (flushTimer !== null) return;
+  flushTimer = setTimeout(flushObservedTableWrites, 0);
+}
+
 export function rememberObservedTable(
   table: string,
   viewer: string,
@@ -203,7 +236,13 @@ export function rememberObservedTable(
         : []
     ),
   };
-  setLocalStorage(observationKey(hand), observation);
+  const key = observationKey(hand);
+  if (pendingObservations.size >= PENDING_OBSERVATIONS_CAP && !pendingObservations.has(key)) {
+    const oldest = pendingObservations.keys().next().value;
+    if (oldest !== undefined) pendingObservations.delete(oldest);
+  }
+  pendingObservations.set(key, observation);
+  scheduleObservedTableFlush();
 }
 
 export function observedTable(
@@ -212,7 +251,8 @@ export function observedTable(
   hand?: number | string | null
 ) {
   if (!table || !viewer || !hand) return;
-  const saved = getLocalStorage<ObservedTable | null>(observationKey(hand), null);
+  const key = observationKey(hand);
+  const saved = pendingObservations.get(key) ?? getLocalStorage<ObservedTable | null>(key, null);
   if (
     saved?.table !== table ||
     saved.viewer !== viewer ||

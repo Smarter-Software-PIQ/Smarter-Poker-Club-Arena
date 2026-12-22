@@ -67,6 +67,8 @@ export interface HistoryHand {
   handNumber: number | null;
   tournament: boolean;
   speed: 'table' | 'lightning' | null;
+  /** hand_history.public_memory_domain as pulled (the live observer context's partition key); null when absent */
+  publicMemoryDomain?: unknown;
   bigBlind: number;
   board: Card[];
   showdown: Array<{ user_id: string; mucked: boolean; hand_name?: string }> | null;
@@ -124,6 +126,7 @@ export function historyHandOf(row: Record<string, unknown>): HistoryHand | null 
     handNumber: row.hn === null || row.hn === undefined ? null : Number(row.hn),
     tournament: row.tourney === true || row.tourney === 'true',
     speed: pmd?.speed === 'lightning' ? 'lightning' : pmd?.speed === 'table' ? 'table' : null,
+    publicMemoryDomain: row.pmd ?? null,
     bigBlind: Number(row.bb ?? 0),
     board: cc.map(cardOf).filter((c): c is Card => c !== null),
     showdown: Array.isArray(row.sd)
@@ -192,78 +195,95 @@ export class AsOfOpponentMemory {
 
   /** The live completed-hand learner's calls for one settled hand, inside the sandbox. */
   private learn(h: HistoryHand): boolean {
-    const identity = horseMindHandFromHistory({
-      id: h.id,
-      table_id: h.tableId,
-      hand_number: h.handNumber,
-    });
-    const projected = completedHandActionsForMind(h.actions, null);
-    if (!identity || !projected) {
+    if (!learnHistoryHand(this.sandbox, h)) {
       this.skipped++;
       return false;
     }
-    const scope = readScopeOf(h.variant, h.dealt);
-    const bb =
-      h.bigBlind > 0
-        ? h.bigBlind
-        : (bigBlindFromForcedPosts(h.actions as Parameters<typeof bigBlindFromForcedPosts>[0]) ??
-          0);
-    const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
-    HorseMind.runInSandbox(this.sandbox, () => {
-      const previous = HorseMind.currentScope();
-      HorseMind.setDecisionScope(scope);
-      try {
-        HorseMind.observe(
-          projected.actions,
-          [],
-          identity,
-          undefined,
-          bb,
-          bettingStructureFor(h.variant)
-        );
-      } finally {
-        HorseMind.setDecisionScope(previous);
-      }
-      HorseMind.observeHandComplete(
-        `replay:${h.id}`,
-        projected.actions,
-        bb,
-        h.showdown,
-        scope,
-        false,
-        { variant: h.variant, boardCount: 1 },
-        undefined,
-        mode,
-        true,
-        h.speed ?? undefined
-      );
-    });
-    this.learnStreetRead(h, projected.actions as unknown as ExploitHandAction[], scope, mode);
     this.learned.push(h.id);
     this.latestLearnedMs = Math.max(this.latestLearnedMs, h.settledAtMs);
     for (const u of new Set(h.players.map((p) => p.userId)))
       this.handsOf.set(u, (this.handsOf.get(u) ?? 0) + 1);
     return true;
   }
+}
 
-  /** The accepted-hand street-read reducer (as benchmark/HorseLeagueStreetRead.ts), keyed by the hand's mode. */
-  private learnStreetRead(
-    h: HistoryHand,
-    actions: ExploitHandAction[],
-    scope: string,
-    mode: MemoryMode
-  ): void {
-    const variant = memoryVariant(h.variant);
-    const size = scope.split(':')[1] as MemorySize | undefined;
-    if (!variant || !size || h.board.length < 3) return;
-    const increments = streetReadHandIncrements(actions, h.board.slice(0, 3));
-    if (increments.size === 0) return;
-    const map = (this.sandbox.pooledStreetRead ??= new Map());
-    for (const [userId, inc] of increments) {
-      const key = opponentMemoryKey(userId, variant, mode, size);
-      const next = addStreetReadEvidence(map.get(key) ?? null, inc);
-      if (next) map.set(key, next);
+/**
+ * The live completed-hand learner's calls for one settled hand (workerRuntime.observeCompletedHandInMind: HorseMind.observe
+ * under the hand's scope with the hand's identity, then HorseMind.observeHandComplete) plus the street-read reducer,
+ * inside `sandbox`. False when the hand cannot be learned (no identity or no projectable actions); nothing is written then.
+ * One learner for the floor memory (AsOfOpponentMemory) and the observer memory (ReplayObserverMemory).
+ */
+export function learnHistoryHand(sandbox: HorseMindSandbox, h: HistoryHand): boolean {
+  const identity = horseMindHandFromHistory({
+    id: h.id,
+    table_id: h.tableId,
+    hand_number: h.handNumber,
+  });
+  const projected = completedHandActionsForMind(h.actions, null);
+  if (!identity || !projected) return false;
+  const scope = readScopeOf(h.variant, h.dealt);
+  const bb =
+    h.bigBlind > 0
+      ? h.bigBlind
+      : (bigBlindFromForcedPosts(h.actions as Parameters<typeof bigBlindFromForcedPosts>[0]) ?? 0);
+  const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
+  HorseMind.runInSandbox(sandbox, () => {
+    const previous = HorseMind.currentScope();
+    HorseMind.setDecisionScope(scope);
+    try {
+      HorseMind.observe(
+        projected.actions,
+        [],
+        identity,
+        undefined,
+        bb,
+        bettingStructureFor(h.variant)
+      );
+    } finally {
+      HorseMind.setDecisionScope(previous);
     }
+    HorseMind.observeHandComplete(
+      `replay:${h.id}`,
+      projected.actions,
+      bb,
+      h.showdown,
+      scope,
+      false,
+      { variant: h.variant, boardCount: 1 },
+      undefined,
+      mode,
+      true,
+      h.speed ?? undefined
+    );
+  });
+  learnHistoryStreetRead(
+    sandbox,
+    h,
+    projected.actions as unknown as ExploitHandAction[],
+    scope,
+    mode
+  );
+  return true;
+}
+
+/** The accepted-hand street-read reducer (as benchmark/HorseLeagueStreetRead.ts), keyed by the hand's mode. */
+function learnHistoryStreetRead(
+  sandbox: HorseMindSandbox,
+  h: HistoryHand,
+  actions: ExploitHandAction[],
+  scope: string,
+  mode: MemoryMode
+): void {
+  const variant = memoryVariant(h.variant);
+  const size = scope.split(':')[1] as MemorySize | undefined;
+  if (!variant || !size || h.board.length < 3) return;
+  const increments = streetReadHandIncrements(actions, h.board.slice(0, 3));
+  if (increments.size === 0) return;
+  const map = (sandbox.pooledStreetRead ??= new Map());
+  for (const [userId, inc] of increments) {
+    const key = opponentMemoryKey(userId, variant, mode, size);
+    const next = addStreetReadEvidence(map.get(key) ?? null, inc);
+    if (next) map.set(key, next);
   }
 }
 

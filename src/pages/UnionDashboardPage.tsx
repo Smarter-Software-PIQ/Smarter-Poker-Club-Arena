@@ -236,8 +236,17 @@ export default function UnionDashboardPage() {
 
   const [tab, setTabState] = useState<UnionTab>(() => requestedUnionTab(searchParams.get('tab')));
   const setTab = useCallback(
-    (next: UnionTab) => {
-      setTabState(next);
+    (next: UnionTab, options?: { preserveClubSearch?: boolean }) => {
+      setTabState((prev) => {
+        if (prev !== next) {
+          if (!options?.preserveClubSearch) setClubSearch('');
+          setAgentSearch('');
+          setRosterSearch('');
+          setAdminSearch('');
+          setAdminResults([]);
+        }
+        return next;
+      });
       setSearchParams(
         (current) => {
           const updated = new URLSearchParams(current);
@@ -300,7 +309,8 @@ export default function UnionDashboardPage() {
   const [walletModal, setWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
-    balance: number;
+    /** null when unread. A 0 here makes the wallet refuse every send. */
+    balance: number | null;
   } | null>(null);
   /**
    * Dan 2026-08-24: "rake treasury should open up to see all the data for all
@@ -1429,7 +1439,7 @@ export default function UnionDashboardPage() {
                         key={club.id}
                         onClick={() => {
                           setClubSearch(club.name || String(club.club_id));
-                          setTab('clubs');
+                          setTab('clubs', { preserveClubSearch: true });
                         }}
                       >
                         <strong>{club.name || 'Member Club'}</strong>
@@ -1486,7 +1496,7 @@ export default function UnionDashboardPage() {
                         key: 'bbj',
                         label: `BBJ Pool${bbjPool ? ` (${bbjPool.hit_count} Hits)` : ''}`,
                         color: '#F7C52A',
-                        value: bbjPool?.main_balance ?? 0,
+                        value: bbjPool?.main_balance ?? null,
                         detail: 'bbj',
                       },
                       {
@@ -1499,7 +1509,7 @@ export default function UnionDashboardPage() {
                       key: UnionWalletKey;
                       label: string;
                       color: string;
-                      value: number;
+                      value: number | null;
                       /**
                        * Tiles WITH a detail mode open the data panel; tiles
                        * without open the send-to-member flow directly. Rake and
@@ -1517,7 +1527,7 @@ export default function UnionDashboardPage() {
                       onClick={() =>
                         w.detail
                           ? setTreasuryModal(w.detail)
-                          : setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                          : setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1579,7 +1589,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -1604,15 +1614,15 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
                     <div className="admin-stat-value" style={{ color: '#39d17a' }}>
-                      {unionSpins.state === null
+                      {unionSpins.state === null || wallets.spin_reserve_wallet == null
                         ? '-'
                         : formatWalletChips(
-                            sumChips([wallets.spin_reserve_wallet || 0, unionSpins.balance])
+                            sumChips([wallets.spin_reserve_wallet, unionSpins.balance])
                           )}
                     </div>
                     <div className="admin-stat-label">Spins Treasury ›</div>
@@ -1682,9 +1692,19 @@ export default function UnionDashboardPage() {
           {tab === 'clubs' && (
             <div className="admin-tab-content">
               <input
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className="admin-input"
                 value={clubSearch}
                 onChange={(e) => setClubSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && clubSearch) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setClubSearch('');
+                  }
+                }}
                 placeholder="Search Clubs..."
                 style={{ marginBottom: '16px', maxWidth: '300px' }}
               />
@@ -1824,9 +1844,19 @@ export default function UnionDashboardPage() {
                 style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}
               >
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && agentSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAgentSearch('');
+                    }
+                  }}
                   placeholder="Search Agents..."
                   style={{ maxWidth: '300px' }}
                 />
@@ -1891,11 +1921,21 @@ export default function UnionDashboardPage() {
             <div className="admin-tab-content">
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   style={{ flex: 1 }}
                   placeholder="Search Players By Name, Club Or Role…"
                   value={rosterSearch}
                   onChange={(e) => setRosterSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && rosterSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRosterSearch('');
+                    }
+                  }}
                 />
                 <span style={{ alignSelf: 'center', color: '#888', fontSize: 12 }}>
                   {fmt(filteredRoster.length)} Players
@@ -2004,7 +2044,7 @@ export default function UnionDashboardPage() {
                       style={{ cursor: 'pointer', textAlign: 'center', border: 'none' }}
                       aria-label={`Open ${w.label}`}
                       onClick={() =>
-                        setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                        setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -2046,7 +2086,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -3700,9 +3740,20 @@ export default function UnionDashboardPage() {
                     <label className="admin-label">Add Admin</label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <input
+                        type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         className="admin-input"
                         value={adminSearch}
                         onChange={(e) => setAdminSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && adminSearch) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAdminSearch('');
+                            setAdminResults([]);
+                          }
+                        }}
                         placeholder="Search By Username..."
                       />
                       <button
@@ -3819,7 +3870,7 @@ export default function UnionDashboardPage() {
                   setWalletModal({
                     key: isRake ? 'rake' : 'bbj',
                     label: isRake ? 'Rake Treasury' : 'BBJ Pool',
-                    balance: isRake ? wallets?.rake_wallet || 0 : (bbjPool?.main_balance ?? 0),
+                    balance: (isRake ? wallets?.rake_wallet : bbjPool?.main_balance) ?? null,
                   });
                 }
           }

@@ -193,6 +193,8 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** A LATER read failed. What was already read stays on screen beside it. */
+  const [laterError, setLaterError] = useState<'more' | 'refresh' | null>(null);
   const [role, setRole] = useState<string>('player');
   const [balances, setBalances] = useState<MyBalances | null>(null);
   const [totals, setTotals] = useState<MyTotals | null>(null);
@@ -208,7 +210,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
   const seqRef = useRef(0);
 
   const load = useCallback(
-    async (offset: number) => {
+    async (offset: number, reason: 'open' | 'more' | 'refresh' = 'open') => {
       if (!clubId) {
         /* `loading` is initialised true, and this returned before the
            try/finally that clears it - so an unresolvable club left the panel
@@ -220,7 +222,12 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
       const seq = ++seqRef.current;
       const current = () => isMounted.current && seq === seqRef.current;
       setLoading(true);
-      if (offset === 0) setError(null);
+      if (reason === 'open') setError(null);
+      setLaterError(null);
+      const fail = (message: string) => {
+        if (reason === 'open') setError(message);
+        else setLaterError(reason);
+      };
       try {
         const uuid = await resolveClubUUID(clubId);
         if (!current()) return;
@@ -245,9 +252,11 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
         } | null;
         if (!current()) return;
         if (!res?.authorized) {
+          // A withdrawn membership is an answer about the whole statement.
           setError(res?.error || 'Your Wallet Could Not Be Read');
           return;
         }
+        setError(null);
         setRole(res.role || 'player');
         setBalances(res.balances ?? null);
         setTotals(res.totals ?? null);
@@ -260,13 +269,21 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
            warning. De-duplicated by id on append. */
         setRows((prev) => {
           const next = (res.rows || []).map(presentChipTransaction);
-          if (offset === 0) return next;
+          if (reason === 'open') return next;
+          if (reason === 'refresh') {
+            /* The newest page goes in front of the pages already loaded. With no
+               row in common there is a gap between them, so it stands alone. */
+            const fresh = new Set(next.map((r) => r.id));
+            return prev.some((r) => fresh.has(r.id))
+              ? [...next, ...prev.filter((r) => !fresh.has(r.id))]
+              : next;
+          }
           const seen = new Set(prev.map((r) => r.id));
           return [...prev, ...next.filter((r) => !seen.has(r.id))];
         });
       } catch (e) {
         reportError(e, 'PlayerWalletModal.load');
-        if (current()) setError('Could Not Load Your Wallet');
+        if (current()) fail('Could Not Load Your Wallet');
       } finally {
         if (current()) setLoading(false);
       }
@@ -283,6 +300,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
     setTotals(null);
     setRole('player');
     setError(null);
+    setLaterError(null);
     load(0);
   }, [isOpen, user?.id, load]);
 
@@ -295,9 +313,10 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
    * opened their wallet, was sent chips by their agent, and watched the row
    * behind the modal tick up, still saw the old balance and no new line here.
    *
-   * Page 0 only, and only while the user is still ON page 0 - reloading from
-   * the top would otherwise throw away every "Load More" they had pressed,
-   * mid-read, because a movement happened somewhere in the club.
+   * It re-reads page 0 and puts it in FRONT of the pages already loaded, so the
+   * balance, the totals and the new line all arrive and no "Load More" the
+   * reader pressed is thrown away. (It used to do nothing at all past page 0,
+   * which left an out of date balance at the top. 2026-12-22.)
    */
   /* The hook keeps the handler in a ref it refreshes every render, so this
      closure always sees the current `isOpen` and `rows` without either being a
@@ -307,8 +326,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
     [...BUS_EVENTS],
     () => {
       if (!isOpen) return;
-      if (rows.length > PAGE) return;
-      load(0);
+      load(0, balances ? 'refresh' : 'open');
     },
     { debounce: 500 }
   );
@@ -367,8 +385,8 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
           eyebrow="Personal Club Statement"
           title="Player Wallet"
           titleId="player-wallet-title"
-          pill={loading ? 'Syncing' : error ? 'Attention' : 'Recorded'}
-          pillInk={error ? 'red' : 'blue'}
+          pill={loading ? 'Syncing' : error || laterError ? 'Attention' : 'Recorded'}
+          pillInk={error || laterError ? 'red' : 'blue'}
           foot="foot"
         >
           <div className="cbc-bank">
@@ -378,7 +396,16 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
 
           <div className="cbc-body">
             <PromoPlayThroughProgress clubId={clubId} autoRefresh />
-            {error && <div className="cbc-empty cbc-empty--bad">{error}</div>}
+            {error && (
+              <>
+                <div className="cbc-empty cbc-empty--bad" role="alert">
+                  {error}
+                </div>
+                <button className="cbc-more" disabled={loading} onClick={() => load(0)}>
+                  Retry
+                </button>
+              </>
+            )}
 
             {/* Every balance the member holds in this club, one per line. The
                 agent rows only exist for agent-shaped roles: a plain player has
@@ -476,8 +503,23 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
               <div className="cbc-empty">No Transactions Yet. Your Chip Movements Land Here.</div>
             )}
             {loading && <div className="cbc-empty">Loading Your Wallet...</div>}
-            {!error && !loading && rows.length < total && (
-              <button className="cbc-more" onClick={() => load(rows.length)}>
+            {!error && !loading && laterError && (
+              <>
+                <div className="cbc-empty cbc-empty--bad" role="alert">
+                  {laterError === 'more'
+                    ? 'Could Not Load Older Transactions.'
+                    : 'Could Not Refresh Your Wallet. The Figures Above May Be Out Of Date.'}
+                </div>
+                <button
+                  className="cbc-more"
+                  onClick={() => load(laterError === 'more' ? rows.length : 0, laterError)}
+                >
+                  Retry
+                </button>
+              </>
+            )}
+            {!error && !loading && laterError !== 'more' && rows.length < total && (
+              <button className="cbc-more" onClick={() => load(rows.length, 'more')}>
                 Load More
               </button>
             )}

@@ -109,6 +109,13 @@ export function AvatarGallery({
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
   const [search, setSearch] = useState('');
+  const prevGalleryTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevGalleryTabRef.current !== activeTab) {
+      prevGalleryTabRef.current = activeTab;
+      setSearch('');
+    }
+  }, [activeTab]);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // ── Style tab: frames + auras ───────────────────────────────────────────
@@ -780,6 +787,8 @@ export function AvatarGallery({
             <span className="sr-only">Search Avatars</span>
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search This Collection"

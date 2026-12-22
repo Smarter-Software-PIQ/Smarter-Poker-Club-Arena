@@ -16,6 +16,10 @@
  */
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
+import { resolveClubUUIDStrict } from '../utils/strictClubIdResolver';
+
+const isUUID = (value: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export type MonthlyWeekStatus = 'closed' | 'no_play' | 'awaiting_close' | 'in_progress';
 export type MonthlyState = 'sent' | 'closed' | 'awaiting_close' | 'in_progress';
@@ -114,8 +118,7 @@ function need<T>(value: T | null, what: string): T {
 function parseWeek(v: unknown): MonthlyPnlWeek {
   if (!isRow(v)) throw new Error('Monthly Statement Could Not Be Verified.');
   const status = need(text(v.status), 'week status');
-  if (!WEEK_STATUSES.has(status))
-    throw new Error('Monthly Statement Could Not Be Verified.');
+  if (!WEEK_STATUSES.has(status)) throw new Error('Monthly Statement Could Not Be Verified.');
   return {
     period_end: need(text(v.period_end), 'period end'),
     play_from: need(text(v.play_from), 'play from'),
@@ -194,8 +197,9 @@ export function parseAgentSelfServe(v: unknown): AgentSelfServe {
 
 export const MonthlyStatementsService = {
   async getClubMonthlyPnl(clubId: string, months = 6): Promise<MonthlyPnl[]> {
+    const resolvedClubId = isUUID(clubId) ? clubId : await resolveClubUUIDStrict(clubId);
     const { data, error } = await supabase.rpc('fn_club_monthly_pnl', {
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
       p_months: months,
     });
     if (error) throw error;
@@ -208,8 +212,14 @@ export const MonthlyStatementsService = {
   },
 
   async getMyAgentStatements(clubId?: string, limit = 26): Promise<AgentSelfServe> {
+    const trimmed = typeof clubId === 'string' ? clubId.trim() : '';
+    const resolvedClubId = trimmed
+      ? isUUID(trimmed)
+        ? trimmed
+        : await resolveClubUUIDStrict(trimmed)
+      : null;
     const { data, error } = await supabase.rpc('fn_my_agent_statements', {
-      p_club_id: clubId ?? null,
+      p_club_id: resolvedClubId,
       p_limit: limit,
     });
     if (error) throw error;

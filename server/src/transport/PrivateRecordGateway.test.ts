@@ -6,8 +6,8 @@ import type { Duplex } from 'node:stream';
 import { WebSocket } from 'ws';
 import {
   PRIVATE_RECORD_MAX_PAYLOAD_BYTES,
+  PRIVATE_RECORD_INBOUND_BURST,
   PRIVATE_RECORD_MAX_PEERS_PER_USER,
-  PRIVATE_RECORD_RATE_LIMIT,
   PrivateRecordGateway,
 } from './PrivateRecordGateway.js';
 const topic = 'club-roster:11111111-1111-1111-1111-111111111111';
@@ -424,11 +424,12 @@ describe('independent private record gateway', () => {
       peersByUser: Map<string, Set<WebSocket>>;
     };
 
-    // Rate-limit flood (>30 frames/sec) closes 4429 and cleans maps
+    // A flood past the whole allowance closes 4429 and cleans maps (2026-12-21: the allowance replaced
+    // the fixed 30-a-second close; aBurstNeverClosesThePrivateRecordGateway.law.test.ts).
     const flooder = f.connect();
     await within(once(flooder, 'open'));
     const floodClosed = once(flooder, 'close');
-    for (let i = 0; i <= PRIVATE_RECORD_RATE_LIMIT; i++) {
+    for (let i = 0; i <= PRIVATE_RECORD_INBOUND_BURST; i++) {
       flooder.send(JSON.stringify({ type: 'PONG' }));
     }
     expect((await within(floodClosed))[0]).toBe(4429);

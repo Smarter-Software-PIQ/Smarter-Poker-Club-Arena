@@ -1,0 +1,8 @@
+{
+  "tables": ["ca_promo_leak_audit_runs"],
+  "functions": [
+    "fn_ca_purge_horse_notifications",
+    "fn_ca_promo_close_busted_dust_grants",
+    "fn_ca_promo_run_scheduled_leak_audit"
+  ]
+}

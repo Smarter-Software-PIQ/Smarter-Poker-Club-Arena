@@ -802,14 +802,19 @@ test.describe('Production Kings Club Players', () => {
     await expect(page.locator('#mm-player-name')).toContainText(alias);
     await returnToDirectory(page, probe, directoryButton(page));
 
-    await expect(search).toHaveValue(alias);
+    // Typed search text resets on page leave (2026-12-21), restoring persisted account sort.
+    await expect(search).toHaveValue('');
+    await expect(sort).toHaveValue('name');
+    await expect(sort).toBeEnabled();
+
+    await completeNextPageRead(probe, () => search.fill(alias), 'workspace transient search');
     await expect(sort).toHaveValue('search');
     await expect(sort).toBeDisabled();
     await expect(sort.locator('option:checked')).toHaveText('Player Name Matches');
     await expect(directory.getByRole('listitem').first().locator('.member-alias')).toContainText(
       alias
     );
-    await completeNextPageRead(probe, () => search.fill(''), 'workspace clear saved search');
+    await completeNextPageRead(probe, () => search.fill(''), 'workspace clear transient search');
     await expect(sort).toHaveValue('name');
     await expect(sort).toBeEnabled();
     expect(probe.responseFailures).toEqual([]);
@@ -1546,7 +1551,7 @@ test('account roster preferences survive logout and a cache-empty second device'
         if (row.error) throw row.error;
         return row.data?.value;
       })
-      .toMatchObject({ search: 'Preference Proof', filter: 'online', sort: 'name' });
+      .toMatchObject({ search: '', filter: 'online', sort: 'name' });
     reader = await logoutAndOpenFreshPreferenceDevice(writer.page, baseURL, account);
     await reader.page.goto(route, { waitUntil: 'domcontentloaded' });
     await acknowledgePreferenceWelcome(reader.page);
@@ -1559,10 +1564,11 @@ test('account roster preferences survive logout and a cache-empty second device'
       exact: true,
     });
     const restoredSort = reader.page.getByRole('combobox', { name: 'Sort Players', exact: true });
-    await expect(restoredSearch).toHaveValue('Preference Proof');
-    // A name search deliberately presents relevance; the account keeps its chosen sort.
-    await expect(restoredSort).toHaveValue('search');
-    await expect(restoredSort).toBeDisabled();
+    // Typed search text is transient per visit and never persisted across logout/devices;
+    // filter, sort, and columns persist.
+    await expect(restoredSearch).toHaveValue('');
+    await expect(restoredSort).toHaveValue('name');
+    await expect(restoredSort).toBeEnabled();
     const saved = await reader.client
       .from('user_page_preferences')
       .select('value')
@@ -1571,16 +1577,16 @@ test('account roster preferences survive logout and a cache-empty second device'
       .maybeSingle();
     expect(saved.error).toBeNull();
     expect(saved.data?.value).toMatchObject({
-      search: 'Preference Proof',
+      search: '',
       filter: 'online',
       sort: 'name',
     });
-    await restoredSearch.fill('');
-    await expect(restoredSort).toBeEnabled();
-    await expect(restoredSort).toHaveValue('name');
     await restoredSearch.fill('Preference Proof');
     await expect(restoredSort).toHaveValue('search');
     await expect(restoredSort).toBeDisabled();
+    await restoredSearch.fill('');
+    await expect(restoredSort).toBeEnabled();
+    await expect(restoredSort).toHaveValue('name');
     const restoredReader = reader;
     await expect
       .poll(async () => {
@@ -1593,7 +1599,7 @@ test('account roster preferences survive logout and a cache-empty second device'
         if (row.error) throw row.error;
         return row.data?.value;
       })
-      .toMatchObject({ search: 'Preference Proof', filter: 'online', sort: 'name' });
+      .toMatchObject({ search: '', filter: 'online', sort: 'name' });
     await testInfo.attach('roster-account-fresh-device-proof.json', {
       body: Buffer.from(
         JSON.stringify({
@@ -1602,7 +1608,7 @@ test('account roster preferences survive logout and a cache-empty second device'
           workspace: saved.data?.value,
           activeSearchSortOverride: { displayedSort: 'search', disabled: true },
           retainedSortAfterClearingSearch: 'name',
-          restoredSearchAfterProof: 'Preference Proof',
+          restoredSearchAfterProof: '',
           authOnlyContext: true,
           logout: 'real-ui',
         })

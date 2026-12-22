@@ -18,22 +18,29 @@ export interface PrimeTimeGame {
   label: string;
   players: number;
   liveTables: number;
+  handsToday?: number;
+  handsPerHour?: number;
+  medianWaitMs?: number | null;
 }
 
 export interface PrimeTimeState {
   inWindow: boolean;
   games: PrimeTimeGame[];
+  totalHandsToday: number;
   endsAtMs: number | null;
   nextStartsAtMs: number | null;
   alerts: boolean;
+  eveningAlerts: boolean;
 }
 
 export const PRIME_TIME_CLOSED: PrimeTimeState = {
   inWindow: false,
   games: [],
+  totalHandsToday: 0,
   endsAtMs: null,
   nextStartsAtMs: null,
   alerts: false,
+  eveningAlerts: false,
 };
 
 /** While the window is open the counts are re-read every minute. */
@@ -68,27 +75,53 @@ export function parsePrimeTimeState(raw: unknown): PrimeTimeState {
       if (typeof row.game_id !== 'string' || row.game_id === '') continue;
       if (typeof row.label !== 'string' || row.label.trim() === '') continue;
       if (players === null || liveTables === null) continue;
-      games.push({ gameId: row.game_id, label: row.label.trim(), players, liveTables });
+      const handsToday = toCount(row.hands_today);
+      const handsPerHour = toCount(row.hands_per_hour);
+      const medianWaitMs = toCount(row.median_wait_ms);
+      games.push({
+        gameId: row.game_id,
+        label: row.label.trim(),
+        players,
+        liveTables,
+        ...(handsToday !== null ? { handsToday } : {}),
+        ...(handsPerHour !== null ? { handsPerHour } : {}),
+        ...(medianWaitMs !== null ? { medianWaitMs } : {}),
+      });
     }
   }
+  const totalHandsToday =
+    toCount(r.total_hands_today) ?? games.reduce((sum, g) => sum + (g.handsToday ?? 0), 0);
   return {
     inWindow: r.in_window === true,
     games,
+    totalHandsToday,
     endsAtMs: toMs(r.ends_at),
     nextStartsAtMs: toMs(r.next_starts_at),
     alerts: r.alerts === true,
+    eveningAlerts: r.evening_alerts === true,
   };
 }
 
 /**
- * The games the banner shows at `nowMs` (server time). Empty, and the banner
- * hidden, when the server says the window is closed, when it named no running
- * game, when its end is unknown, or once the end it named has passed.
+ * The games the banner shows at `nowMs` (server time). Empty, and the live
+ * banner hidden, when the server says the window is closed, when it named no
+ * running game, when its end is unknown, or once the end it named has passed.
  */
 export function primeTimeBannerGames(state: PrimeTimeState, nowMs: number): PrimeTimeGame[] {
   if (!state.inWindow || state.games.length === 0) return [];
   if (state.endsAtMs === null || !(nowMs < state.endsAtMs)) return [];
   return state.games.filter((g) => g.liveTables > 0);
+}
+
+/**
+ * Off-hours preview start instant (ms) when no live Lightning Prime Time game
+ * is currently shown AND the member's union has a scheduled next start in the
+ * future. Returns null for non-member unions or closed/unscheduled responses.
+ */
+export function primeTimeOffHoursNextStart(state: PrimeTimeState, nowMs: number): number | null {
+  if (primeTimeBannerGames(state, nowMs).length > 0) return null;
+  if (state.nextStartsAtMs === null || !(state.nextStartsAtMs > nowMs)) return null;
+  return state.nextStartsAtMs;
 }
 
 /** When to ask the server again. */
@@ -107,6 +140,19 @@ export function nextPrimeTimePollMs(state: PrimeTimeState, nowMs: number): numbe
 /** "17 Playing On 3 Tables" */
 export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
+}
+
+/** Optional live speed badge: "600 Hands/Hr · 1s Wait" (honest: empty when unmeasured). */
+export function primeTimeSpeedLine(game: PrimeTimeGame): string | null {
+  const parts: string[] = [];
+  if (typeof game.handsPerHour === 'number' && game.handsPerHour >= 60) {
+    parts.push(`${game.handsPerHour.toLocaleString('en-US')} Hands/Hr`);
+  }
+  if (typeof game.medianWaitMs === 'number' && game.medianWaitMs > 0) {
+    const secs = Math.max(1, Math.round(game.medianWaitMs / 1000));
+    parts.push(`${secs}s Wait`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 const CLUB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -148,4 +194,18 @@ export async function setLightningPrimeTimeAlerts(enabled: boolean): Promise<boo
   }
   const alerts = (data as { alerts?: unknown } | null)?.alerts;
   return typeof alerts === 'boolean' ? alerts : null;
+}
+
+export async function setLightningPrimeTimeEveningAlerts(
+  enabled: boolean
+): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc('fn_set_lightning_prime_time_evening_alerts', {
+    p_enabled: enabled,
+  });
+  if (error) {
+    reportError(error, 'lightningPrimeTime.setEveningAlerts');
+    return null;
+  }
+  const eveningAlerts = (data as { evening_alerts?: unknown } | null)?.evening_alerts;
+  return typeof eveningAlerts === 'boolean' ? eveningAlerts : null;
 }

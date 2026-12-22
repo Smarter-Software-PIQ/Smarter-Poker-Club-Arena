@@ -36,6 +36,7 @@ import { isRealtimeLive, startRealtimeAwarePoll } from './realtimeAwarePoll';
 
 export const ENROLLED_DEVICE_STORAGE_KEY = 'ca_enrolled_device_id';
 export const RESUME_SESSION_GONE_SOURCE = 'resume:session_gone';
+const PAIRING_BOOT_SUBSCRIBE_DEDUP_MS = 1_500;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -254,23 +255,41 @@ function waitForPairingVerdict(
       resolve(v);
     };
     // Realtime can miss the first event; poll as a backstop.
-    const readVerdict = async () => {
-      if (done) return;
-      try {
-        const { data, error } = await supabase
-          .from('ca_pairing_requests')
-          .select('status')
-          .eq('id', requestId)
-          .maybeSingle();
-        if (error) return;
-        const st = String((data as { status?: string } | null)?.status ?? '');
-        if (st === 'approved') finish('approved');
-        else if (st === 'denied' || st === 'expired') finish('denied');
-      } catch {
-        /* keep waiting */
-      }
+    let verdictInFlight: Promise<void> | null = null;
+    let lastCleanVerdictReadAt = 0;
+    let subscribedOnce = false;
+    let hadPollTickOrDisconnectOrEvent = false;
+    const readVerdict = (fromTimer = false): Promise<void> => {
+      if (done) return Promise.resolve();
+      if (!fromTimer && verdictInFlight) return verdictInFlight;
+      const task = (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('ca_pairing_requests')
+            .select('status')
+            .eq('id', requestId)
+            .maybeSingle();
+          if (error) return;
+          lastCleanVerdictReadAt = Date.now();
+          const st = String((data as { status?: string } | null)?.status ?? '');
+          if (st === 'approved') finish('approved');
+          else if (st === 'denied' || st === 'expired') finish('denied');
+        } catch {
+          /* keep waiting */
+        }
+      })().finally(() => {
+        if (verdictInFlight === task) verdictInFlight = null;
+      });
+      if (!fromTimer) verdictInFlight = task;
+      return task;
     };
-    const poll = startRealtimeAwarePoll(() => void readVerdict(), { fastMs: 2500 });
+    const poll = startRealtimeAwarePoll(
+      () => {
+        hadPollTickOrDisconnectOrEvent = true;
+        void readVerdict(true);
+      },
+      { fastMs: 2500 }
+    );
     const ch = supabase
       .channel(`pairing-wait:${requestId}`)
       .on(
@@ -282,6 +301,7 @@ function waitForPairingVerdict(
           filter: `id=eq.${requestId}`,
         },
         (p) => {
+          hadPollTickOrDisconnectOrEvent = true;
           const s = String((p.new as Record<string, unknown>)?.status ?? '');
           if (s === 'approved') finish('approved');
           else if (s === 'denied' || s === 'expired') finish('denied');
@@ -290,11 +310,26 @@ function waitForPairingVerdict(
       .subscribe((status) => {
         // The read below is the safety net: every 2.5 s while this channel is
         // not subscribed, every 30 s while it is (src/lib/realtimeAwarePoll.ts).
-        // Re-read on SUBSCRIBED so a verdict written before the channel joined
+        // Re-read on SUBSCRIBED when not already covered by the clean initial
+        // setup read so a verdict written during a slow join or reconnect gap
         // is not left to the slow cadence.
         const live = isRealtimeLive(status);
         poll.setLive(live);
-        if (live) void readVerdict();
+        if (live) {
+          const isInitialCleanSubscribe = !subscribedOnce && !hadPollTickOrDisconnectOrEvent;
+          subscribedOnce = true;
+          hadPollTickOrDisconnectOrEvent = false;
+          const coveredByInitialRead =
+            isInitialCleanSubscribe &&
+            (verdictInFlight !== null ||
+              (lastCleanVerdictReadAt > 0 &&
+                Date.now() - lastCleanVerdictReadAt < PAIRING_BOOT_SUBSCRIBE_DEDUP_MS));
+          if (!coveredByInitialRead) {
+            void readVerdict();
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadPollTickOrDisconnectOrEvent = true;
+        }
       });
     const onResume = () => {
       if (document.visibilityState !== 'hidden') void readVerdict();
@@ -339,21 +374,33 @@ export function startApproveListener(): void {
         }
         let active = true;
         const controller = new AbortController();
-        const readPending = async () => {
-          if (!active || document.visibilityState === 'hidden') return;
-          try {
-            const { data: requests, error } = await supabase
-              .from('ca_pairing_requests')
-              .select('id,user_id,target_device_id,label,status,created_at')
-              .eq('user_id', uid)
-              .eq('target_device_id', mine)
-              .eq('status', 'pending')
-              .gte('created_at', new Date(Date.now() - 180_000).toISOString());
-            if (!active || error) return;
-            for (const row of requests ?? []) void maybeShowApprove(row, controller.signal);
-          } catch {
-            /* A later foreground/subscription event can read the durable request. */
-          }
+        let pendingInFlight: Promise<void> | null = null;
+        let lastCleanPendingReadAt = 0;
+        let subscribedOnce = false;
+        let hadDisconnectOrEvent = false;
+        const readPending = (): Promise<void> => {
+          if (!active || document.visibilityState === 'hidden') return Promise.resolve();
+          if (pendingInFlight) return pendingInFlight;
+          const task = (async () => {
+            try {
+              const { data: requests, error } = await supabase
+                .from('ca_pairing_requests')
+                .select('id,user_id,target_device_id,label,status,created_at')
+                .eq('user_id', uid)
+                .eq('target_device_id', mine)
+                .eq('status', 'pending')
+                .gte('created_at', new Date(Date.now() - 180_000).toISOString());
+              if (!active || error) return;
+              lastCleanPendingReadAt = Date.now();
+              for (const row of requests ?? []) void maybeShowApprove(row, controller.signal);
+            } catch {
+              /* A later foreground/subscription event can read the durable request. */
+            }
+          })().finally(() => {
+            if (pendingInFlight === task) pendingInFlight = null;
+          });
+          pendingInFlight = task;
+          return task;
         };
         const onResume = () => void readPending();
         const channel = supabase
@@ -366,10 +413,31 @@ export function startApproveListener(): void {
               table: 'ca_pairing_requests',
               filter: `user_id=eq.${uid}`,
             },
-            (p) => void maybeShowApprove(p.new as Record<string, unknown>, controller.signal)
+            (p) => {
+              hadDisconnectOrEvent = true;
+              void maybeShowApprove(p.new as Record<string, unknown>, controller.signal);
+            }
           )
           .subscribe((status) => {
-            if (status === 'SUBSCRIBED') void readPending();
+            if (status === 'SUBSCRIBED') {
+              const isInitialCleanSubscribe = !subscribedOnce && !hadDisconnectOrEvent;
+              subscribedOnce = true;
+              hadDisconnectOrEvent = false;
+              const coveredByBootRead =
+                isInitialCleanSubscribe &&
+                (pendingInFlight !== null ||
+                  (lastCleanPendingReadAt > 0 &&
+                    Date.now() - lastCleanPendingReadAt < PAIRING_BOOT_SUBSCRIBE_DEDUP_MS));
+              if (!coveredByBootRead) {
+                void readPending();
+              }
+            } else if (
+              status === 'CHANNEL_ERROR' ||
+              status === 'TIMED_OUT' ||
+              status === 'CLOSED'
+            ) {
+              hadDisconnectOrEvent = true;
+            }
           });
         document.addEventListener('visibilitychange', onResume);
         window.addEventListener('pageshow', onResume);
