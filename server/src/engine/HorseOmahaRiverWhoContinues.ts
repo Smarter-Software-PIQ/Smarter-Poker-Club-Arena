@@ -4,12 +4,13 @@
  *
  * THE DEFECT (docs/horse-root-causes.d/the-river-bluff-classifier-looked-only-at-wins-under-half-when-called.md). The
  * river opening price (HorseOmahaRiverOpeningBet.ts) builds every input of EV(bet) - EV(check) from a model: his range
- * from people's shown hands, his fold from a rate, and "he folds the weakest share of that range". A bet is called a
- * bluff whenever the model's Horse wins under half when called, and its margin covers only the fold rate's sampling
- * error. Nothing compared the model's two other inputs with what really happened: the share of the pot the CHECK
- * returns, and who CONTINUES against the bet. Measured on Horse opponents with every card known (PLO4 cash, audit
- * omahariver25): 93% of the bluff rules' bets held a pair or better, half were middling hands, and those lost 8.8
- * +/- 1.6 bb a bet against the check; the very weak hands broke even and the strong hands gained.
+ * from people's shown hands, "he folds the weakest share of that range", and his fold from his lifetime record
+ * shrunk to people's population. A bet is called a bluff whenever the model's Horse wins under half when called, and
+ * its margin covers only the fold rate's sampling error. Nothing compared those inputs with what really happened.
+ * Audit omahariver25 (Horse opponents, every card known, PLO4 cash): 93% of the bluff rules' river bets held a pair
+ * or better; the middling ones lost 8.8 +/- 1.6 bb a bet against the check, the very weak hands broke even and the
+ * strong hands gained. On the recorded bets of Dec 15-21 the price put the fold to a bet over 3/4 pot at 0.70 where
+ * 0.55 really folded, and the lifetime record did not predict the answer at all.
  *
  * WHAT THIS DOES. PLO4, PLO5 and PLO6 cash (high only, one board, no bomb pot, never a tournament), heads-up river,
  * nothing to call, the Horse's first river action: a BET that reaches the end of the river opening rules (the
@@ -34,8 +35,9 @@
  *   Bf = max(0, (1 - c) - (1 - f0)(1 - w)), the folded hands that were better. A player who folds more than the cell
  *   (f > f0) folds hands of W first; one who folds less continues with hands of Bf first. w' = W' / (1 - f).
  *   VALUE BET: w' > 0.5: nothing changes.
- *   ELSE gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P (fw: the part of the pot a folded-to bet returned); the bet stands only when gain > margin, the root sum
- *   of squares of the gain's move over one standard error of w, of v and of f. Otherwise the check.
+ *   ELSE gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P (fw: the part of the pot a folded-to bet returned); the
+ *   bet stands only when gain > margin, the root sum of squares of the gain's move over one standard error of w,
+ *   of v and of f. Otherwise the check.
  *
  * No hand category, no fixed frequency, no random draw, nothing keyed on an account, a name or a person/Horse flag.
  * Pure: no telemetry, no state. Off, or outside the spot, it returns the decision it was given (the same object).

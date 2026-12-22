@@ -273,6 +273,10 @@
           "options": ["omahaStrongHandCheckIsPriced"]
         },
         {
+          "receipts": ["omaha_river_bet_priced_on_who_continues_checked"],
+          "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"]
+        },
+        {
           "receipts": ["omaha_four_bet_fold_priced_call"],
           "options": ["omahaFourBetFoldPricedCall"]
         },

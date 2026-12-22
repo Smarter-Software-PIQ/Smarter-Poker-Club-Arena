@@ -44,7 +44,62 @@ import {
   omahaRiverWhoContinuesSize,
   omahaRiverWhoContinuesSpot,
 } from './HorseOmahaRiverWhoContinues.js';
-import {
+
+// the fit script lives outside server/src (it is not part of the engine image): loaded by URL, typed here
+interface WhoContinuesRow {
+  id: string;
+  gv: string;
+  board: unknown[];
+  pl: [number, string][];
+  pre: number[];
+  ra: [number, string, number | null, number | null, number | null][];
+  sn: number[][] | null;
+  fx: Record<string, [number, number]> | null;
+  own: Record<string, unknown[]> | null;
+}
+interface WhoContinuesObservation {
+  game: string;
+  band: string;
+  position: 'ip' | 'oop';
+  kind: 'bet' | 'check';
+  size?: 's' | 'm' | 'l';
+  ratio?: number;
+  big?: boolean;
+  answered?: boolean;
+  w?: number;
+  fw?: number;
+  v?: number;
+  hand: string;
+}
+interface WhoContinuesFit {
+  WHO_CONTINUES_BAND_EDGES: number[];
+  WHO_CONTINUES_K: number;
+  WHO_CONTINUES_MIN_PARENT: number;
+  WHO_CONTINUES_RECORD_K: number;
+  WHO_CONTINUES_SIZE_EDGES: number[];
+  observationsOf: (h: WhoContinuesRow) => WhoContinuesObservation[];
+  tableOf: (
+    obs: WhoContinuesObservation[],
+    meta: { version: string; from: string; to: string; hands: number }
+  ) => {
+    pop: Record<string, { n: number; folds: number }>;
+    bets: Record<string, unknown>;
+    source: { bets: number; betsAnyHand: number };
+  };
+  whoContinuesOutcomeRead: (
+    obs: WhoContinuesObservation[],
+    minBets?: number
+  ) => {
+    band: string;
+    bets: number;
+    fold: number;
+    betMinusCheck: number;
+    se: number;
+    losing: boolean;
+  }[];
+}
+const FIT_URL = new URL('../../scripts/omaha-river-who-continues-fit.ts', import.meta.url);
+const {
   WHO_CONTINUES_BAND_EDGES,
   WHO_CONTINUES_K,
   WHO_CONTINUES_MIN_PARENT,
@@ -53,9 +108,7 @@ import {
   observationsOf,
   tableOf,
   whoContinuesOutcomeRead,
-  type WhoContinuesObservation,
-  type WhoContinuesRow,
-} from '../../scripts/omaha-river-who-continues-fit.js';
+} = (await import(FIT_URL.href)) as WhoContinuesFit;
 import TABLES from './HorseOmahaRiverWhoContinuesTables.json';
 
 const OPTION = 'omahaRiverOpeningBetIsPricedOnWhoContinues';
@@ -567,12 +620,7 @@ describe('LAW: the river opening bet is priced on who continues (omahaRiverOpeni
     expect(Object.keys(t.bets).some((k) => k.includes('|x|'))).toBe(false);
     expect(t.source.bets).toBe(2);
     expect(t.source.betsAnyHand).toBe(3);
-    expect(
-      readFileSync(
-        new URL('../../scripts/omaha-river-who-continues-fit.ts', import.meta.url),
-        'utf8'
-      )
-    ).not.toMatch(/is_?horse|isHuman/i);
+    expect(readFileSync(FIT_URL, 'utf8')).not.toMatch(/is_?horse|isHuman/i);
   });
 
   it('13. the weekly read names a band whose bets lose to the check, and stays quiet on one that does not', () => {
@@ -603,7 +651,9 @@ describe('LAW: the river opening bet is priced on who continues (omahaRiverOpeni
     expect(b4.betMinusCheck).toBeGreaterThan(0);
     expect(b4.losing).toBe(false);
     // under the minimum count nothing is called losing; a band outside the option's bands is not read
-    expect(whoContinuesOutcomeRead(obs.slice(0, 100)).every((r) => !r.losing)).toBe(true);
+    const few: WhoContinuesObservation[] = [];
+    for (let i = 0; i < 60; i++) few.push(bet('b3', i % 2 === 0, 0));
+    expect(whoContinuesOutcomeRead(few).every((r) => !r.losing)).toBe(true);
     expect(whoContinuesOutcomeRead([bet('x', false, 0)])).toEqual([]);
   });
 
