@@ -116,11 +116,13 @@ export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
 export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: string): boolean {
   const normalized = fnName.toLowerCase();
   if (!VIP_PROFILE_FIRST_FUNCTIONS.has(normalized)) return false;
-  const profileLockIdx = body.search(
+  // Strip DECLARE section (%ROWTYPE variable declarations) before checking executable lock order.
+  const execBody = body.replace(/^[\s\S]*?\bBEGIN\b/i, '');
+  const profileLockIdx = execBody.search(
     /FROM\s+public\.profiles\b[\s\S]{0,120}?FOR\s+(?:NO\s+KEY\s+)?UPDATE/i
   );
   if (profileLockIdx === -1) return true;
-  const advisoryIdx = body.indexOf('vip-paid-invoice:');
+  const advisoryIdx = execBody.indexOf('vip-paid-invoice:');
   if (advisoryIdx !== -1 && advisoryIdx < profileLockIdx) return true;
   if (normalized !== 'public.fn_sp_vip_promo_payment_reversed') {
     for (const target of [
@@ -129,7 +131,7 @@ export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: s
       'public.vip_renewal_promo_awards',
       'fn_club_membership_lock',
     ]) {
-      const idx = body.indexOf(target);
+      const idx = execBody.indexOf(target);
       if (idx !== -1 && idx < profileLockIdx) return true;
     }
   }
