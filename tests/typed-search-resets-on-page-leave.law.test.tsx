@@ -461,4 +461,35 @@ describe('LAW: typed search inputs reset to empty on page leave and never persis
     rerender(<FAQPanel isOpen={true} onClose={() => {}} />);
     expect(screen.getByPlaceholderText('Search For Answers...')).toHaveValue('');
   });
+
+  it('production-club-members.spec.ts and production-spec-guards.json enforce transient search across leave and second device', () => {
+    const repoRoot = join(__dirname, '..');
+    const prodSpec = readFileSync(
+      join(repoRoot, 'tests/e2e/production-club-members.spec.ts'),
+      'utf8'
+    );
+    expect(prodSpec).not.toContain("search: 'Preference Proof'");
+    expect(prodSpec).not.toContain("toHaveValue('Preference Proof')");
+    expect(prodSpec).not.toContain('expect(search).toHaveValue(alias)');
+    expect(prodSpec).toContain("{ search: '', filter: 'online', sort: 'name' }");
+    expect(prodSpec).toContain("expect(restoredSearch).toHaveValue('')");
+
+    const guardsManifest = JSON.parse(
+      readFileSync(join(repoRoot, 'tests/e2e/production-spec-guards.json'), 'utf8')
+    ) as {
+      specs: Record<string, { contracts: Array<{ sources: string[]; guards: string[] }> }>;
+      unmapped: string[];
+    };
+    expect(guardsManifest.unmapped).not.toContain('tests/e2e/production-club-members.spec.ts');
+    const entry = guardsManifest.specs['tests/e2e/production-club-members.spec.ts'];
+    expect(entry).toBeDefined();
+    expect(
+      entry.contracts.some(
+        (c) =>
+          c.sources.includes('src/lib/rosterWorkspace.ts') &&
+          c.sources.includes('src/pages/ClubMembersPage.tsx') &&
+          c.guards.includes('tests/typed-search-resets-on-page-leave.law.test.tsx')
+      )
+    ).toBe(true);
+  });
 });
