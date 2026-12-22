@@ -1,7 +1,17 @@
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import type { Server, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { PrivateRecordSubscriptions, PRIVATE_RECORD_TOPIC } from './PrivateRecordSubscriptions.js';
+import {
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION,
+  PrivateRecordSubscriptions,
+  PRIVATE_RECORD_TOPIC,
+} from './PrivateRecordSubscriptions.js';
+import {
+  admitChannelFrame,
+  channelInboundBurst,
+  newChannelFrameRateState,
+  type ChannelFrameRateState,
+} from './inboundFrameRate.js';
 import { WEBSOCKET_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
 import {
   guardUpgradeSocket,
@@ -12,7 +22,23 @@ import {
 import { extractBearerToken, renewConnectionToken, type TokenVerdict } from './wsHelpers.js';
 
 export const PRIVATE_RECORD_MAX_PAYLOAD_BYTES = 8_192;
-export const PRIVATE_RECORD_RATE_LIMIT = 30;
+/**
+ * THE LARGEST BURST A RECORD CLIENT MAY SEND (2026-12-21). This socket used to close on the 31st frame of
+ * one second. Its client is the channel client (src/services/PrivateRecordTransport.ts builds an
+ * EngineChannelClient on this endpoint), which sends one JOIN_PRIVATE_RECORD per topic it holds: all of
+ * them on every reconnect, and all of them at once when a page mounts one record per club (the rake view
+ * of PlayerStatsPage) or when the primary engine socket drops and every record fails over here together.
+ * This server allows 64 topics per socket, so a player in more than about thirty clubs was closed by their
+ * own subscriptions, on the socket that exists for the moment the engine is away.
+ *
+ * A dropped JOIN would be a record that stops updating in silence, so, as on the engine's channel socket,
+ * nothing is dropped: the shared steady rate refills an allowance sized for every topic this server lets a
+ * socket hold plus one ordinary window, and only a spent allowance (a flood) closes the socket 4429.
+ */
+export const PRIVATE_RECORD_PERMITTED_REPLAY_FRAMES = PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION;
+export const PRIVATE_RECORD_INBOUND_BURST = channelInboundBurst(
+  PRIVATE_RECORD_PERMITTED_REPLAY_FRAMES
+);
 export const PRIVATE_RECORD_MAX_PEERS = 256;
 export const PRIVATE_RECORD_MAX_PEERS_PER_USER = 6;
 const TERMINATE_GRACE_MS = 250;
@@ -24,14 +50,12 @@ interface RecordSource {
   probe(): void;
   stop(): Promise<void>;
 }
-interface Peer {
+interface Peer extends ChannelFrameRateState {
   userId: string;
   token: string;
   lastRenewAt?: number;
   renewing?: boolean;
   lastSeen: number;
-  windowStart: number;
-  frames: number;
   records: PrivateRecordSubscriptions;
 }
 /** Standalone read-only transport. Its host/process must be independent of the engine. */
@@ -250,8 +274,7 @@ export class PrivateRecordGateway {
       userId,
       token,
       lastSeen: Date.now(),
-      windowStart: Date.now(),
-      frames: 0,
+      ...newChannelFrameRateState(PRIVATE_RECORD_INBOUND_BURST, Date.now()),
       records: new PrivateRecordSubscriptions({
         current: () =>
           !this.closed && this.peers.get(ws) === peer && ws.readyState === WebSocket.OPEN,
@@ -301,11 +324,8 @@ export class PrivateRecordGateway {
         return;
       }
       const now = Date.now();
-      if (now - peer.windowStart >= 1000) {
-        peer.windowStart = now;
-        peer.frames = 0;
-      }
-      if (++peer.frames > PRIVATE_RECORD_RATE_LIMIT) {
+      // A burst up to every topic this socket may hold is served; only a spent allowance closes it.
+      if (!admitChannelFrame(peer, PRIVATE_RECORD_INBOUND_BURST, now)) {
         this.retirePeer(ws, 4429, 'record frame limit');
         return;
       }

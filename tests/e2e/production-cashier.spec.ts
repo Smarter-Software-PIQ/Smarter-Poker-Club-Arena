@@ -77,6 +77,45 @@ async function expectCashierActionDesign(dialog: Locator): Promise<void> {
   await expect(dialog.getByRole('button', { name: 'Back To Cashier Actions' })).toBeVisible();
 }
 
+// Every Cashier wallet opens in the same SmarterDesign case, fits its screen,
+// keeps a full-size close target and returns focus to the row that opened it.
+async function proveWalletDialog(
+  balances: Locator,
+  label: string,
+  title: string,
+  inspect?: (wallet: Locator) => Promise<void>
+): Promise<void> {
+  const page = balances.page();
+  const launcher = balances.getByRole('button', { name: `Open ${label}`, exact: true });
+  await launcher.click();
+  const wallet = page.getByRole('dialog', { name: new RegExp(`^${title}( Cashier)?$`, 'i') });
+  await expect(wallet.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const shell = wallet.locator('[data-console-skin="smarterdesign"]');
+  await expect(shell).toHaveCSS('border-image-source', /chrome-case\.webp/);
+  const close = wallet.getByTestId('sc-close');
+  const target = await close.boundingBox();
+  expect(target?.width).toBeGreaterThanOrEqual(44);
+  expect(target?.height).toBeGreaterThanOrEqual(44);
+  const body = shell.locator('.sc__body');
+  expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  if (label === 'Diamond Wallet') {
+    await wallet.getByRole('button', { name: 'Earned', exact: true }).click();
+    await expect(wallet.getByRole('button', { name: 'Earned', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await wallet.getByRole('button', { name: 'All', exact: true }).click();
+    await wallet.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Send Diamonds' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(wallet.getByRole('button', { name: 'Send Diamonds' })).toBeFocused();
+  }
+  await inspect?.(wallet);
+  await close.click();
+  await expect(wallet).toBeHidden();
+  await expect(launcher).toBeFocused();
+}
+
 // `.all()` snapshots nth() locators over a LIVE `:checked` filter: unchecking
 // the first shifts the rest down, so the second snapshot (nth(1)) never
 // resolves and the test burns its whole 150s budget waiting for it. Uncheck the
@@ -857,44 +896,20 @@ test.describe('Production Cashier Certification', () => {
     await expect(dialog).toBeHidden();
     await expect(agentWallet).toBeFocused();
 
+    // An Admin holds no Player Wallet, so its row must be absent here and the
+    // wallet is proved below in a club this viewer owns, never skipped.
+    const holdsPlayerWallet =
+      (await balances.getByRole('button', { name: 'Open Player Wallet', exact: true }).count()) > 0;
     for (const width of [393, 1280]) {
       await page.setViewportSize({ width, height: 852 });
+      if (holdsPlayerWallet) await proveWalletDialog(balances, 'Player Wallet', 'Player Wallet');
       for (const [label, title] of [
-        ['Player Wallet', 'Player Wallet'],
         ['Club Balance', 'Club Bank'],
         ['Agent Wallet', 'Agent Wallet'],
         ['Promo Wallet', 'Promo Wallet'],
         ['Diamond Wallet', 'Diamond Wallet'],
       ]) {
-        const launcher = balances.getByRole('button', { name: `Open ${label}`, exact: true });
-        // Staff roles can open these drawers only when they hold the corresponding wallet.
-        if (label === 'Player Wallet' && !(await launcher.count())) continue;
-        await launcher.click();
-        const wallet = page.getByRole('dialog', { name: new RegExp(`^${title}( Cashier)?$`, 'i') });
-        await expect(wallet.getByRole('heading', { name: title, exact: true })).toBeVisible();
-        const shell = wallet.locator('[data-console-skin="smarterdesign"]');
-        await expect(shell).toHaveCSS('border-image-source', /chrome-case\.webp/);
-        const close = wallet.getByTestId('sc-close');
-        const target = await close.boundingBox();
-        expect(target?.width).toBeGreaterThanOrEqual(44);
-        expect(target?.height).toBeGreaterThanOrEqual(44);
-        const body = shell.locator('.sc__body');
-        expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        if (label === 'Diamond Wallet') {
-          await wallet.getByRole('button', { name: 'Earned', exact: true }).click();
-          await expect(wallet.getByRole('button', { name: 'Earned', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-          );
-          await wallet.getByRole('button', { name: 'All', exact: true }).click();
-          await wallet.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
-          await expect(page.getByRole('dialog', { name: 'Send Diamonds' })).toBeVisible();
-          await page.keyboard.press('Escape');
-          await expect(wallet.getByRole('button', { name: 'Send Diamonds' })).toBeFocused();
-        }
-        await close.click();
-        await expect(wallet).toBeHidden();
-        await expect(launcher).toBeFocused();
+        await proveWalletDialog(balances, label, title);
       }
     }
     await page.setViewportSize({ width: 393, height: 852 });
@@ -907,6 +922,36 @@ test.describe('Production Cashier Certification', () => {
     await ticketsKey.click();
     await expect(console.getByRole('heading', { name: 'Ticket Vault', exact: true })).toBeVisible();
     await expect(ticketsKey).toHaveAttribute('aria-pressed', 'true');
+
+    if (!holdsPlayerWallet) {
+      const templateClub = process.env.E2E_TEMPLATE_CLUB_ID;
+      if (!templateClub || templateClub === clubId) {
+        throw new Error(
+          'Player Wallet verification requires a club where this viewer holds a Player Wallet; no separate template club is configured.'
+        );
+      }
+      await page.goto(`clubs/${templateClub}/cashier`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+      const ownedBalances = page
+        .locator('[data-cashier-surface="trade"]')
+        .getByRole('region', { name: 'My Wallets', exact: true })
+        .getByRole('region', { name: 'Wallet Balances', exact: true });
+      const ownedFigure = ownedBalances.locator('[data-wallet-key="player_wallet"] .dw__row-value');
+      await expect(ownedFigure).toHaveText(/\d/, { timeout: 60_000 });
+      await expectCashierWalletBalance(ownedFigure, 'Owned Club Player Wallet');
+      for (const width of [393, 1280]) {
+        await page.setViewportSize({ width, height: 852 });
+        await proveWalletDialog(ownedBalances, 'Player Wallet', 'Player Wallet', async (wallet) => {
+          const figure = wallet.locator('.cbc-bank > strong');
+          await expect(figure).toHaveText(/\d/, { timeout: 30_000 });
+          await expectCashierWalletBalance(figure, 'Player Wallet Statement');
+          await expectCashierAxeClean(page, testInfo, '[role="dialog"]', `player-wallet-${width}`);
+          await attachCashierScreenshot(page, testInfo, `player-wallet-${width}`);
+        });
+      }
+    }
   });
 
   test('records the maintained live role matrix constraint without impersonation', async ({

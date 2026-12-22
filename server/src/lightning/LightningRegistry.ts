@@ -1771,6 +1771,7 @@ export class LightningHosting {
         this.deps.observers?.started(h);
       },
       onPublicState: (h, state) => this.deps.observers?.state(h, state),
+      onPublicStateLazy: (h, buildState) => this.deps.observers?.stateLazy(h, buildState),
       onPublicEvent: (h, event) => this.deps.observers?.event(h, event),
       observedHands: (h, number) => this.deps.observers?.completedReceipts(h, number) ?? [],
       emptyPoolThrottle: true,

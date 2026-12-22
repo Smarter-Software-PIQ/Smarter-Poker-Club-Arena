@@ -17,6 +17,8 @@ import {
 import { persistReadWithRetry, readFailureMessage } from './messengerReadRetry.mjs';
 import { dockMessageReads, dockReadSaves } from './dockChatPacing.mjs';
 import { retryAfterMs } from '../../../lib/requestPacer.mjs';
+import { UPLOAD_ROUTE, attachmentUploadRequest, readUploadGrant } from './dockPrivateMedia.mjs';
+import { useDockAttachment } from './useDockAttachment';
 import DockMediaViewer from './DockMediaViewer';
 import DockInvoiceCard from './DockInvoiceCard';
 import { isPayableInvoiceMessage } from './invoiceDisplay.mjs';
@@ -224,7 +226,12 @@ async function prepareDockUploadFile(rawFile) {
     height: height > 0 ? Math.round(height) : null,
   };
 }
-function uploadDockFileWithProgress(file, signedUrl, mimeType, { onProgress, signal } = {}) {
+function uploadDockFileWithProgress(
+  file,
+  signedUrl,
+  mimeType,
+  { onProgress, signal, timeoutMs } = {}
+) {
   return new Promise((resolve, reject) => {
     const createAbort = () => Object.assign(new Error('Upload Cancelled'), { name: 'AbortError' });
     if (signal?.aborted) {
@@ -255,7 +262,7 @@ function uploadDockFileWithProgress(file, signedUrl, mimeType, { onProgress, sig
         /* ignore */
       }
       finish(reject, new Error('Upload Timed Out'));
-    }, 300000);
+    }, timeoutMs);
     signal?.addEventListener('abort', handleAbort, { once: true });
     xhr.open('PUT', signedUrl, true);
     xhr.setRequestHeader('Content-Type', mimeType);
@@ -328,7 +335,61 @@ function formatReplyQuote(content, maxLength = 80) {
   if (!safe) return 'Attachment';
   return maxLength > 0 && safe.length > maxLength ? safe.slice(0, maxLength).trimEnd() : safe;
 }
-function DockMedia({ media, dimensions = null, replyQuote }) {
+// The room a photo or video will take once its source arrives (360px is the
+// height limit in MessengerDock.css), so the chat does not jump.
+function mediaRoom(dimensions) {
+  if (!dimensions) return { width: 160, height: 120 };
+  const { width, height, aspectRatio } = dimensions;
+  return { width: Math.min(width, Math.round((360 * width) / height)), aspectRatio };
+}
+function AttachmentUnavailable({ onRetry }) {
+  return (
+    <button
+      type="button"
+      className="dock-media-fallback"
+      data-attachment-state="unavailable"
+      onClick={onRetry}
+    >
+      Attachment Unavailable · Tap To Try Again
+    </button>
+  );
+}
+function DockAudio({ url, owner }) {
+  const { ref, src, status, renew } = useDockAttachment(url, owner);
+  const resume = useRef(null);
+  if (status === 'pending')
+    return (
+      <span ref={ref} aria-busy="true" data-attachment-state="pending">
+        Voice Message
+      </span>
+    );
+  if (!src) return <AttachmentUnavailable onRetry={renew} />;
+  return (
+    <audio
+      src={src}
+      controls
+      onError={(event) => renewPlayer(event.currentTarget, renew, resume)}
+      onLoadedMetadata={(event) => resumePlayer(event.currentTarget, resume)}
+    />
+  );
+}
+// A player whose link ended keeps its place: a new link, the same moment.
+function renewPlayer(player, renew, resume) {
+  const place = { at: player.currentTime || 0, playing: !player.paused };
+  if (!renew()) return false;
+  resume.current = place;
+  return true;
+}
+function resumePlayer(player, resume) {
+  const place = resume.current;
+  resume.current = null;
+  if (!place) return;
+  if (place.at > 0) player.currentTime = place.at;
+  if (place.playing) player.play()?.catch?.(() => undefined);
+}
+function DockMedia({ media, dimensions = null, replyQuote, owner }) {
+  const { ref, src, status, renew } = useDockAttachment(media.url, owner);
+  const resume = useRef(null);
   const [failed, setFailed] = useState(false);
   const [fitted, setFitted] = useState(true);
   const [viewing, setViewing] = useState(false);
@@ -336,8 +397,7 @@ function DockMedia({ media, dimensions = null, replyQuote }) {
     setFailed(false);
     setFitted(true);
     setViewing(false);
-  }, [media?.url]);
-  if (!media) return null;
+  }, [media.url]);
   const replyEl = replyQuote ? <div className="dock-reply-quote">{replyQuote}</div> : null;
   const forwardedEl = media.forwarded ? (
     <div className="dock-media-forwarded">Forwarded</div>
@@ -346,74 +406,94 @@ function DockMedia({ media, dimensions = null, replyQuote }) {
     <div className="dock-media-caption">{media.caption}</div>
   ) : null;
   const hasChrome = Boolean(replyQuote || media.forwarded || media.caption);
-  if (failed) {
-    return (
-      <>
-        {replyEl}
-        {forwardedEl}
-        <a
-          className="dock-media-fallback"
-          href={media.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span aria-hidden="true">📎</span>
-          <span>{media.kind === 'video' ? 'Video' : 'Photo'} · Tap To Open</span>
-        </a>
-        {captionEl}
-      </>
-    );
-  }
-  if (media.kind === 'video') {
-    return (
-      <>
-        {replyEl}
-        {forwardedEl}
-        <div className="dock-media-stage dock-media-stage-video">
-          <video
-            src={videoPreviewUrl(media.url) || media.url}
-            width={dimensions?.width}
-            height={dimensions?.height}
-            style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
-            controls
-            playsInline
-            preload="metadata"
-            onError={() => setFailed(true)}
-          />
-        </div>
-        {captionEl}
-      </>
-    );
-  }
-  const label = media.kind === 'gif' ? 'GIF' : 'Photo Attachment';
-  const src = fitted ? mediaThumbnailUrl(media.url, { kind: media.kind }) || media.url : media.url;
-  return (
+  const label =
+    media.kind === 'video' ? 'Video' : media.kind === 'gif' ? 'GIF' : 'Photo Attachment';
+  const framed = (body) => (
     <>
       {replyEl}
       {forwardedEl}
-      <div className={`dock-media-stage ${hasChrome ? 'dock-media-stage-framed' : ''}`}>
-        <img
-          src={src}
-          alt={label}
+      {body}
+      {captionEl}
+    </>
+  );
+  if (status === 'pending') {
+    return framed(
+      <div
+        ref={ref}
+        className="dock-media-stage"
+        role="img"
+        aria-label={`Loading ${label}`}
+        aria-busy="true"
+        data-attachment-state="pending"
+        style={{ ...mediaRoom(dimensions), maxWidth: '100%', maxHeight: 360 }}
+      />
+    );
+  }
+  if (!src) return framed(<AttachmentUnavailable onRetry={renew} />);
+  if (failed) {
+    return framed(
+      <a
+        className="dock-media-fallback"
+        href={src}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          // A link that ended opens nothing: get a new one and try here again.
+          if (!renew()) return;
+          event.preventDefault();
+          setFailed(false);
+        }}
+      >
+        <span aria-hidden="true">📎</span>
+        <span>{media.kind === 'video' ? 'Video' : 'Photo'} · Tap To Open</span>
+      </a>
+    );
+  }
+  if (media.kind === 'video') {
+    return framed(
+      <div className="dock-media-stage dock-media-stage-video">
+        <video
+          src={videoPreviewUrl(src) || src}
           width={dimensions?.width}
           height={dimensions?.height}
           style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
-          loading="lazy"
-          decoding="async"
-          onError={() => {
-            if (src !== media.url) setFitted(false);
-            else setFailed(true);
+          controls
+          playsInline
+          preload="metadata"
+          onError={(event) => {
+            if (!renewPlayer(event.currentTarget, renew, resume)) setFailed(true);
           }}
-          onClick={(event) => {
-            event.stopPropagation();
-            setViewing(true);
-          }}
+          onLoadedMetadata={(event) => resumePlayer(event.currentTarget, resume)}
         />
       </div>
-      {captionEl}
-      {viewing && (
-        <DockMediaViewer url={media.url} label={label} onClose={() => setViewing(false)} />
+    );
+  }
+  const shown = fitted ? mediaThumbnailUrl(src, { kind: media.kind }) || src : src;
+  return (
+    <>
+      {framed(
+        <div className={`dock-media-stage ${hasChrome ? 'dock-media-stage-framed' : ''}`}>
+          <img
+            src={shown}
+            alt={label}
+            width={dimensions?.width}
+            height={dimensions?.height}
+            style={dimensions?.aspectRatio ? { aspectRatio: dimensions.aspectRatio } : undefined}
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (shown !== src) setFitted(false);
+              else if (!renew()) setFailed(true);
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              renew();
+              setViewing(true);
+            }}
+          />
+        </div>
       )}
+      {viewing && <DockMediaViewer url={src} label={label} onClose={() => setViewing(false)} />}
     </>
   );
 }
@@ -493,6 +573,8 @@ export default function MessengerChat({
           body: JSON.stringify(body),
           actorId,
           currentActor: () => identity.current,
+          // A save made on leaving must survive the tab closing.
+          ...(body?.action === 'write' ? { keepalive: true } : {}),
         });
         // A refusal from a proxy may not be JSON; its status still decides.
         let data = null;
@@ -622,22 +704,55 @@ export default function MessengerChat({
       }
       reread();
     };
-    const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const realtime = services.supabase
-      .channel(`dock-conversation:${actorId}:${id}:${instanceSuffix}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'social_messages',
-          filter: `conversation_id=eq.${id}`,
-        },
-        refresh
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED' && current()) void load();
-      });
+    const CHAT_RECONNECT_STEPS = [1500, 3000, 6000, 12000, 30000];
+    let activeRealtime = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let disposed = false;
+
+    const connectConversationChannel = () => {
+      if (disposed || !current()) return;
+      const isInitialConnect = reconnectAttempt === 0;
+      const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const realtime = services.supabase.channel(
+        `dock-conversation:${actorId}:${id}:${instanceSuffix}`
+      );
+      activeRealtime = realtime;
+      realtime
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'social_messages',
+            filter: `conversation_id=eq.${id}`,
+          },
+          refresh
+        )
+        .subscribe((status) => {
+          if (disposed || activeRealtime !== realtime) return;
+          if (status === 'SUBSCRIBED' && current()) {
+            reconnectAttempt = 0;
+            if (isInitialConnect) void load();
+            else reread();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            realtime.__retiredByRealtimeFailure = true;
+            activeRealtime = null;
+            try {
+              realtime.unsubscribe?.();
+            } catch {
+              /* retiring failed chat channel */
+            }
+            services.supabase.removeChannel(realtime);
+            const delay =
+              CHAT_RECONNECT_STEPS[Math.min(reconnectAttempt, CHAT_RECONNECT_STEPS.length - 1)];
+            reconnectAttempt += 1;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectConversationChannel, delay);
+          }
+        });
+    };
+    connectConversationChannel();
     const rawLive = services.supabase.channel(`typing:${id}`);
     const liveWasJoined = rawLive?.state === 'joined' || rawLive?.state === 'joining';
     const onTyping = (event) => {
@@ -696,6 +811,11 @@ export default function MessengerChat({
         return;
       }
       if (document.visibilityState === 'visible') {
+        if (!activeRealtime && !disposed) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+          connectConversationChannel();
+        }
         // The tab's return fires visibilitychange and focus together: one read.
         reread();
         void continuity.read(id);
@@ -729,8 +849,13 @@ export default function MessengerChat({
       dockMessageReads.cancel(paceKey);
       dockReadSaves.cancel(paceKey);
       clearTimeout(typingTimer.current);
+      disposed = true;
+      clearTimeout(reconnectTimer);
       stop();
-      services.supabase.removeChannel(realtime);
+      if (activeRealtime) {
+        services.supabase.removeChannel(activeRealtime);
+        activeRealtime = null;
+      }
       liveListeners.typing.delete(onTyping);
       liveListeners.readReceipt.delete(onReadReceipt);
       if (
@@ -773,6 +898,10 @@ export default function MessengerChat({
           request('mark-read', {
             conversationId: id,
             throughMessageId: boundary.last,
+            // The dock's inbox shows one row per invoice issuer; reading it
+            // reads that issuer's other per-club threads too, or the unread
+            // count would stay lit.
+            includeIssuerThreads: true,
           }),
         { stillWanted: () => current() && document.visibilityState === 'visible' }
       );
@@ -934,32 +1063,32 @@ export default function MessengerChat({
       if (!prepared || prepared.file.size > (prepared.kind === 'video' ? 50 : 10) * 1024 * 1024) {
         throw new Error('Choose An Image Under 10MB Or Video Under 50MB');
       }
-      const response = await services.request('/api/social/upload-url', {
+      const response = await services.request(UPLOAD_ROUTE, {
         method: 'POST',
-        body: JSON.stringify({
-          fileName: prepared.fileName,
-          fileSize: prepared.file.size,
-          mimeType: prepared.mimeType,
-          folder: 'messages',
-          prefix: actorId,
-        }),
+        body: JSON.stringify(
+          attachmentUploadRequest({
+            fileName: prepared.fileName,
+            fileSize: prepared.file.size,
+            mimeType: prepared.mimeType,
+            conversationId: id,
+          })
+        ),
         actorId,
         currentActor: () => identity.current,
         signal: controller?.signal,
       });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.signedUrl || !result.publicUrl)
-        throw new Error('Upload Could Not Be Started');
+      const grant = await readUploadGrant(response, id);
       if (!current()) return;
-      await uploadDockFileWithProgress(prepared.file, result.signedUrl, prepared.mimeType, {
+      await uploadDockFileWithProgress(prepared.file, grant.signedUrl, prepared.mimeType, {
         onProgress: (pct) => {
           if (current()) setUploadProgress(pct);
         },
         signal: controller?.signal,
+        timeoutMs: prepared.kind === 'video' ? 600000 : 300000,
       });
       const encoded = encodeMessageMedia({
         kind: prepared.kind,
-        url: result.publicUrl,
+        url: grant.storedUrl,
         caption,
       });
       if (!encoded) throw new Error('Upload Produced An Unusable Address');
@@ -1016,6 +1145,7 @@ export default function MessengerChat({
     onMinimize();
     services.openMessenger(id);
   };
+  const mediaOwner = { services, actorId, identity };
   const name = dockName(conversation);
   const account = dockAccount(conversation, actorId);
   return (
@@ -1241,13 +1371,14 @@ export default function MessengerChat({
                 ) : visualMedia ? (
                   <DockMedia
                     media={media}
+                    owner={mediaOwner}
                     dimensions={extractMediaDimensions(message.media_metadata || message.metadata)}
                     replyQuote={replyQuote}
                   />
                 ) : media?.kind === 'audio' ? (
                   <>
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
-                    <audio src={media.url} controls />
+                    <DockAudio url={media.url} owner={mediaOwner} />
                   </>
                 ) : (
                   <>

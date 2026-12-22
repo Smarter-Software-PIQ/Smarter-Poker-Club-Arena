@@ -30,6 +30,7 @@ import {
   classify,
   digestAndCriticalScanAlertsInRepo,
   prometheusAlertsInRepo,
+  reliabilityAlertClassCorpus,
   replayReliabilityAlertClasses,
   serverEngineAlertsInRepo,
 } from './helpers/reliabilityAlertClassReplay';
@@ -165,7 +166,7 @@ describe('every emitted alert has an explicit non-unclassified reliability class
   });
 
   it('classifies 100% of registered alert producers in alert-producer-resolution.json (RED-before / GREEN-after *_classify_all_registered_alert_producers.sql)', () => {
-    const phase2Mig = migrationCorpus().find((m) =>
+    const phase2Mig = reliabilityAlertClassCorpus().find((m) =>
       m.name.endsWith('_classify_all_registered_alert_producers.sql')
     );
     expect(phase2Mig, 'Phase 2 alert-producer classification migration must exist').toBeDefined();

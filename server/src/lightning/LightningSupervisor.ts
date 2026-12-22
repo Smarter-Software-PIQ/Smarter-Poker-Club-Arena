@@ -544,7 +544,15 @@ export class LightningSupervisor {
     // A supervisor that is not running (a standby, or after leadership loss)
     // makes no request at all.
     if (!this.running || generation !== this.generation) return;
-    if (this.frozen()) return;
+    if (this.frozen()) {
+      // Wave 2 maintenance coordination: notify every active Lightning cluster
+      // room that matching is paused for the maintenance freeze; on thaw, the
+      // regular reconcile loop clears status back to null automatically.
+      for (const clusterId of this.workers.keys()) {
+        this.tellStatus(clusterId, 'paused');
+      }
+      return;
+    }
     let candidates: Map<string, DiscoveredState>;
     try {
       candidates = normalizeDiscovered(await this.discover());

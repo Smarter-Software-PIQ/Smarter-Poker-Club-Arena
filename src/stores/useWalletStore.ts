@@ -11,6 +11,11 @@ import { supabase } from '../lib/supabase';
 import { WalletService } from '../services/WalletService';
 import { DiamondService } from '../services/DiamondService';
 import { reportError } from '../utils/errorReporter';
+import {
+  bumpWalletMutationEpoch,
+  getWalletMutationEpoch,
+  isWalletReadCurrent,
+} from '../lib/walletLiveSync';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // MODULE-LEVEL CIRCUIT BREAKERS — prevent repeated error reporting floods on persistent RLS errors
@@ -264,9 +269,13 @@ export const useWalletStore = create<WalletState>()(
           try {
             do {
               load.refreshAgain = false;
+              const startedEpoch = getWalletMutationEpoch(userId);
               try {
                 const walletBalances = await WalletService.getBalances(userId);
                 if (_balanceLoad !== load) return;
+                if (!isWalletReadCurrent(startedEpoch, userId)) {
+                  load.refreshAgain = true;
+                }
                 if (load.refreshAgain) continue;
                 const balances = {
                   BUSINESS: createEmptyBalance('BUSINESS'),
@@ -344,10 +353,14 @@ export const useWalletStore = create<WalletState>()(
           try {
             do {
               load.refreshAgain = false;
+              const startedEpoch = getWalletMutationEpoch(userId);
               try {
                 // Load diamonds via centralized DiamondService (profiles.diamonds source-of-truth)
                 const wallet = await DiamondService.getBalance(userId);
                 if (_diamondLoad !== load) return;
+                if (!isWalletReadCurrent(startedEpoch, userId)) {
+                  load.refreshAgain = true;
+                }
                 if (load.refreshAgain) continue;
                 set({
                   diamonds: wallet.balance || 0,
@@ -431,9 +444,11 @@ export const useWalletStore = create<WalletState>()(
       },
 
       mintChips: async (clubId: string, chips: number, idempotencyKey: string) => {
+        bumpWalletMutationEpoch(get()._balancesUserId);
         try {
           const result = await WalletService.mintChips(clubId, chips, idempotencyKey);
           if (result.success) {
+            bumpWalletMutationEpoch(get()._balancesUserId);
             // Refresh balances after minting
             return { chips: result.chipsAdded, success: true };
           }

@@ -662,7 +662,6 @@ function main() {
     return;
   }
 
-  const recordingManifest = loadManifest();
   const dashViolations = [];
   const heavyProbeViolations = [];
   const cronJobDmlViolations = [];
@@ -676,20 +675,14 @@ function main() {
     const abs = resolve(rootDir, rel);
     const sql = readFileSync(abs, 'utf8');
     migrations.push({ file: rel, sql });
-    const rec = classifyMigration(rel, { manifest: recordingManifest });
-    const isRecorded = rec.state === 'recorded';
-    if (isRecorded) {
-      console.log(`[new-migration-law-gate] recording-only: ${rel} - ${rec.reason}`);
-    } else {
-      const bad = findBannedDashLines(sql);
-      if (bad.length) dashViolations.push({ file: rel, hits: bad });
-      const heavy = findHeavyProbeViolations(sql);
-      if (heavy.length) heavyProbeViolations.push({ file: rel, fns: heavy });
-      const procSp = findProcedureSetSearchPathViolations(sql);
-      if (procSp.length) procedureSearchPathViolations.push({ file: rel, hits: procSp });
-    }
+    const bad = findBannedDashLines(sql);
+    if (bad.length) dashViolations.push({ file: rel, hits: bad });
+    const heavy = findHeavyProbeViolations(sql);
+    if (heavy.length) heavyProbeViolations.push({ file: rel, fns: heavy });
     const cronDml = findCronJobDirectDmlViolations(sql);
     if (cronDml.length) cronJobDmlViolations.push({ file: rel, hits: cronDml });
+    const procSp = findProcedureSetSearchPathViolations(sql);
+    if (procSp.length) procedureSearchPathViolations.push({ file: rel, hits: procSp });
     const spRevoke = findSmarterPrivateSchemaRevokeViolations(sql);
     if (spRevoke.length) smarterPrivateRevokeViolations.push({ file: rel, hits: spRevoke });
     const spFnPublic = findSmarterPrivateFunctionPublicExecViolations(sql);
@@ -788,6 +781,7 @@ function main() {
   // A verified byte-exact recording (scripts/ci/recording-only.mjs) records SQL
   // production already ran; apply-recorded-migration.mjs never sends it, so the
   // install budget is not a question this branch can still answer for it.
+  const recordingManifest = loadManifest();
   const budget = installBudgetRefusals(
     migrations.filter(
       ({ file }) => classifyMigration(file, { manifest: recordingManifest }).state !== 'recorded'

@@ -217,6 +217,7 @@ import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
   reconcileLightningPresence,
 } from './lightning/LightningPresenceReconciliation.js';
+import { reapOrphanedLightningSessions } from './services/LightningOrphanSessionDoor.js';
 import { createSupabaseLightningHandBackend } from './lightning/LightningHandBackend.js';
 import { lightningAnchorSeat } from './services/supabase/lightningAnchor.js';
 import type { LightningLease } from './lightning/LightningHandHost.js';
@@ -5769,6 +5770,7 @@ export class GameServer {
             presenceSource: () => this.lightningPresenceReports(),
             report: this.lightningPresenceReporter,
           });
+          void reapOrphanedLightningSessions('engine_restart');
         }, LIGHTNING_PRESENCE_RECONCILE_DELAY_MS);
         (this.lightningPresenceReconcileTimer as { unref?: () => void }).unref?.();
       };
@@ -8782,11 +8784,30 @@ export class GameServer {
   }
 
   /**
-   * Resume the tournaments named, all at once (2026-09-10): one still waiting
-   * on the maintenance thaw holds nobody, a failure is reported for that
-   * manager alone. Since 2026-10-25 this is handed exactly the tournaments
-   * whose own five minutes have run out; it never sweeps every engine,
-   * because another tournament may still be on its break.
+   * Deterministic inter-tournament stagger on synchronized hourly break thaw:
+   * for small break groups (<= 3 tournaments), all resume immediately; for
+   * larger peak bursts (>= 4 concurrent tournaments), spreads resumes by 25 ms
+   * each (capped at 150 ms) so table-0 DB reads from 10+ tournaments do not
+   * collide on the exact same millisecond.
+   */
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS = 4;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_STEP_MS = 25;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MAX_MS = 150;
+
+  static synchronizedBreakResumeDelayMs(index: number, total: number): number {
+    if (total < GameServer.SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS || index <= 0) return 0;
+    return Math.min(
+      GameServer.SYNCHRONIZED_BREAK_STAGGER_MAX_MS,
+      index * GameServer.SYNCHRONIZED_BREAK_STAGGER_STEP_MS
+    );
+  }
+
+  /**
+   * Resume the tournaments named (2026-09-10): one still waiting on the
+   * maintenance thaw holds nobody, a failure is reported for that manager
+   * alone. Since 2026-10-25 this is handed exactly the tournaments whose own
+   * five minutes have run out; it never sweeps every engine, because another
+   * tournament may still be on its break.
    */
   private async resumeSynchronizedBreak(
     breakEngines: TournamentManager[],
@@ -8794,8 +8815,13 @@ export class GameServer {
   ): Promise<void> {
     if (!this.directAdmissionIsCurrent(generation)) return;
     await Promise.all(
-      breakEngines.map(async (tm) => {
+      breakEngines.map(async (tm, index) => {
         try {
+          const staggerMs = GameServer.synchronizedBreakResumeDelayMs(index, breakEngines.length);
+          if (staggerMs > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, staggerMs));
+            if (!this.directAdmissionIsCurrent(generation)) return;
+          }
           await tm.resumeFromBreak();
         } catch (err: any) {
           reportError(err, 'GameServer.Failed_to_resume_tournament');

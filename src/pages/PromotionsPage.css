@@ -171,3 +171,55 @@
     animation: none;
   }
 }
+
+.club-offers-list > :is(a, button, div) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid #335478;
+  background: transparent;
+  text-align: left;
+  color: white;
+  padding: 10px 24px 10px 3px;
+  text-decoration: none;
+  font:
+    700 17px/1.25 'Roboto Condensed',
+    sans-serif;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+.club-offers-list > :is(a, button)::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border: solid #94dcff;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.club-offers-list > :last-child {
+  border-bottom: 0;
+}
+.club-offers-list small {
+  display: block;
+  color: #b5e6ff;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+  margin-top: 3px;
+}
+.club-offers-list :is(a, button):active {
+  filter: brightness(1.25);
+}
+
+.club-offers-list > :is(button, a) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.club-offers-list > :is(button, a):focus-visible {
+  outline: 2px solid #8adcff;
+}

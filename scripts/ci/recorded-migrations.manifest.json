@@ -3155,156 +3155,47 @@
       "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: 2 rows of public.commander_cash_transactions carry a [MEMBER:<uuid>] tag; the backfill is idempotent (it skips tagged rows), so a replay would change nothing."
     },
     {
-      "version": "20261219152853",
-      "name": "trivia_daily_seat_ticket_accessible_and_streak",
-      "file": "supabase/migrations/20261219152853_trivia_daily_seat_ticket_accessible_and_streak.sql",
-      "md5": "bbcb72560801d499e7cb29db6623ed21",
-      "appliedToProductionAt": "2026-12-19T15:28:53Z",
+      "version": "20261221122017",
+      "name": "home_game_confirmation_epoch",
+      "file": "supabase/migrations/20261221122017_home_game_confirmation_epoch.sql",
+      "md5": "af92ee615368afc9c58ced13eef4ccf5",
+      "appliedToProductionAt": "2026-12-21T12:20:17Z",
       "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261219152853 joined by newline (public.fn_ca_migration_text(20261219152853)), md5 bbcb72560801d499e7cb29db6623ed21, byte-identical to the committed file",
-      "issue": "trivia_daily_seat_ticket_accessible_and_streak (2026-12-19T15:28:53Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122017_home_game_confirmation_epoch.sql, byte for byte; md5 af92ee615368afc9c58ced13eef4ccf5 equals public.fn_ca_migration_text('20261221122017').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
       "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
+        "a-migration-proves-its-functions-before-commit: smarter_private.hg_filter_alert is redefined without a conforming probe block",
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
       ],
-      "postImages": [
-        {
-          "function": "public.trivia_nightly_seat_ticket_on_daily_submit()",
-          "md5": "885088b00d9eb481b02dc2b535d625f2"
-        },
-        {
-          "function": "public.trivia_nightly_seat_ticket_issue_v1(date)",
-          "md5": "b7c0141ea65dc47674c8d31be3b6d004"
-        }
-      ],
-      "liveVerdict": "Read 2026-12-21: public.trivia_nightly_seat_tickets carries trivia_nightly_seat_tickets_correct_count_check (correct_count >= 0), trigger trivia_sessions_daily_seat_ticket is enabled without the >= 8 restriction, and public.trivia_nightly_seat_ticket_issue_v1(date) is service_role only (zero anon/authenticated EXECUTE in fn_definer_exposure_audit)."
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. The body it installed for smarter_private.hg_filter_alert(public.notifications) was replaced 15 minutes later by 20261221123546, whose post-image b2af59b5230054171f3d42932785611f is what production returns now; anon and authenticated hold no EXECUTE on it (has_function_privilege false for both). The missing probe protects nothing after the fact: the function is live and its successor file probes it."
     },
     {
-      "version": "20261219153324",
-      "name": "trivia_second_chance_awards_table",
-      "file": "supabase/migrations/20261219153324_trivia_second_chance_awards_table.sql",
-      "md5": "ea6229cf8ba3ec77e481f05ed487808f",
-      "appliedToProductionAt": "2026-12-19T15:33:24Z",
+      "version": "20261221122022",
+      "name": "home_game_health_window",
+      "file": "supabase/migrations/20261221122022_home_game_health_window.sql",
+      "md5": "607e368f5233a5594bb7e83c3c550ef7",
+      "appliedToProductionAt": "2026-12-21T12:20:22Z",
       "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261219153324 joined by newline (public.fn_ca_migration_text(20261219153324)), md5 ea6229cf8ba3ec77e481f05ed487808f, byte-identical to the committed file",
-      "issue": "trivia_second_chance_awards_table (2026-12-19T15:33:24Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122022_home_game_health_window.sql, byte for byte; md5 607e368f5233a5594bb7e83c3c550ef7 equals public.fn_ca_migration_text('20261221122022').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
       "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
       ],
-      "liveVerdict": "Read 2026-12-21: public.trivia_second_chance_awards exists with RLS enabled and ALL table privileges revoked from PUBLIC, anon, authenticated, and service_role (zero rls_disabled_writable rows in fn_definer_exposure_audit)."
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. Recorded with its two neighbours so the three World Hub Home Games files of 2026-12-21 are described together; it does not define smarter_private.hg_filter_alert."
     },
     {
-      "version": "20261219153428",
-      "name": "trivia_second_chance_smart_gated",
-      "file": "supabase/migrations/20261219153428_trivia_second_chance_smart_gated.sql",
-      "md5": "9505f9ee5bb2a5eb611975a6e8dc428b",
-      "appliedToProductionAt": "2026-12-19T15:34:28Z",
+      "version": "20261221123546",
+      "name": "home_game_alert_room_clock",
+      "file": "supabase/migrations/20261221123546_home_game_alert_room_clock.sql",
+      "md5": "ab89775ecd05ddb20d80c9c3d5fd3d70",
+      "appliedToProductionAt": "2026-12-21T12:35:46Z",
       "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261219153428 joined by newline (public.fn_ca_migration_text(20261219153428)), md5 9505f9ee5bb2a5eb611975a6e8dc428b, byte-identical to the committed file",
-      "issue": "trivia_second_chance_smart_gated (2026-12-19T15:34:28Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221123546_home_game_alert_room_clock.sql, byte for byte; md5 ab89775ecd05ddb20d80c9c3d5fd3d70 equals public.fn_ca_migration_text('20261221123546').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
       "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
       ],
-      "postImages": [
-        {
-          "function": "public.trivia_tournament_admit(uuid,uuid,text,text,bigint)",
-          "md5": "82c507b704cbdcc26fc265133e23571d"
-        },
-        {
-          "function": "public.trivia_tournament_settle(uuid,bigint)",
-          "md5": "7ab14fa7f6fe7515b5d6ee6cc52e1cb4"
-        },
-        {
-          "function": "public.trivia_tournament_instance_dto(uuid,uuid)",
-          "md5": "d6f6b557149537b49d8cd2b0d3a9e72a"
-        },
-        {
-          "function": "public.trivia_tournament_receipt_v1(uuid,uuid)",
-          "md5": "72852917b82320f6fe6a823872c343dc"
-        }
-      ],
-      "liveVerdict": "Read 2026-12-21: Smart-Gated Second Chance functions exist with SET search_path TO empty string and least-privilege grants (zero anon_writers and zero unauthenticated_writers exposure in fn_definer_exposure_audit; zero undeclared money triggers)."
-    },
-    {
-      "version": "20261219153544",
-      "name": "trivia_tournament_horse_pacing_and_round_skill",
-      "file": "supabase/migrations/20261219153544_trivia_tournament_horse_pacing_and_round_skill.sql",
-      "md5": "96aaa34cf143ce82a363d03af5bf2c90",
-      "appliedToProductionAt": "2026-12-19T15:35:44Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261219153544 joined by newline (public.fn_ca_migration_text(20261219153544)), md5 96aaa34cf143ce82a363d03af5bf2c90, byte-identical to the committed file",
-      "issue": "trivia_tournament_horse_pacing_and_round_skill (2026-12-19T15:35:44Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
-      "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
-      ],
-      "postImages": [
-        {
-          "function": "public.trivia_tournament_prepare_horse_seat(uuid,smallint)",
-          "md5": "1dcb0599fa07903480bd0966ce806f79"
-        },
-        {
-          "function": "public.trivia_tournament_drive_horse_seat(uuid,smallint,integer)",
-          "md5": "7d9b94cfa400559fe560643c029e6bd0"
-        },
-        {
-          "function": "public.trivia_tournament_scheduler_tick(uuid,bigint,boolean,integer)",
-          "md5": "346ef808e7c1954b798441f8deb5b42c"
-        }
-      ],
-      "liveVerdict": "Read 2026-12-21: Trivia tournament horse pacing and round-skill functions exist with pinned search_path and service_role/authenticated caller guards verified clean in fn_definer_exposure_audit."
-    },
-    {
-      "version": "20261219153611",
-      "name": "trivia_review_queue_unlocks_unreviewed_and_prioritizes_thin_categories",
-      "file": "supabase/migrations/20261219153611_trivia_review_queue_unlocks_unreviewed_and_prioritizes_thin_categories.sql",
-      "md5": "21d420a8936a64b6f99b8c9a22c8a7f5",
-      "appliedToProductionAt": "2026-12-19T15:36:11Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261219153611 joined by newline (public.fn_ca_migration_text(20261219153611)), md5 21d420a8936a64b6f99b8c9a22c8a7f5, byte-identical to the committed file",
-      "issue": "trivia_review_queue_unlocks_unreviewed_and_prioritizes_thin_categories (2026-12-19T15:36:11Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
-      "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
-      ],
-      "liveVerdict": "Read 2026-12-21: Trivia review queue unlock and thin-category prioritization functions exist with pinned search_path and zero exposure findings in fn_definer_exposure_audit."
-    },
-    {
-      "version": "20261220181727",
-      "name": "kings_club_ad_offer_least_privilege_acl",
-      "file": "supabase/migrations/20261220181727_kings_club_ad_offer_least_privilege_acl.sql",
-      "md5": "62bc28ac2e2bd53a763f56bec56e06e0",
-      "appliedToProductionAt": "2026-12-20T18:17:27Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261220181727 joined by newline (public.fn_ca_migration_text(20261220181727)), md5 62bc28ac2e2bd53a763f56bec56e06e0, byte-identical to the committed file",
-      "issue": "kings_club_ad_offer_least_privilege_acl (2026-12-20T18:17:27Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
-      "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
-      ],
-      "liveVerdict": "Read 2026-12-21: Kings Club Ad Offer least-privilege ACL hardening applied immediately after WH PR #4391; public.fn_claim_kings_club_ad_offer and companion functions have PUBLIC/anon/authenticated EXECUTE revoked and service_role only, verified clean in fn_definer_exposure_audit."
-    },
-    {
-      "version": "20261221122249",
-      "name": "wave9_lead_pipeline_offer_inference",
-      "file": "supabase/migrations/20261221122249_wave9_lead_pipeline_offer_inference.sql",
-      "md5": "904273ddb10a3a7175bbc0326dbd527d",
-      "appliedToProductionAt": "2026-12-21T12:22:49Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221122249 joined by newline (public.fn_ca_migration_text(20261221122249)), md5 904273ddb10a3a7175bbc0326dbd527d, byte-identical to the committed file",
-      "issue": "wave9_lead_pipeline_offer_inference (2026-12-21T12:22:49Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
-      "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
-      ],
-      "liveVerdict": "Read 2026-12-21: Wave 9 public.fn_lead_pipeline_7d_summary(integer) applied before WH PR #4451 renamed the committed file to 20261221130917_wave9_lead_pipeline_offer_inference_pinned.sql; function ACL is service_role only with zero exposure in fn_definer_exposure_audit."
-    },
-    {
-      "version": "20261221194213",
-      "name": "classify_all_registered_alert_producers",
-      "file": "supabase/migrations/20261221194213_classify_all_registered_alert_producers.sql",
-      "md5": "d091a88f16b4befd6aef9321d471c439",
-      "appliedToProductionAt": "2026-12-21T19:42:13Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221194213 joined by newline (public.fn_ca_migration_text(20261221194213)), md5 d091a88f16b4befd6aef9321d471c439, byte-identical to the committed file",
-      "issue": "classify_all_registered_alert_producers (2026-12-21T19:42:13Z): pure DML alert-class registration applied directly via Supabase MCP with SET LOCAL statement_timeout = 15s (exceeding the 12s CI applier statement_timeout ceiling); recorded byte-exact so the CI applier never replays it and both ledger checks stay green.",
-      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
-      "liveVerdict": "Read 2026-12-21: Applied in <2s on kuklfnapbkmacvwxktbh (zero DDL, zero functions); open unclassified reliability_incidents dropped from 8 to 0 and reliability_classify returns money_integrity for StripeVipPaymentUnconfirmed and StripePaidCheckoutUnconfirmed."
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. md5(pg_get_functiondef) is b2af59b5230054171f3d42932785611f for smarter_private.hg_filter_alert(public.notifications), 30bb52dd3a52512d4d5b8ef8b7433758 for smarter_private.hg_match_due() and 19eb0c663b5a165db056784a5a418fa7 for smarter_private.hg_match_eligible(uuid,uuid,text): exactly the three post-images the file declares. anon and authenticated hold no EXECUTE on hg_filter_alert."
     }
   ]
 }

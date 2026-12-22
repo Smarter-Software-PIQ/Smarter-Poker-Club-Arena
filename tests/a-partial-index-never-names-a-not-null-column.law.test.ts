@@ -21,10 +21,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { classifyMigration, loadManifest } from '../scripts/ci/recording-only.mjs';
 
-const ROOT = join(__dirname, '..');
-const MIGRATIONS = join(ROOT, 'supabase', 'migrations');
+const MIGRATIONS = join(__dirname, '..', 'supabase', 'migrations');
 export const ENFORCE_AFTER = '20261217184639';
 const FILES = readdirSync(MIGRATIONS)
   .filter((f) => f.endsWith('.sql') && f.slice(0, 14) > ENFORCE_AFTER)
@@ -72,12 +70,7 @@ describe('a partial index never names a NOT NULL column in its predicate', () =>
   });
 
   it('every later migration declares each IS NOT NULL column its partial indexes name', () => {
-    const manifest = loadManifest(ROOT);
     for (const f of FILES) {
-      if (
-        classifyMigration(`supabase/migrations/${f}`, { repo: ROOT, manifest }).state === 'recorded'
-      )
-        continue;
       expect(undeclaredNotNullPredicates(readFileSync(join(MIGRATIONS, f), 'utf8')), f).toEqual([]);
     }
   });

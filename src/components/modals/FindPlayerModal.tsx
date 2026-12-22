@@ -522,6 +522,8 @@ export default function FindPlayerModal({
               <input
                 id="find-player-query"
                 type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className={styles.input}
                 placeholder="Name, Alias Or Player Number"
                 maxLength={QUERY_MAX_CHARS}

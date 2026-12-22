@@ -11,6 +11,8 @@ import { PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { resolveVipStatus } from '../utils/vipStatus';
 import { reportError } from '../utils/errorReporter';
 import { useMasterBusBroadcastChannel } from './useMasterBusBroadcastChannel';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { applyDirectWalletSnapshot } from '../lib/walletLiveSync';
 
 type Domain = 'metadata' | 'settings' | 'diamonds';
 const DOMAINS: Domain[] = ['metadata', 'settings', 'diamonds'];
@@ -25,7 +27,11 @@ const COLUMNS: Record<Domain, string> = {
 /** One owner-only carrier, never a row replication subscription or a polling loop. */
 export function ProfileAccountSync() {
   const userId = useUserStore((state) => state.user?.id);
-  const refreshRef = useRef<(domains: Domain[], notify?: boolean) => void>(() => {});
+  const refreshRef = useRef<(domains: Domain[], notify?: boolean, fresh?: boolean) => void>(
+    () => {}
+  );
+  const channelSubscribedOnceRef = useRef(false);
+  const channelHadDisconnectRef = useRef(false);
   /* EVERY ANNOUNCEMENT FROM THIS CARRIER IS A RECHECK.
      No club id: a tab return, the network coming back or this channel
      rejoining, where a signal MAY have been missed (2026-11-29: every tab
@@ -81,11 +87,14 @@ export function ProfileAccountSync() {
 
   useEffect(() => {
     if (!userId) return;
+    channelSubscribedOnceRef.current = false;
+    channelHadDisconnectRef.current = false;
     let alive = true,
       epoch = 0,
       reading = false,
       scheduled = false,
-      notifyMetadata = false;
+      notifyMetadata = false,
+      forceFresh = false;
     const pending = new Set<Domain>();
     const versions: Record<Domain, number> = { metadata: 0, settings: 0, diamonds: 0 };
     let controller: AbortController | null = null;
@@ -107,6 +116,8 @@ export function ProfileAccountSync() {
       pending.clear();
       const announce = notifyMetadata;
       notifyMetadata = false;
+      const freshRead = forceFresh;
+      forceFresh = false;
       const requestedEpoch = epoch;
       const requestedVersions = { ...versions };
       const request = new AbortController();
@@ -128,7 +139,7 @@ export function ProfileAccountSync() {
         /* The player's own row, through the owner door (ruling 25): the
            `diamonds` domain is their balance, which only its owner reads, and
            a column grant is not per row. */
-        const result = await ownProfile(userId)
+        const result = await ownProfile(userId, freshRead ? { fresh: true } : undefined)
           .select(`id,${domains.map((domain) => COLUMNS[domain]).join(',')}`)
           .abortSignal(request.signal)
           .maybeSingle();
@@ -207,12 +218,13 @@ export function ProfileAccountSync() {
         });
       }
     };
-    const refresh = (domains: Domain[], notify = true) => {
+    const refresh = (domains: Domain[], notify = true, fresh = false) => {
       if (!owns()) return;
       for (const domain of domains) {
         versions[domain] += 1;
         pending.add(domain);
       }
+      if (fresh) forceFresh = true;
       notifyMetadata ||= notify && domains.includes('metadata');
       schedule();
     };
@@ -220,12 +232,13 @@ export function ProfileAccountSync() {
     const visible = () => {
       if (document.visibilityState !== 'hidden') {
         announceScope();
-        refresh(DOMAINS);
+        refresh(DOMAINS, true, true);
       }
     };
     const off = [
       masterBus.subscribe('PROFILE_UPDATED', ({ payload }) => {
-        if (payload.userId === userId && payload.source !== SOURCE) refresh(['metadata'], false);
+        if (payload.userId === userId && payload.source !== SOURCE)
+          refresh(['metadata'], false, true);
       }),
       masterBus.subscribe('UI_THEME_CHANGED', ({ payload }) => {
         if (payload.key === 'theme' && (!payload.userId || payload.userId === userId))
@@ -249,6 +262,8 @@ export function ProfileAccountSync() {
     ];
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', visible);
+    window.addEventListener('pageshow', visible);
+    window.addEventListener(NATIVE_RESUME_EVENT, visible);
     refresh(DOMAINS);
     return () => {
       alive = false;
@@ -258,6 +273,8 @@ export function ProfileAccountSync() {
       off.forEach((stop) => stop());
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', visible);
+      window.removeEventListener('pageshow', visible);
+      window.removeEventListener(NATIVE_RESUME_EVENT, visible);
       if (refreshRef.current === refresh) refreshRef.current = () => {};
     };
   }, [announceScope, userId]);
@@ -275,10 +292,52 @@ export function ProfileAccountSync() {
             club_id?: unknown;
             cluster_id?: unknown;
             reason?: unknown;
+            tx_seq?: unknown;
+            wallet?: Record<string, unknown> | null;
           };
         }
       )?.payload;
-      if (!userId || payload?.user_id !== userId || !Array.isArray(payload.domains)) return;
+      if (!userId || payload?.user_id !== userId) return;
+      if (
+        payload.reason === 'wallet_snapshot' &&
+        typeof payload.club_id === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.club_id) &&
+        payload.wallet &&
+        typeof payload.wallet === 'object' &&
+        (typeof payload.tx_seq === 'string' || typeof payload.tx_seq === 'number')
+      ) {
+        const w = payload.wallet;
+        const accepted = applyDirectWalletSnapshot({
+          userId,
+          clubId: payload.club_id.toLowerCase(),
+          txSeq: payload.tx_seq,
+          figures: {
+            ...(Number.isFinite(Number(w.chip_balance))
+              ? { chipBalance: Number(w.chip_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.promo_balance))
+              ? { promoBalance: Number(w.promo_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.locked_chips))
+              ? { lockedChips: Number(w.locked_chips) }
+              : {}),
+            ...(Number.isFinite(Number(w.agent_wallet_balance))
+              ? { agentBalance: Number(w.agent_wallet_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.promo_wallet_balance))
+              ? { agentPromoBalance: Number(w.promo_wallet_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.diamonds)) ? { diamonds: Number(w.diamonds) } : {}),
+          },
+        });
+        if (accepted) {
+          masterBus.emit('BALANCE_UPDATED', {
+            source: 'profile-account-direct',
+            userId,
+          });
+        }
+      }
+      if (!Array.isArray(payload.domains)) return;
       /* The database opened a Lightning pool session for this player
          (20261025025154): relay it to the table that offers View Game. */
       if (
@@ -296,17 +355,22 @@ export function ProfileAccountSync() {
       const domains = payload.domains.filter((domain): domain is Domain =>
         DOMAINS.includes(domain as Domain)
       );
-      if (domains.length) refreshRef.current(domains);
+      if (domains.length) refreshRef.current(domains, true, true);
     },
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') {
         // A disconnected channel can miss an assignment. Clear every owned read
         // cache before mounted private routes recheck their current server scope.
         announceScope();
-        refreshRef.current(DOMAINS);
+        const isReconnect = channelSubscribedOnceRef.current || channelHadDisconnectRef.current;
+        channelSubscribedOnceRef.current = true;
+        channelHadDisconnectRef.current = false;
+        refreshRef.current(DOMAINS, true, isReconnect);
         // A rejoin can follow a missed room signal: every mounted Lightning
         // anchor re-reads its session once.
         if (userId) masterBus.emit('LIGHTNING_ROOM_OPENED', { userId });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        channelHadDisconnectRef.current = true;
       }
     },
   });
