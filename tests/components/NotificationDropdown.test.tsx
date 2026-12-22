@@ -314,4 +314,45 @@ describe('NotificationDropdown hardening', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByText('Notifications')).not.toBeInTheDocument());
   });
+
+  it('routes /hub/club-arena/tournaments/:id in-SPA while sending non-boundary /hub/club-arena-extra paths to leaveForHub', async () => {
+    const { leaveForHub } = await import('../../src/lib/openExternal');
+    const onNavigate = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/notifications/mark-read')) {
+          return { ok: true, json: async () => ({ success: true }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            notifications: [
+              makeRow('trn-link', 'Unintended Delay Alert', {
+                read: true,
+                is_read: true,
+                link: '/hub/club-arena/tournaments/11111111-2222-4333-8444-555555555555',
+              }),
+              makeRow('sibling-hub', 'Sibling Hub Page', {
+                read: true,
+                is_read: true,
+                link: '/hub/club-arena-guide',
+              }),
+            ],
+          }),
+        };
+      })
+    );
+
+    render(<NotificationDropdown onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Unintended Delay Alert'));
+    expect(onNavigate).toHaveBeenCalledWith('/tournaments/11111111-2222-4333-8444-555555555555');
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Sibling Hub Page'));
+    expect(leaveForHub).toHaveBeenCalledWith('/hub/club-arena-guide');
+    expect(onNavigate).not.toHaveBeenCalledWith('-guide');
+  });
 });

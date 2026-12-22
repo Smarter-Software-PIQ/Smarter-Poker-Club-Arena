@@ -6453,6 +6453,7 @@ export abstract class TournamentManagerBase {
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
   ): Promise<string[] | null> {
+    const wantRosterPrefetch = this.prefetchRosterOnNextBoardRead;
     const withRoster =
       includeRoster || (this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2);
     this.prefetchRosterOnNextBoardRead = false;
@@ -6461,7 +6462,7 @@ export abstract class TournamentManagerBase {
     const capturedAtMs = Date.now();
     this.lastLiveBoardPrefetch = null;
     if (
-      withRoster &&
+      (withRoster || wantRosterPrefetch) &&
       this.useBalancerBoardRpc &&
       Date.now() >= TournamentManagerBase.balancerBoardRpcUnavailableUntilMs
     ) {
