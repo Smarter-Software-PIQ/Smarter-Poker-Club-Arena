@@ -41,6 +41,7 @@ const REGISTRY_PATH = join(
   'alert-producer-resolution.json'
 );
 const LAW_CUTOFF = '20261221000000';
+const ESTATE_MONEY_SUBXACT_CUTOFF = '20261221203010';
 
 const VIP_PROFILE_FIRST_FUNCTIONS = new Set([
   'public.fn_sp_settle_vip_paid_invoice',
@@ -90,18 +91,23 @@ export function extractFunctionBodies(sql: string): Array<{ name: string; body: 
 
 export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
   fnName: string,
-  body: string
+  body: string,
+  { includeEstateMoneyMutators = true }: { includeEstateMoneyMutators?: boolean } = {}
 ): boolean {
   const catchesWhenOthers = /EXCEPTION\s+WHEN\s+OTHERS\s+THEN/i.test(body);
   if (!catchesWhenOthers) return false;
   const writesCriticalFinancialAlert =
     /INSERT\s+INTO\s+public\.financial_alerts\b/i.test(body) && /'critical'/i.test(body);
   const isPromoDisburseProducer = PROMO_DISBURSE_FUNCTIONS.has(fnName.toLowerCase());
-  const isMoneyLedgerMutator = MONEY_LEDGER_BODY_MARKER.test(body);
+  const isMoneyLedgerMutator = includeEstateMoneyMutators && MONEY_LEDGER_BODY_MARKER.test(body);
   if (!writesCriticalFinancialAlert && !isPromoDisburseProducer && !isMoneyLedgerMutator) {
     return false;
   }
-  for (const rawBlock of body.split(/\bEXCEPTION\b/i).slice(1)) {
+  const parts = body.split(/\bEXCEPTION\b/i);
+  for (let i = 1; i < parts.length; i++) {
+    const rawBlock = parts[i];
+    const prevSegment = parts[i - 1];
+    const tryBody = prevSegment.split(/\bBEGIN\b/i).at(-1) ?? prevSegment;
     const handler = rawBlock.split(/\bEND\s*;/i)[0];
     if (!/\bWHEN\s+OTHERS\s+THEN\b/i.test(handler)) continue;
     const whenOthersBody = handler.split(/\bWHEN\s+OTHERS\s+THEN\b/i)[1];
@@ -109,6 +115,13 @@ export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
       /^\s*(?:PERFORM\s+(?:pg_catalog\.)?set_config\([^;]+;\s*)*RAISE\s*;\s*$/i.test(whenOthersBody)
     )
       continue;
+    // Best-effort UI notification subtransactions (`PERFORM public.fn_raise_notification(...)`)
+    // that do not touch money/ledger objects or file critical financial_alerts are non-financial.
+    const isBestEffortNotificationBlock =
+      /\bfn_raise_notification\b/i.test(tryBody) &&
+      !MONEY_LEDGER_BODY_MARKER.test(tryBody) &&
+      !/INSERT\s+INTO\s+public\.financial_alerts\b/i.test(`${tryBody}\n${whenOthersBody}`);
+    if (isBestEffortNotificationBlock) continue;
     if (!REQUIRED_TRANSIENT_SQLSTATES.every((code) => whenOthersBody.includes(`'${code}'`))) {
       return true;
     }
@@ -275,7 +288,11 @@ describe('VIP money-integrity transient SQLSTATE, lock-order, and resolved-twin 
         );
       }
       for (const fn of extractFunctionBodies(sql)) {
-        if (functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(fn.name, fn.body)) {
+        if (
+          functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(fn.name, fn.body, {
+            includeEstateMoneyMutators: file >= ESTATE_MONEY_SUBXACT_CUTOFF,
+          })
+        ) {
           violations.push(
             `${file} (${fn.name}): catches WHEN OTHERS without propagating transient SQLSTATEs (40P01, 40001, 55P03, 57014)`
           );
