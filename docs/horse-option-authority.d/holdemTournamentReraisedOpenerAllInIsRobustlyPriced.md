@@ -17,7 +17,7 @@ The all in is made, whatever answer was handed in, only where its value at the W
 
 Declared with its tests as `pools` in the option's declaration (2026-12-22, worker mergetrain26, the fit's own hands; each re-raiser one cluster).
 
-- One answer curve and one range per cell for every hand class the opener holds: the answer misses by the same amount in each (p 0.97, 6,577 all ins) and so does the equity against his range (p 0.84, 60,389 re-raises).
+- One answer curve and one range per cell for every hand class the opener holds: the answer misses by the same amount in each (p 0.97, 6,577 all ins) and so does the equity against his range (p 0.83, 60,389 re-raises).
 - Known miss, not a pooling of the Horse's hands: by the re-raiser's OWN class the smooth answer curve is off by up to 3 points (classes at 5 to 10% of the call order call 3.0 +/- 0.8 points less often than it says, at 10 to 20% 2.1 +/- 0.5 more; p under 0.0001). It is the answer "as Horses do"; the option also needs the all in to win when he never folds, which does not read it.
 
 ## Prior anchor
