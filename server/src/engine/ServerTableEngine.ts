@@ -302,10 +302,18 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   public getLiveRosterStacks(): ReadonlyArray<{ userId: string; stack: number }> | null {
     if (!this.tableInfo) return null;
-    return this.rosterNotReplacedByArrivals().map((p) => ({
+    const seats = this.rosterNotReplacedByArrivals().map((p) => ({
       userId: p.user_id,
       stack: this.shownSeatStack(p),
     }));
+    // A player moved here sits as a committed arrival until the next hand
+    // adopts the roster. Their chips are on this table from the move.
+    if (this.isTournamentTable()) {
+      for (const a of this.seatArrivals.live(Date.now())) {
+        if (a.kind === 'seated') seats.push({ userId: a.user_id, stack: a.stack ?? 0 });
+      }
+    }
+    return seats;
   }
 
   /**

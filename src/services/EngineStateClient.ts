@@ -93,6 +93,8 @@ export interface TournamentEngineHudSnapshot {
   tablesFinishing?: number | null;
   isClockPaused?: boolean;
   playersRemaining?: number;
+  /** The engine says playersRemaining is the recorded field, not a count of chairs. */
+  playersRecorded?: boolean;
   averageStack?: number;
   prizePool?: number;
   prizePoolFinalized?: boolean;
@@ -184,6 +186,7 @@ export function extractTournamentEngineHudSnapshot(
   const playersRemaining = num(raw.playersRemaining ?? raw.players_remaining);
   if (playersRemaining !== undefined)
     out.playersRemaining = Math.max(0, Math.trunc(playersRemaining));
+  if (bool(raw.playersRecorded ?? raw.players_recorded) === true) out.playersRecorded = true;
   const averageStack = num(raw.averageStack ?? raw.average_stack);
   if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
   const prizePool = num(raw.prizePool ?? raw.prize_pool);
