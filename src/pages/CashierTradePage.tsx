@@ -4648,6 +4648,8 @@ function CashierTradeWorkspace() {
         ? `${pendingCashouts.requests.length.toLocaleString()} Pending`
         : 'None Pending';
   const [showCashoutQueue, setShowCashoutQueue] = useState(false);
+  /** A decision is on the wire: the dialog stays until its outcome is shown. */
+  const [cashoutQueueBusy, setCashoutQueueBusy] = useState(false);
   /** Losing the management role closes the queue, and with it the scroll lock. */
   const cashoutQueueOpen = showCashoutQueue && managementClaims && !!clubUuid;
   // Staff may reclaim from eligible members; every agent may reclaim their own
@@ -5468,7 +5470,7 @@ function CashierTradeWorkspace() {
         if (askOpen && !asking) setAskOpen(false);
         if (claimOpen && !claimingId && !mgmtClaiming) setClaimOpen(false);
         if (receipt) setReceipt(null);
-        if (cashoutQueueOpen) setShowCashoutQueue(false);
+        if (cashoutQueueOpen && !cashoutQueueBusy) setShowCashoutQueue(false);
         return;
       }
       if (e.key !== 'Tab' || !dialogRef.current) return;
@@ -5518,6 +5520,7 @@ function CashierTradeWorkspace() {
     claimOpen,
     receipt,
     cashoutQueueOpen,
+    cashoutQueueBusy,
     busy,
     diamondSending,
     asking,
@@ -8066,7 +8069,13 @@ function CashierTradeWorkspace() {
       )}
 
       {cashoutQueueOpen && clubUuid && (
-        <div className={styles.modalOverlay} onClick={() => setShowCashoutQueue(false)}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => {
+            if (cashoutQueueBusy) return;
+            setShowCashoutQueue(false);
+          }}
+        >
           <div
             ref={dialogRef}
             className={styles.consoleDialog}
@@ -8080,6 +8089,7 @@ function CashierTradeWorkspace() {
               clubId={clubUuid}
               eyebrow="Club Cashier"
               onClose={() => setShowCashoutQueue(false)}
+              onBusyChange={setCashoutQueueBusy}
               onCashoutProcessed={() => {
                 pendingCashouts.reload();
                 void loadClub(true);

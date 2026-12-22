@@ -592,3 +592,32 @@ it('the real dashboard bus listeners defer their full reload until its approval 
   );
   expect(dashboardReads).toBe(priorReads + 1);
 });
+
+it('reports a decision as in flight and offers no Close until its outcome is known', async () => {
+  signIn(ID.agent);
+  const busy = vi.fn();
+  render(<AgentCashoutPanel clubId={ID.club} onClose={() => {}} onBusyChange={busy} />);
+  const approve = await screen.findByRole('button', { name: 'Approve Cashout' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  expect(busy).not.toHaveBeenCalled();
+  fireEvent.click(approve);
+  await waitFor(() => expect(ackWaiting).toBe(true));
+  expect(busy.mock.calls).toEqual([[true]]);
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  await act(async () => releaseAck());
+  await waitFor(() => expect(busy.mock.calls).toEqual([[true], [false]]));
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+});
+
+it('is no longer busy to its host when it leaves the screen mid-decision', async () => {
+  signIn(ID.agent);
+  const busy = vi.fn();
+  const view = render(<AgentCashoutPanel clubId={ID.club} onBusyChange={busy} />);
+  const approve = await screen.findByRole('button', { name: 'Approve Cashout' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() => expect(ackWaiting).toBe(true));
+  view.unmount();
+  expect(busy.mock.calls).toEqual([[true], [false]]);
+});

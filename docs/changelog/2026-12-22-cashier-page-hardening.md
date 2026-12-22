@@ -68,6 +68,21 @@ before the fix was put back.
 - **Tests:** "traps focus in the Cash Out Requests dialog", "returns focus to Transfer Between My Wallets".
   `tests/cashier-casino-realism-phase2.test.ts` now requires every dialog on the page to be handled.
 
+### Closing it while a decision was in flight
+
+- **What broke:** Escape, a backdrop tap or Close could shut the dialog while an approval, a decline or a
+  Notice Board send was still waiting. The decision kept its own operation key, so chips were safe, but
+  the operator never saw how it ended.
+- **Why:** `AgentCashoutPanel` knew a decision was in flight and had no way to tell the dialog around it.
+- **Change:** the panel reports it through `onBusyChange` and takes its Close away meanwhile. The Cashier
+  refuses Escape and the backdrop until the outcome is shown. A panel that leaves the screen reports
+  itself free, so the next visit is never stuck. The member record and Agent Team pages show the panel
+  in the page, pass neither prop and behave as before.
+- **Tests:** "refuses Escape, backdrop and Close while a cash out decision is in flight" (settles and
+  fails). In `tests/components/cashout-own-event-acknowledgment.test.tsx`: "reports a decision as in
+  flight and offers no Close until its outcome is known", "is no longer busy to its host when it leaves
+  the screen mid-decision".
+
 ## 6. Whole-club totals over a searched list
 
 - **What broke:** searching one name listed that player's rows under totals for the whole club.

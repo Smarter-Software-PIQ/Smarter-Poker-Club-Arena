@@ -191,6 +191,8 @@ import * as cashierJournal from '../../src/services/CashierResilience';
 import { engineChannelClient } from '../../src/services/EngineStateClient';
 import * as GameServerAPI from '../../src/services/GameServerAPI';
 import { UnionService } from '../../src/services/UnionService';
+import { cashoutService } from '../../src/services/CashoutService';
+import * as identityDNA from '../../src/core/IdentityDNA';
 import { useMasterBusChannel } from '../../src/hooks/useMasterBusChannel';
 import {
   restoreDurableCashierTransfers,
@@ -4449,6 +4451,64 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     await waitFor(() => expect(opener).toHaveFocus());
     expect(document.body.style.overflow).not.toBe('hidden');
   });
+
+  it.each(['settles', 'fails'] as const)(
+    'refuses Escape, backdrop and Close while a cash out decision is in flight, until it %s',
+    async (outcome) => {
+      // The queue only shows rows read under a signed-in account.
+      const identity = vi.spyOn(identityDNA, 'getIdentityDNAStatus').mockReturnValue({
+        loaded: true,
+        authenticated: true,
+        userId: USER_ID,
+      } as never);
+      const queue = vi.spyOn(cashoutService, 'getAgentPendingCashouts').mockResolvedValue([
+        {
+          id: 'a0000000-0000-4000-8000-0000000000c0',
+          clubId: CLUB_A,
+          playerId: PLAYER_IDS[0],
+          agentId: USER_ID,
+          playerName: 'Player 1',
+          amount: 40,
+          status: 'pending',
+          canDecide: true,
+          canEscalate: true,
+          isEscalated: false,
+          createdAt: '2026-12-20T09:00:00+00:00',
+        } as never,
+      ]);
+      const gate = deferred<void>();
+      const send = vi.spyOn(cashoutService, 'escalateCashout').mockImplementation(async () => {
+        await gate.promise;
+        if (outcome === 'fails') throw new Error('Refused');
+        return 'notice';
+      });
+      try {
+        mountCashier();
+        await synchronized();
+        fireEvent.click(await screen.findByRole('button', { name: /^Cash Out Requests/ }));
+        const queueDialog = () => screen.queryByRole('dialog', { name: 'Pending Cashouts' });
+        const dialog = await screen.findByRole('dialog', { name: 'Pending Cashouts' });
+        fireEvent.click(
+          await within(dialog).findByRole('button', { name: 'Send To Notice Board' })
+        );
+        expect(send).toHaveBeenCalledOnce();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(queueDialog()).toBe(dialog);
+        fireEvent.click(dialog.parentElement!);
+        expect(queueDialog()).toBe(dialog);
+        expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+
+        await act(async () => gate.resolve());
+        expect(await within(dialog).findByRole('button', { name: 'Close' })).toBeEnabled();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(queueDialog()).toBeNull();
+      } finally {
+        identity.mockRestore();
+        queue.mockRestore();
+        send.mockRestore();
+      }
+    }
+  );
 
   it('returns focus to Transfer Between My Wallets, which opened the dialog', async () => {
     state.roster = [
