@@ -55,7 +55,7 @@ function table() {
   for (const [key, value] of Object.entries(state))
     Object.defineProperty(engine, key, { value, writable: true, configurable: true });
   engine.preparedLoadSeats = {
-    at: Date.now(),
+    at: NOW,
     arrivalGeneration: 0,
     promise: Promise.resolve([{ user_id: 'the-player-about-to-move' }]),
   };
