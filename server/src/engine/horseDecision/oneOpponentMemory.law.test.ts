@@ -13,16 +13,18 @@
  *   D  every hand counts once and in full, whatever the table size, format or variant of the card family; another
  *      family is another memory; only hands the Horse was dealt into count; the opponent's label is never read;
  *   E  off is exactly before: nothing is filed, read or laid;
- *   F  cost: the read is a small part of a decision's cost and the store fits its bound.
+ *   F  cost: the option adds at most a tenth of a decision's own cost (measured against decisions on the same machine)
+ *      and the store fits its bound.
  */
 import { readFileSync } from 'node:fs';
-import { performance } from 'node:perf_hooks';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind, readScopeOf } from '../HorseMind.js';
 import { captureHorseHandJournalContext } from '../HorseDecisionHandBinding.js';
 import { HorseObserverReads } from './observerReads.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
-import { HorseOneOpponentMemory, type OneMemoryHand } from './oneOpponentMemory.js';
+import { HorseOneOpponentMemory, layOneMemory, type OneMemoryHand } from './oneOpponentMemory.js';
+import { measureRelativeCost } from '../../testing/relativeCost.js';
+import { oopAsk, oopDeal } from '../HorseOopReraiseRangeHolds.test-support.js';
 import type { FastHorseDecisionRequest, ObserveCompletedHandRequest } from './protocol.js';
 
 const table = '10000000-0000-4000-8000-000000000001';
@@ -227,19 +229,46 @@ describe('a Horse never decides on fewer hands of an opponent than it has held',
     );
   });
 
-  it('F: a read of the table costs well under a millisecond, and the store fits', () => {
+  it('F: a decision with horseHoldsOneMemoryOfAnOpponent on costs at most 1.10 of one with it off, and the store fits', () => {
     const memory = new HorseOneOpponentMemory();
     for (let hand = 1; hand <= 3000; hand++)
       memory.learn(completed(hand, { dealt: 2 + (hand % 5), format: hand % 3 ? 'cash' : 'mtt' }));
-    const ids = seats.map((s) => s.user_id);
-    memory.read(horse, ids, 'nlh');
-    const times = Array.from({ length: 200 }, () => {
-      const t = performance.now();
-      memory.read(horse, ids, 'nlh');
-      return performance.now() - t;
-    }).sort((x, y) => x - y);
-    expect(times[100]).toBeLessThan(1);
     // 200,000 hands (the cap) stay under 160 MB a worker
     expect((memory.approxBytes() / memory.stats().hands) * 200_000).toBeLessThan(160e6);
+    const fixture = JSON.parse(
+      readFileSync(new URL('../HorseOopReraiseRangeHolds.fixture.json', import.meta.url), 'utf8')
+    ) as { opts: Record<string, unknown> };
+    const base = { ...fixture.opts, telemetry: false, observeMind: false };
+    const ON = { ...base, horseHoldsOneMemoryOfAnOpponent: true };
+    const OFF = { ...base, horseHoldsOneMemoryOfAnOpponent: false };
+    const spots = Array.from({ length: 24 }, (_, i) => {
+      const game = (['plo4', 'plo5', 'nlh'] as const)[i % 3]!;
+      const depthBB = [100, 300, 800][i % 3]!;
+      return {
+        spec: { game, pos: 'bb_co' as const, depthBB, hole: oopDeal(game, i), threeTo: null },
+        seed: 1000 + i,
+      };
+    });
+    const ids = seats.map((s) => s.user_id);
+    const view = HorseMind.createSandbox();
+    HorseMind.runInSandbox(view, () => learnInView(1, { dealt: 6 }));
+    // the option's whole added work on a decision: the read of the table and the state laid with it
+    const work = measureRelativeCost(
+      () => {
+        for (let k = 0; k < spots.length; k++)
+          layOneMemory(view, ids, 'holdem:full', memory.read(horse, ids, 'nlh'));
+      },
+      () => {
+        for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
+      },
+      { warmupRounds: 3, rounds: 9 }
+    );
+    expect(1 + work.ratio).toBeLessThan(1.1);
+    // the decision itself reads the option only for its receipts: with no memory laid it answers alike on and off
+    for (const s of spots.slice(0, 6)) {
+      const on = oopAsk(s.spec as never, ON, [], s.seed) as { kind: string; amount: number };
+      const off = oopAsk(s.spec as never, OFF, [], s.seed) as { kind: string; amount: number };
+      expect([on.kind, on.amount]).toEqual([off.kind, off.amount]);
+    }
   });
 });
