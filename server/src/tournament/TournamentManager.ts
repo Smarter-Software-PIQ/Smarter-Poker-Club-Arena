@@ -4713,7 +4713,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (breakSources.length > 0 || this.balanceBoardEpoch !== initialBoardEpoch) {
       freshBoardEpoch = this.balanceBoardEpoch;
       freshBoardReadAtMs = Date.now();
-      const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
+      const freshTableIds = await this.liveTournamentTableIdsWithPlayers(true);
       if (!this.eliminationMutationAllowed()) return;
       if (freshTableIds === null) {
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);

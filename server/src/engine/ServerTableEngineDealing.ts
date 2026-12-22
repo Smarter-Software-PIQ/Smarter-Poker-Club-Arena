@@ -220,10 +220,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.nextHandNotBeforeMs
         );
       }
-      this.startPreparedRakeConfig(
-        (work) => this.timeCashPrepareBranch('refresh_rake', work),
-        this.nextHandNotBeforeMs
-      );
+      // Pre-warm inFlightRakeRefresh silently under the rest; readNextHandInputs()
+      // wraps refreshRakeConfig() in timeCashPrepareBranch('refresh_rake', ...) once
+      // so CashNextHandSpan.subSpans.refresh_rake measures only the post-rest wait
+      // rather than double-counting both overlap and post-rest join durations.
+      this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);
       if (this.tableInfo?.nit_game === true) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
@@ -2497,7 +2498,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       } as const;
       nextHandGap.record(sample);
       EngineMetrics.observeNextHandGapMetrics(sample);
-      if (this.pendingPriorHandCadence) {
+      // On F06 tournament tables (`reservesPermitUnderTheRest() === true`),
+      // `dealHand()` aliases `this.currentHandCadence = this.pendingPriorHandCadence`
+      // and `startExactController()` nulls `this.pendingPriorHandCadence` before
+      // `beforeFirstDispatch` completes the final `awaitNextHandRest()` leg while
+      // `this.handPreparedUnderTheRest` is still `true`. Resolve `cadenceTarget`
+      // across both paths so live tournament hands persist `top_phase` & `top_phase_ms`.
+      const cadenceTarget =
+        this.pendingPriorHandCadence ??
+        (this.handPreparedUnderTheRest ? this.currentHandCadence : null);
+      if (cadenceTarget) {
         let topPhase: string | undefined;
         let topPhaseMs = 0;
         for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
@@ -2509,8 +2519,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           }
         }
         if (topPhase && topPhaseMs > 0) {
-          this.pendingPriorHandCadence.top_phase = topPhase;
-          this.pendingPriorHandCadence.top_phase_ms = topPhaseMs;
+          cadenceTarget.top_phase = topPhase;
+          cadenceTarget.top_phase_ms = topPhaseMs;
         }
       }
     }
