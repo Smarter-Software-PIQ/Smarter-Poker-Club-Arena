@@ -95,6 +95,26 @@ export function normaliseReady(raw: unknown): ClubPromoReady {
   };
 }
 
+/** The server answers part by part. A part it could not read keeps the last
+ *  answer it gave, so a stumble never looks like a reward that went away. */
+export function keepUnread(
+  prior: ClubPromoReady | undefined,
+  next: ClubPromoReady
+): ClubPromoReady {
+  if (!prior || next.failed.length === 0) return next;
+  const kept = { ...next };
+  if (next.failed.includes('profile')) {
+    kept.verifyPhone = prior.verifyPhone;
+    kept.verifyEmail = prior.verifyEmail;
+  }
+  if (next.failed.includes('referral')) kept.referral = prior.referral;
+  if (next.failed.includes('wheel')) {
+    kept.welcomeSpin = prior.welcomeSpin;
+    kept.bonusSpin = prior.bonusSpin;
+  }
+  return kept;
+}
+
 /** What this player can take right now, in the order the page lists it. */
 export function readyOffers(ready: ClubPromoReady, native: boolean): ReadyOffer[] {
   const offers: ReadyOffer[] = [];
@@ -106,7 +126,7 @@ export function readyOffers(ready: ClubPromoReady, native: boolean): ReadyOffer[
   return offers;
 }
 
-/** The lobby's number. Verifying an email finishes a signup; it is not a reward. */
+/** The number on the lobby button and beside Ready For You. Verifying an email finishes a signup; it is not a reward. */
 export function readyRewardCount(ready: ClubPromoReady, native: boolean): number {
   return readyOffers(ready, native).filter((offer) => offer !== 'verify_email').length;
 }
@@ -119,9 +139,11 @@ interface Held {
   pending: Promise<ClubPromoReady>;
 }
 const held = new Map<string, Held>();
+const known = new Map<string, ClubPromoReady>();
 
 export function clearClubPromoReady(): void {
   held.clear();
+  known.clear();
 }
 
 export function readClubPromoReady(
@@ -137,18 +159,23 @@ export function readClubPromoReady(
   const pending = (async () => {
     const { data, error } = await supabase.rpc('fn_club_promo_ready', { p_club_id: clubId });
     if (error) throw error;
-    return normaliseReady(data);
+    const answer = keepUnread(known.get(key), normaliseReady(data));
+    known.set(key, answer);
+    return answer;
   })();
   held.set(key, { at: Date.now(), pending });
-  // A failed read is not an answer to hold.
-  pending.catch(() => {
+  // A failed or partial read is not an answer to hold.
+  const drop = () => {
     if (held.get(key)?.pending === pending) held.delete(key);
-  });
+  };
+  pending.then((answer) => answer.failed.length > 0 && drop(), drop);
   return pending;
 }
 
-/** Counts a tap for the owner's results. It never delays or breaks the tap. */
+/** Counts a tap for the owner's results. It never delays or breaks the tap.
+ *  A tap can use a reward up, so the lobby asks again instead of reusing. */
 export function recordOfferTap(clubId: string, offer: string): void {
+  held.clear();
   void Promise.resolve(
     supabase.rpc('fn_club_promo_offer_tap', { p_club_id: clubId, p_offer: offer })
   ).catch(() => undefined);
@@ -166,6 +193,8 @@ const REFUSED: Record<string, string> = {
   device_already_used: 'Not Counted. This Device Already Earned A Reward.',
   already_rewarded: 'Not Counted. This Player Already Earned A Reward.',
   existing_player: 'Not Counted. They Already Had An Account.',
+  blocked: 'Not Counted. This Invite Was Blocked.',
+  not_eligible: 'Not Counted. You Are Not An Active Player In This Club.',
   another_inviter: 'Not Counted. Someone Else Invited Them First.',
 };
 const HELD: Record<string, string> = {
@@ -173,12 +202,30 @@ const HELD: Record<string, string> = {
   wallet: 'Verified. Waiting For The Promo Wallet To Be Funded.',
   weekly_budget: "Verified. This Week's Rewards Are Used Up.",
   monthly_limit: 'Verified. You Reached Your Monthly Limit.',
+  bankroll_challenge: 'Verified. Paid After Your Bankroll Challenge Ends.',
 };
 
 export function friendLine(friend: ReferralFriend, closed: string | null): string {
   if (friend.state === 'paid') return 'Paid';
   if (friend.state === 'earned') return (closed && HELD[closed]) || 'Verified. Ready To Claim.';
   return WAITING[friend.state] ?? REFUSED[friend.reason ?? ''] ?? 'Not Counted';
+}
+
+/** The offer on one line: what it pays, for what, and where the player stands. */
+export function referLine(r: ReferralStatus): string {
+  const n = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return [
+    `${n(r.amount)} Chips When They Join And Verify Phone And Email`,
+    r.playThrough ? `${n(r.playThrough)}x Play Through` : null,
+    r.closed === 'bankroll_challenge'
+      ? 'Paid After Your Bankroll Challenge Ends'
+      : r.closed === 'monthly_limit'
+        ? 'Monthly Limit Reached, Paid Next Month'
+        : 'Paid Automatically',
+    `${n(r.paidThisMonth)} Of ${n(r.monthlyLimit)} This Month`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export type ReferralSettingsDraft = {
@@ -208,6 +255,8 @@ const CLAIM_REFUSED: Record<string, string> = {
   frozen: 'Not Paid Yet. The Arena Is On A Short Break, So Try Again In A Few Minutes.',
   busy: 'Not Paid Yet. The Cashier Is Busy, So Try Again In A Moment.',
   weekly_budget: "Not Paid Yet. This Week's Rewards Are Used Up.",
+  unavailable: 'Not Paid Yet. Please Try Again In A Moment.',
+  bankroll_challenge: 'Not Paid Yet. It Is Paid After Your Bankroll Challenge Ends.',
   monthly_limit: 'Not Paid Yet. You Reached Your Monthly Limit.',
   wallet: 'Not Paid Yet. The Promo Wallet Needs To Be Funded.',
   paused: 'Not Paid Yet. Rewards Are Paused Right Now.',

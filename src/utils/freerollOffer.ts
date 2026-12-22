@@ -16,6 +16,9 @@ export interface FreerollRow extends TournamentEntryWindowRow {
 
 const chips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
+/** Under way by its own status: a clock that passed has started nothing. */
+const PLAYING = new Set(['RUNNING', 'LATE_REG', 'LATE_REGISTRATION']);
+
 /** When it starts, what it pays and how many are in. */
 export function freerollLine(t: FreerollRow, now = Date.now()): string {
   const start = t.start_time ? new Date(t.start_time) : null;
@@ -23,15 +26,18 @@ export function freerollLine(t: FreerollRow, now = Date.now()): string {
   const entered = Number(t.current_players) || 0;
   return [
     t.is_vip_only ? 'VIP Only' : null,
-    start && Number.isFinite(start.getTime())
-      ? start.getTime() <= now
-        ? 'Running Now, Entry Open'
-        : `Starts ${start.toLocaleString('en-US', {
-            weekday: 'short',
-            hour: 'numeric',
-            minute: '2-digit',
-          })}`
-      : null,
+    PLAYING.has(String(t.status).toUpperCase())
+      ? 'Running Now, Entry Open'
+      : start && Number.isFinite(start.getTime())
+        ? start.getTime() <= now
+          ? 'Starting Soon'
+          : `Starts ${start.toLocaleString('en-US', {
+              weekday: 'short',
+              ...(start.getTime() - now > 6 * 86_400_000 && { month: 'short', day: 'numeric' }),
+              hour: 'numeric',
+              minute: '2-digit',
+            })}`
+        : 'Start Time To Be Announced',
     prize > 0 ? `${chips(prize)} Chip Prize Pool` : null,
     `${chips(entered)} ${entered === 1 ? 'Player' : 'Players'} Entered`,
   ]

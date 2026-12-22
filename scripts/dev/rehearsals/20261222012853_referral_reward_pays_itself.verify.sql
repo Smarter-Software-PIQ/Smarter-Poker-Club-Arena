@@ -5,7 +5,8 @@ DO $verify$
 DECLARE
   un constant uuid := 'fade0000-0000-0000-0000-000000000001';
   c uuid := gen_random_uuid(); o uuid := gen_random_uuid(); i uuid := gen_random_uuid();
-  f uuid[] := ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 8));
+  d uuid := gen_random_uuid(); j uuid := gen_random_uuid();
+  f uuid[] := ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 10));
   own_device text := gen_random_uuid()::text;
   s uuid; u uuid; r jsonb; a uuid; w numeric; b numeric; n integer; k integer; refused boolean;
   service constant text := '{"role":"service_role"}';
@@ -57,6 +58,7 @@ BEGIN
   INSERT INTO public.unions (id, name, owner_id, slug) VALUES (un, 'Verify Union', o, 'verify-union') ON CONFLICT (id) DO UPDATE SET owner_id = o;
   INSERT INTO public.clubs (id, club_id, name, owner_id, union_id) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Club', o, un);
   INSERT INTO public.union_clubs (union_id, club_id) VALUES (un, c);
+  INSERT INTO public.clubs (id, club_id, name, owner_id) VALUES (d, 980000 + (random() * 9999)::int, 'Outside Club', o);
   DELETE FROM public.union_wallets WHERE union_id = un;
   INSERT INTO public.union_wallets (union_id, promo_wallet) VALUES (un, 60);
   INSERT INTO public.ca_promo_play_through_settings (id, multiplier, expiry_days, enforced_from)
@@ -64,14 +66,18 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET multiplier = 4, enforced_from = now() - interval '1 day';
   INSERT INTO smarter_private.midway_referral_campaign (singleton, launched_at) VALUES (true, now() - interval '1 hour')
     ON CONFLICT (singleton) DO UPDATE SET launched_at = now() - interval '1 hour';
-  FOREACH u IN ARRAY ARRAY[o, i] || f LOOP
+  FOREACH u IN ARRAY ARRAY[o, i, j] || f LOOP
     INSERT INTO auth.users (id, email, created_at) VALUES (u, left(u::text, 8) || '@players.example', now());
     INSERT INTO public.profiles (id, username, alias, created_at, phone_verified, email_verified)
       VALUES (u, 'v' || left(replace(u::text, '-', ''), 10), 'V' || left(replace(u::text, '-', ''), 10), now(), false, false)
       ON CONFLICT (id) DO NOTHING;
   END LOOP;
-  INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES (c, i, 'active', 'player', 0, now() - interval '1 day');
-  INSERT INTO public.club_invite_links (code, club_id, inviter_id, created_at) VALUES ('ABCDEFG', c, i, now() - interval '30 minutes');
+  INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES (c, i, 'active', 'player', 0, now() - interval '1 day'),
+    (d, i, 'active', 'player', 0, now() - interval '1 day'), (c, j, 'active', 'player', 25, now() - interval '1 day');
+  -- The second inviter is in the middle of a 25 To 1K Bankroll Challenge.
+  INSERT INTO public.ca_bankroll_challenge_entries (user_id, club_id) VALUES (j, c);
+  INSERT INTO public.club_invite_links (code, club_id, inviter_id, created_at) VALUES ('ABCDEFG', c, i, now() - interval '30 minutes'),
+    ('HJKLMNP', d, i, now() - interval '30 minutes'), ('QRSTUVW', c, j, now() - interval '30 minutes');
   INSERT INTO public.anti_cheat_device_sightings (user_id, device_id, ip, first_seen, last_seen, hits)
     VALUES (i, own_device, '', now(), now(), 1);
   SET LOCAL session_replication_role = origin;
@@ -237,10 +243,50 @@ BEGIN
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
   IF w <> 23 THEN RAISE EXCEPTION 'VERIFY FAILED the late invite did not pay: wallet %, claim %', w, r; END IF;
 
+  -- FRIEND 9 took the inviter's link to a club outside Midway first, then the
+  -- Midway one. The first can never pay and must not stand in front.
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', f[9], 'role', 'authenticated', 'session_id', f[9])::text, true);
+  PERFORM set_config('request.jwt.claim.sub', f[9]::text, true);
+  PERFORM public.fn_club_invite_claim('HJKLMNP', NULL, now());
+  PERFORM public.fn_club_invite_claim('ABCDEFG', NULL, now());
+  UPDATE public.club_invite_attributions SET claimed_at = claimed_at - interval '1 minute' WHERE user_id = f[9] AND club_id = d;
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
+  UPDATE public.profiles SET phone = '+13125550109', phone_verified = true, email_verified = true WHERE id = f[9];
+  SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
+  IF w <> 18 THEN RAISE EXCEPTION 'VERIFY FAILED an unpayable invite blocked a payable one: wallet %', w; END IF;
+
+  -- FRIEND 10's inviter is in a Bankroll Challenge: the reward waits, the run
+  -- survives, and the inviter's next app open after the run pays it.
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', f[10], 'role', 'authenticated', 'session_id', f[10])::text, true);
+  PERFORM set_config('request.jwt.claim.sub', f[10]::text, true);
+  PERFORM public.fn_club_invite_claim('QRSTUVW', NULL, now());
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
+  UPDATE public.profiles SET phone = '+13125550110', phone_verified = true, email_verified = true WHERE id = f[10];
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', j, 'role', 'authenticated', 'session_id', j)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', j::text, true);
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  r := public.fn_ca_promo_referral_status(c);
+  SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
+  IF w <> 18 OR r ->> 'closed' IS DISTINCT FROM 'bankroll_challenge' OR NOT (r ->> 'offered')::boolean OR r ->> 'claim' IS NOT NULL
+     OR (SELECT status FROM public.ca_bankroll_challenge_entries WHERE user_id = j) <> 'active' THEN
+    RAISE EXCEPTION 'VERIFY FAILED a reward reached a challenge run: wallet %, %', w, r; END IF;
+  UPDATE public.ca_bankroll_challenge_entries SET status = 'ended', ended_reason = 'busted', ended_at = now() WHERE user_id = j;
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
+  IF w <> 13 THEN RAISE EXCEPTION 'VERIFY FAILED the inviter opening the app did not pay a held reward: wallet %, %', w,
+    public.fn_ca_promo_referral_status(c); END IF;
+  IF auth.uid() IS DISTINCT FROM j OR public.fn_caller_is_engine() THEN
+    RAISE EXCEPTION 'VERIFY FAILED the inviter was left with service rights'; END IF;
+
+  -- Everything the books check at commit, checked now.
+  SET CONSTRAINTS ALL IMMEDIATE;
+
   -- Books: one ledger leg, one receipt and one union debit per payment.
   SELECT count(*) INTO n FROM public.chip_ledger WHERE to_entity_id = i AND category = 'promo';
   SELECT count(*) INTO k FROM smarter_private.midway_referral_receipts WHERE inviter_id = i;
-  IF n <> 4 OR k <> 4 OR (SELECT count(*) FROM public.union_wallet_transactions WHERE union_id = un AND wallet = 'promo_wallet' AND direction = 'debit') <> 4 THEN
+  IF n <> 5 OR k <> 5 OR (SELECT count(*) FROM public.union_wallet_transactions WHERE union_id = un AND wallet = 'promo_wallet' AND direction = 'debit') <> 6 THEN
     RAISE EXCEPTION 'VERIFY FAILED books: ledger %, receipts %', n, k; END IF;
 
   IF has_function_privilege('authenticated', 'smarter_private.midway_referral_pay(uuid)', 'execute')
@@ -248,5 +294,5 @@ BEGIN
      OR has_table_privilege('authenticated', 'smarter_private.midway_referral_receipts', 'select') THEN
     RAISE EXCEPTION 'VERIFY FAILED a player role can reach the payment internals'; END IF;
 
-  RAISE EXCEPTION 'VERIFY PASSED email paid once, app open paid once, claim paid once, late invite paid once; shared device, reused phone, budget, limit, empty wallet and strangers refused';
+  RAISE EXCEPTION 'VERIFY PASSED email paid once, app open paid once, claim paid once, late invite paid once, held reward paid after the challenge; books hold at commit; shared device, reused phone, budget, limit, empty wallet and strangers refused';
 END $verify$;

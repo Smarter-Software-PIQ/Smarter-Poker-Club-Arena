@@ -33,6 +33,10 @@ it('pays from the friend own live events, with no schedule', () => {
   expect(latest('public.ca_record_device_sighting')).toContain(
     'midway_referral_settle_friend(v_uid)'
   );
+  // The inviter's own app open pays what was held back.
+  expect(latest('public.ca_record_device_sighting')).toContain(
+    'midway_referral_settle_inviter(v_uid)'
+  );
   expect(latest('smarter_private.midway_referral_on_verified')).toContain(
     'midway_referral_settle_friend(NEW.id)'
   );
@@ -62,6 +66,7 @@ it('has one verdict and one function that moves the chips', () => {
   for (const door of [
     'public.fn_ca_promo_referral',
     'smarter_private.midway_referral_settle_friend',
+    'smarter_private.midway_referral_settle_inviter',
   ]) {
     expect(latest(door)).toContain('smarter_private.midway_referral_try(');
     expect(latest(door)).not.toContain('fn_promo_disburse');
@@ -82,6 +87,7 @@ it('requires a new signup, a verified phone, a verified email and an own device'
   for (const reason of [
     'before_launch',
     'existing_player',
+    'not_eligible',
     'another_inviter',
     'already_rewarded',
     'shared_phone',
@@ -110,6 +116,17 @@ it('never lets the reward undo a verification or an app open', () => {
   const attempt = latest('smarter_private.midway_referral_try');
   expect(attempt).toContain("interval '1500 milliseconds'");
   expect(attempt).toContain('WHEN OTHERS THEN');
+  /* fn_promo_disburse brings its own 5s lock_timeout, so each row it waits on
+     is taken first, without waiting. */
+  const pay = latest('smarter_private.midway_referral_pay');
+  for (const row of [
+    /FROM public\.clubs c WHERE c\.id = v\.club_id FOR KEY SHARE NOWAIT;/,
+    /FROM smarter_private\.midway_referral_campaign c WHERE c\.singleton FOR SHARE NOWAIT;/,
+    /FROM public\.club_members cm WHERE [^;]* FOR UPDATE NOWAIT;/,
+  ]) {
+    expect(pay).toMatch(row);
+    expect(pay.search(row)).toBeLessThan(pay.indexOf('midway_referral_closed'));
+  }
   expect(latest('smarter_private.midway_referral_settle_friend')).toMatch(
     /EXCEPTION WHEN OTHERS THEN RAISE WARNING [^;]*; END \$fn\$;$/
   );
@@ -122,4 +139,20 @@ it('tells the inviter they were paid, and asks the friend for a missing email', 
   const reminder = latest('smarter_private.midway_referral_on_verified');
   expect(reminder).toMatch(/INSERT INTO public\.notifications[^;]*VALUES \(NEW\.id/);
   expect(reminder).toContain("'One Step Left: Verify Your Email'");
+});
+
+it('never puts a reward into a running 25 To 1K Bankroll Challenge', () => {
+  /* Dan, 2026-12-02: organic earned chips only, and an added credit ends the
+     run. An automatic reward would have ended it without the player acting. */
+  expect(latest('smarter_private.midway_referral_closed')).toMatch(
+    /FROM public\.ca_bankroll_challenge_entries e WHERE e\.user_id = p_inviter_id AND e\.status = 'active' [^;]*THEN 'bankroll_challenge'/
+  );
+});
+
+it('asks only an invite that can pay, so another cannot stand in front of it', () => {
+  const verdict = latest('smarter_private.midway_referral_verdict');
+  expect(verdict).toMatch(
+    /uc\.club_id = a\.club_id AND cm\.user_id = a\.inviter_id[^;]*'not_eligible'/
+  );
+  expect(verdict.indexOf("'not_eligible'")).toBeLessThan(verdict.indexOf("'waiting_phone'"));
 });

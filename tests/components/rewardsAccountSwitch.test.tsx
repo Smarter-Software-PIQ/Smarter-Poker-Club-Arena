@@ -11,6 +11,7 @@ const fixtures = vi.hoisted(() => ({
   claims: vi.fn(),
   confirm: vi.fn(),
   transfer: vi.fn(),
+  refresh: (() => undefined) as () => unknown,
 }));
 const accountB = '22222222-2222-4222-8222-222222222222';
 vi.mock('@/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: { id: fixtures.account } }) }));
@@ -39,7 +40,11 @@ vi.mock('@/stores/useWalletStore', () => {
     }),
   };
 });
-vi.mock('@/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} }));
+vi.mock('@/hooks/useVisibilityRefresh', () => ({
+  useVisibilityRefresh: (fn: () => unknown) => {
+    fixtures.refresh = fn;
+  },
+}));
 vi.mock('@/hooks/useRealtimeFinancials', () => ({ useRealtimeFinancials: () => {} }));
 vi.mock('@/hooks/useDiamondWalletSummary', () => ({
   useDiamondWalletSummary: () => ({ summary: undefined, load: async () => {} }),
@@ -317,6 +322,26 @@ describe('Rewards page account ownership', () => {
     await act(async () => old.resolve([{ promotionId: 'offer-1' }]));
     expect(screen.queryByText('Claimed')).toBeNull();
     expect(screen.getByRole('button', { name: 'Claim' })).toBeTruthy();
+  });
+
+  it('the offers stay on screen while they are read again', async () => {
+    fixtures.claims.mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <PromotionsPage />
+      </MemoryRouter>
+    );
+    await screen.findByText('Live Offer');
+    let done: unknown;
+    act(() => {
+      done = fixtures.refresh();
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
+    expect(screen.queryByText('Reading The Offer Index')).toBeNull();
+    await act(async () => {
+      await done;
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
   });
 
   it('a send confirmation from the previous account cannot send as the new account', async () => {

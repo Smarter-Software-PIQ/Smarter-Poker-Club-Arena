@@ -20,7 +20,9 @@ import {
   claimNotice,
   readClubPromoReady,
   readyOffers,
+  readyRewardCount,
   recordOfferTap,
+  referLine,
   type ClubPromoReady,
 } from '../../lib/clubPromoReady';
 import ReferralOwnerControls from './ReferralOwnerControls';
@@ -84,6 +86,8 @@ export default function ClubPromotions({
   const [data, setData] = useState<Loaded | null>(null);
   const [notice, setNotice] = useState('');
   const [claiming, setClaiming] = useState(false);
+  const [round, setRound] = useState(1);
+  const [ownerUnread, setOwnerUnread] = useState(false);
   const busy = useRef(false);
   const latest = useRef(0);
 
@@ -92,6 +96,7 @@ export default function ClubPromotions({
      verified answer. */
   const reload = useCallback(async () => {
     const request = ++latest.current;
+    setRound(request);
     const [ready, events] = await Promise.allSettled([
       readClubPromoReady(clubId, userId, { fresh: true }),
       freerolls(clubId),
@@ -153,6 +158,7 @@ export default function ClubPromotions({
   const ready = data?.ready ?? null;
   const referral = ready?.referral ?? null;
   const waiting = ready ? readyOffers(ready, IS_NATIVE_BUILD) : [];
+  const count = ready ? readyRewardCount(ready, IS_NATIVE_BUILD) : 0;
   const amount = chips(referral?.amount ?? 0);
 
   return (
@@ -164,7 +170,7 @@ export default function ClubPromotions({
           aria-busy={!data || undefined}
         >
           <h2 className="arena-section-title">
-            Ready For You {waiting.length > 0 && <small>{waiting.length}</small>}
+            Ready For You {count > 0 && <small>{count}</small>}
           </h2>
           {notice && <div role="status">{notice}</div>}
           {!data && <div role="status">Checking Available Rewards</div>}
@@ -199,7 +205,7 @@ export default function ClubPromotions({
             </a>
           )}
           {waiting.includes('verify_email') && (
-            <VerifyEmailOffer onSent={() => recordOfferTap(clubId, 'verify_email')} />
+            <VerifyEmailOffer onTap={() => recordOfferTap(clubId, 'verify_email')} />
           )}
         </section>
       )}
@@ -228,14 +234,7 @@ export default function ClubPromotions({
             }}
           >
             Refer A Friend
-            <small>
-              Get {amount} Chips When A New Friend Signs Up With Your Link, Verifies Their Phone And
-              Email, And Opens Club Arena On Their Own Device. Paid Automatically
-              {referral.playThrough
-                ? `, With A ${chips(referral.playThrough)}x Play Through In Fees.`
-                : '.'}{' '}
-              Up To {chips(referral.monthlyLimit)} Friends A Month.
-            </small>
+            <small>{referLine(referral)}</small>
           </button>
         )}
         {referral && <ReferralProgress referral={referral} />}
@@ -298,7 +297,7 @@ export default function ClubPromotions({
           Leaderboards
           <small>Compete In Club And Arena Rankings</small>
         </button>
-        {data?.partial && (
+        {(data?.partial || ownerUnread) && (
           <div className="club-offers-retry">
             Some Offers Could Not Be Checked
             <button type="button" onClick={() => void reload()}>
@@ -307,7 +306,7 @@ export default function ClubPromotions({
           </div>
         )}
       </section>
-      <ReferralOwnerControls onSaved={() => void reload()} />
+      <ReferralOwnerControls round={round} onRead={setOwnerUnread} onSaved={() => void reload()} />
     </>
   );
 }

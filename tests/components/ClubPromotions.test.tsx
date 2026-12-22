@@ -8,6 +8,9 @@ import {
   clearClubPromoReady,
   draftProblem,
   friendLine,
+  recordOfferTap,
+  referLine,
+  normaliseReferral,
 } from '../../src/lib/clubPromoReady';
 import { freerollLine, openFreeroll } from '../../src/utils/freerollOffer';
 
@@ -121,6 +124,31 @@ it('keeps the page on screen while it refreshes, and when the refresh fails', as
   expect(screen.getByText('Some Offers Could Not Be Checked')).toBeTruthy();
 });
 
+it('keeps each reward whose part the server could not read', async () => {
+  answers.fn_club_promo_ready = () => ({
+    data: { ...ready, welcome_spin: true, referral: { ...referral, claim: 'r1' } },
+  });
+  page();
+  expect(await screen.findByText('Free Diamond Spin')).toBeTruthy();
+  answers.fn_club_promo_ready = () => ({
+    data: { bankroll_challenge: true, failed: ['referral', 'wheel', 'profile'] },
+  });
+  await act(async () => mock.refresh?.());
+  expect(screen.getByText('Some Offers Could Not Be Checked')).toBeTruthy();
+  expect(screen.getByText('Free Diamond Spin')).toBeTruthy();
+  expect(screen.getByText('Claim 10 Chips')).toBeTruthy();
+});
+
+it('says when a reward is waiting on a limit or on the bankroll challenge', () => {
+  const line = (closed: string | null) =>
+    referLine(normaliseReferral({ ...referral, closed, paid_this_month: 20 })!);
+  expect(line(null)).toContain('Paid Automatically');
+  expect(line('monthly_limit')).toContain('Monthly Limit Reached');
+  expect(line('bankroll_challenge')).toContain('Paid After Your Bankroll Challenge Ends');
+  for (const closed of ['monthly_limit', 'bankroll_challenge'])
+    expect(line(closed)).not.toContain('Paid Automatically');
+});
+
 it('puts what can be taken now first and the retry last', async () => {
   answers.fn_club_promo_ready = () => ({
     data: { ...ready, verify_phone: true, bonus_spin: true, failed: ['wheel'] },
@@ -152,10 +180,10 @@ it('states the amount, the play through, the limit and that payment is automatic
   page(invite);
   const row = await screen.findByText('Refer A Friend');
   for (const words of [
-    'Get 10 Chips',
+    '10 Chips When They Join',
     'Paid Automatically',
     '4x Play Through',
-    '20 Friends A Month',
+    '0 Of 20 This Month',
   ])
     expect(row.textContent).toContain(words);
   fireEvent.click(row);
@@ -199,6 +227,10 @@ it('asks for the email link and reports a refusal in its own words', async () =>
   vi.stubGlobal('fetch', fetcher);
   page();
   fireEvent.click(await screen.findByText('Verify Your Email'));
+  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_offer_tap', {
+    p_club_id: 'club',
+    p_offer: 'verify_email',
+  });
   expect(await screen.findByText('Too Many Codes')).toBeTruthy();
   fireEvent.click(screen.getByText('Verify Your Email'));
   expect(await screen.findByText('Check d***@x.com And Tap The Link Inside')).toBeTruthy();
@@ -213,6 +245,9 @@ it('tells the inviter where each friend stands and why one did not count', () =>
   expect(friendLine(f('not_counted', 'shared_device'), null)).toContain('Same Device');
   expect(friendLine(f('earned'), 'weekly_budget')).toContain("This Week's Rewards Are Used Up");
   expect(friendLine(f('earned'), null)).toContain('Ready To Claim');
+  expect(friendLine(f('earned'), 'bankroll_challenge')).toContain('After Your Bankroll Challenge');
+  for (const reason of ['blocked', 'not_eligible'])
+    expect(friendLine(f('not_counted', reason), null)).not.toBe('Not Counted');
 });
 
 it('shows a freeroll with its start, prize and entries, and only open public ones', () => {
@@ -232,6 +267,11 @@ it('shows a freeroll with its start, prize and entries, and only open public one
   for (const words of ['Starts ', '500 Chip Prize Pool', '405 Players Entered'])
     expect(line).toContain(words);
   expect(freerollLine({ ...t, guaranteed_prize: 0 })).not.toContain('Prize');
+  const late = Date.parse('2026-12-22T02:35:00Z');
+  expect(freerollLine(t, late)).toContain('Starting Soon');
+  expect(freerollLine({ ...t, status: 'RUNNING' }, late)).toContain('Running Now, Entry Open');
+  expect(freerollLine(t, Date.parse('2026-12-01T01:00:00Z'))).toContain('Dec 2');
+  expect(freerollLine({ ...t, start_time: null })).toContain('Start Time To Be Announced');
   expect(openFreeroll(t)).toBe(true);
   for (const change of [
     { buy_in_fee: 1 },
@@ -258,6 +298,19 @@ it('counts on the lobby button exactly the rewards the page lists, and never a f
   expect(screen.getByText('View Offers And Bonuses')).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(1600));
   expect(screen.getByText('2 Rewards Ready')).toBeTruthy();
+  cleanup();
+  page();
+  const list = await screen.findByRole('region', { name: 'Ready For You' });
+  await waitFor(() =>
+    expect(within(list).getByRole('heading').textContent).toBe('Ready For You 2')
+  );
+  cleanup();
+  // A reward used from the page is gone from the lobby's next count.
+  answers.fn_club_promo_ready = () => ({ data: ready });
+  recordOfferTap('club', 'welcome_spin');
+  pill();
+  await act(() => vi.advanceTimersByTimeAsync(1600));
+  expect(screen.getByText('View Offers And Bonuses')).toBeTruthy();
   cleanup();
   clearClubPromoReady();
   answers.fn_club_promo_ready = () => ({ error: new Error('down') });
@@ -297,6 +350,9 @@ it('shows the controls to the owner only, and refuses a bad amount before sendin
   fireEvent.click(screen.getByText('Paused'));
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0][1]).toEqual({ p_changes: { enabled: false } });
+  // The switch does not throw away what the owner was typing.
+  await screen.findByText('Referral Reward Is Paused');
+  expect((amount as HTMLInputElement).value).toBe('5000');
   expect(
     draftProblem({ amount: '10', weekly_budget: '', inviter_monthly_limit: '5' })
   ).toBeTruthy();
@@ -311,4 +367,13 @@ it('says a refused claim was not paid, and calls only an unreadable answer uncon
     words: 'Reward Already Paid',
   });
   expect(claimNotice(null).words).toContain('Unconfirmed');
+});
+
+it('tells the owner when their controls could not be read, and reads them again', async () => {
+  answers.fn_ca_promo_referral_owner = () => ({ error: new Error('down') });
+  page();
+  expect(await screen.findByText('Some Offers Could Not Be Checked')).toBeTruthy();
+  answers.fn_ca_promo_referral_owner = () => ({ data: { allowed: false } });
+  fireEvent.click(screen.getByText('Try Again'));
+  await waitFor(() => expect(screen.queryByText('Some Offers Could Not Be Checked')).toBeNull());
 });

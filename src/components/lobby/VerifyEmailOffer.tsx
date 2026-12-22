@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase';
 
 /** Asks the site to mail this account its verification link. The link itself
  *  verifies the email, and the database pays any referral it completes. */
-export default function VerifyEmailOffer({ onSent }: { onSent: () => void }) {
+export default function VerifyEmailOffer({ onTap }: { onTap: () => void }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [message, setMessage] = useState('Finish Your Signup. We Will Email You A Link To Tap.');
   const live = useRef(true);
@@ -16,6 +16,7 @@ export default function VerifyEmailOffer({ onSent }: { onSent: () => void }) {
   async function send() {
     if (state === 'sending') return;
     setState('sending');
+    onTap();
     let sent = false;
     let words = 'The Email Could Not Be Sent. Please Try Again.';
     try {
@@ -41,7 +42,6 @@ export default function VerifyEmailOffer({ onSent }: { onSent: () => void }) {
     if (!live.current) return;
     setState(sent ? 'sent' : 'idle');
     setMessage(words);
-    if (sent) onSent();
   }
   return (
     <button type="button" disabled={state === 'sending'} onClick={() => void send()}>

@@ -43,7 +43,16 @@ const draftOf = (v: OwnerView): ReferralSettingsDraft => ({
 
 /** The Midway Union owner's switch, amount and limits for the referral reward,
  *  with what the offers on this page earned. The server decides who sees it. */
-export default function ReferralOwnerControls({ onSaved }: { onSaved: () => void }) {
+export default function ReferralOwnerControls({
+  round,
+  onRead,
+  onSaved,
+}: {
+  /** Moves with the page's own refresh, so Try Again re-reads this too. */
+  round: number;
+  onRead: (unread: boolean) => void;
+  onSaved: () => void;
+}) {
   const [view, setView] = useState<OwnerView | null>(null);
   const [draft, setDraft] = useState<ReferralSettingsDraft | null>(null);
   const [note, setNote] = useState('');
@@ -58,17 +67,27 @@ export default function ReferralOwnerControls({ onSaved }: { onSaved: () => void
   }, []);
   useEffect(() => {
     live.current = true;
-    call(null)
-      .then((answer) => {
-        if (!live.current || !answer) return;
-        setView(answer);
-        setDraft(draftOf(answer));
-      })
-      .catch(() => undefined);
     return () => {
       live.current = false;
     };
-  }, [call]);
+  }, []);
+  useEffect(() => {
+    let current = true;
+    call(null).then(
+      (answer) => {
+        if (!current) return;
+        onRead(false);
+        if (!answer) return;
+        setView(answer);
+        // What the owner is typing is theirs until they save it.
+        setDraft((typed) => typed ?? draftOf(answer));
+      },
+      () => current && onRead(true)
+    );
+    return () => {
+      current = false;
+    };
+  }, [call, onRead, round]);
   if (!view || !draft) return null;
 
   async function save(changes: Record<string, unknown>, done: string) {
@@ -80,7 +99,7 @@ export default function ReferralOwnerControls({ onSaved }: { onSaved: () => void
       if (!answer) throw new Error('Refused');
       if (!live.current) return;
       setView(answer);
-      setDraft(draftOf(answer));
+      if ('amount' in changes) setDraft(draftOf(answer));
       setNote(done);
       onSaved();
     } catch {
@@ -115,7 +134,7 @@ export default function ReferralOwnerControls({ onSaved }: { onSaved: () => void
         </div>
         <div className="arena-meter">
           <dt>Promo Wallet</dt>
-          <dd>{view.wallet === null ? '-' : chips(view.wallet)}</dd>
+          <dd>{view.wallet === null ? '-' : chips(Math.floor(view.wallet))}</dd>
         </div>
       </dl>
       <div className="arena-switch" role="group" aria-label="Referral Reward">

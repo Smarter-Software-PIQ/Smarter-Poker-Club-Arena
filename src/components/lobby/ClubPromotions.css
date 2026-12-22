@@ -132,6 +132,7 @@
     sans-serif;
 }
 .club-offers-owner dd {
+  overflow-wrap: anywhere;
   margin: 2px 0 0;
   color: #f1f5fc;
   font:

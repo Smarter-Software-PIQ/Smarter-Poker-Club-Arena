@@ -7,8 +7,8 @@
 -- function moves the chips, and every live event that can complete a referral
 -- calls it: opening the app (here) and the verification itself (the trigger
 -- installed in the daily window by the next migration). No schedule, no sweep:
--- a payment a freeze or a busy cashier refused is still "earned" and is paid by
--- the friend's next app open or the inviter's Claim.
+-- a payment something held back is still "earned" and is paid by the next app
+-- open of either of them, or by the inviter's Claim.
 --
 -- Also: owner controls (on/off, amount, weekly budget, per-inviter monthly
 -- limit), a status the inviter can read, one read behind the lobby count and
@@ -94,6 +94,13 @@ BEGIN
     reason := CASE a.block_reason WHEN 'same_phone' THEN 'shared_phone' WHEN 'same_device' THEN 'shared_device' ELSE 'blocked' END;
   ELSIF public.fn_ca_is_fixture_account(a.user_id) OR public.fn_ca_is_fixture_account(a.inviter_id) THEN
     reason := 'blocked';
+  ELSIF NOT EXISTS (SELECT 1 FROM public.union_clubs uc JOIN public.club_members cm ON cm.club_id = uc.club_id
+          WHERE uc.union_id = 'fade0000-0000-0000-0000-000000000001' AND uc.club_id = a.club_id
+            AND cm.user_id = a.inviter_id AND cm.status IN ('active', 'approved')
+            AND COALESCE(cm.role, 'player') <> 'admin') THEN
+    -- Outside Midway, or an inviter with no player wallet there: decided here,
+    -- so an invite that can never pay never stands in front of one that can.
+    reason := 'not_eligible';
   ELSIF a.status NOT IN ('signed_up', 'verified', 'joined')
      OR NOT EXISTS (SELECT 1 FROM public.referrals r WHERE r.referee_id = a.user_id AND r.referrer_id = a.inviter_id) THEN
     reason := 'another_inviter';
@@ -136,6 +143,12 @@ AS $fn$
     WHEN (SELECT count(*) FROM smarter_private.midway_referral_receipts r
            WHERE r.inviter_id = p_inviter_id
              AND r.paid_at >= date_trunc('month', now(), 'America/Chicago')) >= c.inviter_monthly_limit THEN 'monthly_limit'
+    -- The 25 To 1K run is organic chips only, and any other credit ends it
+    -- (Dan, 2026-12-02). A reward the inviter never asked for must not: it waits
+    -- until the run is over, or past the run's own 45 days.
+    WHEN EXISTS (SELECT 1 FROM public.ca_bankroll_challenge_entries e
+           WHERE e.user_id = p_inviter_id AND e.status = 'active'
+             AND e.started_at > now() - interval '45 days') THEN 'bankroll_challenge'
   END
   FROM (VALUES (1)) one LEFT JOIN smarter_private.midway_referral_campaign c ON c.singleton;
 $fn$;
@@ -168,11 +181,11 @@ BEGIN
   IF NOT FOUND THEN RETURN 'not_counted'; END IF;
   IF v.state = 'paid' THEN RETURN 'already_paid'; END IF;
   IF v.state <> 'earned' THEN RETURN v.state; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.union_clubs uc JOIN public.club_members cm ON cm.club_id = uc.club_id
-                  WHERE uc.union_id = v_union AND uc.club_id = v.club_id AND cm.user_id = v.inviter_id
-                    AND cm.status IN ('active', 'approved')) THEN
-    RETURN 'inviter_not_member';
-  END IF;
+  -- Every row the disbursement would wait on, taken here without waiting: its
+  -- own 5s lock_timeout replaces this function's, so it must find them held.
+  PERFORM 1 FROM public.clubs c WHERE c.id = v.club_id FOR KEY SHARE NOWAIT;
+  -- The settings cannot change between the limit check and the amount.
+  PERFORM 1 FROM smarter_private.midway_referral_campaign c WHERE c.singleton FOR SHARE NOWAIT;
   PERFORM 1 FROM public.club_members cm
    WHERE cm.club_id = v.club_id AND cm.user_id = v.inviter_id FOR UPDATE NOWAIT;
   v_closed := smarter_private.midway_referral_closed(v.inviter_id);
@@ -272,6 +285,32 @@ EXCEPTION WHEN OTHERS THEN
 END
 $fn$;
 
+-- The inviter opened the app: pay what a limit, a pause, a break, a busy
+-- cashier or their own challenge held back. Stops at the first refusal.
+CREATE FUNCTION smarter_private.midway_referral_settle_inviter(p_user_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $fn$
+DECLARE v_id uuid;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.club_invite_attributions a WHERE a.inviter_id = p_user_id)
+     OR smarter_private.midway_referral_closed(p_user_id) IS NOT NULL THEN RETURN; END IF;
+  FOR v_id IN
+    SELECT a.id FROM public.club_invite_attributions a
+      JOIN smarter_private.midway_referral_campaign c ON c.singleton AND a.claimed_at >= c.launched_at
+      JOIN public.profiles p ON p.id = a.user_id AND p.phone_verified
+      CROSS JOIN LATERAL smarter_private.midway_referral_verdict(a.id) x
+     WHERE a.inviter_id = p_user_id AND a.fresh_signup AND x.state = 'earned'
+       AND NOT EXISTS (SELECT 1 FROM smarter_private.midway_referral_receipts r WHERE r.referee_id = a.user_id)
+     ORDER BY a.claimed_at, a.id LIMIT 5
+  LOOP
+    EXIT WHEN smarter_private.midway_referral_try(v_id) <> 'paid';
+  END LOOP;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'referral reward check for inviter % failed: %', p_user_id, SQLERRM;
+END
+$fn$;
+
 -- The verification itself. Attached to profiles by the daily-window migration.
 CREATE FUNCTION smarter_private.midway_referral_on_verified()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -287,7 +326,8 @@ BEGIN
     BEGIN
       SELECT x.club_id INTO v_club FROM public.club_invite_attributions a
         CROSS JOIN LATERAL smarter_private.midway_referral_verdict(a.id) x
-       WHERE a.user_id = NEW.id AND x.state = 'waiting_email' ORDER BY a.claimed_at LIMIT 1;
+       WHERE a.user_id = NEW.id AND x.state = 'waiting_email'
+         AND smarter_private.midway_referral_closed(x.inviter_id) IS DISTINCT FROM 'paused' ORDER BY a.claimed_at LIMIT 1;
       IF v_club IS NOT NULL THEN
         INSERT INTO public.notifications(user_id, type, title, message, data, action_url)
         VALUES (NEW.id, 'bonus', 'One Step Left: Verify Your Email',
@@ -352,6 +392,7 @@ BEGIN
     WHERE s.last_seen < now() - interval '5 minutes';
 
   PERFORM smarter_private.midway_referral_settle_friend(v_uid);
+  PERFORM smarter_private.midway_referral_settle_inviter(v_uid);
 END;
 $function$;
 
@@ -460,7 +501,7 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object(
-    'offered', v_closed IS NULL OR v_closed = 'monthly_limit',
+    'offered', v_closed IS NULL OR v_closed IN ('monthly_limit', 'bankroll_challenge'),
     'closed', v_closed,
     'amount', v_set.amount,
     'play_through', v_multiplier,
@@ -595,6 +636,7 @@ REVOKE ALL ON FUNCTION smarter_private.midway_referral_closed(uuid) FROM PUBLIC,
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_try(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_inviter(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_on_attributed() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_on_verified() FROM PUBLIC, anon, authenticated, service_role;
 -- The replaced body keeps the grants it had.
@@ -641,6 +683,15 @@ END $probe$;
 DO $probe$
 BEGIN
   PERFORM smarter_private.midway_referral_settle_friend(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.midway_referral_settle_inviter
+DO $probe$
+BEGIN
+  PERFORM smarter_private.midway_referral_settle_inviter(gen_random_uuid());
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
