@@ -10,7 +10,7 @@ Finishing places, prizes and hand-for-hand read the database count and were not 
 
 - `recordedHudField.ts`: the count is the elimination sweep's own `status = 'playing'` count and nothing else. Nothing is published while entry is open or before the first read; the client then uses its own read.
 - Rosters supply only the chip total, only when they account for every recorded player, and now include players who have moved in and not been dealt in.
-- A changed count is pushed to watched tables at once.
+- A changed count is pushed to watched tables at once, and a display failure can never throw into the sweep that finishes and pays the event.
 - The engine marks its number `players_recorded`. The bar uses an engine number only with that mark (PR #13956, already live).
 
 **Why it was not caught.** The registry tests fed in a finished number; none built one from tables during a break.

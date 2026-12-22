@@ -6549,11 +6549,17 @@ export abstract class TournamentManagerBase {
 
   /**
    * The sweep read how many players are still in. The table bar shows exactly
-   * that number, and every watched table is told when it changes.
+   * that number, and every watched table is told when it changes. Display only:
+   * the sweep that calls this also finishes the event and pays it, so nothing
+   * here may throw into it.
    */
   protected noteRecordedPlaying(count: number | null, entryClosedAtRead: boolean): void {
-    if (!this.recordedHudField.noteRecordedPlaying(count, entryClosedAtRead)) return;
-    this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
+    try {
+      if (!this.recordedHudField?.noteRecordedPlaying(count, entryClosedAtRead)) return;
+      this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
+    } catch (error) {
+      reportError(error, 'Tournament.recorded_field_display_failed');
+    }
   }
 
   /** Late registration state is owned by fn_close_tournament_entry_window. */

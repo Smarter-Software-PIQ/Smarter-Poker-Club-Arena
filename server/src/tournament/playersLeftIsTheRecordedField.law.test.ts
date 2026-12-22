@@ -111,6 +111,16 @@ describe('players left is the recorded field', () => {
     expect(f.left()).toBe(134);
   });
 
+  it('never throws into the sweep that finishes and pays the event', () => {
+    const f = manager([{ seats: seats(0, 2) }]);
+    f.m.syncTournamentHudSnapshot = () => {
+      throw new Error('display failed');
+    };
+    expect(() => f.m.noteRecordedPlaying(1, true)).not.toThrow();
+    f.m.recordedHudField = undefined;
+    expect(() => f.m.noteRecordedPlaying(1, true)).not.toThrow();
+  });
+
   it('holds the chips of a player who has moved in but not yet been dealt in', () => {
     const seatArrivals = new SeatArrivalDisplay();
     seatArrivals.confirm({
