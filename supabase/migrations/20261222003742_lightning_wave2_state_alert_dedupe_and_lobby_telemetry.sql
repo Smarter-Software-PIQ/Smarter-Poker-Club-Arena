@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = '3cb86a453fcee2ba888f649a681efd3b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = '4d9611cbf1b3669e17bd68fbc7b9de88' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'aa706569864fa42ceb69a4473e69d597' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.game_id = '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid) OR (public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 19:00:00-06') = 24 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 13:00:00-06') = 18 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 06:30:00+00') = 9 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 07:30:00+00') = 0))
+-- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = '3cb86a453fcee2ba888f649a681efd3b' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = '55b3bb0015fb7fba0e4e9b9952e167cd' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'aa706569864fa42ceb69a4473e69d597' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND NOT has_function_privilege('anon', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_lightning_prime_time_alert_send(timestamp with time zone)', 'EXECUTE') AND (NOT EXISTS (SELECT 1 FROM public.cash_lightning_prime_time r WHERE r.enabled AND r.game_id = '57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid) OR (public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 19:00:00-06') = 24 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-12-21 13:00:00-06') = 18 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 06:30:00+00') = 9 AND public.fn_lightning_prime_time_target('57ca90e4-815e-4081-a5d2-1f10522d95c7'::uuid, '2026-11-01 07:30:00+00') = 0))
 -- 20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql
 -- Wave 2 Part 2 of Lightning Prime Time Hardening (2026-12-22):
 --   1. Weekend late-night schedule (weekend_ends_local on Fri/Sat Chicago
@@ -184,38 +184,39 @@ BEGIN
   IF jsonb_array_length(v_games) = 0 OR cardinality(v_unions) = 0 THEN
     INSERT INTO public.lightning_prime_time_alert_runs(alert_date, alert_slot, outcome, games)
     VALUES (v_date, v_slot, 'no_game_running', v_games);
-    RETURN jsonb_build_object('outcome', 'no_game_running', 'sent', 0,
-                              'alert_date', v_date, 'slot', v_slot, 'games', v_games);
+    RETURN jsonb_build_object('outcome', 'no_game_running', 'sent', 0, 'alert_date', v_date, 'slot', v_slot);
   END IF;
 
-  v_title := CASE WHEN v_slot = 'evening'
-                  THEN 'Lightning Peak Action Is Live'
-                  ELSE 'Lightning Prime Time Is Live' END;
-  v_single_game_id := CASE WHEN jsonb_array_length(v_games) = 1
-                           THEN v_games -> 0 ->> 'game_id'
-                           ELSE NULL END;
+  v_title := CASE WHEN v_slot = 'evening' THEN 'Lightning Peak Is Live' ELSE 'Lightning Prime Time Is Live' END;
+  v_single_game_id := CASE WHEN jsonb_array_length(v_games) = 1 THEN v_games -> 0 ->> 'game_id' ELSE NULL END;
 
   WITH called AS (
-    INSERT INTO public.lightning_prime_time_alerts(alert_date, alert_slot, user_id, club_id, games)
-    SELECT v_date, v_slot, r.user_id, r.club_id, v_games
+    INSERT INTO public.lightning_prime_time_alerts(user_id, alert_date, alert_slot, club_id)
+    SELECT r.user_id, v_date, v_slot, r.club_id
       FROM public.fn_lightning_prime_time_alert_recipients_for_slot(v_date, v_unions, v_slot) r
-    ON CONFLICT (alert_date, alert_slot, user_id) DO NOTHING
+    ON CONFLICT (user_id, alert_date, alert_slot) DO NOTHING
     RETURNING user_id, club_id
-  ),
-  inserted AS (
-    INSERT INTO public.notifications(user_id, club_id, type, title, message, action_url, data)
-    SELECT c.user_id, c.club_id, 'venue_alert',
-           v_title,
-           v_message || '.',
+  ), noticed AS (
+    INSERT INTO public.notifications(user_id, type, title, message, link, action_url,
+                                     read, is_read, data)
+    SELECT c.user_id, 'venue_alert', v_title,
+           v_message || '. Tap To Join.',
            CASE WHEN v_single_game_id IS NOT NULL
                 THEN '/hub/club-arena/lightning/' || v_single_game_id || '?join=1'
                 ELSE '/hub/club-arena/clubs/' || c.club_id::text || '?lightning=1' END,
-           jsonb_build_object('kind', 'lightning_prime_time', 'alert_date', v_date,
-                              'slot', v_slot, 'games', v_games)
+           CASE WHEN v_single_game_id IS NOT NULL
+                THEN '/hub/club-arena/lightning/' || v_single_game_id || '?join=1'
+                ELSE '/hub/club-arena/clubs/' || c.club_id::text || '?lightning=1' END,
+           false, false,
+           jsonb_build_object('source', 'lightning_prime_time',
+                              'alert_date', v_date::text,
+                              'alert_slot', v_slot,
+                              'club_id', c.club_id,
+                              'games', v_games)
       FROM called c
-    RETURNING id
+    RETURNING 1
   )
-  SELECT count(*)::integer INTO v_sent FROM inserted;
+  SELECT count(*) INTO v_sent FROM called;
 
   -- WAVE 2 FIX (20261222003742): dedupe whenever any 'sent' row already
   -- exists for this (alert_date, alert_slot), including sent=0 runs, so
@@ -232,7 +233,6 @@ BEGIN
 
   INSERT INTO public.lightning_prime_time_alert_runs(alert_date, alert_slot, outcome, sent, games)
   VALUES (v_date, v_slot, 'sent', v_sent, v_games);
-
   RETURN jsonb_build_object('outcome', 'sent', 'sent', v_sent,
                             'alert_date', v_date, 'slot', v_slot, 'games', v_games);
 END;
