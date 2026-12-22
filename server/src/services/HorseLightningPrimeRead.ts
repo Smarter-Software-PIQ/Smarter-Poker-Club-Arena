@@ -7,7 +7,10 @@
  */
 import { supabase } from './supabase.js';
 import { LightningPrimeRuleRead } from './HorseLightningHandoff.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 
-export const lightningPrimeRuleRead = new LightningPrimeRuleRead(() =>
-  supabase.rpc('fn_lightning_prime_time_targets')
+export const lightningPrimeRuleRead = new LightningPrimeRuleRead(
+  () => supabase.rpc('fn_lightning_prime_time_targets'),
+  Date.now,
+  (rpc, now) => readLightningPrimeRulesCoalesced(supabase, rpc, now)
 );

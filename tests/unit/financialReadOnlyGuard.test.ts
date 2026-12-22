@@ -92,6 +92,7 @@ describe('financial read-only request classification', () => {
     'fn_platform_capabilities',
     'fn_club_display_labeled_additions',
     'fn_batch_union_realtime_active_counts',
+    'fn_lightning_prime_time_lobby',
   ])('forwards the reviewed %s read but refuses lookalikes and write methods', async (name) => {
     const harness = pageHarness();
     const guard = await installFinancialReadOnlyGuard(harness.page, {

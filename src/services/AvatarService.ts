@@ -16,6 +16,7 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { reportError, reportWarning } from '../utils/errorReporter';
 import {
   getAvatarWithFallback,
@@ -625,6 +626,7 @@ class AvatarServiceClass {
           reportError(profileError, 'AvatarService.Profile_update_failed');
           return false;
         }
+        invalidateOwnProfileCache(userId);
 
         // Also upsert into user_avatars for history tracking and Hub parity.
         // Standard library presets (/avatars/table/(free|vip)_<slug>@2x.webp)
@@ -932,6 +934,7 @@ class AvatarServiceClass {
             reason: profileError.code === '23514' ? 'not-owned' : 'write-failed',
           };
         }
+        invalidateOwnProfileCache(userId);
 
         const { error: mirrorError } = await supabase
           .from('user_avatars')

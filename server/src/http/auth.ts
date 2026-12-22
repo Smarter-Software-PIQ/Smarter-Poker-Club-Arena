@@ -31,7 +31,15 @@
 
 import type { IncomingMessage } from 'http';
 import { supabase } from '../services/supabase.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
+
+const callPlayerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 import { noteRefusedCredential, requestAddress } from '../security/decoyCredentials.js';
 import { failedTokenGuard } from './failedTokenGuard.js';
 
@@ -86,7 +94,7 @@ export async function authenticateRequest(
   const cached = authCache.get(token);
   const now = Date.now();
   if (cached && cached.expiresAt > now) {
-    const verdict = await playerSessionVerdict(cached.userId, token);
+    const verdict = await callPlayerSessionVerdict(cached.userId, token);
     return verdict === 'alive' ? { userId: cached.userId } : null;
   }
 
@@ -96,7 +104,7 @@ export async function authenticateRequest(
   if (existing) {
     const identity = await existing;
     if (typeof identity === 'string') return null;
-    return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
+    return (await callPlayerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
   }
 
   // An address past its cap of refused tokens for this minute gets the refusal without the round trip,
@@ -117,7 +125,13 @@ export async function authenticateRequest(
   });
   inFlight.set(token, p);
   const check = await p;
-  if (check === 'refused') failedTokenGuard.noteRefusal(address);
+  if (check === 'refused') {
+    failedTokenGuard.noteRefusal(address);
+    if (cached?.userId) {
+      authCache.delete(token);
+      evictSessionVerdictCache(cached.userId);
+    }
+  }
   const identity = typeof check === 'string' ? null : check;
   if (!identity) {
     // A refused bearer may be a planted decoy (security/decoyCredentials.ts):
@@ -129,7 +143,7 @@ export async function authenticateRequest(
     });
     return null;
   }
-  return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
+  return (await callPlayerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
 }
 
 // Periodic cleanup of the auth cache — keeps memory bounded under churn.

@@ -85,7 +85,7 @@ describe('the engine applies it to every turn clock', () => {
 
   it('the ordinary turn arm adds the measured lag to the clock and to the grace', () => {
     expect(live).toMatch(
-      /this\.turnLagMs = this\.seatLatency\.oneWayLagMs\(player\.user_id\);\s*this\.startTurnTimer\(\s*player\.user_id,\s*seat,\s*effectiveActionTime \+ this\.turnLagMs \/ 1000,\s*'primary',\s*2000 \+ 2 \* this\.turnLagMs\s*\)/
+      /this\.turnLagMs = this\.seatLatency\.oneWayLagMs\(player\.user_id\);\s*this\.startTurnTimer\(\s*player\.user_id,\s*seat,\s*effectiveActionTime \+ \(this\.turnLagMs \+ this\.unshownDealMs\(\)\) \/ 1000,\s*'primary',\s*2000 \+ 2 \* this\.turnLagMs\s*\)/
     );
   });
 

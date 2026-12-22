@@ -493,10 +493,8 @@ export default function SettingsPage() {
       return;
     }
     let mounted = true;
-    supabase
-      .from('profiles')
+    ownProfile(authUser.id)
       .select('is_vip, vip_tier, vip_expires_at')
-      .eq('id', authUser.id)
       .maybeSingle()
       .then(({ data, error }) => {
         if (error) {
@@ -540,7 +538,7 @@ export default function SettingsPage() {
       !hasChangesRef.current &&
       !readTableSettingIntent(ownerId, 'account-form');
     Promise.all([
-      supabase.from('profiles').select('settings').eq('id', ownerId).maybeSingle(),
+      ownProfile(ownerId).select('settings').maybeSingle(),
       supabase
         .from('user_notification_preferences')
         .select('tournament_reminders, friend_activity, club_updates')
