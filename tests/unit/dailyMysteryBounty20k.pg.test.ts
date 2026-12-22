@@ -26,6 +26,10 @@ const MIG_SATS = readFileSync(
   'utf8'
 );
 
+const INCREASE = readFileSync(
+  join(ROOT, 'supabase/migrations/20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql'),
+  'utf8'
+);
 const NIGHTLY = '099ac5a4-c866-4acb-917c-31337bf468b1';
 const SUNDAY = readFileSync(
   join(ROOT, 'supabase/migrations/20261220142805_nightly_35k_runs_on_sundays.sql'),
@@ -204,7 +208,27 @@ function bootstrap(db: string, withRows: boolean) {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
     END $r$;
-    CREATE TABLE public.tournaments (id uuid PRIMARY KEY, schedule_id uuid, start_time timestamptz);
+    CREATE TABLE public.tournaments (
+      id uuid PRIMARY KEY, schedule_id uuid, start_time timestamptz, union_id uuid, name text,
+      guaranteed_prize numeric, status text, started_at timestamptz, prize_pool_finalized boolean,
+      current_players integer, satellite_target_id uuid, updated_at timestamptz
+    );
+    CREATE FUNCTION public.fn_ca_owner_nightly_35k_admitted(p_old public.tournaments, p_new public.tournaments)
+      RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    CREATE FUNCTION public.fn_ca_owner_nightly_20k_admitted(p_old public.tournaments, p_new public.tournaments)
+      RETURNS boolean LANGUAGE sql STABLE AS $$
+        SELECT false OR public.fn_ca_owner_nightly_35k_admitted(p_old, p_new)
+      $$;
+    CREATE FUNCTION public.registrations_are_protected() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF OLD.current_players > 0 AND NEW.guaranteed_prize IS DISTINCT FROM OLD.guaranteed_prize
+         AND NOT coalesce(public.fn_ca_owner_nightly_20k_admitted(OLD, NEW), false) THEN
+        RAISE EXCEPTION 'registered guarantee is locked';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER registrations_are_protected BEFORE UPDATE ON public.tournaments
+      FOR EACH ROW EXECUTE FUNCTION public.registrations_are_protected();
     CREATE TABLE public.tournament_schedules (
       id uuid PRIMARY KEY, club_id uuid NOT NULL, union_id uuid, name text NOT NULL,
       active boolean NOT NULL DEFAULT true, time_zone text, description text,
@@ -444,6 +468,66 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
     expect(again.out).toContain('NIGHTLY_35K_PREIMAGE_CHANGED');
   });
 
+  it('raises the posted and recurring guarantees while preserving entries and feeder destinations', () => {
+    const registered = 'd80e43f6-e0c2-4621-b462-a9f83c01dc40';
+    const future = 'cf3131a9-ff5e-4f35-b384-0eedc4f7b5bc';
+    const started = '47835b26-b42b-4063-8f84-52fbab87dca7';
+    const previousName = '100 Chip Mystery Bounty - 20K GTD (NLH)';
+    const feeder = uuid(477);
+    ok(
+      'board',
+      `
+      INSERT INTO public.tournaments
+        (id, schedule_id, union_id, name, guaranteed_prize, status, start_time, started_at, current_players, satellite_target_id)
+      VALUES
+        ('${registered}', '${NEW_ID}', '${UNION}', '${previousName}', 20000, 'REGISTERING', now() + interval '1 day', NULL, 82, NULL),
+        ('${future}', '${NEW_ID}', '${UNION}', '${previousName}', 20000, 'REGISTERING', now() + interval '2 days', NULL, 0, NULL),
+        ('${started}', '${NEW_ID}', '${UNION}', '${previousName}', 20000, 'RUNNING', now(), now(), 42, NULL),
+        ('${feeder}', NULL, '${UNION}', 'Satellite Into 100 Chip Mystery Bounty (NLH)', 0, 'REGISTERING', now(), NULL, 0, '${registered}');
+    `
+    );
+    expect(
+      psql('board', `UPDATE public.tournaments SET guaranteed_prize=40000 WHERE id='${registered}'`)
+        .out
+    ).toContain('registered guarantee is locked');
+
+    const board =
+      "SELECT jsonb_object_agg(id, to_jsonb(s) - 'updated_at') FROM tournament_schedules s";
+    const expected = JSON.parse(ok('board', board));
+    const series = expected[NEW_ID];
+    series.name =
+      series.config.name =
+      series.config.midwayWeeklyTerms.name =
+        '100 Chip Mystery Bounty (NLH)';
+    series.config.guaranteedPrize = series.config.midwayWeeklyTerms.guaranteed_prize = 40000;
+    for (const row of Object.values(expected) as (typeof series)[]) {
+      if (row.config.satelliteTargetName === previousName)
+        row.config.satelliteTargetName = series.name;
+    }
+
+    for (const db of ['empty_board', 'board']) ok(db, INCREASE);
+    expect(JSON.parse(ok('board', board))).toEqual(expected);
+    expect(
+      ok(
+        'board',
+        `SELECT guaranteed_prize || ':' || current_players FROM tournaments WHERE id='${registered}'`
+      )
+    ).toBe('40000:82');
+    expect(ok('board', `SELECT guaranteed_prize FROM tournaments WHERE id='${future}'`)).toBe(
+      '40000'
+    );
+    expect(ok('board', `SELECT guaranteed_prize FROM tournaments WHERE id='${started}'`)).toBe(
+      '20000'
+    );
+    expect(ok('board', `SELECT satellite_target_id FROM tournaments WHERE id='${feeder}'`)).toBe(
+      registered
+    );
+    expect(
+      psql('board', `UPDATE public.tournaments SET guaranteed_prize=41000 WHERE id='${registered}'`)
+        .out
+    ).toContain('registered guarantee is locked');
+  });
+
   it('the satellites refuse to install before the event they feed', () => {
     const r = psql('posted', MIG_SATS);
     expect(r.status).not.toBe(0);
@@ -453,7 +537,7 @@ describe.skipIf(!bin)('the daily 100 chip mystery bounty, 9:00 PM, 20K (native P
   it('refuses when a Monday Knockout is already posted at the old time, and leaves the board alone', () => {
     ok(
       'posted',
-      `INSERT INTO public.tournaments VALUES (gen_random_uuid(), '${KNOCKOUT}', now() + interval '1 day')`
+      `INSERT INTO public.tournaments (id, schedule_id, start_time) VALUES (gen_random_uuid(), '${KNOCKOUT}', now() + interval '1 day')`
     );
     const r = psql('posted', MIG);
     expect(r.status).not.toBe(0);
