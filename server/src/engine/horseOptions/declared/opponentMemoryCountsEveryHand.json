@@ -99,7 +99,6 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/services/HorseEveryHandBoot.ts": "the default-off load of the hands no person was dealt into (adapt26, 2026-12-22, opponentMemoryCountsEveryHand): what the Hold'em cash bet record and the style reference are filled from",
     "src/engine/horseDecision/everyHandMemoryArming.ts": "when that load runs (opponentMemoryCountsEveryHand): only while the option is switched on"
   },
   "secondLookIsNotLive": {

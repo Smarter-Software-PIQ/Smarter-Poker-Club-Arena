@@ -130,12 +130,14 @@
             "omaha_bet_read_lifetime_changed",
             "omaha_people_tables_per_player_changed",
             "omaha_facing_bet_tables_per_player_changed",
+            "opponent_memory_every_hand_changed",
             "omaha_bettor_record_changed"
           ],
           "options": [
             "omahaBetReadIsLifetime",
             "omahaPeopleTablesArePerPlayer",
             "omahaFacingBetTablesArePerPlayer",
+            "opponentMemoryCountsEveryHand",
             "omahaBettorRecordCoversRaisesAndEveryHand"
           ]
         }
@@ -495,6 +497,7 @@
         "omahaBetReadIsLifetime",
         "omahaPeopleTablesArePerPlayer",
         "omahaFacingBetTablesArePerPlayer",
+        "opponentMemoryCountsEveryHand",
         "omahaBettorRecordCoversRaisesAndEveryHand"
       ],
       "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
