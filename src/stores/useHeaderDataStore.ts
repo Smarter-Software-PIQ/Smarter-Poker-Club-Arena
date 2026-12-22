@@ -25,6 +25,7 @@
 
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { ownProfile } from '../lib/ownProfile';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
@@ -504,12 +505,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       const startedAtRevision = appearanceRevision;
       const deadline = setTimeout(() => request.abort(), 15_000);
       try {
-        const { data, error } = await supabase
-          .from('profiles')
+        const { data, error } = await ownProfile(userId, { fresh: true })
           .select(
             'avatar_url, arena_avatar_url, use_avatar_as_profile_pic, is_vip, vip_expires_at, equipped_frame, equipped_aura'
           )
-          .eq('id', userId)
           .abortSignal(request.signal)
           .maybeSingle();
         if (get().refreshAppearance !== refreshAppearance) return;
@@ -568,12 +567,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
           const retryAppearanceRevision = appearanceRevision;
           const retryNotifRevision = notifMutationRevision;
           const [pR, nR, mR] = await Promise.all([
-            supabase
-              .from('profiles')
+            ownProfile(userId)
               .select(
                 'avatar_url, arena_avatar_url, use_avatar_as_profile_pic, is_vip, vip_expires_at, equipped_frame, equipped_aura'
               )
-              .eq('id', userId)
               .maybeSingle(),
             queryUnreadNotifications(),
             fetchMessengerUnreadCount(),
@@ -621,12 +618,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       try {
         // Parallel fetch: avatar + notification count + message count
         const [profileResult, notifResult, msgResult] = await Promise.all([
-          supabase
-            .from('profiles')
+          ownProfile(userId)
             .select(
               'avatar_url, arena_avatar_url, use_avatar_as_profile_pic, is_vip, vip_expires_at, equipped_frame, equipped_aura'
             )
-            .eq('id', userId)
             .maybeSingle(),
           queryUnreadNotifications(),
           fetchMessengerUnreadCount(),

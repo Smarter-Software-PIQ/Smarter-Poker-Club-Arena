@@ -228,22 +228,22 @@ describe('enrollDevice', () => {
 
       // Not subscribed yet: the read is the only path, every 2.5 s.
       queryMock.mockClear();
-      vi.advanceTimersByTime(5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
       expect(queryMock).toHaveBeenCalledTimes(2);
 
       // Subscribed: one read to close the join gap, then only the 30 s net.
       queryMock.mockClear();
       pairingStatus('SUBSCRIBED');
       expect(queryMock).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(29_999);
+      await vi.advanceTimersByTimeAsync(29_999);
       expect(queryMock).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
       expect(queryMock).toHaveBeenCalledTimes(2);
 
       // Dropped: the fast cadence is back at once.
       queryMock.mockClear();
       pairingStatus('CHANNEL_ERROR');
-      vi.advanceTimersByTime(2_500);
+      await vi.advanceTimersByTimeAsync(2_500);
       expect(queryMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();

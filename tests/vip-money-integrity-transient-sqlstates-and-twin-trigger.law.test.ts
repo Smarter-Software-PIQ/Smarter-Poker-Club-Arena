@@ -41,6 +41,7 @@ const REGISTRY_PATH = join(
   'alert-producer-resolution.json'
 );
 const LAW_CUTOFF = '20261221000000';
+const ESTATE_MONEY_SUBXACT_CUTOFF = '20261221203010';
 
 const VIP_PROFILE_FIRST_FUNCTIONS = new Set([
   'public.fn_sp_settle_vip_paid_invoice',
@@ -48,13 +49,28 @@ const VIP_PROFILE_FIRST_FUNCTIONS = new Set([
   'public.fn_sp_vip_renewal_promo_award',
   'public.fn_sp_vip_signup_promo_claim_chips',
   'public.fn_sp_vip_promo_payment_reversed',
+  'public.fn_claim_kings_club_ad_offer',
+  'public.fn_claim_club_invite_chip_offers',
+  'public.settle_diamond_card_purchase_atomic',
+  'public.fn_diamond_purchase_refund',
+  'public.redeem_vip_gift_atomic',
+  'public.settle_vip_lifetime_card_purchase_atomic',
+  'public.reconcile_vip_lifetime_card_reversal_atomic',
 ]);
 
 const PROMO_DISBURSE_FUNCTIONS = new Set([
   'public.fn_ca_signup_bonus',
   'public.fn_sp_grant_promo_signup_chips',
   'public.fn_sp_vip_renewal_promo_award',
+  'public.fn_claim_kings_club_ad_offer',
+  'public.fn_claim_club_invite_chip_offers',
+  'public.settle_diamond_card_purchase_atomic',
+  'public.fn_diamond_purchase_refund',
+  'public.fn_iap_settle_event',
 ]);
+
+const MONEY_LEDGER_BODY_MARKER =
+  /\b(?:chip_ledger|diamond_transactions|diamond_purchases|diamond_purchase_lots|vip_subscriptions|vip_signup_promo_awards|vip_renewal_promo_awards|fn_promo_disburse|fn_ca_mint|award_diamonds_v2|add_diamonds_to_balance)\b/i;
 
 const REQUIRED_TRANSIENT_SQLSTATES = ['40P01', '40001', '55P03', '57014'] as const;
 
@@ -75,25 +91,54 @@ export function extractFunctionBodies(sql: string): Array<{ name: string; body: 
 
 export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
   fnName: string,
-  body: string
+  body: string,
+  { includeEstateMoneyMutators = true }: { includeEstateMoneyMutators?: boolean } = {}
 ): boolean {
   const catchesWhenOthers = /EXCEPTION\s+WHEN\s+OTHERS\s+THEN/i.test(body);
   if (!catchesWhenOthers) return false;
   const writesCriticalFinancialAlert =
     /INSERT\s+INTO\s+public\.financial_alerts\b/i.test(body) && /'critical'/i.test(body);
   const isPromoDisburseProducer = PROMO_DISBURSE_FUNCTIONS.has(fnName.toLowerCase());
-  if (!writesCriticalFinancialAlert && !isPromoDisburseProducer) return false;
-  return !REQUIRED_TRANSIENT_SQLSTATES.every((code) => body.includes(`'${code}'`));
+  const isMoneyLedgerMutator = includeEstateMoneyMutators && MONEY_LEDGER_BODY_MARKER.test(body);
+  if (!writesCriticalFinancialAlert && !isPromoDisburseProducer && !isMoneyLedgerMutator) {
+    return false;
+  }
+  const parts = body.split(/\bEXCEPTION\b/i);
+  for (let i = 1; i < parts.length; i++) {
+    const rawBlock = parts[i];
+    const prevSegment = parts[i - 1];
+    const tryBody = prevSegment.split(/\bBEGIN\b/i).at(-1) ?? prevSegment;
+    const handler = rawBlock.split(/\bEND\s*;/i)[0];
+    if (!/\bWHEN\s+OTHERS\s+THEN\b/i.test(handler)) continue;
+    const whenOthersBody = handler.split(/\bWHEN\s+OTHERS\s+THEN\b/i)[1];
+    if (
+      /^\s*(?:PERFORM\s+(?:pg_catalog\.)?set_config\([^;]+;\s*)*RAISE\s*;\s*$/i.test(whenOthersBody)
+    )
+      continue;
+    // Best-effort UI notification subtransactions (`PERFORM public.fn_raise_notification(...)`)
+    // that do not touch money/ledger objects or file critical financial_alerts are non-financial.
+    const isBestEffortNotificationBlock =
+      /\bfn_raise_notification\b/i.test(tryBody) &&
+      !MONEY_LEDGER_BODY_MARKER.test(tryBody) &&
+      !/INSERT\s+INTO\s+public\.financial_alerts\b/i.test(`${tryBody}\n${whenOthersBody}`);
+    if (isBestEffortNotificationBlock) continue;
+    if (!REQUIRED_TRANSIENT_SQLSTATES.every((code) => whenOthersBody.includes(`'${code}'`))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: string): boolean {
   const normalized = fnName.toLowerCase();
   if (!VIP_PROFILE_FIRST_FUNCTIONS.has(normalized)) return false;
-  const profileLockIdx = body.search(
+  // Strip DECLARE section (%ROWTYPE variable declarations) before checking executable lock order.
+  const execBody = body.replace(/^[\s\S]*?\bBEGIN\b/i, '');
+  const profileLockIdx = execBody.search(
     /FROM\s+public\.profiles\b[\s\S]{0,120}?FOR\s+(?:NO\s+KEY\s+)?UPDATE/i
   );
   if (profileLockIdx === -1) return true;
-  const advisoryIdx = body.indexOf('vip-paid-invoice:');
+  const advisoryIdx = execBody.indexOf('vip-paid-invoice:');
   if (advisoryIdx !== -1 && advisoryIdx < profileLockIdx) return true;
   if (normalized !== 'public.fn_sp_vip_promo_payment_reversed') {
     for (const target of [
@@ -102,7 +147,7 @@ export function vipFunctionViolatesProfileFirstLockOrder(fnName: string, body: s
       'public.vip_renewal_promo_awards',
       'fn_club_membership_lock',
     ]) {
-      const idx = body.indexOf(target);
+      const idx = execBody.indexOf(target);
       if (idx !== -1 && idx < profileLockIdx) return true;
     }
   }
@@ -149,6 +194,7 @@ describe('VIP money-integrity transient SQLSTATE, lock-order, and resolved-twin 
       expect(Boolean(registry[src].via), `${src} must declare its resolver via`).toBe(true);
     }
     expect(registry['worldhub.stripe-webhook'].via).toContain('vip_resolve_paid_invoice_alert');
+    expect(registry['worldhub.stripe-webhook'].via).toContain('resolve_paid_stripe_checkout_alert');
   });
 
   it('FAIL-BEFORE proof: catches the exact pre-fix transient-swallowing, lock-order, and trigger-filter defects', () => {
@@ -242,7 +288,11 @@ describe('VIP money-integrity transient SQLSTATE, lock-order, and resolved-twin 
         );
       }
       for (const fn of extractFunctionBodies(sql)) {
-        if (functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(fn.name, fn.body)) {
+        if (
+          functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(fn.name, fn.body, {
+            includeEstateMoneyMutators: file >= ESTATE_MONEY_SUBXACT_CUTOFF,
+          })
+        ) {
           violations.push(
             `${file} (${fn.name}): catches WHEN OTHERS without propagating transient SQLSTATEs (40P01, 40001, 55P03, 57014)`
           );
