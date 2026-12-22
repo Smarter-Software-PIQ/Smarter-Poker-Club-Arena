@@ -12,6 +12,7 @@
  * what loose people show in that role (less the shown-only bias) beats the exact price by MARGIN, else a fold. Every other node is left alone:
  *  - a tight jammer, a thin record, no record: the bars as they are (Horses' own jams are far stronger; AQo has 0.33
  *    against them, 0.55 against loose people);
+ *  - Lightning, where a minimum VPIP makes everybody look loose;
  *  - a 5-bet or later, a heads-up table, another player still in the pot: not measured.
  * Looseness is his PUBLIC VPIP from the stored floor-wide profile the decision carries on every worker, never the deciding
  * Horse's own view (a median of 4 hands). Nothing here reads who he is. Pure: no clock, no draw, no I/O.
@@ -64,7 +65,13 @@ export type CashPreflopAllInVerdict =
   /** The node is this rule's (last to act against one all-in player) but it stands down, and why. */
   | {
       readonly kind: 'stands_down';
-      readonly why: 'heads_up' | 'late_role' | 'thin_record' | 'not_loose' | 'unpriced';
+      readonly why:
+        | 'lightning'
+        | 'heads_up'
+        | 'late_role'
+        | 'thin_record'
+        | 'not_loose'
+        | 'unpriced';
     };
 
 /** The looseness the option reads, or null on fewer than 20 straight hands of evidence. */
@@ -120,6 +127,8 @@ export function cashPreflopAllInVerdict(
   if (raises === 0 || last !== jammer.seat) return null;
   const stand = (why: Extract<CashPreflopAllInVerdict, { kind: 'stands_down' }>['why']) =>
     ({ kind: 'stands_down', why }) as const;
+  // Lightning holds the Horses to a minimum VPIP (they read 0.38 to 0.41 there): VPIP is no sign of a loose player
+  if (gs.publicMemoryDomain?.speed === 'lightning') return stand('lightning');
   if (dealt < 3) return stand('heads_up');
   if (raises > 3) return stand('late_role');
   const role: CashJamRole = raises === 1 ? 'open' : raises === 2 ? 'rejam' : 'over3';

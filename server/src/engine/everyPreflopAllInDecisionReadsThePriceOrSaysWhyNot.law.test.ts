@@ -40,7 +40,7 @@ const CASH = 'holdemCashPreflopAllInCallIsPriced';
 const TOURNAMENT = 'holdemTournamentAllInCallIsPriced';
 const ROLES = ['open', 'rejam', 'over3', 'fiveBet'] as const;
 const WHO = ['alone', 'behind', 'another_in'] as const;
-const CASH_TABLES = ['ring_loose', 'ring_other', 'heads_up'] as const;
+const CASH_TABLES = ['ring_loose', 'ring_other', 'heads_up', 'lightning'] as const;
 const DEPTHS = ['to_25bb', 'deeper'] as const;
 type Entry = { pricedBy: string } | { notPriced: string };
 
@@ -48,6 +48,8 @@ const NOT_LOOSE =
   "a tight, thin or unknown player: his range is far stronger (AQo 0.33 against Horses' own all-ins), and a loose price there loses";
 const HEADS_UP =
   "a heads-up table: Horses' own heads-up VPIP is above the loose line and 13 people's all-ins are too few";
+const LIGHTNING =
+  'Lightning holds the Horses to a minimum VPIP, so a public VPIP there does not mark a loose player';
 const BEHIND =
   'a player still to act can re-price the call; his calling range is not measured in cash';
 const ANOTHER =
@@ -61,6 +63,7 @@ function entryOf(key: string): Entry | undefined {
   const [format, a, role, who] = key.split('|');
   if (format === 'cash') {
     if (a === 'heads_up') return who === 'alone' ? { notPriced: HEADS_UP } : undefined;
+    if (a === 'lightning') return { notPriced: LIGHTNING };
     if (who === 'behind') return { notPriced: BEHIND };
     if (who === 'another_in') return { notPriced: ANOTHER };
     if (role === 'fiveBet') return { notPriced: FIVE_BET };
@@ -102,6 +105,10 @@ function cashAnswer(key: string, on: boolean, deadBB: number, hero = 'AhTh') {
     ...(who === 'another_in' ? { third: 'called' as const } : {}),
   };
   const { gs, player } = cashJamSpot(spot);
+  if (table === 'lightning')
+    Object.assign(gs, {
+      publicMemoryDomain: { version: 1, speed: 'lightning', ante: 'big_blind' },
+    });
   HorseMind.reset();
   if (table !== 'ring_other')
     setPublicVpip([{ size: table === 'heads_up' ? 'hu' : 'full', hands: 200, vpip: 0.6 }]);
@@ -168,7 +175,7 @@ function tournamentVerdict(key: string) {
 
 describe('LAW: a preflop decision facing an all-in reads the price or says why not', () => {
   it('A: every kind of node has an entry, and only those', () => {
-    expect(KEYS.length).toBe(2 * 4 * 3 + 4 + 2 * 4 * 3);
+    expect(KEYS.length).toBe(3 * 4 * 3 + 4 + 2 * 4 * 3);
     expect(KEYS.filter((k) => entryOf(k) === undefined)).toEqual([]);
     for (const k of KEYS) {
       const e = entryOf(k)!;

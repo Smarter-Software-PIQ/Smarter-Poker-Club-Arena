@@ -15946,7 +15946,7 @@ function holdemOpenerReraiseFinal(
 
 /**
  * holdemCashPreflopAllInCallIsPriced (default OFF; HorseHoldemCashPreflopAllInCall; cashjam24, 2026-12-22): the LAST step
- * of the decision, after every rule and arbiter has answered. No Limit Hold'em cash, 3 or more dealt in, last to act
+ * of the decision, after every rule and arbiter has answered. No Limit Hold'em cash tables (not Lightning), 3 or more dealt in, last to act
  * against one player who moved all in before the flop and whose PUBLIC record is loose: the answer is a call when the
  * Horse's equity against what loose people show in that role beats the exact price by 3 points, else a fold, whatever
  * answer was handed in (no strength bar, no stack cap, no draw). Everywhere else the handed answer passes through

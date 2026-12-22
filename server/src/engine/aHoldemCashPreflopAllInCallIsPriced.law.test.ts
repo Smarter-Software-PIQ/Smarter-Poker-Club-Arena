@@ -10,7 +10,7 @@
  *  A  the arithmetic: looseness, price and verdict equal an independent calculation;
  *  B  the audited shapes answer a call with the option on and a fold with it off, past the bar and past the stack cap;
  *  C  one answer whatever was handed in, on every seed, with no random draw;
- *  D  a tight, thin or unknown record, a 5-bet, a heads-up table, a third player, a tournament, an All-In-Or-Fold table, a
+ *  D  a tight, thin or unknown record, Lightning, a 5-bet, a heads-up table, a third player, a tournament, an All-In-Or-Fold table, a
  *     straddle and another game pass through; the same node with any name or label gives the same answer;
  *  E  the record is the stored public profile the decision carries, the learner's own arithmetic, never the Horse's entry;
  *  F  the shown-only bias comes off the table; every read role has 5 people, nobody over a third, and the table's rule is the engine's rule;
@@ -197,6 +197,14 @@ describe('LAW D: everybody else passes through', () => {
     same({ role: 'rejam', hero: 'AhQd', third: 'called' }, LOOSE);
     same({ role: 'rejam', hero: 'AhQd', third: 'behind' }, LOOSE);
     same({ role: 'rejam', hero: 'AhQd', dealt: 2 }, [{ size: 'hu', hands: 200, vpip: 0.9 }]);
+  });
+  it('Lightning: its minimum VPIP makes a Horse read loose', () => {
+    for (const spot of AUDITED)
+      same(spot, LOOSE, (gs) =>
+        Object.assign(gs, {
+          publicMemoryDomain: { version: 1, speed: 'lightning', ante: 'big_blind' },
+        })
+      );
   });
   it('a tournament, an All-In-Or-Fold table, a straddle, another game', () => {
     const spot = AUDITED[0];
