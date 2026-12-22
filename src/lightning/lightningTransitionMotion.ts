@@ -124,19 +124,18 @@ export function lightningParkedDealerSeat(input: {
  * Whether the hero's card-slide cue waits for the deal. The hero's hole cards
  * reach the client before the 700 ms button beat ends, so the cue played
  * first, then the shuffle, then the chime, then the deal: the cards were
- * announced before anyone dealt them. In a Lightning room, when the deal of
- * this hand has been scheduled and has not yet landed, the cue is held and
- * played when it lands (it is never dropped; CLAUDE.md 10.6).
+ * announced before anyone dealt them. When the deal of this hand has been scheduled and has not yet landed, the cue is held and
+ * played when it lands (it is never dropped; CLAUDE.md 10.6). Every table since
+ * 2026-12-21, when the hero's cards began waiting for the deal everywhere.
  */
 export function lightningHoldsHeroDealSound(input: {
-  lightningRoom: boolean;
   hand: number;
   /** The last hand whose deal presentation was scheduled. */
   presentedHand: number;
   /** The last hand whose deal animation landed. */
   settledHand: number;
 }): boolean {
-  if (!input.lightningRoom || !(input.hand > 0)) return false;
+  if (!(input.hand > 0)) return false;
   return input.presentedHand === input.hand && input.settledHand !== input.hand;
 }
 

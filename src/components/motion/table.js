@@ -424,8 +424,12 @@ export function pitch(host, { cards: seats, flightMs }, textureFile, epoch) {
   r.setSize(w, h, false);
   host.append(r.domElement);
   const s = new T.Scene(),
-    cam = new T.PerspectiveCamera(33, ratio, 1, 4000);
-  cam.position.z = h / (2 * Math.tan((33 * Math.PI) / flightMs));
+    // near 50, not 1: the depth buffer must separate a card's back from its body,
+    // or landing cards flicker to a blank face.
+    cam = new T.PerspectiveCamera(33, ratio, 50, 4000);
+  // Half the 33 degree lens, so one world unit is one felt pixel and cards land
+  // on their seats. This divided by flightMs, which threw them 13% to 49% past.
+  cam.position.z = h / (2 * Math.tan((33 * Math.PI) / 360));
   cam.lookAt(0, 0, 0);
   const light = new T.DirectionalLight(0xe5f3ff, 1.38);
   light.position.set(-0.5, 0.6, 1);
