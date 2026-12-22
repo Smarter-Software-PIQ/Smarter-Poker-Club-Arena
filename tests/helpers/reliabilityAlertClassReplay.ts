@@ -45,6 +45,7 @@ export interface ClassRule {
   source_pattern: string;
   alertname_pattern: string;
   severity_pattern: string;
+  job_pattern: string;
   incident_class: string;
   default_severity: string;
   escalate_immediately: boolean;
@@ -193,10 +194,21 @@ export function splitStatements(sql: string): string[] {
   const stmts: string[] = [];
   let cur = '';
   let inSingle = false;
+  let dollarTag: string | null = null;
   for (let i = 0; i < sql.length; i++) {
     const ch = sql[i];
-    cur += ch;
+    if (dollarTag !== null) {
+      if (sql.startsWith(dollarTag, i)) {
+        cur += dollarTag;
+        i += dollarTag.length - 1;
+        dollarTag = null;
+      } else {
+        cur += ch;
+      }
+      continue;
+    }
     if (inSingle) {
+      cur += ch;
       if (ch === "'") {
         if (sql[i + 1] === "'") {
           cur += "'";
@@ -207,6 +219,16 @@ export function splitStatements(sql: string): string[] {
       }
       continue;
     }
+    if (ch === '$') {
+      const dm = sql.slice(i).match(/^\$([A-Za-z0-9_]*)\$/);
+      if (dm) {
+        dollarTag = dm[0];
+        cur += dollarTag;
+        i += dollarTag.length - 1;
+        continue;
+      }
+    }
+    cur += ch;
     if (ch === "'") {
       inSingle = true;
     } else if (ch === ';') {
@@ -215,7 +237,22 @@ export function splitStatements(sql: string): string[] {
     }
   }
   if (cur.trim()) stmts.push(cur.trim());
-  return stmts;
+
+  const expanded: string[] = [];
+  for (const stmt of stmts) {
+    const doBlock = stmt.match(/^\s*DO\b(?:\s+LANGUAGE\s+\w+)?\s*(\$[A-Za-z0-9_]*\$)([\s\S]*)\1/i);
+    if (doBlock && doBlock[2].includes('reliability_alert_classes')) {
+      const unwrapped = doBlock[2]
+        .replace(/^\s*(?:DECLARE[\s\S]*?)?\bBEGIN\b/i, '')
+        .replace(/\bEND\s*;?\s*$/i, '')
+        .replace(/\bIF\b[^;]*?\bTHEN\b/gi, '')
+        .replace(/\bEND\s+IF\s*;/gi, '');
+      expanded.push(...splitStatements(unwrapped));
+    } else {
+      expanded.push(stmt);
+    }
+  }
+  return expanded;
 }
 
 export function replayReliabilityAlertClasses(stopBeforeVersion?: string): ClassRule[] {
@@ -227,7 +264,8 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
       (r) =>
         r.source_pattern === row.source_pattern &&
         r.alertname_pattern === row.alertname_pattern &&
-        r.severity_pattern === row.severity_pattern
+        r.severity_pattern === row.severity_pattern &&
+        r.job_pattern === row.job_pattern
     );
     if (existing) {
       if (onConflictUpdate) {
@@ -269,6 +307,7 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
               source_pattern: unquoteSql(get('source_pattern', "'%'")),
               alertname_pattern: unquoteSql(get('alertname_pattern', "'%'")),
               severity_pattern: unquoteSql(get('severity_pattern', "'%'")),
+              job_pattern: unquoteSql(get('job_pattern', "'%'")),
               incident_class: unquoteSql(get('incident_class', "'unclassified'")),
               default_severity: unquoteSql(get('default_severity', "'warning'")),
               escalate_immediately: parseBool(get('escalate_immediately', 'false')),
@@ -280,7 +319,49 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
         continue;
       }
 
-      // 2. INSERT INTO smarter_private.reliability_alert_classes (...) SELECT ... WHERE NOT EXISTS (...)
+      // 2a. INSERT INTO smarter_private.reliability_alert_classes (...) SELECT ... FROM (VALUES (...)) AS alias(cols) [WHERE NOT EXISTS ...]
+      const insSelectValues = stmt.match(
+        /INSERT\s+INTO\s+smarter_private\.reliability_alert_classes(?:\s+AS\s+\w+)?\s*\(([^)]+)\)\s*SELECT\s+([\s\S]+?)\s+FROM\s*\(\s*VALUES\s*([\s\S]+?)\)\s*(?:AS\s+)?(\w+)\s*\(([^)]+)\)/i
+      );
+      if (insSelectValues) {
+        const cols = insSelectValues[1].split(',').map((c) => c.trim().toLowerCase());
+        const selectExprs = splitSqlArgs(insSelectValues[2]);
+        const alias = insSelectValues[4].trim().toLowerCase();
+        const aliasCols = insSelectValues[5].split(',').map((c) => c.trim().toLowerCase());
+        const hasUpdate = /\bON\s+CONFLICT\b[\s\S]*?\bDO\s+UPDATE\b/i.test(stmt);
+        for (const valTuple of parseTuplesFromValues(insSelectValues[3])) {
+          const resolvedArgs = selectExprs.map((expr) => {
+            const trimmed = expr.trim();
+            const refMatch = trimmed.match(new RegExp(`^(?:${alias}\\.)?([a-z0-9_]+)$`, 'i'));
+            if (refMatch) {
+              const aIdx = aliasCols.indexOf(refMatch[1].toLowerCase());
+              if (aIdx >= 0 && valTuple[aIdx] !== undefined) return valTuple[aIdx];
+            }
+            return trimmed;
+          });
+          const get = (name: string, fallback: string) => {
+            const idx = cols.indexOf(name);
+            return idx >= 0 && resolvedArgs[idx] !== undefined ? resolvedArgs[idx] : fallback;
+          };
+          upsert(
+            {
+              priority: Number(get('priority', '1000')),
+              source_pattern: unquoteSql(get('source_pattern', "'%'")),
+              alertname_pattern: unquoteSql(get('alertname_pattern', "'%'")),
+              severity_pattern: unquoteSql(get('severity_pattern', "'%'")),
+              job_pattern: unquoteSql(get('job_pattern', "'%'")),
+              incident_class: unquoteSql(get('incident_class', "'unclassified'")),
+              default_severity: unquoteSql(get('default_severity', "'warning'")),
+              escalate_immediately: parseBool(get('escalate_immediately', 'false')),
+              is_incident: parseBool(get('is_incident', 'true')),
+            },
+            hasUpdate
+          );
+        }
+        continue;
+      }
+
+      // 2b. INSERT INTO smarter_private.reliability_alert_classes (...) SELECT ... WHERE NOT EXISTS (...)
       const insSelect = stmt.match(
         /INSERT\s+INTO\s+smarter_private\.reliability_alert_classes(?:\s+AS\s+\w+)?\s*\(([^)]+)\)\s*SELECT\s+([\s\S]+?)\s+WHERE\s+NOT\s+EXISTS\b/i
       );
@@ -297,6 +378,7 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
             source_pattern: unquoteSql(get('source_pattern', "'%'")),
             alertname_pattern: unquoteSql(get('alertname_pattern', "'%'")),
             severity_pattern: unquoteSql(get('severity_pattern', "'%'")),
+            job_pattern: unquoteSql(get('job_pattern', "'%'")),
             incident_class: unquoteSql(get('incident_class', "'unclassified'")),
             default_severity: unquoteSql(get('default_severity', "'warning'")),
             escalate_immediately: parseBool(get('escalate_immediately', 'false')),
@@ -321,6 +403,7 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
         const wSrc = whereEq('source_pattern');
         const wAlert = whereEq('alertname_pattern');
         const wSev = whereEq('severity_pattern');
+        const wJob = whereEq('job_pattern');
         const setEq = (col: string): string | undefined => {
           const m = setClause.match(new RegExp(`\\b${col}\\s*=\\s*'((?:''|[^'])*)'`, 'i'));
           return m ? m[1].replace(/''/g, "'") : undefined;
@@ -338,8 +421,10 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
           if (wSrc !== undefined && r.source_pattern !== wSrc) continue;
           if (wAlert !== undefined && r.alertname_pattern !== wAlert) continue;
           if (wSev !== undefined && r.severity_pattern !== wSev) continue;
+          if (wJob !== undefined && r.job_pattern !== wJob) continue;
           const nSrc = setEq('source_pattern');
           const nAlert = setEq('alertname_pattern');
+          const nJob = setEq('job_pattern');
           const nClass = setEq('incident_class');
           const nDefSev = setEq('default_severity');
           const nEsc = setBool('escalate_immediately');
@@ -347,11 +432,47 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
           const nPrio = setNum('priority');
           if (nSrc !== undefined) r.source_pattern = nSrc;
           if (nAlert !== undefined) r.alertname_pattern = nAlert;
+          if (nJob !== undefined) r.job_pattern = nJob;
           if (nClass !== undefined) r.incident_class = nClass;
           if (nDefSev !== undefined) r.default_severity = nDefSev;
           if (nEsc !== undefined) r.escalate_immediately = nEsc;
           if (nInc !== undefined) r.is_incident = nInc;
           if (nPrio !== undefined) r.priority = nPrio;
+        }
+        continue;
+      }
+
+      // 4. DELETE FROM smarter_private.reliability_alert_classes WHERE ...
+      const del = stmt.match(
+        /DELETE\s+FROM\s+smarter_private\.reliability_alert_classes\s+WHERE\s+([\s\S]+?);?$/i
+      );
+      if (del) {
+        const whereClause = del[1];
+        const whereEq = (col: string): string | undefined => {
+          const m = whereClause.match(new RegExp(`\\b${col}\\s*=\\s*'((?:''|[^'])*)'`, 'i'));
+          return m ? m[1].replace(/''/g, "'") : undefined;
+        };
+        const wSrc = whereEq('source_pattern');
+        const wAlert = whereEq('alertname_pattern');
+        const wSev = whereEq('severity_pattern');
+        const wJob = whereEq('job_pattern');
+        const wClass = whereEq('incident_class');
+        if (
+          wSrc !== undefined ||
+          wAlert !== undefined ||
+          wSev !== undefined ||
+          wJob !== undefined ||
+          wClass !== undefined
+        ) {
+          for (let idx = rules.length - 1; idx >= 0; idx--) {
+            const r = rules[idx];
+            if (wSrc !== undefined && r.source_pattern !== wSrc) continue;
+            if (wAlert !== undefined && r.alertname_pattern !== wAlert) continue;
+            if (wSev !== undefined && r.severity_pattern !== wSev) continue;
+            if (wJob !== undefined && r.job_pattern !== wJob) continue;
+            if (wClass !== undefined && r.incident_class !== wClass) continue;
+            rules.splice(idx, 1);
+          }
         }
       }
     }
@@ -365,13 +486,15 @@ export function classify(
   source: string,
   alertname: string,
   severity = 'warning',
-  resolved = false
+  resolved = false,
+  job?: string
 ): ClassRule | undefined {
   const matches = rules.filter(
     (c) =>
       ilikeMatch(source, c.source_pattern) &&
       ilikeMatch(alertname, c.alertname_pattern) &&
-      (resolved ? c.is_incident : ilikeMatch(severity.toLowerCase(), c.severity_pattern))
+      (resolved ? c.is_incident : ilikeMatch(severity.toLowerCase(), c.severity_pattern)) &&
+      (job === undefined ? c.job_pattern === '%' : ilikeMatch(job, c.job_pattern))
   );
   matches.sort((a, b) => a.priority - b.priority || a.id - b.id);
   return matches[0];
