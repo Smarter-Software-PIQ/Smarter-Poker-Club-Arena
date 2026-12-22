@@ -215,7 +215,7 @@ describe('Wave 3 Lightning Track B engine audit hardening law', () => {
   });
 
   it('4. enforces per-player disconnect deadlines (10s) and fast reconnect debounce (2s)', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-01-05T18:00:00Z') });
     expect(LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS).toBe(10_000);
     expect(LIGHTNING_PRESENCE_RECONNECT_DEBOUNCE_MS).toBe(2_000);
 
