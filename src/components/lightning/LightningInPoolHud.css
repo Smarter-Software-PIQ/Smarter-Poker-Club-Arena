@@ -33,11 +33,15 @@
 
 .lightning-hud__btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
   border: 1px solid rgba(148, 179, 255, 0.34);
   background: rgba(30, 41, 59, 0.8);
   color: #f8fafc;
   border-radius: 6px;
-  padding: 3px 7px;
+  padding: 4px 8px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -115,19 +119,24 @@
   gap: 6px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: rgba(17, 24, 39, 0.94);
-  border: 1px solid rgba(250, 204, 21, 0.45);
-  color: #fef9c3;
+  background: rgba(14, 30, 56, 0.94);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  color: #e0f2fe;
   font-size: 11px;
   line-height: 1.3;
 }
 
 .lightning-hud__close {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   border: none;
   background: transparent;
   color: #94a3b8;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1;
   padding: 2px 4px;
   cursor: pointer;
@@ -136,4 +145,22 @@
 .lightning-hud__close:focus-visible {
   outline: 2px solid #38bdf8;
   outline-offset: 1px;
+}
+
+/* Portrait phone layout (375px): clear top-right .chat-collapsed and prevent
+   overlap with top-left .lightning-leave-control while maintaining 44px tap targets. */
+@media (max-width: 600px) {
+  .lightning-hud {
+    margin-top: 52px;
+    max-width: 175px;
+  }
+
+  .lightning-hud__btn {
+    min-height: 44px;
+    padding: 6px 9px;
+  }
+
+  .lightning-hud__drawer {
+    width: 175px;
+  }
 }

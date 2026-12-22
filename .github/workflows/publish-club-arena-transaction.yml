@@ -841,7 +841,62 @@ jobs:
               exit 1 ;;
           esac
 
+  # The activation helper proves each release's signature with /usr/bin/gh. The
+  # old origin had it by hand; the replacement box did not, and the first gateway
+  # release there stopped with ENOENT (2026-12-22, issue #13928). Every gateway
+  # release now makes sure the pinned program is there before it activates. The
+  # gateway's own publisher identity can only activate, so this is its own job.
+  install-record-gateway-verifier:
+    if: >-
+      (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
+      (inputs.component == 'private-record-gateway' && inputs.gateway_build_result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ORIGIN_HOST: ${{ secrets.CA_ORIGIN_HOST }}
+    steps:
+      - name: Checkout the admitted verifier controls
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Qualify every verifier refusal and the atomic install
+        run: node --test scripts/ci/private-record-gateway-verifier.test.mjs
+      - name: Fetch the pinned official verifier
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK="$RUNNER_TEMP/gateway-verifier"
+          mkdir "$WORK"
+          ARCHIVE=$(node scripts/ci/private-record-gateway-verifier-transport.mjs archive)
+          curl -fsSL --proto '=https' --retry 3 --max-time 120 -o "$WORK/archive.tar.gz" "https://github.com/cli/cli/releases/download/$ARCHIVE"
+          node scripts/ci/private-record-gateway-verifier-transport.mjs prepare "$WORK/archive.tar.gz" "$WORK/transport.mjs"
+      - name: Install the pinned verifier unless the origin already has it
+        env:
+          KEY: ${{ secrets.CA_ORIGIN_SSH_KEY }}
+          HOST_KEY: ${{ secrets.CA_ORIGIN_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$ORIGIN_HOST" =~ ^[A-Za-z0-9.-]+$ ]] && [ -n "$KEY" ] && [ -n "$HOST_KEY" ] || { echo '::error::Canonical origin host, key or pinned host key unavailable'; exit 1; }
+          umask 077
+          WORK="$RUNNER_TEMP/gateway-verifier"
+          printf '%s\n' "$KEY" > "$WORK/key"
+          printf '%s\n' "$HOST_KEY" > "$WORK/host"
+          timeout 180s ssh -i "$WORK/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK/host" -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 "ci@$ORIGIN_HOST" sudo -n /usr/bin/node --input-type=module - < "$WORK/transport.mjs" > "$WORK/verdict.json" && CODE=0 || CODE=$?
+          node scripts/ci/private-record-gateway-verifier-transport.mjs verdict "$WORK/verdict.json" "$CODE"
+      - name: Remove only this runner's verifier inputs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/gateway-verifier"
+
   publish-record-gateway:
+    needs: install-record-gateway-verifier
     if: >-
       (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
       (inputs.component == 'private-record-gateway' && inputs.gateway_build_result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')

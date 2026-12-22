@@ -74,7 +74,9 @@ describe('a referral reward is paid in diamonds', () => {
   it('counts and promises diamonds in the service', () => {
     expect(REFERRAL_SERVICE).toContain('totalDiamondsEarned');
     expect(REFERRAL_SERVICE).not.toContain('totalChipsEarned');
-    expect(REFERRAL_SERVICE).toContain('diamonds_awarded_referrer');
+    // 2026-12-22: read from the diamond journal, where the reward is really paid.
+    // referral_redemptions never held a row, so everybody read 0.
+    expect(REFERRAL_SERVICE).toMatch(/'diamond_transactions'[\s\S]*?'referral_qualified'/);
   });
 
   it('promises exactly what the server pays', () => {
