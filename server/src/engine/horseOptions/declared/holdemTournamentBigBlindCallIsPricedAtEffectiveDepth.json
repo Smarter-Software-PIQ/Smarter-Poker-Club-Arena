@@ -159,12 +159,12 @@
       "whose": "mixed",
       "measures": "no-limit hold'em tournament preflop: the hand classes of a first-in non-all-in raise by seat group and depth (Horse openers' cards only); the opener's fold to a big blind's all in over a raise of 2.5bb or less by seat group and chips to add (every opener, public actions); the realised share of the pot of a really played big-blind flat call of one such raise at 25bb effective or less (Horse callers); each player counted once, no own cell above a 0.30 one-player share",
       "fitWindow": {
-        "from": "2026-11-29",
+        "from": "2026-12-04",
         "to": "2026-12-10",
-        "recorded": "its generated header: hands dealt 2026-11-29 to 2026-12-10 (Chicago)"
+        "recorded": "its generated header: created 2026-12-04T06:00 to 2026-12-11T06:00 UTC (Dec 4 00:00 to Dec 11 00:00 Chicago)"
       },
       "horseShare": 0.998,
-      "horseShareRecorded": "the fit counts in its generated header: 3 of 5,517 answers to an all in are of people; ranges and realised shares are Horse play only",
+      "horseShareRecorded": "the fit counts in its generated header: 2 of 5,411 answers to an all in are of people; ranges and realised shares are Horse play only",
       "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
       "fit": "holdem-tournament-big-blind-call"
     }

@@ -536,6 +536,22 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemTournamentBigBlindCall.data.ts": {
+      "fit": "holdem-tournament-big-blind-call",
+      "generator": "server/scripts/holdem-tournament-big-blind-call-fit/refit.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-11T06:00:00.000Z"
+      },
+      "windowHow": "the bbcall24 lane LOG and BARS-AMEND-2.md (2026-12-22); written in the table header. Pages: the lane's two read-only exports of those days cut to this pull kind's selection. On 2026-12-10 20:00-20:05 UTC the repository pull returns the same 62 hands (md5 of the ids equal) plus 8 answered hands where nobody involved is short, which give no event",
+      "storedSha256": "e8e7ac626abf7b48418086d80a55e582ed7590c0d47f0f7e82b11ebbaa6b7bc1",
+      "status": "reproduced",
+      "cells": 4605,
+      "equal": 4605,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

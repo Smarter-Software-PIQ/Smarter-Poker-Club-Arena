@@ -1,6 +1,6 @@
 # holdemTournamentBigBlindCallIsPricedAtEffectiveDepth: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; it must not be put in the watch-only stage, see Cost). Not graded: one build, one grade by replay on one Chicago day dealt after the pin (lane `bbcall24/RUN-GRADE.sh`, run by the lane lead). Bars written and hashed before this code: `bbcall24/BARS.md` sha256 `1aeca7430353aa19f44f876fb79b2464f212f0817ddd71a2b0654c59be0ee622`, amendment 1 `ee38ab3f9540fdfa409ebec66719774bde2c0d46c9a145f2f764e1082e0931c5` (the option does less). Evidence NOT MET until the grade says otherwise.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; it must not be put in the watch-only stage, see Cost). Not graded: one build, one grade by replay on one Chicago day dealt after the pin (lane `bbcall24/RUN-GRADE.sh`, run by the lane lead). Bars written and hashed before this code: `bbcall24/BARS.md` sha256 `1aeca7430353aa19f44f876fb79b2464f212f0817ddd71a2b0654c59be0ee622`, amendment 1 `ee38ab3f9540fdfa409ebec66719774bde2c0d46c9a145f2f764e1082e0931c5` (the option does less), amendment 2 `e87ab22c37048667f8ede116b1e976b94e09a178239ec8af48c664e9f68bd11f` (tables rebuilt from one repository pull; no bar or rule moves). Evidence NOT MET until the grade says otherwise.
 
 Built 2026-12-22 by PLO lead-24 worker bbcall24. Why: `docs/horse-root-causes.d/the-big-blind-read-his-own-stack-where-the-question-was-the-effective-one.md`.
 
@@ -14,14 +14,14 @@ Shared lines: `HorseHoldemTournamentRaiseDefenceWiring.ts` (one branch before th
 
 ## Prior anchor
 
-- Baseline: hands dealt 2026-11-29 to 2026-12-10 only: 76,892 opens (Horse openers' cards), 5,517 answers to a big blind's all in (every opener, public actions), 19,044 really played big-blind calls (Horses).
+- Baseline: hands dealt 2026-12-04 to 2026-12-10 only, one repository pull and fit (`holdem-tournament-big-blind-call`, reproduced 4,605 of 4,605 cells): 52,192 opens (Horse openers' cards), 5,411 answers to a big blind's all in (every opener, public actions), 19,044 really played big-blind calls (Horses).
 - Population weight: each player once in a cell; an own cell needs 10 players and none above 30%; shares pulled toward their parent by measured weight.
 - Own record: none.
 - No unshown cards: no card of a person was read at any step.
 
 ## Evidence
 
-Not graded. Before Dec 11 (fit data): the all-in price against 5,501 really played big-blind all ins is +0.028 +/- 0.045 bb off with runouts at their equity; added calls valued by the other half of the players' real calls earn +0.725 +/- 0.088 bb where the price says +0.628 (n 13,624).
+Not graded. Before Dec 11 (fit data, first tables; the rebuilt ones move the count of changes from about 2,220 to 2,090 a day): the all-in price against 5,501 really played big-blind all ins is +0.028 +/- 0.045 bb off with runouts at their equity; added calls valued by the other half of the players' real calls earn +0.725 +/- 0.088 bb where the price says +0.628 (n 13,624).
 
 Priced on today's opens, today's answers to an all in and today's postflop play: the grade's drift check fails if any of them has moved.
 

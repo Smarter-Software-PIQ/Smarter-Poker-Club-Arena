@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Fit for holdemTournamentBigBlindCallIsPricedAtEffectiveDepth (PLO lead-24 worker bbcall24, 2026-12-22).
-Input: a pickle of public events made by the lane's read-only export (hole cards of Horses only; no card of a person is in it):
- opens  {g seat group, dep raiser's chips bb, c class, u player}     first-in non-all-in raises, Horse openers
- jams   {og, add chips the opener must add bb, fold 0/1, u opener}    the opener's answer to a big blind's all in over a raise to 2.5 bb or less
- calls  {og, eff, own, dep, c class, P pot after the call, call, ret what came back + the call counted (value + call), cv equity noise term, u}
-Fit window: hands dealt before 2026-12-11 00:00 Chicago. Each player counts once in a cell (n events weigh 1/n each); an own cell needs 10
+Input: parse.py's events (opens, the opener's answers to a big blind all in, really played big-blind calls; no card of a person).
+Each player counts once in a cell (n events weigh 1/n each); an own cell needs 10
 players and no player above 30% of its events, else its parent. Shares are pulled toward the parent by their measured weight (tau2/(tau2+se2), tau2 by DerSimonian-Laird).
-Usage: fit.py <events.pkl> <reference.json (classes, order, class equities written from the engine)> <out dir>   writes tables.json (tables + fit sample) ; gen_data.py turns it into the .data.ts"""
+Run by refit.py. Usage: fit.py <events.pkl> <reference.json (classes, order, class equities written from the engine)> <out dir>   writes tables.json (tables + fit sample) ; gen_data.py turns it into the .data.ts"""
 import sys, json, pickle, math, collections, os
 RK = 'AKQJT98765432'; GROUPS = ('ep', 'hj', 'co', 'btn', 'sb'); DEPTH = [8, 12, 18, 25, 40]; ADD = [6, 10, 15]; MINP, TOP = 10, 0.30
 SHAPES = ('pair22-66', 'pair77+', 'A-suited', 'A-off', 'broadway-suited', 'broadway-off', 'connected-suited', 'connected-off', 'K/Q-high-suited', 'K/Q-high-off', 'junk-suited', 'junk-off')
@@ -47,7 +44,7 @@ def main(evf, ref, out):
     # realised share of a really played call: base + blind against blind + 12 bb or less + shape, each player once
     C = E['calls']; cnt = collections.Counter(c['u'] for c in C); W = [1 / cnt[c['u']] for c in C]
     for c in C:
-        k = (c['c'], c['og'], bucket(c['dep'], DEPTH)); memo[k] = memo.get(k) or eq(c['c'], rng(c['og'], c['dep'])); c['e'] = memo[k]
+        k = (c['c'], c['og'], bucket(c['dep'], DEPTH)); memo[k] = memo.get(k) or eq(c['c'], rng(c['og'], c['dep'])); c['e'] = memo[k]; c['cv'] = 1.3 * (EQ[CI[c['c']]][CI[c['oc']]] - c['e']) * c['P'] if c['oc'] else 0.0
     D = [c['e'] * c['P'] for c in C]; Y = [c['ret'] - c['cv'] for c in C]
     def ratio(ix, R):
         d = sum(W[i] * D[i] for i in ix); m = sum(W[i] * R[i] for i in ix) / d; g = collections.defaultdict(float)

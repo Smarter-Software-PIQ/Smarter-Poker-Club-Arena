@@ -243,12 +243,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,14 +271,74 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
   return out;
+}
+
+/** HorseHoldemTournamentBigBlindCall.data.ts as one number per cell: an opening range's share of each hand class, the
+ *  opener's fold to a big blind all in, and the parts of the realised share (count: the events behind the cell). */
+export function bigBlindCallCells(m) {
+  const n = m.BIG_BLIND_CALL_COUNTS ?? {};
+  const s = m.BIG_BLIND_CALL_SHARE;
+  const out = {};
+  for (const [k, shares] of Object.entries(m.BIG_BLIND_CALL_OPEN_RANGES ?? {}))
+    shares.forEach((v, i) => {
+      out[`open:${k}#${m.BIG_BLIND_CALL_CLASSES[i]}`] = { value: v, n: Number(n[`open:${k}`]) };
+    });
+  for (const [k, v] of Object.entries(m.BIG_BLIND_CALL_OPENER_FOLD ?? {}))
+    out[`fold:${k}`] = { value: v, n: Number(n[`fold:${k}`]) };
+  if (s) {
+    const part = (k, v) => (out[`share:${k}`] = { value: v, n: Number(n[`share:${k}`]) });
+    part('base', s.base);
+    ['False', 'True'].forEach((b, i) => {
+      part(`blindOpener:${b}`, s.blindOpener[i]);
+      part(`short:${b}`, s.short[i]);
+    });
+    for (const [k, v] of Object.entries(s.shape)) part(`shape:${k}`, v);
+  }
+  return out;
+}
+/** Each refitted cell's error from the refit's tables.json: per-player SEs (each player once); a range share has none. */
+export function bigBlindCallRecent(cells, fit) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const key = k.slice(k.indexOf(':') + 1).split('#')[0];
+      const range = k.startsWith('open:');
+      const t = range
+        ? fit.ranges[key]
+        : k.startsWith('fold:')
+          ? fit.folds[key]
+          : key === 'base'
+            ? { players: fit.share.players, se: fit.share.baseSe, top: 0 }
+            : fit.shareFit[key];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.players) || 0,
+          value: c.value,
+          se: range || !Number.isFinite(Number(t?.se)) ? null : Number(t.se),
+          topShare: Number(t?.top) || 0,
+          dominated: Number(t?.top) > ONE_PLAYER_SHARE_MAX,
+          unit: 'person',
+          ...(range ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+        },
+      ];
+    })
+  );
 }
 
 // --------------------------------------------------------------------------------------------------- the fits
@@ -829,6 +902,40 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-tournament-big-blind-call': {
+    table: 'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
+    kind: 'nlh-tournament-big-blind-call',
+    unit: 'person (opening ranges, fold to an all in, realised share: each player once, the one-player rule)',
+    generator: 'server/scripts/holdem-tournament-big-blind-call-fit/refit.py',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-11T06:00:00Z',
+      how: 'the bbcall24 lane LOG and BARS-AMEND-2.md (2026-12-22): Dec 4 00:00 to Dec 11 00:00 Chicago, written in the table header',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-big-blind-call-fit/refit.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => bigBlindCallCells(m),
+    recent: (ctx, refit, cells) =>
+      bigBlindCallRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'tables.json'), 'utf8'))),
   },
 });
 
