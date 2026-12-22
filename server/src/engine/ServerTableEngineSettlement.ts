@@ -4714,31 +4714,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     });
     if (!this.lifecycleCanMutate()) return;
 
-    // 5.6 TABLE TALK (Phase 10, 2026-10-06): one ordinary chat line from a
-    // seated horse after a cash hand, exactly the table_chat row a browser
-    // writes. Settlement hands over the hand it captured above and never
-    // waits for the network: the gate (both owner switches, cached 30 s,
-    // fail closed), the claim ledger and the chat write all live in
-    // services/HorseTableTalk.ts, and the mode ships disabled. Not a money
-    // step; diamond cash and tournaments are skipped like the horse steps
-    // above it.
-    await runStep('horse_table_talk', false, async () => {
-      if (!this.lifecycleCanMutate()) return;
-      // Dan 2026-10-21: a horse beaten at showdown sometimes throws something
-      // at the winner (and a winner, now and then, at someone it beat), on any
-      // table a person could throw at. Chat stays cash only, as for a person.
-      this.detachTableWork(
-        'gestureAfterHand',
-        gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo))
-      );
-      if (isDiamondCash || this.isTournamentTable()) return;
-      this.detachTableWork(
-        'speakAtTheFelt',
-        speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo))
-      );
-    });
-    if (!this.lifecycleCanMutate()) return;
-
     // 5.9 FIX 143: Bible V8 §7.12 — Apply deferred sit-outs now that the hand is over
     await runStep('deferred_sitouts', false, async () => {
       if (this.lifecycleCanMutate() && this.pendingSitOut.size > 0) {
@@ -4869,6 +4844,24 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         next_state: unlockedCount >= 2 ? 'running' : 'waiting',
         timestamp: Date.now(),
       });
+    });
+    if (!this.lifecycleCanMutate()) return;
+
+    // 5.6 TABLE TALK (Phase 10, 2026-10-06; isolated post-dealReady & post-table_unlock 2026-12-21):
+    // Non-financial cosmetic gestures and chat lines run strictly in the tail
+    // after dealReady and table_unlock so they can never queue ahead of
+    // deferred_sitouts, leave_pending, table_unlock, or the next hand deal barrier.
+    await runStep('horse_table_talk', false, async () => {
+      if (!this.lifecycleCanMutate()) return;
+      this.detachTableWork(
+        'gestureAfterHand',
+        gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo))
+      );
+      if (isDiamondCash || this.isTournamentTable()) return;
+      this.detachTableWork(
+        'speakAtTheFelt',
+        speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo))
+      );
     });
     if (!this.lifecycleCanMutate()) return;
 

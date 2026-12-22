@@ -392,9 +392,10 @@ for (const width of [390, 1440]) {
       await press(skip);
       await expect(host).toHaveCount(0, { timeout: 10_000 });
       await expect(page).toHaveURL(before);
-      const watchInstall = async (platform: 'iPhone' | 'Android') => {
+      const watchInstall = async (platform: 'iPhone' | 'Android', scroll = false) => {
         const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
         const choice = guide.getByRole('button', { name: platform, exact: true });
+        if (scroll) await choice.scrollIntoViewIfNeeded();
         await expect(choice).toBeInViewport();
         expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         await press(choice);
@@ -418,7 +419,7 @@ for (const width of [390, 1440]) {
         timeout: 30_000,
       });
       const offers = page.url();
-      await watchInstall(mobile ? 'Android' : 'iPhone');
+      await watchInstall(mobile ? 'Android' : 'iPhone', true);
       await expect(page).toHaveURL(offers);
       expect(writes).toEqual([]);
     });

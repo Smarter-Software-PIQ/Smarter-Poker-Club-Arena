@@ -114,6 +114,22 @@ the pool is not opening rings (`fn_ca_lightning_pool_needs_ring`). If the game
 dropped out of Lightning (`cluster_mode` must_move) look for a drain or freeze
 in `lightning_cluster_drain` / `lightning_cluster_control`.
 
+## prime_time_taper
+
+**Means:** during the organic wind-down (`01:00–02:00` Sun–Thu, `02:00–03:00` Fri–Sat), either the pool collapsed immediately to 0 players within 10 minutes of taper start, or more than 2 Horses remained stranded 30+ minutes after taper ended with 0 humans and no dwell active. Warning (key `lightning_prime_time_taper:<game>`), raised by `fn_cash_lightning_taper_health` inside `fn_lightning_prime_time_check`; closes automatically on the next healthy read.
+
+**Queries:**
+
+```sql
+SELECT public.fn_lightning_prime_time_state('57ca90e4-815e-4081-a5d2-1f10522d95c7'),
+       public.fn_cash_prime_time_census('57ca90e4-815e-4081-a5d2-1f10522d95c7'),
+       public.fn_cash_cluster_human_demand('57ca90e4-815e-4081-a5d2-1f10522d95c7');
+```
+
+**Owner lane:** Lightning prime time (`claude-lightning-crowd`) and Horse refill/departures (`claude-lightning-refill`).
+
+**Fix path:** If collapsed too fast, verify `fn_cash_cluster_human_demand` `taper_hold` and `HorseSessionRotator` taper pacing. If Horses remained stranded post-taper, inspect `fn_ca_lightning_reap_orphaned_sessions` for ghost open `lightning_pool_session` rows or stuck `leaveTable` calls.
+
 ## bomb_pot
 
 **Means:** a Lightning game or table carries a bomb pot. Dan 2026-12-17:

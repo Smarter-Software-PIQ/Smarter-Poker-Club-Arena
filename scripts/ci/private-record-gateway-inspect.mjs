@@ -9,12 +9,18 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { gatewayMachineIdSha256 } from './private-record-gateway-host-identity.mjs';
+import {
+  gatewayMachineIdSha256,
+  gatewayHostIdentityConditions,
+  gatewayHostIdentityFailures,
+  parseGatewayHostRecord,
+} from './private-record-gateway-host-identity.mjs';
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const CADDY = '/etc/caddy/Caddyfile';
 const MACHINE = '/etc/machine-id';
 const MEMORY = '/proc/meminfo';
+const HOST_IDENTITY = '/etc/club-arena/private-record-gateway-host.json';
 const PREREQUISITES = Object.freeze([
   '/usr/local/libexec/ca-private-record-gateway-activate',
   '/usr/local/lib/ca-private-record-gateway/private-record-gateway-activate.mjs',
@@ -111,6 +117,17 @@ export function inspectHost(preimageBase64, io) {
   } catch {
     refuse('MACHINE_IDENTITY_UNAVAILABLE');
   }
+  // The same four conditions the activation helper requires, as booleans
+  // only: the record's identifiers never leave this function (#13928).
+  let hostIdentity;
+  try {
+    const record = parseGatewayHostRecord(protectedBytes(io, HOST_IDENTITY, 4096).toString('utf8'));
+    const conditions = gatewayHostIdentityConditions(record, machineIdSha256);
+    const failed = gatewayHostIdentityFailures(conditions);
+    hostIdentity = { state: 'observed', qualified: failed.length === 0, conditions, failed };
+  } catch {
+    hostIdentity = { state: 'unknown', error: 'HOST_IDENTITY_UNAVAILABLE' };
+  }
   let memory;
   try {
     const text = protectedBytes(io, MEMORY, 64 * 1024).toString('utf8');
@@ -147,6 +164,7 @@ export function inspectHost(preimageBase64, io) {
     status:
       memory.state === 'unknown' ||
       disk.state === 'unknown' ||
+      hostIdentity.state === 'unknown' ||
       prerequisites.some((entry) => entry.state === 'unknown')
         ? 'partial'
         : 'observed',
@@ -158,6 +176,7 @@ export function inspectHost(preimageBase64, io) {
       exactPreimageOccurrences: occurrences,
     },
     machineIdSha256,
+    hostIdentity,
     nodeVersion: version,
     capacity: { memory, disk },
     prerequisites,

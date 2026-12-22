@@ -220,10 +220,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.nextHandNotBeforeMs
         );
       }
-      this.startPreparedRakeConfig(
-        (work) => this.timeCashPrepareBranch('refresh_rake', work),
-        this.nextHandNotBeforeMs
-      );
+      // Pre-warm inFlightRakeRefresh silently under the rest; readNextHandInputs()
+      // wraps refreshRakeConfig() in timeCashPrepareBranch('refresh_rake', ...) once
+      // so CashNextHandSpan.subSpans.refresh_rake measures only the post-rest wait
+      // rather than double-counting both overlap and post-rest join durations.
+      this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);
       if (this.tableInfo?.nit_game === true) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
@@ -535,6 +536,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           (this.handForHandPaused && this.holdBeforeNextHand)
         ) {
           this.setLoopPhase('parked_for_pause');
+          // Pre-warm the roster-independent hand number during a tournament balance
+          // move pause so the post-move deal skips a serial allocate RTT (~160 ms).
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.maintenancePaused &&
+            !this.terminalCloseoutPaused &&
+            !this.finalTableDealPaused &&
+            this.weeklyPayoutPauseOwners.size === 0
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           // 2026-09-04 (audit item 2): the last word on presence before the
           // process dies. Awaited, budgeted by the write itself (one upsert),
           // and never thrown - see persistPresenceForRestart.
@@ -1440,6 +1453,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               ? 'tournament_move_pause'
               : 'terminal_closeout_pause'
           );
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.terminalCloseoutPaused &&
+            !this.maintenancePaused
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           await this.awaitPauseGate();
           if (!this.running) break;
@@ -2497,7 +2518,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       } as const;
       nextHandGap.record(sample);
       EngineMetrics.observeNextHandGapMetrics(sample);
-      if (this.pendingPriorHandCadence) {
+      // On F06 tournament tables (`reservesPermitUnderTheRest() === true`),
+      // `dealHand()` aliases `this.currentHandCadence = this.pendingPriorHandCadence`
+      // and `startExactController()` nulls `this.pendingPriorHandCadence` before
+      // `beforeFirstDispatch` completes the final `awaitNextHandRest()` leg while
+      // `this.handPreparedUnderTheRest` is still `true`. Resolve `cadenceTarget`
+      // across both paths so live tournament hands persist `top_phase` & `top_phase_ms`.
+      const cadenceTarget =
+        this.pendingPriorHandCadence ??
+        (this.handPreparedUnderTheRest ? this.currentHandCadence : null);
+      if (cadenceTarget) {
         let topPhase: string | undefined;
         let topPhaseMs = 0;
         for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
@@ -2509,8 +2539,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           }
         }
         if (topPhase && topPhaseMs > 0) {
-          this.pendingPriorHandCadence.top_phase = topPhase;
-          this.pendingPriorHandCadence.top_phase_ms = topPhaseMs;
+          cadenceTarget.top_phase = topPhase;
+          cadenceTarget.top_phase_ms = topPhaseMs;
         }
       }
     }
