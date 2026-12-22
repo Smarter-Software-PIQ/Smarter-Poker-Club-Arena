@@ -1577,17 +1577,67 @@ export class EngineStateClient {
     return this.lastPageAwayAt > 0 && this.lastPageAwayAt >= headArrivedAt;
   }
 
+  /**
+   * THE REPORT SAYS WHY THE DISPLAY FELL BEHIND (2026-12-22).
+   *
+   * Production, 2026-12-20 and 12-21: 449 of these reports, 441 of them from
+   * 33 players on Android phones (median wait 3.8 s, one in ten over 10.8 s)
+   * and 8 from 4 players on iPhones. Seventeen people new that day on Android
+   * filed 84 table errors per 100 hands while everybody else stayed at 4 to
+   * 12, and the same players' reads timed out and their sockets dropped in
+   * the same minutes. The frames had ARRIVED; the phone had not got to them.
+   * The report carried two numbers (how long, how many) and nothing that
+   * says which of three different things kept the page from them:
+   *
+   *  - `stuckMs`: the longest this queue's own zero-delay timer was kept
+   *    waiting. The page could not run anything for that long (a long task,
+   *    or the browser holding timers back).
+   *  - `slowestEventMs`: the longest one event took inside its listener.
+   *  - neither: the engine simply sent more than one event a turn of the loop.
+   *
+   * With the phone's own description (`cores`, `memoryGb`) and whether the
+   * enhanced view was on, one report now names the cause. Both maxima are
+   * measured since the last report and cleared when one is filed. Nothing
+   * here changes what is skipped, delivered or shown.
+   */
+  private drainLateMaxMs = 0;
+  private eventDispatchMaxMs = 0;
+
+  /** What this device is, as the browser tells it. Absent fields stay absent. */
+  private static deviceFacts(): Record<string, number | boolean> {
+    const facts: Record<string, number | boolean> = {};
+    try {
+      if (typeof navigator !== 'undefined') {
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0)
+          facts.cores = nav.hardwareConcurrency;
+        if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0)
+          facts.memoryGb = nav.deviceMemory;
+      }
+      if (typeof document !== 'undefined')
+        facts.enhancedView = document.documentElement.hasAttribute('data-enhanced-view');
+    } catch {
+      /* a browser that will not say is not a reason to lose the report */
+    }
+    return facts;
+  }
+
   /** Somebody has to be told (CLAUDE.md 10.83). One report a minute, never awaited. */
   private noteSkippedToPresent(skippedEvents: number, waitedMs: number): void {
     const now = Date.now();
     if (now - this.lastSkipReportedAt < 60_000) return;
     this.lastSkipReportedAt = now;
+    const stuckMs = Math.round(this.drainLateMaxMs);
+    const slowestEventMs = Math.round(this.eventDispatchMaxMs);
+    this.drainLateMaxMs = 0;
+    this.eventDispatchMaxMs = 0;
+    const why = { stuckMs, slowestEventMs, ...EngineStateClient.deviceFacts() };
     void import('../utils/errorReporter')
       .then((m) =>
         m.reportError(
           new Error('Table Display Fell Behind The Engine And Was Brought To The Present'),
           'EngineStateClient.inbox_skipped_to_present',
-          { skippedEvents, waitedMs: Math.round(waitedMs) }
+          { skippedEvents, waitedMs: Math.round(waitedMs), ...why }
         )
       )
       .catch(() => {
@@ -1765,8 +1815,13 @@ export class EngineStateClient {
   private scheduleDrain(): void {
     if (this.drainScheduled) return;
     this.drainScheduled = true;
+    const askedAt = Date.now();
     setTimeout(() => {
       this.drainScheduled = false;
+      // How long a zero-delay timer was kept waiting is how long this page
+      // could not run anything at all (see `drainLateMaxMs`).
+      const lateMs = Date.now() - askedAt;
+      if (lateMs > this.drainLateMaxMs) this.drainLateMaxMs = lateMs;
       this.drainInbox();
     }, 0);
   }
@@ -1834,6 +1889,7 @@ export class EngineStateClient {
           return;
         }
         if (msg.payload?.type === 'turn_change') this.pendingTurnChange = null;
+        const dispatchedAt = Date.now();
         try {
           this.opts.onEvent(msg.payload);
         } catch (err) {
@@ -1841,6 +1897,8 @@ export class EngineStateClient {
           // message pump — it would kill the connection.
           console.error('[EngineStateClient] onEvent listener threw', err);
         }
+        const dispatchMs = Date.now() - dispatchedAt;
+        if (dispatchMs > this.eventDispatchMaxMs) this.eventDispatchMaxMs = dispatchMs;
         // One render per event: yield before anything else is observed,
         // unless the queue has fallen behind. Then the next event follows at
         // once, still on its own dispatch, for a bounded burst.
