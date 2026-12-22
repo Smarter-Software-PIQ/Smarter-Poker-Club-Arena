@@ -70,3 +70,19 @@
   animation: none;
   opacity: 0.55;
 }
+
+.maintenance-banner__dismiss {
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: #9aa5b3;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.maintenance-banner__dismiss:active {
+  color: #d7dee7;
+}
