@@ -150,7 +150,7 @@ export const PULL_KINDS = Object.freeze({
     cards: 'horse-own',
   },
   'nlh-cash-horse-cards': {
-    what: "NLH cash hands (one board, no bomb pot) that reached the turn or saw three preflop raises: compact public rows, the first node's seats, the board, per-seat all-in-adjusted results and a Horse's own cards only (server/scripts/holdem-cash-horse-cards/export.sql; people's cards never selected)",
+    what: "NLH cash hands (one board, no bomb pot) that reached the turn or saw three preflop raises: compact public rows, the first node's seats, the board, per-seat all-in-adjusted results and a Horse's own cards only (server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql; people's cards never selected)",
     sql: (a, b) => cashHorseCardsSql(a, b),
     rows: unwrap('j'),
     pageHours: 6,
@@ -161,7 +161,7 @@ export const PULL_KINDS = Object.freeze({
 /** The export of the NLH cash tables measured on the Horses' own play (the 4-bet ranges, the turn wager ranges): the
  *  template with the page window and the Horse-own-cards expression of horse-audit-own-cards.mjs put in. */
 export function cashHorseCardsSql(from, to) {
-  return sqlFile('server/scripts/holdem-cash-horse-cards/export.sql')
+  return sqlFile('server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql')
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

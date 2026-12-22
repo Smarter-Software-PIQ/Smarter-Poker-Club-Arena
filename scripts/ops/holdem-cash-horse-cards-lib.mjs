@@ -1,7 +1,7 @@
 /**
  * THE HAND WALK OF THE NLH CASH TABLES MEASURED ON THE HORSES' OWN PLAY (PLO/NLH lane worker cashtwo25, 2026-12-22).
  * Shared by scripts/ops/holdem-cash-four-bet-range-fit.mjs and scripts/ops/holdem-cash-turn-wager-range-fit.mjs. Reads
- * the rows of pull kind 'nlh-cash-horse-cards' (server/scripts/holdem-cash-horse-cards/export.sql): public actions, the
+ * the rows of pull kind 'nlh-cash-horse-cards' (server/scripts/holdem-cash-horse-cards/horse-cards-pull.sql): public actions, the
  * first node's seats, the board, and per seat the account, whether it is a Horse, its all-in-adjusted result and a
  * HORSE's own cards. A person's cards are never in a row.
  *
