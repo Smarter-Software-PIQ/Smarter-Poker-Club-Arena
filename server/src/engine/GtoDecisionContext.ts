@@ -10,6 +10,7 @@
 
 import type { ActionRecord, HandStage, SeatPlayer } from '../types.js';
 import { validateDealtSeatCensus } from './multiway/DealtSeatCensus.js';
+import { seatRing, type PostedBlindSeats } from './HorseSeatRoles.js';
 
 export type GtoV31NodeRole =
   | 'open'
@@ -165,18 +166,6 @@ export function gtoV31DealtInSeats(players: SeatPlayer[], requiredSeat?: number)
     .sort((a, b) => a - b);
 }
 
-function clockwiseOrder(seats: number[], dealerSeat: number): number[] {
-  const result: number[] = [];
-  let cursor = dealerSeat;
-  for (let index = 0; index < seats.length; index++) {
-    const next = seats.find((seat) => seat > cursor) ?? seats[0];
-    if (next === undefined || result.includes(next)) return [];
-    result.push(next);
-    cursor = next;
-  }
-  return result;
-}
-
 const NON_BLIND_POSITIONS: Record<number, GtoV31Position[]> = {
   3: ['BTN'],
   4: ['CO', 'BTN'],
@@ -199,6 +188,8 @@ export function gtoV31Position(args: {
   dealerSeat?: number;
   players: SeatPlayer[];
   dealtSeatIds?: number[];
+  /** Given where the small blind is dead (HorseSeatRoles.ts): its empty slot keeps its place in the ring. */
+  posted?: PostedBlindSeats;
 }): { position: GtoV31Position; tableSize: number } | null {
   let seats: number[];
   try {
@@ -214,6 +205,7 @@ export function gtoV31Position(args: {
     !Number.isInteger(args.dealerSeat) ||
     seats.length < 2 ||
     seats.length > 10 ||
+    new Set(seats).size !== seats.length ||
     !seats.includes(args.seat) ||
     !seats.includes(args.dealerSeat)
   ) {
@@ -225,12 +217,13 @@ export function gtoV31Position(args: {
       tableSize: 2,
     };
   }
-  const order = clockwiseOrder(seats, args.dealerSeat);
+  const order = seatRing(args.dealerSeat, seats, args.posted);
+  const tableSize = order.length;
   const index = order.indexOf(args.seat);
-  if (index === 0) return { position: 'SB', tableSize: seats.length };
-  if (index === 1) return { position: 'BB', tableSize: seats.length };
-  const position = NON_BLIND_POSITIONS[seats.length]?.[index - 2];
-  return position ? { position, tableSize: seats.length } : null;
+  if (index === 0) return { position: 'SB', tableSize };
+  if (index === 1) return { position: 'BB', tableSize };
+  const position = NON_BLIND_POSITIONS[tableSize]?.[index - 2];
+  return position ? { position, tableSize } : null;
 }
 
 /** Preflop raise family carried into every postflop solver key. */

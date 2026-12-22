@@ -45,6 +45,7 @@ import { aggressiveBettorPressure, riverFoldLowerBound } from './HorseOpponentEx
 import type { OpponentExploitRead } from './HorseOpponentExploit.js';
 import { cellDepthIsPrimary, gtoV31ExecutionMatches, noteGtoMiss } from './HorseGtoExecution.js';
 import { gtoV31CellContractV3ServingOn } from './GtoV31CellContractV3Serving.js';
+import { deadSmallBlindPostsOf } from './HorseSeatRoles.js';
 
 export interface V31CertifiedInput {
   street: HandStage;
@@ -266,12 +267,14 @@ export function decideV31Certified(input: V31CertifiedInput): HorseDecision | nu
       dealerSeat: gs.dealerSeat,
       players: gs.players,
       dealtSeatIds: gs.dealtSeatIds,
+      posted: deadSmallBlindPostsOf(gs),
     });
     const opponentSeat31 = gtoV31Position({
       seat: opponent31.seat,
       dealerSeat: gs.dealerSeat,
       players: gs.players,
       dealtSeatIds: gs.dealtSeatIds,
+      posted: deadSmallBlindPostsOf(gs),
     });
     const context31 = classifyGtoDecisionContext({
       street,
