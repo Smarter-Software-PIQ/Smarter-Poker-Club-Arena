@@ -226,9 +226,9 @@ describe('canonical accepted-hand decision binding', () => {
       });
       expect(anchorHorseDecisionHand(snapshot)).toMatchObject({
         status: 'anchored',
-        leaseGeneration: generation,
+        leaseGeneration: generation.toLowerCase(),
       });
-      expect(horseCompletedHandKey(observation)).toBe(`${TABLE}:12:${generation}`);
+      expect(horseCompletedHandKey(observation)).toBe(`${TABLE}:12:${generation.toLowerCase()}`);
       expect(bindHorseDecisionToCommittedHand(witness, observation)).toMatchObject({
         status: 'bound',
         committedHandId: HAND,

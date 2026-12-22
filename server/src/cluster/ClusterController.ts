@@ -46,6 +46,7 @@
  */
 
 import { supabase } from '../services/supabase.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import { reportError } from '../services/errorReporter.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { clusterMetrics } from './ClusterMetrics.js';
@@ -185,6 +186,25 @@ export interface ClusterTickSummary {
   /** Wall time of the pass, ms. Logged when it exceeds the cadence. */
   elapsedMs: number;
   actions: Array<{ game_id: string; actions: unknown[] }>;
+}
+
+/** Whether a single-game or batch cluster tick RPC reported any committed actions or planned moves. */
+function clusterTickMutated(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (tickReportsMovesPlanned(data)) return true;
+  const directActions = (data as { actions?: unknown }).actions;
+  if (Array.isArray(directActions) && directActions.length > 0) return true;
+  const results = (data as { results?: unknown }).results;
+  if (!Array.isArray(results)) return false;
+  for (const entry of results) {
+    if (!entry || typeof entry !== 'object') continue;
+    const result = (entry as { result?: unknown }).result;
+    if (!result || typeof result !== 'object') continue;
+    if (tickReportsMovesPlanned(result)) return true;
+    const entryActions = (result as { actions?: unknown }).actions;
+    if (Array.isArray(entryActions) && entryActions.length > 0) return true;
+  }
+  return false;
 }
 
 /** Signal each game the pass reported `moves_planned` for. Never throws. */
@@ -537,6 +557,10 @@ export class ClusterController {
       p_eligible_horses: eligible,
     });
     if (!this.lifecycleIsCurrent(generation)) return;
+    if (!error && clusterTickMutated(data)) {
+      invalidatePloLightningPostHumanDemandCache(supabase);
+      if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+    }
     const postResultTables =
       typeof (data as { tables?: unknown } | null | undefined)?.tables === 'number' &&
       Number.isFinite((data as { tables: number }).tables)
@@ -675,6 +699,10 @@ export class ClusterController {
           p_eligible: eligible,
         });
         if (!passIsCurrent()) return summary;
+        if (!error && clusterTickMutated(data)) {
+          invalidatePloLightningPostHumanDemandCache(supabase);
+          if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+        }
         // Every plan this current pass committed reaches its game's feeders
         // now, before the per-game follow-up below awaits anything
         // (seatBoundarySignals). A fenced pass signals nothing; its committed

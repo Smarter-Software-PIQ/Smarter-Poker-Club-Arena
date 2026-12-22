@@ -219,10 +219,15 @@ export class LightningPrimeRuleRead {
 
   constructor(
     private readonly rpc: () => PromiseLike<{ data: unknown; error: unknown }>,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly sharedRead?: (
+      rpc: () => PromiseLike<{ data: unknown; error: unknown }>,
+      now: () => number
+    ) => Promise<LightningPrimeRules>
   ) {}
 
   async read(): Promise<LightningPrimeRules> {
+    if (this.sharedRead) return this.sharedRead(this.rpc, this.now);
     const now = this.now();
     if (this.state.at > 0 && now - this.state.at < 60_000) return this.state.rules;
     try {

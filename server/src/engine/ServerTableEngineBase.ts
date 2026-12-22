@@ -219,6 +219,7 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import {
   clearSeatMoveDestinationRefusal,
   isSeatMoveDestinationRefused,
@@ -7655,6 +7656,9 @@ export abstract class ServerTableEngineBase {
     const variant = this.activeHandVariant();
     if (moved.length) warmOpponentHudSeats(moved, variant, tournamentTable, 'move');
     warmOpponentHudSeats(seated, variant, tournamentTable, 'sit');
+    if (!tournamentTable && nextRoster.some((p) => !previous.has(p.user_id))) {
+      invalidatePloLightningPostHumanDemandCache(supabase);
+    }
     /* A GAME THAT FILLS ASKS FOR ITS LINE WHEN IT FILLS (Dan 2026-11-22): a
        roster that gained a player and fills this cash table tells the fleet
        at this boundary (services/HorseLineOnArrival). */
