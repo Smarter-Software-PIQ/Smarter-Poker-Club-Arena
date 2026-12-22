@@ -6,8 +6,7 @@
  */
 
 import { supabase } from '../lib/supabase';
-import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
-import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
@@ -60,19 +59,22 @@ class ProfileServiceClass {
    */
   async getProfile(userId: string): Promise<UserProfile | null> {
     try {
-      const cols =
-        'id, username, display_name, avatar_url, bio, level, tier, login_streak, streak_days, total_hands_played, created_at';
-      const { data, error } = await (isOwnAuthenticatedUser(userId)
-        ? ownProfile(userId).select(cols).maybeSingle()
-        : supabase
-            .from('profiles')
-            /* Public columns only (ruling 25): the balance, the login day and the
-               row clock (which the presence heartbeat stamps) are their owner's,
-               and this method takes any id. The owner reads theirs through
-               ownProfile() (src/lib/ownProfile.ts). */
-            .select(cols)
-            .eq('id', userId)
-            .maybeSingle());
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<Record<string, unknown>>(
+          userId,
+          'id, username, display_name, avatar_url, bio, level, tier, login_streak, streak_days, total_hands_played, created_at'
+        )) ??
+        (await supabase
+          .from('profiles')
+          /* Public columns only (ruling 25): the balance, the login day and the
+             row clock (which the presence heartbeat stamps) are their owner's,
+             and this method takes any id. The owner reads theirs through
+             ownProfile() (src/lib/ownProfile.ts). */
+          .select(
+            'id, username, display_name, avatar_url, bio, level, tier, login_streak, streak_days, total_hands_played, created_at'
+          )
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error || !data) return null;
 
@@ -286,15 +288,16 @@ class ProfileServiceClass {
    */
   async getTOSStatus(userId: string): Promise<'accepted' | 'not_accepted' | 'unknown'> {
     try {
-      const { data, error } = await (isOwnAuthenticatedUser(userId)
-        ? ownProfile(userId)
-            .select('club_arena_tos_accepted_at, club_arena_tos_revision')
-            .maybeSingle()
-        : supabase
-            .from('profiles')
-            .select('club_arena_tos_accepted_at, club_arena_tos_revision')
-            .eq('id', userId)
-            .maybeSingle());
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<{
+          club_arena_tos_accepted_at?: string | null;
+          club_arena_tos_revision?: string | null;
+        }>(userId, 'club_arena_tos_accepted_at, club_arena_tos_revision')) ??
+        (await supabase
+          .from('profiles')
+          .select('club_arena_tos_accepted_at, club_arena_tos_revision')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportError(error, 'ProfileService.getTOSStatus', { userId });

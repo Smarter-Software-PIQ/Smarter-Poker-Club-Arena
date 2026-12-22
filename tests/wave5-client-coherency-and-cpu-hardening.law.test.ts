@@ -354,8 +354,12 @@ import {
 } from '../src/services/cashGameLobby';
 import { useCashGameLobby } from '../src/components/table/useCashGameLobby';
 import { fetchLightningLobbyState } from '../src/lightning/lightningLobbyFeed';
-import { isOwnAuthenticatedUser } from '../src/lib/isOwnAuthenticatedUser';
-import { invalidateOwnProfileCache, ownProfile } from '../src/lib/ownProfile';
+import {
+  invalidateOwnProfileCache,
+  isOwnAuthenticatedUser,
+  ownProfile,
+  readCachedOrInFlightOwnProfile,
+} from '../src/lib/ownProfile';
 import { HeaderAppearanceSync } from '../src/hooks/useHeaderAppearanceSync';
 import { vipService } from '../src/services/VIPService';
 import { throwableService } from '../src/services/ThrowableService';
@@ -758,22 +762,31 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     await avatarService.hasVipAccess(USER_B);
     expect(fx.profilesFromSelectCalls).toBe(1);
 
+    // Cold/unmocked get_my_full_profile returns null from readCachedOrInFlightOwnProfile so mock-backend E2E fixtures fall back cleanly
+    invalidateOwnProfileCache();
+    expect(await readCachedOrInFlightOwnProfile(USER_A, 'role')).toBeNull();
+
     // Source contracts for remaining routed surfaces & invalidators
     expect(readRepo('src/components/navigation/HamburgerMenu.tsx')).toContain(
-      'ownProfile(user.id)'
+      'readCachedOrInFlightOwnProfile'
     );
     expect(readRepo('src/components/navigation/HamburgerMenu.tsx')).toContain(
       'invalidateOwnProfileCache(user.id)'
     );
+    expect(readRepo('src/services/ProfileService.ts')).toContain('readCachedOrInFlightOwnProfile');
     expect(readRepo('src/services/ProfileService.ts')).toContain(
       'invalidateOwnProfileCache(userId)'
     );
-    expect(readRepo('src/hooks/useClubNavigationAccess.ts')).toContain('ownProfile(user.id)');
-    expect(readRepo('src/contexts/ClubWorkspaceContext.tsx')).toContain('ownProfile(user.id)');
-    expect(readRepo('src/components/notifications/FirstRunPushPrompt.tsx')).toContain(
-      'ownProfile(user.id)'
+    expect(readRepo('src/hooks/useClubNavigationAccess.ts')).toContain(
+      'readCachedOrInFlightOwnProfile'
     );
-    expect(readRepo('src/core/IdentityDNA.ts')).toContain('ownProfile(userId)');
+    expect(readRepo('src/contexts/ClubWorkspaceContext.tsx')).toContain(
+      'readCachedOrInFlightOwnProfile'
+    );
+    expect(readRepo('src/components/notifications/FirstRunPushPrompt.tsx')).not.toContain(
+      'ownProfile'
+    );
+    expect(readRepo('src/core/IdentityDNA.ts')).toContain('readCachedOrInFlightOwnProfile');
   });
 
   it('4. Tournament standings & HUD isolate generations per tournament and detach pre-mutation in-flight promises', async () => {

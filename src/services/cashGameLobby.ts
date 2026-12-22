@@ -10,8 +10,7 @@
 
 import { capture } from '../lib/analytics';
 import { supabase } from '../lib/supabase';
-import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
-import { ownProfile } from '../lib/ownProfile';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { awaitQueuedCashouts, hasQueuedCashout } from './queuedCashoutWatcher';
 import { cashBuyInRefusalText } from '../lib/cashBuyIn';
 import { PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
@@ -84,9 +83,9 @@ export async function resolveLobbyKickAuthority(input: {
   if (typeof supabase.from !== 'function') return false;
   try {
     if (asset === 'diamonds') {
-      const { data: profile, error } = await (isOwnAuthenticatedUser(userId)
-        ? ownProfile(userId).select('role').maybeSingle()
-        : supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
+      const { data: profile, error } =
+        (await readCachedOrInFlightOwnProfile<{ role?: string | null }>(userId, 'role')) ??
+        (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
       if (error || !profile) return false;
       return (LOBBY_KICK_PLATFORM_STAFF_ROLES as readonly string[]).includes(
         String(profile.role ?? '').toLowerCase()

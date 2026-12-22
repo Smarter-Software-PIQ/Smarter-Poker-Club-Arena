@@ -11,8 +11,7 @@
  */
 
 import { supabase } from '../lib/supabase';
-import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
-import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { resolveVipStatus, type VipStatus } from '../utils/vipStatus';
 import { retryAsync } from '../utils/retryAsync';
 import { reportError } from '../utils/errorReporter';
@@ -362,13 +361,13 @@ class VIPServiceClass {
    * (tests/vip-is-not-a-ladder.law.test.ts).
    */
   async checkVIPStatus(userId: string): Promise<VIPStatus> {
-    const { data, error } = await (isOwnAuthenticatedUser(userId)
-      ? ownProfile(userId).select('is_vip, vip_tier, vip_expires_at').maybeSingle()
-      : supabase
-          .from('profiles')
-          .select('is_vip, vip_tier, vip_expires_at')
-          .eq('id', userId)
-          .maybeSingle());
+    const { data, error } =
+      (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+      (await supabase
+        .from('profiles')
+        .select('is_vip, vip_tier, vip_expires_at')
+        .eq('id', userId)
+        .maybeSingle());
 
     /**
      * A FAILED READ IS NOT A DOWNGRADE (2026-08-28).

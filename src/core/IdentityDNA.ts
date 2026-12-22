@@ -14,7 +14,7 @@
 
 import { Session, AuthChangeEvent, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { useUserStore } from '../stores/useUserStore';
-import { ownProfile } from '../lib/ownProfile';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { readLocalSession as readLocalSessionShared, SPA_AUTH_BREADCRUMB } from '../lib/authUtils';
 import { masterBus } from './MasterBus';
@@ -504,15 +504,23 @@ class IdentityDNACore {
      * Ask for the columns this actually returns. Adding one here means
      * checking it is granted first.
      */
-    const { data, error } = await ownProfile(userId)
-      /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
-         it is imported rather than retyped so this select and the store's can
-         never drift apart again. `status` (granted, checked 2026-09-29) is how a
-         closed account is recognised: 'deleted'. */
-      .select(
-        `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
-      )
-      .maybeSingle();
+    const cachedOwn = await readCachedOrInFlightOwnProfile(
+      userId,
+      `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+    );
+    const { data, error } =
+      cachedOwn ??
+      (await supabase
+        .from('profiles')
+        /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
+           it is imported rather than retyped so this select and the store's can
+           never drift apart again. `status` (granted, checked 2026-09-29) is how a
+           closed account is recognised: 'deleted'. */
+        .select(
+          `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+        )
+        .eq('id', userId)
+        .maybeSingle());
 
     if (error) {
       // PGRST116 = row not found (new user, profile not yet created)

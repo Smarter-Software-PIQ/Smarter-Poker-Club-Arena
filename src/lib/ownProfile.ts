@@ -31,7 +31,29 @@
  * owner edits their own row with `.update(...).eq('id', id)` as before.
  */
 import { masterBus } from '../core/MasterBus';
+import { readLocalSession } from './authUtils';
 import { supabase } from './supabase';
+
+let storeUserIdReader: (() => string | null) | null = null;
+
+export function registerOwnProfileStoreUserIdReader(reader: () => string | null): void {
+  storeUserIdReader = reader;
+}
+
+/**
+ * True when `userId` matches the signed-in account in `useUserStore` (when
+ * registered) or the local auth session in `authUtils`. Fails closed (`false`)
+ * for guests, strangers, or signed-out sessions without statically importing
+ * Zustand stores into `ownProfile.ts`.
+ */
+export function isOwnAuthenticatedUser(userId: string | null | undefined): boolean {
+  if (!userId || userId === 'guest') return false;
+  const storeUid = typeof storeUserIdReader === 'function' ? storeUserIdReader() : null;
+  if (storeUid) return storeUid === userId;
+  const sessionUid =
+    typeof readLocalSession === 'function' ? (readLocalSession()?.userId ?? null) : null;
+  return Boolean(sessionUid && sessionUid === userId);
+}
 
 /** The columns of public.profiles only their owner and platform staff read. */
 export const PRIVATE_PROFILE_COLUMNS = [
@@ -464,6 +486,79 @@ function executeCoalescedOwnProfileRead(
         settled = true;
         activeEntry.waiters.delete(waiterId);
         reject(err);
+      }
+    );
+  });
+}
+
+/**
+ * Serve a public-column self-read from the `2,000 ms` `ownProfile` L1 cache or
+ * coalesce onto an already in-flight `get_my_full_profile` RPC when `userId` is
+ * the signed-in owner. Returns `null` when cold, for other users, or when an
+ * isolated browser fixture does not mock `get_my_full_profile` (returning null
+ * or an error), allowing callers to fall through cleanly to their standard
+ * `supabase.from('profiles')` table query.
+ */
+export function readCachedOrInFlightOwnProfile<T = Record<string, unknown>>(
+  userId: string,
+  columns: string,
+  callerSignal?: AbortSignal | null
+): Promise<{ data: T; error: null } | null> {
+  if (callerSignal?.aborted) {
+    return Promise.reject(abortReasonOf(callerSignal));
+  }
+  if (!userId || !isOwnAuthenticatedUser(userId)) {
+    return Promise.resolve(null);
+  }
+  const specs = parseSelectSpecs(columns);
+  if (!specs) return Promise.resolve(null);
+  const rpcFn = (supabase as unknown as { rpc?: unknown })?.rpc;
+  const scope = hasLiveMasterBusInvalidation() ? getRpcScope(rpcFn) : null;
+  if (!scope) return Promise.resolve(null);
+
+  const now = Date.now();
+  const cached = scope.cache.get(userId);
+  if (cached && now >= cached.fetchedAt && now - cached.fetchedAt < OWN_PROFILE_CACHE_TTL_MS) {
+    return Promise.resolve({
+      data: projectOwnProfileRow(cached.row, specs) as T,
+      error: null,
+    });
+  }
+
+  const activeEntry = scope.inFlight.get(userId);
+  if (!activeEntry) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onCallerAbort = () => {
+      if (settled) return;
+      settled = true;
+      reject(abortReasonOf(callerSignal!));
+    };
+    if (callerSignal) {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    activeEntry.promise.then(
+      (res) => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        if (res.error || !res.data) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          data: projectOwnProfileRow(res.data, specs) as T,
+          error: null,
+        });
+      },
+      () => {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+        if (settled) return;
+        settled = true;
+        resolve(null);
       }
     );
   });

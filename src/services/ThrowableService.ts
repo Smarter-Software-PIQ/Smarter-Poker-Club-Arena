@@ -21,8 +21,7 @@ import { isThrowableEventId } from '../throwables/identity';
  */
 
 import { supabase } from '../lib/supabase';
-import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
-import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { resolveVipStatus } from '../utils/vipStatus';
 import stillManifest from '../throwables/stills.generated.json';
 
@@ -1262,13 +1261,13 @@ class ThrowableServiceClass {
   async getThrowAllowance(userId: string): Promise<ThrowAllowance> {
     try {
       const [profileResult, packResult] = await Promise.all([
-        isOwnAuthenticatedUser(userId)
-          ? ownProfile(userId).select('is_vip, vip_tier, vip_expires_at').maybeSingle()
-          : supabase
-              .from('profiles')
-              .select('is_vip, vip_tier, vip_expires_at')
-              .eq('id', userId)
-              .maybeSingle(),
+        (async () =>
+          (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+          (await supabase
+            .from('profiles')
+            .select('is_vip, vip_tier, vip_expires_at')
+            .eq('id', userId)
+            .maybeSingle()))(),
         supabase
           .from('feature_purchases')
           .select('uses_remaining, expires_at')

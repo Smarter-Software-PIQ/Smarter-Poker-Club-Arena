@@ -9,7 +9,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { invalidateOwnProfileCache, ownProfile } from '../../lib/ownProfile';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../../lib/ownProfile';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
 import InstallGuideButtons from './InstallGuideButtons';
@@ -855,35 +855,39 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (useReal !== null) setUseRealName(useReal === 'true');
 
     if (user?.id) {
-      ownProfile(user.id)
-        .select(
-          `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
-        )
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            console.warn(
-              '[HamburgerMenu] Profile load failed (using localStorage fallback):',
-              error.message
-            );
-            return;
-          }
-          if (data) {
-            // Avatar is consumed from useHeaderDataStore — no need to set locally
-            /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
+      const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`;
+      (async () =>
+        (await readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)) ??
+        (await supabase
+          .from('profiles')
+          .select(
+            `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
+          )
+          .eq('id', user.id)
+          .maybeSingle()))().then(({ data, error }) => {
+        if (error) {
+          console.warn(
+            '[HamburgerMenu] Profile load failed (using localStorage fallback):',
+            error.message
+          );
+          return;
+        }
+        if (data) {
+          // Avatar is consumed from useHeaderDataStore — no need to set locally
+          /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
                USE THE POKER ALIAS AND NOT THE REAL NAME." The header is an
                arena surface, so it no longer consults USE_REAL_NAME - that
                preference now governs social/World Hub display only, and the
                toggle below says so. */
-            setUserName(playerDisplayName(data));
-            // First-paint identity cache (2026-08-28 flash sweep): what the
-            // database just said is what the header and hero seat should wear
-            // on the NEXT cold open, before any round trip.
-            persistIdentity(user.id, {
-              displayName: playerDisplayName(data),
-              avatarUrl: data.avatar_url || null,
-            });
-            /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
+          setUserName(playerDisplayName(data));
+          // First-paint identity cache (2026-08-28 flash sweep): what the
+          // database just said is what the header and hero seat should wear
+          // on the NEXT cold open, before any round trip.
+          persistIdentity(user.id, {
+            displayName: playerDisplayName(data),
+            avatarUrl: data.avatar_url || null,
+          });
+          /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
                   READ BACK OVER THE GATES (2026-08-29) ──────────────────────
                This used to `setState` from the profile row AND write the gate's
                `club_arena_sounds` / `vibrationsEnabled` keys directly, bypassing
@@ -901,16 +905,16 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                The columns are still WRITTEN below (`updateSetting` mirrors to
                them for older surfaces). They are simply not an input any more:
                the gates are, and they are what the audio engine consults. */
-            /* `profiles.show_stack_bb` is NOT read here any more — see the note
+          /* `profiles.show_stack_bb` is NOT read here any more — see the note
                where the second query used to be. */
-            setIsVIP(data.is_vip || data.tier === 'vip' || false);
-            /* Dan 2026-12-03: every player who has not verified their phone
+          setIsVIP(data.is_vip || data.tier === 'vip' || false);
+          /* Dan 2026-12-03: every player who has not verified their phone
                number yet (including VIP / null rows) must see the top-of-menu
                Verify Your Phone Number link right under their profile card. */
-            setPhoneUnverified(data.phone_verified !== true);
-            setIsPlatformStaff(isPlatformStaffRole(data.role));
-          }
-        });
+          setPhoneUnverified(data.phone_verified !== true);
+          setIsPlatformStaff(isPlatformStaffRole(data.role));
+        }
+      });
 
       /* ── WHY THERE IS NO show_stack_bb QUERY HERE ANY MORE (2026-08-29) ──
        *
