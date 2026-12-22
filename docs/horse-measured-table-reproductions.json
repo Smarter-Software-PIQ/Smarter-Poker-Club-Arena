@@ -536,6 +536,32 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemFirstInShortStackPrice.data.ts": {
+      "fit": "holdem-first-in-short-stack",
+      "generator": "server/scripts/holdem-first-in-short-stack-fit/refit.py",
+      "window": {
+        "from": "2026-12-14T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "192 hourly pages read 2026-12-22 12:31 AM Chicago by the lane pull that built the table (376,161 hands); three of the hours pulled again with the repository pull kind on 2026-12-22 (9,822 hands of Dec 18, 20 and 21) are equal row for row",
+      "storedSha256": "923b30b258fe6d9ef02f406dd27d2cc884c6a8bc7ea09757fc1ce117b8e183b3",
+      "status": "reproduced",
+      "cells": 10155,
+      "equal": 10155,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "chips price of the small open and the shove, and the chance the stack is lost or won, for every hand class really played in a seat | cover | depth cell",
+          "cells": 10155,
+          "equal": 10155,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
     }
   }
 }

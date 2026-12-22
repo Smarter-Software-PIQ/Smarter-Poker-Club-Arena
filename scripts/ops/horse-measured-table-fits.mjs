@@ -243,12 +243,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,13 +271,71 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
+  return out;
+}
+
+// --------------------------------------------------- the first-in short-stack table (firstin24, 2026-12-22)
+/** HorseHoldemFirstInShortStackPrice.data.ts as one number per cell, for every hand class really played in a cell
+ *  (seat | covers | depth band): the small open's and the shove's chips against folding (big blinds), and the chance that
+ *  the stack is lost and won; count: the hands of the fit. `error: true` adds the standard error of the chips price. */
+export function firstInCells(m, { error = false } = {}) {
+  const t = m.FIRST_IN_SHORT_STACK_TABLE;
+  const behind = { EP: 7, LJ: 5, HJ: 4, CO: 3, BTN: 2, SB: 1 };
+  const depth = { 1: 11, 2: 13.5, 3: 17.5, 4: 22.5 };
+  const out = {};
+  const cell = (key, classIndex, action) => {
+    const [seat, cov, band] = key.split('|');
+    const covers = Number(cov);
+    const e = depth[band] / 10 - 1.5;
+    const at = [1, e, Math.log(behind[seat]), seat === 'SB' ? 1 : 0, covers];
+    const x = t.classFeatures[classIndex].flatMap((f) => at.map((s) => f * s));
+    x.push(e * e, covers * 0.5); // a covering stack 5 big blinds deeper
+    const a = t[action];
+    const dot = (b) => b.reduce((s, w, i) => s + w * x[i], 0);
+    const score = a.logit.map(dot);
+    const top = Math.max(...score);
+    const mass = score.reduce((s, v) => s + Math.exp(v - top), 0);
+    const name = `${action}:${key}#${classIndex}`;
+    const z = x.map((v, i) => (v - a.mean[i]) / a.sd[i]);
+    const se = error
+      ? Math.sqrt(
+          z.reduce(
+            (s, _, j) => s + a.chol.slice(j).reduce((q, r, k) => q + r[j] * z[j + k], 0) ** 2,
+            0
+          )
+        )
+      : undefined;
+    out[`${name}~chips`] = { value: dot(a.beta), n: a.n, ...(error ? { se } : {}) };
+    for (const [outcome, label] of [
+      [2, 'lost'],
+      [3, 'won'],
+    ])
+      out[`${name}~${label}`] = {
+        value: Math.exp(score[a.outcomes.indexOf(outcome)] - top) / mass,
+        n: a.n,
+      };
+  };
+  const each = (cells, action) => {
+    for (const [key, hex] of Object.entries(cells))
+      for (let i = 0; i < 169; i += 1)
+        if ((parseInt(hex[i >> 2], 16) >> (i & 3)) & 1) cell(key, i, action);
+  };
+  each(t.playedAgainstFold, 'open');
+  each(t.playedAgainstShove, 'shove');
   return out;
 }
 
@@ -829,6 +900,50 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-first-in-short-stack': {
+    table: 'src/engine/HorseHoldemFirstInShortStackPrice.data.ts',
+    kind: 'nlh-tournament-first-in',
+    unit: 'person (the error of every price is clustered by the Horse that acted)',
+    generator: 'server/scripts/holdem-first-in-short-stack-fit/refit.py',
+    originalWindow: {
+      from: '2026-12-14T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared by the pull that built it (firstin24 m/pull.sh, 192 hourly pages read 2026-12-22 12:31 AM Chicago: Dec 14 00:00 .. Dec 22 00:00 Chicago) and by the table header',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-first-in-short-stack-fit/refit.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => firstInCells(m),
+    // the error is the fit's own; the outcome shares carry none (the price is anchored on the chips)
+    recent: (ctx, refit) =>
+      Object.fromEntries(
+        Object.entries(firstInCells(refit, { error: true })).map(([k, c]) => [
+          k,
+          {
+            n: c.n,
+            players:
+              refit.FIRST_IN_SHORT_STACK_TABLE[k.startsWith('open') ? 'open' : 'shove'].horses,
+            value: c.value,
+            se: c.se ?? null,
+            unit: 'person',
+            ...(c.se === undefined
+              ? { why: 'an outcome share: the error is on the chips price' }
+              : {}),
+          },
+        ])
+      ),
   },
 });
 

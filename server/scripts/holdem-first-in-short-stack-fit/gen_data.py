@@ -1,5 +1,5 @@
 """Step 5: table.json -> server/src/engine/HorseHoldemFirstInShortStackPrice.data.ts. Usage: gen_data.py <table.json> <out.ts>
-Order of the fit: eqtable.py eq169_16k.npy 16000; pull.sh; dataset.py; frame.py; fit.py; gen_data.py (python 3, numpy, pandas, scipy; all in one work folder)."""
+refit.py runs the whole fit (python 3, numpy, pandas, scipy)."""
 import json, sys
 T = json.load(open(sys.argv[1])); n = lambda a: '[' + ', '.join(f'{v:.6g}' for v in a) + ']'
 o = ['''/**

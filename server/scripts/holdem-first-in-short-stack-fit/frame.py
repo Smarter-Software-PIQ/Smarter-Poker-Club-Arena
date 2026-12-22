@@ -1,7 +1,7 @@
 """Step 3: the decision table: S = a shove (all in, or a raise of at least 80% of the effective stack), O = a small open (at most 3.05 bb), F = a fold; hand type; the all-in equity where the hand was all in."""
 import pickle, numpy as np, pandas as pd, collections, math
 from cards import CLASSES, class_name
-CI = {class_name(i): i for i in range(169)}; NC = np.array([6 if a == b else 4 if s else 12 for a, b, s in CLASSES], float); E = np.load('eq169_16k.npy')
+CI = {class_name(i): i for i in range(169)}; NC = np.array([6 if a == b else 4 if s else 12 for a, b, s in CLASSES], float)
 def cl(v, k):
     v = np.asarray(v, float); n = len(v)
     if n < 2: return (v.mean() if n else np.nan), np.nan, n

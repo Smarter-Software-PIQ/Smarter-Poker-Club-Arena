@@ -1,5 +1,5 @@
 """169x169 preflop all-in equity table (phevaluator Monte Carlo). E[i][j] = equity of class i vs class j
-(ties count half), averaged over uniformly drawn compatible combo pairs and boards. Usage: eqtable.py <out.npy> <boards>"""
+(ties count half), averaged over uniformly drawn compatible combo pairs and boards. Usage: eqtable.py class-equity.json 16000 (needs phevaluator; its answer is committed, a refit does not run it)"""
 import sys, random, numpy as np
 from multiprocessing import Pool
 from phevaluator import evaluate_cards
@@ -34,5 +34,9 @@ if __name__ == '__main__':
             for j in range(i, 169):
                 E[i, j] = r[j]; E[j, i] = 1 - r[j]
             E[i, i] = 0.5
-    np.save(sys.argv[1], E)
+    # class-equity.json: what feat.py reads (against any hand, the best 10% and the best 30%)
+    import json
+    n = np.array([len(c) for c in CB], float); any_ = (E * n).sum(1) / n.sum(); o = np.argsort(-any_); cw = np.cumsum(n[o]) / 1326
+    def vs(top): w = np.zeros(169); q = o[cw <= top + 1e-9]; w[q] = n[q]; return (E * w).sum(1) / w.sum()
+    json.dump(dict(any=[float(v) for v in any_], best10=[float(v) for v in vs(.10)], best30=[float(v) for v in vs(.30)]), open(sys.argv[1], 'w'))
     print('done')

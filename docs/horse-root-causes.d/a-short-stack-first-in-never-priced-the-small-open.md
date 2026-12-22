@@ -20,6 +20,7 @@ Found 2026-12-22 by a read of a week of tournament hands (lane `trnpre24/REPORT.
 - How it hid: every law of the chart checked the shove against the fold. Nothing listed the third action as missing.
 - Fix: `HorseLogic.firstInShortStackRead` prices fold, small open and shove on one scale from really played hands, or names the reason; the two options read it at the finished answer.
 - Guard: the law fails if any first-in short-stack spot has neither three prices nor a reason from the closed list, if a change is made inside the prices' own error, or where the action was never played.
+- Guard on the table: its fit is in the repository (`holdem-first-in-short-stack` in `scripts/ops/horse-measured-table-fits.mjs`), 10,155 of 10,155 cells reproduced on the original window, and the drift read can refit it.
 - Rule for a read of leaks: a group mean with its error, both directions, never the sum of the flagged hands.
 - Gap (open): 66-99 and better at 12-13 bb under the gun to the hijack earn about 0.9 +/- 0.14 bb more as a shove just under the cap than as an open just over it. The cap is the owner's ruling and no shove is played above it: not built, reported.
 - Gap (open): within 2% of the money neither option acts. There the covering shove was right (-1.35 +/- 0.50 for the open, n 18).

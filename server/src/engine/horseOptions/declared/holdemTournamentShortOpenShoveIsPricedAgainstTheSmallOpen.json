@@ -141,7 +141,8 @@
       },
       "horseShare": 1,
       "horseShareRecorded": "the acting player is a Horse in every row; 1.3% of the rows had a person still to act behind",
-      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"]
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
+      "fit": "holdem-first-in-short-stack"
     }
   }
 }
