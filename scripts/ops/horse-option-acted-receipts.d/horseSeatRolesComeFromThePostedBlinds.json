@@ -5,7 +5,7 @@
   "entry": {
     "releaseDefault": "off",
     "source": "ledger",
-    "keys": ["horse_seat_roles_dead_small_blind_seen", "horse_seat_roles_from_posts_decided"],
+    "keys": ["horse_seat_roles_from_posts_decided"],
     "prefixes": [],
     "unlessOn": []
   }

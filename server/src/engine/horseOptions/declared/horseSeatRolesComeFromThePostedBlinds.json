@@ -11,18 +11,13 @@
         "consumer": "HorseLogic.decide (horseSeatRolesComeFromThePostedBlinds)",
         "note": "the action of each decision that read a seat role from the posts in a hand with a dead small blind; before is none (an input of every rule has no single change point), so it also names decisions the corrected role left as they were",
         "since": "Hold'em Strategy"
-      },
-      {
-        "key": "horse_seat_roles_dead_small_blind_seen",
-        "consumer": "HorseLogic.decide (horseSeatRolesComeFromThePostedBlinds)",
-        "note": "a decision in a hand with a dead small blind read its seat roles from the posts; occurrence counter, named *_seen",
-        "since": "Hold'em Strategy"
       }
     ]
   },
   "handReceipts": {
     "ruleReceipts": ["horse_seat_roles_from_posts_decided"]
   },
+  "costLaw": "engine/aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts",
   "league": [
     {
       "name": "mtt6_horse_seat_roles_come_from_the_posted_blinds_17bb",

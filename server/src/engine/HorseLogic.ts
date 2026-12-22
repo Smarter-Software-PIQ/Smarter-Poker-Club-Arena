@@ -1453,7 +1453,6 @@ import {
   postedBlindSeatsOf,
   seatRing,
   seatRolesReadPostsNow,
-  seatRolesReadThePosts,
   takeSeatRoleMoved,
   withSeatRolesFromPostedBlinds,
   type PostedBlindSeats,
@@ -28222,7 +28221,7 @@ export class HorseLogic {
     // horseSeatRolesComeFromThePostedBlinds (default OFF; HorseSeatRoles.ts): this decision's seat roles come from
     // the blinds really posted where the small blind is dead. The outermost frame, so every path of the decision and
     // every decide entered inside it reads the same roles. Off, or in any other hand: read from the button as before.
-    const rolesReadPosts = seatRolesReadThePosts(opts);
+    const rolesReadPosts = opts.horseSeatRolesComeFromThePostedBlinds === true;
     if (rolesReadPosts !== seatRolesReadPostsNow()) {
       takeSeatRoleMoved();
       const onPostedRoles = withSeatRolesFromPostedBlinds(rolesReadPosts, () =>
@@ -28238,7 +28237,7 @@ export class HorseLogic {
         )
       );
       if (rolesReadPosts && takeSeatRoleMoved() && telemetryOn(opts)) {
-        noteFire('horse_seat_roles_dead_small_blind_seen');
+        noteFire('horse_seat_roles_from_posts_decided');
         noteDecisionRuleReceipt('horse_seat_roles_from_posts_decided', null, onPostedRoles);
       }
       return onPostedRoles;

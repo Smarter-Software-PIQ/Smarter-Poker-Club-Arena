@@ -260,7 +260,7 @@ function decide(
     HorseLogic.decide(
       s.player,
       structuredClone(s.gs),
-      BASE_STYLE,
+      BASE_STYLE as never,
       BASE_MODS as never,
       {
         ...opts,
@@ -443,6 +443,51 @@ describe('LAW: a seat role comes from the blinds really posted', () => {
     expect(rate['first seat']!.on).toBeLessThan(rate['first seat']!.off);
   }, 240_000);
 
+  it('B3: the same hand plays the same whether the small blind posted and folded or was dead', () => {
+    const late: RaiseDefenceSpotSpec['preflop'] = [
+      [4, 'fold', 0],
+      [5, 'fold', 0],
+      [6, 'fold', 0],
+      [7, 'fold', 0],
+      [8, 'raise', 2_200],
+      [1, 'fold', 0],
+      [2, 'fold', 0],
+    ];
+    const early: RaiseDefenceSpotSpec['preflop'] = [
+      [4, 'raise', 2_200],
+      [5, 'fold', 0],
+      [6, 'fold', 0],
+      [7, 'fold', 0],
+      [8, 'fold', 0],
+      [1, 'fold', 0],
+      [2, 'fold', 0],
+    ];
+    const combos = (hand: string) => (hand[1] === hand[3] ? 4 : hand[0] === hand[2] ? 6 : 12);
+    let misread = 0;
+    for (const depth of [30, 45])
+      for (const [hero, preflop, plays] of [
+        [3, late, (a: string) => a !== 'fold'],
+        [3, early, (a: string) => a !== 'fold'],
+        [4, [], (a: string) => a === 'raise' || a === 'all_in'],
+      ] as const) {
+        const share = { posted: 0, on: 0, off: 0 };
+        for (const hand of CLASSES) {
+          const spec = {
+            ...spot(hero, hand, preflop),
+            stacks: Object.fromEntries(CHAIRS.map((c) => [c, depth * 1_000 + c * 50])),
+          };
+          const dead = withoutTheSmallBlind(spec);
+          const w = combos(hand) / 13.26;
+          if (plays(decide(buildRaiseDefenceSpot(spec), BASE).d.action)) share.posted += w;
+          if (plays(decide(dead, ON).d.action)) share.on += w;
+          if (plays(decide(dead, BASE).d.action)) share.off += w;
+        }
+        expect(Math.abs(share.on - share.posted), JSON.stringify(share)).toBeLessThanOrEqual(2);
+        if (Math.abs(share.off - share.posted) > 5) misread++;
+      }
+    expect(misread).toBe(6); // off, every one of them is misread by more than five points
+  }, 240_000);
+
   it('B5: the short-stack open-jam price is the same number whichever way the roles are read', () => {
     let priced = 0;
     for (const hand of ['K9o', 'A5o', 'JTo', '55', 'Q8s']) {
@@ -487,16 +532,30 @@ describe('LAW: a seat role comes from the blinds really posted', () => {
   });
 
   it('B6: a decision costs what it cost', () => {
-    const s = withoutTheSmallBlind(spot(4, 'Kh9c', []));
-    const ring = measureRelativeCost(
-      () => {
-        for (let i = 0; i < 40; i++) decide(s, ON);
-      },
-      () => {
-        for (let i = 0; i < 40; i++) decide(s, BASE);
-      }
-    );
-    expect(ring.ratio).toBeLessThan(1.35);
+    const line: RaiseDefenceSpotSpec['preflop'] = [
+      [4, 'raise', 2_200],
+      [5, 'fold', 0],
+      [6, 'fold', 0],
+      [7, 'fold', 0],
+      [8, 'fold', 0],
+      [1, 'fold', 0],
+      [2, 'fold', 0],
+    ];
+    const cost = (s: { gs: HorseGameStateV2; player: SeatPlayer }) =>
+      measureRelativeCost(
+        () => {
+          for (let i = 0; i < 60; i++) decide(s, ON);
+        },
+        () => {
+          for (let i = 0; i < 60; i++) decide(s, BASE);
+        }
+      ).ratio;
+    // a hand that keeps its answer, so both sides run the same rules: only the reading of the posts differs
+    const posted = cost(buildRaiseDefenceSpot(spot(3, 'AhAc', line)));
+    const dead = cost(withoutTheSmallBlind(spot(3, '7h2c', line)));
+    console.info(`seat roles: relative cost ${posted.toFixed(3)} posted, ${dead.toFixed(3)} dead`);
+    expect(posted).toBeLessThan(1.3);
+    expect(dead).toBeLessThan(1.3);
   }, 120_000);
 });
 
