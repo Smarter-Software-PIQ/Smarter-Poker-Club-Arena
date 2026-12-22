@@ -40,6 +40,7 @@ import {
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../components/help/PageBar';
 import '../components/ops/ArenaOps.css';
@@ -376,6 +377,7 @@ export function asPayload(data: unknown): CommunitySearchPayload {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function SearchPage() {
+  useReturnToPlace();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuthUser();

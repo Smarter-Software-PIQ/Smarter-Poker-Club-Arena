@@ -349,6 +349,26 @@ describe('Rewards page account ownership', () => {
     expect(screen.getByRole('button', { name: 'Claim' })).toBeTruthy();
   });
 
+  it('the offers stay on screen while they are read again', async () => {
+    fixtures.claims.mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <PromotionsPage />
+      </MemoryRouter>
+    );
+    await screen.findByText('Live Offer');
+    let done: unknown;
+    act(() => {
+      done = tab.returns();
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
+    expect(screen.queryByText('Reading The Offer Index')).toBeNull();
+    await act(async () => {
+      await done;
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
+  });
+
   it('a send confirmation from the previous account cannot send as the new account', async () => {
     const confirmation = deferred<boolean>();
     fixtures.confirm.mockReturnValue(confirmation.promise);

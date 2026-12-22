@@ -1,0 +1,238 @@
+/**
+ * WHAT A LIVE DECISION HOLDS BESIDES THE HAND AND THE OPPONENT MEMORY (2026-12-22, PLO lead-24 worker checkgap24).
+ *
+ * WHY. With nothing to call after the flop, live Horses bet or checked differently from the replay of the same code
+ * (Dec 14 to 21, heads-up, excess disagreement beyond the replay's own draws: NLH turn +6.5%, NLH river +12.3%, PLO4
+ * river +13%). The live worker is the intended side; the replay left out four things the worker holds:
+ *   1. THE SOLVER OPEN-NODE STORE (gto_postflop_compact). The worker loads it before it takes a decision
+ *      (workerRuntime.startOwnedServices, loadGtoPostflopForBoot) and a heads-up Hold'em Horse with the betting lead and
+ *      nothing to call reads his check / bet mix from it (HorseLogic V29/V30, gtoStreetAdvice). The replay's store was
+ *      empty, which the code reads as "no advice", so the heuristics decided instead. Nothing facing a bet reads it.
+ *   2. A HORSE OPPONENT'S LIFETIME PROFILE. The stored profile holds every hand he played (median 23,909 in NLH, 4,600 in
+ *      PLO4); the replay built it from hands with a person in them only, so the river bluffs priced on his folds were
+ *      priced on almost nothing.
+ *   3. THE PLAN A HORSE CARRIES BETWEEN STREETS (barrel intent, outlook, raise plan). Accepted decisions' effects are
+ *      committed to the worker's memory under the hand's identity; the replay dropped them.
+ *   4. THE OWNER-ACTIVATED PHASE PACKS. A live cash decision runs phases 10, 11, 12 and 13 in the mode the worker's
+ *      authority admits (`candidate` since the owner's order of 2026-10-26); the replay left the brain's own default.
+ * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md. Measurement tooling only: no
+ * live path imports this file.
+ */
+import { replaceGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
+import {
+  HorseMind,
+  type HorseMindDecisionEffect,
+  type HorseMindSandbox,
+} from '../engine/HorseMind.js';
+import { horseMindHandIdentity } from '../engine/HorseMindHandIdentity.js';
+import type { HorsePlanContext } from '../engine/HorsePlanHandIdentity.js';
+import {
+  admitHorsePhase10LiveAuthority,
+  horsePhase10AdmittedMode,
+} from '../engine/HorsePhase10Authority.js';
+import {
+  admitHorsePhase11LiveAuthority,
+  horsePhase11AdmittedMode,
+} from '../engine/HorsePhase11Authority.js';
+import {
+  admitHorsePhase12LiveAuthority,
+  horsePhase12AdmittedMode,
+} from '../engine/HorsePhase12Authority.js';
+import {
+  admitHorsePhase13LiveAuthority,
+  horsePhase13AdmittedMode,
+} from '../engine/HorsePhase13Authority.js';
+import { isOmahaPolicyVariant } from '../engine/omaha/OmahaVariantPolicyPack.js';
+import {
+  buildHudPacketOpponent,
+  hudPacketMinute,
+  type OpponentHudPacket,
+} from '../engine/opponentHud/OpponentHud.js';
+import {
+  validHudProfile,
+  type HudStreet,
+  type OpponentHudProfile,
+} from '../engine/opponentHud/OpponentHudProfile.js';
+
+export type ReplaySolverStore = 'loaded' | 'none';
+
+/** Whether a run may go without the store: only a job with no Hold'em cash or tournament hand, or one that says so. */
+export function replaySolverStoreFor(ask: {
+  /** the table rows were given (--solver-store) */
+  given: boolean;
+  /** the job has a hold'em hand */
+  holdem: boolean;
+  /** opponent memory is on (a production-shaped replay) */
+  memoryOn: boolean;
+  /** the run asked by name to go without it (--no-solver-store) */
+  without: boolean;
+}): ReplaySolverStore {
+  if (ask.given) return 'loaded';
+  if (ask.holdem && ask.memoryOn && !ask.without)
+    throw new Error(
+      "a live Hold'em decision with nothing to call reads the solver open-node store: give its rows (--solver-store <gto_postflop_compact rows>), or say the run goes without them by name (--no-solver-store; no live Horse decides so)"
+    );
+  return 'none';
+}
+
+/** Installs the store through the live loader's own function and refuses a file that loads short. */
+export function installReplaySolverStore(rows: readonly GtoPostflopRow[]): number {
+  const n = replaceGtoPostflop([...rows], 'replay');
+  if (rows.length === 0 || n !== rows.length)
+    throw new Error(`solver store: ${n} of ${rows.length} rows loaded; refusing a partial store`);
+  return n;
+}
+
+/** The phase modes a live decision of this table runs in, through the worker's own admissions and mode functions. */
+export function replayPhaseModeOpts(gs: {
+  gameMode?: unknown;
+  gameVariant?: unknown;
+  asset?: unknown;
+  boardCount?: unknown;
+}): Record<string, unknown> {
+  const variant = gs.gameVariant;
+  const usable = (a: { status: string }) =>
+    a.status === 'admitted' ? 'usable' : 'missing_receipt';
+  const common = { callerMode: undefined, gameMode: gs.gameMode, variant };
+  const out: Record<string, unknown> = {
+    phase10Plo4: horsePhase10AdmittedMode({
+      callerMode: undefined,
+      gameMode: gs.gameMode,
+      verdict: usable(phase('10', () => admitHorsePhase10LiveAuthority())) as never,
+    }),
+  };
+  if (isOmahaPolicyVariant(variant))
+    out.phase11Omaha = horsePhase11AdmittedMode({
+      ...common,
+      packVariant: variant,
+      verdict: usable(
+        phase(`11${variant}`, () => admitHorsePhase11LiveAuthority(variant))
+      ) as never,
+    });
+  out.phase12Remaining = horsePhase12AdmittedMode({
+    ...common,
+    packVariant: variant as never,
+    verdict: usable(
+      phase(`12${variant}`, () => admitHorsePhase12LiveAuthority(variant as never))
+    ) as never,
+  });
+  const a13 = phase(`13${variant}`, () => admitHorsePhase13LiveAuthority(variant as never));
+  out.phase13Joint = horsePhase13AdmittedMode({
+    ...common,
+    asset: gs.asset,
+    boardCount: gs.boardCount,
+    packVariant: variant as never,
+    verdict: usable(a13) as never,
+    authority: (a13 as { authority?: never }).authority ?? null,
+  });
+  return out;
+}
+type Admission = { status: string };
+const admissions = new Map<string, Admission>();
+/** one admission per process, as one worker holds it */
+function phase(key: string, admit: () => Admission): Admission {
+  let a = admissions.get(key);
+  if (!a) {
+    try {
+      a = admit();
+    } catch {
+      a = { status: 'refused' };
+    }
+    admissions.set(key, a);
+  }
+  return a;
+}
+
+/** The plan namespace of a recorded hand: the identity the worker derives from the decision's fence, or null. */
+export function replayPlanContext(hand: {
+  tableId?: unknown;
+  handNumber?: unknown;
+}): HorsePlanContext | null {
+  const id = horseMindHandIdentity(hand.tableId, Number(hand.handNumber));
+  return id ? { version: 1, hand: id } : null;
+}
+
+/**
+ * The effects of a Horse's earlier accepted decisions in the hand, per arm. The live worker commits the effects of the
+ * decision that was accepted; the replay takes them from the first seed that chose the recorded action, and commits
+ * nothing where no seed did (the plan behind that action is not known).
+ */
+export class ReplayHandPlans {
+  private readonly held = new Map<string, HorseMindDecisionEffect[]>();
+  private readonly carried = new Set<string>();
+  private static key = (arm: string, hand: string, seat: number) => `${arm}|${hand}|${seat}`;
+
+  /** Whether any arm holds an effect of an earlier decision of this Horse in the hand. */
+  has(hand: string, seat: number): boolean {
+    return this.carried.has(`${hand}|${seat}`);
+  }
+
+  /** The decision's own copy of the sandbox with the hand's earlier effects applied; `sandbox` is never written. */
+  view(sandbox: HorseMindSandbox, arm: string, hand: string, seat: number): HorseMindSandbox {
+    const effects = this.held.get(ReplayHandPlans.key(arm, hand, seat));
+    const copy: HorseMindSandbox = {
+      ...sandbox,
+      plans: new Map(),
+      raisePlans: new Map(),
+      outlooks: new Map(),
+      planFingerprints: new Map(),
+    };
+    if (effects?.length)
+      HorseMind.runInSandbox(copy, () => HorseMind.applyDecisionEffects(effects));
+    return copy;
+  }
+
+  /** Keeps the effects of the decision that chose the recorded action. */
+  commit(
+    arm: string,
+    hand: string,
+    seat: number,
+    recorded: string,
+    decisions: ReadonlyArray<{ kind: string }>,
+    effects: ReadonlyArray<readonly HorseMindDecisionEffect[]>
+  ): boolean {
+    const wager = (k: string) => (k === 'jam' ? 'raise' : k);
+    const i = decisions.findIndex((d) => wager(d.kind) === wager(recorded));
+    if (i < 0) return false;
+    const k = ReplayHandPlans.key(arm, hand, seat);
+    const kept = [...(this.held.get(k) ?? []), ...(effects[i] ?? [])];
+    this.held.set(k, kept);
+    if (kept.length > 0) this.carried.add(`${hand}|${seat}`);
+    return true;
+  }
+}
+
+/** The stored lifetime profiles of the Horses seated in the job (opponent_hud_profiles.profile), by family and player. */
+export class ReplayStoredHudProfiles {
+  private readonly byKey = new Map<string, OpponentHudProfile>();
+  constructor(profiles: Iterable<unknown>) {
+    for (const p of profiles) {
+      if (!validHudProfile(p)) continue;
+      const q = p as OpponentHudProfile;
+      this.byKey.set(`${q.family}|${q.user}`, q);
+    }
+  }
+  get size(): number {
+    return this.byKey.size;
+  }
+  /**
+   * The packet with each named player's entry taken from his stored profile, built by the live packet's own function. A
+   * stored profile is as of the pull, not as of the decision: a Horse's holds thousands of hands, and the few he played
+   * since the decision are in it. A person's never comes from here (his is rebuilt as of the decision).
+   */
+  over(
+    packet: OpponentHudPacket,
+    players: readonly string[],
+    atMs: number,
+    street: string
+  ): OpponentHudPacket {
+    const opp = { ...packet.opp };
+    const st: HudStreet =
+      street === 'flop' || street === 'turn' || street === 'river' ? street : 'preflop';
+    for (const u of players) {
+      const p = this.byKey.get(`${packet.family}|${u}`);
+      if (p) opp[u] = buildHudPacketOpponent(p, hudPacketMinute(atMs), st);
+    }
+    return { ...packet, opp };
+  }
+}
