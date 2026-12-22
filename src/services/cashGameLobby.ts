@@ -10,7 +10,8 @@
 
 import { capture } from '../lib/analytics';
 import { supabase } from '../lib/supabase';
-import { isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
+import { ownProfile } from '../lib/ownProfile';
 import { awaitQueuedCashouts, hasQueuedCashout } from './queuedCashoutWatcher';
 import { cashBuyInRefusalText } from '../lib/cashBuyIn';
 import { PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';

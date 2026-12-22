@@ -14,7 +14,8 @@ import {
   type ClubNavigationCapabilities,
 } from '../config/clubArenaNavigation';
 import { masterBus } from '../core/MasterBus';
-import { isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
+import { ownProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { resolveClubUUIDStrict } from '../utils/clubIdResolver';

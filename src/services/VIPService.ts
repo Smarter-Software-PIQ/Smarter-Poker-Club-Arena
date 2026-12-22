@@ -11,7 +11,8 @@
  */
 
 import { supabase } from '../lib/supabase';
-import { invalidateOwnProfileCache, isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
+import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
 import { resolveVipStatus, type VipStatus } from '../utils/vipStatus';
 import { retryAsync } from '../utils/retryAsync';
 import { reportError } from '../utils/errorReporter';

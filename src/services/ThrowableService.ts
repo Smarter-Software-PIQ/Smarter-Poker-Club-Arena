@@ -21,7 +21,8 @@ import { isThrowableEventId } from '../throwables/identity';
  */
 
 import { supabase } from '../lib/supabase';
-import { invalidateOwnProfileCache, isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
+import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
 import { resolveVipStatus } from '../utils/vipStatus';
 import stillManifest from '../throwables/stills.generated.json';
 

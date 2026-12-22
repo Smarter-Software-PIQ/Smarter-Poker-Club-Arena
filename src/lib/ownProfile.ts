@@ -31,8 +31,6 @@
  * owner edits their own row with `.update(...).eq('id', id)` as before.
  */
 import { masterBus } from '../core/MasterBus';
-import { useUserStore } from '../stores/useUserStore';
-import { readLocalSession } from './authUtils';
 import { supabase } from './supabase';
 
 /** The columns of public.profiles only their owner and platform staff read. */
@@ -63,23 +61,6 @@ const OWN_PROFILE_CACHE_MAX_USERS = 16;
 export interface OwnProfileOptions {
   /** Force an uncached PostgREST read after an explicit server invalidation signal. */
   fresh?: boolean;
-}
-
-/**
- * True when `userId` matches the signed-in account in `useUserStore` (or the
- * local auth session before store hydration). Fails closed (`false`) for
- * guests, other players, or unhydrated unit-test environments.
- */
-export function isOwnAuthenticatedUser(userId: string | null | undefined): boolean {
-  if (!userId || userId === 'guest') return false;
-  const storeUid =
-    typeof useUserStore?.getState === 'function'
-      ? (useUserStore.getState().user?.id ?? null)
-      : null;
-  if (storeUid) return storeUid === userId;
-  const sessionUid =
-    typeof readLocalSession === 'function' ? (readLocalSession()?.userId ?? null) : null;
-  return Boolean(sessionUid && sessionUid === userId);
 }
 
 const CANONICAL_SOURCE_COLUMNS = [

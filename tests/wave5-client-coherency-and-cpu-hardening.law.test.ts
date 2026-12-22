@@ -354,11 +354,8 @@ import {
 } from '../src/services/cashGameLobby';
 import { useCashGameLobby } from '../src/components/table/useCashGameLobby';
 import { fetchLightningLobbyState } from '../src/lightning/lightningLobbyFeed';
-import {
-  invalidateOwnProfileCache,
-  isOwnAuthenticatedUser,
-  ownProfile,
-} from '../src/lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../src/lib/isOwnAuthenticatedUser';
+import { invalidateOwnProfileCache, ownProfile } from '../src/lib/ownProfile';
 import { HeaderAppearanceSync } from '../src/hooks/useHeaderAppearanceSync';
 import { vipService } from '../src/services/VIPService';
 import { throwableService } from '../src/services/ThrowableService';

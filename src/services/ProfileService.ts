@@ -6,7 +6,8 @@
  */
 
 import { supabase } from '../lib/supabase';
-import { invalidateOwnProfileCache, isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser } from '../lib/isOwnAuthenticatedUser';
+import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
