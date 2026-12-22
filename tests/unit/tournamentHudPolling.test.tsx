@@ -682,6 +682,63 @@ describe('eliminations move the field, not the row', () => {
   });
 });
 
+describe('players left is the recorded field (Nightly 35K, 2026-12-22)', () => {
+  const bubbleState = () =>
+    document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state') ?? null;
+  const left = () =>
+    screen.getByText('Left').parentElement?.querySelector('.tournament-dock__value')?.textContent;
+  const frame = (playersRemaining: number, playersRecorded?: boolean) => ({
+    tournamentId: 't1',
+    playersRemaining,
+    prizePoolFinalized: true,
+    ...(playersRecorded ? { playersRecorded } : {}),
+    snapshotServerTimeMs: Date.now(),
+  });
+  const nightly = () => {
+    fx.tournamentAnswer = () =>
+      ok(
+        running({
+          prize_pool_finalized: true,
+          payout_structure: JSON.stringify(
+            Array.from({ length: 126 }, (_, i) => ({ place: i + 1, percentage: 100 / 126 }))
+          ),
+        })
+      );
+    fx.playersAnswer = () =>
+      ok(Array.from({ length: 134 }, (_, i) => ({ user_id: `u-${i}`, chips: 100 })));
+  };
+
+  it('never moves for an engine that counts chairs while tables break', async () => {
+    nightly();
+    const { rerender } = await mount({ engineHudSnapshot: frame(128) });
+    for (const chairs of [130, 126, 128, 125]) {
+      rerender(<TournamentHUD tournamentId="t1" engineHudSnapshot={frame(chairs)} />);
+      await flush();
+      expect(left()).toBe('134');
+      expect(bubbleState()).not.toBe('itm');
+    }
+  });
+
+  it('shows no count from that engine before its own read has answered', async () => {
+    nightly();
+    fx.playersAnswer = () => deferred<unknown>().promise;
+    await mount({ engineHudSnapshot: frame(126) });
+    expect(bubbleState()).not.toBe('itm');
+  });
+
+  it('follows the recorded count the engine pushes at once', async () => {
+    nightly();
+    const { rerender } = await mount({ engineHudSnapshot: frame(134, true) });
+    rerender(<TournamentHUD tournamentId="t1" engineHudSnapshot={frame(127, true)} />);
+    await flush();
+    expect(left()).toBe('127');
+    expect(bubbleState()).toBe('bubble');
+    rerender(<TournamentHUD tournamentId="t1" engineHudSnapshot={frame(126, true)} />);
+    await flush();
+    expect(bubbleState()).toBe('itm');
+  });
+});
+
 describe('a table that is not on screen asks nothing', () => {
   it('does not read while hidden, and reads once when shown', async () => {
     const { rerender } = await mount({ hidden: true });

@@ -32,6 +32,7 @@ import { reportError } from '../../utils/errorReporter';
 import { isSoundAllowed } from '../../utils/soundGate';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache, ownProfile } from '../../lib/ownProfile';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
@@ -563,10 +564,8 @@ export function TableMenu({
     if (useReal !== null) setUseRealName(useReal === 'true');
     // Fetch VIP status once
     if (user?.id) {
-      supabase
-        .from('profiles')
+      ownProfile(user.id)
         .select('is_vip, tier')
-        .eq('id', user.id)
         .maybeSingle()
         .then(({ data, error }) => {
           if (error) {
@@ -594,6 +593,7 @@ export function TableMenu({
             .update({ use_real_name: newValue } as any)
             .eq('id', user.id);
           if (error) throw error;
+          invalidateOwnProfileCache(user.id);
         } catch (err: any) {
           reportError(err, 'TableMenu.Error_updating_use_real_name');
           localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(!newValue));

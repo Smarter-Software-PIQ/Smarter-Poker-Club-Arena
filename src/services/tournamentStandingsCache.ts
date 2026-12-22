@@ -29,14 +29,31 @@ export const STANDINGS_TTL_CACHE_MS = 2_500;
 const MAX_CACHED_STANDINGS_ENTRIES = 32;
 
 const standingsTtlCache = new Map<string, CachedStandingsEntry>();
+let standingsCacheGeneration = 0;
 let breakEntryJitterOverrideMs: number | null = null;
+
+export function getStandingsCacheGeneration(): number {
+  return standingsCacheGeneration;
+}
 
 export function parseStandingsProjectionColumns(projection: string): ReadonlySet<string> {
   const cols = new Set<string>();
-  for (const part of projection.split(',')) {
-    const trimmed = part.trim();
-    if (trimmed) cols.add(trimmed);
+  let parenDepth = 0;
+  let tokenStart = 0;
+  for (let i = 0; i < projection.length; i += 1) {
+    const ch = projection[i];
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+    } else if (ch === ',' && parenDepth === 0) {
+      const trimmed = projection.slice(tokenStart, i).trim();
+      if (trimmed) cols.add(trimmed);
+      tokenStart = i + 1;
+    }
   }
+  const tail = projection.slice(tokenStart).trim();
+  if (tail) cols.add(tail);
   return cols;
 }
 
@@ -133,6 +150,7 @@ export function writeStandingsTtlCacheEntry(
 
 /** Drop cached standings rows for one tournament (or all tournaments when omitted). */
 export function invalidateTournamentStandingsCache(tournamentId?: string): void {
+  standingsCacheGeneration += 1;
   if (!tournamentId) {
     standingsTtlCache.clear();
     return;
@@ -179,6 +197,7 @@ export function __setBreakEntryJitterForTests(ms: number | null): void {
 
 /** Test seam: clear all TTL cache and jitter overrides. */
 export function __resetTournamentStandingsCacheForTests(): void {
+  standingsCacheGeneration += 1;
   standingsTtlCache.clear();
   breakEntryJitterOverrideMs = null;
 }

@@ -412,11 +412,25 @@ export function winning(el, value, epoch) {
     r.domElement.remove();
   };
 }
+/** Half the thickness of a dealt card's body, and where its printed back sits. */
+export const DEAL_CARD = { bodyFront: 0.625, back: 0.66 };
+/**
+ * The deal's lens. One world unit at z = 0 is one felt pixel, so a card aimed at
+ * a seat lands on it, whatever the deal's speed. `near` keeps enough depth
+ * precision to tell a card's back from its body; at 1 every landed card was
+ * drawn as a bright blank rectangle. tests/unit/dealCamera.test.ts proves both.
+ */
+export function dealCamera(w, h) {
+  const cam = new T.PerspectiveCamera(33, w / h, 50, 4000);
+  cam.position.z = h / (2 * Math.tan((33 * Math.PI) / 360));
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  return cam;
+}
 export function pitch(host, { cards: seats, flightMs }, textureFile, epoch) {
   const w = host.clientWidth,
     h = host.clientHeight;
-  const ratio = w / h,
-    unit = Math.min(w / 425, h / 730);
+  const unit = Math.min(w / 425, h / 730);
   let active = true,
     id = 0;
   const r = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -424,9 +438,7 @@ export function pitch(host, { cards: seats, flightMs }, textureFile, epoch) {
   r.setSize(w, h, false);
   host.append(r.domElement);
   const s = new T.Scene(),
-    cam = new T.PerspectiveCamera(33, ratio, 1, 4000);
-  cam.position.z = h / (2 * Math.tan((33 * Math.PI) / flightMs));
-  cam.lookAt(0, 0, 0);
+    cam = dealCamera(w, h);
   const light = new T.DirectionalLight(0xe5f3ff, 1.38);
   light.position.set(-0.5, 0.6, 1);
   s.add(light, new T.AmbientLight(0xe1edff, 1.08));
@@ -450,7 +462,7 @@ export function pitch(host, { cards: seats, flightMs }, textureFile, epoch) {
       22,
     CH = CW * 1.4;
   const geo = new T.PlaneGeometry(CW, CH, 12, 20);
-  const bound = new T.BoxGeometry(CW + 0.9, CH + 0.9, 1.25);
+  const bound = new T.BoxGeometry(CW + 0.9, CH + 0.9, DEAL_CARD.bodyFront * 2);
   const paper = new T.MeshStandardMaterial({ color: 0xe4efff, roughness: 0.62 });
   const ox = (seats[0].originX / 100 - 0.5) * w,
     oy = (0.5 - seats[0].originY / 100) * h;
@@ -493,7 +505,7 @@ export function pitch(host, { cards: seats, flightMs }, textureFile, epoch) {
     const card = new T.Group(),
       stock = new T.Mesh(bound, paper),
       back = new T.Mesh(geo.clone(), top);
-    back.position.z = 0.66;
+    back.position.z = DEAL_CARD.back;
     card.add(back, stock);
     s.add(card, shadow);
     batch.push({ card, back, shadow, endX, endY, second, angle });

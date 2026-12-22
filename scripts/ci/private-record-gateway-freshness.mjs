@@ -155,6 +155,8 @@ export function judgeGatewayFreshness({ health, pending, now, graceHours = GRACE
       '',
       'Inspect the latest `publish-club-arena` run for component `private-record-gateway` and fix the cause it names; then send that component for current main. This reader never publishes or retries.',
       '',
+      'If that run says `originIsThisMachine`, the origin host was replaced (rebuild, image restore, new box) and its machine id changed: follow "Rebinding after the origin host was replaced" in `infra/ca-origin/PRIVATE-RECORD-GATEWAY.md` (component `private-record-inspect`, then `private-record-rebind`).',
+      '',
       'Detector: `scripts/ci/private-record-gateway-freshness.mjs` (production-integrity-audit.yml). This issue closes when the live gateway carries every gateway-source change older than the limit.',
     ].join('\n'),
   };

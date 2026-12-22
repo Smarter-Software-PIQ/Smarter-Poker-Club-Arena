@@ -599,6 +599,7 @@ import LightningStartingNotice from '../components/table/LightningStartingNotice
 import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
+import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -8820,6 +8821,8 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
+    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
+    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8830,6 +8833,7 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
+    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -9293,18 +9297,21 @@ function LiveTablePage({
     Number(engineSnapshot.turn_deadline_ms) > serverNow()
   );
   useEffect(() => {
-    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
-      // The engine starts the first clock after its deal budget. If its
-      // authoritative turn has arrived, local motion must yield immediately.
-      if (lightningRoom) {
-        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-        setDealAnimationKey(0);
-      }
+    /* Lightning only. Its engine starts the first clock after its deal budget,
+       so if the authoritative turn has arrived, local motion yields at once.
+       A Classic engine starts that clock while the cards are still flying, so
+       yielding there showed the first player to act their hand mid-deal. Dan
+       2026-12-21: the hero's cards appear only after the deal is completed.
+       Classic cards and controls therefore arrive together when the flight
+       lands, or at beginDealHold's ceiling. */
+    if (dealInFlight && liveLightningDecision) {
+      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+      setDealAnimationKey(0);
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
+  }, [liveLightningDecision, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -15067,13 +15074,12 @@ function LiveTablePage({
         if (
           heroDealSoundHandRef.current !== dealtHandNumber &&
           lightningHoldsHeroDealSound({
-            lightningRoom: !!lightningRoomRef.current,
             hand: dealtHandNumber,
             presentedHand: lastDealPresentationHandRef.current,
             settledHand: dealSettledHandRef.current,
           })
         ) {
-          // LIGHTNING TRANSITION, PHASE 3: owed once, played when the deal lands.
+          // Owed once, played when the deal lands and the cards appear.
           heroDealSoundHandRef.current = dealtHandNumber;
           heldHeroDealSoundRef.current = dealtHandNumber;
         } else if (
@@ -32379,6 +32385,17 @@ function LiveTablePage({
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
+        {lightningRoom && tableId ? (
+          <LightningInPoolHud
+            clusterId={lightningRoom.clusterId}
+            poolSessionId={tableId}
+            clubId={lightningRoom.meta?.clubId ?? null}
+            handCountRefreshKey={tableState.handNumber ?? 0}
+            autoTopUpEnabled={isAutoRebuyEnabled}
+            onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
+            onOpenSiblingPool={(gameId) => navigate(lightningJoinRoute(gameId))}
+          />
+        ) : null}
         {!tableState.isTournament &&
           tableState.clusterId &&
           !anchorLightningClusterId &&
@@ -32401,9 +32418,14 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
+      isAutoRebuyEnabled,
       lightningRoom,
+      navigate,
       seatChangeEnabled,
+      setIsAutoRebuyEnabled,
+      tableId,
       tableState.clusterId,
+      tableState.handNumber,
       tableState.isTournament,
     ]
   );
@@ -34269,7 +34291,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
                       ? heroHandStrength
                       : null
                   }
@@ -34491,8 +34513,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  isDealing={isSeatDealing}
-                  dealPending={lightningDealPending}
+                  /* Dan 2026-12-21: the hero's cards appear only once the
+                     deal is completed, on every table. The seat slide-in runs
+                     from the first card out, so it is for the other seats. */
+                  isDealing={isSeatDealing && !displayPlayer?.isHero}
+                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
@@ -34674,7 +34699,16 @@ function LiveTablePage({
         {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
           <LightningEndedNotice
             eyebrow="Lightning"
-            text={lightningSessionEndText(lightningSessionEnd.ended)}
+            text={
+              lightningSessionEnd.handoffHint
+                ? `${lightningSessionEndText(lightningSessionEnd.ended)} ${lightningSessionEnd.handoffHint.hint}`
+                : lightningSessionEndText(lightningSessionEnd.ended)
+            }
+            ctaLabel={
+              !lightningSessionEnd.ended.seatTableId && lightningSessionEnd.handoffHint
+                ? lightningSessionEnd.handoffHint.ctaLabel
+                : undefined
+            }
             session={
               tableId
                 ? {
@@ -35747,6 +35781,7 @@ function LiveTablePage({
                            flipped, persisted nothing anyone read, and snapped
                            back on reopen. */
                         showBetSizePresets={userSettings.showBetSizePresets}
+                        confirmFreeCheckFold={!!lightningRoom}
                       />
                     </>
                   );
@@ -35856,6 +35891,7 @@ function LiveTablePage({
                   isMyTurn={false}
                   preAction={preAction}
                   handlerRef={handlePreActionChangeRef}
+                  lightningFastFold={!!lightningRoom}
                   onPreActionChange={(next) => {
                     // The shared handler queues a priced preflop Fold until
                     // its turn; postflop Lightning Fold releases immediately.

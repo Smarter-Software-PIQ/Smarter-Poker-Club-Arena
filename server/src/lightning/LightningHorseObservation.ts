@@ -55,6 +55,8 @@ export interface LightningObservedHand {
   bigBlind: number;
   /** The players dealt into the hand (folded, fast-folded, horse or human). */
   dealtCount: number;
+  /** Dealt Horse user IDs (including zero-turn walks / blind all-ins) for own-history invalidation. */
+  dealtHorseIds?: ReadonlyArray<string>;
   actions: ReadonlyArray<Record<string, unknown>>;
   showdown: ReadonlyArray<{ userId: string; mucked?: boolean; handName?: string }>;
   /** Settlement's per-player results (HorseWinnerRead). */
@@ -122,6 +124,13 @@ export function buildLightningObservation(
         }))
       : null,
     scope: readScopeOf(hand.variant, hand.dealtCount),
+    ...(hand.dealtHorseIds && hand.dealtHorseIds.length > 0
+      ? {
+          dealtHorseIds: [...hand.dealtHorseIds],
+          dealtHorseFormat: 'cash' as const,
+          dealtHorseCount: hand.dealtCount,
+        }
+      : {}),
     ...(hand.results
       ? {
           results: hand.results.map((r) => ({

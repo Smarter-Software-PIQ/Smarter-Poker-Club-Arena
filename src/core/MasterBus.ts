@@ -301,6 +301,7 @@ export type BusEventType =
   | 'DATA_MUTATED'
   | 'CHAT_MESSAGE_RECEIVED'
   | 'TOURNAMENT_REGISTERED'
+  | 'TOURNAMENT_UNREGISTERED'
   | 'ANTI_CHEAT_FLAG_CREATED'
   | 'ANNOUNCEMENT_CREATED' // @deprecated: no emitters or subscribers — reserved for future use
   | 'CREDIT_UPDATED'
@@ -1193,6 +1194,12 @@ export interface BusPayloadMap {
   };
   // Q4: Backported page events (Hub → Club Arena)
   TOURNAMENT_REGISTERED: {
+    tournamentId: string;
+    clubId?: string;
+    unionId?: string;
+    userId?: string;
+  };
+  TOURNAMENT_UNREGISTERED: {
     tournamentId: string;
     clubId?: string;
     unionId?: string;

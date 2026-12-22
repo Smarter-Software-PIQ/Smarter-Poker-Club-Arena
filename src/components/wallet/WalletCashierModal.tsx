@@ -11,6 +11,7 @@ import {
   CLAIM_SOURCE_LABELS,
 } from '../../services/ownerWalletClaim';
 import PromoChipRulesHelp from './PromoChipRulesHelp';
+import PromoPlayThroughHelp from './PromoPlayThroughHelp';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import {
@@ -419,6 +420,8 @@ export default function WalletCashierModal({
    */
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
   const [reversibleLoading, setReversibleLoading] = useState(false);
+  /** The read FAILED, which is not the same as having nothing to claim back. */
+  const [reversibleError, setReversibleError] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   /**
    * THE COUNTDOWN IS THE SERVER'S, NOT THE PHONE'S (Dan 2026-08-25).
@@ -742,6 +745,7 @@ export default function WalletCashierModal({
     async (uuid: string) => {
       const scope = balanceScopeRef.current;
       setReversibleLoading(true);
+      setReversibleError(false);
       const { data, error } = await supabase.rpc('fn_agent_wallet_reversible', {
         p_club_id: uuid,
       });
@@ -750,6 +754,7 @@ export default function WalletCashierModal({
         reportError(error, 'WalletCashierModal.loadReversible');
         setReversible([]);
         setReversibleAnchor(null);
+        setReversibleError(true);
       } else {
         setReversible(((data || []) as ReversibleSend[]).map((r) => ({ ...r })));
         // Anchor the server's countdown against a monotonic local stopwatch.
@@ -2135,7 +2140,12 @@ export default function WalletCashierModal({
                   >
                     Claim From My Wallets
                   </button>
-                  <p className="cbc-note">Your Personal Chips Can Be Claimed Back At Any Time.</p>
+                  <div className="promo-chip-rules">
+                    <span>Your Own Chips</span>
+                    <PromoPlayThroughHelp label="When Your Own Chips Can Be Claimed">
+                      <p>Your Personal Chips Can Be Claimed Back At Any Time.</p>
+                    </PromoPlayThroughHelp>
+                  </div>
                   {unconfirmed === 'undo' && (
                     <div className="cbc-warn" role="alert" ref={revealOnMount}>
                       That Claim Back Got No Answer And May Have Gone Through. Tapping It Again
@@ -2145,7 +2155,20 @@ export default function WalletCashierModal({
                   {reversibleLoading && (
                     <div className="cbc-empty">Reading Your Recent Sends...</div>
                   )}
-                  {!reversibleLoading && stillClaimable.length === 0 && (
+                  {!reversibleLoading && reversibleError && (
+                    <>
+                      <div className="cbc-empty cbc-empty--bad" role="alert">
+                        Could Not Read Your Recent Sends.
+                      </div>
+                      <button
+                        className="cbc-more"
+                        onClick={() => clubUuid && void loadReversible(clubUuid)}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  )}
+                  {!reversibleLoading && !reversibleError && stillClaimable.length === 0 && (
                     <div className="cbc-empty">
                       Nothing To Claim Back. Only Sends Made In The Last Ten Minutes Can Be Undone.
                     </div>

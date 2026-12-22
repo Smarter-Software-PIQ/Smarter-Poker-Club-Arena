@@ -34,6 +34,11 @@ import {
 } from './poolOwnPublicHistorySource.js';
 import { recordHorseError } from '../../services/HorseErrorLog.js';
 import { HorseObserverParticipantRegistry } from './observerParticipants.js';
+import {
+  horseObserverReadContextIsValid,
+  observerReadVariant,
+  type HorseObserverReadContext,
+} from '../HorseObserverReadContext.js';
 import { availableParallelism } from 'node:os';
 import {
   isHorseSolverStoreIdentity,
@@ -889,26 +894,110 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     return this.shard(snapshot.fence).decideDeep(snapshot, signal, options);
   }
 
+  private notifyCommittedOwnHistory(
+    observation: CompletedHandObservation,
+    dealtHorseIds: readonly string[] | undefined,
+    dealtHorseFormat: CompletedHandObservation['dealtHorseFormat'],
+    dealtHorseCount: number | undefined,
+    decidedContexts: readonly HorseObserverReadContext[]
+  ): void {
+    const source = this.ownHistorySource;
+    if (!source) return;
+    const notifiedIds = new Set<string>();
+    for (const context of decidedContexts) {
+      source.noteHandCommitted(context);
+      notifiedIds.add(context.observerId.toLowerCase());
+    }
+    const candidateHorseIds = new Set<string>();
+    if (Array.isArray(dealtHorseIds)) {
+      for (const id of dealtHorseIds) {
+        if (typeof id === 'string' && id.length > 0) candidateHorseIds.add(id.toLowerCase());
+      }
+    }
+    const rosterActors = observation.acceptedActorRoster?.roster?.actors;
+    if (Array.isArray(rosterActors)) {
+      for (const actor of rosterActors) {
+        if (
+          actor?.classification === 'horse' &&
+          typeof actor.userId === 'string' &&
+          actor.userId.length > 0
+        ) {
+          candidateHorseIds.add(actor.userId.toLowerCase());
+        }
+      }
+    }
+    if (candidateHorseIds.size === 0) return;
+
+    const variant =
+      observerReadVariant(observation.riverCallContext?.variant) ??
+      decidedContexts[0]?.variant ??
+      null;
+    const format =
+      dealtHorseFormat ??
+      decidedContexts[0]?.format ??
+      (observation.styleMemoryMode === 'cash' ? 'cash' : null);
+    const count =
+      (typeof dealtHorseCount === 'number' && Number.isInteger(dealtHorseCount)
+        ? dealtHorseCount
+        : null) ??
+      decidedContexts[0]?.dealtCount ??
+      (Array.isArray(rosterActors) && rosterActors.length >= 2 ? rosterActors.length : null) ??
+      (Array.isArray(observation.results) && observation.results.length >= 2
+        ? observation.results.length
+        : null);
+
+    for (const horseId of candidateHorseIds) {
+      if (notifiedIds.has(horseId)) continue;
+      if (variant && format && typeof count === 'number' && count >= 2 && count <= 10) {
+        const synthesized: HorseObserverReadContext = {
+          version: 1,
+          observerId: horseId,
+          variant,
+          format,
+          dealtCount: count,
+        };
+        if (horseObserverReadContextIsValid(synthesized)) {
+          source.noteHandCommitted(synthesized);
+          continue;
+        }
+      }
+      source.noteObserverHandCommitted(horseId);
+    }
+  }
+
   observeCompletedHand(
     observation: CompletedHandObservation,
     signal?: AbortSignal
   ): Promise<HorseDecisionWorkerAck> {
-    if (observation.terminalOnlySourceRelease !== undefined) {
-      const owner = horseDecisionShard(observation.fence, this.clients.length);
-      return this.clients[owner]!.observeCompletedHand(observation, signal);
+    const { dealtHorseIds, dealtHorseFormat, dealtHorseCount, ...workerObservation } = observation;
+    if (workerObservation.terminalOnlySourceRelease !== undefined) {
+      this.notifyCommittedOwnHistory(
+        workerObservation,
+        dealtHorseIds,
+        dealtHorseFormat,
+        dealtHorseCount,
+        []
+      );
+      const owner = horseDecisionShard(workerObservation.fence, this.clients.length);
+      return this.clients[owner]!.observeCompletedHand(workerObservation, signal);
     }
     // The owner journals the hand. Other shards receive public completion
     // only for the same original observer's already-existing private view;
     // the pool supplies admission from validated original FASTs.
     const original = {
-      ...observation,
-      observerParticipants: this.observerParticipants.take(observation),
+      ...workerObservation,
+      observerParticipants: this.observerParticipants.take(workerObservation),
     };
-    // determ21 + cross-shard coalescing: every Horse that decided in this committed hand has played past any
-    // shared own-history window read before it (live service cache counts/drops; pool-scoped cache invalidates).
-    if (this.ownHistorySource)
-      for (const context of original.observerParticipants.contexts)
-        this.ownHistorySource.noteHandCommitted(context);
+    // determ21 + cross-shard coalescing: every Horse dealt into this committed hand
+    // (including zero-turn walks / blind all-ins) has played past any shared own-history
+    // window read before it (live service cache counts/drops; pool-scoped cache counts/evicts).
+    this.notifyCommittedOwnHistory(
+      original,
+      dealtHorseIds,
+      dealtHorseFormat,
+      dealtHorseCount,
+      original.observerParticipants.contexts
+    );
     const owner = horseDecisionShard(original.fence, this.clients.length);
     const ack = this.clients[owner]!.observeCompletedHand(original, signal);
     if (this.clients.length > 1) {

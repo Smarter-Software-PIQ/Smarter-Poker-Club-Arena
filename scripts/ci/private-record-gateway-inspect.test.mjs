@@ -194,3 +194,49 @@ test('an unreadable or malformed host identity record is unknown, never qualifie
     assert.ok(!JSON.stringify(result).includes('not json'));
   }
 });
+
+// 2026-12-22, issue #13928: the host ran helpers older than main and no output
+// said so. The inspector now lists installed against reviewed hashes.
+test('installed helpers are compared with the reviewed checkout, by hash only', () => {
+  const [one, two, gone] = ['activate', 'boot', 'artifact'].map(
+    (kind) => `private-record-gateway-${kind}.mjs`
+  );
+  const sha = (text) => createHash('sha256').update(text).digest('hex');
+  const f = fixture();
+  const reader = f.io.readProtectedFile;
+  f.io.readProtectedFile = (path, max) => {
+    if (path.endsWith(one)) return Buffer.from('same');
+    if (path.endsWith(two)) return Buffer.from('stale secret-shaped helper');
+    return reader(path, max);
+  };
+  const reviewed = { [one]: sha('same'), [two]: sha('new'), [gone]: sha('new') };
+  const result = inspectHost(encoded, f.io, reviewed);
+  // An absent helper is drift, never an unreadable inspection.
+  assert.equal(result.status, 'observed');
+  assert.deepEqual(result.helpers, {
+    state: 'compared',
+    current: false,
+    files: [
+      { name: one, installedSha256: sha('same'), reviewedSha256: sha('same'), current: true },
+      {
+        name: two,
+        installedSha256: sha('stale secret-shaped helper'),
+        reviewedSha256: sha('new'),
+        current: false,
+      },
+      { name: gone, installedSha256: null, reviewedSha256: sha('new'), current: false },
+    ],
+  });
+  assert.ok(!JSON.stringify(result).includes('secret-shaped'));
+  assert.equal(inspectHost(encoded, f.io, { [one]: sha('same') }).helpers.current, true);
+  assert.deepEqual(inspectHost(encoded, f.io).helpers, { state: 'not-compared' });
+  assert.throws(
+    () => inspectHost(encoded, f.io, { '../../../etc/shadow': sha('x') }),
+    /INVALID_REVIEWED_HELPERS/
+  );
+});
+test('the inspector says whether the tools the activation helper runs are installed', () => {
+  const result = inspectHost(encoded, fixture().io);
+  for (const path of ['/usr/bin/gh', '/usr/bin/python3'])
+    assert.equal(result.prerequisites.find((entry) => entry.path === path).state, 'present');
+});
