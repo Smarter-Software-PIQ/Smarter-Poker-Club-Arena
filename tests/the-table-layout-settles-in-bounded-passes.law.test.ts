@@ -20,6 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  LAYOUT_PASS_COSTLY_MS,
   LAYOUT_PASS_HOLD_MS,
   LAYOUT_PASS_QUIET_MS,
   LAYOUT_PASS_PAUSE_RATIO,
@@ -90,6 +91,10 @@ describe('the table layout settles in a bounded number of passes', () => {
     budget.ran(1_000);
     budget.finished(1_900);
     expect(budget.pause(1_900)).toBe(LAYOUT_PASS_HOLD_MS);
+    expect(budget.costly).toBe(true);
+    budget.ran(5_000);
+    budget.finished(5_000 + LAYOUT_PASS_COSTLY_MS);
+    expect(budget.costly).toBe(false);
     // It holds nothing by itself: whoever asks still runs at once.
     expect(budget.request(false, 1_900)).toBe(0);
     // The hook only waits while something it needs is still landing.

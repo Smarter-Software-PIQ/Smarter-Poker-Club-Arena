@@ -12,29 +12,42 @@ they are the people adverts brought in, on Moto G, Galaxy A and similar phones.
 ## Why
 
 `useProtectedCardLayout` measures and rewrites the whole table to keep cards,
-chips, plates and the dealer button off each other. An ordinary turn asks for
-about seven passes. `layoutPassBudget` bounded how many ran in a row (90) but
-not what each one cost. Measured with the built app, nine seats, phone viewport:
-
-| CPU slowed | Pace | | Frames a second | Median wait to run a tap | Longest wait |
-|---|---|---|---|---|---|
-| 12x | an action every 1.5 s | before | 5 | 249 ms | 0.8 s |
-| | | after | 15 | 24 ms | 1.3 s |
-| 12x | an action every 0.8 s | before | 2 | 925 ms | 2.0 s |
-| | | after | 5 | 241 ms | 1.0 s |
-| 6x | an action every 0.8 s | before | 11 | 132 ms | 0.7 s |
-| | | after | 35 | 10 ms | 0.5 s |
-
-With the passes switched off entirely the 12x table ran at 31 frames a second
-against 4, which is what names them as the cause. One run each; the single
-longest wait is noisy. The bench is a slowed desktop, not a phone.
+chips, plates and the dealer button off each other: a few milliseconds on a
+desktop, 150 ms and more on a slowed phone. It ran whenever any animation or
+transition on the table ended or any class changed. Over ten ordinary turns on
+the built app 123 passes ran and not one changed a style. Most were asked for by
+the trail behind a dealt card, a glow or a colour. In a brisk game 47 of 58
+stopped halfway because a card was still in the air, and the next small event
+started the same measurement again. `layoutPassBudget` bounded how many ran in a
+row, not what they cost. With only those passes switched off, a table on a CPU
+slowed twelve times went from 4 to 31 frames a second.
 
 ## Fix
 
-A pass that cost more than 32 ms is followed by a rest of four times its cost,
-at most a second, whoever asks. The request is kept, so the final layout is the
-same: 36 of 36 table boxes identical at rest, before and after. A quick device
-never rests.
+- A pass that starts from the very picture a whole pass already left unchanged
+  does not run (`tablePicture.ts`). Outside events always run.
+- A pass that stopped for a card in the air is not started over for every small
+  event. It waits in proportion to what it cost, until the card lands. Where one
+  pass costs over 100 ms that holds while anything on the table still moves. A
+  table at rest is always placed at once.
+
+Median of three runs each, nine seats, phone viewport, built app:
+
+| CPU slowed | Pace | | Frames a second | Median wait to run a tap |
+|---|---|---|---|---|
+| 12x | an action every 1.5 s | before | 4 | 239 ms |
+| | | after | 13 | 26 ms |
+| 6x | an action every 0.8 s | before | 13 | 87 ms |
+| | | after | 22 | 10 ms |
+| 12x | an action every 0.8 s | before | 2.5 | 940 ms |
+| | | after | 2.5 | 598 ms |
+
+The longest single wait did not measurably change, and the slowest setting at
+the fastest pace is still overloaded: other work remains there. The bench is a
+slowed desktop, not a phone. The resting layout is the same, 36 of 36 boxes.
+
+A first version also made every costly pass wait, whoever asked. The visual
+gates refused it, rightly: a change on a resting table must be placed at once.
 
 The fell-behind report also carries the worst long animation frame of the last
 30 seconds, naming the script, so the next report names the code on a real phone.
@@ -45,6 +58,7 @@ since December 12 fell in the first four minutes of a break.
 
 ## What stops it coming back
 
-`tests/the-table-layout-settles-in-bounded-passes.law.test.ts` drives the budget
-with passes of 60, 150 and 240 ms under constant requests and fails if they take
-more than 21% of the time; it also fails if any path asks for a frame around it.
+`tests/the-table-layout-settles-in-bounded-passes.law.test.ts` fails if a pass
+known to change nothing runs again, if an outside event could be skipped, if an
+unfinished pass is started over at once, or if any path asks for a frame around
+the budget.

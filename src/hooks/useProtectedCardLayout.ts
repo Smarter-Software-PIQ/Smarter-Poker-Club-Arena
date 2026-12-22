@@ -59,6 +59,9 @@ import {
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
+/** Clocks count down for a whole turn and move nothing else. */
+const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -3302,8 +3305,10 @@ export function useProtectedCardLayout(
       }, wait);
     };
     /** What a pass waits for is still landing: the cards, and until the
-     *  portraits have their permanent slots, the seats and captions too. */
+     *  portraits have their permanent slots, the seats and captions too. On a
+     *  device where one pass is costly, anything but a clock that still moves. */
     const stillLanding = () => {
+      const costly = budget.costly;
       const waitsFor = artwork.ready()
         ? '.seat__cards'
         : '.seat__cards, .seat__avatar-wrap, .seat__action';
@@ -3311,21 +3316,21 @@ export function useProtectedCardLayout(
         const target = (animation.effect as KeyframeEffect | null)?.target;
         return (
           animation.playState === 'running' &&
-          Boolean(target?.closest(waitsFor)) &&
+          Boolean(target && (costly ? !target.closest(CLOCKS) : target.closest(waitsFor))) &&
           Number.isFinite(animation.effect?.getComputedTiming().iterations)
         );
       });
     };
     /** How long an unfinished pass may wait before it is looked at again. */
     const pauseLeft = () => {
-      const pause = ranToItsEnd ? 0 : budget.pause(performance.now());
+      const pause = ranToItsEnd && !budget.costly ? 0 : budget.pause(performance.now());
       return pause > 0 && stillLanding() ? pause : 0;
     };
     const request = (external: boolean) => {
       if (external) mustPlace = true;
-      // The last pass stopped because something had not landed. Starting over
-      // for every small event in between only stops at the same place, so the
-      // next look waits its turn; the landing itself asks again and runs now.
+      // The last pass stopped because something had not landed, or cost more
+      // than this device can pay for every small event. While the table still
+      // moves the next look waits its turn; coming to rest asks again and runs.
       else {
         const pause = pauseLeft();
         if (pause > 0) {

@@ -29,7 +29,10 @@
  * in a brisk game, 70 ms and more each on a budget phone. `pause` is how long
  * the next look may wait while something is still landing. It follows from
  * what the last pass cost, so a quick device waits about a frame and a slow
- * one keeps most of its time for the player. The landing itself ends it. The
+ * one keeps most of its time for the player. The landing itself ends it. A pass
+ * that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone, never a desktop) is
+ * followed by the same pause while anything on the table is still moving, even
+ * if it finished: the table is placed again as soon as it is still. The
  * passes that would change nothing do not run at all (tablePicture.ts).
  *
  * Pure and clock-injected so tests/the-table-layout-settles-in-bounded-passes.law.test.ts
@@ -40,6 +43,8 @@ export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
 /** After an unfinished pass, the next look may wait this many times its cost. */
 export const LAYOUT_PASS_PAUSE_RATIO = 4;
+/** A pass this long marks a device that cannot afford one per small event. */
+export const LAYOUT_PASS_COSTLY_MS = 100;
 
 export interface LayoutPassBudget {
   /**
@@ -53,6 +58,8 @@ export interface LayoutPassBudget {
   finished(now: number): void;
   /** How much longer the look after an unfinished pass may wait at `now`. */
   pause(now: number): number;
+  /** The last pass cost more than LAYOUT_PASS_COSTLY_MS. */
+  readonly costly: boolean;
   /** Self-driven passes in the current unbroken run. */
   readonly streak: number;
 }
@@ -70,6 +77,7 @@ export function createLayoutPassBudget(
   let heldUntil = 0;
   let startedAt = 0;
   let pausedUntil = 0;
+  let lastCost = 0;
   return {
     pause: (now) => Math.max(0, pausedUntil - now),
     request(external, now) {
@@ -87,7 +95,11 @@ export function createLayoutPassBudget(
       if (streak >= limit) heldUntil = now + holdMs;
     },
     finished(now) {
-      pausedUntil = now + Math.min(holdMs, (now - startedAt) * LAYOUT_PASS_PAUSE_RATIO);
+      lastCost = now - startedAt;
+      pausedUntil = now + Math.min(holdMs, lastCost * LAYOUT_PASS_PAUSE_RATIO);
+    },
+    get costly() {
+      return lastCost > LAYOUT_PASS_COSTLY_MS;
     },
     get streak() {
       return streak;
