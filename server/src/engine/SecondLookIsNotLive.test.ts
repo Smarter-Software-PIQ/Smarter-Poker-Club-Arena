@@ -339,7 +339,7 @@ const LAW_COUNTING = /^(noteFire|noteWatch|noteWatchMax|noteDecisionMs)$/;
  * any two open option PRs conflicted here. Their safety is a property of the callee, read from its source; the count is
  * derived from the source, never written.
  */
-const LAW_COPY_ONLY = /^(noteDecisionRuleReceipt|noteDecisionSource)$/;
+const LAW_COPY_ONLY = /^(noteDecisionRuleReceipt|noteDecisionSource|decidedAt)$/;
 /** The gate's own local name: naming the gate decides nothing, at any number of sites (derived, never written). */
 const LAW_GATE_NAMING = new Set(['const tele = telemetryOn(opts);']);
 const LAW_KEYWORD = /^(if|for|while|switch|return|typeof|catch|function|new|else|do|await|void)$/;
@@ -892,8 +892,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
     const BT = lawStrip(
       readFileSync(fileURLToPath(new URL('./BrainTelemetry.ts', import.meta.url)), 'utf8')
     );
-    for (const fn of ['noteDecisionRuleReceipt', 'noteDecisionSource']) {
-      const at = BT.indexOf(`export function ${fn}(`);
+    // decidedAt (2026-12-22) names the reference exit and hands back the decision it was given, whatever the gate
+    expect(BT).toMatch(
+      /export function decidedAt<[^(]*\(\s*code: HorseDecisionBranch,\s*decision: T\s*\): T \{\s*if \(enabled && decisionBranch !== null\) \{[^{}]*\}\s*return decision;\s*\}/
+    );
+    for (const fn of ['noteDecisionRuleReceipt', 'noteDecisionSource', 'decidedAt']) {
+      const at = BT.search(new RegExp(`export function ${fn}[<(]`));
       expect(at, fn).toBeGreaterThan(0);
       const open = BT.indexOf('{', BT.indexOf(')', at));
       let j = open + 1;
@@ -908,7 +912,7 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         (m) => m[1]
       );
       expect(
-        assigns.filter((a) => !/^decisionTournamentNote\./.test(a)),
+        assigns.filter((a) => !/^(decisionTournamentNote|decisionBranch)\./.test(a)),
         `${fn} assigns only the open note`
       ).toEqual([]);
     }
