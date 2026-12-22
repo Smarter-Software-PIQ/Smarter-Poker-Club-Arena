@@ -17,6 +17,12 @@
  * Exit (scripts/ops/ops-report-exit-codes.mjs): 0 PASS (every "always" field stored on at least 99% of decisions);
  * 10 an "always" field stored on fewer than 99% (WATCH); 11 FAIL: an "always" field stored on 0 decisions; 14 fewer
  * than --min decisions since the boot (run again later); 64 bad arguments; 70 a failed read.
+ * HANDS WITHOUT A RECORD (inputs24, 2026-12-21): the same read counts the hands dealt in the window that have no
+ * record row, and of those the hands where a Horse seat took an action of its own (any action of a Horse seat that is
+ * not forced and not a return: a Horse decision). A hand with no Horse decision needs no record (a walk: the person
+ * folds the small blind heads-up; blinds put both all-in); "hands with a Horse decision and no record" is a record
+ * defect and makes the verdict WATCH (exit 10) at least, with the count named. On Dec 21 8:13-9:13 AM Chicago it was 14
+ * hands without a record, 0 with a Horse decision (all 14 heads-up walks).
  * Security: one bounded read-only SELECT (the exploit report's read-only session: read-only transaction, statement
  * timeout); it returns counts only, never a record, a hand id or a player.
  */
@@ -64,7 +70,7 @@ export function buildSql(fields, sinceMs, untilMs) {
   const per = fields
     .map(({ field }) => `'${field}', count(*) FILTER (WHERE x ? 'o' AND x ? '${field}')`)
     .join(', ');
-  return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'fields', (SELECT json_build_object(${per}) FROM e)) AS readback`;
+  return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'fields', (SELECT json_build_object(${per}) FROM e), 'unrecorded', (SELECT json_build_object('hands', count(*), 'with_horse_decision', count(*) FILTER (WHERE hd)) FROM (SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(h.actions) a JOIN jsonb_array_elements(h.players) pl ON (pl->>'seat') = (a->>'seat') JOIN public.profiles p ON p.id::text = (pl->>'userId') WHERE p.is_horse AND coalesce(a->>'origin', '') <> 'forced' AND coalesce(a->>'action', '') <> 'return') hd FROM public.hand_history h WHERE h.created_at >= '${s}'::timestamptz AND h.created_at < '${u}'::timestamptz AND NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)) q)) AS readback`;
 }
 
 /** The verdict from the counts: { verdict, exit, rows, decisions, hands, cut }. */
@@ -80,7 +86,17 @@ export function judge(fields, counts, { min = 200 } = {}) {
   if (decisions < min) [verdict, exit] = ['TOO FEW', EXIT_REPORT_TOO_FEW];
   else if (always.some((r) => r.n === 0)) [verdict, exit] = ['FAIL', EXIT_REPORT_ACT];
   else if (always.some((r) => r.rate < WATCH_RATE)) [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
+  // a hand where a Horse decided and no record was stored (absent from an older read: not judged, reported as unknown)
+  const unrecorded = counts?.unrecorded
+    ? {
+        hands: Number(counts.unrecorded.hands ?? 0),
+        withHorseDecision: Number(counts.unrecorded.with_horse_decision ?? 0),
+      }
+    : null;
+  if (unrecorded && unrecorded.withHorseDecision > 0 && exit === EXIT_CLEAN)
+    [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
   return {
+    unrecorded,
     verdict,
     exit,
     rows,
@@ -96,6 +112,9 @@ export function formatText(j, { sinceMs, untilMs }) {
     `# Decision-record read-back: ${chi(sinceMs)} to ${chi(untilMs)} Chicago`,
     '',
     `${j.hands} hands, ${j.decisions} decisions stored${j.cut ? `, ${j.cut} decisions cut (row size)` : ''}.`,
+    j.unrecorded
+      ? `Hands dealt without a record: ${j.unrecorded.hands}; hands with a Horse decision and no record: ${j.unrecorded.withHorseDecision}${j.unrecorded.withHorseDecision > 0 ? ' (RECORD DEFECT)' : ''}.`
+      : 'Hands with a Horse decision and no record: not read.',
     '',
     '| Field | Declared | Stored on | Rate |',
     '|---|---|---|---|',

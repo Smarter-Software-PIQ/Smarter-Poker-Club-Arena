@@ -13,6 +13,22 @@
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { extractRawErrorText, safeErrorMessage } from '../utils/safeErrorMessage';
+import { resolveClubUUIDStrict } from '../utils/strictClubIdResolver';
+
+const isUUID = (value: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+async function resolveOptionalClubUuid(clubId?: string): Promise<string | null> {
+  const trimmed = typeof clubId === 'string' ? clubId.trim() : '';
+  if (!trimmed) return null;
+  return isUUID(trimmed) ? trimmed : resolveClubUUIDStrict(trimmed);
+}
+
+async function resolveRequiredClubUuid(clubId: string): Promise<string> {
+  const trimmed = typeof clubId === 'string' ? clubId.trim() : '';
+  if (!trimmed) throw new Error('No Club Selected');
+  return isUUID(trimmed) ? trimmed : resolveClubUUIDStrict(trimmed);
+}
 
 /* A union-scoped call names its union. Every method below used to default to
    one hardcoded union (Midway), and so did UnionOpsPanel, so a surface that
@@ -659,11 +675,12 @@ export const UnionOpsService = {
     until?: string,
     clubId?: string
   ): Promise<AgentRosterRow[]> {
+    const resolvedClubId = await resolveOptionalClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_agent_roster_report', {
       p_agent_user_id: agentUserId ?? null,
       p_since: since ?? null,
       p_until: until ?? null,
-      p_club_id: clubId ?? null,
+      p_club_id: resolvedClubId,
     });
     if (error) {
       reportError(error, 'UnionOpsService.getAgentRoster');
@@ -678,11 +695,12 @@ export const UnionOpsService = {
     to?: string,
     clubId?: string
   ): Promise<AgentStatement | null> {
+    const resolvedClubId = await resolveOptionalClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_agent_weekly_statement', {
       p_agent_user_id: agentUserId ?? null,
       p_period_start: from ?? null,
       p_period_end: to ?? null,
-      p_club_id: clubId ?? null,
+      p_club_id: resolvedClubId,
     });
     if (error) {
       reportError(error, 'UnionOpsService.getAgentStatement');
@@ -852,9 +870,10 @@ export const UnionOpsService = {
   // GOVERNANCE
   async getClubExitBlockers(unionId: string, clubId: string): Promise<ExitBlockers | null> {
     requireUnionId(unionId);
+    const resolvedClubId = await resolveRequiredClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_union_club_exit_blockers', {
       p_union_id: unionId,
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
     });
     if (error) {
       reportError(error, 'UnionOpsService.getClubExitBlockers');
@@ -865,9 +884,10 @@ export const UnionOpsService = {
 
   async expelClub(unionId: string, clubId: string, reason?: string, force = false) {
     requireUnionId(unionId);
+    const resolvedClubId = await resolveRequiredClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_union_expel_club', {
       p_union_id: unionId,
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
       p_reason: reason ?? null,
       p_force: force,
     });
@@ -883,10 +903,11 @@ export const UnionOpsService = {
     sourceId?: string,
     reviewToken?: string
   ) {
+    const resolvedClubId = await resolveRequiredClubUuid(clubId);
     const { data, error } = await supabase.rpc(
       reviewToken ? 'fn_apply_reviewed_club_assignment' : 'fn_reassign_club_members',
       {
-        p_club_id: clubId,
+        p_club_id: resolvedClubId,
         p_member_user_ids: memberIds,
         p_agent_user_id: agentId,
         p_op_id: operationId,
@@ -906,20 +927,22 @@ export const UnionOpsService = {
   },
 
   async assignPlayerToAgent(playerUserId: string, agentUserId: string, clubId: string) {
+    const resolvedClubId = await resolveRequiredClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_assign_player_to_agent', {
       p_player_user_id: playerUserId,
       p_agent_user_id: agentUserId,
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
     });
     if (error) throw error;
     return data as { success: boolean; error?: string };
   },
 
   async assignAgentToSuperAgent(agentUserId: string, superAgentUserId: string, clubId: string) {
+    const resolvedClubId = await resolveRequiredClubUuid(clubId);
     const { data, error } = await supabase.rpc('fn_assign_agent_to_super_agent', {
       p_agent_user_id: agentUserId,
       p_super_agent_user_id: superAgentUserId,
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
     });
     if (error) throw error;
     return data as { success: boolean; error?: string };

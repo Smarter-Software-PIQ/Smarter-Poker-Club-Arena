@@ -221,6 +221,139 @@ export interface HorseDecisionRecordEntry {
   readonly sk?: 1;
   /** the decision-worker shard that decided (lane.ts routes a table to one shard); added by the table engine */
   readonly w?: number;
+  /**
+   * RECORD ONLY (2026-12-21, PLO lead-24 worker inputs24): the deciding Horse's OWN judged VPIP as the decision received
+   * it at a VPIP-floor table (HorseDecisionRecordOwnVpip). The decision reads it (HorseLogic vpipFloorMul /
+   * vpipFloorCallDown / lightningVpipFloorLimpOnly) and the stored public node deliberately leaves it out
+   * (HorsePublicActionNode.withHorseVpipInputs: hand_history is readable by every player dealt in), so a replay never
+   * had it: Dec 21 01:01Z-15:30Z, 224 of 823 PLO cash preflop decisions with a person (27%) took an action the replay
+   * never drew in 15 seeds, every one a call at a floored table. This table is service-role only. Added by the table
+   * engine and the Lightning hand host from the snapshot they decided on; the worker never sees it; no decision input
+   * or key names it.
+   */
+  readonly ov?: HorseDecisionRecordOwnVpip;
+}
+
+/**
+ * The own-VPIP floor read of one decision (record field `ov`): `{ h, v }` at a table (gameState.ownVpip: hands judged,
+ * VPIP percent or null), `{ f, w, h, vh, le?, ff? }` in a Lightning pool (gameState.lightningVpipFloor: floor percent,
+ * window, hands, voluntary hands, leaving entered, judged from the first hand).
+ */
+export type HorseDecisionRecordOwnVpip =
+  | { readonly h: number; readonly v: number | null }
+  | {
+      readonly f: number;
+      readonly w: number;
+      readonly h: number;
+      readonly vh: number;
+      readonly le?: 1;
+      readonly ff?: 1;
+    };
+
+/**
+ * The `ov` of a decision from the game state it was decided on: the table form when the state carries a floor above 0
+ * and the seat's own figure, the pool form when it carries a Lightning pool floor; undefined otherwise. Pure, total.
+ */
+export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordOwnVpip | undefined {
+  try {
+    if (!gameState || typeof gameState !== 'object') return undefined;
+    const gs = gameState as {
+      vpipFloor?: unknown;
+      ownVpip?: { hands?: unknown; vpip?: unknown } | null;
+      lightningVpipFloor?: {
+        floor?: unknown;
+        windowHands?: unknown;
+        own?: {
+          hands?: unknown;
+          vpipHands?: unknown;
+          leavingEntered?: unknown;
+          fromFirstHand?: unknown;
+        };
+      } | null;
+    };
+    const lf = gs.lightningVpipFloor;
+    if (lf && typeof lf === 'object')
+      return cleanOwnVpip({
+        f: lf.floor,
+        w: lf.windowHands,
+        h: lf.own?.hands,
+        vh: lf.own?.vpipHands,
+        ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
+        ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
+      });
+    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object')
+      return undefined;
+    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The game-state fields an `ov` stands for (the replay pins them back): the inverse of horseDecisionOwnVpipOf. */
+export function horseDecisionOwnVpipGameState(ov: unknown):
+  | { ownVpip: { hands: number; vpip: number | null } }
+  | {
+      lightningVpipFloor: {
+        floor: number;
+        windowHands: number;
+        own: {
+          hands: number;
+          vpipHands: number;
+          leavingEntered?: boolean;
+          fromFirstHand?: boolean;
+        };
+      };
+    }
+  | null {
+  const c = cleanOwnVpip(ov);
+  if (!c) return null;
+  if ('f' in c)
+    return {
+      lightningVpipFloor: {
+        floor: c.f,
+        windowHands: c.w,
+        own: {
+          hands: c.h,
+          vpipHands: c.vh,
+          ...(c.le === 1 ? { leavingEntered: true } : {}),
+          ...(c.ff === 1 ? { fromFirstHand: true } : {}),
+        },
+      },
+    };
+  return { ownVpip: { hands: c.h, vpip: c.v } };
+}
+
+const OWN_VPIP_COUNT_MAX = 1_000_000;
+const count = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= OWN_VPIP_COUNT_MAX ? v : null;
+const percent = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100
+    ? Math.round(v * 1000) / 1000
+    : null;
+
+/** An `ov` value cleaned to one of its two forms, or undefined. */
+function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const h = count(v.h);
+  if (h === null) return undefined;
+  if (v.f !== undefined) {
+    const f = percent(v.f);
+    const w = count(v.w);
+    const vh = count(v.vh);
+    if (f === null || w === null || w === 0 || vh === null || vh > h) return undefined;
+    return {
+      f,
+      w,
+      h,
+      vh,
+      ...(v.le === 1 ? { le: 1 as const } : {}),
+      ...(v.ff === 1 ? { ff: 1 as const } : {}),
+    };
+  }
+  if (v.v === null) return { h, v: null };
+  const pv = percent(v.v);
+  return pv === null ? undefined : { h, v: pv };
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
@@ -735,6 +868,8 @@ export function horseDecisionRecordEntry(
     hudReadInstants?: unknown;
     /** RECORD ONLY: the decision-worker shard that owns this table (horseDecisionShard of the turn's fence) */
     workerShard?: unknown;
+    /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
+    ownVpip?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -774,6 +909,7 @@ export function horseDecisionRecordEntry(
       node.workerShard <= HORSE_DECISION_WORKER_SHARD_MAX
         ? node.workerShard
         : undefined;
+    const ov = cleanOwnVpip(node.ownVpip);
     return {
       o,
       s,
@@ -790,6 +926,7 @@ export function horseDecisionRecordEntry(
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
       ...(w !== undefined ? { w } : {}),
+      ...(ov ? { ov } : {}),
     };
   } catch {
     return null;
@@ -918,6 +1055,9 @@ const ENTRY_FIELD_INPUTS: {
   w: (v, into) => {
     into.node.workerShard = v;
   },
+  ov: (v, into) => {
+    into.node.ownVpip = v;
+  },
 };
 
 /**
@@ -949,6 +1089,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   gs: 'when_it_applies',
   sk: 'when_it_applies',
   w: 'always',
+  ov: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

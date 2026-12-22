@@ -211,6 +211,8 @@ import {
   resolveClubUUIDSync,
   resolveKnownClubUUIDSync,
 } from '../utils/clubIdResolver';
+const activeClubHomeTableChannelKeys = new Set<string>();
+let nextClubHomeMountSeq = 0;
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useIsMounted } from '../hooks/useIsMounted';
 import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
@@ -1656,6 +1658,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clubId]);
 
+  const clubHomeMountUidRef = useRef(0);
+  if (clubHomeMountUidRef.current === 0) {
+    nextClubHomeMountSeq += 1;
+    clubHomeMountUidRef.current = nextClubHomeMountSeq;
+  }
   const clubHomeChannelInstanceRef = useRef(0);
   // ── Realtime subscription: live table updates (player counts, status) ──
   useEffect(() => {
@@ -1666,8 +1673,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     let activeChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     clubHomeChannelInstanceRef.current += 1;
     const mountInstanceId = clubHomeChannelInstanceRef.current;
+    const baseChannelKey = `club-tables-${clubId}`;
     const channelKey =
-      mountInstanceId > 1 ? `club-tables-${clubId}-${mountInstanceId}` : `club-tables-${clubId}`;
+      mountInstanceId > 1 || activeClubHomeTableChannelKeys.has(baseChannelKey)
+        ? `${baseChannelKey}-${clubHomeMountUidRef.current}-${mountInstanceId}`
+        : baseChannelKey;
+    activeClubHomeTableChannelKeys.add(channelKey);
     let playingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let occupancyTimer: ReturnType<typeof setInterval> | null = null;
     /* The jackpot feeds are ref-counted per club and per pool, so a table open
@@ -1705,7 +1716,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       stopRealtimeFeeds();
       setWsConnected(false);
       const resolvedId = await resolveClubUUID(clubId);
-      if (!isCurrent()) return;
+      if (!isCurrent() || !resolvedId) return;
       // UNION LAW (Dan 2026-08-20): remember the club the player entered
       // through. Buy-ins draw chips from THIS club and rake is earned for it,
       // so the club context must survive the hop into a union table.
@@ -2219,17 +2230,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     return () => {
       isMounted = false;
+      activeClubHomeTableChannelKeys.delete(channelKey);
       stopRealtimeFeeds();
       // Drop the factory FIRST. Removing the channel while its factory is
       // still registered is an invitation for the health monitor to rebuild
       // the one we are deliberately tearing down.
-      masterBus.removeChannelFactory(`club-tables-${clubId}`);
-      if (mountInstanceId > 1) masterBus.removeChannelFactory(channelKey);
-      if (activeChannel) {
-        if (mountInstanceId > 1) {
-          masterBus.removeRegisteredChannel(channelKey, activeChannel);
-        } else {
+      if (channelKey === `club-tables-${clubId}`) {
+        masterBus.removeChannelFactory(`club-tables-${clubId}`);
+        if (activeChannel) {
           masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
+        }
+      } else {
+        masterBus.removeChannelFactory(channelKey);
+        if (activeChannel) {
+          masterBus.removeRegisteredChannel(channelKey, activeChannel);
         }
       }
     };
@@ -3880,6 +3894,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
         clubId: resolvedId,
         isUnion: Boolean(clubData.is_union),
+        quiet: lobbyPainted,
       });
 
       // From here the authoritative data is in hand; the fast path above must
@@ -4662,6 +4677,17 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     next.delete('invite');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, club, clubId, clubIdOverride, isOwner]);
+
+  const [lightningHighlighted, setLightningHighlighted] = useState(
+    () => !clubIdOverride && searchParams.get('lightning') === '1'
+  );
+  useEffect(() => {
+    if (clubIdOverride || searchParams.get('lightning') !== '1') return;
+    setLightningHighlighted(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('lightning');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, clubIdOverride]);
 
   // Captured at first render, before the sync effect below can strip it.
   const pendingGameRef = useRef<string | null>(searchParams.get('game'));
@@ -6519,6 +6545,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             nothing outside the window or when no game is running. */}
           <LightningPrimeTimeBanner
             clubId={club.id}
+            highlighted={lightningHighlighted}
             onJoin={(gameId) => {
               haptic.medium();
               // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.

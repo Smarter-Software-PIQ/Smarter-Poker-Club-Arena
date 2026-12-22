@@ -1,0 +1,3 @@
+# server/src/engine/theOwnVpipReadIsInTheDecisionRecord.law.test.ts
+
+The Horse's own judged VPIP that a decision at a VPIP-floor table reads (`gameState.ownVpip`; Lightning `lightningVpipFloor`) is kept in its decision record as the record-only field `ov` (read after the decision key is built, never named by HorseLogic, HorseMind or the worker protocol), the public node still never stores it, and the replay pins it from the record (`horseDecisionOwnVpipGameState`). Guards the Dec 21 finding that 224 of 823 PLO cash preflop decisions with a person took an action the replay never drew in 15 seeds, every one a call at a floored table, because the replay never had the figure.
