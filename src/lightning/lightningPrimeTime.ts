@@ -31,6 +31,8 @@ export interface PrimeTimeState {
   nextStartsAtMs: number | null;
   alerts: boolean;
   eveningAlerts: boolean;
+  /** True only when parsed from an actual RPC response (false for fallback/error PRIME_TIME_CLOSED). */
+  loaded?: boolean;
 }
 
 export const PRIME_TIME_CLOSED: PrimeTimeState = {
@@ -41,6 +43,7 @@ export const PRIME_TIME_CLOSED: PrimeTimeState = {
   nextStartsAtMs: null,
   alerts: false,
   eveningAlerts: false,
+  loaded: false,
 };
 
 /** While the window is open the counts are re-read every minute. */
@@ -99,6 +102,7 @@ export function parsePrimeTimeState(raw: unknown): PrimeTimeState {
     nextStartsAtMs: toMs(r.next_starts_at),
     alerts: r.alerts === true,
     eveningAlerts: r.evening_alerts === true,
+    loaded: true,
   };
 }
 
@@ -182,6 +186,37 @@ export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTime
     return PRIME_TIME_CLOSED;
   }
   return parsePrimeTimeState(data);
+}
+
+/**
+ * Probe all valid club UUIDs in order until one belongs to a union with live
+ * or scheduled Lightning Prime Time (fixes HomePage missing Midway Union when
+ * a non-Lightning club sorts first).
+ */
+export async function fetchLightningPrimeTimeForClubs(
+  clubIds: readonly (string | null | undefined)[]
+): Promise<PrimeTimeState> {
+  const uniqueIds: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of clubIds) {
+    const resolved = resolveLightningClubUuid(raw);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      uniqueIds.push(resolved);
+    }
+  }
+  if (uniqueIds.length === 0) return PRIME_TIME_CLOSED;
+  let fallback: PrimeTimeState = PRIME_TIME_CLOSED;
+  for (const id of uniqueIds) {
+    const state = await fetchLightningPrimeTime(id);
+    if (state.inWindow && state.games.length > 0) return state;
+    if (state.nextStartsAtMs !== null && fallback.nextStartsAtMs === null) {
+      fallback = state;
+    } else if (state.loaded && !fallback.loaded) {
+      fallback = state;
+    }
+  }
+  return fallback;
 }
 
 export async function setLightningPrimeTimeAlerts(enabled: boolean): Promise<boolean | null> {
