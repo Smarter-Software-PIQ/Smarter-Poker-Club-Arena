@@ -1,0 +1,265 @@
+/**
+ * LAW (2026-12-22): A CLIENT ERROR ROW COUNTS ONE EVENT ONCE, AND SAYS WHY.
+ *
+ * client_error_events went from about 940 rows a day to 2,790 on 2026-12-21.
+ * Most of that was more people playing (17 to 51 a day) and one broken club
+ * link. What was left came from one group: people new that day on Android
+ * phones filed 84 table errors per 100 hands, everybody else 4 to 12. Their
+ * phones were not keeping up with the table, and three things made that
+ * harder to read than it had to be:
+ *
+ *  1. one late tap was filed up to three times (the engine's refusal, the
+ *     action toast, the pre-action notice): 124 refusals and 82 repeats;
+ *  2. "Table Display Fell Behind" said how long and how many, never why.
+ *
+ * This file holds both. It does not make anything quieter that is a fault:
+ * the engine's refusal is still filed, once, under its own code.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sink = vi.hoisted(() => ({ capture: vi.fn(), report: vi.fn() }));
+vi.mock('../src/utils/errorReporter', () => ({
+  captureClientError: sink.capture,
+  reportError: sink.report,
+  isClientErrorSinkEnabled: () => true,
+}));
+vi.mock('../src/lib/authToken', () => ({
+  getFreshAccessToken: async () =>
+    JSON.parse(localStorage.getItem('smarter-poker-auth')!).access_token,
+}));
+
+const mockFetch = vi.fn();
+vi.stubGlobal('fetch', mockFetch);
+
+import * as GameServerAPI from '../src/services/GameServerAPI';
+import { isAlreadyFiledEngineRefusal } from '../src/services/GameServerAPI';
+import { EngineStateClient } from '../src/services/EngineStateClient';
+import {
+  PRE_ACTION_REFUSED,
+  syncPreActionToEngine,
+  type PreActionChoice,
+} from '../src/lib/preActionSync';
+
+const ROOT = resolve(__dirname, '..');
+const read = (file: string) => readFileSync(resolve(ROOT, file), 'utf8');
+const STALE = 'The turn has changed. Review the table before acting again.';
+
+function refusal(status: number, body: unknown) {
+  const make = (): any => ({ ok: false, status, json: async () => body, clone: () => make() });
+  return make();
+}
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.setItem(
+    'smarter-poker-auth',
+    JSON.stringify({
+      access_token: `e30.${btoa(JSON.stringify({ sub: 'user-1', session_id: 'login-1', exp: 4102444800 }))}.sig`,
+    })
+  );
+});
+
+describe('LAW: one late tap is one row', () => {
+  it('the engine door still files a STALE_ACTION refusal, once, under its own code', async () => {
+    mockFetch.mockResolvedValue(
+      refusal(400, { success: false, error: STALE, code: 'STALE_ACTION' })
+    );
+    await GameServerAPI.setSitOut('table-1', true);
+    await settle();
+    expect(sink.capture).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: STALE }),
+      'GameServerAPI.engine_refusal',
+      { code: 'STALE_ACTION', status: 400, path: '/sitout' }
+    );
+  });
+
+  it('only a code that the engine alone can raise counts as already filed', () => {
+    expect(isAlreadyFiledEngineRefusal('STALE_ACTION')).toBe(true);
+    // Raised by the client itself when nothing came back: never filed by the door.
+    expect(isAlreadyFiledEngineRefusal('ACTION_NOT_DELIVERED')).toBe(false);
+    expect(isAlreadyFiledEngineRefusal('CLIENT_DECISION_REFRESHED')).toBe(false);
+    expect(isAlreadyFiledEngineRefusal('ACTION_NOT_ACCEPTED')).toBe(false);
+    expect(isAlreadyFiledEngineRefusal('ACTION_ERROR')).toBe(false);
+    expect(isAlreadyFiledEngineRefusal(undefined)).toBe(false);
+    expect(isAlreadyFiledEngineRefusal('')).toBe(false);
+  });
+
+  it('STALE_ACTION is written by the engine and by nothing in the client', () => {
+    expect(read('server/src/engine/PreActionOnOwnTurn.ts')).toContain("code: 'STALE_ACTION'");
+    for (const file of [
+      'src/services/GameServerAPI.ts',
+      'src/lib/tableActionDecision.ts',
+      'src/lib/preActionSync.ts',
+      'src/pages/TablePage.tsx',
+    ]) {
+      expect(read(file), file).not.toMatch(/code:\s*'STALE_ACTION'/);
+    }
+  });
+
+  it('the action toast asks before it files what it shows, and still shows it', () => {
+    const page = read('src/pages/TablePage.tsx');
+    expect(page).toMatch(
+      /if \(data && !isAlreadyFiledEngineRefusal\(data\.code\)\) \{\s*reportError\(new Error\(data\.error\), 'TablePage\.action_error_shown', \{\s*code: data\.code \|\| 'ACTION_ERROR',\s*\}\);\s*\}\s*setActionErrorData\(data\);/
+    );
+  });
+
+  function armAgainstStaleTurn(withNotice: boolean) {
+    const errors: string[] = [];
+    const notices: string[] = [];
+    const reports: string[] = [];
+    let shown: PreActionChoice | null = 'callAny';
+    syncPreActionToEngine({
+      tableId: 'table-1',
+      preAction: 'callAny',
+      refs: {
+        hadPreActionRef: { current: false },
+        lastArmedPreActionRef: { current: null },
+        preActionCanCheckRef: { current: false },
+        preActionFoldOnTurnHandRef: { current: null },
+        preActionCallAmountRef: { current: 800 },
+        preActionHeldByEngineRef: { current: null },
+        preActionSendSeqRef: { current: 0 },
+        lightningRoomRef: { current: null },
+      },
+      handNumber: () => 7,
+      lightningArmHandId: () => null,
+      actionContext: () => 'ctx-seat-1',
+      serverSetPreAction: async () => ({
+        success: false,
+        error: STALE,
+        code: PRE_ACTION_REFUSED,
+        hint: { engineCode: 'STALE_ACTION' },
+      }),
+      setPreAction: (next) => {
+        shown = next;
+      },
+      toastError: (m) => errors.push(m),
+      ...(withNotice ? { toastNotice: (m: string) => notices.push(m) } : {}),
+      reportError: (_e, c) => reports.push(c),
+      retry: async (fn) => fn(),
+    } as Parameters<typeof syncPreActionToEngine>[0]);
+    return { errors, notices, reports, shown: () => shown };
+  }
+
+  it('the pre-action notice goes to the notice toast, never the error toast that files it', async () => {
+    const s = armAgainstStaleTurn(true);
+    await settle();
+    expect(s.shown()).toBeNull();
+    expect(s.notices).toEqual(['The Action Changed. Review The Table And Act.']);
+    expect(s.errors).toEqual([]);
+    expect(s.reports).toEqual([]);
+  });
+
+  it('a page with no notice toast still tells the player', async () => {
+    const s = armAgainstStaleTurn(false);
+    await settle();
+    expect(s.errors).toEqual(['The Action Changed. Review The Table And Act.']);
+  });
+
+  it('the table wires the notice to its warning toast, and nothing else uses it', () => {
+    expect(read('src/pages/TablePage.tsx')).toMatch(
+      /toastError: \(message\) => toast\?\.error\?\.\(message\),\s*toastNotice: \(message\) => toast\?\.warning\?\.\(message\),/
+    );
+    const sync = read('src/lib/preActionSync.ts');
+    // Every real refusal ("Could Not Arm ...", "Could Not Cancel ...") stays an error.
+    expect(sync.match(/input\.toastNotice/g)).toHaveLength(1);
+    expect(sync).toMatch(
+      /\(input\.toastNotice \?\? input\.toastError\)\(\s*'The Action Changed\. Review The Table And Act\.'/
+    );
+  });
+});
+
+type Inner = {
+  inbox: unknown[];
+  inboxArrivedAt: number[];
+  lastPageAwayAt: number;
+  drainLateMaxMs: number;
+  eventDispatchMaxMs: number;
+  skipToPresent(): void;
+  scheduleDrain(): void;
+};
+
+function tableClient(onEvent: (payload: unknown) => void = () => undefined): Inner {
+  return new EngineStateClient({
+    baseUrl: 'https://engine.example',
+    tableId: 't1',
+    getToken: async () => null,
+    onSnapshot: () => undefined,
+    onEvent,
+  } as never) as unknown as Inner;
+}
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+const busyFor = (ms: number) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    /* hold the thread, as a long task does */
+  }
+};
+
+describe('LAW: a display that fell behind says why', () => {
+  it('the report carries how long the page was stuck, the slowest event and the device', async () => {
+    const c = tableClient();
+    const now = Date.now();
+    c.inbox = [
+      { type: 'EVENT', seq: 1, payload: { type: 'chips_moved' } },
+      { type: 'EVENT', seq: 2, payload: { type: 'player_action' } },
+    ];
+    c.inboxArrivedAt = [now - 5_000, now - 4_990];
+    c.lastPageAwayAt = now - 60_000;
+    c.drainLateMaxMs = 4_321;
+    c.eventDispatchMaxMs = 87;
+    c.skipToPresent();
+    await flush();
+    expect(sink.report).toHaveBeenCalledTimes(1);
+    const [error, source, context] = sink.report.mock.calls[0];
+    expect((error as Error).message).toBe(
+      'Table Display Fell Behind The Engine And Was Brought To The Present'
+    );
+    expect(source).toBe('EngineStateClient.inbox_skipped_to_present');
+    expect(context).toMatchObject({ skippedEvents: 2, stuckMs: 4_321, slowestEventMs: 87 });
+    expect(context.waitedMs).toBeGreaterThanOrEqual(5_000);
+    expect(typeof context.enhancedView).toBe('boolean');
+    if (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0)
+      expect(context.cores).toBe(navigator.hardwareConcurrency);
+    // Measured since the last report: the next one starts from nothing.
+    expect(c.drainLateMaxMs).toBe(0);
+    expect(c.eventDispatchMaxMs).toBe(0);
+  });
+
+  it('a page that could not run its own timer has that wait measured', async () => {
+    const c = tableClient();
+    c.scheduleDrain();
+    busyFor(60);
+    await flush();
+    expect(c.drainLateMaxMs).toBeGreaterThanOrEqual(50);
+  });
+
+  it('a listener that takes long over one event has that measured', async () => {
+    const c = tableClient(() => busyFor(40));
+    c.inbox = [{ type: 'EVENT', seq: 1, payload: { type: 'chips_moved' } }];
+    c.inboxArrivedAt = [Date.now()];
+    c.scheduleDrain();
+    await flush();
+    expect(c.inbox).toHaveLength(0);
+    expect(c.eventDispatchMaxMs).toBeGreaterThanOrEqual(35);
+  });
+
+  it('what is skipped and when it is reported is unchanged', () => {
+    const src = read('src/services/EngineStateClient.ts');
+    expect(src).toMatch(/if \(skipped > 0 && !whileAway\) this\.noteSkippedToPresent/);
+    expect(src).toMatch(/if \(now - this\.lastSkipReportedAt < 60_000\) return;/);
+    expect(src).toMatch(/static readonly INBOX_STALE_MS = 3_000;/);
+    expect(src).toMatch(/static readonly INBOX_OWN_TURN_STALE_MS = 1_000;/);
+  });
+});

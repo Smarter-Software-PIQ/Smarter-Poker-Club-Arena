@@ -33,6 +33,8 @@
  *     today makes the whole set invalid: nothing is switched and the arm is inert),
  *   - an arm is identical to the base arm on every compared row and was not declared so (--allow-unchanged), or
  *   - --row is asked from arms whose option set is not declared.
+ * --row names the opponent memory the replay decided from (memory per-horse | pooled | off, read from the harness's own
+ * header; `unrecorded` when it does not say, which the law refuses in a new row: every replay row names its memory).
  * --row prints the machine-read Replay row(s) of the option's authority file (docs/horse-option-authority.d/README.md)
  * for one arm; the scorer commit is read from git (the last commit of the two scorer files, which must be clean)
  * unless --scorer-commit names it.
@@ -254,7 +256,11 @@ if (emit) {
     const set = opt('set');
     if (!set) throw new Error('--row needs --set <name of the audited decision set>');
     console.log(`\nAuthority Replay row(s) (${rowArm}), copy unedited:`);
-    for (const row of replayBarRows(report, rowArm, { set, scorer: scorerCommit() }))
+    for (const row of replayBarRows(report, rowArm, {
+      set,
+      scorer: scorerCommit(),
+      memory: file.meta.memoryArm,
+    }))
       console.log(row);
   }
   const json = opt('json');

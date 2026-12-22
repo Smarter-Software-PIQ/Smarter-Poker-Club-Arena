@@ -444,7 +444,8 @@ describe('explanations stay behind the question mark', () => {
       screen.getByLabelText('When Your Own Chips Can Be Claimed').closest('div')
     ).toHaveTextContent(/^Your Own Chips/);
     // The money limit is not an explanation: it stays on screen.
-    expect(screen.getByText(/Only Sends Made In The Last Ten Minutes/)).toBeVisible();
+    // The empty list is a second read: wait for it, do not race it.
+    expect(await screen.findByText(/Only Sends Made In The Last Ten Minutes/)).toBeVisible();
   });
   it('on the diamond transfer', () => {
     render(<DiamondWalletTransfer userId={USER} initiallyOpen onComplete={() => {}} />);

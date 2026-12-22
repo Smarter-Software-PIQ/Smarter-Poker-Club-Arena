@@ -1,0 +1,9 @@
+{
+  "_owner": "20261222012853_referral_reward_pays_itself_on_verification.sql",
+  "functions": [
+    "fn_ca_promo_referral_owner",
+    "fn_ca_promo_referral_status",
+    "fn_club_promo_offer_tap",
+    "fn_club_promo_ready"
+  ]
+}

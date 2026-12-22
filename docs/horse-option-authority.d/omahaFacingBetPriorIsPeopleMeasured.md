@@ -85,3 +85,13 @@ Speed (`anOmahaEquilibriumAnchorIsFast` relative-cost law on the same call path)
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 868; unjudged 1; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm P vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 1; changed 13; unchanged 2684; unjudged 12; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm P vs off; replayed 2697 of 2697
 - Rows added 2026-12-01 (PLO-OWNER lead-12; re-grade `plo-lead7-01TLQer8/l12-regrade/BUILD.md`, aud/rows.P.txt): the replay as served, base = the live switch rows with this option off and runtime settings v20, seeds 1 / 7 / 42, opponent memory off. Nov 20 to 24: 13 changed (12 fold -> call, 1 call -> fold); the newly wrong decision is hand 0ce4bacf seat 2, PLO5 heads-up out of position turn, call -> fold against a person (the price read EV +2.19 bb under its 3.79 bb margin; the audit prices the call +13.0 bb). These rows replace the NOT RUN row of 2026-11-26.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it) for the recorded decisions against the winning regular; no opponent memory at all for the audited sets.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 986 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 996 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 976 are the same, 10 disappear, 20 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +30.7 +/- 6.4 bb (n 668) then, +30.1 +/- 6.4 bb (n 667) now; without the most frequent person +3.0 +/- 4.5 bb (n 118) then, +0.8 +/- 3.9 bb (n 119) now; against Horses -6.4 +/- 3.6 bb (n 328) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 603 changes without memory, 709 with what a live Horse holds, 509 the same.
+- Finding: **STANDS**. Its own read is the bettor's shown bets (worker-wide, 72 h), not the per-Horse view. The value rests on one person: he is in 74% of the changed hands, and without him the figure is not distinguishable from zero.
