@@ -193,7 +193,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
   '/legal/promo-chips': {
     title: 'Poker Arena Promo Chip Rules',
     description:
-      'See When Promo Profits And Original Promo Chips Unlock With Examples Of The 2× And 4× Fee Targets In Poker Arena.',
+      'See How Promo Chips Work In Poker Arena: Play Right Away, Then Pay Fees To Cash Out Your Winnings And Your Free Chips.',
     canonicalPath: '/legal/promo-chips',
     jsonLd: breadcrumbs([
       ARENA_CRUMB,
