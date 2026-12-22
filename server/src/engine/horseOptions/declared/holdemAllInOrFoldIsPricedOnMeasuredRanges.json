@@ -38,10 +38,6 @@
       }
     ]
   },
-  "handReceipts": {
-    "ruleReceipts": ["all_in_or_fold_priced_all_in", "all_in_or_fold_priced_fold"]
-  },
-  "costLaw": "engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts",
   "shadowStage": {
     "games": ["nlh_tournament"],
     "streets": ["preflop"]

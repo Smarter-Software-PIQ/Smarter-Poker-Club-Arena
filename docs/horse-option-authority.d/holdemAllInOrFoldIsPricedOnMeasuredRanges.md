@@ -44,6 +44,10 @@ Not graded. Seen-data development only (Dec 14-21 with tables of Dec 4-13, not a
 
 - Replay: NOT RUN (the one grade replays the window's decisions, arms off / offf / on, seeds 1, 7, 42)
 
+## When The Hold Is Lifted
+
+The registry refuses these declaration entries while an option is held off-only, so whoever lifts the hold adds them in the same change: `handReceipts.ruleReceipts` = `all_in_or_fold_priced_all_in`, `all_in_or_fold_priced_fold`; `costLaw` = `engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts` (its cost case is already there); then the acted-receipts generator.
+
 ## Tests
 
 `server/src/engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts` (against exact pot odds and an independent play-out, both directions, a price at every depth, every input it must read, both readings, the real field near the money, where it stands aside, receipts, no draw, cost at most 1.5x).

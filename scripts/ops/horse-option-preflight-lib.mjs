@@ -41,15 +41,16 @@ export function flagOffVerdict(r) {
   const verdict =
     jsonVerdict === 'UNKNOWN' || named?.[1] === 'UNKNOWN' || r.status === 3 || r.status === 2
       ? 'UNKNOWN'
-      : jsonVerdict ?? named?.[1] ?? (r.status === 1 ? 'DIFFERENCES' : r.status === 0 ? 'CLEAN' : 'UNKNOWN');
+      : (jsonVerdict ??
+        named?.[1] ??
+        (r.status === 1 ? 'DIFFERENCES' : r.status === 0 ? 'CLEAN' : 'UNKNOWN'));
   const reason =
     (json && typeof json.reason === 'string' && json.reason) ||
     named?.[2]?.trim() ||
     (/REFUSING: [^\n]*/.exec(text)?.[0] ?? '');
   if (verdict === 'UNKNOWN')
     return { status: NOT_RUN, verdict, reason: reason || `no answer (exit ${r.status ?? 'none'})` };
-  const zero =
-    /(^|[^\d])0 differences\b|"differences"\s*:\s*0\b/.test(text) && verdict === 'CLEAN';
+  const zero = /(^|[^\d])0 differences\b|"differences"\s*:\s*0\b/.test(text) && verdict === 'CLEAN';
   return { status: zero ? PASS : FAIL, verdict, reason: '' };
 }
 
@@ -194,6 +195,16 @@ export function exportedBlock(text, name) {
 const quoted = (option) => new RegExp(`['"\`]${esc(option)}['"\`]`);
 const keyed = (option) => new RegExp(`(^|[\\s{,])['"]?${esc(option)}['"]?\\s*:`, 'm');
 
+/** A name the registry holds off-only by pattern (OFF_ONLY_PATTERNS: a blind steal, All-In-Or-Fold), 2026-12-22. */
+export function heldByPattern(sw, option) {
+  const at = sw.indexOf('const OFF_ONLY_PATTERNS');
+  if (at < 0) return false;
+  const block = sw.slice(at, sw.indexOf('\n];', at));
+  return [...block.matchAll(/^\s*\/(.+)\/([a-z]*),\s*$/gm)].some((m) =>
+    new RegExp(m[1], m[2]).test(option)
+  );
+}
+
 /** What the tree says about the option's registration, legacy lists and declaration together. */
 export function registrationFacts(tree, option) {
   const sw = tree.read(PATHS.switch) ?? '';
@@ -202,7 +213,8 @@ export function registrationFacts(tree, option) {
   const lists = {};
   for (const l of ['ON', 'OFF', 'CODE'])
     lists[l] = quoted(option).test(exportedBlock(sw, `OPTION_SWITCH_RELEASE_DEFAULT_${l}`));
-  const offOnly = keyed(option).test(exportedBlock(sw, 'OPTION_SWITCH_OFF_ONLY'));
+  const offOnly =
+    keyed(option).test(exportedBlock(sw, 'OPTION_SWITCH_OFF_ONLY')) || heldByPattern(sw, option);
   const flag = new RegExp(`flag\\(\\s*['"]${esc(option)}['"]\\s*,\\s*(['"\`])([\\s\\S]*?)\\1`).exec(
     ledger
   );
@@ -242,7 +254,9 @@ export function checkRegistration(tree, option, facts = registrationFacts(tree, 
       (v) => Array.isArray(v) && v.includes(option)
     );
     if (!facts.declaration && !inLegacy) {
-      issues.push(`no declaration file ${declFile} (this tree registers new options one file each, CLAUDE.md 10.89)`);
+      issues.push(
+        `no declaration file ${declFile} (this tree registers new options one file each, CLAUDE.md 10.89)`
+      );
       files.push(declFile);
     } else if (!facts.declaration && inLegacy && !frozen) {
       issues.push(
@@ -255,16 +269,21 @@ export function checkRegistration(tree, option, facts = registrationFacts(tree, 
       else {
         if (json.schema !== 'horse-option-declaration/v1')
           issues.push(`${declFile}: schema must be "horse-option-declaration/v1"`);
-        if (json.name !== option) issues.push(`${declFile}: name is "${json.name}", the file says ${option}`);
+        if (json.name !== option)
+          issues.push(`${declFile}: name is "${json.name}", the file says ${option}`);
         if (!['off', 'on', 'code'].includes(json.releaseDefault))
           issues.push(`${declFile}: releaseDefault must be off, on or code (a new option is off)`);
         if (String(json.ledger?.note ?? '').trim().length < 24)
           issues.push(`${declFile}: ledger.note must say what it does in at least 24 characters`);
         if (inLegacy && !frozen)
-          issues.push(`the option is in a legacy list AND declared: remove the legacy lines (${PATHS.switch}, ${PATHS.ledger})`);
+          issues.push(
+            `the option is in a legacy list AND declared: remove the legacy lines (${PATHS.switch}, ${PATHS.ledger})`
+          );
       }
       if (!facts.optsFile)
-        issues.push(`no ${PATHS.declaredDir}/${option}.opts.ts (the HorseDecideOpts field by module augmentation)`);
+        issues.push(
+          `no ${PATHS.declaredDir}/${option}.opts.ts (the HorseDecideOpts field by module augmentation)`
+        );
       files.push(declFile);
     }
   } else {
@@ -273,7 +292,8 @@ export function checkRegistration(tree, option, facts = registrationFacts(tree, 
       issues.push(`not in OPTION_SWITCH_RELEASE_DEFAULT_OFF / _ON / _CODE of ${PATHS.switch}`);
     if (n.length > 1) issues.push(`in more than one release-default list (${n.join(', ')})`);
     if (!facts.ledgerFlag) issues.push(`no flag('${option}', ...) row in ${PATHS.ledger}`);
-    if (!facts.legacyDecideField) issues.push(`no ${option}?: field in HorseDecideOpts (${PATHS.logic})`);
+    if (!facts.legacyDecideField)
+      issues.push(`no ${option}?: field in HorseDecideOpts (${PATHS.logic})`);
     files.push(PATHS.switch, PATHS.ledger, PATHS.logic);
   }
   if (facts.declaration?.json || facts.mode === 'legacy' || facts.legacyDefault)
@@ -333,7 +353,11 @@ export function leagueCards(tree, option, facts = registrationFacts(tree, option
     const a = card?.a ?? {};
     const b = card?.b ?? {};
     if ((on(a[option]) && off(b[option])) || (on(b[option]) && off(a[option])))
-      cards.push({ name: card.name, refused: false, source: `${PATHS.declaredDir}/${option}.json` });
+      cards.push({
+        name: card.name,
+        refused: false,
+        source: `${PATHS.declaredDir}/${option}.json`,
+      });
   }
   return cards;
 }
@@ -350,7 +374,12 @@ function lastExport(text, at) {
 export function checkLeagueCard(tree, option, facts = registrationFacts(tree, option)) {
   const T = 'league card (a default-off flag is switched on by a card)';
   if (!facts.defaultOff)
-    return result('league-card', T, PASS, 'not required: the ledger note does not mark it default OFF');
+    return result(
+      'league-card',
+      T,
+      PASS,
+      'not required: the ledger note does not mark it default OFF'
+    );
   const snap = tree.read(PATHS.leagueUndealt);
   if (snap && snap.includes(`"${option}"`))
     return result('league-card', T, PASS, 'listed on the frozen undealt list');
@@ -383,16 +412,27 @@ export function checkShadowStage(tree, option, facts = registrationFacts(tree, o
   const unstaged = keyed(option).test(exportedBlock(text, 'OPTION_SHADOW_STAGE_UNSTAGED'));
   const declared = Boolean(facts.declaration?.json?.shadowStage);
   if (staged && unstaged)
-    return result('shadow-stage', T, FAIL, 'both staged and unstaged', 'Keep one of the two.', [PATHS.shadowStage]);
+    return result('shadow-stage', T, FAIL, 'both staged and unstaged', 'Keep one of the two.', [
+      PATHS.shadowStage,
+    ]);
   if (staged || unstaged || declared)
     return result(
       'shadow-stage',
       T,
       PASS,
-      declared ? 'declared shadowStage' : staged ? 'OPTION_SHADOW_STAGE entry' : 'OPTION_SHADOW_STAGE_UNSTAGED reason'
+      declared
+        ? 'declared shadowStage'
+        : staged
+          ? 'OPTION_SHADOW_STAGE entry'
+          : 'OPTION_SHADOW_STAGE_UNSTAGED reason'
     );
   if (!facts.priced || facts.offOnly)
-    return result('shadow-stage', T, PASS, 'not required (the name is not priced, or the option is held off-only)');
+    return result(
+      'shadow-stage',
+      T,
+      PASS,
+      'not required (the name is not priced, or the option is held off-only)'
+    );
   return result(
     'shadow-stage',
     T,
@@ -433,15 +473,35 @@ export function checkCostLaw(tree, option, facts = registrationFacts(tree, optio
   const text = tree.read(PATHS.costProof) ?? '';
   const lawsBlock = exportedBlock(text, 'OPTION_COST_LAWS');
   const exemptBlock = exportedBlock(text, 'OPTION_COST_EXEMPT');
-  const lawM = new RegExp(`(?:^|[\\s{,])['"]?${esc(option)}['"]?\\s*:\\s*(['"\`])([^'"\`]+)\\1`, 'm').exec(lawsBlock);
+  const lawM = new RegExp(
+    `(?:^|[\\s{,])['"]?${esc(option)}['"]?\\s*:\\s*(['"\`])([^'"\`]+)\\1`,
+    'm'
+  ).exec(lawsBlock);
   const declaredLaw = facts.declaration?.json?.costLaw ?? null;
   const law = declaredLaw ?? (lawM ? lawM[2] : null);
   const exempt = exemptionReason(exemptBlock, option);
-  const grand = text.includes(`'${optionCostKey(option)}'`) || text.includes(`"${optionCostKey(option)}"`);
-  const editFile = facts.mode === 'declared' && facts.declaration ? `${PATHS.declaredDir}/${option}.json` : PATHS.costProof;
-  if (!gated) return result('cost-law', T, PASS, 'not required (neither default off nor priced, or held off-only)');
+  const grand =
+    text.includes(`'${optionCostKey(option)}'`) || text.includes(`"${optionCostKey(option)}"`);
+  const editFile =
+    facts.mode === 'declared' && facts.declaration
+      ? `${PATHS.declaredDir}/${option}.json`
+      : PATHS.costProof;
+  if (!gated)
+    return result(
+      'cost-law',
+      T,
+      PASS,
+      'not required (neither default off nor priced, or held off-only)'
+    );
   if (law && exempt)
-    return result('cost-law', T, FAIL, 'both a cost law and an exemption', 'Keep the cost law; drop the exemption.', [PATHS.costProof]);
+    return result(
+      'cost-law',
+      T,
+      FAIL,
+      'both a cost law and an exemption',
+      'Keep the cost law; drop the exemption.',
+      [PATHS.costProof]
+    );
   if (law) {
     const gap = costLawTextGap(option, tree.read(`server/src/${law}`));
     if (!gap) return result('cost-law', T, PASS, `server/src/${law}`);
@@ -455,8 +515,16 @@ export function checkCostLaw(tree, option, facts = registrationFacts(tree, optio
     );
   }
   if (exempt !== null) {
-    if (exempt.trim().length >= 24) return result('cost-law', T, PASS, `exempt: ${exempt.trim().slice(0, 80)}`);
-    return result('cost-law', T, FAIL, 'the exemption reason is under 24 characters', 'Write the reason (what makes it cost nothing).', [PATHS.costProof]);
+    if (exempt.trim().length >= 24)
+      return result('cost-law', T, PASS, `exempt: ${exempt.trim().slice(0, 80)}`);
+    return result(
+      'cost-law',
+      T,
+      FAIL,
+      'the exemption reason is under 24 characters',
+      'Write the reason (what makes it cost nothing).',
+      [PATHS.costProof]
+    );
   }
   if (grand) return result('cost-law', T, PASS, 'grandfathered (registered before 2026-11-26)');
   return result(
@@ -480,7 +548,8 @@ export function statusParagraph(markdown) {
   i++;
   while (i < lines.length && lines[i].trim() === '') i++;
   const out = [];
-  while (i < lines.length && lines[i].trim() !== '' && !lines[i].startsWith('#')) out.push(lines[i++]);
+  while (i < lines.length && lines[i].trim() !== '' && !lines[i].startsWith('#'))
+    out.push(lines[i++]);
   return out.join(' ');
 }
 
@@ -508,9 +577,16 @@ export function parseReplayRows(markdown) {
     for (const k of ['fixed', 'newlyWrong', 'changed'])
       if (!bad && !/^\d+$/.test(fields[k] ?? '')) bad = `${k} must be a whole number`;
     if (!bad && !fields.set) bad = 'set (the audited decision set) is missing';
-    if (!bad && !/^[0-9a-f]{7,40}$/.test(fields.scorer ?? '')) bad = 'scorer must be the scorer commit';
+    if (!bad && !/^[0-9a-f]{7,40}$/.test(fields.scorer ?? ''))
+      bad = 'scorer must be the scorer commit';
     if (bad) malformed.push(`${line.slice(0, 80)} [${bad}]`);
-    else rows.push({ state: 'RUN', fixed: Number(fields.fixed), newlyWrong: Number(fields.newlyWrong), set: fields.set });
+    else
+      rows.push({
+        state: 'RUN',
+        fixed: Number(fields.fixed),
+        newlyWrong: Number(fields.newlyWrong),
+        set: fields.set,
+      });
   }
   return { rows, malformed };
 }
@@ -520,16 +596,27 @@ export function checkAuthorityDoc(tree, option) {
   const file = authorityDocPath(option);
   const text = tree.read(file);
   if (text === null)
-    return result('authority-doc', T, FAIL, `no ${file}`, 'Write the authority doc (title, status paragraph with **State: OFF** and "Evidence NOT MET" until graded, ## Replay with a row).', [file]);
+    return result(
+      'authority-doc',
+      T,
+      FAIL,
+      `no ${file}`,
+      'Write the authority doc (title, status paragraph with **State: OFF** and "Evidence NOT MET" until graded, ## Replay with a row).',
+      [file]
+    );
   const issues = [];
   const notes = [];
   const status = statusParagraph(text);
   if (!status) issues.push('no status paragraph under the `# ` title');
   if (!/\bEvidence (NOT )?MET\b/.test(status)) {
     if (/\bMET\b/.test(status.replace(/\bNOT MET\b/g, '')))
-      issues.push('the status paragraph says MET without the words "Evidence MET" or "Evidence NOT MET" (EveryHorseOptionRecordsItsReplay fails)');
+      issues.push(
+        'the status paragraph says MET without the words "Evidence MET" or "Evidence NOT MET" (EveryHorseOptionRecordsItsReplay fails)'
+      );
     else
-      notes.push('the status paragraph states neither "Evidence MET" nor "Evidence NOT MET": allowed while the option has no switch row, refused once it takes shadow or on (an-acting-option-states-its-evidence) and by the Hold\'em scoreboard catalog');
+      notes.push(
+        'the status paragraph states neither "Evidence MET" nor "Evidence NOT MET": allowed while the option has no switch row, refused once it takes shadow or on (an-acting-option-states-its-evidence) and by the Hold\'em scoreboard catalog'
+      );
   }
   if (!/\*\*State:\s*[^*]+\*\*/.test(text)) issues.push('no machine-read **State: ...** token');
   const { rows, malformed } = parseReplayRows(text);
@@ -537,20 +624,46 @@ export function checkAuthorityDoc(tree, option) {
   const run = rows.filter((r) => r.state === 'RUN');
   const notRun = rows.filter((r) => r.state !== 'RUN');
   if (rows.length === 0 && malformed.length === 0)
-    issues.push('no "- Replay:" row (a run row from audited-decision-replay.ts --row, or "- Replay: NOT RUN (<reason>)")');
+    issues.push(
+      'no "- Replay:" row (a run row from audited-decision-replay.ts --row, or "- Replay: NOT RUN (<reason>)")'
+    );
   if (run.length && notRun.length) issues.push('run rows and a NOT RUN / LEGACY row together');
-  if (!run.length && notRun.length > 1) issues.push(`${notRun.length} NOT RUN / LEGACY rows; one says it`);
+  if (!run.length && notRun.length > 1)
+    issues.push(`${notRun.length} NOT RUN / LEGACY rows; one says it`);
   const met = /\bEvidence MET\b/.test(status);
   if (met && run.length === 0) issues.push('claims "Evidence MET" without a run Replay row');
   for (const r of run)
     if (met && r.newlyWrong > r.fixed)
-      issues.push(`claims "Evidence MET" but set "${r.set}" made ${r.newlyWrong} newly wrong against ${r.fixed} fixed`);
+      issues.push(
+        `claims "Evidence MET" but set "${r.set}" made ${r.newlyWrong} newly wrong against ${r.fixed} fixed`
+      );
   if (issues.length)
-    return result('authority-doc', T, FAIL, [...issues, ...notes].join('; '), 'Fix the doc as named; the scorer writes run rows with --row.', [file]);
-  const replay = run.length ? `${run.length} Replay run row(s)` : `Replay ${notRun[0].state} (${notRun[0].reason.slice(0, 60)})`;
+    return result(
+      'authority-doc',
+      T,
+      FAIL,
+      [...issues, ...notes].join('; '),
+      'Fix the doc as named; the scorer writes run rows with --row.',
+      [file]
+    );
+  const replay = run.length
+    ? `${run.length} Replay run row(s)`
+    : `Replay ${notRun[0].state} (${notRun[0].reason.slice(0, 60)})`;
   if (notes.length)
-    return result('authority-doc', T, WARN, `${notes.join('; ')}; ${replay}`, 'State "Evidence NOT MET" in the status paragraph until a grade says MET.', [file]);
-  return result('authority-doc', T, PASS, `${met ? 'Evidence MET' : 'Evidence NOT MET'}; ${replay}`);
+    return result(
+      'authority-doc',
+      T,
+      WARN,
+      `${notes.join('; ')}; ${replay}`,
+      'State "Evidence NOT MET" in the status paragraph until a grade says MET.',
+      [file]
+    );
+  return result(
+    'authority-doc',
+    T,
+    PASS,
+    `${met ? 'Evidence MET' : 'Evidence NOT MET'}; ${replay}`
+  );
 }
 
 // ── 6. Graded-Code line ────────────────────────────────────────────────────────────────────────────────────────
@@ -575,7 +688,10 @@ function gradedItemText(item, read) {
   const a = lines.findIndex((l) => l.trim() === begin);
   const b = lines.findIndex((l) => l.trim() === end);
   if (a < 0 || b < 0 || b <= a) throw new Error(`graded region "${region}" not found in ${path}`);
-  if (lines.filter((l) => l.trim() === begin).length !== 1 || lines.filter((l) => l.trim() === end).length !== 1)
+  if (
+    lines.filter((l) => l.trim() === begin).length !== 1 ||
+    lines.filter((l) => l.trim() === end).length !== 1
+  )
     throw new Error(`graded region "${region}" is marked more than once in ${path}`);
   const body = normaliseGradedSource(lines.slice(a + 1, b).join('\n'));
   if (body === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
@@ -605,12 +721,35 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
   const unpinned = JSON.parse(tree.read(PATHS.gradedUnpinned) ?? '{"unpinned":{}}').unpinned ?? {};
   if (!has) {
     if (met && !Object.hasOwn(unpinned, option))
-      return result('graded-code', T, FAIL, 'claims "Evidence MET" and names no graded source', 'Add the line printed by node scripts/ops/horse-option-graded-code.mjs <files> on the graded commit.', [file]);
-    return result('graded-code', T, PASS, met ? 'on the closed unpinned list' : 'no line (not claimed: Evidence NOT MET)');
+      return result(
+        'graded-code',
+        T,
+        FAIL,
+        'claims "Evidence MET" and names no graded source',
+        'Add the line printed by node scripts/ops/horse-option-graded-code.mjs <files> on the graded commit.',
+        [file]
+      );
+    return result(
+      'graded-code',
+      T,
+      PASS,
+      met ? 'on the closed unpinned list' : 'no line (not claimed: Evidence NOT MET)'
+    );
   }
   const m = GRADED_LINE.exec(text);
-  if (!m) return result('graded-code', T, FAIL, 'the Graded-Code line is malformed', 'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.', [file]);
-  const items = m[2].split(',').map((s) => s.trim()).filter(Boolean);
+  if (!m)
+    return result(
+      'graded-code',
+      T,
+      FAIL,
+      'the Graded-Code line is malformed',
+      'Replace it with the output of node scripts/ops/horse-option-graded-code.mjs.',
+      [file]
+    );
+  const items = m[2]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   let now = null;
   let why = null;
   try {
@@ -624,10 +763,19 @@ export function checkGradedCode(tree, option, { commit = null } = {}) {
     : '';
   if (now === m[1]) {
     if (whole.length)
-      return result('graded-code', T, WARN, `matches today (graded ${m[3]} on ${m[4]}).${wholeNote}`, 'Re-grade with a region item before the grade is claimed MET.', [file]);
+      return result(
+        'graded-code',
+        T,
+        WARN,
+        `matches today (graded ${m[3]} on ${m[4]}).${wholeNote}`,
+        'Re-grade with a region item before the grade is claimed MET.',
+        [file]
+      );
     return result('graded-code', T, PASS, `matches (graded ${m[3]} on ${m[4]})`);
   }
-  const fresh = now ? `- Graded-Code: sha256 ${now}; files ${items.join(', ')}; graded <date> on ${commit ?? '<commit>'}` : '';
+  const fresh = now
+    ? `- Graded-Code: sha256 ${now}; files ${items.join(', ')}; graded <date> on ${commit ?? '<commit>'}`
+    : '';
   return result(
     'graded-code',
     T,
@@ -648,7 +796,10 @@ export function missingAnchorLines(text) {
   const m = /^## Prior anchor[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text);
   if (!m) return null;
   return ANCHOR_LABELS.filter(
-    (label) => !new RegExp(`^[ \\t]*[-*][ \\t]*(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(\\S.*)$`, 'mi').test(m[1])
+    (label) =>
+      !new RegExp(`^[ \\t]*[-*][ \\t]*(?:\\*\\*)?${label}:(?:\\*\\*)?[ \\t]*(\\S.*)$`, 'mi').test(
+        m[1]
+      )
   );
 }
 export const isPricedDoc = (option, text) =>
@@ -659,15 +810,39 @@ export function checkPriorAnchor(tree, option) {
   const file = authorityDocPath(option);
   const text = tree.read(file);
   if (text === null) return result('prior-anchor', T, NOT_RUN, `no ${file}`);
-  if (!isPricedDoc(option, text)) return result('prior-anchor', T, PASS, 'not required (not a priced option)');
+  if (!isPricedDoc(option, text))
+    return result('prior-anchor', T, PASS, 'not required (not a priced option)');
   const grand = JSON.parse(tree.read(PATHS.priorGrandfather) ?? '{"options":[]}').options ?? [];
   const missing = missingAnchorLines(text);
   if (grand.includes(option))
-    return result('prior-anchor', T, missing && missing.length === 0 ? WARN : PASS, missing && missing.length === 0 ? 'grandfathered AND complete: remove it from the grandfather list (the law fails)' : 'grandfathered (2026-11-24)', '', [PATHS.priorGrandfather]);
+    return result(
+      'prior-anchor',
+      T,
+      missing && missing.length === 0 ? WARN : PASS,
+      missing && missing.length === 0
+        ? 'grandfathered AND complete: remove it from the grandfather list (the law fails)'
+        : 'grandfathered (2026-11-24)',
+      '',
+      [PATHS.priorGrandfather]
+    );
   if (missing === null)
-    return result('prior-anchor', T, FAIL, 'no "## Prior anchor" section (a-priced-options-prior-is-anchored.law.test.ts fails)', 'Add "## Prior anchor" with four labelled lines: "- Baseline: ...", "- Population weight: ...", "- Own record: ...", "- No unshown cards: ...".', [file]);
+    return result(
+      'prior-anchor',
+      T,
+      FAIL,
+      'no "## Prior anchor" section (a-priced-options-prior-is-anchored.law.test.ts fails)',
+      'Add "## Prior anchor" with four labelled lines: "- Baseline: ...", "- Population weight: ...", "- Own record: ...", "- No unshown cards: ...".',
+      [file]
+    );
   if (missing.length)
-    return result('prior-anchor', T, FAIL, `the section lacks ${missing.join(', ')}`, `Add the line(s) "- ${missing[0]}: ..." inside the section.`, [file]);
+    return result(
+      'prior-anchor',
+      T,
+      FAIL,
+      `the section lacks ${missing.join(', ')}`,
+      `Add the line(s) "- ${missing[0]}: ..." inside the section.`,
+      [file]
+    );
   return result('prior-anchor', T, PASS, 'four labelled lines');
 }
 
@@ -709,7 +884,11 @@ export function duplicateJsonKeys(text) {
       const top = stack[stack.length - 1];
       const s = readString();
       if (top?.kind === 'obj' && top.expectKey) {
-        const path = stack.filter((f) => f.kind === 'obj').slice(0, -1).map((f) => f.last).join('.');
+        const path = stack
+          .filter((f) => f.kind === 'obj')
+          .slice(0, -1)
+          .map((f) => f.last)
+          .join('.');
         if (top.keys.has(s)) dups.push({ path, key: s });
         top.keys.add(s);
         top.last = s;
@@ -726,21 +905,53 @@ export function checkActedReceipts(tree, option, facts = registrationFacts(tree,
   const file = declared ? `${PATHS.actedReceiptsDir}/${option}.json` : PATHS.actedReceipts;
   const text = tree.read(file);
   const gen = 'cd server && npx tsx scripts/gen-horse-option-acted-receipts.ts (then --check)';
-  if (text === null) return result('acted-receipts', T, FAIL, `no ${file}`, `Generate it: ${gen}.`, [file]);
+  if (text === null && declared && facts.offOnly)
+    return result('acted-receipts', T, PASS, `no ${file} (held off-only: it never acts)`);
+  if (text === null)
+    return result('acted-receipts', T, FAIL, `no ${file}`, `Generate it: ${gen}.`, [file]);
   let dups;
   try {
     dups = duplicateJsonKeys(text);
   } catch (e) {
-    return result('acted-receipts', T, FAIL, `${file} is not valid JSON: ${e.message}`, `Regenerate: ${gen}.`, [file]);
+    return result(
+      'acted-receipts',
+      T,
+      FAIL,
+      `${file} is not valid JSON: ${e.message}`,
+      `Regenerate: ${gen}.`,
+      [file]
+    );
   }
   if (dups.length)
-    return result('acted-receipts', T, FAIL, `duplicate key(s): ${dups.slice(0, 5).map((d) => `${d.path ? `${d.path}.` : ''}${d.key}`).join(', ')} (JSON.parse keeps the last one silently)`, `Regenerate after the merge (never hand-merge the json): ${gen}.`, [file]);
+    return result(
+      'acted-receipts',
+      T,
+      FAIL,
+      `duplicate key(s): ${dups
+        .slice(0, 5)
+        .map((d) => `${d.path ? `${d.path}.` : ''}${d.key}`)
+        .join(', ')} (JSON.parse keeps the last one silently)`,
+      `Regenerate after the merge (never hand-merge the json): ${gen}.`,
+      [file]
+    );
   const json = JSON.parse(text);
   const has = declared ? true : Object.hasOwn(json.options ?? json, option);
   if (!has && facts.offOnly)
-    return result('acted-receipts', T, PASS, `${file}: no entry (held off-only: it never acts), 0 duplicate keys`);
+    return result(
+      'acted-receipts',
+      T,
+      PASS,
+      `${file}: no entry (held off-only: it never acts), 0 duplicate keys`
+    );
   if (!has && facts.releaseDefault !== null)
-    return result('acted-receipts', T, FAIL, `${file} has no entry for ${option}`, `Regenerate: ${gen}.`, [file]);
+    return result(
+      'acted-receipts',
+      T,
+      FAIL,
+      `${file} has no entry for ${option}`,
+      `Regenerate: ${gen}.`,
+      [file]
+    );
   return result('acted-receipts', T, PASS, `${file}: entry present, 0 duplicate keys`);
 }
 
@@ -748,36 +959,62 @@ export function checkActedReceipts(tree, option, facts = registrationFacts(tree,
 export function checkRegisterMigration(tree, option, facts = registrationFacts(tree, option)) {
   const T = 'register migration (made by scripts/new-migration.mjs + gen --register)';
   const names = (tree.list(PATHS.migrations) ?? []).filter((n) => n.endsWith('.sql'));
-  const call = new RegExp(`fn_ca_horse_option_register\\(\\s*'${esc(option)}'\\s*,[^)]*'([^']+)'\\s*\\)`);
+  const call = new RegExp(
+    `fn_ca_horse_option_register\\(\\s*'${esc(option)}'\\s*,[^)]*'([^']+)'\\s*\\)`
+  );
   const hits = [];
   for (const n of names) {
-    if (!n.includes('horse_option') && !n.includes('register') && !n.includes('whitelist')) continue;
+    if (!n.includes('horse_option') && !n.includes('register') && !n.includes('whitelist'))
+      continue;
     const t = tree.read(`${PATHS.migrations}/${n}`) ?? '';
     const m = call.exec(t);
-    if (m || (t.includes('ca_horse_option_whitelist') && quoted(option).test(t))) hits.push({ n, t, m });
+    if (m || (t.includes('ca_horse_option_whitelist') && quoted(option).test(t)))
+      hits.push({ n, t, m });
   }
   const remedy =
     'node scripts/new-migration.mjs "horse option register <what>", then (cd server && npx tsx scripts/gen-horse-option-switch-sql.ts --register <the file it printed> ' +
     option +
     '). Never pick the version by hand.';
   if (facts.releaseDefault === null && !facts.declaration)
-    return result('register-migration', T, NOT_RUN, 'the option is not registered in the engine (see registration)');
+    return result(
+      'register-migration',
+      T,
+      NOT_RUN,
+      'the option is not registered in the engine (see registration)'
+    );
   if (hits.length === 0)
-    return result('register-migration', T, FAIL, `no migration in ${PATHS.migrations} registers ${option} (everyUpgradeHasALiveSwitch: whitelist == registry fails)`, remedy, [PATHS.migrations]);
+    return result(
+      'register-migration',
+      T,
+      FAIL,
+      `no migration in ${PATHS.migrations} registers ${option} (everyUpgradeHasALiveSwitch: whitelist == registry fails)`,
+      remedy,
+      [PATHS.migrations]
+    );
   const issues = [];
   const versions = names.map((n) => n.slice(0, 14));
   for (const h of hits) {
     const stem = h.n.replace(/\.sql$/, '');
     const v = h.n.slice(0, 14);
     if (!/^\d{14}_/.test(h.n)) issues.push(`${h.n}: not <14-digit version>_<slug>.sql`);
-    if (versions.filter((x) => x === v).length > 1) issues.push(`${h.n}: version ${v} is used twice`);
+    if (versions.filter((x) => x === v).length > 1)
+      issues.push(`${h.n}: version ${v} is used twice`);
     if (h.t.split('\n')[0].trim() !== `-- ${h.n}`)
       issues.push(`${h.n}: first line is not "-- ${h.n}" (scripts/new-migration.mjs writes it)`);
     if (!/Generated by server\/scripts\/gen-horse-option-switch-sql\.ts --register/.test(h.t))
       issues.push(`${h.n}: not written by gen-horse-option-switch-sql.ts --register`);
-    if (h.m && h.m[1] !== stem) issues.push(`${h.n}: the register call names migration '${h.m[1]}'`);
+    if (h.m && h.m[1] !== stem)
+      issues.push(`${h.n}: the register call names migration '${h.m[1]}'`);
   }
-  if (issues.length) return result('register-migration', T, FAIL, issues.join('; '), remedy, hits.map((h) => `${PATHS.migrations}/${h.n}`));
+  if (issues.length)
+    return result(
+      'register-migration',
+      T,
+      FAIL,
+      issues.join('; '),
+      remedy,
+      hits.map((h) => `${PATHS.migrations}/${h.n}`)
+    );
   return result('register-migration', T, PASS, hits.map((h) => h.n).join(', '));
 }
 
@@ -795,15 +1032,20 @@ export function registeredLaws(tree) {
 }
 
 export function lawsDSlug(path) {
-  return path.replace(/\.law\.test\.\w+$/, '').replace(/^tests\//, '').replace(/\//g, '-');
+  return path
+    .replace(/\.law\.test\.\w+$/, '')
+    .replace(/^tests\//, '')
+    .replace(/\//g, '-');
 }
 
 export function checkLawRegistry(tree, lawFiles) {
   const T = 'every law test of the change has its docs/laws.d entry';
-  if (!lawFiles.length) return result('laws-d', T, PASS, 'no *.law.test.* file in the change or naming the option');
+  if (!lawFiles.length)
+    return result('laws-d', T, PASS, 'no *.law.test.* file in the change or naming the option');
   const reg = registeredLaws(tree);
   const missing = lawFiles.filter((f) => !reg.has(f));
-  if (!missing.length) return result('laws-d', T, PASS, `${lawFiles.length} law file(s) registered`);
+  if (!missing.length)
+    return result('laws-d', T, PASS, `${lawFiles.length} law file(s) registered`);
   return result(
     'laws-d',
     T,
@@ -825,7 +1067,14 @@ export function checkRootCause(tree, option) {
     if (word(option).test(front) || word(option).test(t)) hits.push(f);
   }
   if (hits.length) return result('root-cause', T, PASS, hits.slice(0, 3).join(', '));
-  return result('root-cause', T, WARN, `no section in ${PATHS.rootCauseDir} names ${option}`, `Add ${PATHS.rootCauseDir}/<slug>.md (front matter options: [${option}], guards: [<its law>.law.test.ts]) as its README shows; the root-cause record law checks every guard named exists.`, [PATHS.rootCauseDir]);
+  return result(
+    'root-cause',
+    T,
+    WARN,
+    `no section in ${PATHS.rootCauseDir} names ${option}`,
+    `Add ${PATHS.rootCauseDir}/<slug>.md (front matter options: [${option}], guards: [<its law>.law.test.ts]) as its README shows; the root-cause record law checks every guard named exists.`,
+    [PATHS.rootCauseDir]
+  );
 }
 
 export function checkChangelog(tree, option, changedFiles = []) {
@@ -837,8 +1086,16 @@ export function checkChangelog(tree, option, changedFiles = []) {
     if (word(option).test(tree.read(`${PATHS.changelogDir}/${f}`) ?? '')) hits.push(f);
   }
   if (hits.length) return result('changelog', T, PASS, hits.slice(0, 3).join(', '));
-  if (changed.length) return result('changelog', T, PASS, `${changed[0]} (in the change; does not name the option)`);
-  return result('changelog', T, WARN, `no docs/changelog entry names ${option}`, `Add docs/changelog/<YYYY-MM-DD>-<slug>.md naming ${option}, what it changes and that it ships dark.`, [PATHS.changelogDir]);
+  if (changed.length)
+    return result('changelog', T, PASS, `${changed[0]} (in the change; does not name the option)`);
+  return result(
+    'changelog',
+    T,
+    WARN,
+    `no docs/changelog entry names ${option}`,
+    `Add docs/changelog/<YYYY-MM-DD>-<slug>.md naming ${option}, what it changes and that it ships dark.`,
+    [PATHS.changelogDir]
+  );
 }
 
 // ── 11b. the engine image carries what the change's runtime sources import ─────────────────────────────────────
@@ -852,7 +1109,11 @@ export const RUNTIME_CONFIG = 'server/tsconfig.runtime.json';
 
 /** tsconfig "exclude" glob (relative to server/) as an anchored regex over a server-relative path or its prefix. */
 export function excludeGlobRegex(rule) {
-  const segs = rule.replace(/^(\.\/)+/, '').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/').split('/');
+  const segs = rule
+    .replace(/^(\.\/)+/, '')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/+/g, '/')
+    .split('/');
   const parts = [];
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
@@ -861,7 +1122,12 @@ export function excludeGlobRegex(rule) {
       else parts.push(parts.length ? '/(?:.+/)?' : '(?:.+/)?');
     } else {
       if (parts.length && !parts[parts.length - 1].endsWith('/)?')) parts.push('/');
-      parts.push(seg.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]'));
+      parts.push(
+        seg
+          .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '[^/]*')
+          .replace(/\?/g, '[^/]')
+      );
     }
   }
   return new RegExp(`^${parts.join('')}$`);
@@ -881,9 +1147,14 @@ export function runtimeSourcePredicate(tree) {
   const rx = (cfg.exclude ?? []).filter((p) => p.startsWith('src/')).map(excludeGlobRegex);
   return (serverRel) => {
     if (!/^src\/.*\.(ts|mts|cts|tsx)$/.test(serverRel) || serverRel.endsWith('.d.ts')) return false;
-    if (/\.(test|spec)\.(ts|mts|cts|tsx)$/.test(serverRel) || serverRel.split('/').includes('__tests__')) return false;
+    if (
+      /\.(test|spec)\.(ts|mts|cts|tsx)$/.test(serverRel) ||
+      serverRel.split('/').includes('__tests__')
+    )
+      return false;
     const segs = serverRel.split('/');
-    for (let end = 1; end <= segs.length; end++) if (rx.some((r) => r.test(segs.slice(0, end).join('/')))) return false;
+    for (let end = 1; end <= segs.length; end++)
+      if (rx.some((r) => r.test(segs.slice(0, end).join('/')))) return false;
     return true;
   };
 }
@@ -919,7 +1190,14 @@ function resolveServerModule(tree, fromServerRel, spec) {
   const base = joinRel(dir, spec);
   if (/\.json$/i.test(base)) return base;
   const stem = base.replace(/\.(m|c)?js$/, '');
-  for (const c of [`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.cts`, base, `${stem}/index.ts`])
+  for (const c of [
+    `${stem}.ts`,
+    `${stem}.tsx`,
+    `${stem}.mts`,
+    `${stem}.cts`,
+    base,
+    `${stem}/index.ts`,
+  ])
     if (/\.(ts|tsx|mts|cts)$/.test(c) && tree.exists(`server/${c}`)) return c;
   return null;
 }
@@ -929,13 +1207,15 @@ function resolveServerModule(tree, fromServerRel, spec) {
  * listed in tsconfig.emit.json "files", or a TypeScript file tsconfig.runtime.json does not exclude). Pure.
  */
 export function checkEngineEmitsImports(tree, changedFiles = []) {
-  const T = 'the engine image carries every file the change\'s runtime code imports (server/tsconfig.emit.json)';
+  const T =
+    "the engine image carries every file the change's runtime code imports (server/tsconfig.emit.json)";
   const isRuntime = runtimeSourcePredicate(tree);
   const sources = changedFiles
     .filter((f) => f.startsWith('server/'))
     .map((f) => f.slice('server/'.length))
     .filter((rel) => isRuntime(rel) && tree.exists(`server/${rel}`));
-  if (!sources.length) return result('engine-emit', T, PASS, 'no runtime server source in the change');
+  if (!sources.length)
+    return result('engine-emit', T, PASS, 'no runtime server source in the change');
   const emit = parseJsonOrNull(tree.read(EMIT_CONFIG) ?? '');
   if (!emit) return result('engine-emit', T, NOT_RUN, `${EMIT_CONFIG} is missing or not JSON`);
   const emitted = new Set((emit.files ?? []).map((f) => f.replace(/^\.\//, '')));
@@ -957,7 +1237,13 @@ export function checkEngineEmitsImports(tree, changedFiles = []) {
       }
     }
   }
-  if (!gaps.length) return result('engine-emit', T, PASS, `${sources.length} changed runtime source(s): every relative import is emitted`);
+  if (!gaps.length)
+    return result(
+      'engine-emit',
+      T,
+      PASS,
+      `${sources.length} changed runtime source(s): every relative import is emitted`
+    );
   return result(
     'engine-emit',
     T,
@@ -1016,7 +1302,13 @@ export const SERVER_DIGEST_LAWS = Object.freeze([
  * the option-generic laws, every test naming the option, the changed tests, and the pre-push hook's source-contract
  * selection for changed server files (ledger, digests, source pins). Pure: every fact is passed in.
  */
-export function selectTests({ tree, changedFiles, testsNamingOption, pinTests = [], pinsSkipped = false }) {
+export function selectTests({
+  tree,
+  changedFiles,
+  testsNamingOption,
+  pinTests = [],
+  pinsSkipped = false,
+}) {
   const root = new Map();
   const server = new Map();
   const add = (path, why) => {
@@ -1029,20 +1321,38 @@ export function selectTests({ tree, changedFiles, testsNamingOption, pinTests = 
   for (const t of ROOT_OPTION_LAWS) add(t, 'option law');
   for (const t of SERVER_OPTION_LAWS) add(`server/${t}`, 'option law');
   for (const t of testsNamingOption) add(t, 'names the option');
-  for (const f of changedFiles) if (/\.test\.(ts|tsx|mjs)$/.test(f) && (f.startsWith('tests/') || f.startsWith('server/src/'))) add(f, 'changed test');
-  const srvSrc = changedFiles.filter((f) => /^server\/src\/.*\.(ts|mjs)$/.test(f) && !/\.test\.(ts|mjs)$/.test(f) && !f.endsWith('.d.ts'));
+  for (const f of changedFiles)
+    if (/\.test\.(ts|tsx|mjs)$/.test(f) && (f.startsWith('tests/') || f.startsWith('server/src/')))
+      add(f, 'changed test');
+  const srvSrc = changedFiles.filter(
+    (f) =>
+      /^server\/src\/.*\.(ts|mjs)$/.test(f) && !/\.test\.(ts|mjs)$/.test(f) && !f.endsWith('.d.ts')
+  );
   const logic = tree.read(PATHS.logic) ?? '';
   const refs = tree.read(PATHS.referenceSources) ?? '';
-  if (srvSrc.some((f) => /noteFire\(/.test(tree.read(f) ?? ''))) add('server/src/engine/HorseDataLedger.test.ts', 'source contract: fires a telemetry key');
+  if (srvSrc.some((f) => /noteFire\(/.test(tree.read(f) ?? '')))
+    add('server/src/engine/HorseDataLedger.test.ts', 'source contract: fires a telemetry key');
   const digest = srvSrc.some((f) => {
     const rel = f.slice('server/'.length);
-    if (rel === 'src/engine/HorseLogic.ts' || rel === 'src/engine/HorseReferenceDecisionSources.ts') return true;
-    if (rel.startsWith('src/engine/') && logic.includes(`from './${rel.slice('src/engine/'.length).replace(/\.ts$/, '.js')}'`)) return true;
+    if (rel === 'src/engine/HorseLogic.ts' || rel === 'src/engine/HorseReferenceDecisionSources.ts')
+      return true;
+    if (
+      rel.startsWith('src/engine/') &&
+      logic.includes(`from './${rel.slice('src/engine/'.length).replace(/\.ts$/, '.js')}'`)
+    )
+      return true;
     return refs.includes(`'${rel}'`);
   });
-  if (digest) for (const t of SERVER_DIGEST_LAWS) add(`server/${t}`, 'source contract: decision digest');
+  if (digest)
+    for (const t of SERVER_DIGEST_LAWS) add(`server/${t}`, 'source contract: decision digest');
   for (const t of pinTests) add(t, 'source contract: pins a changed file by path');
-  const lawFiles = [...new Set([...testsNamingOption, ...changedFiles].filter((f) => /\.law\.test\.\w+$/.test(f) && tree.exists(f)))];
+  const lawFiles = [
+    ...new Set(
+      [...testsNamingOption, ...changedFiles].filter(
+        (f) => /\.law\.test\.\w+$/.test(f) && tree.exists(f)
+      )
+    ),
+  ];
   return { root, server, lawFiles, serverSources: srvSrc, pinsSkipped };
 }
 
@@ -1070,7 +1380,9 @@ export function formatReport(results, { option, header = [] } = {}) {
   lines.push('');
   lines.push(
     `${option}: ${count(PASS)} PASS, ${count(FAIL)} FAIL, ${count(WARN)} WARN, ${count(NOT_RUN)} NOT RUN. ` +
-      (count(FAIL) ? 'NOT READY: every FAIL above would block the pull request.' : 'No blocking gap found.')
+      (count(FAIL)
+        ? 'NOT READY: every FAIL above would block the pull request.'
+        : 'No blocking gap found.')
   );
   return lines.join('\n');
 }
