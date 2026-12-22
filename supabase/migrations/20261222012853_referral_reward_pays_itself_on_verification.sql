@@ -16,7 +16,7 @@
 -- @live-proof: to_regprocedure('smarter_private.midway_referral_pay(uuid)') IS NOT NULL AND to_regprocedure('public.fn_club_promo_ready(uuid)') IS NOT NULL AND has_function_privilege('authenticated','public.fn_club_promo_ready(uuid)','execute') AND NOT has_function_privilege('anon','public.fn_club_promo_ready(uuid)','execute') AND NOT has_function_privilege('authenticated','smarter_private.midway_referral_pay(uuid)','execute')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE smarter_private.midway_referral_campaign
   ADD COLUMN enabled boolean NOT NULL DEFAULT true,
