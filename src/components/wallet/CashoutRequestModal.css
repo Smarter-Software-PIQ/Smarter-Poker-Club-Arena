@@ -713,3 +713,10 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.cro-timeline__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}

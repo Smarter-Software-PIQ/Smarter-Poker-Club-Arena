@@ -7,6 +7,7 @@ import {
 import { formatWalletChips } from '../../utils/format';
 import { CASHOUT_NOTE_LIMIT } from '../../utils/cashoutNote';
 import { CASHOUT_AMOUNT_LIMIT, validateCashoutAmount } from '../../utils/cashoutAmount';
+import { copyText } from '../../lib/share';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CASHOUT REQUEST MODAL — Player Chip Cashout UI
@@ -697,19 +698,8 @@ function CashoutRequestContent({
     }
     const text = lines.join('\n');
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else if (typeof document !== 'undefined') {
-        const el = document.createElement('textarea');
-        el.value = text;
-        el.setAttribute('readonly', 'true');
-        el.style.position = 'fixed';
-        el.style.opacity = '0';
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand?.('copy');
-        document.body.removeChild(el);
-      }
+      const ok = await copyText(text, 'cashout_support_summary');
+      if (!ok) return;
       setCopiedSummary(true);
       if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
       copyResetTimer.current = setTimeout(() => {
