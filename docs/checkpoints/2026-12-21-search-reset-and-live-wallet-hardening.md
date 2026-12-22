@@ -11,7 +11,7 @@
   - Wave 2 Delivery 2 (World Hub Parity + Laws): `/Volumes/SmarterWork/agent-work/extreme-capacity/agy-6dfcd138-p2/world-hub`, branch `agent/agy6dfcd138/feat/search-reset-and-wallet-realtime-hardening`, base `00731901395e692d4528d50c62183a480d6804be` — Vercel `hub-vanguard` delivery.
   - Wave 2 Delivery 3 (Club Arena Database Private Broadcast & Direct `wallet_snapshot` Migration): `/Volumes/SmarterWork/agent-work/extreme-capacity/agy-6dfcd138-p2/ca-db` — single-transaction PostgreSQL migration installed via `Apply Merged Migration`.
 - **Fresh Policy Reading Receipt (`node /Users/smarter.poker/Documents/agent-policy.mjs read` & `check`):**
-  - `emittedAt`: `2026-12-21T20:18:45Z` (post-compaction verification on top of `2026-12-21T20:04:08.212Z` & `2026-12-21T20:08:03.051Z`)
+  - `emittedAt`: `2026-12-22T00:25:53.131Z` (post-compaction verification on top of `2026-12-21T20:04:08.212Z`, `2026-12-21T20:08:03.051Z` & `2026-12-21T20:18:45Z`)
   - `policyVersion`: `2.9`
   - `manifestSHA256`: `67e3aa330dfdfca7c185175488d9f75ee87867aed1b6ea57765d2348aa1845e6`
   - `OWNER-POLICY.md`: `f5633d1b9e2b3d3ad7f30dea9e89691ec3044e05ff68471e7d9d8de36e079256`

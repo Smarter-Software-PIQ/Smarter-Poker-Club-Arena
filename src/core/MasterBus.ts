@@ -1754,7 +1754,10 @@ class MasterBusCore {
         const privateProfile =
           account.source === 'profile-account' || account.source === 'appearance-signal';
         if (type !== 'PROFILE_UPDATED' || privateProfile) {
-          const currentUserId = useUserStore.getState().user?.id;
+          const currentUserId =
+            typeof useUserStore.getState === 'function'
+              ? useUserStore.getState()?.user?.id
+              : undefined;
           const isNotifEvent =
             type === 'NOTIFICATION_READ' ||
             type === 'NOTIFICATION_DISMISSED' ||
@@ -1782,8 +1785,9 @@ class MasterBusCore {
         (type === 'DIAMOND_BALANCE_CHANGED' &&
           (payload as { source?: string } | null)?.source !== 'profile-account'))
     ) {
-      const ownerId =
-        (payload as { userId?: string } | null)?.userId ?? useUserStore.getState().user?.id ?? null;
+      const currentUserId =
+        typeof useUserStore.getState === 'function' ? useUserStore.getState()?.user?.id : undefined;
+      const ownerId = (payload as { userId?: string } | null)?.userId ?? currentUserId ?? null;
       bumpWalletMutationEpoch(ownerId);
     }
     const event: BusEvent<typeof payload> = {

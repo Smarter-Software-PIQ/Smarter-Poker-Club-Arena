@@ -795,18 +795,27 @@ function CashierTradeWorkspace() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
-  const [tab, setTab] = useState<TabKey>('trade');
-  const switchCashierTab = useCallback((next: TabKey) => {
-    setTab((prev) => {
-      if (prev !== next) {
-        setSearch('');
-        setRecordQuery('');
-        setHistorySearch('');
-        setSentSearch('');
-      }
-      return next;
-    });
-  }, []);
+  const [tab, setTabState] = useState<TabKey>('trade');
+  const setTab = useCallback(
+    (
+      nextOrUpdater: TabKey | ((current: TabKey) => TabKey),
+      options?: { preserveHistorySearch?: boolean }
+    ) => {
+      setTabState((prev) => {
+        const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+        if (prev !== next) {
+          setSearch('');
+          setSentSearch('');
+          if (!options?.preserveHistorySearch) {
+            setRecordQuery('');
+            setHistorySearch('');
+          }
+        }
+        return next;
+      });
+    },
+    []
+  );
   // A ticket notice links to ?tab=tickets (Dan 2026-12-10): open straight on
   // it. Tickets is in every role's tablist, so role resolution keeps it.
   const ticketsDeepLink = new URLSearchParams(location.search).get('tab') === 'tickets';
@@ -5253,7 +5262,7 @@ function CashierTradeWorkspace() {
       setSentSearch('');
       setRecordQuery(id);
       setHistorySearch(id);
-      setTab('record');
+      setTab('record', { preserveHistorySearch: true });
     } catch {
       if (isMounted.current && transferView.current === view)
         toast?.error?.('Could Not Read The Transaction Reference. Try Again.');
@@ -5653,7 +5662,7 @@ function CashierTradeWorkspace() {
                       : 'Tickets: None Waiting'
                   }
                   onClick={() => {
-                    switchCashierTab('tickets');
+                    setTab('tickets');
                     requestAnimationFrame(() =>
                       document
                         .getElementById('cashier-panel-tickets')
@@ -5683,7 +5692,7 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   aria-pressed={tab === 'trade'}
-                  onClick={() => switchCashierTab('trade')}
+                  onClick={() => setTab('trade')}
                 >
                   Players
                 </button>
@@ -5693,7 +5702,7 @@ function CashierTradeWorkspace() {
                   type="button"
                   aria-pressed={tab === 'record'}
                   aria-label="History"
-                  onClick={() => switchCashierTab('record')}
+                  onClick={() => setTab('record')}
                 >
                   Transaction History
                 </button>
@@ -5881,7 +5890,7 @@ function CashierTradeWorkspace() {
               const next = visibleTabs[nextIndex]?.[0];
               if (!next) return;
 
-              switchCashierTab(next);
+              setTab(next);
               buttons[nextIndex]?.focus();
             }}
           >
@@ -5895,7 +5904,7 @@ function CashierTradeWorkspace() {
                 aria-controls={tab === key ? `cashier-panel-${key}` : undefined}
                 tabIndex={tab === key ? 0 : -1}
                 onClick={() => {
-                  switchCashierTab(key);
+                  setTab(key);
                 }}
               >
                 {label}
@@ -6046,7 +6055,7 @@ function CashierTradeWorkspace() {
                 <button
                   type="button"
                   className={styles.workspaceKey}
-                  onClick={() => switchCashierTab('record')}
+                  onClick={() => setTab('record')}
                 >
                   Transaction History
                 </button>
@@ -6665,7 +6674,7 @@ function CashierTradeWorkspace() {
                   <button
                     type="button"
                     className={styles.historyLink}
-                    onClick={() => switchCashierTab('trade')}
+                    onClick={() => setTab('trade')}
                   >
                     Players
                   </button>

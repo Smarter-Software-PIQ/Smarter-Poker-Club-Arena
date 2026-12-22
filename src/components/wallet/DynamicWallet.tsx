@@ -827,42 +827,45 @@ export default function DynamicWallet({
          filter already hides, so the only thing they bought was load. */
       const chipEmpty = { data: null, error: null } as never;
       const startedEpoch = getWalletMutationEpoch(userId);
-      const responses = await dedupedFetch(
-        `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
-        () => {
-          // One shared, bounded read for concurrent panels. Its deadline belongs
-          // to the shared request; closing one panel must not abort another's.
-          const request = new AbortController();
-          const deadline = setTimeout(() => request.abort(), 15_000);
-          return Promise.all([
-            // The player's own balance, through the owner door (ruling 25).
-            ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
-            hasChipWallet
-              ? supabase
-                  .from('club_members')
-                  .select('chip_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .from('agents')
-                  .select('agent_wallet_balance, promo_wallet_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .rpc('fn_club_money_panel', { p_club_id: resolvedId })
-                  .abortSignal(request.signal)
-              : Promise.resolve(chipEmpty),
-          ]).finally(() => clearTimeout(deadline));
-        }
-      );
+      const runSharedWalletFetch = () => {
+        return dedupedFetch(
+          `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
+          () => {
+            // One shared, bounded read for concurrent panels. Its deadline belongs
+            // to the shared request; closing one panel must not abort another's.
+            const request = new AbortController();
+            const deadline = setTimeout(() => request.abort(), 15_000);
+            return Promise.all([
+              // The player's own balance, through the owner door (ruling 25).
+              ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
+              hasChipWallet
+                ? supabase
+                    .from('club_members')
+                    .select('chip_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .from('agents')
+                    .select('agent_wallet_balance, promo_wallet_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .rpc('fn_club_money_panel', { p_club_id: resolvedId })
+                    .abortSignal(request.signal)
+                : Promise.resolve(chipEmpty),
+            ]).finally(() => clearTimeout(deadline));
+          }
+        );
+      };
+      const responses = await runSharedWalletFetch();
       return { responses, startedEpoch };
     },
     onData: ({ responses: [profileRes, memberRes, agentRes, panelRes], startedEpoch }) => {

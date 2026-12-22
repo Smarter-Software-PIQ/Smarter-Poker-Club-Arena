@@ -209,7 +209,7 @@ describe('Law: Phase 1 & Phase 2 Search UX Hygiene & Live Wallet Hardening', () 
       expect(clubDash).toContain("setMemberSearch('')");
 
       const cashier = readRepoFile('src/pages/CashierTradePage.tsx');
-      expect(cashier).toContain('const switchCashierTab = useCallback');
+      expect(cashier).toContain('options?: { preserveHistorySearch?: boolean }');
       expect(cashier).toContain("setRecordQuery('')");
       expect(cashier).toContain("setHistorySearch('')");
       expect(cashier).toContain("setSentSearch('')");
