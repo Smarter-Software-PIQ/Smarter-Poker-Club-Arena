@@ -2167,8 +2167,11 @@ function LiveTablePage({
      call has to be below it. Still unconditional and still called exactly
      once per render, which is all hook order requires. */
 
-  // Get current user
-  const [userId, setUserId] = useState<string>('guest');
+  // Get current user — read the valid local SSO session synchronously so the
+  // very first engine SNAPSHOT already knows who the hero is (hero seat,
+  // hit-and-run countdown, hole cards) instead of painting as 'guest' while
+  // waiting on getAuthUser() to resolve.
+  const [userId, setUserId] = useState<string>(() => readLocalSession()?.userId || 'guest');
 
   // ── Bounty animations (2026-08-20, Dan) ───────────────────────────────────
   // Both are driven by engine broadcasts that already reach EVERY client at
@@ -2499,9 +2502,7 @@ function LiveTablePage({
       tries += 1;
       void loadChestOfferRef.current(currentChestId).then((answered) => {
         failedReads = answered ? 0 : failedReads + 1;
-        notBefore = answered
-          ? 0
-          : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
+        notBefore = answered ? 0 : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
       });
       if (tries >= 20) clearInterval(id);
     }, CHEST_OFFER_POLL_MS);
@@ -2893,14 +2894,20 @@ function LiveTablePage({
           here would be a behaviour change, not a repair. */
     async function initUser() {
       let user: { id: string } | null = null;
+      let authReadFailed = false;
       try {
         const res = await getAuthUser();
         user = res?.data?.user ?? null;
+        authReadFailed = Boolean((res as { failed?: boolean } | null)?.failed);
       } catch (err) {
+        authReadFailed = true;
         reportError(err, 'TablePage.initUser_auth_failed');
       }
       if (!user) {
         heroProfileUserIdRef.current = null;
+        if (!authReadFailed && !readLocalSession()?.userId && isMounted.current) {
+          setUserId('guest');
+        }
         return;
       }
       heroProfileUserIdRef.current = user.id;
@@ -2940,9 +2947,27 @@ function LiveTablePage({
     }
     void initUser();
 
+    // Keep userId synchronized if auth hydrates or changes after mount so the
+    // table can never stay stranded as 'guest' after an initial auth race.
+    const {
+      data: { subscription: authSubscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted.current) return;
+      if (event === 'SIGNED_OUT') {
+        heroProfileUserIdRef.current = null;
+        setUserId('guest');
+      } else if (session?.user?.id) {
+        heroProfileUserIdRef.current = session.user.id;
+        setUserId(session.user.id);
+      }
+    });
+
     // Start Horse Mini-Agent bug reporting system
     horseBugReporter.startCapturing();
-    return () => horseBugReporter.stopCapturing();
+    return () => {
+      authSubscription.unsubscribe();
+      horseBugReporter.stopCapturing();
+    };
   }, []);
 
   /* Dan 2026-08-28 (settings must apply live): heroAvatarUrl was written
