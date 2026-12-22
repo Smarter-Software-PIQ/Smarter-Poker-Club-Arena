@@ -86,6 +86,12 @@ import {
   composeObserverDecisionView,
 } from '../src/benchmark/ReplayObserverMemory.js';
 import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
+import {
+  installReplaySolverStore,
+  replayPhaseModeOpts,
+  replaySolverStoreFor,
+} from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -199,6 +205,25 @@ const settingOpts = replayRuntimeSettingOpts(
   settingsFile ? (JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, number>) : null
 );
 
+// --solver-store: the open-node store a live Hold'em decision with nothing to call reads (ReplayLiveDecisionInputs.ts); a
+// memory-on job with a Hold'em hand refuses to run without it unless --no-solver-store says so by name.
+const solverFile = opt('solver-store');
+const solverStore = replaySolverStoreFor({
+  given: solverFile !== undefined,
+  holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+  memoryOn: memory !== null,
+  without: args.includes('--no-solver-store'),
+});
+if (solverFile) {
+  const bytes = readFileSync(solverFile);
+  installReplaySolverStore(
+    JSON.parse(
+      (solverFile.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+    ) as GtoPostflopRow[]
+  );
+}
+console.error(`solver open-node store: ${solverStore}`);
+
 const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
   ...styleSwitchBrainOpts(
     styleSwitchDecisionOpts(style as unknown as StyleSwitchStates, horseId, false)
@@ -234,6 +259,7 @@ out.write(
       // a bounty node with neither is refused (line.refused), never run as a regular event
       bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
       runtimeSettings: settingsFile ? 'published' : 'compiled',
+      solverStore,
     },
   }) + '\n'
 );
@@ -346,10 +372,15 @@ for (const { hand, n, node, t } of work) {
                   }
                 ),
               };
+        // a memory-on arm decides in the phase modes the live worker admits; memory off keeps the brain's own defaults
+        const decideOpts = {
+          ...brainOpts(set, node.userId ?? ''),
+          ...(memory ? replayPhaseModeOpts(st.gs as unknown as Record<string, unknown>) : {}),
+        };
         const run = (s: readonly number[]) =>
           reads
-            ? replayAtWithMemory(reads, st, prof, s, brainOpts(set, node.userId ?? ''))
-            : replayAt(st, prof, s, brainOpts(set, node.userId ?? ''));
+            ? replayAtWithMemory(reads, st, prof, s, decideOpts)
+            : replayAt(st, prof, s, decideOpts);
         const r = run(seeds);
         const kinds = Object.entries(r.kinds).sort((a, b) => b[1]! - a[1]!);
         let kind = kinds[0][0];

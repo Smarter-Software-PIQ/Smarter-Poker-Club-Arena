@@ -375,6 +375,13 @@ def memory_arm_of(rows):
     return 'unrecorded', 'the replay output does not say which opponent memory it decided from'
 
 
+def solver_store_missing(rows, families):
+    """a Hold'em replay that ran without the solver open-node store (meta.solverStore, ReplayLiveDecisionInputs.ts) decides
+    its decisions with nothing to call as no live Horse does (checkgap24, 2026-12-22). -> True when it must not be judged."""
+    store = next((r['meta'].get('solverStore') for r in rows if isinstance(r.get('meta'), dict)), None)
+    return 'nlh' in families and store != 'loaded'
+
+
 # ---------------------------------------------------------------- self-check
 # THE REPLAY MUST REPRODUCE ITS OWN LIVE ARM (inputs24, 2026-12-21). Before any figure, the arm that equals production
 # (the option's live state) is compared with what the live Horses did on the same nodes. A replay whose inputs match the
@@ -508,6 +515,7 @@ def value(a):
             h = json.loads(l); EXT[h['handId']] = h
     rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
     MARM, MSAYS = memory_arm_of(rows)
+    NOSTORE = solver_store_missing(rows, {str(h.get('variant')) for h in EXT.values()})
     rows = [r for r in rows if 'arms' in r]
     maj = lambda v: max(v['kinds'].items(), key=lambda kv: kv[1])[0]
     norm = lambda k: {'allin': 'all_in'}.get(k, k)
@@ -718,7 +726,8 @@ def value(a):
     SC = self_check(JR, LA, acted_cells, floored, fam)
     res['self_check'] = SC
     res['memory_arm'] = MARM
-    UNK = rc['status'] == 'UNKNOWN' or SC['status'] != 'PASS' or MARM != 'per-horse'
+    res['solver_store_missing'] = NOSTORE
+    UNK = rc['status'] == 'UNKNOWN' or SC['status'] != 'PASS' or MARM != 'per-horse' or NOSTORE
     shown = (lambda n: 'UNKNOWN' if UNK else n)
     lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {shown(len(D))}"]
     lines.append(f"  MEMORY {MARM}: {MSAYS}")
@@ -752,6 +761,8 @@ def value(a):
                       f"(no split in the replay's seeds at that node; whether the inputs differ is the SELF-CHECK's question, not this split's)")
     if MARM != 'per-horse':
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=f"memory arm {MARM}: {MSAYS}; run the replay on the per-Horse memory", inputs=['opponent memory'], **rc_extra)
+    elif NOSTORE:
+        res['verdict'] = dict(status='NOT JUDGEABLE', reason="the replay ran without the solver open-node store a live Hold'em decision with nothing to call reads; run it with --solver-store", inputs=['solver open-node store'], **rc_extra)
     elif SC['status'] == 'FAIL':
         why = ('the replay does not reproduce its own live arm: ' + '; '.join(f"{nm['cell']} excess {100 * nm['excess']:+.1f}% with {nm['input']}" for nm in SC['named'])
                + f" (cells failing: {', '.join(SC['failing'])}); receipt reconcile {rc['status']}: {rc_why}")
@@ -873,6 +884,9 @@ def selftest():
     assert memory_arm_of([{'meta': {'memoryArm': 'per-horse'}}, {'arms': {}}])[0] == 'per-horse'
     assert memory_arm_of([{'meta': {'memoryArm': 'pooled'}}])[0] == 'pooled'
     assert memory_arm_of([{'meta': {'memory': 'on'}}])[0] == 'unrecorded' and memory_arm_of([])[0] == 'unrecorded'
+    # a Hold'em replay without the solver open-node store is never judged; a PLO one needs none
+    assert solver_store_missing([{'meta': {'solverStore': 'none'}}], {'nlh', 'plo4'}) and solver_store_missing([{'meta': {}}], {'nlh'})
+    assert not solver_store_missing([{'meta': {'solverStore': 'loaded'}}], {'nlh'}) and not solver_store_missing([{'meta': {}}], {'plo4'})
     print('selftest ok')
 
 

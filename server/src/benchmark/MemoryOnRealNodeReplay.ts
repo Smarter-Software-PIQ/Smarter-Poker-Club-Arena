@@ -27,6 +27,15 @@
  * excluded) from every hand that ended before the decision, the population priors of the hand's stake when given, the
  * same buildHudPacket. It is installed only around each arm's decisions and cleared after. meta.hud names the mode.
  */
+import type { GtoPostflopRow } from '../engine/GtoPostflop.js';
+import {
+  ReplayHandPlans,
+  installReplaySolverStore,
+  replayPhaseModeOpts,
+  replayPlanContext,
+  type ReplaySolverStore,
+  type ReplayStoredHudProfiles,
+} from './ReplayLiveDecisionInputs.js';
 import { performance } from 'node:perf_hooks';
 import {
   actionKind,
@@ -72,7 +81,7 @@ import type {
   StyleEvidenceBootReport,
 } from './ReplayStyleEvidenceArms.js';
 import type { ReplayEntryReadFloor } from './ReplayEntryReadFloor.js';
-import { HorseMind } from '../engine/HorseMind.js';
+import { HorseMind, type HorseMindDecisionEffect } from '../engine/HorseMind.js';
 import { opponentRecordSizesBySeat } from '../engine/horseDecision/opponentRecordSizes.js';
 import { horseDecideOptsFromRuntimeSettings } from '../engine/runtimeSettings/apply.js';
 import type { RuntimeSettingsSnapshot } from '../engine/runtimeSettings/snapshot.js';
@@ -568,6 +577,8 @@ export interface ReplayLine {
   liveHud?: boolean;
   betReadLearned?: number;
   recorded?: string;
+  /** the Horse carried a plan from an earlier decision of this hand into this one (ReplayHandPlans) */
+  planCarried?: boolean;
   /** the pot at the decision in big blinds (the unit a size change is judged in) */
   potBb?: number;
   /**
@@ -699,6 +710,12 @@ export function replayJob(
     onLine: (line: ReplayLine) => void;
     /** the band file's maps (horse-memory-replay.ts --bands); absent: every line says `unbanded` */
     bands?: TrafficBandMaps | null;
+    /** what a live decision holds besides hand and memory (ReplayLiveDecisionInputs.ts); each absent part is named in
+     *  the output's meta: the solver open-node store and the stored lifetime profiles of the opponents who have one */
+    liveInputs?: {
+      solverStore?: readonly GtoPostflopRow[] | null;
+      storedProfiles?: ReplayStoredHudProfiles | null;
+    } | null;
     /** the published runtime settings (horse-memory-replay.ts --runtime-settings); absent: the compiled defaults */
     runtimeSettings?: Readonly<Record<string, number>> | null;
   }
@@ -711,6 +728,12 @@ export function replayJob(
     /** 'published' = the decision options of the settings given; 'compiled' = none given: every scoped option acts in
      *  every game it can, which production does not do */
     runtimeSettings: 'published' | 'compiled';
+    /** 'loaded' = the solver open-node store a live Hold'em decision with nothing to call reads; 'none' = empty */
+    solverStore: ReplaySolverStore;
+    /** stored lifetime profiles laid over the as-of HUD packet (players); 0 = none given */
+    storedHudProfiles: number;
+    /** decisions whose Horse carried a plan from an earlier street of the hand (memory on only) */
+    planCarried: number;
     /** which opponent memory every decision read (ReplayMemoryArm.ts); a verdict copies it */
     memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
@@ -736,6 +759,11 @@ export function replayJob(
   // hand check, c-bet raise) was null even with --hud-asof: Dec 21, river openings with a person disagreed with live
   // 16-18% beyond their own draws (NLH, PLO4). Installed here by the worker's own function.
   installOmahaTurn4bHudProviders();
+  const solverRows = opts.liveInputs?.solverStore ?? null;
+  if (solverRows) installReplaySolverStore(solverRows);
+  const storedProfiles = opts.liveInputs?.storedProfiles ?? null;
+  const plans = new ReplayHandPlans();
+  let planCarried = 0;
   const settingOpts = replayRuntimeSettingOpts(opts.runtimeSettings);
   const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
     ...styleSwitchBrainOpts(styleSwitchDecisionOpts(style as never, horseId, false)),
@@ -874,11 +902,32 @@ export function replayJob(
           ).players,
           bigBlind: Number.isFinite(st.pn.bigBlind) ? st.pn.bigBlind : null,
         });
+        if (packet && storedProfiles)
+          packet = storedProfiles.over(
+            packet,
+            (
+              st.gs as unknown as {
+                players: Array<{ user_id: string; is_folded?: unknown }>;
+              }
+            ).players
+              .filter((p) => p.is_folded !== true && p.user_id !== node.userId)
+              .map((p) => p.user_id),
+            t,
+            n.street
+          );
         line.hudOpponents = packet ? Object.keys(packet.opp).length : 0;
       }
       line.recorded = actionKind(node.action, node.amount, node.publicNode as never);
       line.potBb = Math.round((st.pn.pot / st.pn.bigBlind) * 100) / 100;
       line.arms = {};
+      const phaseOpts = history
+        ? replayPhaseModeOpts(st.gs as unknown as Record<string, unknown>)
+        : {};
+      const planContext = replayPlanContext(hand);
+      if (history && planContext && plans.has(hand.handId, n.seat)) {
+        planCarried++;
+        line.planCarried = true;
+      }
       // the arms decide in turn; the first arm of every other node is the last of the one before, so a warm cache
       // favours no arm in the cost figures (ms). Each decision is seeded per node and arm, so the order changes no
       // decision (aReplayArmOrderChangesNoDecision in ReplayInstallsTheAsOfHud.law.test.ts).
@@ -886,7 +935,11 @@ export function replayJob(
       if (nodeIndex++ % 2 === 1) order.reverse();
       const done: NonNullable<ReplayLine['arms']> = {};
       for (const [arm, set] of order) {
-        const o = brainOpts(set, node.userId ?? '');
+        const o = {
+          ...brainOpts(set, node.userId ?? ''),
+          ...phaseOpts,
+          ...(history && planContext ? { mindPlanContext: planContext } : {}),
+        };
         if (packet) installDecisionHud(packet);
         let r: ReturnType<typeof replayAt>;
         const t0 = performance.now();
@@ -957,25 +1010,26 @@ export function replayJob(
         }
         const armSandbox = decisionSandbox
           ? {
-              ...decisionSandbox,
+              ...(planContext
+                ? plans.view(decisionSandbox, arm, hand.handId, n.seat)
+                : decisionSandbox),
               ...(styleArm ? { styleMaps: styleArm.maps } : {}),
               ...(entryArm ? { entryFloorReads: entryArm } : {}),
               ...(pfrArm ? { floorPfrReads: pfrArm } : {}),
             }
           : null;
+        const effects: Array<readonly HorseMindDecisionEffect[]> = [];
         try {
           r = history
-            ? replayAtWithMemory(
-                styleArm || entryArm || pfrArm || observer ? { sandbox: armSandbox! } : history,
-                st,
-                prof,
-                opts.seeds,
-                o
+            ? replayAtWithMemory({ sandbox: armSandbox! }, st, prof, opts.seeds, o, (e) =>
+                effects.push(e)
               )
             : replayAt(st, prof, opts.seeds, o);
         } finally {
           clearDecisionHud();
         }
+        if (history && planContext)
+          plans.commit(arm, hand.handId, n.seat, line.recorded, r.decisions, effects);
         const ms = (performance.now() - t0) / Math.max(1, opts.seeds.length);
         done[arm] = {
           kinds: r.kinds,
@@ -998,6 +1052,9 @@ export function replayJob(
       dropped,
       bands: opts.bands ? 'file' : 'none',
       runtimeSettings: opts.runtimeSettings ? 'published' : 'compiled',
+      solverStore: solverRows ? 'loaded' : 'none',
+      storedHudProfiles: storedProfiles?.size ?? 0,
+      planCarried,
       memoryArm: !opts.memory.history ? 'off' : opts.memory.observer ? 'per-horse' : 'pooled',
       observer: opts.memory.observer
         ? {

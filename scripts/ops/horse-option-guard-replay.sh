@@ -221,8 +221,7 @@ echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz |
 #     PLO4/PLO5/NLH cash hand of every person dealt into a job hand, all time, public projection only (seats, stacks, public
 #     actions with pot and price, who showed and the hand name: never a card), one part per 7 days from the first such
 #     hand, and the stored population rows ('*'). The replay installs the packet as of each decision (--hud-asof). A
-#     Horse opponent's profile is built from these hands only (his Horse-only hands are not pulled): the self-check
-#     reports what that leaves unreproduced. Without it the river decisions that carried a live packet disagreed with
+#     Horse opponent's profile would hold his hands with a person only: step 3d lays his stored one over it. Without it the river decisions that carried a live packet disagreed with
 #     live 12-13% beyond their own draws (Dec 21) and every PLO river verdict was NOT JUDGEABLE. NLH was left out on the
 #     word of a comment ("PLO4/PLO5 cash only") although the profile family exists: with it and the shown NLH bets, NLH
 #     river decisions facing a bet reproduce live (replayaudit24, Dec 21).
@@ -256,6 +255,22 @@ while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
   q "select coalesce(jsonb_object_agg(p.family, p.profile), '{}'::jsonb) from opponent_hud_profiles p where p.user_id = '*' and p.family in ('plo4', 'plo5', 'nlh')" > $R/hud-population.json
   echo "HUD rows $(for f in $R/hud/part*.jsonl.gz; do [ -e "$f" ] && gzip -dc "$f"; done | wc -l | tr -d ' ') in $i parts (people of the job's PLO4/PLO5/NLH hands, all time)"
 fi
+
+# 3d. what else a live decision holds (checkgap24, 2026-12-22; server/src/benchmark/ReplayLiveDecisionInputs.ts):
+#     the solver open-node store the worker loads at boot (a Hold'em Horse with the betting lead and nothing to call reads
+#     his check / bet mix from it), and the stored lifetime profiles of the Horses dealt into the job's hands (their
+#     profiles hold thousands of hands with no person in them, which 3c's rows lack). Without them the replay did not
+#     reproduce decisions with nothing to call, and no bluff or value bet could be judged.
+if [[ "$GV" == *nlh* ]]; then
+  q "select jsonb_agg(jsonb_build_object('street', street, 'game_family', game_family, 'position', position, 'depth_bucket', depth_bucket,
+       'texture_class', texture_class, 'facing', facing, 'hand_matrix', hand_matrix)) from gto_postflop_compact" | gzip > $R/solver-store.json.gz
+  echo "solver open-node cells $(gzip -dc $R/solver-store.json.gz | python3 -c "import json,sys; r=json.load(sys.stdin); assert r, 'empty solver store'; print(len(r))")"
+fi
+q "with ids as (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl
+     where h.has_human and h.tournament_id is null and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')
+   select o.profile from opponent_hud_profiles o join ids on ids.u = o.user_id join profiles p on p.id::text = o.user_id
+   where p.is_horse and o.family in ('plo4', 'plo5', 'nlh')" | gzip > $R/hud-stored.jsonl.gz
+echo "stored HUD profiles $(gzip -dc $R/hud-stored.jsonl.gz | wc -l | tr -d ' ')"
 
 # 4. the full hands for the valuation, since --mix-since (one file per Chicago day)
 MS=${MIX:-$SINCE}
@@ -305,7 +320,8 @@ if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else B
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
     --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json \
-    $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json" ) \
+    $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) \
+    $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz" ) \
     $BOUNTY --seeds 1,7,42 \
     ${EVERY:+--betread-every-hand "$EVERY"} --arms "$ARMS" ) > $log 2>&1 &
 pid=$!

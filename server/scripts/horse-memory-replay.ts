@@ -43,6 +43,16 @@
  * they set, as the worker does: the one game an omaha* option is confined to, the ten-hand window's games, a tuned
  * constant. Without it the compiled defaults apply and meta.runtimeSettings says 'compiled'.
  *
+ * --solver-store <gto_postflop_compact rows, one JSON array, plain or .gz> (2026-12-22, checkgap24): the solver open-node
+ * store the live worker loads before it decides. A heads-up Hold'em Horse with the betting lead and nothing to call reads
+ * his check / bet mix from it, and an empty store means "no advice", so without it those decisions are other decisions. A
+ * memory-on job with a Hold'em hand refuses to run without it unless --no-solver-store says so by name.
+ * --hud-stored <opponent_hud_profiles.profile rows, JSON lines .gz> (needs --hud-asof): the stored lifetime profiles laid
+ * over the as-of packet (the guard pulls the Horses' own: they hold thousands of hands with no person in them, which the
+ * people rows of --hud-asof lack). meta.solverStore and meta.storedHudProfiles name both; the plan a Horse carries between
+ * streets and the live phase modes need no input (meta.planCarried).
+ * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md
+ *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
  * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
@@ -82,6 +92,11 @@ import {
 } from '../src/benchmark/ReplayOpponentMemory.js';
 import { ReplayObserverMemory } from '../src/benchmark/ReplayObserverMemory.js';
 import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
+import {
+  ReplayStoredHudProfiles,
+  replaySolverStoreFor,
+} from '../src/benchmark/ReplayLiveDecisionInputs.js';
+import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
@@ -295,6 +310,32 @@ if (ef) {
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
+const readRows = (f: string): string => {
+  const b = readFileSync(f);
+  return (f.endsWith('.gz') ? gunzipSync(b) : b).toString('utf8');
+};
+const ss = opt('solver-store');
+const solverStore = ss ? (JSON.parse(readRows(ss)) as GtoPostflopRow[]) : null;
+console.error(
+  `solver open-node store: ${replaySolverStoreFor({
+    given: solverStore !== null,
+    holdem: job.hands.some((x) => x.hand.variant === 'nlh'),
+    memoryOn: history !== null,
+    without: args.includes('--no-solver-store'),
+  })}`
+);
+const hs = opt('hud-stored');
+if (hs && !hud) throw new Error('--hud-stored needs --hud-asof');
+const storedProfiles = hs
+  ? new ReplayStoredHudProfiles(
+      readRows(hs)
+        .split('\n')
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as unknown)
+    )
+  : null;
+if (storedProfiles) console.error(`stored HUD profiles ${storedProfiles.size}`);
+
 const out = createWriteStream(need('out'));
 const lines: string[] = [];
 const settingsFile = opt('runtime-settings');
@@ -304,6 +345,7 @@ const { meta } = replayJob(job, rows, {
     : null,
   seeds,
   armSpecs,
+  liveInputs: { solverStore, storedProfiles },
   memory: {
     history,
     betRead,
