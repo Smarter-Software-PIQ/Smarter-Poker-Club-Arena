@@ -43,6 +43,7 @@ import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
 import { getClubLevel, ClubLevelInfo } from '../../utils/clubLevels';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
+import { leaveForHub } from '../../lib/openExternal';
 import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 import { AUTH_STORAGE_KEY, SPA_AUTH_BREADCRUMB } from '../../lib/authUtils';
 import { isPlatformStaffRole } from '../../utils/platformRoles';
@@ -1354,6 +1355,31 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             Close
           </button>
         </div>
+
+        {/* The World Hub's one search, from here too (owner to-do list,
+            2026-12-22: search on every page). Never offered beside a live
+            table, because it leaves Poker Arena. */}
+        {!inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <button
+            type="button"
+            className={`${styles.watchTutorial} ${styles.searchEverywhere}`}
+            data-search-everywhere
+            onClick={() => {
+              onClose();
+              leaveForHub('/hub?panel=search');
+            }}
+          >
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <circle cx="18" cy="18" r="10" fill="none" stroke="#85d9ff" strokeWidth="3" />
+              <path d="M26 26l8 8" stroke="#85d9ff" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+            <span>
+              Search Everywhere
+              <small>Find Any Game, Tool Or Setting</small>
+            </span>
+            <b aria-hidden="true">›</b>
+          </button>
+        )}
 
         {user?.id && !inTabLobbyActive && canWatchTutorial(location.pathname) && (
           <>
