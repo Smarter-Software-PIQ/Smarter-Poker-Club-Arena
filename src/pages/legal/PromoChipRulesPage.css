@@ -53,30 +53,6 @@
 .arena-workspace.promo-guide :is(button, a, summary):active {
   filter: brightness(0.86);
 }
-.arena-workspace .promo-targets {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.arena-workspace .promo-targets .arena-meter {
-  padding: 10px 2px;
-  font-family: 'Roboto Condensed', Arial, sans-serif;
-}
-.arena-workspace .promo-targets strong {
-  display: block;
-  font-size: clamp(35px, 5vw, 48px);
-  line-height: 1;
-}
-.arena-workspace.promo-guide .promo-targets h3 {
-  margin: 4px 0 9px;
-}
-.arena-workspace .promo-targets span {
-  color: #9fbacc;
-}
-.arena-workspace .promo-targets b {
-  display: block;
-  font-size: 20px;
-}
 .arena-workspace.promo-guide .promo-total {
   padding-bottom: 14px;
   border-bottom: 1px solid #253e57;
