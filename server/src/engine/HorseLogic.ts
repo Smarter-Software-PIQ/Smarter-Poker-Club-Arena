@@ -2999,6 +2999,10 @@ export interface HorseGameStateV2 extends HorseGameState {
     } | null;
     /** V37: live bounty per user id (cents) — the head, not the mean. */
     bountyByUser?: Record<string, number>;
+    /** horseKnockoutHeadIsCurrentNextHand (default OFF): bountyByUser with every knockout a table has settled and the
+     *  ledger read does not hold yet (TournamentPendingKnockouts.ts). Present only then. Data only; read under that
+     *  option alone. */
+    bountyByUserAfterKnockouts?: Record<string, number>;
   };
   /** V12: table format. HU SNGs play heads-up ranges, MTTs get the full
    *  survival model, and a Spin is decided by `spotsPaid` rather than by the
@@ -3407,6 +3411,22 @@ export function satelliteRead(
     }
   }
   return { active: true, locked, urgent, coversAll, rank };
+}
+
+/**
+ * horseKnockoutHeadIsCurrentNextHand (2026-12-22, PLO lead-24 worker evfix25; default OFF, read `=== true`): the
+ * decision's state with the heads as they are after every knockout the table has settled. The second copy is dropped,
+ * so the decision runs once on one set of heads. The state itself where the option is off or nothing is owed.
+ */
+export function knockoutHeadsDecisionContext(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseGameStateV2 {
+  if (opts.horseKnockoutHeadIsCurrentNextHand !== true) return gs;
+  const t = gs.tournament;
+  if (!t?.bountyByUserAfterKnockouts) return gs;
+  const { bountyByUserAfterKnockouts, ...rest } = t;
+  return { ...gs, tournament: { ...rest, bountyByUser: bountyByUserAfterKnockouts } };
 }
 
 /**
@@ -28183,6 +28203,28 @@ export class HorseLogic {
     planReadCapture?: HorsePlanReadCapture,
     deepDiveCapture?: HorseDeepDiveCapture
   ): HorseDecision {
+    // horseKnockoutHeadIsCurrentNextHand (default OFF): the outermost frame. A head that a settled knockout raised is
+    // read as it is now by everything below; re-entered once, on a state without the second copy. Off: not entered.
+    if (opts.horseKnockoutHeadIsCurrentNextHand === true) {
+      const headsNow = knockoutHeadsDecisionContext(gameState, opts);
+      if (headsNow !== gameState) {
+        const decided = HorseLogic.decide(
+          player,
+          headsNow,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        if (telemetryOn(opts)) {
+          noteFire('horse_knockout_head_current_applied');
+          noteDecisionRuleReceipt('horse_knockout_head_current_applied', null, decided);
+        }
+        return decided;
+      }
+    }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
     // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
     // decision. The satellite context is completed from the provisional award plan where that is its only gap, and a

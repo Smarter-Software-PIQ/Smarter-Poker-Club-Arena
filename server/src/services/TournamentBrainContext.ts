@@ -64,7 +64,20 @@ import {
   tournamentPurchaseFeeRatio,
   unitFloorCents,
 } from '../tournament/recoveryFee.js';
-import { UNIT_CENTS_ASSET_NOT_READ, normalizeUnitCents } from '../tournament/tournamentUnit.js';
+import {
+  UNIT_CENTS_ASSET_NOT_READ,
+  normalizeUnitCents,
+  tournamentUnitCents,
+  type TournamentUnitClubRow,
+} from '../tournament/tournamentUnit.js';
+import {
+  headsWithPendingKnockouts,
+  pendingKnockoutFrom,
+  pendingKnockoutsStillOwed,
+  withPendingKnockout,
+  type KnockoutClaim,
+  type PendingKnockout,
+} from './TournamentPendingKnockouts.js';
 import { horseRebuyAllowance } from './FreeBuy.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -1475,6 +1488,8 @@ interface CacheEntry {
   generation: number;
   /** Consecutive refreshes that timed out; reset by a published context. */
   timeoutStreak?: number;
+  /** The event's smallest unit in cents, read with the row (the ledger floors a bounty share to it). */
+  unitCents?: number;
   /** Cached tournament format flags used to skip irrelevant side-table reads on repeat refreshes. */
   knownFormat?: {
     isMysteryBounty: boolean;
@@ -1483,6 +1498,77 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+
+/**
+ * KNOCKOUTS A TABLE HAS SETTLED AND THE LEDGER READ DOES NOT HOLD YET (2026-12-22, TournamentPendingKnockouts.ts).
+ * Data only: the snapshot carries the heads with them applied beside the ledger's own, and a decision reads those
+ * under horseKnockoutHeadIsCurrentNextHand alone.
+ */
+const pendingKnockouts = new Map<string, PendingKnockout[]>();
+
+/** The club row joined to the event (its asset decides the unit). Unread or malformed reads as an ordinary club. */
+function payoutClubOf(value: unknown): TournamentUnitClubRow | null {
+  const row = Array.isArray(value) ? value[0] : value;
+  return row && typeof row === 'object' ? (row as TournamentUnitClubRow) : null;
+}
+
+function owedKnockouts(tournamentId: string, nowMs: number): PendingKnockout[] {
+  const pending = pendingKnockouts.get(tournamentId);
+  if (!pending) return [];
+  const readStarted = cache.get(tournamentId)?.source?.readStartedAtMs ?? 0;
+  const owed = pendingKnockoutsStillOwed(pending, readStarted, nowMs);
+  if (owed.length === 0) pendingKnockouts.delete(tournamentId);
+  else if (owed.length !== pending.length) pendingKnockouts.set(tournamentId, owed);
+  return owed;
+}
+
+/** The table that settled a hand names a knockout in it. Synchronous, memory only, never throws. */
+export function noteSettledTournamentKnockout(
+  tournamentId: string,
+  knockout: { handId: string; eliminatedUserId: string; claims: ReadonlyArray<KnockoutClaim> },
+  nowMs: number = Date.now()
+): void {
+  const entry = cache.get(tournamentId);
+  const ctx = entry?.ctx;
+  if (!ctx || ctx.isPko !== true) return;
+  const owed = owedKnockouts(tournamentId, nowMs);
+  const next = pendingKnockoutFrom({
+    ...knockout,
+    headsNow: headsWithPendingKnockouts(ctx.bountyByUser, owed),
+    progressive: true,
+    unitCents: entry?.unitCents ?? UNIT_CENTS_ASSET_NOT_READ,
+    nowMs,
+  });
+  if (next) pendingKnockouts.set(tournamentId, withPendingKnockout(owed, next));
+}
+
+/** The ledger has settled this knockout: a context read that starts after now holds it. */
+export function noteTournamentKnockoutCollected(
+  tournamentId: string,
+  handId: string,
+  eliminatedUserId: string,
+  nowMs: number = Date.now()
+): void {
+  for (const k of pendingKnockouts.get(tournamentId) ?? [])
+    if (k.handId === handId && k.eliminatedUserId === eliminatedUserId && k.collectedAtMs === null)
+      k.collectedAtMs = nowMs;
+}
+
+/**
+ * The heads a decision made now should read: the ledger's with every settled knockout it does not hold yet. Null when
+ * nothing is owed, so an ordinary hand carries no second copy.
+ */
+export function headsAfterSettledKnockouts(
+  tournamentId: string,
+  nowMs: number = Date.now()
+): Record<string, number> | null {
+  const ctx = cache.get(tournamentId)?.ctx;
+  if (!ctx) return null;
+  const owed = owedKnockouts(tournamentId, nowMs);
+  if (owed.length === 0) return null;
+  const heads = headsWithPendingKnockouts(ctx.bountyByUser, owed);
+  return Object.keys(heads).some((u) => heads[u] !== ctx.bountyByUser[u]) ? heads : null;
+}
 
 /** Cache values contain plain records/arrays only. Detach and freeze once on
  * publication, off the action clock, so subsequent readers cannot change the
@@ -1661,6 +1747,7 @@ export function getTournamentBrainContextSnapshot(
 
 /** Test hook. */
 export function __clearTournamentBrainCache(): void {
+  pendingKnockouts.clear();
   cache.clear();
   refreshFailureWindow = null;
 }
@@ -2416,6 +2503,7 @@ async function refresh(
         contextIssues: [...publishedContext.contextIssues],
       });
       e.ctx = publishedContext;
+      e.unitCents = tournamentUnitCents(payoutClubOf(tournament.payout_club));
       e.source = source;
       e.lastSuccessAt = readCompletedAtMs;
       e.lastFailureIssue = null;

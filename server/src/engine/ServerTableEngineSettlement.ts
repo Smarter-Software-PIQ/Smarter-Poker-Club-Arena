@@ -31,7 +31,11 @@ import {
 } from '../cluster/seatBoundarySignals.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
-import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import {
+  getTournamentBrainContextSnapshot,
+  noteSettledTournamentKnockout,
+} from '../services/TournamentBrainContext.js';
+import { attributeKnockout } from '../tournament/knockoutAttribution.js';
 /**
  * ServerTableEngine, layer 6/8 — the HAND_COMPLETE settlement pipeline and post-hand tasks.
  *
@@ -4354,6 +4358,34 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       user_id: p.user_id,
       stack: p.stack,
     }));
+    // A KNOCKOUT IS KNOWN HERE FIRST (2026-12-22, TournamentPendingKnockouts.ts). The bounty ledger is written by the
+    // elimination sweep, usually after this table has dealt again; the table names the knockout now so the next deal's
+    // decisions can read the winner's head as it is. The same attribution the ledger uses, on the same pots and awards.
+    // Memory only, never money, and it can never extend or fail the settlement.
+    if (this.tableInfo?.tournament_id && v_handHistoryId) {
+      try {
+        const settledHand = {
+          winners: snap.winners,
+          pots: snap.pots.map((pot) => ({
+            ...pot,
+            awards: snap.perPotAwards.filter((award) => award.potIndex === pot.index),
+          })),
+        };
+        for (const p of finalStacks) {
+          if (Number(p.stack) > 0 || !((snap.contributions.get(p.user_id) ?? 0) > 0)) continue;
+          noteSettledTournamentKnockout(String(this.tableInfo.tournament_id), {
+            handId: String(v_handHistoryId),
+            eliminatedUserId: p.user_id,
+            claims: attributeKnockout(settledHand, p.user_id).claimants,
+          });
+        }
+      } catch (err) {
+        reportError(err, 'ServerTableEngine.settled_knockout_note_failed', {
+          tableId: this.tableId,
+          handNumber: snap.handNumber,
+        });
+      }
+    }
     if (this.lifecycleCanMutate() && this.handCompleteCallback) {
       try {
         const acceptedHand =

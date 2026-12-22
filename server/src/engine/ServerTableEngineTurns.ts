@@ -78,7 +78,10 @@ import {
 import { noteValueSizeBandWager } from './HorseRiverValueAudit.js';
 import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
-import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import {
+  getTournamentBrainContextSnapshot,
+  headsAfterSettledKnockouts,
+} from '../services/TournamentBrainContext.js';
 import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,
@@ -3992,6 +3995,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   } {
     if (!this.isTournamentTable()) return { format: 'cash' as const };
     const tid = this.tableInfo?.tournament_id ? String(this.tableInfo.tournament_id) : '';
+    // The heads with every knockout a table has settled that the ledger read does not hold yet; null when none is owed.
+    const headsAfterKnockouts = tid ? headsAfterSettledKnockouts(tid) : null;
     const snapshot = tid
       ? getTournamentBrainContextSnapshot(tid)
       : {
@@ -4331,6 +4336,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
+        // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and
+        // the ledger read does not hold yet; present only then; data only
+        ...(headsAfterKnockouts ? { bountyByUserAfterKnockouts: headsAfterKnockouts } : {}),
       },
     };
   }
