@@ -19,9 +19,9 @@ export default function VerifyEmailOffer({ onSent }: { onSent: () => void }) {
     let sent = false;
     let words = 'The Email Could Not Be Sent. Please Try Again.';
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
       const token = data.session?.access_token;
-      if (!token) throw new Error('Signed Out');
+      if (error || !token) throw error ?? new Error('Signed Out');
       const res = await fetch('/api/email/verify-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

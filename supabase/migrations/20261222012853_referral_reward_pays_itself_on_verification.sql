@@ -566,33 +566,120 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_referral(uuid, uuid), public.fn_ca_
   public.fn_club_promo_ready(uuid), public.fn_club_promo_offer_tap(uuid, text),
   public.fn_ca_promo_referral_owner(jsonb) TO authenticated;
 
--- @probe-for: public.fn_ca_promo_referral, public.fn_ca_promo_referral_status, public.fn_club_promo_ready, public.fn_ca_promo_referral_owner, public.fn_club_promo_offer_tap, public.ca_record_device_sighting
+-- @probe-for: smarter_private.midway_referral_verdict
 DO $probe$
-DECLARE v_sql text;
 BEGIN
-  PERFORM set_config('request.jwt.claim.sub', '', true);
-  PERFORM set_config('request.jwt.claims', '{}', true);
-  FOREACH v_sql IN ARRAY ARRAY[
-    'SELECT public.fn_ca_promo_referral(gen_random_uuid(), NULL)',
-    'SELECT public.fn_ca_promo_referral_status(gen_random_uuid())',
-    'SELECT public.fn_club_promo_ready(gen_random_uuid())',
-    'SELECT public.fn_ca_promo_referral_owner(NULL)'] LOOP
-    BEGIN
-      EXECUTE v_sql;
-      RAISE EXCEPTION 'Signed Out Read Succeeded: %', v_sql;
-    EXCEPTION WHEN invalid_authorization_specification THEN
-      IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
-    END;
-  END LOOP;
-  PERFORM public.fn_club_promo_offer_tap(gen_random_uuid(), 'page');
-  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
-  PERFORM smarter_private.midway_referral_settle_friend(gen_random_uuid());
-  IF EXISTS (SELECT 1 FROM smarter_private.midway_referral_verdict(gen_random_uuid())) THEN
-    RAISE EXCEPTION 'An Unknown Referral Got A Verdict';
-  END IF;
+  -- Real invites reach the whole decision; every one must get a state.
+  PERFORM x.state FROM (SELECT a.id FROM public.club_invite_attributions a ORDER BY a.claimed_at DESC LIMIT 10) r
+    CROSS JOIN LATERAL smarter_private.midway_referral_verdict(r.id) x WHERE x.state IS NULL;
+  IF FOUND THEN RAISE EXCEPTION 'A Referral Has No Verdict'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END
-$probe$;
+END $probe$;
+
+-- @probe-for: smarter_private.midway_referral_pay
+DO $probe$
+BEGIN
+  IF smarter_private.midway_referral_pay(gen_random_uuid()) <> 'not_counted' THEN RAISE EXCEPTION 'An Unknown Referral Was Payable'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.midway_referral_settle_friend
+DO $probe$
+BEGIN
+  PERFORM smarter_private.midway_referral_settle_friend(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.ca_record_device_sighting
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_referral
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  BEGIN
+    PERFORM public.fn_ca_promo_referral(gen_random_uuid(), NULL);
+    RAISE EXCEPTION 'Signed Out Read Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_referral_status
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  BEGIN
+    PERFORM public.fn_ca_promo_referral_status(gen_random_uuid());
+    RAISE EXCEPTION 'Signed Out Read Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_promo_ready
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  BEGIN
+    PERFORM public.fn_club_promo_ready(gen_random_uuid());
+    RAISE EXCEPTION 'Signed Out Read Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_promo_offer_tap
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  PERFORM public.fn_club_promo_offer_tap(gen_random_uuid(), 'page');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_referral_owner
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  BEGIN
+    PERFORM public.fn_ca_promo_referral_owner(NULL);
+    RAISE EXCEPTION 'Signed Out Read Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Sign In Required' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
