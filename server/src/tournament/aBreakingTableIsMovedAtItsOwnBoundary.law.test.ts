@@ -160,7 +160,7 @@ describe('a breaking table is moved at its own boundary, not after the sweep', (
     const { m, engine } = manager();
     m.durableTournamentBreaks.set(BREAK, breakState());
     engine.awaitsTournamentMoveClaim.mockReturnValue(true);
-    m.bustAwaitingSinceMs = Date.now();
+    m.bustAwaitingSinceMs = 1_797_950_000_000;
 
     await m.serveParkedBoundaryBalanceWithinSweep();
     expect(m.recoverTournamentBreak).not.toHaveBeenCalled();
