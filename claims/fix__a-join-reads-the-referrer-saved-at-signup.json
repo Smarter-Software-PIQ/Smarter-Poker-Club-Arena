@@ -1,0 +1,8 @@
+{
+  "branch": "fix/a-join-reads-the-referrer-saved-at-signup",
+  "feature": "A join reads the referrer saved at signup",
+  "holder": "session-referral-placement-20261222",
+  "claimedAt": "2026-12-22T07:34:47.616Z",
+  "renewedAt": "2026-12-22T07:34:47.616Z",
+  "expiresAt": "2026-12-22T11:34:47.616Z"
+}
