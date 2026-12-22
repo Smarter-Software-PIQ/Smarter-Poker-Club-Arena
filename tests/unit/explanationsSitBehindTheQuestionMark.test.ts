@@ -48,3 +48,13 @@ it('the statement, the rakeback week and Agent Funding keep theirs behind a "?"'
     /<p className="arena-ops-copy">\s*Send Funded Chips/
   );
 });
+
+it('every "?" is tapped at 44px, however small it is drawn', () => {
+  // 2026-12-22: the statement took an 18px "?" onto the CSV Exports console and
+  // the live phone check refused it. Both help components wear this one class.
+  const css = squash(read('src/components/club/DataHelpTip.module.css'));
+  expect(css).toMatch(/\.mark \{ position: relative;/);
+  expect(css).toMatch(/\.mark::before \{[^}]*width: 44px; height: 44px;[^}]*\}/);
+  for (const help of ['club/DataHelpTip', 'wallet/PromoPlayThroughHelp'])
+    expect(read(`src/components/${help}.tsx`)).toContain('styles.mark');
+});

@@ -217,6 +217,10 @@ interface ActionPanelProps {
   isDesktopEligible?: boolean;
   /** Wave 2 Lightning guard: when true and Check is free, Fold prompts a 1-tap inline guard first. */
   confirmFreeCheckFold?: boolean;
+  /** Wave 3: keyboard Fold nonce so desktop F key obeys confirmFreeCheckFold just like the button. */
+  foldIntent?: number;
+  /** Wave 3: hand/street key that resets any stale free-check fold guard on hand or street transitions. */
+  actionTurnKey?: string;
 }
 
 export const WHEEL_STEP_THRESHOLD_PX = 24;
@@ -627,6 +631,8 @@ function ActionPanelImpl({
   heroStack,
   isDesktopEligible,
   confirmFreeCheckFold = false,
+  foldIntent,
+  actionTurnKey,
 }: ActionPanelProps) {
   // Multi-table turn-switch anti-misclick guard (2026-12-11): arm only on
   // post-mount turn arrival or table focus transitions so single-table play
@@ -776,10 +782,25 @@ function ActionPanelImpl({
   const [allInArmed, setAllInArmed] = useState(false);
   const [freeFoldPromptOpen, setFreeFoldPromptOpen] = useState(false);
   useEffect(() => {
+    setFreeFoldPromptOpen(false);
+  }, [actionTurnKey]);
+  useEffect(() => {
     if (!isMyTurn || !canCheck || !confirmFreeCheckFold) {
       setFreeFoldPromptOpen(false);
     }
   }, [isMyTurn, canCheck, confirmFreeCheckFold]);
+  const foldIntentRef = useRef(foldIntent);
+  useEffect(() => {
+    if (foldIntent === undefined || foldIntent === foldIntentRef.current) return;
+    foldIntentRef.current = foldIntent;
+    if (!isMyTurn || !canFold) return;
+    if (confirmFreeCheckFold && canCheck && !freeFoldPromptOpen) {
+      setFreeFoldPromptOpen(true);
+      return;
+    }
+    setFreeFoldPromptOpen(false);
+    onAction('fold');
+  }, [foldIntent, isMyTurn, canFold, confirmFreeCheckFold, canCheck, freeFoldPromptOpen, onAction]);
   const allInArmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disarmAllIn = useCallback(() => {
     if (allInArmTimerRef.current) {
@@ -2118,6 +2139,7 @@ function ActionPanelImpl({
             className="action-btn action-btn--check"
             onClick={() => {
               if (isFocusGuarded()) return;
+              setFreeFoldPromptOpen(false);
               haptic.light(); // FIX 183: Bible V8 §5.4 — check = light haptic (was medium)
               onAction('check');
             }}
@@ -2141,6 +2163,7 @@ function ActionPanelImpl({
             className="action-btn action-btn--call"
             onClick={() => {
               if (isFocusGuarded()) return;
+              setFreeFoldPromptOpen(false);
               haptic.light(); // FIX 183: Bible V8 §5.4 — call = light haptic (was medium)
               onAction('call');
             }}
@@ -2177,7 +2200,10 @@ function ActionPanelImpl({
             className={`action-btn action-btn--allin${
               allInArmed ? ' action-btn--allin-armed' : ''
             }`}
-            onClick={handleAllIn}
+            onClick={() => {
+              setFreeFoldPromptOpen(false);
+              handleAllIn();
+            }}
             title={isDesktop ? `All In (${allInKeyLabel}), Press Again To Confirm` : undefined}
             aria-keyshortcuts={isDesktop ? allInKeyLabel : undefined}
             aria-label={allInArmed ? 'Confirm All In' : 'All In'}
@@ -2198,7 +2224,10 @@ function ActionPanelImpl({
             className={`action-btn action-btn--raise${isRaiseMode ? ' action-btn--on' : ''}${
               allInArmed ? ' action-btn--allin-armed' : ''
             }`}
-            onClick={handleRaiseClick}
+            onClick={() => {
+              setFreeFoldPromptOpen(false);
+              handleRaiseClick();
+            }}
             disabled={!canRaise}
             title={isDesktop ? `Raise/Bet (${raiseKeyLabel})` : undefined}
             aria-keyshortcuts={isDesktop ? raiseKeyLabel : undefined}

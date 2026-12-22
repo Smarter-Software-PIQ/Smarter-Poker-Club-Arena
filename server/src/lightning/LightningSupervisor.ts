@@ -67,7 +67,11 @@
  */
 import { supabase } from '../services/supabase.js';
 import { isLightningLaneFunction, lightningLaneCall } from '../services/lightningLaneSession.js';
-import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
+import {
+  isMaintenanceFrozen,
+  onMaintenanceFreeze,
+  onMaintenanceThaw,
+} from '../maintenance/freezeState.js';
 import {
   LIGHTNING_DISCOVERY_INTERVAL_MS,
   LIGHTNING_FAILURE_LOG_INTERVAL_MS,
@@ -333,6 +337,8 @@ export class LightningSupervisor {
   private readonly logger: LightningWorkerLogger;
   private readonly frozen: () => boolean;
   private roomSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubFreeze: (() => void) | null = null;
+  private unsubThaw: (() => void) | null = null;
   private readonly frontTables = new Map<string, { tableId: string | null; at: number }>();
   /** LIGHTNING PHASE 13: the room status each Cluster was last told. */
   private readonly statusTold = new Map<string, LightningClusterStatus>();
@@ -428,6 +434,24 @@ export class LightningSupervisor {
       `[LightningSupervisor] running - discovery every ${LIGHTNING_DISCOVERY_INTERVAL_MS / 1000}s on the leader`
     );
     this.arm(generation, 0);
+    // Wave 3: react immediately on freeze/thaw edges instead of waiting up to
+    // LIGHTNING_DISCOVERY_INTERVAL_MS (15 s) so rooms see 'paused' on freeze
+    // and clear 'paused' before the first post-thaw hand deals.
+    if (!this.deps.frozen) {
+      this.unsubFreeze = onMaintenanceFreeze(() => {
+        if (!this.running || generation !== this.generation) return;
+        for (const clusterId of this.workers.keys()) {
+          this.tellStatus(clusterId, 'paused');
+        }
+      });
+      this.unsubThaw = onMaintenanceThaw(() => {
+        if (!this.running || generation !== this.generation) return;
+        for (const [clusterId, worker] of this.workers) {
+          this.tellStatus(clusterId, lightningClusterStatusOf(worker.currentHold));
+        }
+        this.discoverSoon();
+      });
+    }
     if (this.deps.sweepRooms && !this.roomSweepTimer) {
       const sweep = this.deps.sweepRooms;
       this.roomSweepTimer = setInterval(() => {
@@ -452,6 +476,10 @@ export class LightningSupervisor {
     if (this.stopOperation) return this.stopOperation;
     this.running = false;
     this.generation++;
+    this.unsubFreeze?.();
+    this.unsubFreeze = null;
+    this.unsubThaw?.();
+    this.unsubThaw = null;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;

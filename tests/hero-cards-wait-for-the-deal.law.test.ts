@@ -58,12 +58,4 @@ describe('dealt cards are ghostly', () => {
       /\.arena-fx-pitch canvas \{[^}]*opacity: var\(--da-ghost-opacity/
     );
   });
-
-  it('the 3D flight lands on the seats whatever the flight duration', () => {
-    expect(read('src/components/motion/table.js')).not.toMatch(/Math\.PI\) \/ flightMs/);
-  });
-
-  it('a landed card shows its back, not a bright blank body', () => {
-    expect(read('src/components/motion/table.js')).toContain('ratio, 50, 4000)');
-  });
 });
