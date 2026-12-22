@@ -68,11 +68,13 @@ No repair job, no adjustment of settled hands.
 - `tests/unit/spinPostReveal.test.ts`: the two pins that held the forward sum
   now hold the schedule.
 
-## Not closed here
+## The same jump in three larger tournaments: a different cause, already fixed
 
-Three larger tournaments showed the same two-seat jump right after a seat
-left (d35cc526 -> 1411c446, 0a0ac0cb -> 4ce1a123, 2b217c11 -> 51a622ad). In
-all three a prepared deal that was cancelled without a start sits between the
-two hands (`hand_submission_dispositions` = disposed: hand numbers 62675091,
-62855617, 62854836). The path by which a cancelled deal moves the rotation
-was not found in this session; it is not fixed by this change.
+d35cc526 -> 1411c446 (Dec 15), 2b217c11 -> 51a622ad and 0a0ac0cb -> 4ce1a123
+(Dec 19 02:50 UTC) jumped two seats as well. In each, one prepared deal whose
+permit ended `never_started` sits between the two hands (62675091, 62854836,
+62855617). Builds up to 7f6294f9 moved the button and the blind anchors when a
+deal was PREPARED, so a deal cancelled before it started used up a turn.
+#13769 (f97a830c001, Dec 20) commits both only on the hand's own start event.
+The replay found no such pair on any build after it. Nothing is changed for it
+here.
