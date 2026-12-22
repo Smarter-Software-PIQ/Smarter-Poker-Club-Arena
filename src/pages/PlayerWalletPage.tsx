@@ -1523,7 +1523,7 @@ function PlayerWalletAccount({
           {activeTab === 'overview' && (
             <div className="wallet-rows arena-case arena-ops-case">
               <PromoChipRulesLink club={linkClubId ?? currentClubId} />
-              <PromoPlayThroughProgress clubId={currentClubId} />
+              <PromoPlayThroughProgress clubId={currentClubId} autoRefresh />
               <DiamondPlate
                 diamonds={diamonds}
                 summary={walletSummary}

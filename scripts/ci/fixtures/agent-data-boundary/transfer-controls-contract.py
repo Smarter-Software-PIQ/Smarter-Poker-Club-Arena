@@ -18,6 +18,16 @@ q(enhancement.replace('COMMIT;',"DO $$BEGIN RAISE EXCEPTION 'enhancement_rollbac
 assert q("SELECT to_regprocedure('fn_preview_club_assignment(uuid,uuid[],uuid,uuid)') IS NULL;")=='t'
 q(enhancement)
 q(enhancement,'already exists')
+# 20261222035517: the review token covers the move, not the whole club.
+scoped=next((ROOT/'supabase/migrations').glob('*_a_member_move_is_refused_only_when_that_move_changed.sql')).read_text()
+# This fixture models member moves only, so only that probe can run here; the
+# ledger and dispute probes run on production's full schema in the rehearsal.
+for name in ['fn_my_wallet_ledger','fn_dispute_submit_receipt_core_20261006']:
+ start=scoped.index('-- @probe-for: public.'+name); end=scoped.index('END $probe$;',start)+len('END $probe$;')
+ scoped=scoped[:start]+scoped[end:]
+assert scoped.count('@probe-for')==1
+q('SET check_function_bodies=off;'+scoped)
+q('SET check_function_bodies=off;'+scoped)
 for n in [2,3,4,7]:
  for query in [f"SELECT fn_preview_club_assignment('{club}',ARRAY['{uid(7)}'::uuid],'{uid(6)}');",f"SELECT fn_club_assignment_history('{club}');",f"SELECT fn_apply_reviewed_club_assignment('{club}',ARRAY['{uid(7)}'::uuid],'{uid(6)}','{uid(1200)}','x');"]:
   q(as_user(n,query),'not_authorised')
@@ -27,16 +37,61 @@ assert review['members'][0]['name']=='Player Seven' and review['members'][0]['so
 assert review['destination']['name']=='Destination Agent' and review['selected_count']==review['affected_count']==1
 q(f"UPDATE club_members SET chip_balance=COALESCE(chip_balance,0)+1 WHERE club_id='{club}' AND user_id='{uid(7)}';")
 assert json.loads(q(as_user(1,preview_call)))['review_token']==review['review_token'],'A chip-only update invalidated the hierarchy review'
+token=lambda:json.loads(q(as_user(1,preview_call)))['review_token']
+# Player Eight is nobody's downline here and reports to no one in this move:
+# leaving, returning and being reassigned must not refuse somebody else's move.
 q(f"UPDATE profiles SET status='deleted' WHERE id='{uid(8)}';")
-assert json.loads(q(as_user(1,preview_call)))['review_token']!=review['review_token'],'A deleted descendant did not invalidate review'
+assert token()==review['review_token'],'An unrelated deleted member refused this move'
 q(f"UPDATE profiles SET status=NULL WHERE id='{uid(8)}';")
-# A hierarchy change after preview must refuse and move nobody.
+q(f"UPDATE club_members SET status='banned' WHERE club_id='{club}' AND user_id='{uid(8)}';")
+assert token()==review['review_token'],'An unrelated status change refused this move'
+q(f"UPDATE club_members SET status='active' WHERE club_id='{club}' AND user_id='{uid(8)}';")
+q(f"INSERT INTO club_members(club_id,user_id,role,status) VALUES('{club}','{uid(9)}','player','active');")
+assert token()==review['review_token'],'An unrelated join refused this move (production, 2026-12-22 02:54:57 UTC)'
+q(f"DELETE FROM club_members WHERE club_id='{club}' AND user_id='{uid(9)}';")
 q(as_user(1,f"SELECT fn_reassign_club_members('{club}',ARRAY['{uid(8)}'::uuid],'{uid(6)}','{uid(1201)}');"))
+assert token()==review['review_token'],'A sibling joining the destination refused this move'
+# Everything the move does read still invalidates it.
+for change,undo,why in [
+ (f"UPDATE club_members SET agent_id='{uid(7)}' WHERE club_id='{club}' AND user_id='{uid(8)}'",f"UPDATE club_members SET agent_id='{uid(6)}' WHERE club_id='{club}' AND user_id='{uid(8)}'",'a new downline member'),
+ (f"UPDATE club_members SET agent_id=NULL WHERE club_id='{club}' AND user_id='{uid(6)}'",f"UPDATE club_members SET agent_id='{uid(2)}' WHERE club_id='{club}' AND user_id='{uid(6)}'",'a moved destination'),
+ (f"UPDATE club_members SET role='super_agent' WHERE club_id='{club}' AND user_id='{uid(6)}'",f"UPDATE club_members SET role='agent' WHERE club_id='{club}' AND user_id='{uid(6)}'",'a re-ranked destination'),
+ (f"UPDATE club_members SET status='banned' WHERE club_id='{club}' AND user_id='{uid(2)}'",f"UPDATE club_members SET status='active' WHERE club_id='{club}' AND user_id='{uid(2)}'",'a changed upline of the destination'),
+]:
+ q(change+';'); assert token()!=review['review_token'],why+' did not invalidate the review'
+ q(undo+';'); assert token()==review['review_token'],why+' could not be undone'
+# A change inside the move after preview must refuse and move nobody.
+q(f"UPDATE club_members SET agent_id='{uid(7)}' WHERE club_id='{club}' AND user_id='{uid(8)}';")
 apply=f"SELECT fn_apply_reviewed_club_assignment('{club}',ARRAY['{uid(7)}'::uuid],'{uid(6)}','{uid(1202)}','{review['review_token']}','{uid(3)}');"
 q(as_user(1,apply),'assignment_review_changed_preview_again')
 assert q(f"SELECT agent_id='{uid(3)}' FROM club_members WHERE user_id='{uid(7)}';")=='t'
+q(f"UPDATE club_members SET agent_id='{uid(6)}' WHERE club_id='{club}' AND user_id='{uid(8)}';")
 review2=json.loads(q(as_user(1,preview_call)))
 apply=apply.replace(review['review_token'],review2['review_token'])
+# An empty wallet is zero, never unknown: no agents row, and an owner with no membership row.
+q('''CREATE TABLE IF NOT EXISTS chip_transactions(id uuid,created_at timestamptz,amount numeric,transaction_type text,notes text,metadata jsonb,is_reversed boolean,from_user_id uuid,to_user_id uuid,club_id uuid);
+CREATE TABLE IF NOT EXISTS chip_ledger(id uuid,created_at timestamptz,amount numeric,category text,description text,from_type text,to_type text,from_entity_id uuid,to_entity_id uuid,status text,club_id uuid);''')
+wallet=lambda n:json.loads(q(as_user(n,f"SELECT fn_my_wallet_ledger('{club}');")))['balances']
+q(f"UPDATE club_members SET chip_balance=12.5 WHERE club_id='{club}' AND user_id='{uid(1)}'; DELETE FROM agents WHERE club_id='{club}' AND user_id='{uid(1)}';")
+assert {k:float(v) for k,v in wallet(1).items()}=={'player_wallet':12.5,'agent_wallet':0,'promo_wallet':0}
+q(f"UPDATE club_members SET status='removed' WHERE club_id='{club}' AND user_id='{uid(1)}';")
+assert {k:float(v) for k,v in wallet(1).items()}=={'player_wallet':0,'agent_wallet':0,'promo_wallet':0}
+q(f"UPDATE club_members SET status='active' WHERE club_id='{club}' AND user_id='{uid(1)}';")
+# One open dispute per target in ONE club; the same words in another club are another dispute.
+other=uid(101)
+q(f'''CREATE TABLE disputes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),submitted_by uuid,submitter_name text,target_type text,target_id text,club_id uuid,amount numeric(15,2),reason text,status text);
+CREATE FUNCTION fn_is_club_member_uid(c uuid) RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
+CREATE FUNCTION fn_is_club_admin_uid(c uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+CREATE FUNCTION fn_player_display_name(u uuid) RETURNS text LANGUAGE sql AS $$SELECT 'Fixture'$$;
+INSERT INTO clubs(id,name,owner_id) VALUES('{other}','Other Club','{uid(1)}');''')
+dispute=lambda c:json.loads(q("SET request.jwt.claim.sub='"+uid(7)+f"';SELECT fn_dispute_submit_receipt_core_20261006('cashout_request','general','{c}',5,'why');"))
+assert dispute(club)['ok'] is True and dispute(club)['reason']=='already_open'
+assert dispute(other)['ok'] is True and dispute(other)['reason']=='already_open'
+# 92 accounting days hold an extra hour across the November clock change.
+span=lambda a,b:f"SELECT fn_cashier_statement_filters('{a} 00:00 America/Los_Angeles','{b} 00:00 America/Los_Angeles','{{}}')->>'wallet';"
+assert q(span('2026-09-01','2026-12-02'))=='any'
+q(span('2026-09-01','2026-12-03'),'limited to 92 days')
+q(span('2026-01-15','2026-04-18'),'limited to 92 days')
 q('TRUNCATE game_management_events,scope_signal_fixture;')
 receipt=json.loads(q(as_user(1,apply)));assert receipt['success'] and receipt['moved']==1
 assert json.loads(q(as_user(1,apply)))['replayed'] is True

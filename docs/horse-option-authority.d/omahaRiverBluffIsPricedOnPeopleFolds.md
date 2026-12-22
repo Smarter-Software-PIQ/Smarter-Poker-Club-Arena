@@ -71,3 +71,12 @@ It acts: 1,356 (PLO4) and 2,044 (PLO5) ON-divergent deals over the people cards 
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm C vs off; replayed 2697 of 2697
 - Note (2026-11-29): the two audited sets reach no unpriced bluff roll in this harness (no river or flop/turn bluff-table bet or check receipt fires on any of their nodes), so the rows are 0 / 0 and say nothing about the option; the evidence is the memory-on real-node replay and the fixed-harness grades above.
 - Note (2026-11-29): the pair R + C replays the same: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0 (daily set) and fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0 (first set).
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 285 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 437 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 232 are the same, 53 disappear, 205 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +7.9 +/- 2.3 bb (n 209) then, +3.6 +/- 1.3 bb (n 354) now; without the most frequent person -1.4 +/- 1.4 bb (n 58) then, +0.4 +/- 1.1 bb (n 67) now; against Horses +9.0 +/- 2.3 bb (n 82) now.
+- Finding: **CANNOT TELL (restated for information)**. The difference comes from the opponent's lifetime fold record (with the pooled memory and the profile the count is 423), not from the per-Horse memory (16 decisions). River decisions with nothing to call still do not reproduce live (excess +4.6% +/- 0.7, n 1,302), so no replay figure of this option is a result yet.

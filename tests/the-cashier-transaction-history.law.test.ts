@@ -217,7 +217,11 @@ describe('the cashier transaction history', () => {
     expect(page).not.toContain('p_person: historyPerson,');
     // The club book shows the whole club's totals; a total still being
     // counted says so and is asked again.
-    expect(page).toContain("supabase.rpc('fn_cashier_history_summary', {");
+    expect(page).toContain("supabase.rpc('fn_cashier_history_summary', filters)");
+    // A searched history is totalled over that search (2026-12-22).
+    expect(page).toMatch(
+      /historySearch\s+\? await supabase\.rpc\('fn_cashier_history_search_summary', \{\s+\.\.\.filters,\s+p_search: historySearch,/
+    );
     expect(page).toContain('Adding Up Earlier Days...');
     // A cash-out nobody has decided shows how long it has waited, and its
     // receipt carries its invoice number.

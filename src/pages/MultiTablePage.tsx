@@ -5543,6 +5543,7 @@ export default function MultiTablePage() {
               <ClubHomePage
                 key={`${selectedClub}:${table.lobbyLandingNonce ?? 0}`}
                 clubIdOverride={selectedClub}
+                placeKey={`${table.id}:${selectedClub}:${table.lobbyLandingNonce ?? 0}`}
                 initialGameType={table.lobbyGameType}
                 onInitialGameTypeConsumed={() => consumeLobbyLanding(table.id)}
                 isVisible={contentVisible}

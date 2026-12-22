@@ -42,12 +42,21 @@ Why: #12873 (`276ce82972c5`, 2026-12-07) changed this option's node seed (v1 to 
 
 How: the same bars (`plo-lead7-01TLQer8/l15-find/BARS.md`, sha256 5b372e752ee308c0263da1d850b1bd7e9ef8a620dde6e2e574513995be2dcd5a), the same harness (`l15-find/diag/__find15/grade.test.ts`) and node extraction, run once on main `8e754ed18220b992aaf5f8d60a9d015f2130877f`, 2026-12-08 17:05-17:08Z. Results: lane record `plo-lead16-01BNteGa/validation/out/an-new/out/gradeB.json` (sha256 9055d453d90ff019ea6b6b334b9c4250cf3871e60e929d46075fcf1d47be44be), compared with the original run in `an-orig`.
 
-| Bar | Result on live code | Verdict |
-| --- | --- | --- |
-| B1, B2, B8 (off identity, determinism, receipts) | `aCheapCallEquityIsNodeKeyed.law.test.ts` and `HorseTokenCallPriceVariants` 19 of 19 | PASS |
-| B4 cost | 1.65x and 2.57x a normal decision, limit 3 | PASS |
-| B5 judged decisions | 0 newly wrong, 10 fixed (without the most frequent person: 0 newly wrong, 8 fixed) | PASS |
-| B6 scope | 396 changes, 0 outside the documented scope, 0 in PLO6 | PASS |
-| B7 stream-dependent nodes | 26 to 1 | PASS |
+| Bar                                              | Result on live code                                                                  | Verdict |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ | ------- |
+| B1, B2, B8 (off identity, determinism, receipts) | `aCheapCallEquityIsNodeKeyed.law.test.ts` and `HorseTokenCallPriceVariants` 19 of 19 | PASS    |
+| B4 cost                                          | 1.65x and 2.57x a normal decision, limit 3                                           | PASS    |
+| B5 judged decisions                              | 0 newly wrong, 10 fixed (without the most frequent person: 0 newly wrong, 8 fixed)   | PASS    |
+| B6 scope                                         | 396 changes, 0 outside the documented scope, 0 in PLO6                               | PASS    |
+| B7 stream-dependent nodes                        | 26 to 1                                                                              | PASS    |
 
 Verdict: **Evidence MET for PLO5 and PLO4 holds on the live code.** The option stays on.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 9 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 10 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 8 are the same, 0 disappear, 1 appear, 1 become another action.
+- Chips against people per changed decision, from the decision on: -0.3 bb (one decision) then, -0.3 bb (one decision) now; without the most frequent person -0.3 bb (one decision) then, -0.3 bb (one decision) now; against Horses -1.2 +/- 1.9 bb (n 2) now.
+- Finding: **STANDS**. It reads no opponent; the few differences come from the decision before it.

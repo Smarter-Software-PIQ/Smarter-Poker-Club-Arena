@@ -267,32 +267,57 @@ function PlayerSourceReviewDetails({ clubId, userId }: { clubId: string; userId:
   );
 }
 
+function formatPromoFreshnessLabel(
+  computedAt: string | null | undefined,
+  refreshedLive: boolean | undefined
+): string {
+  if (refreshedLive) return 'Updated Just Now';
+  if (!computedAt) return 'Updated Just Now';
+  const parsedMs = Date.parse(computedAt);
+  if (!Number.isFinite(parsedMs)) return 'Updated Just Now';
+  const ageSec = Math.max(0, Math.floor((Date.now() - parsedMs) / 1000));
+  if (ageSec < 60) return 'Updated Just Now';
+  const ageMin = Math.floor(ageSec / 60);
+  if (ageMin < 60) return `Updated ${ageMin}m Ago`;
+  const ageHours = Math.floor(ageMin / 60);
+  return `Updated ${ageHours}h Ago`;
+}
+
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
+  autoRefresh = false,
   onSummaryChange,
 }: {
   clubId: string | null | undefined;
   cashoutRequested?: boolean;
+  autoRefresh?: boolean;
   onSummaryChange?: (summary: PromoPlayThroughSummary | null) => void;
 }) {
   const { user } = useAuthUser();
   const { summary, requested, loading, error, reload } = usePromoPlayThrough(
     clubId,
     user?.id,
-    cashoutRequested
+    cashoutRequested,
+    autoRefresh
   );
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
   if (!clubId || !user?.id) return null;
-  if (!requested && !cashoutRequested)
+  if (!requested && !cashoutRequested && !autoRefresh)
     return (
       <button className="promo-progress__retry" type="button" onClick={() => void reload()}>
         Check Promo Progress
       </button>
     );
-  if (loading || !requested)
+  if (loading && !summary)
+    return (
+      <p className="sc-copy" role="status">
+        Reading Promo Progress...
+      </p>
+    );
+  if (!requested)
     return (
       <p className="sc-copy" role="status">
         Reading Promo Progress...
@@ -313,15 +338,32 @@ export function PromoPlayThroughProgress({
         </button>
       </p>
     );
-  if (cashoutRequested)
+  const freshnessLabel = formatPromoFreshnessLabel(summary.computed_at, summary.refreshed_live);
+  if (cashoutRequested) {
+    const hasDetails = hasPromoRestrictionDetails(summary);
+    const hasHold = hasSourceReviewHold(summary);
+    if (!hasDetails && !hasHold) return null;
     return (
       <div>
         <PromoPlayThroughFigure summary={summary} />
-        {hasSourceReviewHold(summary) && (
-          <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
-        )}
+        {hasHold && <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />}
+        <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
+          <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
+            {loading ? 'Refreshing...' : freshnessLabel}
+          </span>
+          <button
+            className="promo-progress__retry"
+            type="button"
+            disabled={loading}
+            aria-label="Refresh Promo Progress"
+            onClick={() => void reload()}
+          >
+            Refresh
+          </button>
+        </div>
       </div>
     );
+  }
   return (
     <div>
       {hasPromoRestrictionDetails(summary) ? (
@@ -332,9 +374,19 @@ export function PromoPlayThroughProgress({
       {hasSourceReviewHold(summary) && (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
       )}
-      <button className="promo-progress__retry" type="button" onClick={() => void reload()}>
-        Refresh Promo Progress
-      </button>
+      <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
+        <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
+          {loading ? 'Refreshing...' : freshnessLabel}
+        </span>
+        <button
+          className="promo-progress__retry"
+          type="button"
+          disabled={loading}
+          onClick={() => void reload()}
+        >
+          Refresh Promo Progress
+        </button>
+      </div>
     </div>
   );
 }

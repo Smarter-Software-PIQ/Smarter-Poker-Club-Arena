@@ -1,0 +1,4 @@
+{
+  "tables": ["club_referral_rake_claims"],
+  "functions": ["fn_club_referral_rake_summary", "fn_claim_club_referral_rake"]
+}

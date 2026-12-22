@@ -79,3 +79,13 @@ The audited replay runs with no bettor record (verdict-only, memory off), so it 
 - Evidence NOT MET until the pre-registered grades in `plo-lead7-01TLQer8/l8-ofa/BUILD.md` pass.
 - A hidden bet counted as non-value is the upper end: a value bet outdrawn and mucked, or a value bet folded to a later raise, is counted as non-value too. Re-raised pots (SPR / stack-off give-ups) are the cell most exposed to this; they must be graded on their own.
 - The fit window is Oct 27 - Nov 26 (the current people export); refit with the same script.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all for the audited sets; simulated worlds for the chip cards.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 233 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 233 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 225 are the same, 8 disappear, 8 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: -1.4 +/- 4.2 bb (n 118) then, -5.0 +/- 5.4 bb (n 119) now; without the most frequent person +0.1 +/- 3.2 bb (n 37) then, -0.1 +/- 3.3 bb (n 36) now; against Horses -3.6 +/- 2.8 bb (n 114) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 171 changes without memory, 139 with what a live Horse holds, 97 the same.
+- Finding: **RESTATE**. A third of the changes seen without memory are not made with it. The value is not distinguishable from zero.
