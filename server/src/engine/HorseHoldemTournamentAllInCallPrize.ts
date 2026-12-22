@@ -73,16 +73,14 @@ export function allInAnswerRate(
   let a = ALL_IN_ANSWER_ADD_EDGES.findIndex((e) => addBB < e);
   if (a < 0) a = ALL_IN_ANSWER_ADD_EDGES.length;
   const s = addBB >= behindBB - 1e-9 ? 'c' : addBB / behindBB >= 0.5 ? 'h' : 'l';
-  for (const cell of [
-    `${nc}|${kind}|${role}|${a}|${s}`,
-    `${nc}|${kind}|${role}|${a}`,
-    `${nc}|*|${role}|${a}`,
-    `${nc}|*|*|${a}`,
-    `${nc}`,
-  ]) {
-    const c = ALL_IN_ANSWER_RATES[cell];
-    if (c) return { rate: c.rate, cell };
-  }
+  const role2 = `${nc}|${kind}|${role}|${a}`;
+  let cell = `${role2}|${s}`;
+  let c = ALL_IN_ANSWER_RATES[cell];
+  if (!c) c = ALL_IN_ANSWER_RATES[(cell = role2)];
+  if (!c) c = ALL_IN_ANSWER_RATES[(cell = `${nc}|*|${role}|${a}`)];
+  if (!c) c = ALL_IN_ANSWER_RATES[(cell = `${nc}|*|*|${a}`)];
+  if (!c) c = ALL_IN_ANSWER_RATES[(cell = `${nc}`)];
+  if (c) return { rate: c.rate, cell };
   throw new Error('all-in answers: no cell');
 }
 
@@ -243,13 +241,9 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   const total = everyone.reduce((a, b) => a + b, 0) + s.field.reduce((a, b) => a + b, 0);
   const live = everyone.length + s.field.filter((x) => x > 0).length;
   const spent = shortOpenJamPrizeWork();
-  let work = 0;
   const field = new PrizeValue(s.field, s.payouts, everyone.length - 1, total / live);
-  const prize = (chips: number, others: readonly number[]): number => {
-    // the hand's own players, folded in anew for every state at every grid point (about 70 of them)
-    work += 35 * others.length * (others.length + 1);
-    return field.of(chips, others);
-  };
+  // `others`: the players an outcome leaves alone come first, so the outcomes share them
+  const prize = (chips: number, others: readonly number[]): number => field.at(chips, others);
   const value = (chips: number, others: readonly number[]): number => {
     const v = prize(chips, others);
     if (!(chips > 0)) return v;
@@ -428,6 +422,6 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
     clear: Math.abs(gap) > ALL_IN_CALL_CLEAR_SE * error,
     equity,
     overCalled,
-    work: work + shortOpenJamPrizeWork() - spent,
+    work: shortOpenJamPrizeWork() - spent,
   };
 }

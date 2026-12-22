@@ -543,14 +543,68 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
     expect(icmEstimatorCacheStats().builds).toBe(before);
   });
 
+  /**
+   * The cost of a decision against the option-off decision, hand by hand: every hand is timed alternately on and off after its
+   * own warm-up, the fastest run of each side is kept, and the hands are added up. One hand takes about 0.4 ms, so a stall of
+   * the machine spoils one run of one hand. The whole list timed as one 8 ms block read 1.19 to 1.73 on the same code.
+   */
+  const costOf = (subject: (spec: SpotSpec) => unknown): number => {
+    let on = 0;
+    let off = 0;
+    for (const hand of HANDS) {
+      const spec = buttonSpot(hand);
+      const cost = measureRelativeCost(
+        () => subject(spec),
+        () => run(spec, BASE),
+        { warmupRounds: 5, rounds: 40 }
+      );
+      on += cost.subjectMs;
+      off += cost.referenceMs;
+    }
+    return on / off;
+  };
+
   it('B7: costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts)', () => {
-    const specs = HANDS.map((h) => buttonSpot(h));
-    const all = (opts: Record<string, unknown>) => () => {
-      for (const spec of specs) run(spec, opts);
-    };
-    const cost = measureRelativeCost(all(ON), all(BASE), { warmupRounds: 3, rounds: 15 });
-    expect(cost.ratio).toBeLessThanOrEqual(1.5);
+    expect(costOf((spec) => run(spec, ON))).toBeLessThanOrEqual(1.5);
   }, 300_000);
+
+  it('B7: the measurement sees a cost that grows: a decision that is made twice, or prices three times, is over the limit', () => {
+    expect(
+      costOf((spec) => {
+        run(spec, ON);
+        run(spec, ON);
+      })
+    ).toBeGreaterThan(1.5);
+    const built = new Map(HANDS.map((hand) => [hand, buildSpot(buttonSpot(hand))]));
+    expect(
+      costOf((spec) => {
+        run(spec, ON);
+        const { gs, hero } = built.get(spec.hand)!;
+        for (let i = 0; i < 2; i++) holdemAllInCallPrize(hero, gs, BASE as never);
+      })
+    ).toBeGreaterThan(1.5);
+  }, 300_000);
+
+  it('PrizeValue.at is PrizeValue.of whatever outcomes were asked before it', () => {
+    const payouts = repositoryPayoutLadder(120).slice(0, 18);
+    const others = Array.from({ length: 90 }, (_, i) => 15 + ((i * 7919) % 260));
+    const field = new PrizeValue(others, payouts, 4, 120);
+    const total = payouts.reduce((a, b) => a + b, 0);
+    for (const table of [
+      [90, 160, 48, 12],
+      [90, 160, 48],
+      [90, 160],
+      [90, 160, 0, 200],
+      [],
+      [48, 90, 160, 12],
+    ])
+      for (const hero of [60, 0.3, 240, 0, 12])
+        expect(
+          Math.abs(field.at(hero, table) - new PrizeValue(others, payouts, 4, 120).of(hero, table)),
+          `${hero} beside ${table}`
+        ).toBeLessThanOrEqual(1e-12 * total);
+    expect(() => field.at(60, [1, 2, 3, 4, 5])).toThrow();
+  });
 
   it('B8: one price whatever the seed, Math.random or the order of the field', () => {
     for (const hand of HANDS.slice(3, 14)) {

@@ -31,6 +31,10 @@ Shared lines edited (unchanged with this switch off): `HorseLogic.ts` imports th
 
 Receipts: `holdem_tournament_all_in_call_prize_priced_seen`, `_unpriced_seen`, and the per-hand rule receipt `holdem_tournament_all_in_call_prize_fold` at the change site.
 
+## Cost
+
+The law holds a priced decision to 1.5 times the option-off decision. It read 1.19 to 1.73 on the same code (one hosted failure, 2026-12-22), for two reasons, both fixed: the price folded the hand's players into the field anew for every outcome (about 40 per decision), and the whole hand list was timed as one 8 ms block. `PrizeValue.at` now computes once what the outcomes share, and card removal in `equityVsRange` is a table: about 1.23. The law times hand by hand and proves it still fails when a decision is made twice or priced three times. Answers are unchanged: 207,248 prices of real all-in spots, 0 other verdicts, largest difference 6e-16; `equityVsRange` and the open-jam price are the same bits.
+
 ## Prior anchor
 
 - Baseline: every player behind is the measured population of his cell (callers so far, kind of all in, role, chips to add, stack share); each player once; 30 players a cell, none over 30%.
