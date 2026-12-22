@@ -1,0 +1,703 @@
+// THE LAWS PASS ON THE MERGE WITH CURRENT MAIN (2026-12-22).
+//
+// WHY. On 2026-12-21 #13899 put a law on main at noon (every priced measured
+// table has a repository fit). #13875's required checks had all run before
+// that, on a tree without the law; it merged green at 1:13 PM with a table the
+// law refuses, and main went red for every pull request (fixed by #13917). The
+// ruleset does not require a branch to be up to date and there is no merge
+// queue, so no required check is evaluated against the main a pull request
+// actually merges into.
+//
+// WHAT. One commit status, CONTEXT below, on each open pull request's head. It
+// names the main it was reached on, and it RENEWS ITSELF: nobody re-runs it.
+//
+//   decide     a pull request event or a hand run (`-f pr=<n>`): says
+//              "Checking" and lets the verify job run. A fork is refused, a
+//              draft waits for "ready for review".
+//   merge      merges the head into the CURRENT main tip.
+//   run        runs every law either side changed since their merge base. A law
+//              that fails on the merge counts only when it passes without the
+//              merge: one that already fails on main alone, or on the head
+//              alone, is that tree's own red and ci.yml's to report.
+//   report     posts the verdict, from a job that never holds pull request
+//              code. Whatever ended the verify job, this ends the status.
+//   reconcile  a push to main, a required check finishing, or a hand run with
+//              no number: compares every open pull request's verdict with the
+//              main it would merge into NOW, and starts a new run where main
+//              has gained a law since and the pull request is otherwise ready.
+//
+// `merge` and `run` are the only modes that touch pull request code; they hold
+// no token. Statuses, and starting this same workflow again, are the only
+// writes. Every rule below is driven with a fake GitHub by
+// tests/a-laws-verdict-renews-itself.law.test.ts.
+//
+// Exit: 0 done, 1 bad input, 3 COULD NOT TELL.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const CONTEXT = 'Laws pass on the merge with current main';
+export const WORKFLOW = 'laws-on-current-main.yml';
+export const OUTCOME = Object.freeze({ DONE: 0, USAGE: 1, UNKNOWN: 3 });
+
+/** A pull request touched this recently, or armed to merge, is renewed at once. */
+export const ACTIVE_HOURS = 24;
+/** Any other ready pull request is renewed at most this often. */
+export const IDLE_RENEW_HOURS = 6;
+/** A run that has said "Checking" for longer than this died without a report. */
+export const RUN_LOST_MINUTES = 60;
+
+/**
+ * This status waits for an install window that is open for minutes. A verdict
+ * must be ready BEFORE it opens, so it never counts as "still to come".
+ */
+const NOT_WAITED_FOR = new Set([CONTEXT, 'Migration merge window']);
+
+const SHA = /^[0-9a-f]{40}$/;
+const short = (sha) => String(sha).slice(0, 12);
+
+// ── Which laws ─────────────────────────────────────────────────────────────
+
+/** A law test either vitest runs: tests/** (root) or server/src/** (server). */
+export function isLawTest(path) {
+  return (
+    /\.law\.test\.tsx?$/.test(path) &&
+    (path.startsWith('tests/') || path.startsWith('server/src/')) &&
+    !path.includes('/node_modules/') &&
+    !path.startsWith('tests/_archive/')
+  );
+}
+
+/** Paths an `--name-status` diff adds, modifies, renames to or copies to (deletions run nothing). */
+export function changedPaths(nameStatus) {
+  const out = [];
+  for (const line of String(nameStatus).split('\n')) {
+    if (!line.trim()) continue;
+    const parts = line.split('\t');
+    if (parts[0][0] === 'D') continue;
+    out.push(parts[parts.length - 1]);
+  }
+  return out;
+}
+
+/** The laws to run on the merge: those either side changed since their merge base. */
+export function lawsToRun({ mainSide, prSide, present = () => true }) {
+  return [...new Set([...mainSide, ...prSide].filter(isLawTest))].filter(present).sort();
+}
+
+// ── What the status says ───────────────────────────────────────────────────
+
+const MAX = 140;
+const fit = (text, room) => (text.length <= room ? text : `${text.slice(0, room - 3)}...`);
+
+/** The status for a finished run. `verdict` is what `run` or `merge` wrote; null when it wrote none. */
+export function finalStatus({ verdict, result = 'success', landedIn = null }) {
+  if (result === 'cancelled')
+    return {
+      state: 'error',
+      description: 'The run was cancelled; renews on the next push to main',
+    };
+  if (!verdict || !SHA.test(verdict.main ?? ''))
+    return {
+      state: 'error',
+      description:
+        'Could not tell: the run ended without a verdict; renews on the next push to main',
+    };
+  const main = `with main ${short(verdict.main)}`;
+  if (verdict.conflict)
+    return {
+      state: 'failure',
+      description: `Conflicts ${main}; merge main into this branch, fix it and push`,
+    };
+  if (verdict.failing.length) {
+    const more = verdict.failing.length > 1 ? ` (+${verdict.failing.length - 1})` : '';
+    const from = landedIn ? ` from ${landedIn.slice(0, 9)}` : '';
+    const rest = `${more}${from} fails ${main}; merge main, fix, push`;
+    return {
+      state: 'failure',
+      description: fit(basename(verdict.failing[0]), MAX - rest.length) + rest,
+    };
+  }
+  const already = verdict.mainFails.length;
+  return {
+    state: 'success',
+    description: `Laws pass on the merge ${main}${already ? ` (${already} already fail on main itself)` : ''}`,
+  };
+}
+
+/** What an earlier status claimed: the main it was reached on, and whether main was red itself. */
+export function readStatus(status) {
+  if (!status) return null;
+  const text = status.description ?? '';
+  return {
+    state: String(status.state).toLowerCase(),
+    at: Date.parse(status.createdAt ?? '') || 0,
+    main: /with main ([0-9a-f]{12})/.exec(text)?.[1] ?? null,
+    running: /^Checking /.test(text),
+    mainWasRed: /already fail on main itself/.test(text),
+  };
+}
+
+/**
+ * What to do about one pull request's status.
+ *   keep    it is right, or a run or a later event is already due
+ *   renew   start a run
+ *   reopen  it says success for a main that has since gained a law: pending
+ * `covers` is true when main has gained no law since the verdict.
+ */
+export function nextStep({ status, covers, ready, active, now }) {
+  const age = status ? now - status.at : Infinity;
+  if (status?.state === 'pending' && status.running && age < RUN_LOST_MINUTES * 60e3) return 'keep';
+  const verdict = status?.state === 'success' || status?.state === 'failure';
+  if (verdict && covers) return 'keep';
+  if (ready && (active || age >= IDLE_RENEW_HOURS * 3600e3)) return 'renew';
+  return status?.state === 'success' ? 'reopen' : 'keep';
+}
+
+/** True when every required check but the two above has passed on this head. */
+export function isReady({ required, checkRuns, statuses }) {
+  return required
+    .filter(({ context }) => !NOT_WAITED_FOR.has(context))
+    .every(({ context, integration_id: app }) => {
+      const run = checkRuns
+        .filter((r) => r.name === context && (!app || r.app?.id === app))
+        .sort((a, b) => b.id - a.id)[0];
+      const status = statuses.find((s) => s.context === context);
+      if (!run && !status) return false;
+      if (run && !['success', 'neutral', 'skipped'].includes(run.conclusion)) return false;
+      return !status || status.state === 'success';
+    });
+}
+
+// ── GitHub ─────────────────────────────────────────────────────────────────
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** One GitHub call. A 5xx or a throttle is asked again twice; every write here is safe to repeat. */
+export async function githubApi(path, { method = 'GET', body } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(`https://api.github.com/${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${process.env.GH_TOKEN}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (error) {
+      if (attempt < 3) {
+        await sleep(attempt * 2000);
+        continue;
+      }
+      throw error;
+    }
+    if (response.ok) {
+      const text = await response.text();
+      return text ? JSON.parse(text) : null;
+    }
+    const wait = Number(response.headers.get('retry-after')) || 0;
+    const again = response.status >= 500 || response.status === 429 || wait > 0;
+    if (!again || attempt >= 3 || wait > 60)
+      throw new Error(`GitHub ${method} ${path.split('?')[0]} answered ${response.status}`);
+    await sleep(Math.max(wait * 1000, attempt * 2000));
+  }
+}
+
+const OPEN_PULLS = `query($owner:String!,$name:String!,$after:String){
+  repository(owner:$owner,name:$name){
+    pullRequests(states:OPEN,baseRefName:"main",first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo{hasNextPage endCursor}
+      nodes{
+        number isDraft updatedAt headRefOid isCrossRepository
+        autoMergeRequest{enabledAt}
+        commits(last:1){nodes{commit{status{contexts{context state description createdAt}}}}}
+      }
+    }
+  }
+}`;
+
+/** Everything that talks to GitHub, over one injected `api(path, {method, body})`. */
+export function lawsStatus({
+  api,
+  repository,
+  now = () => Date.now(),
+  log = console.log,
+  runUrl = '',
+}) {
+  const repo = `repos/${repository}`;
+
+  const post = (sha, { state, description }) =>
+    api(`${repo}/statuses/${sha}`, {
+      method: 'POST',
+      body: {
+        state,
+        context: CONTEXT,
+        description: fit(description, MAX),
+        ...(runUrl ? { target_url: runUrl } : {}),
+      },
+    });
+
+  const currentMain = async () => {
+    const sha = (await api(`${repo}/git/ref/heads/main`))?.object?.sha;
+    if (!SHA.test(sha ?? '')) throw new Error('main could not be read');
+    return sha;
+  };
+
+  const checking = (sha, main) =>
+    post(sha, { state: 'pending', description: `Checking the merge with main ${short(main)}` });
+
+  /** Say "Checking", then start this workflow for one pull request. A refused start is an error the next event renews. */
+  async function startRun(number, sha, main) {
+    await checking(sha, main);
+    try {
+      await api(`${repo}/actions/workflows/${WORKFLOW}/dispatches`, {
+        method: 'POST',
+        body: { ref: 'main', inputs: { pr: String(number) } },
+      });
+    } catch (error) {
+      await post(sha, {
+        state: 'error',
+        description: 'Could not start the run; renews on the next push to main',
+      });
+      throw error;
+    }
+  }
+
+  // Laws main gained or changed between two commits. A comparison GitHub does
+  // not list in full, or that is not a plain advance, counts as "gained some".
+  const gained = new Map();
+  function lawsGained(from, main) {
+    if (!from) return Promise.resolve(['(unknown main)']);
+    if (main.startsWith(from)) return Promise.resolve([]);
+    const key = `${from}...${main}`;
+    if (!gained.has(key))
+      gained.set(
+        key,
+        api(`${repo}/compare/${key}`).then((diff) => {
+          if (!Array.isArray(diff?.files) || diff.files.length >= 300) return ['(long comparison)'];
+          if (diff.status !== 'ahead' && diff.status !== 'identical')
+            return ['(main was rewritten)'];
+          return diff.files
+            .filter((f) => f.status !== 'removed' && isLawTest(f.filename))
+            .map((f) => f.filename);
+        })
+      );
+    return gained.get(key);
+  }
+
+  async function covers(status, main) {
+    if (!status || (status.state !== 'success' && status.state !== 'failure')) return false;
+    if (!status.main) return false;
+    if (status.mainWasRed) return main.startsWith(status.main);
+    return (await lawsGained(status.main, main)).length === 0;
+  }
+
+  let requiredChecks;
+  async function ready(sha) {
+    requiredChecks ??= api(`${repo}/rules/branches/main`).then((rules) => {
+      const found = rules
+        .filter((rule) => rule.type === 'required_status_checks')
+        .flatMap((rule) => rule.parameters.required_status_checks);
+      if (!found.length) throw new Error('the required checks of main could not be read');
+      return found;
+    });
+    const required = await requiredChecks;
+    const checkRuns = [];
+    for (let page = 1; ; page++) {
+      const batch = await api(
+        `${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=${page}`
+      );
+      checkRuns.push(...batch.check_runs);
+      if (batch.check_runs.length < 100) break;
+    }
+    const { statuses } = await api(`${repo}/commits/${sha}/status?per_page=100`);
+    return isReady({ required, checkRuns, statuses });
+  }
+
+  /** One pull request event or hand run: may the verify job run, and on which head? */
+  async function decide({ number, head = null }) {
+    const pull = await api(`${repo}/pulls/${number}`);
+    const none = (why) => {
+      log(`PR #${number}: ${why}`);
+      return { run: false };
+    };
+    if (pull.state !== 'open' || pull.base.ref !== 'main')
+      return none('not an open pull request into main; nothing to check');
+    const sha = pull.head.sha;
+    if (head && head !== sha)
+      return none(`the head moved to ${short(sha)}; its own event checks it`);
+    if (pull.head.repo?.full_name !== repository) {
+      await post(sha, FORK);
+      return none(FORK.description);
+    }
+    if (pull.draft && head) {
+      await post(sha, {
+        state: 'pending',
+        description: 'A draft is checked when it is marked ready for review',
+      });
+      return none('draft');
+    }
+    await checking(sha, await currentMain());
+    return { run: true, number, head: sha };
+  }
+
+  /** End the status of one run, whatever ended the run. */
+  async function report({ number, head, result, verdict }) {
+    const pull = await api(`${repo}/pulls/${number}`);
+    if (pull.state !== 'open' || pull.head.sha !== head) {
+      log(`PR #${number}: ${short(head)} is no longer its open head; nothing to report`);
+      return;
+    }
+    const clean = result === 'cancelled' ? null : cleanVerdict(verdict);
+    let landedIn = null;
+    if (clean?.failing.length)
+      landedIn = await landedCommit(clean.failing[0], clean.main).catch(() => null);
+    const status = finalStatus({ verdict: clean, result, landedIn });
+    if (clean) {
+      const main = await currentMain();
+      const seen = readStatus({ ...status, createdAt: new Date(now()).toISOString() });
+      if (!(await covers(seen, main))) {
+        // Main gained a law during the run. Each such renewal needs a new push
+        // to main, so this cannot feed itself.
+        log(`PR #${number}: main moved to ${short(main)} with a new law during the run; renewing`);
+        await startRun(number, head, main);
+        return;
+      }
+    }
+    log(`PR #${number}: ${status.state}: ${status.description}`);
+    for (const line of await explain(clean)) log(line);
+    await post(head, status);
+  }
+
+  /** The commit on main that last changed a law, from GitHub (not from the run). */
+  async function landedCommit(law, main) {
+    const [commit] = await api(
+      `${repo}/commits?sha=${main}&path=${encodeURIComponent(law)}&per_page=1`
+    );
+    return commit?.sha ?? null;
+  }
+
+  async function explain(verdict) {
+    if (!verdict) return [];
+    const lines = [];
+    for (const law of verdict.failing.slice(0, 20)) {
+      const sha = await landedCommit(law, verdict.main).catch(() => null);
+      lines.push(
+        `FAILS: ${law}${sha ? `, last changed on main by ${short(sha)}` : ', added by this pull request'}.`
+      );
+    }
+    if (verdict.failing.length)
+      lines.push(
+        `Fix: merge main ${short(verdict.main)} (or newer) into this branch, run ` +
+          `npx vitest run <law> (in server/ for server/src laws), fix what the law names, push. ` +
+          `The push checks it again.`
+      );
+    if (verdict.conflict)
+      lines.push(`Fix: merge main ${short(verdict.main)} into this branch, resolve it and push.`);
+    for (const law of verdict.mainFails.slice(0, 20))
+      lines.push(`NOT COUNTED: ${law} already fails on main ${short(verdict.main)} itself.`);
+    for (const law of verdict.headFails.slice(0, 20))
+      lines.push(`NOT COUNTED: ${law} already fails on this head without main; ci.yml reports it.`);
+    return lines;
+  }
+
+  async function openPulls() {
+    const [owner, name] = repository.split('/');
+    const out = [];
+    for (let after = null; ; ) {
+      const answer = await api('graphql', {
+        method: 'POST',
+        body: { query: OPEN_PULLS, variables: { owner, name, after } },
+      });
+      const page = answer?.data?.repository?.pullRequests;
+      if (!page || answer.errors?.length) throw new Error('open pull requests unreadable');
+      out.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) return out;
+      after = page.pageInfo.endCursor;
+    }
+  }
+
+  /** Bring every open pull request's status (or one head's) up to date with main. */
+  async function reconcile({ head = null } = {}) {
+    const main = await currentMain();
+    const pulls = (await openPulls()).filter((p) => !head || p.headRefOid === head);
+    const count = { keep: 0, renew: 0, reopen: 0, unreadable: 0 };
+    for (const pull of pulls) {
+      try {
+        const contexts = pull.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
+        const status = readStatus(contexts.find((c) => c.context === CONTEXT));
+        if (pull.isCrossRepository) {
+          if (status?.state !== 'failure') await post(pull.headRefOid, FORK);
+          count.keep++;
+          continue;
+        }
+        const facts = {
+          status,
+          covers: await covers(status, main),
+          active:
+            Boolean(pull.autoMergeRequest) ||
+            now() - Date.parse(pull.updatedAt) < ACTIVE_HOURS * 3600e3,
+          now: now(),
+        };
+        // Reading the checks costs calls, so ask only when the answer matters.
+        const wanted = !pull.isDraft && nextStep({ ...facts, ready: true }) === 'renew';
+        const step = nextStep({ ...facts, ready: wanted && (await ready(pull.headRefOid)) });
+        if (step === 'renew') await startRun(pull.number, pull.headRefOid, main);
+        if (step === 'reopen')
+          await post(pull.headRefOid, {
+            state: 'pending',
+            description: `Main ${short(main)} has new laws; renews itself when the other required checks pass`,
+          });
+        if (step !== 'keep') log(`PR #${pull.number}: ${step}`);
+        count[step]++;
+      } catch (error) {
+        count.unreadable++;
+        log(
+          `PR #${pull.number}: could not tell (${error.message}); the next push to main asks again`
+        );
+      }
+    }
+    log(
+      `main ${short(main)}: ${pulls.length} open pull requests; ${count.renew} started, ` +
+        `${count.reopen} set back to pending, ${count.keep} left, ${count.unreadable} unreadable`
+    );
+    return count;
+  }
+
+  return { decide, report, reconcile };
+}
+
+const FORK = Object.freeze({
+  state: 'failure',
+  description:
+    'Not run for a fork; push the branch to this repository and open the pull request from it',
+});
+
+/** The verify job ran pull request code, so take only the shape it may have. */
+export function cleanVerdict(raw) {
+  let value = raw;
+  if (typeof raw === 'string')
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  if (!value || !SHA.test(value.main ?? '')) return null;
+  const laws = (list) =>
+    (Array.isArray(list) ? list : []).filter(
+      (p) => typeof p === 'string' && /^[\w./-]+$/.test(p) && isLawTest(p)
+    );
+  const failing = laws(value.failing);
+  // A run that names a failure we cannot read is not a pass.
+  if (Array.isArray(value.failing) ? failing.length !== value.failing.length : !value.conflict)
+    return null;
+  return {
+    main: value.main,
+    conflict: value.conflict === true,
+    failing,
+    mainFails: laws(value.mainFails),
+    headFails: laws(value.headFails),
+  };
+}
+
+// ── The verify job: pull request code, no token ────────────────────────────
+
+const git = (args, opts = {}) =>
+  execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    encoding: 'utf8',
+    maxBuffer: 256 << 20,
+    ...opts,
+  }).trim();
+
+/** Merge the head into current main, in the working tree. */
+export function mergeWithMain(head) {
+  git(['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main', head]);
+  const main = git(['rev-parse', 'origin/main^{commit}']);
+  const base = git(['merge-base', main, head]);
+  const mainSide = changedPaths(git(['diff', '--name-status', '-M', base, main]));
+  const prSide = changedPaths(git(['diff', '--name-status', '-M', base, head]));
+  git(['checkout', '--quiet', '--force', '--detach', main]);
+  const who = ['-c', 'user.name=laws-on-current-main', '-c', 'user.email=ci@invalid'];
+  const merge = spawnSync(
+    'git',
+    ['-c', 'core.hooksPath=/dev/null', ...who, 'merge', '--no-ff', '--no-edit', '--quiet', head],
+    { encoding: 'utf8' }
+  );
+  if (merge.status !== 0) {
+    // Exit 1 is a conflict; anything else is git failing to answer.
+    if (merge.status !== 1) throw new Error(`git merge ended ${merge.status}: ${merge.stderr}`);
+    console.log(merge.stdout);
+    return { main, conflict: true, laws: [], packagesAreMains: false };
+  }
+  const packages = ['package.json', 'package-lock.json', '.npmrc'];
+  return {
+    main,
+    conflict: false,
+    laws: lawsToRun({ mainSide, prSide, present: existsSync }),
+    packagesAreMains: !prSide.some((p) => packages.includes(p)),
+  };
+}
+
+/** What a test process may see: no token, and none of the files that steer a job. */
+export function testEnvironment(env) {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      ([key]) =>
+        !/TOKEN|SECRET|PASSWORD|_KEY$/i.test(key) &&
+        !/^(?:ACTIONS_|GITHUB_(?:OUTPUT|ENV|PATH|STATE|STEP_SUMMARY)$)/.test(key)
+    )
+  );
+}
+
+/** Run law files with the vitest that owns them; answer the ones that fail. */
+export function failingLaws(laws, { spawn = spawnSync, exists = existsSync } = {}) {
+  const failing = [];
+  for (const [cwd, mine] of [
+    ['.', laws.filter((p) => p.startsWith('tests/'))],
+    ['server', laws.filter((p) => p.startsWith('server/'))],
+  ]) {
+    if (!mine.length) continue;
+    const bin = resolve(cwd, 'node_modules/.bin/vitest');
+    if (!exists(bin)) throw new Error(`${bin} is missing`);
+    const out = join(mkdtempSync(join(tmpdir(), 'laws-')), 'result.json');
+    const run = spawn(
+      bin,
+      [
+        'run',
+        ...mine.map((p) => (cwd === '.' ? p : p.slice('server/'.length))),
+        '--reporter=default',
+        '--reporter=json',
+        `--outputFile.json=${out}`,
+      ],
+      { cwd, stdio: 'inherit', env: testEnvironment(process.env) }
+    );
+    if (run.error) throw run.error;
+    if (run.status === 0) continue;
+    let named = [];
+    try {
+      named = JSON.parse(readFileSync(out, 'utf8'))
+        .testResults.filter((t) => t.status !== 'passed')
+        .map((t) => relative(process.cwd(), t.name));
+    } catch {
+      /* no readable result: every law of this package is suspect */
+    }
+    named = mine.filter((p) => named.includes(p));
+    failing.push(...(named.length ? named : mine));
+  }
+  return failing;
+}
+
+/**
+ * Run the laws on the merge, then ask of each failure whether the merge caused
+ * it. A law that also fails on main alone (main is red, or this job lacks
+ * something the law needs) or on the head alone is not this check's to refuse.
+ */
+export function judgeMerge({ main, head, laws, runLaws, checkout, existsAt }) {
+  const failed = laws.length ? runLaws(laws) : [];
+  const failsAt = (sha) => {
+    const there = failed.filter((law) => existsAt(sha, law));
+    if (!there.length) return [];
+    checkout(sha);
+    return runLaws(there);
+  };
+  const mainFails = failsAt(main);
+  const headFails = failsAt(head).filter((law) => !mainFails.includes(law));
+  return {
+    main,
+    conflict: false,
+    failing: failed.filter((law) => !mainFails.includes(law) && !headFails.includes(law)),
+    mainFails,
+    headFails,
+  };
+}
+
+// ── Command line ───────────────────────────────────────────────────────────
+
+const output = (values) => {
+  const text = Object.entries(values)
+    .map(([key, value]) => `${key}=${value}\n`)
+    .join('');
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, text);
+  process.stdout.write(text);
+};
+
+async function main(mode, env) {
+  const head = env.HEAD_SHA || null;
+  const number = env.PR_NUMBER || null;
+  if ((head && !SHA.test(head)) || (number && !/^[1-9][0-9]*$/.test(number))) {
+    console.log('PR_NUMBER must be a number and HEAD_SHA a full commit');
+    return OUTCOME.USAGE;
+  }
+  if (mode === 'merge') {
+    const merged = mergeWithMain(head);
+    const { conflict, laws, packagesAreMains } = merged;
+    console.log(`merged with main ${short(merged.main)}; ${laws.length} law(s) to run`);
+    for (const law of laws) console.log(`  ${law}`);
+    // A file, not an output: an old branch can name thousands of laws.
+    writeFileSync(env.LAWS_FILE, JSON.stringify(laws));
+    output({
+      main: merged.main,
+      root: laws.some((p) => p.startsWith('tests/')),
+      server: laws.some((p) => p.startsWith('server/')),
+      packages_are_mains: packagesAreMains,
+      // Known already for a conflict; otherwise `run` writes it.
+      ...(conflict
+        ? { verdict: JSON.stringify({ main: merged.main, conflict, failing: [] }) }
+        : {}),
+    });
+    return OUTCOME.DONE;
+  }
+  if (mode === 'run') {
+    const verdict = judgeMerge({
+      main: env.MAIN_SHA,
+      head,
+      laws: JSON.parse(readFileSync(env.LAWS_FILE, 'utf8')),
+      runLaws: failingLaws,
+      checkout: (sha) => git(['checkout', '--quiet', '--force', '--detach', sha]),
+      existsAt: (sha, path) => git(['ls-tree', '--name-only', sha, '--', path]) === path,
+    });
+    for (const list of ['failing', 'mainFails', 'headFails'])
+      verdict[list] = verdict[list].slice(0, 200);
+    output({ verdict: JSON.stringify(verdict) });
+    return OUTCOME.DONE;
+  }
+  const status = lawsStatus({
+    api: githubApi,
+    repository: env.GITHUB_REPOSITORY,
+    log: (line) => {
+      console.log(line);
+      if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n\n`);
+    },
+    runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
+  });
+  if (mode === 'decide') {
+    const answer = await status.decide({ number, head });
+    output({ run: answer.run, number: answer.number ?? '', head: answer.head ?? '' });
+    return OUTCOME.DONE;
+  }
+  if (mode === 'report') {
+    await status.report({ number, head, result: env.RESULT, verdict: env.VERDICT });
+    return OUTCOME.DONE;
+  }
+  if (mode === 'reconcile') {
+    const { unreadable } = await status.reconcile({ head });
+    return unreadable ? OUTCOME.UNKNOWN : OUTCOME.DONE;
+  }
+  console.log('usage: laws-on-current-main.mjs decide | merge | run | report | reconcile');
+  return OUTCOME.USAGE;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  main(process.argv[2], process.env).then(
+    (code) => (process.exitCode = code),
+    (error) => {
+      console.log(`COULD NOT TELL: ${error?.message ?? error}`);
+      process.exitCode = OUTCOME.UNKNOWN;
+    }
+  );

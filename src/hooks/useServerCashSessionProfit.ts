@@ -38,12 +38,13 @@ export async function readServerCashSessionProfit(
   let totalCents = 0;
   let expected = session.hands;
   let offset = 0;
-  // A long sitting can exceed PostgREST's page limit. The first count bounds
-  // this read; a duplicate or incomplete page refuses a partial total.
+  // A long sitting can exceed PostgREST's page limit. Omit `{ count: 'exact' }`
+  // on single-page (< 1000 row) reads and resolve exact count via `head: true`
+  // only when page 0 saturates the 1,000-row cap.
   do {
-    const { data, error, count } = await supabase
+    const { data, error } = await supabase
       .from('ca_hand_facts')
-      .select('hand_id,net', { count: 'exact' })
+      .select('hand_id,net')
       .eq('user_id', userId)
       .eq('table_id', tableId)
       .is('tournament_id', null)
@@ -54,10 +55,24 @@ export async function readServerCashSessionProfit(
     if (error) throw error;
     if (!Array.isArray(data)) throw new Error('Cash Session Hands Unavailable');
     if (offset === 0) {
-      if (!Number.isSafeInteger(count) || Number(count) < session.hands) {
+      let exactCount: number;
+      if (data.length < 1000) {
+        exactCount = data.length;
+      } else {
+        const countRes = await supabase
+          .from('ca_hand_facts')
+          .select('hand_id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('table_id', tableId)
+          .is('tournament_id', null)
+          .gte('played_at', session.started);
+        if (countRes.error) throw countRes.error;
+        exactCount = Number(countRes.count);
+      }
+      if (!Number.isSafeInteger(exactCount) || exactCount < session.hands) {
         throw new Error('Cash Session Hand Coverage Incomplete');
       }
-      expected = Number(count);
+      expected = exactCount;
     }
     for (const row of data) {
       const amount = row.net === null || row.net === undefined ? NaN : Number(row.net);

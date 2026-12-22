@@ -149,6 +149,11 @@
   height: 100%;
   display: block;
 }
+.arena-fx-pitch canvas {
+  /* The whole flight fades as one layer, so card, edge and shadow never show
+     through each other. */
+  opacity: var(--da-ghost-opacity, 0.3);
+}
 .arena-fx-chips {
   inset: auto;
   width: 310px;

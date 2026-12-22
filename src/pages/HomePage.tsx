@@ -72,6 +72,9 @@ import { titleCase } from '../utils/titleCase';
 import { leaveClubWarning } from '../utils/leaveClubWarning';
 import { reportError } from '../utils/errorReporter';
 import PendingInviteForward from '../components/home/PendingInviteForward';
+import { LightningPrimeTimeBanner } from '../components/lobby/LightningPrimeTimeBanner';
+import { resolveLightningClubUuid } from '../lightning/lightningPrimeTime';
+import { lightningJoinRoute } from '../lightning/lightningLobby';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 // Lazy-load heavy components to reduce initial bundle
@@ -1529,6 +1532,21 @@ function HomePageInner() {
             setShowJoinModal(true);
           }}
         />
+
+        {/* Wave 2+3 Lightning Prime Time compact home pill: probes all user club UUIDs. */}
+        {(() => {
+          const lightningClubIds = displayClubs
+            .map((c) => resolveLightningClubUuid(c.id))
+            .filter((id): id is string => id !== null);
+          return lightningClubIds.length > 0 ? (
+            <LightningPrimeTimeBanner
+              compact
+              clubId={lightningClubIds[0]}
+              clubIds={lightningClubIds}
+              onJoin={(gameId) => navigate(lightningJoinRoute(gameId))}
+            />
+          ) : null;
+        })()}
 
         {/* ═══════════════════════════════════════════════════════════════════════
                     CLUB CAROUSEL — Swipeable: [User Clubs ← SHARK CLUB (center) → User Clubs]

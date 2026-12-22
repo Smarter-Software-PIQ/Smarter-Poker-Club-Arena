@@ -18,11 +18,12 @@ const VARIANTS = [
   'short_deck',
   'pineapple',
 ] as const;
-type ObserverVariant = (typeof VARIANTS)[number];
+export type ObserverVariant = (typeof VARIANTS)[number];
 const memoryVariant = (value: unknown): ObserverVariant | null =>
   typeof value === 'string' && VARIANTS.includes(value as ObserverVariant)
     ? (value as ObserverVariant)
     : null;
+export const observerReadVariant = memoryVariant;
 
 // These original issues affect payout, field valuation or seat-position charts.
 const ISSUES_OUTSIDE_PUBLIC_MEMORY_DOMAIN = new Set<string>([

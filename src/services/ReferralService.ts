@@ -8,21 +8,19 @@ import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { QUERY_LIMITS } from '../lib/constants';
 import { reportError } from '../utils/errorReporter';
+import { referralIdFor } from '../lib/referralId';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export interface ReferralCode {
-  id: string;
-  code: string;
-  uses: number;
-  maxUses: number;
-}
-
 export interface ReferralStats {
+  /** The player's referral ID (their player number), or '' when unknown. */
   code: string;
+  /** Players on record as referred by this player. */
   totalReferrals: number;
+  /** What fn_claim_referral_milestone counts; the panel promises no more. */
+  milestoneReferrals: number;
   /** Dan 2026-09-05: rewards are DIAMONDS. Nothing on this platform earns chips. */
   totalDiamondsEarned: number;
 }
@@ -61,61 +59,6 @@ const MILESTONES: Omit<ReferralMilestone, 'unlocked'>[] = [
 
 class ReferralService {
   /**
-   * Generate a unique referral code for a user (or return existing one)
-   */
-  async getOrCreateCode(userId: string): Promise<ReferralCode | null> {
-    try {
-      // Check for existing code
-      const { data: existing, error: existingErr } = await supabase
-        .from('referral_codes')
-        .select('id, code, uses, max_uses')
-        .eq('user_id', userId)
-        .limit(1)
-        .maybeSingle();
-
-      /* A FAILED LOOKUP IS NOT "NO CODE YET" (2026-08-29). Only `data` was
-         destructured; a Supabase builder resolves with {data: null, error}. A
-         failed read therefore minted a SECOND referral code for a player who
-         already had one -- and a player whose code changes has just lost every
-         link they have already shared. */
-      if (existingErr) throw existingErr;
-
-      if (existing) {
-        return {
-          id: existing.id,
-          code: existing.code,
-          uses: existing.uses,
-          maxUses: existing.max_uses,
-        };
-      }
-
-      // Generate a new 8-char alphanumeric code
-      const code = this.generateCode();
-
-      const { data, error } = await supabase
-        .from('referral_codes')
-        .insert({ user_id: userId, code })
-        .select('id, code, uses, max_uses')
-        .maybeSingle();
-
-      if (error || !data) {
-        reportError(error?.message || 'No data returned', 'ReferralService.Failed_to_create_code');
-        return null;
-      }
-
-      return {
-        id: data.id,
-        code: data.code,
-        uses: data.uses,
-        maxUses: data.max_uses,
-      };
-    } catch (err: unknown) {
-      reportError(err, 'ReferralService.getOrCreateCode_exception');
-      return null;
-    }
-  }
-
-  /**
    * Redeem a referral code (called during signup)
    */
   async redeemCode(refereeId: string, code: string): Promise<{ success: boolean; error?: string }> {
@@ -145,34 +88,45 @@ class ReferralService {
   }
 
   /**
-   * Get referral stats for a user
+   * The player's referral ID and who they brought in (2026-12-22).
+   *
+   * The code used to be a random one in referral_codes that signup never reads,
+   * and the count came from referral_redemptions, which nothing writes: every
+   * player saw a link that credited nobody and a count of 0 while 229 referrals
+   * were on record. The ID is now the player number every door resolves, and
+   * the count is public.referrals, where every referral is recorded.
    */
   async getStats(userId: string): Promise<ReferralStats> {
     try {
-      const code = await this.getOrCreateCode(userId);
-
-      const { data: redemptions, error: redemptionsError } = await supabase
-        .from('referral_redemptions')
-        .select('diamonds_awarded_referrer')
-        .eq('referrer_id', userId)
-        .limit(QUERY_LIMITS.BULK);
-
-      if (redemptionsError) throw redemptionsError;
-
-      const totalReferrals = redemptions?.length || 0;
-      const totalDiamondsEarned = (redemptions || []).reduce(
-        (sum, r) => sum + (r.diamonds_awarded_referrer || 0),
-        0
-      );
+      const [profile, referrals, redemptions, rewards] = await Promise.all([
+        supabase.from('profiles').select('player_number').eq('id', userId).maybeSingle(),
+        supabase
+          .from('referrals')
+          .select('id', { count: 'exact', head: true })
+          .eq('referrer_id', userId),
+        supabase
+          .from('referral_redemptions')
+          .select('id', { count: 'exact', head: true })
+          .eq('referrer_id', userId),
+        supabase
+          .from('diamond_transactions')
+          .select('amount')
+          .eq('user_id', userId)
+          .eq('transaction_type', 'referral_qualified')
+          .limit(QUERY_LIMITS.BULK),
+      ]);
+      const failed = profile.error || referrals.error || redemptions.error || rewards.error;
+      if (failed) throw failed;
 
       return {
-        code: code?.code || '',
-        totalReferrals,
-        totalDiamondsEarned,
+        code: referralIdFor(profile.data?.player_number) || '',
+        totalReferrals: referrals.count || 0,
+        milestoneReferrals: redemptions.count || 0,
+        totalDiamondsEarned: (rewards.data || []).reduce((sum, r) => sum + (r.amount || 0), 0),
       };
     } catch (err: unknown) {
       reportError(err, 'ReferralService.getStats_exception');
-      return { code: '', totalReferrals: 0, totalDiamondsEarned: 0 };
+      return { code: '', totalReferrals: 0, milestoneReferrals: 0, totalDiamondsEarned: 0 };
     }
   }
 
@@ -231,18 +185,6 @@ class ReferralService {
         }
       }
     }
-  }
-
-  /**
-   * Generate a random 8-char alphanumeric code
-   */
-  private generateCode(): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // No I/O/0/1 to avoid confusion
-    let code = '';
-    for (let i = 0; i < 8; i++) {
-      code += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return code;
   }
 }
 

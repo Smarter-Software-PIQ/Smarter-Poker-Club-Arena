@@ -147,7 +147,7 @@ describe('WalletService', () => {
       mockFromChain.mockResolvedValue({ data: { id: 'club1', union_id: null }, error: null });
       mockRpc
         .mockResolvedValueOnce({ data: null, error: { message: 'connection reset' } })
-        .mockResolvedValueOnce({ data: { success: true }, error: null });
+        .mockResolvedValueOnce({ data: { success: true, amount: 500 }, error: null });
       const retained = PROMO_OP_ID;
       await expect(
         WalletService.disbursePromo('club1', 'player1', 500, undefined, retained)
@@ -176,8 +176,8 @@ describe('WalletService', () => {
       // each disbursement resolves the club first, then calls the RPC
       mockFromChain.mockResolvedValue({ data: { id: 'club1', union_id: null }, error: null });
       mockRpc
-        .mockResolvedValueOnce({ data: { success: true }, error: null })
-        .mockResolvedValueOnce({ data: { success: true }, error: null })
+        .mockResolvedValueOnce({ data: { success: true, amount: 100 }, error: null })
+        .mockResolvedValueOnce({ data: { success: true, amount: 200 }, error: null })
         .mockResolvedValueOnce({ error: { message: 'failed' } });
 
       const result = await WalletService.bulkDistributePromo('club1', [

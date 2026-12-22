@@ -1,7 +1,7 @@
 import { readMyLiveStandings, readPublicWinners } from './myLiveStandings';
 import { tournamentInPlay } from '../../utils/tournamentEntryWindow';
 import { TICKETS_CHANGED_EVENT } from '../../hooks/useHeldTicketCount';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import {
   FAVORITES_SCOPE,
@@ -255,19 +255,25 @@ export function useMyTournamentBoard(
   const [standings, setStandings] = useState<Awaited<ReturnType<typeof readMyLiveStandings>>>(
     new Map()
   );
+  const activeIdsKey = useMemo(
+    () =>
+      events
+        .filter(
+          (t) =>
+            tournamentInPlay(t.status) &&
+            t.personalEntry?.tournament_id === t.id &&
+            ['registered', 'playing'].includes(t.personalEntry.status)
+        )
+        .map((t) => t.id)
+        .join(','),
+    [events]
+  );
   useEffect(() => {
-    const active = events
-      .filter(
-        (t) =>
-          tournamentInPlay(t.status) &&
-          t.personalEntry?.tournament_id === t.id &&
-          ['registered', 'playing'].includes(t.personalEntry.status)
-      )
-      .map((t) => t.id);
-    if (!owner || !active.length) {
+    if (!owner || !activeIdsKey) {
       setStandings((previous) => (previous.size ? new Map() : previous));
       return;
     }
+    const active = activeIdsKey.split(',');
     const controller = new AbortController();
     void runWithRequestDeadline((signal) => readMyLiveStandings(owner, active, signal), {
       signal: controller.signal,
@@ -283,7 +289,7 @@ export function useMyTournamentBoard(
       }
     );
     return () => controller.abort();
-  }, [owner, events, revision]);
+  }, [owner, activeIdsKey, revision]);
 
   const [seats, setSeats] = useState<
     Map<string, { number: number; name: string; tournamentId: string }>
@@ -330,7 +336,7 @@ export function useMyTournamentBoard(
         setSeats(new Map());
       });
     return () => controller.abort();
-  }, [owner, tables, events, revision]);
+  }, [owner, tables, revision]);
   return {
     favorites,
     unavailable,

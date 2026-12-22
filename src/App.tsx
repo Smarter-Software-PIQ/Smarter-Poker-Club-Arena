@@ -29,7 +29,6 @@ import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
-import { OfflineQueueService } from './services/OfflineQueueService';
 const GlobalWaitlistListener = lazyWithRetry(
   () => import('./components/common/GlobalWaitlistListener')
 );
@@ -454,6 +453,19 @@ function FullApp() {
   // service worker. An update must never reboot a page after it has appeared.
   useShellUpdateGate();
   useEffect(() => installPlayerSessionRevocationEvents(), []);
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./lib/transientSearchInputGuard')
+      .then((m) => {
+        if (!cancelled) dispose = m.installTransientSearchInputGuard();
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
   // Persist bounded freshness observations without disturbing an open page.
   useEffect(() => {
     startShellTelemetry();
@@ -476,9 +488,9 @@ function FullApp() {
     const goOnline = () => {
       setIsOffline(false);
       // Replay queued mutations on reconnect
-      OfflineQueueService.replayQueue().catch((err) =>
-        console.warn('[App] Offline queue replay error:', err)
-      );
+      import('./services/OfflineQueueService')
+        .then(({ OfflineQueueService }) => OfflineQueueService.replayQueue())
+        .catch((err) => console.warn('[App] Offline queue replay error:', err));
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
@@ -2044,7 +2056,7 @@ function FullApp() {
                 <Route
                   path="invite"
                   element={
-                    <AuthGuard>
+                    <AuthGuard publicFallback={<InviteSignupRedirect />}>
                       <PageErrorBoundary pageName="Invite">
                         <LegacyClubToolRedirect destination="invite" toolName="Club Invite" />
                       </PageErrorBoundary>

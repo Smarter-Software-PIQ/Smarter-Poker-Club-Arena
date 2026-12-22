@@ -1756,6 +1756,14 @@ export default function ClubMembersPage() {
                 setHydratedSearch(null);
                 setSearchQuery(event.target.value);
               }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setHydratedSearch(null);
+                  setSearchQuery('');
+                }
+              }}
             />
           </label>
           {historyClubId && (

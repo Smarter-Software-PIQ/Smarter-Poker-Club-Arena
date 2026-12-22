@@ -1,0 +1,3 @@
+# server/src/benchmark/ReplayLiveDecisionInputs.law.test.ts
+
+With nothing to call the replay decides from what the live worker held: 60 recorded live Hold'em decisions that the solver open-node store decided are reproduced within the replay's own draws with the store and are not without it; a memory-on Hold'em replay without the store is refused unless it says so by name; every load the worker's boot waits for is in the replay or on a closed list of named gaps; the plan of the decision that chose the recorded action reaches the Horse's next street; a stored lifetime profile replaces the thin as-of one; the phase packs run in the mode the live admission gives. Guards the Dec 22 finding that the replay bet the good hands live Horses check.

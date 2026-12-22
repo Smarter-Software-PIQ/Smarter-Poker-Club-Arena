@@ -192,6 +192,29 @@ describe('read-only gateway inspection is not publication', () => {
   );
 });
 
+describe('a host identity rebind is not publication', () => {
+  it.each(['success', 'failure'])(
+    'preserves the actual %s result without certifying a client',
+    (conclusion) => {
+      const rebind = job('rebind-record-gateway-host', conclusion);
+      rebind.steps = [
+        {
+          name: 'Check or rebind the recorded origin identity on the established host',
+          status: 'completed',
+          conclusion,
+        },
+      ];
+      const result = runGate([
+        job('publish-needed', 'success', 8),
+        rebind,
+        job('publish-to-origin', 'skipped'),
+      ]);
+      expect(result.error === null).toBe(conclusion === 'success');
+      expect(result.output).not.toContain('should_run=true');
+    }
+  );
+});
+
 describe('gateway certification requires its real consumer proof and cleanup', () => {
   it.each([
     'Verify authenticated gateway record delivery',

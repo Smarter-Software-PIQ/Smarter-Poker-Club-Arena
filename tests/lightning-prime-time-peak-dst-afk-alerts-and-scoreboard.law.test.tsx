@@ -42,6 +42,10 @@ import { migrationCorpus } from './helpers/migrationCorpus';
 const ROOT = join(__dirname, '..');
 const MIG1_NAME = '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql';
 const MIG2_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql';
+const WAVE2_MIG1_NAME =
+  '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql';
+const WAVE2_MIG2_NAME = '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
+const WAVE3_MIG_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
 const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const MIG = `${MIG1}\n${MIG2}`;
@@ -78,7 +82,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('anchors taper elapsed time to real UTC epoch (DST Fall-Back safe)', () => {
     const state = newestBody('fn_lightning_prime_time_state');
-    expect(state.name).toBe(MIG2_NAME);
+    expect([MIG2_NAME, WAVE2_MIG2_NAME, WAVE3_MIG_NAME]).toContain(state.name);
     expect(state.body).toContain('AS end_ts');
     expect(state.body).toContain('extract(epoch FROM (p_at - d.end_ts)) AS taper_s');
     expect(state.body).toContain('ts.taper_s >= 0.0');
@@ -111,7 +115,7 @@ describe('Track A SQL source fixes & hardening invariants', () => {
     expect(due.body).toContain("'evening'");
 
     const send = newestBody('fn_lightning_prime_time_alert_send');
-    expect(send.name).toBe(MIG2_NAME);
+    expect([MIG2_NAME, WAVE2_MIG2_NAME, WAVE3_MIG_NAME]).toContain(send.name);
     expect(send.body).toContain("'already_sent'");
     expect(send.body).toContain("'/hub/club-arena/lightning/' || v_single_game_id || '?join=1'");
     expect(send.body).toContain("'/hub/club-arena/clubs/' || c.club_id::text || '?lightning=1'");
@@ -120,11 +124,11 @@ describe('Track A SQL source fixes & hardening invariants', () => {
 
   it('adds read-only person_rake, taper hour, and scoreboard while obeying Law 10.5', () => {
     const rollup = newestBody('fn_cash_lightning_experience_rollup');
-    expect(rollup.name).toBe(MIG2_NAME);
+    expect([MIG2_NAME, WAVE2_MIG1_NAME]).toContain(rollup.name);
     expect(rollup.body).toContain('person_rake = x.p_rake');
 
     const report = newestBody('fn_lightning_prime_time_evening_report');
-    expect(report.name).toBe(MIG2_NAME);
+    expect([MIG2_NAME, WAVE3_MIG_NAME]).toContain(report.name);
     expect(report.body).toContain("'person_rake'");
     expect(report.body).toContain("'scoreboard'");
     expect(report.body).toContain("'taper'");

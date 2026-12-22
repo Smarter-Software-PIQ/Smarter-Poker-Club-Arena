@@ -435,6 +435,13 @@
   font-size: 13px;
   font-weight: 600;
 }
+.dock-message-bubble button.dock-media-fallback {
+  padding: 10px 12px;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
 .dock-reply-quote {
   padding: 5px 8px;
   margin-bottom: 6px;

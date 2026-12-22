@@ -207,8 +207,9 @@ vi.mock('../../src/lib/supabase', () => {
       return builder;
     };
     builder.order = (col: string, opts?: { ascending?: boolean }) => {
-      rec.orderCol = col;
-      rec.orderAsc = opts?.ascending;
+      // The column a list is sorted by is the first; a later one breaks ties.
+      rec.orderCol ??= col;
+      rec.orderAsc ??= opts?.ascending;
       return builder;
     };
     builder.limit = (n: number) => {

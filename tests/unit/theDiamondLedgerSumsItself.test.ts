@@ -75,7 +75,10 @@ describe('the wallet page honours the three outcomes', () => {
   });
 
   it('reads the claim state from /api/rewards/progress instead of waiting for a click', () => {
-    expect(page).toContain('if (data.loginClaimedToday === true) setClaimedToday(true);');
+    // Both answers: `true` alone left "Claimed Today" up past midnight.
+    expect(page).toContain(
+      "if (typeof data.loginClaimedToday === 'boolean') setClaimedToday(data.loginClaimedToday);"
+    );
     expect(page).toContain('nextLoginReward: Number(data.nextLoginReward) || 0');
     expect(page).toContain('partial: Boolean(data.partial)');
   });

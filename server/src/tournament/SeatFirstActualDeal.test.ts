@@ -1,3 +1,4 @@
+import { lightningDealPresentationMs } from '../lightning/LightningDealPresentation.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerTableEngine } from '../engine/ServerTableEngine.js';
 import { TournamentManager } from './TournamentManager.js';
@@ -536,7 +537,11 @@ async function expectFirstHand(f: ReturnType<typeof fixture>, earliest: number) 
   await vi.advanceTimersByTimeAsync(f.engine.handStartSettleMs);
   expect(f.engine.preciseTimer.hasTimer(TABLE, actor.user_id)).toBe(true);
   expect(f.engine.playerTurnStartTime).toBe(f.handStarts[0] + f.engine.handStartSettleMs);
-  expect(f.engine.playerTurnDuration).toBe(15);
+  // The full 15 seconds, plus the part of the deal still being shown.
+  expect(f.engine.playerTurnDuration).toBeCloseTo(
+    15 + (lightningDealPresentationMs(f.seats.length) - f.engine.handStartSettleMs) / 1000,
+    3
+  );
 }
 
 describe('actual manager launch reaches the first hand and action timer after the shared reveal', () => {

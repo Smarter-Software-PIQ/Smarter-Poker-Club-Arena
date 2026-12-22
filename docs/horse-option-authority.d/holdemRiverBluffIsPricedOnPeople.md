@@ -164,3 +164,12 @@ The stage bar is p95 at most 10 ms, max at most 25 ms, nothing over 50 ms: met o
 Default OFF with no switch row, so nothing is rolled back today. Once it is switched (`shadow`, then `on` with the note `authority: holdemRiverBluffIsPricedOnPeople docs/horse-option-authority.d/holdemRiverBluffIsPricedOnPeople.md sha256 <64 hex>`), roll back by switching it off: `node scripts/ops/horse-option-switch.mjs set holdemRiverBluffIsPricedOnPeople off --rollback --reason <text> --authority <ref> --changed-by <actor>`. Off is byte-identical to the base brain and stops the NLH river packet (law tests); no data migration.
 
 Rollback triggers (any one, while it is on or in shadow): a shadow breaker trip; any `horse_decision_refused_isolated` or `phase15_execution_fallback` row; new `horse_error_log` rows tied to it; the next daily audit showing its river bets against people losing chips.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: simulated worlds (one memory per world) for the bars, and the audited rows on a pooled memory.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 223 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 270 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 186 are the same, 36 disappear, 83 appear, 1 become another action.
+- Chips against people per changed decision, from the decision on: +2.9 +/- 1.0 bb (n 90) then, +3.2 +/- 0.9 bb (n 102) now; without the most frequent person +1.4 +/- 1.0 bb (n 76) then, +2.4 +/- 0.9 bb (n 89) now; against Horses +10.2 +/- 1.5 bb (n 155) now.
+- Finding: **CANNOT TELL (restated for information)**. At its decisions the replay does not reproduce live (excess +14.8% +/- 2.1, n 394; NLH river decisions with nothing to call +11.3% +/- 1.2, n 924).

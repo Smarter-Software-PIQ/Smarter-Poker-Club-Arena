@@ -344,44 +344,90 @@ export default function MessengerDock({ services }) {
     });
     void refresh(true);
 
-    const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const channel = supabase
-      .channel(`messenger-dock:${actorId}:${instanceSuffix}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'social_messages' },
-        (payload) => {
-          const message = payload.new;
-          if (
-            identity.current !== actorId ||
-            generation.current !== epoch ||
-            message.sender_id === actorId ||
-            !dockId(message.id)
-          )
-            return;
-          if (seen.current.has(message.id)) return;
-          seen.current.add(message.id);
-          if (seen.current.size > 512) seen.current.delete(seen.current.values().next().value);
-          inboxSync.current.incoming(message.conversation_id);
-          refresh();
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED' && identity.current === actorId && generation.current === epoch)
-          void refresh(true);
-      });
+    const DOCK_RECONNECT_STEPS = [1500, 3000, 6000, 12000, 30000];
+    let activeChannel = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let disposed = false;
+
+    const connectDockChannel = () => {
+      if (disposed || identity.current !== actorId || generation.current !== epoch) return;
+      const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const channel = supabase.channel(`messenger-dock:${actorId}:${instanceSuffix}`);
+      activeChannel = channel;
+      channel
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'social_messages' },
+          (payload) => {
+            const message = payload.new;
+            if (
+              identity.current !== actorId ||
+              generation.current !== epoch ||
+              message.sender_id === actorId ||
+              !dockId(message.id)
+            )
+              return;
+            if (seen.current.has(message.id)) return;
+            seen.current.add(message.id);
+            if (seen.current.size > 512) seen.current.delete(seen.current.values().next().value);
+            inboxSync.current.incoming(message.conversation_id);
+            refresh();
+          }
+        )
+        .subscribe((status) => {
+          if (disposed || activeChannel !== channel) return;
+          if (status === 'SUBSCRIBED') {
+            reconnectAttempt = 0;
+            if (identity.current === actorId && generation.current === epoch) void refresh(true);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            channel.__retiredByRealtimeFailure = true;
+            activeChannel = null;
+            try {
+              channel.unsubscribe?.();
+            } catch {
+              /* retiring failed dock channel */
+            }
+            supabase.removeChannel(channel);
+            const delay =
+              DOCK_RECONNECT_STEPS[Math.min(reconnectAttempt, DOCK_RECONNECT_STEPS.length - 1)];
+            reconnectAttempt += 1;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectDockChannel, delay);
+          }
+        });
+    };
+    connectDockChannel();
     const stop = listenBroadcast('smarter_poker_unread_sync', (message) => {
       inboxSync.current.peerNotice(message);
     });
-    const visible = () => {
-      if (document.visibilityState === 'visible') void refresh(true);
+    const reviveDockChannelIfNeeded = () => {
+      if (!activeChannel && !disposed) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        connectDockChannel();
+      }
     };
-    const online = () => void refresh(true);
+    const visible = () => {
+      if (document.visibilityState === 'visible') {
+        reviveDockChannelIfNeeded();
+        void refresh(true);
+      }
+    };
+    const online = () => {
+      reviveDockChannelIfNeeded();
+      void refresh(true);
+    };
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', online);
     window.addEventListener('focus', visible);
     return () => {
-      supabase.removeChannel(channel);
+      disposed = true;
+      clearTimeout(reconnectTimer);
+      if (activeChannel) {
+        supabase.removeChannel(activeChannel);
+        activeChannel = null;
+      }
       stop();
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', online);

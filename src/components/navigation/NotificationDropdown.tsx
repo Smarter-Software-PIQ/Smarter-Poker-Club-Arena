@@ -703,7 +703,12 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       }
       // Club Arena paths route in-SPA; anything else is a real navigation
       // out of the SPA and onNavigate (react-router) cannot serve it.
-      if (path.startsWith('/hub/club-arena')) {
+      if (
+        path === '/hub/club-arena' ||
+        path.startsWith('/hub/club-arena/') ||
+        path.startsWith('/hub/club-arena?') ||
+        path.startsWith('/hub/club-arena#')
+      ) {
         const inner = path.slice('/hub/club-arena'.length) || '/';
         if (onNavigate) onNavigate(inner);
         else leaveForHub(path);

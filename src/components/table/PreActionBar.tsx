@@ -34,6 +34,8 @@ interface PreActionBarProps {
   handlerRef?: MutableRefObject<
     ((action: 'fold' | 'check' | 'call' | 'callAny' | null) => void) | null
   >;
+  /** Wave 2 Lightning: label out-of-turn priced fold explicitly as Fast Fold. */
+  lightningFastFold?: boolean;
 }
 
 function PreActionBarImpl({
@@ -46,6 +48,7 @@ function PreActionBarImpl({
   displayInBB = false,
   displayBigBlind,
   handlerRef,
+  lightningFastFold = false,
 }: PreActionBarProps) {
   // ── Hooks MUST be called unconditionally (React rules-of-hooks) ──────────
   const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -198,7 +201,7 @@ function PreActionBarImpl({
   };
 
   // Bible V8 §4.15: auto_check_fold — "check if possible, otherwise fold"
-  const foldLabel = canCheck ? 'Check/Fold' : 'Fold';
+  const foldLabel = canCheck ? 'Check/Fold' : lightningFastFold ? 'Fast Fold' : 'Fold';
   const useBB = showStackInBB || displayInBB;
   const formattedCallAmount =
     (useBB && displayBigBlind && displayBigBlind > 0
@@ -237,11 +240,15 @@ function PreActionBarImpl({
           aria-pressed={preAction === 'fold'}
           onClick={() => handleToggle('fold')}
           title={
-            canCheck ? 'Check If Possible, Fold If Forced To Act' : 'Fold When Action Reaches You'
+            canCheck
+              ? 'Check If Possible, Fold If Forced To Act'
+              : lightningFastFold
+                ? 'Fast Fold To Next Hand Immediately'
+                : 'Fold When Action Reaches You'
           }
         >
           <span
-            className={`pre-action-btn__label${canCheck ? ' pre-action-btn__label--long' : ''}`}
+            className={`pre-action-btn__label${canCheck || lightningFastFold ? ' pre-action-btn__label--long' : ''}`}
           >
             {foldLabel}
           </span>

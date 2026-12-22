@@ -11,7 +11,6 @@ const fixtures = vi.hoisted(() => ({
   claims: vi.fn(),
   confirm: vi.fn(),
   transfer: vi.fn(),
-  refresh: (() => undefined) as () => unknown,
 }));
 const accountB = '22222222-2222-4222-8222-222222222222';
 vi.mock('@/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: { id: fixtures.account } }) }));
@@ -40,9 +39,10 @@ vi.mock('@/stores/useWalletStore', () => {
     }),
   };
 });
+const tab = vi.hoisted(() => ({ returns: () => {} }));
 vi.mock('@/hooks/useVisibilityRefresh', () => ({
-  useVisibilityRefresh: (fn: () => unknown) => {
-    fixtures.refresh = fn;
+  useVisibilityRefresh: (refresh: () => void) => {
+    tab.returns = refresh;
   },
 }));
 vi.mock('@/hooks/useRealtimeFinancials', () => ({ useRealtimeFinancials: () => {} }));
@@ -231,6 +231,31 @@ describe('Rewards page account ownership', () => {
     expect(fixtures.progress.mock.calls.at(-1)?.[0]).toMatchObject({ expectedUserId: accountB });
   });
 
+  it('a new day gives the claim back without reopening the wallet', async () => {
+    fixtures.progress
+      .mockResolvedValueOnce(progress(4, true))
+      .mockResolvedValueOnce(progress(4, false))
+      .mockResolvedValueOnce(progress(5, true));
+    render(
+      <MemoryRouter>
+        <PlayerWalletPage />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+    // Midnight passed while the tab was away.
+    await act(async () => tab.returns());
+    expect(screen.getByRole('button', { name: 'Claim Daily Diamonds' })).toBeEnabled();
+    // Opening the pane again asks again too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+  });
+
   it('a delayed old-player progress read cannot replace the new player', async () => {
     const old = deferred<any>();
     fixtures.progress.mockReturnValueOnce(old.promise).mockResolvedValueOnce(progress(3, false));
@@ -334,7 +359,7 @@ describe('Rewards page account ownership', () => {
     await screen.findByText('Live Offer');
     let done: unknown;
     act(() => {
-      done = fixtures.refresh();
+      done = tab.returns();
     });
     expect(screen.getByText('Live Offer')).toBeTruthy();
     expect(screen.queryByText('Reading The Offer Index')).toBeNull();

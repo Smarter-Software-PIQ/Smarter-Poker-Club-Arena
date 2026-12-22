@@ -42,7 +42,11 @@
     },
     "daily-window": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_daily_window_lobby_close_page"]
+      "resolvers": [
+        "fn_ca_daily_window_lobby_close_page",
+        "fn_daily_window_close_seat_first_lobbies",
+        "daily_window_lobby_watchdog"
+      ]
     },
     "drift-incidents-backfill": {
       "kind": "mirror",
@@ -237,7 +241,7 @@
     },
     "worldhub.stripe-webhook": {
       "kind": "twin-event",
-      "via": "World Hub src/lib/store/vipPromoAwards.mjs resolvePaidVipWebhookAlerts and smarter_private.vip_resolve_paid_invoice_alert (:resolved twin + resolves_event_ids when paid VIP invoice settles)"
+      "via": "World Hub src/lib/store/vipPromoAwards.mjs resolvePaidVipWebhookAlerts / resolvePaidStripeCheckoutAlerts and smarter_private.vip_resolve_paid_invoice_alert / smarter_private.resolve_paid_stripe_checkout_alert (:resolved twin + resolves_event_ids when paid VIP invoice or paid non-VIP checkout settles)"
     },
     "worldhub.text-channel": {
       "kind": "twin-event",

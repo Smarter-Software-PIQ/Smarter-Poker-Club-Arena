@@ -106,7 +106,10 @@ export function subscribeDiamondJackpot(
   let feed = feeds.get(clubId);
   if (!feed) {
     let alive = true,
-      reading = false;
+      reading = false,
+      initialReadSucceeded = false,
+      subscribedOnce = false,
+      hadDisconnect = false;
     const owned: Feed = { listeners: new Set(), last: null, stop: () => {} };
     feeds.set(clubId, owned);
     feed = owned;
@@ -119,6 +122,7 @@ export function subscribeDiamondJackpot(
         });
         if (error) throw error;
         const snapshot = parseDiamondJackpotSnapshot(data);
+        initialReadSucceeded = true;
         if (alive) {
           owned.last = snapshot;
           for (const item of owned.listeners) item.snapshot(snapshot);
@@ -173,7 +177,16 @@ export function subscribeDiamondJackpot(
         }
       )
       .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void read();
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !subscribedOnce && !hadDisconnect;
+          subscribedOnce = true;
+          hadDisconnect = false;
+          if (!isInitialCleanSubscribe || (!reading && !initialReadSucceeded)) {
+            void read();
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadDisconnect = true;
+        }
       });
     const timer = setInterval(() => {
       if (document.visibilityState !== 'hidden') void read();

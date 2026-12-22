@@ -1,4 +1,5 @@
 import { setOwnTurnActive } from '../lib/actionLane';
+import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -599,6 +600,10 @@ import LightningStartingNotice from '../components/table/LightningStartingNotice
 import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
+import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
+import { useLightningMySessions } from '../components/lightning/LightningMySessions';
+import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
+import { lightningDeviceNow } from '../lightning/lightningDeviceReport';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -2167,8 +2172,11 @@ function LiveTablePage({
      call has to be below it. Still unconditional and still called exactly
      once per render, which is all hook order requires. */
 
-  // Get current user
-  const [userId, setUserId] = useState<string>('guest');
+  // Get current user — read the valid local SSO session synchronously so the
+  // very first engine SNAPSHOT already knows who the hero is (hero seat,
+  // hit-and-run countdown, hole cards) instead of painting as 'guest' while
+  // waiting on getAuthUser() to resolve.
+  const [userId, setUserId] = useState<string>(() => readLocalSession()?.userId || 'guest');
 
   // ── Bounty animations (2026-08-20, Dan) ───────────────────────────────────
   // Both are driven by engine broadcasts that already reach EVERY client at
@@ -2499,9 +2507,7 @@ function LiveTablePage({
       tries += 1;
       void loadChestOfferRef.current(currentChestId).then((answered) => {
         failedReads = answered ? 0 : failedReads + 1;
-        notBefore = answered
-          ? 0
-          : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
+        notBefore = answered ? 0 : Date.now() + errorRetryDelayMs(CHEST_OFFER_POLL_MS, failedReads);
       });
       if (tries >= 20) clearInterval(id);
     }, CHEST_OFFER_POLL_MS);
@@ -2893,14 +2899,20 @@ function LiveTablePage({
           here would be a behaviour change, not a repair. */
     async function initUser() {
       let user: { id: string } | null = null;
+      let authReadFailed = false;
       try {
         const res = await getAuthUser();
         user = res?.data?.user ?? null;
+        authReadFailed = Boolean((res as { failed?: boolean } | null)?.failed);
       } catch (err) {
+        authReadFailed = true;
         reportError(err, 'TablePage.initUser_auth_failed');
       }
       if (!user) {
         heroProfileUserIdRef.current = null;
+        if (!authReadFailed && !readLocalSession()?.userId && isMounted.current) {
+          setUserId('guest');
+        }
         return;
       }
       heroProfileUserIdRef.current = user.id;
@@ -2940,9 +2952,27 @@ function LiveTablePage({
     }
     void initUser();
 
+    // Keep userId synchronized if auth hydrates or changes after mount so the
+    // table can never stay stranded as 'guest' after an initial auth race.
+    const {
+      data: { subscription: authSubscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted.current) return;
+      if (event === 'SIGNED_OUT') {
+        heroProfileUserIdRef.current = null;
+        setUserId('guest');
+      } else if (session?.user?.id) {
+        heroProfileUserIdRef.current = session.user.id;
+        setUserId(session.user.id);
+      }
+    });
+
     // Start Horse Mini-Agent bug reporting system
     horseBugReporter.startCapturing();
-    return () => horseBugReporter.stopCapturing();
+    return () => {
+      authSubscription.unsubscribe();
+      horseBugReporter.stopCapturing();
+    };
   }, []);
 
   /* Dan 2026-08-28 (settings must apply live): heroAvatarUrl was written
@@ -4411,6 +4441,8 @@ function LiveTablePage({
      press into "slider all the way up" (or an armed ALL IN) and only the second
      press into the shove, through the same onAction path the buttons use. */
   const [allInIntent, setAllInIntent] = useState(0);
+  /* Wave 3: keyboard Fold nonce so desktop F key obeys confirmFreeCheckFold in Lightning rooms. */
+  const [foldIntent, setFoldIntent] = useState(0);
   /* AUDIT 2026-08-25: a SECOND `actionError` / `setActionError` pair lived
      here, typed ActionErrorData, written by nothing and read by nothing. The
      live one is `actionErrorData` / `setActionErrorData` — that is the pair
@@ -8795,6 +8827,8 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
+    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
+    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8805,6 +8839,7 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
+    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -9268,18 +9303,21 @@ function LiveTablePage({
     Number(engineSnapshot.turn_deadline_ms) > serverNow()
   );
   useEffect(() => {
-    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
-      // The engine starts the first clock after its deal budget. If its
-      // authoritative turn has arrived, local motion must yield immediately.
-      if (lightningRoom) {
-        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-        setDealAnimationKey(0);
-      }
+    /* Lightning only. Its engine starts the first clock after its deal budget,
+       so if the authoritative turn has arrived, local motion yields at once.
+       A Classic engine starts that clock while the cards are still flying, so
+       yielding there showed the first player to act their hand mid-deal. Dan
+       2026-12-21: the hero's cards appear only after the deal is completed.
+       Classic cards and controls therefore arrive together when the flight
+       lands, or at beginDealHold's ceiling. */
+    if (dealInFlight && liveLightningDecision) {
+      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+      setDealAnimationKey(0);
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
+  }, [liveLightningDecision, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -15042,13 +15080,12 @@ function LiveTablePage({
         if (
           heroDealSoundHandRef.current !== dealtHandNumber &&
           lightningHoldsHeroDealSound({
-            lightningRoom: !!lightningRoomRef.current,
             hand: dealtHandNumber,
             presentedHand: lastDealPresentationHandRef.current,
             settledHand: dealSettledHandRef.current,
           })
         ) {
-          // LIGHTNING TRANSITION, PHASE 3: owed once, played when the deal lands.
+          // Owed once, played when the deal lands and the cards appear.
           heroDealSoundHandRef.current = dealtHandNumber;
           heldHeroDealSoundRef.current = dealtHandNumber;
         } else if (
@@ -30390,7 +30427,13 @@ function LiveTablePage({
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
        keyboard player's own HUD stats under-counted every hand. A fold folds,
        with or without a free check (Dan 2026-09-04). */
-    onFold: () => void handleActionPanelAction('fold'),
+    onFold: () => {
+      if (lightningRoom && canCheckRightNow()) {
+        setFoldIntent((n) => n + 1);
+        return;
+      }
+      void handleActionPanelAction('fold');
+    },
     onCallCheck: () => {
       // Bible V8: Check is legal when currentBet <= hero's current bet.
       //
@@ -32351,9 +32394,44 @@ function LiveTablePage({
     ]
   );
 
+  const lightningMySessions = useLightningMySessions(
+    lightningRoom?.clusterId ?? null,
+    Boolean(lightningRoom && !lightningRoomClosed)
+  );
+  const lightningCanAddAnotherTable = useMemo(() => {
+    const rows = lightningMySessions.rows;
+    if (!rows) return true;
+    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
+    return rows.length < limit;
+  }, [lightningMySessions.rows]);
+
+  const handleOpenSiblingLightningPool = useCallback(
+    (gameId: string) => {
+      const path = lightningJoinRoute(gameId);
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
+      if (!opened && !embeddedTableId) {
+        navigate(path);
+      }
+    },
+    [embeddedTableId, navigate]
+  );
+
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
+        {lightningRoom && !lightningRoomClosed && tableId ? (
+          <LightningInPoolHud
+            clusterId={lightningRoom.clusterId}
+            poolSessionId={tableId}
+            clubId={lightningRoom.meta?.clubId ?? null}
+            handCountRefreshKey={tableState.handNumber ?? 0}
+            autoTopUpEnabled={isAutoRebuyEnabled}
+            onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
+            onOpenSiblingPool={handleOpenSiblingLightningPool}
+            canAddAnotherTable={lightningCanAddAnotherTable}
+          />
+        ) : null}
         {!tableState.isTournament &&
           tableState.clusterId &&
           !anchorLightningClusterId &&
@@ -32376,9 +32454,16 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
+      handleOpenSiblingLightningPool,
+      isAutoRebuyEnabled,
+      lightningCanAddAnotherTable,
       lightningRoom,
+      lightningRoomClosed,
       seatChangeEnabled,
+      setIsAutoRebuyEnabled,
+      tableId,
       tableState.clusterId,
+      tableState.handNumber,
       tableState.isTournament,
     ]
   );
@@ -32754,7 +32839,7 @@ function LiveTablePage({
                     !lightningObserver &&
                     !lightningRoomClosed &&
                     !heroIsSittingOut &&
-                    !lightningHold
+                    lightningHold !== 'ending'
                   }
                 />
                 <LightningEndingNotice clusterId={lightningRoom.clusterId} />
@@ -34244,7 +34329,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
                       ? heroHandStrength
                       : null
                   }
@@ -34466,8 +34551,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  isDealing={isSeatDealing}
-                  dealPending={lightningDealPending}
+                  /* Dan 2026-12-21: the hero's cards appear only once the
+                     deal is completed, on every table. The seat slide-in runs
+                     from the first card out, so it is for the other seats. */
+                  isDealing={isSeatDealing && !displayPlayer?.isHero}
+                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
@@ -34649,7 +34737,16 @@ function LiveTablePage({
         {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
           <LightningEndedNotice
             eyebrow="Lightning"
-            text={lightningSessionEndText(lightningSessionEnd.ended)}
+            text={
+              lightningSessionEnd.handoffHint
+                ? `${lightningSessionEndText(lightningSessionEnd.ended)} ${lightningSessionEnd.handoffHint.hint}`
+                : lightningSessionEndText(lightningSessionEnd.ended)
+            }
+            ctaLabel={
+              !lightningSessionEnd.ended.seatTableId && lightningSessionEnd.handoffHint
+                ? lightningSessionEnd.handoffHint.ctaLabel
+                : undefined
+            }
             session={
               tableId
                 ? {
@@ -35722,6 +35819,9 @@ function LiveTablePage({
                            flipped, persisted nothing anyone read, and snapped
                            back on reopen. */
                         showBetSizePresets={userSettings.showBetSizePresets}
+                        confirmFreeCheckFold={!!lightningRoom}
+                        foldIntent={foldIntent}
+                        actionTurnKey={`${tableState.handNumber ?? 0}:${tableState.boardStage ?? ''}`}
                       />
                     </>
                   );
@@ -35831,6 +35931,7 @@ function LiveTablePage({
                   isMyTurn={false}
                   preAction={preAction}
                   handlerRef={handlePreActionChangeRef}
+                  lightningFastFold={!!lightningRoom}
                   onPreActionChange={(next) => {
                     // The shared handler queues a priced preflop Fold until
                     // its turn; postflop Lightning Fold releases immediately.

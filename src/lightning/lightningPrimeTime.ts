@@ -18,24 +18,32 @@ export interface PrimeTimeGame {
   label: string;
   players: number;
   liveTables: number;
+  handsToday?: number;
+  handsPerHour?: number;
+  medianWaitMs?: number | null;
 }
 
 export interface PrimeTimeState {
   inWindow: boolean;
   games: PrimeTimeGame[];
+  totalHandsToday: number;
   endsAtMs: number | null;
   nextStartsAtMs: number | null;
   alerts: boolean;
   eveningAlerts: boolean;
+  /** True only when parsed from an actual RPC response (false for fallback/error PRIME_TIME_CLOSED). */
+  loaded?: boolean;
 }
 
 export const PRIME_TIME_CLOSED: PrimeTimeState = {
   inWindow: false,
   games: [],
+  totalHandsToday: 0,
   endsAtMs: null,
   nextStartsAtMs: null,
   alerts: false,
   eveningAlerts: false,
+  loaded: false,
 };
 
 /** While the window is open the counts are re-read every minute. */
@@ -70,16 +78,31 @@ export function parsePrimeTimeState(raw: unknown): PrimeTimeState {
       if (typeof row.game_id !== 'string' || row.game_id === '') continue;
       if (typeof row.label !== 'string' || row.label.trim() === '') continue;
       if (players === null || liveTables === null) continue;
-      games.push({ gameId: row.game_id, label: row.label.trim(), players, liveTables });
+      const handsToday = toCount(row.hands_today);
+      const handsPerHour = toCount(row.hands_per_hour);
+      const medianWaitMs = toCount(row.median_wait_ms);
+      games.push({
+        gameId: row.game_id,
+        label: row.label.trim(),
+        players,
+        liveTables,
+        ...(handsToday !== null ? { handsToday } : {}),
+        ...(handsPerHour !== null ? { handsPerHour } : {}),
+        ...(medianWaitMs !== null ? { medianWaitMs } : {}),
+      });
     }
   }
+  const totalHandsToday =
+    toCount(r.total_hands_today) ?? games.reduce((sum, g) => sum + (g.handsToday ?? 0), 0);
   return {
     inWindow: r.in_window === true,
     games,
+    totalHandsToday,
     endsAtMs: toMs(r.ends_at),
     nextStartsAtMs: toMs(r.next_starts_at),
     alerts: r.alerts === true,
     eveningAlerts: r.evening_alerts === true,
+    loaded: true,
   };
 }
 
@@ -123,6 +146,19 @@ export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
 }
 
+/** Optional live speed badge: "600 Hands/Hr · 1s Wait" (honest: empty when unmeasured). */
+export function primeTimeSpeedLine(game: PrimeTimeGame): string | null {
+  const parts: string[] = [];
+  if (typeof game.handsPerHour === 'number' && game.handsPerHour >= 60) {
+    parts.push(`${game.handsPerHour.toLocaleString('en-US')} Hands/Hr`);
+  }
+  if (typeof game.medianWaitMs === 'number' && game.medianWaitMs > 0) {
+    const secs = Math.max(1, Math.round(game.medianWaitMs / 1000));
+    parts.push(`${secs}s Wait`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 const CLUB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** fn_lightning_prime_time_lobby takes p_club_id uuid; raw slugs always 22P02. */
@@ -150,6 +186,37 @@ export async function fetchLightningPrimeTime(clubId: string): Promise<PrimeTime
     return PRIME_TIME_CLOSED;
   }
   return parsePrimeTimeState(data);
+}
+
+/**
+ * Probe all valid club UUIDs in order until one belongs to a union with live
+ * or scheduled Lightning Prime Time (fixes HomePage missing Midway Union when
+ * a non-Lightning club sorts first).
+ */
+export async function fetchLightningPrimeTimeForClubs(
+  clubIds: readonly (string | null | undefined)[]
+): Promise<PrimeTimeState> {
+  const uniqueIds: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of clubIds) {
+    const resolved = resolveLightningClubUuid(raw);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      uniqueIds.push(resolved);
+    }
+  }
+  if (uniqueIds.length === 0) return PRIME_TIME_CLOSED;
+  let fallback: PrimeTimeState = PRIME_TIME_CLOSED;
+  for (const id of uniqueIds) {
+    const state = await fetchLightningPrimeTime(id);
+    if (state.inWindow && state.games.length > 0) return state;
+    if (state.nextStartsAtMs !== null && fallback.nextStartsAtMs === null) {
+      fallback = state;
+    } else if (state.loaded && !fallback.loaded) {
+      fallback = state;
+    }
+  }
+  return fallback;
 }
 
 export async function setLightningPrimeTimeAlerts(enabled: boolean): Promise<boolean | null> {

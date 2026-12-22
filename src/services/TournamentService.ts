@@ -2166,6 +2166,7 @@ class TournamentService {
         announceTicketsChanged();
       }
       announceDiamondRefund(result);
+      masterBus.emit('TOURNAMENT_UNREGISTERED', { tournamentId, userId });
       return result;
     });
   }

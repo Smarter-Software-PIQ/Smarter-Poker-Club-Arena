@@ -36,7 +36,7 @@
 #      valuation;
 #   5. the bounty events of the job's tournament hands (--tournaments), for --bounty-asof.
 #   (3b) the live decision records of the job hands: `ov` is pinned into each node, `or` is checked against the replay.
-# The replay reads, for each decision, the deciding Horse's own observer view (--observer-memory: the memory the live
+# The replay reads, for each decision, the deciding Horse's own observer view (the replay's default arm: the memory the live
 # worker decides in), not one memory of every people hand (inputs24, 2026-12-21: that memory held 12x to 54x the hands
 # the live decision held). The valuation first runs the SELF-CHECK: the arm that equals production replays every job
 # node and its actions are compared with the live ones; a replay that does not reproduce its own live arm gives
@@ -91,7 +91,7 @@ R=$OUT/replay; mkdir -p $R/hist $R/betread $R/ext $R/out $R/tmp $OUT/full
 # also leaves this mark, and the run then ends 76 whatever the failing step's own code was.
 export GUARD_DB_UNREACHABLE_MARK=$R/database-unreachable; rm -f "$GUARD_DB_UNREACHABLE_MARK"
 trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACHABLE: $(cat "$GUARD_DB_UNREACHABLE_MARK"). Nothing was judged; run again when the database answers." >&2; exit 76; fi; exit $rc' EXIT
-[ -n "$CACHE" ] && mkdir -p $CACHE/hist $CACHE/betread
+[ -n "$CACHE" ] && mkdir -p $CACHE/hist-whole $CACHE/betread-whole
 # an empty answer is an answer (a week with no hand): grep's exit 1 on no line must not end the run under pipefail; a
 # failed read still does (pipefail keeps psql's own code, and the bounded reader's mark makes it 76)
 q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | { grep -v '^SET$' || true; }; }
@@ -102,6 +102,9 @@ e = d.datetime.now(d.timezone.utc).date()
 print(' '.join(str(s + d.timedelta(n)) for n in range((e - s).days + 1)))
 PY
 }
+# --cache keeps a UTC day only once it is over (replayaudit24, 2026-12-21): a day written while it was still running was
+# read back later as the whole day (the lane's caches held 299 of the 1,290 people hands of Dec 17). The folders are named
+# *-whole so a cache written before this rule is never read.
 TODAY=$(date -u +%Y-%m-%d); YDAY=$(python3 -c "import datetime as d;print(d.datetime.now(d.timezone.utc).date()-d.timedelta(1))")
 # the games the option can touch: omaha/plo options replay PLO hands, holdem options NLH, others all
 case "$OPTION" in
@@ -116,6 +119,10 @@ echo "option $OPTION since $SINCE mix-since ${MIX:-$SINCE} tournaments $TOURN bu
 
 # 1. switch rows, option forced off
 q "select coalesce(jsonb_agg(jsonb_build_object('option',option,'state',state) order by option),'[]') from ca_horse_style_switch" > $R/switch-live.json
+# the published runtime settings every live decision carries: the one game an omaha* option is confined to, the ten-hand
+# window's games, tuned constants (replayaudit24, 2026-12-21: without them the replay ran PLO5-only options in PLO4)
+q "select v.settings from ca_engine_runtime_settings_versions v join ca_engine_runtime_settings_active a on a.version = v.version" > $R/runtime-settings.json
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d,dict) and d, 'no published runtime settings'; print('runtime settings', len(d))" $R/runtime-settings.json
 # The ON options this option is declared to pre-empt (docs/horse-option-preemption.json, dead24 2026-12-21) are
 # forced off in the base arm too, and added back in the `fallback` arm (production without the option) and the `on`
 # arm (production): otherwise a pre-empted option makes the same decision in the off arm and the replay calls it
@@ -141,7 +148,7 @@ if [ -n "$PRE" ]; then ARMS="on=$OPTION+$PRE,fallback=$PRE"; else ARMS="on=$OPTI
 i=0
 for day in $(days "$SINCE" "$HDAYS"); do
   f=$(printf 'part%05d.jsonl.gz' $i); i=$((i+1))
-  if [ -n "$CACHE" ] && [ -s $CACHE/hist/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/hist/h-$day.jsonl.gz $R/hist/$f; continue; fi
+  if [ -n "$CACHE" ] && [ -s $CACHE/hist-whole/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/hist-whole/h-$day.jsonl.gz $R/hist/$f; continue; fi
   q "select row_to_json(t) from (select h.id, h.created_at, h.game_variant gv, h.table_id tid, h.hand_number hn, (h.tournament_id is not null) tourney,
    h.public_memory_domain pmd, h.big_blind bb, h.community_cards cc, h.showdown sd, jsonb_array_length(h.players) np,
    (select jsonb_agg(jsonb_build_object('seat',p->'seat','userId',p->>'userId')) from jsonb_array_elements(h.players) p) pl,
@@ -149,18 +156,18 @@ for day in $(days "$SINCE" "$HDAYS"); do
      from jsonb_array_elements(h.actions) with ordinality t(a,o)) act
    from hand_history h where h.has_human and h.game_variant in ('nlh','plo4','plo5','plo6')
     and h.created_at >= timestamptz '$day 00:00+00' and h.created_at < timestamptz '$day 00:00+00' + interval '1 day' order by h.created_at, h.id) t" | gzip > $R/hist/$f
-  [ -n "$CACHE" ] && cp $R/hist/$f $CACHE/hist/h-$day.jsonl.gz
+  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $R/hist/$f $CACHE/hist-whole/h-$day.jsonl.gz; fi
 done
 for day in $(days "$SINCE" "$HDAYS"); do
   g=$R/betread/p-$day.json
-  if [ -n "$CACHE" ] && [ -s $CACHE/betread/p-$day.json ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/betread/p-$day.json $g; continue; fi
-  q "select coalesce(jsonb_agg(x order by x->>'id'),'[]'::jsonb) from (select jsonb_build_object('id', h.id, 'gv', h.game_variant, 'cc', to_jsonb(h.community_cards),
+  if [ -n "$CACHE" ] && [ -s $CACHE/betread-whole/p-$day.json ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/betread-whole/p-$day.json $g; continue; fi
+  q "select coalesce(jsonb_agg(x order by x->>'id'),'[]'::jsonb) from (select jsonb_build_object('id', h.id, 'gv', h.game_variant, 'cc', to_jsonb(h.community_cards), 'cc2', h.community_cards2 is not null, 'bomb', h.bomb_pot is not null,
      'players', (select jsonb_agg(jsonb_build_object('seat',(p->>'seat')::int,'userId',p->>'userId')) from jsonb_array_elements(h.players) p),
      'shown', (select coalesce(jsonb_object_agg(s->>'user_id', h.hole_cards->(s->>'user_id')),'{}'::jsonb) from jsonb_array_elements(coalesce(h.showdown,'[]'::jsonb)) s where (s->>'mucked')::boolean is not true and h.hole_cards ? (s->>'user_id')),
      'actions', (select jsonb_agg(jsonb_build_object('seat',(a->>'seat')::int,'action',a->>'action','amount',a->'amount','stage',a->>'stage','origin',a->>'origin','dead',coalesce((a->>'dead')::boolean,false),'pot',a->'publicNode'->'pot','toCall',a->'publicNode'->'toCall') order by o) from jsonb_array_elements(h.actions) with ordinality t(a,o))) x
-     from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ('plo4','plo5','plo6')
+     from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ('plo4','plo5','plo6','nlh')
       and h.created_at >= timestamptz '$day 00:00+00' and h.created_at < timestamptz '$day 00:00+00' + interval '1 day') q" > $g
-  [ -n "$CACHE" ] && cp $g $CACHE/betread/p-$day.json
+  if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $g $CACHE/betread-whole/p-$day.json; fi
 done
 echo "history parts $i, bet-read days $(ls $R/betread | wc -l | tr -d ' ')"
 # the engine boots: the live bet-read record restarts at each (72 h rebuild), so the replayed one does too
@@ -210,18 +217,20 @@ q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg(jso
    from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
    where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
 echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"
-# 3c. the opponent HUD the live PLO4/PLO5 decisions carried (omahaOpponentLifetimeHud; inputs24, 2026-12-21): every
-#     PLO4/PLO5 cash hand of every person dealt into a job hand, all time, public projection only (seats, stacks, public
+# 3c. the opponent HUD the live PLO4/PLO5 and NLH decisions carried (omahaOpponentLifetimeHud; inputs24, 2026-12-21): every
+#     PLO4/PLO5/NLH cash hand of every person dealt into a job hand, all time, public projection only (seats, stacks, public
 #     actions with pot and price, who showed and the hand name: never a card), one part per 7 days from the first such
 #     hand, and the stored population rows ('*'). The replay installs the packet as of each decision (--hud-asof). A
-#     Horse opponent's profile is built from these hands only (his Horse-only hands are not pulled): the self-check
-#     reports what that leaves unreproduced. Without it the river decisions that carried a live packet disagreed with
-#     live 12-13% beyond their own draws (Dec 21) and every PLO river verdict was NOT JUDGEABLE.
+#     Horse opponent's profile would hold his hands with a person only: step 3d lays his stored one over it. Without it the river decisions that carried a live packet disagreed with
+#     live 12-13% beyond their own draws (Dec 21) and every PLO river verdict was NOT JUDGEABLE. NLH was left out on the
+#     word of a comment ("PLO4/PLO5 cash only") although the profile family exists: with it and the shown NLH bets, NLH
+#     river decisions facing a bet reproduce live (replayaudit24, Dec 21).
 mkdir -p $R/hud; rm -f $R/hud/part*.jsonl.gz
-HUDV="'plo4','plo5'"
-if [[ "$GV" == *plo4* || "$GV" == *plo5* ]]; then
-  PPL="select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl join profiles p on p.id::text = pl->>'userId'
-       where h.has_human and $TSQL and h.game_variant in ($HUDV) and h.created_at >= timestamptz '$SINCE' and not coalesce(p.is_horse, false)"
+HUDV="'plo4','plo5','nlh'"
+if [[ "$GV" == *plo4* || "$GV" == *plo5* || "$GV" == *nlh* ]]; then
+  # the people of the job, read once: as a subquery of every weekly read it made one week's read run for minutes
+  PPL=$(q "select coalesce(string_agg(quote_literal(u), ','), '''none''') from (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl join profiles p on p.id::text = pl->>'userId'
+       where h.has_human and $TSQL and h.game_variant in ($HUDV) and h.created_at >= timestamptz '$SINCE' and not coalesce(p.is_horse, false)) x")
   FIRST=$(q "select coalesce(to_char(min(h.created_at) at time zone 'UTC', 'YYYY-MM-DD'), '') from hand_history h where h.has_human and h.tournament_id is null
      and h.game_variant in ($HUDV) and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))")
   i=0
@@ -229,7 +238,7 @@ if [[ "$GV" == *plo4* || "$GV" == *plo5* ]]; then
     for wk in $(python3 -c "import datetime as d,sys
 s=d.date.fromisoformat(sys.argv[1]); e=d.datetime.now(d.timezone.utc).date()
 while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
-      q "with ppl as ($PPL) select row_to_json(t) from (select h.id, h.created_at, h.ended_at, h.game_variant, h.tournament_id, h.bomb_pot, h.community_cards,
+      q "select row_to_json(t) from (select h.id, h.created_at, h.ended_at, h.game_variant, h.tournament_id, h.bomb_pot, h.community_cards,
            h.community_cards2, h.community_cards3, h.big_blind,
            (select jsonb_agg(jsonb_build_object('seat', p->'seat', 'userId', p->>'userId', 'stack', p->'stack')) from jsonb_array_elements(h.players) p) players,
            (select jsonb_agg(jsonb_build_object('seat', a->'seat', 'userId', a->>'userId', 'action', a->>'action', 'amount', a->'amount', 'stage', a->>'stage', 'dead', a->'dead',
@@ -239,13 +248,29 @@ while s<=e: print(s); s+=d.timedelta(7)" "$FIRST"); do
            h.winners
          from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ($HUDV)
            and h.created_at >= timestamptz '$wk 00:00+00' and h.created_at < timestamptz '$wk 00:00+00' + interval '7 days'
-           and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in (select u from ppl))) t" | gzip > $R/hud/$(printf 'part%05d.jsonl.gz' $i)
+           and exists (select 1 from jsonb_array_elements(h.players) pl where pl->>'userId' in ($PPL))) t" | gzip > $R/hud/$(printf 'part%05d.jsonl.gz' $i)
       i=$((i+1))
     done
   fi
-  q "select coalesce(jsonb_object_agg(p.family, p.profile), '{}'::jsonb) from opponent_hud_profiles p where p.user_id = '*' and p.family in ('plo4', 'plo5')" > $R/hud-population.json
-  echo "HUD rows $(for f in $R/hud/part*.jsonl.gz; do [ -e "$f" ] && gzip -dc "$f"; done | wc -l | tr -d ' ') in $i parts (people of the job's PLO4/PLO5 hands, all time)"
+  q "select coalesce(jsonb_object_agg(p.family, p.profile), '{}'::jsonb) from opponent_hud_profiles p where p.user_id = '*' and p.family in ('plo4', 'plo5', 'nlh')" > $R/hud-population.json
+  echo "HUD rows $(for f in $R/hud/part*.jsonl.gz; do [ -e "$f" ] && gzip -dc "$f"; done | wc -l | tr -d ' ') in $i parts (people of the job's PLO4/PLO5/NLH hands, all time)"
 fi
+
+# 3d. what else a live decision holds (checkgap24, 2026-12-22; server/src/benchmark/ReplayLiveDecisionInputs.ts):
+#     the solver open-node store the worker loads at boot (a Hold'em Horse with the betting lead and nothing to call reads
+#     his check / bet mix from it), and the stored lifetime profiles of the Horses dealt into the job's hands (their
+#     profiles hold thousands of hands with no person in them, which 3c's rows lack). Without them the replay did not
+#     reproduce decisions with nothing to call, and no bluff or value bet could be judged.
+if [[ "$GV" == *nlh* ]]; then
+  q "select jsonb_agg(jsonb_build_object('street', street, 'game_family', game_family, 'position', position, 'depth_bucket', depth_bucket,
+       'texture_class', texture_class, 'facing', facing, 'hand_matrix', hand_matrix)) from gto_postflop_compact" | gzip > $R/solver-store.json.gz
+  echo "solver open-node cells $(gzip -dc $R/solver-store.json.gz | python3 -c "import json,sys; r=json.load(sys.stdin); assert r, 'empty solver store'; print(len(r))")"
+fi
+q "with ids as (select distinct pl->>'userId' u from hand_history h cross join lateral jsonb_array_elements(h.players) pl
+     where h.has_human and h.tournament_id is null and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')
+   select o.profile from opponent_hud_profiles o join ids on ids.u = o.user_id join profiles p on p.id::text = o.user_id
+   where p.is_horse and o.family in ('plo4', 'plo5', 'nlh')" | gzip > $R/hud-stored.jsonl.gz
+echo "stored HUD profiles $(gzip -dc $R/hud-stored.jsonl.gz | wc -l | tr -d ' ')"
 
 # 4. the full hands for the valuation, since --mix-since (one file per Chicago day)
 MS=${MIX:-$SINCE}
@@ -294,8 +319,9 @@ log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
 if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else BOUNTY=""; fi
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
-    --observer-memory --observer-boots $R/boots.json \
-    $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json" ) \
+    --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json \
+    $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) \
+    $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz" ) \
     $BOUNTY --seeds 1,7,42 \
     ${EVERY:+--betread-every-hand "$EVERY"} --arms "$ARMS" ) > $log 2>&1 &
 pid=$!
