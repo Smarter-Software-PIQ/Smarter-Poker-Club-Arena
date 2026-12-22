@@ -2033,9 +2033,9 @@ const COL_ACTIONS: ColumnDef = {
             className={`lt-act ${registered ? 'lt-act--done' : 'lt-act--primary'}`}
             data-act={registered ? 'view' : 'register'}
             onClick={run}
-            aria-label={`${registered ? 'Registered For' : 'Register For'} ${e.name}`}
+            aria-label={`${registered ? 'Registered For' : e.status === 'late_reg' ? 'Late Register For' : 'Register For'} ${e.name}`}
           >
-            {registered ? 'Registered' : 'Register'}
+            {registered ? 'Registered' : e.status === 'late_reg' ? 'Late Register' : 'Register'}
           </button>
         )}
         {closedToEntry && ctx.onViewTable && (
