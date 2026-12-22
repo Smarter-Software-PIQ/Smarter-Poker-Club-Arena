@@ -278,9 +278,19 @@ class TournamentEngine {
     }
   }
 
-  publish(hand: number, hero: HeroState, heroStack = 5000): void {
+  publish(hand: number, hero: HeroState, heroStack = 5000, heroToAct = false): void {
     this.seq += 1;
     this.state = snapshot(hand, hero, heroStack);
+    if (heroToAct) {
+      const at = Date.now();
+      Object.assign(this.state, {
+        current_player: PLAYER,
+        action_context: `hand-${hand}:preflop:hero`,
+        turn_start_time_ms: at,
+        turn_duration_ms: 30_000,
+        turn_deadline_ms: at + 30_000,
+      });
+    }
     this.all({ type: 'SNAPSHOT', tableId: TABLE, seq: this.seq, state: this.state });
   }
 }
@@ -902,3 +912,70 @@ test('a bust whose rebuy window has closed opens no offer and shows no cards', a
     engine.dispose();
   }
 });
+
+/* Dan 2026-12-21: "the hero's cards should not appear to them until after the
+   card dealing animation is completed." A regular table, every painted frame
+   recorded, in each order the engine's frames can arrive. The hero is first to
+   act and the turn lands mid-deal: that is what used to show the hand early. */
+for (const order of ['start first', 'snapshot first', 'cards first'] as const) {
+  test(`no painted frame shows the hero's hand before the deal completes (${order})`, async ({
+    page,
+  }) => {
+    test.skip(EXPECT_DEFECT, 'a different defect');
+    const fx: Fixture = {
+      rebuys: 0,
+      seats: [heroSeatRow(5000)],
+      eligibilityReads: 0,
+      hold: null,
+      holeCards: [],
+    };
+    const engine = await openTable(page, fx);
+    try {
+      await expectHolding(page, /king/, /queen/);
+      await page.evaluate(() => {
+        const log: { deal: boolean; hand: string[]; act: boolean; ghost: number }[] = [];
+        (window as any).dealFrames = log;
+        const seen = (el: Element) =>
+          (el as HTMLElement).checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const sample = () => {
+          const flight = document.querySelector('.arena-fx-pitch canvas, .deal-animation__card');
+          log.push({
+            deal: !!document.querySelector('.deal-animation'),
+            hand: Array.from(document.querySelectorAll('img'))
+              .filter((i) => /ace|three|\b3\b/i.test(i.alt) && seen(i))
+              .map((i) => i.alt),
+            act: Array.from(document.querySelectorAll('.action-panel--active button')).some(seen),
+            ghost: flight ? Number(getComputedStyle(flight).opacity) : 0,
+          });
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+
+      if (order === 'cards first') engine.deal(201, AFTER_REBUY);
+      if (order === 'snapshot first') engine.publish(201, 'playing');
+      engine.handStarted(201);
+      if (order !== 'snapshot first') engine.publish(201, 'playing');
+      if (order !== 'cards first') engine.deal(201, AFTER_REBUY);
+      await page.waitForTimeout(400);
+      engine.publish(201, 'playing', 5000, true);
+
+      await expectHolding(page, /ace/, /three|3/);
+      await expect(page.locator('.action-panel--active button:enabled').first()).toBeVisible();
+      const frames: { deal: boolean; hand: string[]; act: boolean; ghost: number }[] =
+        await page.evaluate(() => (window as any).dealFrames);
+      const first = frames.findIndex((f) => f.deal);
+      const last = frames.map((f) => f.deal).lastIndexOf(true);
+      expect(first, 'the deal was played').toBeGreaterThanOrEqual(0);
+      expect(last - first, 'for more than an instant').toBeGreaterThan(5);
+      const early = frames.slice(0, last + 1);
+      expect(early.filter((f) => f.hand.length)).toEqual([]);
+      expect(early.filter((f) => f.act)).toEqual([]);
+      expect(Math.max(...early.map((f) => f.ghost)), 'dealt cards stay ghostly').toBeLessThan(0.4);
+      const after = frames.slice(last + 1);
+      expect(after.some((f) => f.hand.length === 2 && f.act)).toBe(true);
+    } finally {
+      engine.dispose();
+    }
+  });
+}
