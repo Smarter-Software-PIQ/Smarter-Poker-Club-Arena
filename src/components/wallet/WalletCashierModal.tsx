@@ -2140,9 +2140,12 @@ export default function WalletCashierModal({
                   >
                     Claim From My Wallets
                   </button>
-                  <PromoPlayThroughHelp label="When Your Own Chips Can Be Claimed">
-                    <p>Your Personal Chips Can Be Claimed Back At Any Time.</p>
-                  </PromoPlayThroughHelp>
+                  <div className="promo-chip-rules">
+                    <span>Your Own Chips</span>
+                    <PromoPlayThroughHelp label="When Your Own Chips Can Be Claimed">
+                      <p>Your Personal Chips Can Be Claimed Back At Any Time.</p>
+                    </PromoPlayThroughHelp>
+                  </div>
                   {unconfirmed === 'undo' && (
                     <div className="cbc-warn" role="alert" ref={revealOnMount}>
                       That Claim Back Got No Answer And May Have Gone Through. Tapping It Again

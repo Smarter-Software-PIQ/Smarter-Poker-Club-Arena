@@ -1,6 +1,6 @@
 # Wallet Dialogs Hardening (2026-12-22)
 
-A read-through of every wallet dialog found ten client defects. Each was fixed on the line that caused it, with a test that was run against the old source and failed there. Unless another file is named, the tests are in `tests/components/wallet-dialogs-hardening.test.tsx`.
+A read-through of every wallet dialog found the client defects below. Each was fixed on the line that caused it, with a test that was run against the old source and failed there. Unless another file is named, the tests are in `tests/components/wallet-dialogs-hardening.test.tsx`.
 
 ## 1. A lost mint answer could burn the diamonds twice
 
@@ -60,3 +60,23 @@ A read-through of every wallet dialog found ten client defects. Each was fixed o
 
 - **Change:** the union send, Spin Reserve, diamond transfer and own-wallet claim notes sit behind the existing "?". Limits, refusals and money-outcome warnings stay on screen.
 - **Test:** "explanations stay behind the question mark" (the Spin Reserve note is not covered by a case).
+
+## 12. The union dashboard opened wallets on a balance nobody read
+
+- **Broke:** an unread wallet column or jackpot pool opened as 0, so the wallet refused every send. The BBJ Pool tile also printed that 0 as a balance.
+- **Why:** all six openers in `UnionDashboardPage` passed `value || 0` or `?? 0`, because the wallet did not accept "unknown" until fix 2.
+- **Change:** unread is passed as null at every opener, the BBJ Pool and Spins Treasury tiles print a dash for it, and a real zero stays 0. `CashierMyWallets` is the only other opener and already passes null (fix 2).
+- **Test:** `tests/a-wallet-row-opens-something-or-is-a-readout.test.tsx`, the two dashboard cases.
+
+## 13. Wallet rows that looked like buttons and did nothing
+
+- **Broke:** on the classic Cashier and Club Financials the Rake Treasury and Spins Treasury rows could be tapped and focused, and nothing happened.
+- **Why:** `DynamicWallet` wrapped every optional handler in an arrow, so a row always had one even when the page passed none.
+- **Change:** a row is a control only when the page passes its handler; otherwise it is a plain readout. Neither page has a matching view to open.
+- **Test:** the same file, the three row cases.
+
+## 14. Two question marks stood alone
+
+- **Broke:** 393px screenshots of fix 11 showed the "?" on the agent claim tab and the Send Diamonds form with no label beside it.
+- **Change:** both use the labelled line the Promo Chip Rules "?" already uses.
+- **Test:** the label checks in "explanations stay behind the question mark".

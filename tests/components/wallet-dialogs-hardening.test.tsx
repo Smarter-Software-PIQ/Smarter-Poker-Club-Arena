@@ -439,12 +439,18 @@ describe('explanations stay behind the question mark', () => {
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
     expect(await screen.findByText(/Can Be Claimed Back At Any Time/)).not.toBeVisible();
+    // A lone "?" says nothing about what it explains: it stands beside its label.
+    expect(
+      screen.getByLabelText('When Your Own Chips Can Be Claimed').closest('div')
+    ).toHaveTextContent(/^Your Own Chips/);
     // The money limit is not an explanation: it stays on screen.
     expect(screen.getByText(/Only Sends Made In The Last Ten Minutes/)).toBeVisible();
   });
   it('on the diamond transfer', () => {
     render(<DiamondWalletTransfer userId={USER} initiallyOpen onComplete={() => {}} />);
     expect(screen.getByText(/Send To An Accepted Friend/)).not.toBeVisible();
-    expect(screen.getByLabelText('Who Can Receive Diamonds')).toBeInTheDocument();
+    expect(screen.getByLabelText('Who Can Receive Diamonds').closest('div')).toHaveTextContent(
+      /^Accepted Friends Only/
+    );
   });
 });

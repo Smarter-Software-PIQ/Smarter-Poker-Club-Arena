@@ -1,6 +1,7 @@
 import './DiamondWalletModal.css';
 import { useEffect, useRef, useState } from 'react';
 import PromoPlayThroughHelp from './PromoPlayThroughHelp';
+import './PromoChipRulesHelp.css';
 import { supabase } from '../../lib/supabase';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { reportError } from '../../utils/errorReporter';
@@ -261,12 +262,15 @@ export default function DiamondWalletTransfer({
       </button>
       {open && (
         <>
-          <PromoPlayThroughHelp label="Who Can Receive Diamonds">
-            <p>
-              Send To An Accepted Friend. Game Custody And Purchased Refund Collateral Stay
-              Protected.
-            </p>
-          </PromoPlayThroughHelp>
+          <div className="promo-chip-rules">
+            <span>Accepted Friends Only</span>
+            <PromoPlayThroughHelp label="Who Can Receive Diamonds">
+              <p>
+                Send To An Accepted Friend. Game Custody And Purchased Refund Collateral Stay
+                Protected.
+              </p>
+            </PromoPlayThroughHelp>
+          </div>
           {confirmation ? (
             <div>
               <p>
