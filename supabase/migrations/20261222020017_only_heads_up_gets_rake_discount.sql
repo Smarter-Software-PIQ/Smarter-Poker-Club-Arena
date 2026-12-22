@@ -25,8 +25,11 @@
 --     `2 Dealt` and `3+ Dealt` with no 9-seat discount split.
 --
 -- Wrapped in a single transaction so DDL fires at most one schema-cache reload.
+-- @live-proof: (SELECT pg_get_expr(d.adbin, d.adrelid) = '1' FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = 'public.ca_rake_rules'::regclass AND a.attname = 'short_handed_cap_factor') AND NOT EXISTS (SELECT 1 FROM public.ca_rake_rules WHERE id = 1 AND short_handed_cap_factor IS DISTINCT FROM 1)
 
 BEGIN;
+
+SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE public.ca_rake_rules
   ALTER COLUMN short_handed_cap_factor SET DEFAULT 1;
