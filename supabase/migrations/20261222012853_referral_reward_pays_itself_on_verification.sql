@@ -554,9 +554,11 @@ BEGIN
 END
 $fn$;
 
-REVOKE ALL ON FUNCTION smarter_private.midway_referral_verdict(uuid), smarter_private.midway_referral_closed(uuid),
-  smarter_private.midway_referral_pay(uuid), smarter_private.midway_referral_settle_friend(uuid),
-  smarter_private.midway_referral_on_verified() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_verdict(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_closed(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_on_verified() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_referral(uuid, uuid), public.fn_ca_promo_referral_status(uuid),
   public.fn_club_promo_ready(uuid), public.fn_club_promo_offer_tap(uuid, text),
   public.fn_ca_promo_referral_owner(jsonb) FROM PUBLIC, anon;
