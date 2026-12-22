@@ -21,6 +21,33 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('a dispute is answered with what the server decided', () => {
+  const file = (amount: string) => {
+    render(<DisputeSubmitModal isOpen onClose={vi.fn()} clubId="fixture-club" />);
+    fireEvent.change(screen.getByLabelText('Disputed Amount (Chips)'), {
+      target: { value: amount },
+    });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Short Paid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Dispute' }));
+  };
+
+  it('shows the refusal itself, never "try again" over one that cannot succeed', async () => {
+    mocked.submit.mockRejectedValue(new Error('You already have an open dispute about this'));
+    file('10');
+    await waitFor(() =>
+      expect(mocked.error).toHaveBeenCalledWith('You already have an open dispute about this')
+    );
+  });
+
+  it('refuses a third decimal the ledger would round away', async () => {
+    file('10.555');
+    await waitFor(() =>
+      expect(mocked.error).toHaveBeenCalledWith('Enter An Amount In Whole Cents')
+    );
+    expect(mocked.submit).not.toHaveBeenCalled();
+  });
+});
+
 describe('Dispute dialog keyboard and pending-request behavior', () => {
   it('labels every field and lets an idle reader close with Escape', async () => {
     const onClose = vi.fn();
