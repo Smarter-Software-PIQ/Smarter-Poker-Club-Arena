@@ -536,6 +536,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           (this.handForHandPaused && this.holdBeforeNextHand)
         ) {
           this.setLoopPhase('parked_for_pause');
+          // Pre-warm the roster-independent hand number during a tournament balance
+          // move pause so the post-move deal skips a serial allocate RTT (~160 ms).
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.maintenancePaused &&
+            !this.terminalCloseoutPaused &&
+            !this.finalTableDealPaused &&
+            this.weeklyPayoutPauseOwners.size === 0
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           // 2026-09-04 (audit item 2): the last word on presence before the
           // process dies. Awaited, budgeted by the write itself (one upsert),
           // and never thrown - see persistPresenceForRestart.
@@ -1441,6 +1453,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               ? 'tournament_move_pause'
               : 'terminal_closeout_pause'
           );
+          if (
+            this.isTournamentTable() &&
+            this.tournamentMovePauseOwners.size > 0 &&
+            !this.terminalCloseoutPaused &&
+            !this.maintenancePaused
+          ) {
+            this.ensurePreparedHandNumber();
+          }
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           await this.awaitPauseGate();
           if (!this.running) break;

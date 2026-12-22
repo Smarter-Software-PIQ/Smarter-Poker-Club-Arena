@@ -23,6 +23,7 @@ import {
   primeTimeBannerGames,
   primeTimeCountLine,
   primeTimeOffHoursNextStart,
+  primeTimeSpeedLine,
   resolveLightningClubUuid,
   setLightningPrimeTimeAlerts,
   setLightningPrimeTimeEveningAlerts,
@@ -41,12 +42,14 @@ export interface LightningPrimeTimeBannerProps {
   clubId: string | null | undefined;
   onJoin: (gameId: string) => void;
   highlighted?: boolean;
+  compact?: boolean;
 }
 
 export function LightningPrimeTimeBanner({
   clubId,
   onJoin,
   highlighted = false,
+  compact = false,
 }: LightningPrimeTimeBannerProps) {
   const [state, setState] = useState<PrimeTimeState>(PRIME_TIME_CLOSED);
   const [, setTick] = useState(0);
@@ -135,7 +138,7 @@ export function LightningPrimeTimeBanner({
   );
 
   if (games.length === 0) {
-    if (offHoursNext === null) return null;
+    if (compact || offHoursNext === null) return null;
     const opensAt = CHICAGO_TIME.format(new Date(offHoursNext));
     return (
       <section
@@ -153,24 +156,29 @@ export function LightningPrimeTimeBanner({
   }
 
   const until = state.endsAtMs !== null ? CHICAGO_TIME.format(new Date(state.endsAtMs)) : '';
+  const handsTodayLabel =
+    state.totalHandsToday >= 100
+      ? `${state.totalHandsToday.toLocaleString('en-US')} Hands Today`
+      : '';
 
   return (
     <section
       ref={sectionRef}
-      className={`lightning-prime-banner${highlighted ? ' lightning-prime-banner--highlighted' : ''}`}
+      className={`lightning-prime-banner${compact ? ' lightning-prime-banner--compact' : ''}${highlighted ? ' lightning-prime-banner--highlighted' : ''}`}
       aria-label="Lightning Prime Time"
-      data-testid="lightning-prime-time-banner"
+      data-testid={compact ? 'lightning-prime-time-home-banner' : 'lightning-prime-time-banner'}
     >
       <p className="lightning-prime-banner__eyebrow sc-ink--blue">
         <span className="lightning-prime-banner__dot" aria-hidden="true">
           &bull;
         </span>
-        {`Lightning Prime Time Is Live${until ? ` Until ${until} Central` : ''}`}
+        {`Lightning Prime Time Is Live${until ? ` Until ${until} Central` : ''}${handsTodayLabel ? ` · ${handsTodayLabel}` : ''}`}
       </p>
       <ul className="lightning-prime-banner__games">
         {games.map((game) => {
           const label = titleCase(game.label);
           const count = primeTimeCountLine(game);
+          const speed = primeTimeSpeedLine(game);
           return (
             <li key={game.gameId}>
               <button
@@ -181,14 +189,16 @@ export function LightningPrimeTimeBanner({
                 onClick={() => onJoin(game.gameId)}
               >
                 <span className="lightning-prime-banner__label sc-ink--silver">{label}</span>
-                <span className="lightning-prime-banner__count sc-ink--muted">{count}</span>
+                <span className="lightning-prime-banner__count sc-ink--muted">
+                  {speed ? `${count} · ${speed}` : count}
+                </span>
                 <span className="lightning-prime-banner__cta sc-ink--white">Join</span>
               </button>
             </li>
           );
         })}
       </ul>
-      {alertControls}
+      {!compact ? alertControls : null}
     </section>
   );
 }

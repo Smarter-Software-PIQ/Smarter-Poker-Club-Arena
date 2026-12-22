@@ -292,11 +292,24 @@ export async function buyIntoLightning(
         /table_seats_table_id_seat_number_key/.test(errorText(outcome.error))
       )
         continue;
+      const errMsg = errorText(outcome.error);
+      if (
+        /lightning_pool_slot_one_open_per_player|lightning_reservation_one_active_per_player|already.*active.*pool|ALREADY_IN_POOL/i.test(
+          errMsg
+        )
+      ) {
+        return {
+          kind: 'rejected',
+          message:
+            'You Already Have An Active Seat In This Lightning Pool On Another Tab Or Device.',
+          code: 'ALREADY_SEATED_ELSEWHERE',
+        };
+      }
       return {
         kind: 'rejected',
         message:
           cashBuyInRefusalText(outcome.error) ??
-          (/^SEAT_RESERVED:/.test(errorText(outcome.error))
+          (/^SEAT_RESERVED:/.test(errMsg)
             ? 'That Seat Was Just Taken. Try Again.'
             : 'The Server Refused This Buy-In.'),
         code: lightningJoinReasonCode(outcome.error, 'BUYIN_REFUSED'),

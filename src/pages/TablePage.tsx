@@ -599,6 +599,7 @@ import LightningStartingNotice from '../components/table/LightningStartingNotice
 import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
+import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -32379,6 +32380,17 @@ function LiveTablePage({
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
+        {lightningRoom && tableId ? (
+          <LightningInPoolHud
+            clusterId={lightningRoom.clusterId}
+            poolSessionId={tableId}
+            clubId={lightningRoom.meta?.clubId ?? null}
+            handCountRefreshKey={tableState.handNumber ?? 0}
+            autoTopUpEnabled={isAutoRebuyEnabled}
+            onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
+            onOpenSiblingPool={(gameId) => navigate(lightningJoinRoute(gameId))}
+          />
+        ) : null}
         {!tableState.isTournament &&
           tableState.clusterId &&
           !anchorLightningClusterId &&
@@ -32401,9 +32413,14 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
+      isAutoRebuyEnabled,
       lightningRoom,
+      navigate,
       seatChangeEnabled,
+      setIsAutoRebuyEnabled,
+      tableId,
       tableState.clusterId,
+      tableState.handNumber,
       tableState.isTournament,
     ]
   );
@@ -34674,7 +34691,16 @@ function LiveTablePage({
         {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
           <LightningEndedNotice
             eyebrow="Lightning"
-            text={lightningSessionEndText(lightningSessionEnd.ended)}
+            text={
+              lightningSessionEnd.handoffHint
+                ? `${lightningSessionEndText(lightningSessionEnd.ended)} ${lightningSessionEnd.handoffHint.hint}`
+                : lightningSessionEndText(lightningSessionEnd.ended)
+            }
+            ctaLabel={
+              !lightningSessionEnd.ended.seatTableId && lightningSessionEnd.handoffHint
+                ? lightningSessionEnd.handoffHint.ctaLabel
+                : undefined
+            }
             session={
               tableId
                 ? {
@@ -35747,6 +35773,7 @@ function LiveTablePage({
                            flipped, persisted nothing anyone read, and snapped
                            back on reopen. */
                         showBetSizePresets={userSettings.showBetSizePresets}
+                        confirmFreeCheckFold={!!lightningRoom}
                       />
                     </>
                   );
@@ -35856,6 +35883,7 @@ function LiveTablePage({
                   isMyTurn={false}
                   preAction={preAction}
                   handlerRef={handlePreActionChangeRef}
+                  lightningFastFold={!!lightningRoom}
                   onPreActionChange={(next) => {
                     // The shared handler queues a priced preflop Fold until
                     // its turn; postflop Lightning Fold releases immediately.

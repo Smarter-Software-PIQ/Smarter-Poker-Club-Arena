@@ -22,6 +22,7 @@ export default function LightningEndedNotice({
   title = 'Session Results',
   pill = 'Ended',
   text = LIGHTNING_ENDED_TEXT,
+  ctaLabel = LIGHTNING_RETURN_LABEL,
 }: {
   onViewGame: () => void;
   /**
@@ -39,6 +40,7 @@ export default function LightningEndedNotice({
   title?: string;
   pill?: string;
   text?: string;
+  ctaLabel?: string;
 }) {
   return (
     <div className="lightning-ended" data-testid="lightning-ended" role="alert">
@@ -56,7 +58,7 @@ export default function LightningEndedNotice({
           data-testid="lightning-ended-view-game"
           onClick={onViewGame}
         >
-          {LIGHTNING_RETURN_LABEL}
+          {ctaLabel}
         </button>
         {session ? (
           <LightningSessionSummaryCard
