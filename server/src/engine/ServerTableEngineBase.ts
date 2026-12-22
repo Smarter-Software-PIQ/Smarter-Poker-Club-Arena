@@ -2894,6 +2894,11 @@ export abstract class ServerTableEngineBase {
   protected lastAcceptedHandEndedAtMs: number | null = null;
   protected lastHoldDeadlineMs: number | null = null;
 
+  /** Overridden by ServerTableEngineDealing to pre-warm load_seats on long showdown holds. */
+  protected scheduleShowdownLoadSeatsPrewarm(_totalMs: number): () => void {
+    return () => {};
+  }
+
   protected async awaitHandCompletionDisplay(totalMs: number): Promise<void> {
     // Multi-board and BBJ hold formulas do not contain this showdown-read
     // term. Their complete presentation must remain untouched.
@@ -2911,8 +2916,13 @@ export abstract class ServerTableEngineBase {
     const holdAnchorMs = handEndedAt !== null && handEndedAt <= enteredAt ? handEndedAt : enteredAt;
     const holdDeadlineMs = holdAnchorMs + targetHoldMs;
     this.lastHoldDeadlineMs = holdDeadlineMs;
-    // Not before its deadline: one timer can wake 1-2 ms short of it.
-    await this.sleepUntil(holdDeadlineMs);
+    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(targetHoldMs);
+    try {
+      // Not before its deadline: one timer can wake 1-2 ms short of it.
+      await this.sleepUntil(holdDeadlineMs);
+    } finally {
+      cancelPrewarm();
+    }
   }
 
   /**
@@ -4121,6 +4131,23 @@ export abstract class ServerTableEngineBase {
   // Phase 1.2: playerTurnTimer deleted — DeadlineScheduler via PreciseActionTimer is sole timer authority.
   protected playerTurnStartTime: number = 0;
   protected playerTurnDuration: number = 0;
+
+  /** When the client's deal of the current hand has finished (HAND_START). */
+  protected dealShownAtMs: number = 0;
+
+  /**
+   * THE DEAL NEVER EATS THE FIRST CLOCK (Dan 2026-12-21). Every client hides
+   * the hero's cards and controls until the deal has completed, and this
+   * engine opens the first turn while the cards are still flying (Dan
+   * 2026-09-07: no dead air at the top of a hand). So that turn is given the
+   * rest of the deal on top of its clock: the pace does not change and the
+   * full clock is left when the cards appear. Zero on every later turn, and
+   * the same for every seat, horse or human (CLAUDE.md 10.5).
+   */
+  protected unshownDealMs(): number {
+    // `|| 0` because test doubles of the engine predate the stamp.
+    return Math.max(0, (this.dealShownAtMs || 0) - Date.now());
+  }
   protected timeBankActivatedThisTurn: boolean = false;
   /**
    * WHICH TURN THE ARMED CLOCK BELONGS TO (2026-11-05).
