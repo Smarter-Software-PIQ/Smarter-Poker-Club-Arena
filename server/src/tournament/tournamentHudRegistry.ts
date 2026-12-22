@@ -43,6 +43,8 @@ export interface TournamentHudWireSnapshot {
   tables_finishing?: number | null;
   is_clock_paused?: boolean;
   players_remaining?: number;
+  /** players_remaining is the recorded field (recordedHudField.ts), not a count of chairs. */
+  players_recorded?: boolean;
   average_stack?: number;
   prize_pool?: number;
   prize_pool_finalized?: boolean;
@@ -178,7 +180,10 @@ export function normalizeTournamentHudWireSnapshot(
   if (typeof input.is_clock_paused === 'boolean') out.is_clock_paused = input.is_clock_paused;
 
   const playersRemaining = finiteNonNegativeInt(input.players_remaining);
-  if (playersRemaining !== undefined) out.players_remaining = playersRemaining;
+  if (playersRemaining !== undefined) {
+    out.players_remaining = playersRemaining;
+    if (input.players_recorded === true) out.players_recorded = true;
+  }
 
   const averageStack = finiteNonNegativeInt(input.average_stack);
   if (averageStack !== undefined) out.average_stack = averageStack;
@@ -238,6 +243,7 @@ export function areTournamentHudWireSnapshotsEqual(
     a.tables_finishing === b.tables_finishing &&
     a.is_clock_paused === b.is_clock_paused &&
     a.players_remaining === b.players_remaining &&
+    a.players_recorded === b.players_recorded &&
     a.average_stack === b.average_stack &&
     a.prize_pool === b.prize_pool &&
     a.prize_pool_finalized === b.prize_pool_finalized &&
