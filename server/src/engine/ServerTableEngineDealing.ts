@@ -2460,7 +2460,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           await this.sleep(remaining - lead);
         }
       }
-      this.setLoopPhase('dealing');
+      this.setLoopPhase?.('dealing');
       return;
     }
     const startBlindRead = (): void => this.startRestBlindRead();
@@ -4189,14 +4189,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         return;
       }
       if (!this.isTournamentTable()) this.retireHandNumberWithForeignManifest(players);
-      this.setLoopPhase('deal_allocate');
+      this.setLoopPhase?.('deal_allocate');
       this.cashBreachSpan?.enter('deal_allocate');
       try {
         this.handCount = this.takePreparedHandNumber() ?? (await this.allocateGlobalHandNumber());
         await this.reserveF06Hand(this.handCount);
       } finally {
         if (this.loopPhase === 'deal_allocate') {
-          this.setLoopPhase('dealing');
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
         }
       }
@@ -5314,14 +5314,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               is_horse: original.is_horse === true,
             };
           });
-          this.setLoopPhase('deal_manifest');
+          this.setLoopPhase?.('deal_manifest');
           this.cashBreachSpan?.enter('deal_manifest');
           const manifestId = await this.takePreparedCashHandManifest(
             handNumber,
             originalParticipants,
             fundingLease.generation
           );
-          this.setLoopPhase('dealing');
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
           this.currentHandSeatGenerations = bindCashHandManifest(
             this.currentHandSeatGenerations,
@@ -5330,7 +5330,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           );
         } catch (error) {
           if (this.loopPhase === 'deal_manifest') {
-            this.setLoopPhase('dealing');
+            this.setLoopPhase?.('dealing');
             this.cashBreachSpan?.enter('dealing');
           }
           reportError(error, 'Accounting.original_cash_manifest');
@@ -5524,30 +5524,26 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const preferenceIds = hcPlayers
         .filter((p) => !this.timeBankEngine.hasAutoActivatePreference(this.tableId, p.user_id))
         .map((p) => p.user_id);
-      this.setLoopPhase('deal_time_bank_reads');
+      this.setLoopPhase?.('deal_time_bank_reads');
       this.cashBreachSpan?.enter('deal_time_bank_reads');
-      let tbExtras: Awaited<ReturnType<ServerTableEngineBase['fetchTimeBankExtras']>>;
-      let autoPreferences: Map<string, boolean>;
-      try {
-        [tbExtras, autoPreferences] = await Promise.all([
-          this.takePreparedTimeBankExtras
-            ? this.takePreparedTimeBankExtras(tbNewPlayers.map((p) => p.user_id))
-            : this.fetchTimeBankExtras(tbNewPlayers.map((p) => p.user_id)),
-          this.takePreparedAutoTimeBankPreferences
-            ? this.takePreparedAutoTimeBankPreferences(preferenceIds)
-            : readAutoTimeBankPreferences(preferenceIds).catch((error) => {
-                reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
-                // Do not spend a paid bank on an unreadable opt-out. The player's
-                // next foreground heartbeat supplies the actual choice.
-                return new Map(preferenceIds.map((id) => [id, false]));
-              }),
-        ]);
-      } finally {
+      const [tbExtras, autoPreferences] = await Promise.all([
+        this.takePreparedTimeBankExtras
+          ? this.takePreparedTimeBankExtras(tbNewPlayers.map((p) => p.user_id))
+          : this.fetchTimeBankExtras(tbNewPlayers.map((p) => p.user_id)),
+        this.takePreparedAutoTimeBankPreferences
+          ? this.takePreparedAutoTimeBankPreferences(preferenceIds)
+          : readAutoTimeBankPreferences(preferenceIds).catch((error) => {
+              reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
+              // Do not spend a paid bank on an unreadable opt-out. The player's
+              // next foreground heartbeat supplies the actual choice.
+              return new Map(preferenceIds.map((id) => [id, false]));
+            }),
+      ]).finally(() => {
         if (this.loopPhase === 'deal_time_bank_reads') {
-          this.setLoopPhase('dealing');
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
         }
-      }
+      });
       /**
        * THE ENGINE MAY HAVE BEEN TORN DOWN DURING THAT AWAIT (2026-09-06).
        *
@@ -6076,7 +6072,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ...(attempt.preparedPositions && { preparedPositions: attempt.preparedPositions }),
         },
       };
-      this.setLoopPhase('deal_retain_original');
+      this.setLoopPhase?.('deal_retain_original');
       this.cashBreachSpan?.enter('deal_retain_original');
       try {
         await this.retainOriginalBatch(
@@ -6128,7 +6124,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         throw error;
       } finally {
         if (this.loopPhase === 'deal_retain_original') {
-          this.setLoopPhase('dealing');
+          this.setLoopPhase?.('dealing');
           this.cashBreachSpan?.enter('dealing');
         }
       }
@@ -6231,15 +6227,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             this.gapSawIdle = true;
             if (this.cashBreachSpan) {
               const exclusion =
-                this.nextHandBreachExclusion(this.cashBreachSpan.mode, 'parked_for_pause') ??
+                this.nextHandBreachExclusion?.(this.cashBreachSpan.mode, 'parked_for_pause') ??
                 'hand_for_hand';
               this.cashBreachSpan.exclude(exclusion);
             }
-            this.setLoopPhase('parked_for_pause');
+            this.setLoopPhase?.('parked_for_pause');
             try {
               await this.awaitPauseGate();
             } finally {
-              this.setLoopPhase('dealing');
+              this.setLoopPhase?.('dealing');
             }
             if (!this.running || !this.isCurrentEngine() || !this.lifecycleCanMutate()) return;
             continue;
@@ -6503,14 +6499,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             (batch, controllerMeta) => {
               const trackRetainStart = !recovered && batch.sequence === 1;
               if (trackRetainStart) {
-                this.setLoopPhase('deal_retain_start');
+                this.setLoopPhase?.('deal_retain_start');
                 this.cashBreachSpan?.enter('deal_retain_start');
               }
               const persistStartMs = performance.now();
               return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
                 () => {
                   if (trackRetainStart && this.loopPhase === 'deal_retain_start') {
-                    this.setLoopPhase('dealing');
+                    this.setLoopPhase?.('dealing');
                     this.cashBreachSpan?.enter('dealing');
                   }
                   const persistDurationMs = Math.max(
@@ -6578,7 +6574,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             finishRestBeforeFirstDispatch
               ? async () => {
                   await this.awaitNextHandRest();
-                  this.setLoopPhase('dealing');
+                  this.setLoopPhase?.('dealing');
                   this.handPreparedUnderTheRest = false;
                   if (!this.handContinuation) {
                     this.snapshotDirty = true;

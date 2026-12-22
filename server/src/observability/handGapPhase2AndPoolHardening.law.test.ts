@@ -1188,10 +1188,10 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
         'deal_retain_original',
         'deal_retain_start',
       ]) {
-        expect(dealingSrc).toContain(`this.setLoopPhase('${stage}');`);
+        expect(dealingSrc).toMatch(new RegExp(`this\\.setLoopPhase(?:\\?\\.)?\\('${stage}'\\);`));
       }
       expect(dealingSrc).toMatch(
-        /finishRestBeforeFirstDispatch\s*\?\s*async\s*\(\)\s*=>\s*\{\s*await this\.awaitNextHandRest\(\);\s*this\.setLoopPhase\('dealing'\);/
+        /finishRestBeforeFirstDispatch\s*\?\s*async\s*\(\)\s*=>\s*\{\s*await this\.awaitNextHandRest\(\);\s*this\.setLoopPhase(?:\?\.)?\('dealing'\);/
       );
     });
 
@@ -1232,7 +1232,7 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
       );
       expect(dealingSrc).toContain('this.cashBreachSpan.exclude(exclusion);');
       expect(dealingSrc).toMatch(
-        /this\.setLoopPhase\('parked_for_pause'\);\s*try\s*\{\s*await this\.awaitPauseGate\(\);\s*\}\s*finally\s*\{\s*this\.setLoopPhase\('dealing'\);\s*\}/
+        /this\.setLoopPhase(?:\?\.)?\('parked_for_pause'\);\s*try\s*\{\s*await this\.awaitPauseGate\(\);\s*\}\s*finally\s*\{\s*this\.setLoopPhase(?:\?\.)?\('dealing'\);\s*\}/
       );
     });
 
