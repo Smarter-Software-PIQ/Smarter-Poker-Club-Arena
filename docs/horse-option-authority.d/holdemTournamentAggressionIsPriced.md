@@ -32,19 +32,19 @@ Arms: A `{ v57TournamentAggression: true, holdemTournamentAggressionIsPriced: tr
 
 ## Replay
 
-- Replay: NOT RUN as a grade (no bars, no audited-decision score). A read-only replay on hands already seen was run on 2026-12-22 and says the option must not be graded as it stands.
+- Replay: NOT RUN (never graded on the committed audited-decision scorer; the read-only replay of 2026-12-22 below says it must not be graded as it stands)
 
 ## Real-Hand Reading 2026-12-22 (not a grade)
 
-19,302 Horse decisions with nothing to call and 7,498 facing a bet, in NLH tournament hands with a person, Dec 1 to Dec 21 (lane worker trnagg24), per-Horse memory, the solver store loaded, twelve random streams a decision.
+19,302 Horse decisions with nothing to call and 7,498 facing a bet, in NLH tournament hands with a person, Dec 1 to Dec 21 (lane worker trnagg24), with what a live decision holds (per-Horse memory, the solver open-node store, the plan carried between streets, Horses' stored profiles; the inputs of #13971), twelve random streams a decision.
 
-- **It keeps the rolls.** `v57_barrel_intent_roll` is the plan for the NEXT street; the bet it is stamped on was decided by another draw (the c-bet, semi-bluff or pure-bluff roll), which this option leaves in place. Of 227 such bets into people that production rolls, 216 are still rolled with it on (36 with `horsePostflopValueIsPricedPerCaller`).
+- **It keeps the rolls.** `v57_barrel_intent_roll` is the plan for the NEXT street; the bet it is stamped on was decided elsewhere, and this option leaves that in place. Of 328 such bets into people in the week to Dec 21, 51 (all heads-up flops) were drawn from the solver store's bet frequency; the other 277 came from the brain's own c-bet, semi-bluff and pure-bluff rules, 185 of them by a roll. Of the 227 that production rolls, 216 are still rolled with it on (36 with `horsePostflopValueIsPricedPerCaller`).
 - **Its own betting bar still rises with opponents.** The price counts one caller's chips while the equity is against the whole field: turn, 0.6 pot behind, in position with the lead, it first bets at 0.350 equity heads-up and 0.445 three ways.
 - **It prices an all-in player as one who can fold.** 96 of the 119 multiway turn spots with one pair and at most 1.5 pots behind, a person live, had a player already all in. There it bets less than production (21% against 29%, change -7.9 +/- 2.8 points).
-- **Its barrels are not qualified.** Heads-up with no pair, the continuation price bets 83% of the turns and 91% of the rivers it reaches, with no blocker or range test; at the default priors it bets any two cards.
+- **Its barrels are not qualified.** Heads-up with no pair, the continuation price bets 85% of the turns and 93% of the rivers it reaches, with no blocker or range test; at the default priors it bets any two cards.
 - **Prize money is a multiplier.** `computeTournamentIcmLossMult` scales losses by a hand-set formula, and no call site passes the bounty discount.
 - **The league pass is on older code.** The low-stack price changed after it (2026-12-07, #12873), and the evidence folder named above is no longer on disk.
-- Chips: no gain shown. Where production itself draws, the option minus the live roll is +0.018 +/- 0.007 pot with a person live and -0.006 +/- 0.005 with Horses only.
+- Chips: no gain shown. Where production itself draws, the option minus the live roll is +0.018 +/- 0.007 pot with a person live and -0.007 +/- 0.005 with Horses only.
 
 It stays OFF. The successor is specified in `docs/horse-root-causes.d/a-multiway-low-stack-bet-kept-a-heads-up-bar.md`.
 
