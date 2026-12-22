@@ -15,6 +15,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { isClubStaff } from '../types/clubRoles';
 import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import {
   tournamentService,
   tournamentUnregisterSuccessText,
@@ -140,6 +141,7 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
 export default function TournamentPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
 
   useEffect(() => {
