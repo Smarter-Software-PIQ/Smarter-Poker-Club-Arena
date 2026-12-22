@@ -1194,7 +1194,7 @@ export async function logHandHistory(params: {
         committedActorIds.add(action.userId);
       }
     }
-    for (const player of params.players) {
+    for (const player of params.players ?? []) {
       if (typeof player?.userId === 'string' && player.userId.length > 0) {
         committedActorIds.add(player.userId);
       }

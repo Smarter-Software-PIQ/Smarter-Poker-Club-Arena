@@ -273,7 +273,7 @@ describe('Wave 5 engine CPU and cache coherency laws', () => {
       join(REPO_ROOT, 'server/src/services/supabase/handHistory.ts'),
       'utf8'
     );
-    expect(handHistorySrc).toContain('for (const player of params.players)');
+    expect(handHistorySrc).toContain('for (const player of params.players ?? [])');
 
     const lightningHostSrc = readFileSync(
       join(REPO_ROOT, 'server/src/lightning/LightningHandHost.ts'),

@@ -3143,14 +3143,36 @@ export class HorseFleetManager {
               }
               for (const m of memberPage.rows) arenaHorseIds.add(String(m.user_id));
             }
+            const rollPage =
+              allHorseProfiles.length > 0 && 'diamonds' in allHorseProfiles[0]!
+                ? {
+                    complete: horsePage.complete,
+                    rows: allHorseProfiles.map((h) => ({
+                      id: h.id,
+                      diamonds: h.diamonds ?? null,
+                    })),
+                  }
+                : await fetchAllRows<{ id: string; diamonds: number | string | null }>(
+                    (cursor, want) => {
+                      let q = supabase
+                        .from('profiles')
+                        .select('id, diamonds')
+                        .eq('is_horse', true)
+                        .order('id', { ascending: true })
+                        .limit(want);
+                      if (cursor) q = q.gt('id', cursor);
+                      return q;
+                    },
+                    {
+                      label: 'HorseFleet.diamondRolls',
+                      maxRows: 50_000,
+                      shouldContinue: readIsCurrent,
+                    }
+                  );
             if (!readIsCurrent()) return;
-            if (arenaMembersComplete) {
+            if (arenaMembersComplete && rollPage.complete) {
               const arena = diamondArenaId;
-              const diamondRows = allHorseProfiles.map((h) => ({
-                id: h.id,
-                diamonds: h.diamonds ?? null,
-              }));
-              for (const [horseId, roll] of arenaWalletsFor(diamondRows, arenaHorseIds)) {
+              for (const [horseId, roll] of arenaWalletsFor(rollPage.rows, arenaHorseIds)) {
                 if (!memberships.has(horseId)) memberships.set(horseId, new Set());
                 memberships.get(horseId)!.add(arena);
                 bankrolls.set(`${arena}:${horseId}`, roll);
@@ -3495,6 +3517,11 @@ export class HorseFleetManager {
       // the short-handed-human rescue path and reorders the whole seeding queue.
       // Reuse `allHorseProfiles` already loaded whole at the start of this cycle
       // (`horsePage.complete` verified above).
+      if (!horsePage.complete) {
+        beat.reason = 'horse_ids_incomplete';
+        console.warn('[HorseFleet] Seeding cycle SKIPPED - the horse id set came back incomplete.');
+        return;
+      }
       const horseIdSet = new Set(allHorseProfiles.map((h) => h.id));
       publishActiveHorseIds(horseIdSet);
       const hourUTC = new Date().getUTCHours();
