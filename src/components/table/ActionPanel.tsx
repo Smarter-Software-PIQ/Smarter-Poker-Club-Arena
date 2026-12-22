@@ -215,6 +215,8 @@ interface ActionPanelProps {
   heroStack?: number;
   /** Desktop table-fit eligibility (true on >= 769px desktop and 481..768px split-screen). */
   isDesktopEligible?: boolean;
+  /** Wave 2 Lightning guard: when true and Check is free, Fold prompts a 1-tap inline guard first. */
+  confirmFreeCheckFold?: boolean;
 }
 
 export const WHEEL_STEP_THRESHOLD_PX = 24;
@@ -624,6 +626,7 @@ function ActionPanelImpl({
   hotkeyLabels,
   heroStack,
   isDesktopEligible,
+  confirmFreeCheckFold = false,
 }: ActionPanelProps) {
   // Multi-table turn-switch anti-misclick guard (2026-12-11): arm only on
   // post-mount turn arrival or table focus transitions so single-table play
@@ -771,6 +774,12 @@ function ActionPanelImpl({
      The only path to an `allin` dispatch is a control that is already armed or
      a confirm button whose amount is already at the top. */
   const [allInArmed, setAllInArmed] = useState(false);
+  const [freeFoldPromptOpen, setFreeFoldPromptOpen] = useState(false);
+  useEffect(() => {
+    if (!isMyTurn || !canCheck || !confirmFreeCheckFold) {
+      setFreeFoldPromptOpen(false);
+    }
+  }, [isMyTurn, canCheck, confirmFreeCheckFold]);
   const allInArmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disarmAllIn = useCallback(() => {
     if (allInArmTimerRef.current) {
@@ -2020,6 +2029,42 @@ function ActionPanelImpl({
           Reconnecting To The Table, These Buttons May Be A Moment Behind
         </div>
       )}
+      {freeFoldPromptOpen && canCheck && confirmFreeCheckFold && (
+        <div
+          className="action-panel__free-fold-guard"
+          role="status"
+          aria-live="polite"
+          data-testid="free-check-fold-guard"
+        >
+          <span className="action-panel__free-fold-text">Check Is Free. Fold Anyway?</span>
+          <div className="action-panel__free-fold-actions">
+            <button
+              type="button"
+              className="action-panel__free-fold-btn action-panel__free-fold-btn--check"
+              data-testid="free-check-fold-check"
+              onClick={() => {
+                setFreeFoldPromptOpen(false);
+                haptic.light();
+                onAction('check');
+              }}
+            >
+              Check Free
+            </button>
+            <button
+              type="button"
+              className="action-panel__free-fold-btn action-panel__free-fold-btn--fold"
+              data-testid="free-check-fold-confirm"
+              onClick={() => {
+                setFreeFoldPromptOpen(false);
+                haptic.light();
+                onAction('fold');
+              }}
+            >
+              Fold Anyway
+            </button>
+          </div>
+        </div>
+      )}
       {/* ═══ THE ROW IS NOT CONDITIONAL. ═══════════════════════════════════
           AUDIT 2026-08-25. This was `{!isRaiseMode && (<div className="action-row">`,
           which quietly reverted Dan's 2026-08-25 item 5 — "these 3 action
@@ -2051,6 +2096,11 @@ function ActionPanelImpl({
           onClick={() => {
             if (isFocusGuarded()) return;
             haptic.light(); // FIX 183: Bible V8 §5.4 — fold = light haptic (was medium)
+            if (confirmFreeCheckFold && canCheck && !freeFoldPromptOpen) {
+              setFreeFoldPromptOpen(true);
+              return;
+            }
+            setFreeFoldPromptOpen(false);
             onAction('fold');
           }}
           disabled={!canFold}

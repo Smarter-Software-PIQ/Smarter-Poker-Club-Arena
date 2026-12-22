@@ -35,6 +35,8 @@ const ROOT = join(__dirname, '..');
 const NAME = '20261219193500_lightning_daily_half_one_ten_am_to_one_am.sql';
 const HARDENED_CONFIG_NAME = '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql';
 const HARDENED_STATE_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql';
+const WAVE2_STATE_NAME =
+  '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
 const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
 const CODE = MIGRATION.replace(/--[^\n]*/g, '');
 const SEEDED = JSON.parse(
@@ -74,7 +76,7 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(CODE).toContain('+ (ramp_minutes + taper_minutes) * 60 < 86400');
 
     const state = newestBody('fn_lightning_prime_time_state');
-    expect([NAME, HARDENED_STATE_NAME]).toContain(state.name);
+    expect([NAME, HARDENED_STATE_NAME, WAVE2_STATE_NAME]).toContain(state.name);
     expect(state.body).toContain('86400.0 - c.s_sec + c.e_sec');
     expect(state.body).toContain("'since_start_s'");
     expect(state.body).toContain("'in_ramp_s'");

@@ -18,11 +18,15 @@ export interface PrimeTimeGame {
   label: string;
   players: number;
   liveTables: number;
+  handsToday?: number;
+  handsPerHour?: number;
+  medianWaitMs?: number | null;
 }
 
 export interface PrimeTimeState {
   inWindow: boolean;
   games: PrimeTimeGame[];
+  totalHandsToday: number;
   endsAtMs: number | null;
   nextStartsAtMs: number | null;
   alerts: boolean;
@@ -32,6 +36,7 @@ export interface PrimeTimeState {
 export const PRIME_TIME_CLOSED: PrimeTimeState = {
   inWindow: false,
   games: [],
+  totalHandsToday: 0,
   endsAtMs: null,
   nextStartsAtMs: null,
   alerts: false,
@@ -70,12 +75,26 @@ export function parsePrimeTimeState(raw: unknown): PrimeTimeState {
       if (typeof row.game_id !== 'string' || row.game_id === '') continue;
       if (typeof row.label !== 'string' || row.label.trim() === '') continue;
       if (players === null || liveTables === null) continue;
-      games.push({ gameId: row.game_id, label: row.label.trim(), players, liveTables });
+      const handsToday = toCount(row.hands_today);
+      const handsPerHour = toCount(row.hands_per_hour);
+      const medianWaitMs = toCount(row.median_wait_ms);
+      games.push({
+        gameId: row.game_id,
+        label: row.label.trim(),
+        players,
+        liveTables,
+        ...(handsToday !== null ? { handsToday } : {}),
+        ...(handsPerHour !== null ? { handsPerHour } : {}),
+        ...(medianWaitMs !== null ? { medianWaitMs } : {}),
+      });
     }
   }
+  const totalHandsToday =
+    toCount(r.total_hands_today) ?? games.reduce((sum, g) => sum + (g.handsToday ?? 0), 0);
   return {
     inWindow: r.in_window === true,
     games,
+    totalHandsToday,
     endsAtMs: toMs(r.ends_at),
     nextStartsAtMs: toMs(r.next_starts_at),
     alerts: r.alerts === true,
@@ -121,6 +140,19 @@ export function nextPrimeTimePollMs(state: PrimeTimeState, nowMs: number): numbe
 /** "17 Playing On 3 Tables" */
 export function primeTimeCountLine(game: PrimeTimeGame): string {
   return `${game.players} Playing On ${game.liveTables} ${game.liveTables === 1 ? 'Table' : 'Tables'}`;
+}
+
+/** Optional live speed badge: "600 Hands/Hr · 1s Wait" (honest: empty when unmeasured). */
+export function primeTimeSpeedLine(game: PrimeTimeGame): string | null {
+  const parts: string[] = [];
+  if (typeof game.handsPerHour === 'number' && game.handsPerHour >= 60) {
+    parts.push(`${game.handsPerHour.toLocaleString('en-US')} Hands/Hr`);
+  }
+  if (typeof game.medianWaitMs === 'number' && game.medianWaitMs > 0) {
+    const secs = Math.max(1, Math.round(game.medianWaitMs / 1000));
+    parts.push(`${secs}s Wait`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 const CLUB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
