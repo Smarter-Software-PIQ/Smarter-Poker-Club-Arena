@@ -198,6 +198,10 @@ UPDATE public.ca_bankroll_challenge_entries e
 -- 4. POST-APPLY.
 DO $postcheck$
 BEGIN
+  IF md5(pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure))
+     IS DISTINCT FROM '985f51671af217306389ba3fb84063c7' THEN
+    RAISE EXCEPTION 'post-image mismatch: bankroll_challenge_has_chip_dumping';
+  END IF;
   IF position('AN_ORDINARY_POT_IS_NOT_CHIP_DUMPING_20261222' IN pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure)) = 0
      OR position('FROM public.ca_promo_integrity_cases' IN pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure)) > 0
      OR position('A_HORSE_IS_NO_ACCOMPLICE_20261218' IN pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure)) = 0 THEN
