@@ -101,7 +101,7 @@ import {
   countHandOptionReceipts,
   noteHandOptionReceiptPointers,
 } from './HorseHandOptionReceipts.js';
-import { noteHorseDecisionRecord } from './HorseDecisionRecord.js';
+import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -4468,6 +4468,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     let pendingHudReadInstants: unknown;
     // RECORD ONLY (2026-12-18): the decision-worker shard this turn's fence routes to (lane.ts). Never a decision input.
     let pendingWorkerShard: unknown;
+    // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
+    // Read from the snapshot's game state after the key is built; never a decision input.
+    let pendingOwnVpip: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4903,6 +4906,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       decisionPlayer.user_id,
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
+    pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -6350,6 +6354,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     optionReceipts: intendedApplied ? pendingOptionReceipts : undefined,
                     hudReadInstants: pendingHudReadInstants,
                     workerShard: pendingWorkerShard,
+                    ownVpip: pendingOwnVpip,
                   }
                 );
               const matchesUtilitySelection =

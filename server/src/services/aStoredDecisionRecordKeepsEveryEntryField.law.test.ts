@@ -114,6 +114,8 @@ function fullEntry(): HorseDecisionRecordEntry {
         [5, T0 - 60_000],
       ],
       workerShard: 3,
+      // the own-VPIP floor read (inputs24, 2026-12-21)
+      ownVpip: { h: 10, v: 30 },
     }
   );
   if (entry === null) throw new Error('fixture refused');
@@ -137,7 +139,7 @@ describe('a stored decision record keeps every entry field', () => {
     expect(new Set(HORSE_DECISION_RECORD_ENTRY_FIELDS).size).toBe(
       HORSE_DECISION_RECORD_ENTRY_FIELDS.length
     );
-    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi'])
+    for (const f of ['or', 'cs', 'gs', 'sk', 'w', 'hi', 'ov'])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
     expect(sorted(Object.keys(fullEntry()))).toEqual(sorted(HORSE_DECISION_RECORD_ENTRY_FIELDS));
   });
@@ -159,9 +161,11 @@ describe('a stored decision record keeps every entry field', () => {
       gs: 7,
       cs: ['As:operation_budget'],
       hi: [[3, -1]],
+      ov: { h: -1, v: 30 },
     } as unknown as HorseDecisionRecordEntry;
     const cleaned = horseDecisionRecordRow(HAND, META, [{ userId: 'h1', entry: junk }], ROSTER);
-    for (const f of ['w', 'gs', 'cs', 'hi']) expect(cleaned!.decisions[0]).not.toHaveProperty(f);
+    for (const f of ['w', 'gs', 'cs', 'hi', 'ov'])
+      expect(cleaned!.decisions[0]).not.toHaveProperty(f);
   });
 
   it('C: the exact JSON handed to the database carries every declared field', async () => {

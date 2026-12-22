@@ -7,7 +7,7 @@
  * sent the row whatever its size, so a hand whose records printed to more than 65,536 bytes was refused whole by the
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
- * functions can build prints to 3,539 bytes: 18 such decisions fit, 19 do not (production 2026-12-20: largest entry
+ * functions can build prints to 3,621 bytes (3,539 before `ov`, 2026-12-21): 18 such decisions fit, 19 do not (production 2026-12-20: largest entry
  * 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit hands
  * have no raise cap).
  *
@@ -112,6 +112,8 @@ function largestNode(ordinal: number) {
       .slice(0, HORSE_DECISION_HUD_READ_INSTANTS_MAX)
       .map((s) => [s, 8_640_000_000_000]),
     workerShard: HORSE_DECISION_WORKER_SHARD_MAX,
+    // the own-VPIP read at its longest (2026-12-21, inputs24): the pool form, every count at its cap
+    ownVpip: { f: 99.999, w: 1_000_000, h: 1_000_000, vh: 1_000_000, le: 1, ff: 1 },
   };
 }
 function largestEntry(ordinal: number): HorseDecisionRecordEntry {
@@ -188,6 +190,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       o: 4,
       op: 640,
       or: 215,
+      ov: 74,
       r: 98,
       rt: 1200,
       s: 2,
@@ -197,7 +200,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(3539);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(3621);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

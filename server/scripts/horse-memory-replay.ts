@@ -27,6 +27,14 @@
  * given keep a record that never restarted and the run line counts them. Export hands with no time in --history are
  * not learned. Record: docs/horse-root-causes.d/the-replayed-bet-read-record-never-restarted-with-the-engine.md
  *
+ * --observer-memory [--observer-boots <engine-boots.json>] (needs --history): every decision reads the deciding Horse's
+ * own observer view as the live worker does (src/benchmark/ReplayObserverMemory.ts): one memory per observer context,
+ * emptied at each engine boot given, preloaded with his last 64 context hands and learning his context hands after;
+ * the floor memory's per-opponent exploit rows laid over it and the hand in flight observed into it. Without it every
+ * Horse reads one memory of every history hand (meta.observer 'none'), which held 12x (people) to 54x (Horses) the
+ * hands the live decision held (Dec 21, decision record `or`). Every line carries inputs.or either way.
+ * Record: docs/horse-root-causes.d/the-replay-did-not-hold-what-the-live-worker-held.md
+ *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
  * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
@@ -59,7 +67,12 @@
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
+import {
+  AsOfOpponentMemory,
+  historyHandOf,
+  type HistoryHand,
+} from '../src/benchmark/ReplayOpponentMemory.js';
+import { ReplayObserverMemory } from '../src/benchmark/ReplayObserverMemory.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
@@ -104,6 +117,7 @@ const armSpecs = Object.fromEntries(
 );
 
 let history: AsOfOpponentMemory | null = null;
+let historyHands: HistoryHand[] = [];
 /** every history hand's settled time (the clock --betread-hand-asof learns the bet-read export on) */
 const handTimes = new Map<string, number>();
 const hd = opt('history');
@@ -123,8 +137,20 @@ if (hd) {
       }
     }
   history = new AsOfOpponentMemory(hands);
+  historyHands = hands;
   console.error(`history hands ${hands.length}`);
 }
+let observer: ReplayObserverMemory | null = null;
+if (args.includes('--observer-memory')) {
+  if (!history) throw new Error('--observer-memory needs --history');
+  const ob = opt('observer-boots');
+  observer = new ReplayObserverMemory(historyHands, {
+    boots: ob ? engineBootInstantsOf(JSON.parse(readFileSync(ob, 'utf8'))) : null,
+  });
+  console.error(
+    `observer views: window ${observer.window} hands, boots ${ob ? 'from the file' : 'none (one view per context for the whole run)'}`
+  );
+} else if (opt('observer-boots')) throw new Error('--observer-boots needs --observer-memory');
 let betRead: AsOfBetRead | null = null;
 const bd = opt('betread');
 if (bd) {
@@ -270,6 +296,7 @@ const { meta } = replayJob(job, rows, {
     bounty,
     styleEvidence,
     entryFloor,
+    observer,
   },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
