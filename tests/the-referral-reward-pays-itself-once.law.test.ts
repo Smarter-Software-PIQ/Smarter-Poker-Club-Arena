@@ -33,7 +33,6 @@ it('pays from the friend own live events, with no schedule', () => {
   expect(latest('public.ca_record_device_sighting')).toContain(
     'midway_referral_settle_friend(v_uid)'
   );
-  expect(latest('public.fn_club_invite_claim')).toContain('midway_referral_settle_friend(v_uid)');
   expect(latest('smarter_private.midway_referral_on_verified')).toContain(
     'midway_referral_settle_friend(NEW.id)'
   );
@@ -41,7 +40,10 @@ it('pays from the friend own live events, with no schedule', () => {
   expect(all).toMatch(
     /CREATE TRIGGER zzz_midway_referral_pays_on_verification\s+AFTER UPDATE OF email_verified, phone_verified ON public\.profiles/
   );
-  expect(all).not.toMatch(/DROP TRIGGER[^;]*zzz_midway_referral_pays_on_verification/);
+  expect(all).toMatch(
+    /CREATE TRIGGER zzz_midway_referral_pays_on_attribution\s+AFTER UPDATE OF verified_at ON public\.club_invite_attributions/
+  );
+  expect(all).not.toMatch(/DROP TRIGGER[^;]*zzz_midway_referral_pays_on_/);
   expect(all).not.toMatch(/cron\.schedule[^;]*midway_referral/);
 });
 

@@ -5,7 +5,7 @@ DO $verify$
 DECLARE
   un constant uuid := 'fade0000-0000-0000-0000-000000000001';
   c uuid := gen_random_uuid(); o uuid := gen_random_uuid(); i uuid := gen_random_uuid();
-  f uuid[] := ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 7));
+  f uuid[] := ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 8));
   own_device text := gen_random_uuid()::text;
   s uuid; u uuid; r jsonb; a uuid; w numeric; b numeric; n integer; k integer; refused boolean;
   service constant text := '{"role":"service_role"}';
@@ -223,10 +223,24 @@ BEGIN
     IF NOT (SELECT email_verified FROM public.profiles WHERE id = f[k]) THEN RAISE EXCEPTION 'VERIFY FAILED friend % lost the verification', k; END IF;
   END LOOP;
 
+  -- FRIEND 8 verified and opened the app before the invite was recorded: the
+  -- claim itself completes the referral and pays it.
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated', 'session_id', o)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
+  PERFORM public.fn_ca_promo_referral_owner('{"amount": 5}'::jsonb);
+  PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
+  UPDATE public.profiles SET phone = '+13125550108', phone_verified = true, email_verified = true WHERE id = f[8];
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', f[8], 'role', 'authenticated', 'session_id', f[8])::text, true);
+  PERFORM set_config('request.jwt.claim.sub', f[8]::text, true);
+  PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
+  r := public.fn_club_invite_claim('ABCDEFG', NULL, now());
+  SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
+  IF w <> 23 THEN RAISE EXCEPTION 'VERIFY FAILED the late invite did not pay: wallet %, claim %', w, r; END IF;
+
   -- Books: one ledger leg, one receipt and one union debit per payment.
   SELECT count(*) INTO n FROM public.chip_ledger WHERE to_entity_id = i AND category = 'promo';
   SELECT count(*) INTO k FROM smarter_private.midway_referral_receipts WHERE inviter_id = i;
-  IF n <> 3 OR k <> 3 OR (SELECT count(*) FROM public.union_wallet_transactions WHERE union_id = un AND wallet = 'promo_wallet' AND direction = 'debit') <> 3 THEN
+  IF n <> 4 OR k <> 4 OR (SELECT count(*) FROM public.union_wallet_transactions WHERE union_id = un AND wallet = 'promo_wallet' AND direction = 'debit') <> 4 THEN
     RAISE EXCEPTION 'VERIFY FAILED books: ledger %, receipts %', n, k; END IF;
 
   IF has_function_privilege('authenticated', 'smarter_private.midway_referral_pay(uuid)', 'execute')
@@ -234,5 +248,5 @@ BEGIN
      OR has_table_privilege('authenticated', 'smarter_private.midway_referral_receipts', 'select') THEN
     RAISE EXCEPTION 'VERIFY FAILED a player role can reach the payment internals'; END IF;
 
-  RAISE EXCEPTION 'VERIFY PASSED email paid once, app open paid once, claim paid once; shared device, reused phone, budget, limit, empty wallet and strangers refused';
+  RAISE EXCEPTION 'VERIFY PASSED email paid once, app open paid once, claim paid once, late invite paid once; shared device, reused phone, budget, limit, empty wallet and strangers refused';
 END $verify$;
