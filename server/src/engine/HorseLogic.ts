@@ -15015,12 +15015,14 @@ function pairedBoardFold(
         !raising && (priced.standAside || (priced.reason === 'no_cell' && priced.tripsOrBetter));
       if (standsAside) {
         if (tele) {
-          const made = priced.standAside
-            ? 'omaha_paired_board_fold_priced_stood_aside'
-            : 'omaha_paired_board_fold_priced_no_cell_stood_aside';
           omahaProposeReceipt(
             (final) => final.action !== 'fold',
-            () => noteFire(made),
+            () =>
+              noteFire(
+                priced.standAside
+                  ? 'omaha_paired_board_fold_priced_stood_aside'
+                  : 'omaha_paired_board_fold_priced_no_cell_stood_aside'
+              ),
             () => noteFire('omaha_paired_board_fold_priced_vetoed_after_standing_aside')
           );
           noteDecisionRuleReceipt(
