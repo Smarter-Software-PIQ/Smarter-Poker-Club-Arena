@@ -46,6 +46,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql',
     '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql',
 ]
+# 2026-12-22: the join reads the referrer saved on the account at signup.
+SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
 # match still fails. Each names the harness that proves its own change.
@@ -1466,6 +1468,63 @@ try:
           ch_paid.get('chips_status') == 'granted' and float(ch_paid.get('chips', 0)) == 25
           and q(f"SELECT status || ':' || target_amount::int FROM ca_bankroll_challenge_entries WHERE user_id='{challenger}'") == 'active:1500',
           ch_paid)
+
+    print('-- 2026-12-22: the referrer is on the account, and nothing else recorded it')
+    q("ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_user_meta_data jsonb; "
+      "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS referral_code text; "
+      f"UPDATE profiles SET referral_code='SP-7452FD' WHERE id='{AGENT}'")
+    q(body('20261019092248_every_confirmed_referral_is_paid_once_and_the_pending_one_co.sql', 'fn_signup_referrer'))
+
+    def signed_up(name, meta, verified=False):
+        u = player(name, verified=verified)
+        q(f"UPDATE auth.users SET raw_user_meta_data='{json.dumps(meta)}'::jsonb WHERE id='{u}'")
+        return u
+
+    shared = '/hub/club-arena/tournaments/0c77d793-d785-4dc6-8f25-8ad79c69509e?i=AGENTAA'
+    before_a = signed_up('mighty-before', {'club_join_path': shared})
+    before_b = signed_up('archi-before', {'referral_player_number': '1004114'})
+    for u in (before_a, before_b):
+        join(u)
+        check('BEFORE: a referrer saved only on the account is ignored by the join', member(u)['agent_id'] == OWNER)
+    homes_now = q(homes)
+    q(SIGNUP_RECORD.read_text())
+    check('installing the fix moves no existing member', q(homes) == homes_now)
+    for label, meta in {
+        'a shared tournament link': {'club_join_path': shared},
+        'a shared link with more after the code': {'club_join_path': shared + '&utm_source=x'},
+        'a short invite link': {'club_join_path': '/hub/club-arena/i/agentaa'},
+        'a saved invite code': {'club_invite_code': 'AGENTAA'},
+        'a referral number': {'referral_player_number': '1004114'},
+        'a referral number in the club link': {'club_join_path': '/hub/club-arena/invite/25450?ref=1004114'},
+        'a legacy referral code': {'referral_code': 'sp-7452fd'},
+    }.items():
+        p = signed_up('record-' + str(_next[0]), meta)
+        join(p)
+        check(f'{label} saved at signup places the player under the agent',
+              member(p)['agent_id'] == AGENT and receipt(p) == AGENT, str(member(p)))
+    p = signed_up('record-bonus', {'club_join_path': shared}, verified=True)
+    q(f"SELECT fn_sp_grant_promo_signup_chips('{p}',NULL)")
+    check('the automatic signup chip join reads the account too', member(p)['agent_id'] == AGENT, str(member(p)))
+    p = signed_up('record-first-recorded', {'club_join_path': shared})
+    q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{AGENT2}','{p}','x')")
+    join(p)
+    check('a referral already on record still decides over the account', member(p)['agent_id'] == AGENT2)
+    p = signed_up('record-blocked', {'club_invite_code': 'AGENTAA'})
+    res = claim(p, 'AGENTAA', device="'dev-agent'")
+    join(p)
+    check('a blocked self referral is not let back in by the account', res['status'] == 'blocked' and member(p)['agent_id'] == OWNER)
+    for label, meta in {
+        'an unknown code': {'club_join_path': '/hub/club-arena/tournaments/x?i=ZZZZZZZ'},
+        'a seat invite token': {'club_join_path': '/hub/club-arena/tables/x?invite=AGENTAA'},
+        'an ordinary page': {'club_join_path': '/hub/club-arena/'},
+        'no record at all': {},
+    }.items():
+        p = signed_up('record-none-' + str(_next[0]), meta)
+        join(p)
+        check(f'{label} keeps the club owner', member(p)['agent_id'] == OWNER)
+    check('browser roles cannot ask who referred an account', q(
+        "SELECT has_function_privilege('authenticated','smarter_private.signup_record_referrer(uuid)','EXECUTE') "
+        "OR has_function_privilege('anon','smarter_private.signup_record_referrer(uuid)','EXECUTE')") == 'f')
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')
