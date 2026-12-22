@@ -2528,19 +2528,30 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.pendingPriorHandCadence ??
         (this.handPreparedUnderTheRest ? this.currentHandCadence : null);
       if (cadenceTarget) {
-        let topPhase: string | undefined;
-        let topPhaseMs = 0;
-        for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
-          if (phase === 'next_hand_rest' || phase === 'rebuy_pause') continue;
-          const rounded = Math.round(ms);
-          if (rounded > topPhaseMs) {
-            topPhaseMs = rounded;
-            topPhase = phase;
+        // Prefer the granular CashNextHandSpan sub-stage (`deal_retain_start`,
+        // `deal_allocate`, `deal_retain_original`, `load_next_hand_inputs`,
+        // `allocate_hand_number`, `deal_time_bank_reads`, etc.) over the coarse
+        // `gapPhaseMs` bucket (`dealing`) so `fn_ca_hand_gap_watch` immediately
+        // names the exact slow step on future alerts.
+        const dominantSubStage = this.cashBreachSpan?.dominantStage();
+        if (dominantSubStage) {
+          cadenceTarget.top_phase = dominantSubStage.stage;
+          cadenceTarget.top_phase_ms = dominantSubStage.ms;
+        } else {
+          let topPhase: string | undefined;
+          let topPhaseMs = 0;
+          for (const [phase, ms] of Object.entries(this.gapPhaseMs)) {
+            if (phase === 'next_hand_rest' || phase === 'rebuy_pause') continue;
+            const rounded = Math.round(ms);
+            if (rounded > topPhaseMs) {
+              topPhaseMs = rounded;
+              topPhase = phase;
+            }
           }
-        }
-        if (topPhase && topPhaseMs > 0) {
-          cadenceTarget.top_phase = topPhase;
-          cadenceTarget.top_phase_ms = topPhaseMs;
+          if (topPhase && topPhaseMs > 0) {
+            cadenceTarget.top_phase = topPhase;
+            cadenceTarget.top_phase_ms = topPhaseMs;
+          }
         }
       }
     }
@@ -3767,6 +3778,82 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return { permitId: String(binding.permit_id), handNumber: String(binding.hand_number) };
   }
 
+  private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 3_000;
+  private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
+  private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
+  private preparedLoadSeats: { at: number; promise: ReturnType<typeof loadSeatedPlayers> } | null =
+    null;
+
+  protected clearPreparedLoadSeats(): void {
+    this.preparedLoadSeats = null;
+  }
+
+  /**
+   * On tournament showdowns and all-in showdowns (`resultDisplayMs >= 3000 ms`),
+   * settlement typically finishes 3+ seconds before the hold ends. Launch one
+   * read-only high-priority `loadSeatedPlayers` pre-warm at the tail of the
+   * hold once settlement has already finished and no pause/move/halt stands,
+   * pulling `load_seats` out of the 1,500 ms rest window.
+   */
+  protected scheduleShowdownLoadSeatsPrewarm(resultDisplayMs: number): () => void {
+    this.clearPreparedLoadSeats();
+    if (
+      !this.isTournamentTable() ||
+      resultDisplayMs < ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS ||
+      !this.running ||
+      !this.lifecycleCanMutate()
+    ) {
+      return () => {};
+    }
+    const delayMs = Math.max(
+      0,
+      resultDisplayMs - ServerTableEngineDealing.SHOWDOWN_LOAD_SEATS_LEAD_MS
+    );
+    let cancelled = false;
+    const timer = this.tableTimeout(
+      'showdown_load_seats_prewarm',
+      () => {
+        if (
+          cancelled ||
+          !this.running ||
+          !this.lifecycleCanMutate() ||
+          this.postHandTasksPromise !== null ||
+          this.dealingHaltLock ||
+          this.isNextHandPaused() ||
+          this.terminalCloseoutPaused ||
+          this.tournamentMovePauseOwners.size > 0
+        ) {
+          return;
+        }
+        const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
+        promise.catch(() => {});
+        this.preparedLoadSeats = { at: Date.now(), promise };
+      },
+      delayMs
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }
+
+  protected takePreparedLoadSeats(): ReturnType<typeof loadSeatedPlayers> | null {
+    const prepared = this.preparedLoadSeats;
+    this.preparedLoadSeats = null;
+    if (!prepared) return null;
+    if (
+      !this.isTournamentTable() ||
+      this.dealingHaltLock ||
+      this.isNextHandPaused() ||
+      this.terminalCloseoutPaused ||
+      this.tournamentMovePauseOwners.size > 0 ||
+      Date.now() - prepared.at > ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    return prepared.promise;
+  }
+
   protected async readNextHandInputs(): Promise<SeatedPlayer[]> {
     // Live table between-hands REST reads (`table_seats`, `tournaments`, rake/halt)
     // sit directly on the hand-gap boundary. Elevate them via bulkhead priority
@@ -3776,11 +3863,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // Seats and cash rake can be prepared in parallel under the rest.
       // Tournament blinds must wait until that rest ends: a level may advance
       // after this prepared roster is ready but before its hand is created.
+      const prewarmedSeats = this.takePreparedLoadSeats();
       const reads = [
         this.withStepBudget(
           'load_seats',
           ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
-          this.timeCashPrepareBranch('load_seats', loadSeatedPlayers(this.tableId))
+          this.timeCashPrepareBranch(
+            'load_seats',
+            prewarmedSeats ?? loadSeatedPlayers(this.tableId)
+          )
         ),
         this.withStepBudget(
           'refresh_rake',
