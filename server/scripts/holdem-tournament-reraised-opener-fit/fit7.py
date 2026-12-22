@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """reraise25 fit7: the tables of holdemTournamentReraisedOpenerAllInIsRobustlyPriced (all-in 4-bet of a non-all-in re-raise). From fit6 (rangeclass24)
 with: Horses only; no all-in re-raise cells; the re-raiser's answer to the all in per hand class and price; the people's
-measured fold; the call's realisation refitted on the same equities. Usage: fit7.py <out.json> [cut UTC]"""
+measured fold; the call's realisation refitted on the same equities. Usage: fit7.py <nodes.pkl> <out.json> <from UTC> <to UTC>"""
 import sys, json, pickle, collections, math, os
 import numpy as np
 from scipy.optimize import minimize
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.dont_write_bytecode = True
 from model import *
-CUT = sys.argv[2] if len(sys.argv) > 2 else '2026-12-22T06:00:00'
+NODES, OUT_FILE, FROM, CUT = sys.argv[1:5]
 ORD = np.array(ORDER); LP = np.log(PLACE); G = LP - (LP * NC).sum() / NC.sum()
 MIN_PLAYERS = 10; TOP = 0.30; K_R = 20.0; R_SE_MAX = 0.15; JAM_MAX = 40.0
 SIZE_EDGES = [2.6, 3.4]; POS_EDGES = [2, 3, 4, 5, 6, 7, 8]
@@ -17,8 +17,8 @@ for h in range(169):
     for v in range(169): AV[h, v] = sum(1 for a, b in COMBOS[v] if a not in (k0, k1) and b not in (k0, k1))
 PEOPLE = dict(folds=10, answers=172)   # public answers of people to a 4-bet in no-limit hold'em, Oct 15 - Dec 21 (diag SQL in LOG.md)
 nodes = []
-for n in pickle.load(open(HERE + '/work/nodes7.pkl', 'rb')):
-    if not n['t'] < CUT or n['jam3'] or not n['o_amt'] > 0: continue
+for n in pickle.load(open(NODES, 'rb')):
+    if not FROM <= n['t'] < CUT or n['jam3'] or not n['o_amt'] > 0: continue
     n['xci'] = CI.get(norm_cls(n['xc'] or '')); n['oci'] = CI.get(norm_cls(n['oc'] or ''))
     if n['xci'] is None or n['oci'] is None or not n['x_uid']: continue
     n['d'] = dbin(n['eff']); n['z'] = sbin(n['x_amt'] / n['o_amt'], SIZE_EDGES); b = n['behind']; n['p'] = None if b is None or b < 1 else sbin(b, POS_EDGES)
@@ -36,7 +36,7 @@ def stats(rows):
     S = np.array([v / v.sum() for v in by.values()]); npl = len(by); top = max(hands.values()) / sum(hands.values()); V = np.cumsum(S[:, ORD], 1)
     return dict(phat=S.mean(0), n=npl, top=top, hands=len(rows), ld=float(np.mean([np.mean(v) for v in ld.values()])),
                 spread=float(V.var(0, ddof=1).sum()) if npl > 1 else float('nan'), good=npl >= MIN_PLAYERS and top <= TOP)
-OUT = dict(version='holdem-tournament-reraised-opener-all-in-v1', cut=CUT, depth_edges=DEPTH_EDGES, spr_edges=SPR_EDGES, size_edges=SIZE_EDGES, pos_edges=POS_EDGES,
+OUT = dict(version='holdem-tournament-reraised-opener-all-in-v1', cut_from=FROM, cut=CUT, depth_edges=DEPTH_EDGES, spr_edges=SPR_EDGES, size_edges=SIZE_EDGES, pos_edges=POS_EDGES,
            classes=CLASSES, alpha={}, ranges={}, refused=[], realisation={}, counts={}, people=dict(PEOPLE, fold=round(PEOPLE['folds'] / PEOPLE['answers'], 5)))
 s = stats(CELLS['raise']); FINAL = {'raise': s['phat']}; OUT['ranges']['raise'] = dict(own=True, players=s['n'], hands=s['hands'], top=round(s['top'], 4), ld=round(s['ld'], 5)); frontier = ['raise']
 for lev in ('depth', 'seat', 'size', 'position'):
@@ -99,6 +99,6 @@ for p in ('ip', 'oop'):
     rp = [c for c in CALLS if c['pos'] == p]; R[p] = r_cell(rp, R['all']['r'])
     for b in range(len(SPR_EDGES) + 1): R[f'{p}|{b}'] = r_cell([c for c in rp if c['sb'] == b], R[p]['r'])
 OUT['counts'].update(nodes=len(nodes), reraisers=len(cnt), calls=len(CALLS), window=[min(n['t'] for n in nodes), max(n['t'] for n in nodes)], own_cells=len(TBL))
-json.dump(OUT, open(sys.argv[1], 'w'), separators=(',', ':'))
+json.dump(OUT, open(OUT_FILE, 'w'), separators=(',', ':'))
 print(json.dumps(OUT['counts']), OUT['beta'], OUT['answer'], OUT['alpha'], len(OUT['refused'])); print({k: (v['r'], v['own']) for k, v in R.items()})
 sys.stdout.flush(); os._exit(0)

@@ -3,7 +3,7 @@
   "name": "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
   "releaseDefault": "off",
   "ledger": {
-    "note": "2026-12-22 worker reraise25: narrower successor of holdemTournamentReraisedOpenerIsPricedByHandClass (graded once, NOT MET on its call-price bar). Default off (read === true). No-limit hold'em tournaments, preflop, the Horse's first-in raise re-raised once (not all in) with everybody else folded, 40bb effective or less; aces, kings, queens and ace-king never touched. One move only: the all-in 4-bet, whatever answer was handed in, where its value at the WORSE of two measured answers (Horses' answer per hand class and price; people's, who folded 10 of 172) beats folding, beats the call's price and is not under the measured 4-bet line. Otherwise the handed answer stands: a call is never made and never folded. Tables fitted on hands where both players are Horses, to 2026-12-22 00:00 Chicago. Development, fit to Dec 13, Dec 14-21 hands: +2.38 +/- 0.16 bb a change even if the re-raiser never folds (n 4,338). Takes precedence over the four older options of the family. No random draw, no identity. Cash and every other game untouched. Off: identical in every state of the other options.",
+    "note": "2026-12-22 worker reraise25: narrower successor of holdemTournamentReraisedOpenerIsPricedByHandClass (graded once, NOT MET on its call-price bar). Default off (read === true). No-limit hold'em tournaments, preflop, the Horse's first-in raise re-raised once (not all in) with everybody else folded, 40bb effective or less; aces, kings, queens and ace-king never touched. One move only: the all-in 4-bet, whatever answer was handed in, where its value at the WORSE of two measured answers (Horses' answer per hand class and price; people's, who folded 10 of 172) beats folding, beats the call's price and is not under the measured 4-bet line. Otherwise the handed answer stands: a call is never made and never folded. Tables fitted on hands where both players are Horses, 2026-12-04 to 2026-12-22 00:00 Chicago. Development, fit to Dec 13, Dec 14-21 hands: +2.25 +/- 0.15 bb a change even if the re-raiser never folds (n 4,877). Takes precedence over the four older options of the family. No random draw, no identity. Cash and every other game untouched. Off: identical in every state of the other options.",
     "since": "Hold'em Strategy",
     "receipts": [
       {
@@ -147,7 +147,8 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": "the generated re-raise ranges, the Horses' answer to an all-in 4-bet, the people's measured fold and the call hurdle (server/scripts/holdem-tournament-reraised-opener-fit/fit7.py) the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced reads; read only through HorseHoldemTournamentReraisedOpenerAllIn.ts"
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": "the generated re-raise ranges, the Horses' answer to an all-in 4-bet, the people's measured fold and the call hurdle (server/scripts/holdem-tournament-reraised-opener-fit/refit7.py) the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced reads; read only through HorseHoldemTournamentReraisedOpenerAllIn.ts",
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.ts": "the default-off holdemTournamentReraisedOpenerAllInIsRobustlyPriced: the all-in 4-bet priced at the worse of the Horses' and the people's measured answers, run by HorseLogic.holdemOpenerReraiseFinal"
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
@@ -155,13 +156,26 @@
       "whose": "horses",
       "measures": "Horse re-raisers' hand class behind one non-all-in re-raise of a first-in open in no-limit hold'em tournaments, their answer to an all-in 4-bet and the opener's call realisation, both players Horses; plus one people's rate (folds to a 4-bet, 10 of 172, public actions)",
       "fitWindow": {
-        "from": "2026-11-23",
+        "from": "2026-12-04",
         "to": "2026-12-22",
-        "recorded": "its generated header: fit cut 2026-12-22 00:00 Chicago; the people's rate 2026-10-15 to 2026-12-21"
+        "recorded": "its generated header (Dec 4 to Dec 22 00:00 Chicago); the people's rate 2026-10-15 to 2026-12-21"
       },
       "horseShare": 1,
       "horseShareRecorded": "by construction: a hand with a person as opener or re-raiser is dropped",
-      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-tournament-reraised-opener-all-in"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "reraisedOpenerAllInOfLastDecision": [
+        1,
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced receipts: reads the verdict the rule already reached, after the answer is made; it returns a stored object and decides nothing"
+      ],
+      "reraisedOpenerAllInUnpricedOfLastDecision": [
+        1,
+        "holdemTournamentReraisedOpenerAllInIsRobustlyPriced receipts: reads why the node was not priced, after the answer is made; it decides nothing"
+      ]
     }
   }
 }

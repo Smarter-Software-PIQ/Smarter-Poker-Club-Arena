@@ -536,6 +536,32 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
+      "fit": "holdem-tournament-reraised-opener-all-in",
+      "generator": "server/scripts/holdem-tournament-reraised-opener-fit/refit7.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the stored table is this fit's own output on this window (reraise25, 2026-12-22; 172,751 distinct hands, 129,985 nodes, 87,020 non-all-in re-raises by 1,000 Horse re-raisers, 462 hands with a person as opener or re-raiser dropped)",
+      "storedSha256": "22bf2ef9fde6935131664c6dc3ecf95e00fe59fce93fe3e1c309a7bee4124548",
+      "status": "reproduced",
+      "cells": 39227,
+      "equal": 39227,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "range weights, realisation rates, the answer's coefficients, beta and the people's fold rate",
+          "cells": 39227,
+          "equal": 39227,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
     }
   }
 }
