@@ -738,7 +738,7 @@ describe('LAW: the tournament short-stack jam reads every input it needs (none c
       nextBigBlind: 8000,
       nextAnte: 8000,
     });
-    expect(read(due)!.nextHandChips).toBe(16_000);
+    expect([read(due)!.nextHandChips, read(due)!.nextHandBigBlind]).toEqual([16_000, 8_000]);
     expect(read(due)!.fold).toBeLessThan(now.fold);
     tournament(due).nextBlindInMin = 4;
     expect(read(due)!.nextHandChips).toBe(12_000);

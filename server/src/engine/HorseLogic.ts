@@ -4368,6 +4368,8 @@ export interface ShortOpenJamPrizeRead {
   foldFree: number;
   uncalled: number;
   nextHandChips: number;
+  /** the big blind of the level the next hand was charged at */
+  nextHandBigBlind: number;
   orbitChips: number;
   /** the fold wins by more than the calculation's own error */
   folds: boolean;
@@ -4503,7 +4505,7 @@ export function shortOpenJamPrizeRead(
   if (!priced) return null;
   const folds = priced.fold - priced.shove > SHORT_OPEN_JAM_MIN_EDGE;
   if (!folds && telemetryOn(opts)) noteFire('holdem_tournament_short_open_jam_prize_chip_seen');
-  return { ...priced, nextHandChips, orbitChips, folds };
+  return { ...priced, nextHandChips, nextHandBigBlind: nextLevel.bigBlind, orbitChips, folds };
 }
 /** A shove one of the bounty-head options (default OFF) made for the head of a player the Horse covers. */
 function openJamMadeForAHead(): boolean {
