@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude/a-bounty-is-paid-without-rereading-the-event",
+  "feature": "Bounty payout and bust claim read about 40,000 pages each",
+  "holder": "claude-cloud-mtt-balance-takeover-20261222",
+  "claimedAt": "2026-12-22T23:57:55.798Z",
+  "renewedAt": "2026-12-22T23:57:55.798Z",
+  "expiresAt": "2026-12-23T03:57:55.798Z"
+}
