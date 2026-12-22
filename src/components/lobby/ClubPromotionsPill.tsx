@@ -4,6 +4,7 @@ import haptic from '../../services/HapticService';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { readClubPromoReady, readyRewardCount } from '../../lib/clubPromoReady';
 import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
+import './TriviaLiveBanner.css';
 
 /** The lobby's door to Club Promotions. It says how many rewards are waiting,
  *  and keeps its ordinary words when the count is zero or could not be read. */

@@ -26,6 +26,7 @@ import {
 import ReferralOwnerControls from './ReferralOwnerControls';
 import ReferralProgress from './ReferralProgress';
 import VerifyEmailOffer from './VerifyEmailOffer';
+import './ClubPromotions.css';
 
 interface Props {
   clubId: string;

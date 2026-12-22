@@ -1,4 +1,5 @@
 import { friendLine, type ReferralStatus } from '../../lib/clubPromoReady';
+import './ClubPromotions.css';
 
 /** Where each invited friend stands, in the inviter's own words. */
 export default function ReferralProgress({ referral }: { referral: ReferralStatus }) {

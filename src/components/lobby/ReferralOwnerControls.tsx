@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { draftProblem, type ReferralSettingsDraft } from '../../lib/clubPromoReady';
+import './ClubPromotions.css';
 
 interface OwnerView {
   enabled: boolean;
