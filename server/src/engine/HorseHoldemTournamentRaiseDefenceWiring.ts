@@ -304,6 +304,7 @@ export function holdemRaiseDefenceReference(
   const heroBlind = player.seat === blinds?.smallBlind || player.seat === blinds?.bigBlind;
   if (
     onBigBlindCall &&
+    canCall &&
     decision.action === 'fold' &&
     raises.length === 1 &&
     !heroActed &&
@@ -313,17 +314,7 @@ export function holdemRaiseDefenceReference(
     effBB <= BIG_BLIND_CALL_MAX_EFF_BB + 1e-9 &&
     gs.currentBet <= BIG_BLIND_CALL_MAX_OPEN_BB * bb + 1e-9
   ) {
-    const own = bigBlindCallAnswer(
-      decision,
-      player,
-      gs,
-      tele,
-      host,
-      raiser,
-      canCall,
-      canShove,
-      toCall
-    );
+    const own = bigBlindCallAnswer(decision, player, gs, tele, host, raiser, canShove, toCall);
     if (own !== null) return own;
   }
   let kind: RaiseDefenceKind | null = null;
@@ -553,7 +544,6 @@ function bigBlindCallAnswer(
   tele: boolean,
   host: RaiseDefenceHost,
   raiser: SeatPlayer,
-  canCall: boolean,
   canShove: boolean,
   toCall: number
 ): HorseDecision | null {
@@ -582,7 +572,6 @@ function bigBlindCallAnswer(
           raiserBB: raiserTotal / bb,
           heroBetBB: player.bet / bb,
           openBB: gs.currentBet / bb,
-          canCall,
           canShove,
           bubbleFactor: () => host.bubbleFactor(Math.min(heroTotal, raiserTotal)),
         });

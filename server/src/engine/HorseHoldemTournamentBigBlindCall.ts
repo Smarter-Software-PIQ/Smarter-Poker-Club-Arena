@@ -10,7 +10,7 @@
  *
  * WHAT. Only a FOLD is replaced: a call, a raise or an all in the engine chose is never read or changed here. The fold becomes
  * the call where the call is worth BIG_BLIND_CALL_MARGIN_BB at the lower of two realised shares, and the all in (12 bb
- * effective or less) where that beats the call by the margin on the opener's measured fold and on 0.15 fewer folds.
+ * effective or less) where that beats such a call by the margin on the opener's measured fold and on 0.15 fewer folds.
  * Every input is measured on play dealt before 2026-12-11 (HorseHoldemTournamentBigBlindCall.data.ts) or read from the table: no
  * random draw, no clock, nobody's identity, no unshown card. Bars: lane bbcall24/BARS.md.
  */
@@ -155,7 +155,6 @@ export interface BigBlindCallSpot {
   readonly raiserBB: number;
   readonly heroBetBB: number;
   readonly openBB: number;
-  readonly canCall: boolean;
   readonly canShove: boolean;
   /** The engine's bubble factor (1 or more; null: none is live). Asked only once a chip price clears the margin. */
   readonly bubbleFactor: () => number | null;
@@ -210,12 +209,13 @@ export function priceBigBlindCall(s: BigBlindCallSpot): BigBlindCallVerdict | nu
     const lowerCall = callAt(Math.min(share, BIG_BLIND_CALL_LOWER_SHARE), f);
     const allIn = jamAt(f);
     const M = BIG_BLIND_CALL_MARGIN_BB;
-    const action =
-      allIn !== null && allIn > M && (!s.canCall || allIn > call + M)
+    // The all in only takes the place of a call worth making: a hand not worth the call stays folded, however often the
+    // opener folds today (against late opens at 8-12 bb the all in alone would price in any two cards).
+    const action = !(lowerCall > M)
+      ? 'fold'
+      : allIn !== null && allIn > call + M
         ? 'all_in'
-        : s.canCall && lowerCall > M
-          ? 'call'
-          : 'fold';
+        : 'call';
     return {
       action,
       call,
