@@ -10,6 +10,11 @@ DECLARE
   s uuid; u uuid; r jsonb; a uuid; w numeric; b numeric; n integer; k integer; refused boolean;
   service constant text := '{"role":"service_role"}';
 BEGIN
+  -- The copy refuses writes to auth.sessions, so the one session lookup answers
+  -- from the claims here. Rolled back with everything else; no money code changes.
+  EXECUTE $q$CREATE OR REPLACE FUNCTION public.fn_caller_session_is_live() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'auth'
+    AS 'SELECT public.fn_caller_is_engine() OR auth.uid() IS NOT NULL'$q$;
   -- Fixtures only, in the throwaway copy: the replica guard is lifted while they
   -- load and restored before the first step.
   ALTER TABLE public.unions DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
@@ -64,7 +69,6 @@ BEGIN
     INSERT INTO public.profiles (id, username, alias, created_at, phone_verified, email_verified)
       VALUES (u, 'v' || left(replace(u::text, '-', ''), 10), 'V' || left(replace(u::text, '-', ''), 10), now(), false, false)
       ON CONFLICT (id) DO NOTHING;
-    INSERT INTO auth.sessions (id, user_id, created_at, updated_at) VALUES (u, u, now(), now());
   END LOOP;
   INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES (c, i, 'active', 'player', 0, now() - interval '1 day');
   INSERT INTO public.club_invite_links (code, club_id, inviter_id, created_at) VALUES ('ABCDEFG', c, i, now() - interval '30 minutes');
