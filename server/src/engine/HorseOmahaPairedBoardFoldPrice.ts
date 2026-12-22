@@ -33,7 +33,8 @@
  */
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import { scoreOmahaHiPartial } from './HorseEval.js';
-import { RANKS, SUITS } from './PokerEngine.js';
+import { fiveCardScoreOfMasks } from './HorseFiveCardScore.js';
+import { RANKS, RANK_VALUES, SUITS } from './PokerEngine.js';
 import TABLES from './HorseOmahaPairedBoardFoldPriceTables.json';
 
 export const PAIRED_FOLD_PRICE_VERSION: string = (TABLES as { version: string }).version;
@@ -99,7 +100,9 @@ export interface PairedBoardFoldPriceVerdict {
   tripsOrBetter: boolean;
 }
 
-/** The exact share of unseen two-card holdings that make a better Omaha hand on this board. Null on overlap. */
+/** The exact share of unseen two-card holdings that make a better Omaha hand on this board. Null on overlap.
+ *  Counted on rank masks (fiveCardScoreOfMasks), a holding leaving the count at its first better five cards: the same
+ *  number as scoring every holding with scoreOmahaHiPartial (law), for a fraction of the time. */
 export function pairedFoldBeatenShare(
   hole: Card[],
   board: Card[],
@@ -110,21 +113,61 @@ export function pairedFoldBeatenShare(
   if (seen.size !== hole.length + board.length) return null;
   for (const c of dead) seen.add(key(c));
   const mine = scoreOmahaHiPartial(hole, board);
-  const unseen: Card[] = [];
+  const bits: number[] = [];
+  const suits: string[] = [];
   for (const rank of RANKS)
-    for (const suit of SUITS) {
-      const c = { rank, suit } as Card;
-      if (!seen.has(key(c))) unseen.push(c);
-    }
+    for (const suit of SUITS)
+      if (!seen.has(`${rank}${suit}`)) {
+        bits.push(1 << RANK_VALUES[rank]);
+        suits.push(suit);
+      }
+  // every three board cards: their rank masks and their suit when all three share one
+  const t1: number[] = [];
+  const t2: number[] = [];
+  const t3: number[] = [];
+  const ts: string[] = [];
+  for (let x = 0; x < board.length; x++)
+    for (let y = x + 1; y < board.length; y++)
+      for (let z = y + 1; z < board.length; z++) {
+        let once = 0;
+        let twice = 0;
+        let thrice = 0;
+        for (const c of [board[x], board[y], board[z]]) {
+          const b = 1 << RANK_VALUES[c.rank];
+          thrice |= twice & b;
+          twice |= once & b;
+          once |= b;
+        }
+        t1.push(once);
+        t2.push(twice);
+        t3.push(thrice);
+        ts.push(
+          board[x].suit === board[y].suit && board[y].suit === board[z].suit ? board[x].suit : ''
+        );
+      }
   let beaters = 0;
   let total = 0;
-  const pair: Card[] = [unseen[0], unseen[0]];
-  for (let i = 0; i < unseen.length; i++)
-    for (let j = i + 1; j < unseen.length; j++) {
-      pair[0] = unseen[i];
-      pair[1] = unseen[j];
+  for (let i = 0; i < bits.length; i++)
+    for (let j = i + 1; j < bits.length; j++) {
       total++;
-      if (scoreOmahaHiPartial(pair, board) > mine) beaters++;
+      for (let t = 0; t < t1.length; t++) {
+        let once = t1[t];
+        let twice = t2[t];
+        let thrice = t3[t];
+        let four = thrice & bits[i];
+        thrice |= twice & bits[i];
+        twice |= once & bits[i];
+        once |= bits[i];
+        four |= thrice & bits[j];
+        thrice |= twice & bits[j];
+        twice |= once & bits[j];
+        once |= bits[j];
+        const flush = ts[t] !== '' && suits[i] === ts[t] && suits[j] === ts[t];
+        if (fiveCardScoreOfMasks(once, twice, thrice, four, flush) > mine) {
+          beaters++;
+          break;
+        }
+      }
     }
   return total > 0 ? beaters / total : null;
 }

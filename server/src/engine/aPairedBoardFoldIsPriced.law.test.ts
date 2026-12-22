@@ -31,6 +31,9 @@ import {
   pairedFoldBeatenShare,
 } from './HorseOmahaPairedBoardFoldPrice.js';
 import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
+import { scoreOmahaHiPartial } from './HorseEval.js';
+import { RANKS, SUITS } from './PokerEngine.js';
+import type { Card } from '../types.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import TABLES from './HorseOmahaPairedBoardFoldPriceTables.json';
 import CALL_FX from './fixtures/horse-omaha-paired-fold-priced-call-9c022384.json';
@@ -268,6 +271,34 @@ describe('LAW: the PLO paired-board fold is priced (omahaPairedBoardFoldIsPriced
     )!;
     expect(withBlockers).toBeLessThan(without);
     expect(withBlockers).toBeGreaterThan(0);
+  });
+
+  it('the beaten share is the exact count: the same as scoring every unseen holding, on 60 dealt paired boards', () => {
+    const deck = RANKS.flatMap((rank) => SUITS.map((suit) => ({ rank, suit }) as Card));
+    let x = 20261222;
+    const next = () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296;
+    let done = 0;
+    while (done < 60) {
+      const d = [...deck];
+      for (let i = d.length - 1; i > 0; i--) {
+        const j = Math.floor(next() * (i + 1));
+        [d[i], d[j]] = [d[j], d[i]];
+      }
+      const board = d.slice(0, 3 + (done % 3));
+      if (new Set(board.map((c) => c.rank)).size === board.length) continue;
+      const hole = d.slice(10, 14 + (Math.floor(done / 3) % 3));
+      const rest = d.filter((c) => !board.includes(c) && !hole.includes(c));
+      const mine = scoreOmahaHiPartial(hole, board);
+      let beaters = 0;
+      let total = 0;
+      for (let i = 0; i < rest.length; i++)
+        for (let j = i + 1; j < rest.length; j++) {
+          total++;
+          if (scoreOmahaHiPartial([rest[i], rest[j]], board) > mine) beaters++;
+        }
+      expect(pairedFoldBeatenShare(hole, board)).toBe(beaters / total);
+      done++;
+    }
   });
 
   it('the table: every cell is well formed, PLO6 is on its own rows and holds no river cell, the charge is PLO4/5 only', () => {

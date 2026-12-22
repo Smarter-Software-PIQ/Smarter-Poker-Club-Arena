@@ -53,6 +53,7 @@
   "handReceipts": {
     "ruleReceipts": ["omaha_paired_board_fold_priced_changed"]
   },
+  "omahaGameScope": true,
   "omahaBasis": {
     "kind": "priced",
     "range": "the measured all-in equity, against the actual cards of the bettors of the cell, of hands beaten by the same share of unseen two-card holdings: game group (PLO4/5, PLO6 on its own rows) x cash or tournament x street x first bet or raise x bet size x heads-up or multiway; every bettor unlabelled; a cell prices a call only with 30 decisions and 10 bettors (HorseOmahaPairedBoardFoldPriceTables.json)",
@@ -158,6 +159,14 @@
       "horseShareRecorded": "the fit keeps a decision only when every live opponent is a Horse account (scripts/ops/omaha-paired-board-fold-price-fit.mjs decisionsOf)",
       "playChangedBy": ["^(omaha|plo)"],
       "fit": "omaha-paired-board-fold-price"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "omahaProposeReceipt": [
+        1,
+        "omahaPairedBoardFoldIsPriced's stood-aside receipt: proposed in pairedBoardFold and fired only when the final action is not a fold (its vetoed receipt otherwise); telemetry only, it decides nothing"
+      ]
     }
   }
 }
