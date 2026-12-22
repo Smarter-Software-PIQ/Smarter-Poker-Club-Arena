@@ -140,4 +140,14 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- 5. POST-APPLY: the closing function is still the one that was read, unchanged.
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.collusion_close_horse_pairs(text[],integer,integer)'::regprocedure))
+     IS DISTINCT FROM 'a952100473f28ea44d22bed0a8b3bb4c' THEN
+    RAISE EXCEPTION 'post-image mismatch: collusion_close_horse_pairs';
+  END IF;
+END
+$post$;
+
 COMMIT;
