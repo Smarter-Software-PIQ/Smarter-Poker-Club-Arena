@@ -205,6 +205,69 @@ export async function loadTableFile(file, scratchDir) {
   return { ...(await import(pathToFileURL(copy).href)) };
 }
 
+// --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemTournamentShortStackReshoveOverCalls.data.ts as one number per cell: a fold / call / realisation rate
+ *  (count: its events or calls), a range's share of each hand class (count: the cell's hands), and each multiway
+ *  share (computed: count 1). */
+export function reshoveOcCells(m) {
+  const out = {};
+  const classes = m.RESHOVE_OC_CLASSES ?? [];
+  for (const [part, cellsOf, field, count] of [
+    ['response', m.RESHOVE_OC_RESPONSE, 'fold', 'events'],
+    ['overcall', m.RESHOVE_OC_OVERCALL, 'call', 'events'],
+    ['realisation', m.RESHOVE_OC_REALISATION, 'r', 'calls'],
+  ])
+    for (const [k, c] of Object.entries(cellsOf ?? {}))
+      out[`${part}:${k}`] = { value: Number(c[field]), n: Number(c[count]) };
+  for (const [part, cellsOf] of [
+    ['open', m.RESHOVE_OC_OPEN_RANGES],
+    ['call', m.RESHOVE_OC_CALL_RANGES],
+  ])
+    for (const [k, c] of Object.entries(cellsOf ?? {}))
+      c.shares.forEach((v, i) => {
+        out[`${part}:${k}#${classes[i]}`] = { value: Number(v), n: Number(c.hands) };
+      });
+  for (const [part, rows] of [
+    ['e3', m.RESHOVE_OC_E3],
+    ['e4', m.RESHOVE_OC_E4],
+  ])
+    (rows ?? []).forEach((row, h) =>
+      row.forEach((v, j) => {
+        out[`${part}:${classes[h]}#${j}`] = { value: Number(v), n: 1 };
+      })
+    );
+  return out;
+}
+
+/** Each refitted cell's error from the refit's fit22.json: the per-player SE and players the fit measured (each player
+ *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
+ *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
+export function reshoveOcRecent(cells, fit) {
+  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const out = {};
+  for (const [k, c] of Object.entries(cells)) {
+    const [part, rest] = k.split(':');
+    if (part === 'e3' || part === 'e4') {
+      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      continue;
+    }
+    const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
+    const t = sec[part]?.[key];
+    const top = Number(t?.top);
+    out[k] = {
+      n: c.n,
+      players: Number(t?.players) || 0,
+      value: c.value,
+      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      topShare: Number.isFinite(top) ? top : null,
+      dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
+      unit: 'person',
+      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+    };
+  }
+  return out;
+}
+
 // --------------------------------------------------------------------------------------------------- the fits
 const pagesOf = (dir) =>
   readdirSync(dir)
@@ -730,6 +793,42 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       }),
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
+  },
+  'holdem-tournament-short-stack-reshove-over-calls': {
+    table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
+    kind: 'nlh-tournament-reshove',
+    unit: 'person (open / call ranges, realisation, first answer, over-call: each player once, the one-player rule) / computed (multiway)',
+    generator: 'server/scripts/holdem-tournament-short-stack-reshove-fit/refit22.py',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-21T06:00:00Z',
+      how: "the reshove22 lane LOG (2026-12-21 05:58 'new successor table fit22 (Dec4-20)') and fit22.py's own defaults (T0 2026-12-04T06:00, CUT 2026-12-21T06:00 UTC = Dec 4 .. Dec 21 00:00 Chicago); the table header records hands created 2026-12-04T06:00:49Z .. 2026-12-21T05:55:38Z, inside it",
+    },
+    // the lane's four scripts (parse22.py -> fit22.py -> emgen.py -> gen22_data.py) driven on pulled pages; the engine's
+    // class equity table is dumped into the work folder first (dump_eq.mts), nothing under ref/ is committed
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-short-stack-reshove-fit/refit22.py',
+          '--pages',
+          ctx.pages,
+          '--work',
+          ctx.work,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--repo',
+          REPO_ROOT,
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => reshoveOcCells(m),
+    recent: (ctx, refit, cells) =>
+      reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
   },
 });
 

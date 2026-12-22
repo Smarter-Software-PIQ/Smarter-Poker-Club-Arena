@@ -474,6 +474,9 @@ describe('an opponent is read by street and by flop texture', () => {
       'benchmark/HorseLeagueStreetRead.ts',
       // the opponent-memory replay (2026-11-21, HORSE DECISIONS): the same stand-in keyed by the hand's mode,
       // filling one replay sandbox only; no engine path imports it
+      // the replay's observer views (2026-12-21, inputs24): the decision view carries the floor replay memory's street
+      // reads, as observerReads lays the pooled rows over the observer's own view; replay sandboxes only
+      'benchmark/ReplayObserverMemory.ts',
       'benchmark/ReplayOpponentMemory.ts',
       'engine/HorseDecisionReadFrame.ts',
       'engine/HorseMind.ts',

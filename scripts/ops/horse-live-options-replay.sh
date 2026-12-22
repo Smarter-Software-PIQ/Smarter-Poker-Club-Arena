@@ -65,7 +65,7 @@ replay() {
   ( cd $ROOT/server && TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid \
       EQUITY_GOVERNOR=off NODE_ENV=test exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts \
       --job $job --switch $sw --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
-      --betread-boots $R/boots.json --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
+      --betread-boots $R/boots.json --observer-memory --observer-boots $R/boots.json --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
   local pid=$!
   # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
   while kill -0 $pid 2>/dev/null; do
@@ -88,7 +88,7 @@ mkdir -p $R/tmp $R/out
 
 # A. the base replay: production as it is
 if [ ! -s $R/out/base.jsonl ]; then
-  ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out job-people.json )
+  ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out job-people.json )
   say "base replay start"
   replay $R/job-people.json $R/switch-live.json "" $R/out/base.jsonl $R/out/base.log
   say "base replay $(grep '^done' $R/out/base.log | cut -c1-60)"
@@ -114,14 +114,14 @@ json.dump({'option':sys.argv[1],'actedSource':sys.argv[2],'actedNodes':int(sys.a
       *" $OPT "*)
         case "$OPT" in omaha*|plo*) VAR=plo4,plo5,plo6 ;; holdem*) VAR=nlh ;; *) VAR="" ;; esac
         case "$OPT" in *Tournament*) TONLY=--tournaments-only ;; *) TONLY="" ;; esac
-        N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
+        N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out $D/replay/job.json \
               --variants "$VAR" $TONLY | sed -n 's/^job hands [0-9]* nodes \([0-9]*\)$/\1/p' )
         SRC="$SRC, every decision of its games replayed" ;;
       *) st 0 no "no acted receipt is declared for the option ($SRC)"; say "$OPT: no acted receipt ($SRC)"; continue ;;
     esac
   else
   [ "$KEYS" != - ] || KEYS=""; [ "$PREF" != - ] || PREF=""
-  N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
+  N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out $D/replay/job.json \
         --base out/base.jsonl --keys "$KEYS" --prefixes "$PREF" | sed -n 's/^acted nodes \([0-9]*\)$/\1/p' )
   fi
   if [ "${N:-0}" -eq 0 ]; then st 0 no "its acted receipt fired on no decision in the window"; say "$OPT: acted on 0 decisions"; rm -f $D/replay/job.json; continue; fi

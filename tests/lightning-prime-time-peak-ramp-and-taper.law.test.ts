@@ -86,14 +86,14 @@ describe('the evening has one source of truth', () => {
 
   it('the taper is not active: demand, the ON line and the floor check end at ends_local', () => {
     const state = newestBody('fn_lightning_prime_time_state');
-    // 20261219193500 generalizes the clock to modular seconds-since-start so
-    // overnight windows (10:00-01:00) work identically: active stops at
-    // win_sec (ends_local) and tapering begins at m.since_start >= m.win_sec.
+    // 20261219193500 generalizes the clock to modular seconds-since-start and
+    // 20261221174229 anchors taper elapsed seconds to real UTC epoch (ts.taper_s)
+    // so November Fall-Back never resets the taper while keeping active/tapering disjoint.
     expect(state.body).toMatch(
       /m\.since_start < m\.win_sec\s+OR \(c\.ramp_sec > 0 AND \(86400\.0 - m\.since_start\) <= c\.ramp_sec\) AS active/
     );
     expect(state.body).toMatch(
-      /r\.taper_minutes > 0\s+AND m\.since_start >= m\.win_sec\s+AND \(m\.since_start - m\.win_sec\) < c\.taper_sec AS tapering/
+      /r\.taper_minutes > 0\s+AND m\.since_start >= m\.win_sec\s+AND ts\.taper_s >= 0\.0\s+AND ts\.taper_s < c\.taper_sec AS tapering/
     );
   });
 });

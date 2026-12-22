@@ -2,7 +2,9 @@
 class-range arithmetic; ref/engine_eq.json is written by dump_eq.mts). The independent check of B1 (lane job/indep.py) does not import this."""
 import json, os, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-E = json.load(open(HERE + '/ref/engine_eq.json'))
+# the engine's class equity table: dumped by dump_eq.mts (refit22.py writes it into its work folder and names it here)
+ENGINE_EQ = os.environ.get('RESHOVE_ENGINE_EQ') or HERE + '/ref/engine_eq.json'
+E = json.load(open(ENGINE_EQ))
 CLASSES = E['classes']; CI = {c: i for i, c in enumerate(CLASSES)}
 EQ = np.array(E['eq']).reshape(169, 169)
 ORDER = E['order']

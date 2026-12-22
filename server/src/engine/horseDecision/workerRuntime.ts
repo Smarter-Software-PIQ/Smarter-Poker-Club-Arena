@@ -1,5 +1,8 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
+import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
+/** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
+export { opponentRecordSizesBySeat };
 import {
   clearDecisionRecord,
   installDecisionRecord,
@@ -630,36 +633,6 @@ let exploitFloorBootstrap: ExploitHydrationResult | null = null;
 let ownedServicesStarted = false;
 
 /** The exact chart and open-node stores this worker decides with (Phase 6C G4). */
-/**
- * WHAT THE DECISION HAD (2026-12-18, HorseDecisionRecord `or`). RECORD ONLY: how many hands of each live opponent
- * this worker's memory holds, by seat, read AFTER the decision is final. HorseMind.getStats is a plain map read: no
- * telemetry, no random draw, no write. Total; never read to decide.
- */
-export function opponentRecordSizesBySeat(request: {
-  player?: { user_id?: unknown } | null;
-  gameState?: { players?: unknown } | null;
-}): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  try {
-    const hero = request.player?.user_id;
-    const players = request.gameState?.players;
-    if (!Array.isArray(players)) return out;
-    for (const p of players as Array<{
-      user_id?: unknown;
-      seat?: unknown;
-      is_folded?: unknown;
-      is_sitting_out?: unknown;
-    } | null>) {
-      if (!p || typeof p.user_id !== 'string' || p.user_id === hero) continue;
-      if (p.is_folded === true || p.is_sitting_out === true || typeof p.seat !== 'number') continue;
-      out.push([p.seat, HorseMind.getStats(p.user_id)?.hands ?? 0]);
-    }
-  } catch {
-    /* evidence only */
-  }
-  return out;
-}
-
 function horseSolverStoreIdentity() {
   return { charts: gtoChartStoreIdentity(), postflop: gtoPostflopStoreIdentity() };
 }
