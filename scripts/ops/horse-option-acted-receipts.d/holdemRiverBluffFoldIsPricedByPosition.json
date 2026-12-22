@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemRiverBluffFoldIsPricedByPosition (do not edit by hand)",
+  "option": "holdemRiverBluffFoldIsPricedByPosition",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["holdem_river_bluff_by_position_changed", "holdem_river_bluff_by_position_tie_check"],
+    "prefixes": ["holdem_river_bluff_by_position_"],
+    "unlessOn": []
+  }
+}

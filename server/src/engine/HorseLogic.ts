@@ -45,6 +45,7 @@ import {
 import {
   HOLDEM_OPENING_BET_SHARE_ANCHOR,
   HOLDEM_OPENING_FOLD_ANCHOR,
+  type HoldemOpeningCandidate,
   holdemOpeningBest,
   holdemOpeningBetShare,
   holdemOpeningFoldReference,
@@ -70,6 +71,7 @@ import {
   holdemPeopleRiverRecordEqFold,
   holdemRiverFoldMultiplierOnPeople,
 } from './HorseHoldemPeopleRiverFold.js';
+import { holdemPeopleRiverRecentRatio } from './HorseHoldemPeopleRiverFoldRecent.js';
 import {
   holdemFacingBetLineOf,
   holdemFacingBetOwnShares,
@@ -53169,60 +53171,126 @@ export class HorseLogic {
             : null;
         const gAll =
           (holdemPeopleRiverRecordEqFold(false) + holdemPeopleRiverRecordEqFold(true)) / 2;
-        const foldRead = (matched: number, into: number): { fold: number; n: number } => {
-          const ratio = into > 0 ? matched / into : 0;
-          const ppl = holdemPeopleRiverFoldMultiplier(line, ratio);
-          const own = recent
-            ? holdemRiverFoldMultiplierOnPeople(recent, ratio, ppl.m, gAll)
-            : holdemRiverFoldMultiplierOnPeople(
-                ratio > HOLDEM_PEOPLE_RIVER_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
-                ratio,
-                ppl.m
+        let rangeEdge: boolean | null = null;
+        /** The live price at `crowd` x people's multiplier (1: the live table alone). Null: the check stands. */
+        const bluffAt = (
+          crowd: number
+        ): { bet: HoldemOpeningCandidate } | 'value' | 'below' | 'no_edge' => {
+          const foldRead = (matched: number, into: number): { fold: number; n: number } => {
+            const ratio = into > 0 ? matched / into : 0;
+            const ppl = holdemPeopleRiverFoldMultiplier(line, ratio);
+            const own = recent
+              ? holdemRiverFoldMultiplierOnPeople(recent, ratio, ppl.m * crowd, gAll)
+              : holdemRiverFoldMultiplierOnPeople(
+                  ratio > HOLDEM_PEOPLE_RIVER_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
+                  ratio,
+                  ppl.m * crowd
+                );
+            return { fold: holdemPeopleRiverFold(own.m, matched, into), n: ppl.n + own.n };
+          };
+          const onPeople = holdemOpeningPrice(
+            { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
+            range,
+            base,
+            [...legal.keys()].sort((x, y) => x - y),
+            (matched, into) => foldRead(matched, into).fold
+          );
+          // a hand with a value size on this read is not a bluff either
+          if (holdemOpeningBest(onPeople.bets, true)) return 'value';
+          // the bet must clear the check by the error of his fold: se(fold) x dEV/dfold, size by size
+          let pick: { bet: (typeof onPeople.bets)[number]; score: number } | null = null;
+          for (const bet of onPeople.bets) {
+            const add = Math.max(0, Math.min(bet.to - heroIn, heroStack));
+            const his = Math.max(0, Math.min(bet.to - villainIn, villainStack));
+            const matched = Math.max(0, Math.min(add, villainIn + his - heroIn));
+            const se = holdemPeopleRiverFoldSe(bet.foldBase, foldRead(matched, pot).n);
+            const slope = Math.max(0, pot + matched - bet.callEquity * (pot + matched + his));
+            const score = bet.ev - se * slope;
+            if (score > onPeople.check + 1e-9 && (!pick || score > pick.score + 1e-9))
+              pick = { bet, score };
+          }
+          if (!pick) return 'below';
+          let edge = pick.bet.fold > pick.bet.foldBase + 1e-9;
+          if (!edge) {
+            if (rangeEdge === null) {
+              const { range: mine } = this.holdemPricedLineRead(
+                player,
+                opp,
+                [],
+                gs,
+                HOLDEM_OPENING_FOLD_ANCHOR,
+                HOLDEM_OPENING_BET_SHARE_ANCHOR
               );
-          return { fold: holdemPeopleRiverFold(own.m, matched, into), n: ppl.n + own.n };
+              rangeEdge = mine.total > 0 && holdemRangeAdvantage(mine, base, board) > 0.5;
+            }
+            edge = rangeEdge;
+          }
+          return edge ? { bet: pick.bet } : 'no_edge';
         };
-        const onPeople = holdemOpeningPrice(
-          { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
-          range,
-          base,
-          [...legal.keys()].sort((x, y) => x - y),
-          (matched, into) => foldRead(matched, into).fold
-        );
-        // a hand with a value size on this read is not a bluff either
-        if (holdemOpeningBest(onPeople.bets, true)) return decision;
-        // the bet must clear the check by the error of his fold: se(fold) x dEV/dfold, size by size
-        let pick: { bet: (typeof onPeople.bets)[number]; score: number } | null = null;
-        for (const bet of onPeople.bets) {
-          const add = Math.max(0, Math.min(bet.to - heroIn, heroStack));
-          const his = Math.max(0, Math.min(bet.to - villainIn, villainStack));
-          const matched = Math.max(0, Math.min(add, villainIn + his - heroIn));
-          const se = holdemPeopleRiverFoldSe(bet.foldBase, foldRead(matched, pot).n);
-          const slope = Math.max(0, pot + matched - bet.callEquity * (pot + matched + his));
-          const score = bet.ev - se * slope;
-          if (score > onPeople.check + 1e-9 && (!pick || score > pick.score + 1e-9))
-            pick = { bet, score };
+        // holdemRiverBluffFoldIsPricedByPosition (rivbluff24 2026-12-22, default off): his fold also reads what the
+        // recent crowd did against that price in the Horse's position, and a hand that beats no holding he can have
+        // bluffs only at the price of making a tie fold
+        const byPosition = opts.holdemRiverBluffFoldIsPricedByPosition === true;
+        const crowd = byPosition ? holdemPeopleRiverRecentRatio(inPosition, line) : 1;
+        const bluff = bluffAt(crowd);
+        let tieStops = false;
+        if (
+          byPosition &&
+          typeof bluff !== 'string' &&
+          holdemRiverCrBeatsAny(player.cards, board) === false
+        ) {
+          const sd = holdemRiverCrShowdown(player.cards, board);
+          const matched = Math.max(
+            0,
+            Math.min(
+              Math.min(bluff.bet.to - heroIn, heroStack),
+              villainIn + Math.min(bluff.bet.to - villainIn, villainStack) - heroIn
+            )
+          );
+          const rake = rakeDrag(
+            pot,
+            gs.bigBlind,
+            gs.rakeConfig,
+            dealtHorseTableSize(gs, player.seat)
+          );
+          tieStops =
+            sd !== null &&
+            holdemRiverCrChopBetGain(
+              sd,
+              pot,
+              matched,
+              bluff.bet.foldBase,
+              HOLDEM_RIVER_CR_TIE_FOLD,
+              HOLDEM_RIVER_CR_TIE_RAISE,
+              rake
+            ) <= 0;
         }
-        if (!pick) {
+        const bluffed: HorseDecision =
+          typeof bluff === 'string' || tieStops
+            ? decision
+            : { ...(legal.get(bluff.bet.to) as HorseDecision), thinkTime };
+        if (byPosition && tele && (tieStops || crowd !== 1)) {
+          // PER-HAND OPTION RECEIPT (telemetry only): what the live price would have done here
+          const live = crowd === 1 ? bluff : bluffAt(1);
+          const liveBet: HorseDecision =
+            typeof live === 'string'
+              ? decision
+              : { ...(legal.get(live.bet.to) as HorseDecision), thinkTime };
+          if (liveBet.action !== bluffed.action || liveBet.amount !== bluffed.amount) {
+            if (tieStops) noteFire('holdem_river_bluff_by_position_tie_check');
+            noteFire('holdem_river_bluff_by_position_changed');
+            noteDecisionRuleReceipt('holdem_river_bluff_by_position_changed', liveBet, bluffed);
+          }
+        }
+        if (bluff === 'value' || tieStops) return decision;
+        if (bluff === 'below') {
           if (tele) noteFire('holdem_river_people_bluff_below_check');
           return decision;
         }
-        let edge = pick.bet.fold > pick.bet.foldBase + 1e-9;
-        if (!edge) {
-          const { range: mine } = this.holdemPricedLineRead(
-            player,
-            opp,
-            [],
-            gs,
-            HOLDEM_OPENING_FOLD_ANCHOR,
-            HOLDEM_OPENING_BET_SHARE_ANCHOR
-          );
-          edge = mine.total > 0 && holdemRangeAdvantage(mine, base, board) > 0.5;
-        }
-        if (!edge) {
+        if (bluff === 'no_edge') {
           if (tele) noteFire('holdem_river_people_bluff_no_edge');
           return decision;
         }
-        const bluffed: HorseDecision = { ...(legal.get(pick.bet.to) as HorseDecision), thinkTime };
         if (tele) {
           noteFire('holdem_river_people_bluff_bet');
           noteDecisionRuleReceipt('holdem_river_people_bluff_bet', decision, bluffed);
