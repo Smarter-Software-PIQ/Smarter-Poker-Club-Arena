@@ -32,14 +32,20 @@ interface ChipBrackets {
 
 export function chipPrices(rate: number, cap: number, seats: number | null, rules: ChipBrackets) {
   const scaled = (factor: number) => Math.round(Math.round(cap * 100) * factor) / 100;
+  const hu = {
+    dealt: '2',
+    minimum: 2,
+    rate: Math.min(rate, rules.hu_percent),
+    cap: scaled(rules.hu_factor),
+  };
+  if (rules.short_factor >= 1) {
+    return [hu, { dealt: '3+', minimum: 3, rate, cap }].filter(
+      (row) => !seats || row.minimum <= seats
+    );
+  }
   const shortCap = !seats || seats >= rules.short_seats ? scaled(rules.short_factor) : cap;
   return [
-    {
-      dealt: '2',
-      minimum: 2,
-      rate: Math.min(rate, rules.hu_percent),
-      cap: scaled(rules.hu_factor),
-    },
+    hu,
     { dealt: String(rules.short_players), minimum: rules.short_players, rate, cap: shortCap },
     { dealt: rules.short_players + 1 + '+', minimum: rules.short_players + 1, rate, cap },
   ].filter((row) => !seats || row.minimum <= seats);

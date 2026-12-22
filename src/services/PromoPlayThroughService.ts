@@ -2,6 +2,14 @@ import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { supabase } from '../lib/supabase';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 
+export interface PromoExpiringSoon48h {
+  hasExpiring: boolean;
+  amount: number;
+  earliestExpiresAt: string | null;
+  hoursRemaining: number | null;
+  grantCount: number;
+}
+
 export interface PromoPlayThroughSummary {
   locked: number;
   wallet_locked?: number;
@@ -30,6 +38,72 @@ export interface PromoPlayThroughSummary {
   wallet: number;
   cashable: number;
   next_expiry_at: string | null;
+  refreshed_live?: boolean;
+  computed_at?: string | null;
+  expiring_soon_48h?: PromoExpiringSoon48h | null;
+}
+
+export interface CashoutTimelineItem {
+  id: string;
+  amount: number;
+  status: string;
+  playerNote: string | null;
+  agentNote: string | null;
+  createdAt: string;
+  acknowledgedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface PlayerCashoutTimeline {
+  clubId: string;
+  minCashout: number;
+  cooldownHours: number;
+  cooldownNextEligibleAt: string | null;
+  lastApprovedAt: string | null;
+  maxCashoutPerRequest: number | null;
+  maxDailyCashout: number | null;
+  used24h: number;
+  pendingCount: number;
+  hasPendingRequest: boolean;
+  items: CashoutTimelineItem[];
+}
+
+function parseOptionalFiniteNumber(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (
+    (typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && value.trim() === '')
+  ) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function parseOptionalTimestamp(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null;
+  return value;
+}
+
+export function parseExpiringSoon48h(raw: unknown): PromoExpiringSoon48h | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const amount = parseOptionalFiniteNumber(row.amount);
+  const grantCount = parseOptionalFiniteNumber(row.grant_count);
+  if (amount === null || grantCount === null || !Number.isInteger(grantCount)) return null;
+  const earliestExpiresAt = parseOptionalTimestamp(row.earliest_expires_at);
+  const hoursRemaining = parseOptionalFiniteNumber(row.hours_remaining);
+  const hasExpiring = row.has_expiring === true && amount > 0 && grantCount > 0;
+  return {
+    hasExpiring,
+    amount,
+    earliestExpiresAt,
+    hoursRemaining,
+    grantCount,
+  };
 }
 
 /** Missing or malformed money is unavailable, never an invented zero. */
@@ -134,7 +208,81 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     throw new Error('Promo Expiry Is Unavailable');
   }
   result.next_expiry_at = row.next_expiry_at as string | null;
+  if (typeof row.refreshed_live === 'boolean') {
+    result.refreshed_live = row.refreshed_live;
+  }
+  if (row.computed_at !== undefined) {
+    result.computed_at = parseOptionalTimestamp(row.computed_at);
+  }
+  if (row.expiring_soon_48h !== undefined) {
+    result.expiring_soon_48h = parseExpiringSoon48h(row.expiring_soon_48h);
+  }
   return result;
+}
+
+export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline {
+  if (!raw || typeof raw !== 'object') throw new Error('Cash-Out Timeline Is Unavailable');
+  const row = raw as Record<string, unknown>;
+  if (row.success !== true) throw new Error('Cash-Out Timeline Could Not Be Read');
+  const clubId = typeof row.club_id === 'string' ? row.club_id : '';
+  const minCashout = parseOptionalFiniteNumber(row.min_cashout);
+  const cooldownHours = parseOptionalFiniteNumber(row.cooldown_hours);
+  const used24h = parseOptionalFiniteNumber(row.used_24h);
+  const pendingCount = parseOptionalFiniteNumber(
+    row.pending_count ?? (row.has_pending_request ? 1 : 0)
+  );
+  if (
+    !clubId ||
+    minCashout === null ||
+    cooldownHours === null ||
+    used24h === null ||
+    pendingCount === null ||
+    !Number.isInteger(cooldownHours) ||
+    !Number.isInteger(pendingCount)
+  ) {
+    throw new Error('Cash-Out Timeline Is Unavailable');
+  }
+
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  const items: CashoutTimelineItem[] = [];
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const id = typeof item.id === 'string' ? item.id : '';
+    const amount = parseOptionalFiniteNumber(item.amount);
+    const status = typeof item.status === 'string' ? item.status : '';
+    const createdAt = parseOptionalTimestamp(item.created_at);
+    if (!id || amount === null || !status || !createdAt) continue;
+    items.push({
+      id,
+      amount,
+      status,
+      playerNote: typeof item.player_note === 'string' ? item.player_note : null,
+      agentNote: typeof item.agent_note === 'string' ? item.agent_note : null,
+      createdAt,
+      acknowledgedAt: parseOptionalTimestamp(item.acknowledged_at),
+      completedAt: parseOptionalTimestamp(item.completed_at),
+      cancelledAt: parseOptionalTimestamp(item.cancelled_at),
+      updatedAt: parseOptionalTimestamp(item.updated_at),
+    });
+  }
+
+  const maxPerRequest = parseOptionalFiniteNumber(row.max_cashout_per_request);
+  const maxDaily = parseOptionalFiniteNumber(row.max_daily_cashout);
+
+  return {
+    clubId,
+    minCashout,
+    cooldownHours,
+    cooldownNextEligibleAt: parseOptionalTimestamp(row.cooldown_next_eligible_at),
+    lastApprovedAt: parseOptionalTimestamp(row.last_approved_at),
+    maxCashoutPerRequest: maxPerRequest !== null && maxPerRequest > 0 ? maxPerRequest : null,
+    maxDailyCashout: maxDaily !== null && maxDaily > 0 ? maxDaily : null,
+    used24h,
+    pendingCount,
+    hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
+    items,
+  };
 }
 
 export async function readMyPromoPlayThrough(
@@ -153,6 +301,74 @@ export async function readMyPromoPlayThrough(
   );
   if (error) throw error;
   return parsePromoPlayThrough(data);
+}
+
+/**
+ * Rate-limited live refresh (max 1 live cache recomputation per 30s server-side).
+ * Falls back cleanly to readMyPromoPlayThrough if the refresh RPC is unavailable.
+ */
+export async function refreshMyPromoPlayThrough(
+  clubId: string,
+  signal?: AbortSignal
+): Promise<PromoPlayThroughSummary> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) throw new Error('That Club Could Not Be Resolved');
+  try {
+    const { data, error } = await runWithRequestDeadline(
+      (requestSignal) =>
+        supabase
+          .rpc('fn_ca_my_promo_play_through_refresh', { p_club_id: clubUUID })
+          .setHeader('x-ca-promo-request', 'explicit')
+          .abortSignal(requestSignal),
+      { signal }
+    );
+    if (error) throw error;
+    return parsePromoPlayThrough(data);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return readMyPromoPlayThrough(clubId, signal);
+  }
+}
+
+export async function readMyCashoutTimeline(
+  clubId: string,
+  limit = 10,
+  signal?: AbortSignal
+): Promise<PlayerCashoutTimeline> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) throw new Error('That Club Could Not Be Resolved');
+  const clampedLimit = Math.min(25, Math.max(1, Math.trunc(Number(limit) || 10)));
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase
+        .rpc('fn_ca_my_cashout_timeline', { p_club_id: clubUUID, p_limit: clampedLimit })
+        .abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  return parsePlayerCashoutTimeline(data);
+}
+
+const POST_SESSION_REFRESH_THROTTLE_MS = 30_000;
+const postSessionRefreshAt = new Map<string, number>();
+
+export function resetPostSessionPromoRefreshThrottle(): void {
+  postSessionRefreshAt.clear();
+}
+
+/**
+ * Lightweight 30-second client-throttled non-blocking refresh fired on table exit
+ * so the player's Cashier/Wallet progress is already warm before they open it.
+ */
+export function triggerPostSessionPromoRefresh(clubId: string | null | undefined): void {
+  if (!clubId || typeof clubId !== 'string') return;
+  const now = Date.now();
+  const last = postSessionRefreshAt.get(clubId) ?? 0;
+  if (now - last < POST_SESSION_REFRESH_THROTTLE_MS) return;
+  postSessionRefreshAt.set(clubId, now);
+  void refreshMyPromoPlayThrough(clubId).catch(() => {
+    // Non-blocking best-effort warmup; never interrupt table exit.
+  });
 }
 
 export async function readMemberPromoPlayThrough(
