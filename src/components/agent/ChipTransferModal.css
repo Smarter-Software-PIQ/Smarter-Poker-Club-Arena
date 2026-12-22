@@ -342,6 +342,6 @@
   .chip-transfer-modal,
   .chip-transfer-modal * {
     scroll-behavior: auto;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }

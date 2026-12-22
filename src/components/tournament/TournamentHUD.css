@@ -606,7 +606,7 @@
 @media (prefers-reduced-motion: reduce) {
   .tournament-dock,
   .tournament-dock * {
-    transition-duration: 1ms !important;
+    transition-duration: 0s !important;
   }
 }
 

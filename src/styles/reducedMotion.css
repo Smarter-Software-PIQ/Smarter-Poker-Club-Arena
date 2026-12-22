@@ -53,8 +53,21 @@
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+    /* TRANSITIONS ARE 0s, AND MUST NEVER BE 1ms AGAIN (Dan 2026-12-18: "THE
+       CHIPS MOVE BACK AND FORTH WHEN THEY ARE PUT IN THE POT").
+       `transition-property` defaults to `all`, so any non-zero duration on a
+       universal selector gives EVERY element a transition on EVERY property,
+       including the thousands that never asked for one. The table layout
+       moves a bet and measures it in the same breath; with a 1ms transition
+       the measurement still read the OLD spot, so each pass reached the
+       opposite answer to the pass before it, and the transition ending asked
+       for another pass. Every bet on a nine-seat phone table flipped between
+       two positions for as long as it was on the felt. A 0s transition does
+       not start at all: the change simply applies. That loses nothing, because
+       a transition has no fill to strand, unlike the animations above.
+       tests/the-chips-hold-still-on-the-felt.law.test.tsx */
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 
   /* Parallax and smooth scrolling are motion too. */
