@@ -77,7 +77,7 @@ describe('Midway cash policy, owner instruction 2026-10-21', () => {
       10
     );
   });
-  it('preserves no-flop/no-drop, heads-up and seat-gated three-handed reductions', () => {
+  it('preserves no-flop/no-drop and heads-up-only rake reduction', () => {
     const full = getFullRakeConfig(0.1, 0.2, 'nlh', { scope: 'midway' });
     const config = (seats: number) => ({
       percent: full.rakePercent,
@@ -86,7 +86,7 @@ describe('Midway cash policy, owner instruction 2026-10-21', () => {
       playerCountCaps: getPlayerCountCaps(full.rakeCap, seats),
     });
     expect(calculateRake(100, true, config(9), 2)).toBe(0.25);
-    expect(calculateRake(100, true, config(9), 3)).toBe(0.38);
+    expect(calculateRake(100, true, config(9), 3)).toBe(0.5);
     expect(calculateRake(100, true, config(6), 3)).toBe(0.5);
     expect(calculateRake(100, true, config(9), 6)).toBe(0.5);
     expect(calculateRake(100, false, config(9), 6)).toBe(0);
