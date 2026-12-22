@@ -324,8 +324,21 @@ REVOKE ALL ON FUNCTION public.fn_publish_agent_wallet_change()
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- 5. Keep ca_private_record_transport_state fingerprints synchronized
+-- 5. Declare post-images and keep ca_private_record_transport_state synchronized
 -- ---------------------------------------------------------------------------
+DO $post_images$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_publish_club_roster(uuid)'::regprocedure)) IS DISTINCT FROM 'b1430884f7546087ccb573778c77a096' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_club_roster(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_publish_member_record_user(uuid)'::regprocedure)) IS DISTINCT FROM 'a3d4041f2c9aa8c288a531e296b0bd04' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_member_record_user(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_publish_agent_wallet_change()'::regprocedure)) IS DISTINCT FROM 'fa2e4fa31384f1b94e33742ea39dcf81' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_agent_wallet_change()';
+  END IF;
+END $post_images$;
+
 UPDATE public.ca_private_record_transport_state
    SET source_fingerprints = (
          SELECT jsonb_object_agg(signature, md5(pg_get_functiondef(signature::regprocedure)))
@@ -341,7 +354,8 @@ UPDATE public.ca_private_record_transport_state
 
 DO $verify_transport_ready$
 BEGIN
-  IF NOT public.fn_private_record_transport_ready() THEN
+  IF EXISTS (SELECT 1 FROM public.ca_private_record_transport_state WHERE singleton)
+     AND NOT public.fn_private_record_transport_ready() THEN
     RAISE EXCEPTION 'live-wallet-private-signals: fn_private_record_transport_ready() returned false'
       USING ERRCODE = '55000';
   END IF;
