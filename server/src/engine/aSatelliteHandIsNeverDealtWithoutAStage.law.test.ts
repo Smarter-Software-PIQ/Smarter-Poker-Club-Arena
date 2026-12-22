@@ -187,6 +187,7 @@ describe('LAW: a satellite hand is never dealt without a stage', () => {
         expect(off.fires.satellite_current_pool_context_seen ?? 0).toBe(0);
         const on = decideSpot(spec, ON);
         expect(on.fires.satellite_current_pool_context_seen).toBe(1);
+        expect(on.fires.satellite_current_pool_context_decided).toBe(1);
         expect(on.fires.v37_sat_locked ?? 0).toBe(0);
         // a finished plan is not touched
         const done = decideSpot({ ...spec, tournament: SATELLITE as never }, {});

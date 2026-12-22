@@ -5,7 +5,7 @@
   "entry": {
     "releaseDefault": "off",
     "source": "ledger",
-    "keys": ["satellite_current_pool_context_seen"],
+    "keys": ["satellite_current_pool_context_decided", "satellite_current_pool_context_seen"],
     "prefixes": [],
     "unlessOn": []
   }

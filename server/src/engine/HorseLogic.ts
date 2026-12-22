@@ -28230,7 +28230,7 @@ export class HorseLogic {
       const read = satelliteContextOnTheCurrentPool(gameState);
       if (read !== gameState) {
         if (telemetryOn(opts)) noteFire('satellite_current_pool_context_seen');
-        return HorseLogic.decide(
+        const decided = HorseLogic.decide(
           player,
           read,
           style,
@@ -28240,6 +28240,11 @@ export class HorseLogic {
           planReadCapture,
           deepDiveCapture
         );
+        if (telemetryOn(opts)) {
+          noteFire('satellite_current_pool_context_decided');
+          noteDecisionRuleReceipt('satellite_current_pool_context_decided', null, decided);
+        }
+        return decided;
       }
     }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
