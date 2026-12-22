@@ -5052,6 +5052,27 @@ export abstract class ServerTableEngineBase {
     return this.currentHandDealerSeat;
   }
 
+  /**
+   * The blind seats of the last hand this table dealt, which is what the
+   * dead-button rule advances from. The balancer reads them so it judges a
+   * chair by the rule this table deals by (2026-12-22).
+   */
+  public getBlindAnchors(): { smallBlind: number; bigBlind: number } | null {
+    if (this.lastSmallBlindSeat <= 0 || this.lastBigBlindSeat <= 0) return null;
+    return { smallBlind: this.lastSmallBlindSeat, bigBlind: this.lastBigBlindSeat };
+  }
+
+  /** False for a player who has not been dealt a hand at this table yet. */
+  public hasBeenDealtHere(userId: string): boolean {
+    return this.dealtInUserIds.has(userId);
+  }
+
+  /** How long the hand in progress has been running, or null between hands. */
+  public getHandAgeMs(nowMs: number = Date.now()): number | null {
+    if (this.isBetweenHands() || this.currentHandStartedAt <= 0) return null;
+    return Math.max(0, nowMs - this.currentHandStartedAt);
+  }
+
   /** ADDITIVE (#1): map an engine blind-posting `type` string to a typed BlindKind. */
   protected shadowBlindKind(t: string): BlindKind {
     if (
@@ -7075,7 +7096,7 @@ export abstract class ServerTableEngineBase {
    * honoring table-targeted plans (e.g. swaps) and `seatArrivalGeneration`.
    */
   protected seatBoundaryChangedUnderRest(): boolean {
-    if (this.isTournamentTable()) return false;
+    if (this.isTournamentTable()) return this.tournamentArrivalLandedUnderRest();
     const tablePlanned =
       tableMovesPlannedGeneration(this.tableId) !== (this.seatMoveTablePlanGenerationAtRead ?? 0);
     const gamePlanned =
@@ -7087,6 +7108,42 @@ export abstract class ServerTableEngineBase {
     if (!planned && !arrived) return false;
     this.setLoopPhase(planned ? 'seat_move_planned_under_rest' : 'seat_arrived_under_rest');
     return true;
+  }
+
+  /**
+   * A TOURNAMENT ARRIVAL TAKES THE NEXT HAND TOO (2026-12-22).
+   *
+   * The last look above was written for must-move cash games (2026-10-24) and
+   * answered false for every tournament table, so a player moved by a balance
+   * or a table break who landed after the roster read was dealt out of a hand
+   * that had not started. Production, Nightly 35K 2026-12-22: 43 of 862 moved
+   * players, each sitting out about one more hand.
+   *
+   * The same look now holds here. It is bounded: a table goes round at most
+   * TOURNAMENT_ARRIVAL_RELOOKS times for one hand, so a run of arrivals can
+   * never keep the players already seated from their next deal. An arrival
+   * past the bound plays the hand after, as before.
+   */
+  static readonly TOURNAMENT_ARRIVAL_RELOOKS = 2;
+  protected tournamentArrivalRelooksUsed = 0;
+
+  private tournamentArrivalLandedUnderRest(): boolean {
+    if (seatArrivalGeneration(this.tableId) === this.seatArrivalGenerationAtRoster) return false;
+    if (
+      (this.tournamentArrivalRelooksUsed ?? 0) >= ServerTableEngineBase.TOURNAMENT_ARRIVAL_RELOOKS
+    )
+      return false;
+    this.tournamentArrivalRelooksUsed = (this.tournamentArrivalRelooksUsed ?? 0) + 1;
+    this.setLoopPhase('seat_arrived_under_rest');
+    return true;
+  }
+
+  protected tournamentArrivalWaitUsedMs = 0;
+
+  /** The hand is over: the next one has its own looks and its own wait. */
+  protected resetTournamentArrivalBudget(): void {
+    this.tournamentArrivalRelooksUsed = 0;
+    this.tournamentArrivalWaitUsedMs = 0;
   }
 
   /**
