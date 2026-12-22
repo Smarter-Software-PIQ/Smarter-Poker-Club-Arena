@@ -27,6 +27,8 @@
 --
 -- Probed on production in a rolled-back transaction 2026-12-22 16:35 UTC: three
 -- moved, chips 25.00 / 24.50 / 0.00 before and after, both referrals completed.
+--
+-- @live-proof: SELECT NOT EXISTS (SELECT 1 FROM public.club_members m JOIN public.clubs c ON c.id = m.club_id WHERE m.club_id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND m.user_id IN ('0b764849-bd53-460c-80f3-1044da5190da', '868574cd-af18-4a78-962d-d2d85aba9f7c', '8f7a7582-3423-4a1a-b9f8-a335b6fe2f4b') AND m.role = 'player' AND m.agent_id = c.owner_id AND m.invited_by IS NULL AND NOT EXISTS (SELECT 1 FROM public.club_assignment_operations o WHERE o.club_id = m.club_id AND o.created_at >= m.created_at AND m.user_id = ANY (o.member_user_ids)))
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 
