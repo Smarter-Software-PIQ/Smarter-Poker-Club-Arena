@@ -177,9 +177,11 @@ describe('the check pages before the evening is lost, and pages again tomorrow',
     // 20261219005135 rewrote the check (the ramp alert reads the row's ramp);
     // tests/lightning-prime-time-peak-ramp-and-taper.law.test.ts holds it to
     // the three alerts and their own closes.
-    expect([NAME, '20261219005135_lightning_prime_time_peak_ramp_and_taper.sql']).toContain(
-      newestTouching('FUNCTION public.fn_lightning_prime_time_check').name
-    );
+    expect([
+      NAME,
+      '20261219005135_lightning_prime_time_peak_ramp_and_taper.sql',
+      '20261222204500_lightning_wave4_audit_hardening.sql',
+    ]).toContain(newestTouching('FUNCTION public.fn_lightning_prime_time_check').name);
   });
 
   it('the check reads no Horse flag itself, so Lightning readiness (law 10.5) stays true', () => {

@@ -147,6 +147,7 @@ import {
   lightningUrgencyByRoom,
   lightningDecisions as readLightningDecisions,
 } from '../lightning/lightningDecisionQueue';
+import '../components/lightning/LightningSession.css';
 import { lightningShortcut, lightningShortcutRoom } from '../lightning/lightningShortcuts';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { tableBlocksLightningNavigation } from '../hooks/useTableKeyboard';
@@ -155,7 +156,10 @@ import {
   readLightningPlatformSignals,
   lightningCapabilities,
 } from '../lightning/lightningCapabilities';
-import { useLightningDecisions } from '../components/lightning/useLightningDecisions';
+import {
+  useLightningDecisions,
+  useLightningDecisionTick,
+} from '../components/lightning/useLightningDecisions';
 import {
   getLightningPoolSession,
   getLightningEntryIntent,
@@ -5645,7 +5649,10 @@ export default function MultiTablePage() {
         )
           return;
         const current = tablesRef.current[activeIndexRef.current]?.id ?? null;
-        if (!getLightningPoolSession(current)) return;
+        const hasAnyLightningRoom = tablesRef.current.some((t) =>
+          Boolean(getLightningPoolSession(t.id))
+        );
+        if (!hasAnyLightningRoom) return;
         const room = lightningShortcutRoom(
           lightningKey,
           tablesRef.current.map((t) => t.id),
@@ -6296,10 +6303,12 @@ export default function MultiTablePage() {
   );
 
   // Existing table tabs retain urgency without a duplicate decision strip.
+  // Live 1-second urgency transitions and deadline pruning run via useLightningDecisionTick.
   const lightningDecisions = useLightningDecisions();
+  const lightningUrgencyTick = useLightningDecisionTick(lightningDecisions.length > 0);
   const lightningUrgency = useMemo(
     () => lightningUrgencyByRoom(lightningDecisions, serverNow()),
-    [lightningDecisions]
+    [lightningDecisions, lightningUrgencyTick]
   );
   // ─── Render ──────────────────────────────────────────────────────────
   if (tables.length === 0) {

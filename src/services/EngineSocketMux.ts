@@ -1002,6 +1002,19 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /** Re-send SUBSCRIBE with platform once a late-discovered Lightning room is registered. */
+  reannounceLightningPlatform(tableId: string): void {
+    if (!tableId || !this.facades.has(tableId)) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const platform = lightningDeviceFor(tableId);
+    if (!platform) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'SUBSCRIBE', tableId, platform }));
+    } catch {
+      /* physical onclose will fan out */
+    }
+  }
+
   /** Loaded lazily on the first socket: it is not first-paint code. */
   private renewal: typeof import('../lib/socketTokenRenewal') | null = null;
   private renewRegistered = false;

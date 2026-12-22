@@ -600,7 +600,8 @@ import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
 import { useLightningMySessions } from '../components/lightning/LightningMySessions';
 import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
-import { lightningDeviceNow } from '../lightning/lightningDeviceReport';
+import { lightningDeviceNow, markLightningRoom } from '../lightning/lightningDeviceReport';
+import { engineSocketMux } from '../services/EngineSocketMux';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -17697,6 +17698,8 @@ function LiveTablePage({
             const room = await findMyLightningRoom(tableId);
             if (!isMounted) return;
             if (room) {
+              markLightningRoom(tableId);
+              engineSocketMux.reannounceLightningPlatform(tableId);
               setTableLoadFailure(null);
               return;
             }
@@ -31019,6 +31022,7 @@ function LiveTablePage({
     : lightningClusterIdOfSnapshot(engineSnapshot);
   useEffect(() => {
     if (!tableId || !snapshotLightningClusterId) return;
+    markLightningRoom(tableId);
     registerLightningPoolSession(
       {
         poolSessionId: tableId,
@@ -31028,6 +31032,7 @@ function LiveTablePage({
       /* Already connected: a Cluster status its resync just delivered stands. */
       { keepClusterStatus: true }
     );
+    engineSocketMux.reannounceLightningPlatform(tableId);
     setTableLoadFailure(null);
   }, [tableId, snapshotLightningClusterId]);
 
@@ -34714,6 +34719,21 @@ function LiveTablePage({
             notice and its VIEW GAME are on screen whatever the footer shows:
             the between-hands bar used to shadow them for exactly the player
             who had just folded. */}
+        {/* JOIN LIGHTNING completing & feeder-conversion ready notice (Wave 4:
+            mounted in .table-container alongside Phase 7/9 notices so the
+            between-hands bar can never shadow them). */}
+        {lightningHandoff.joining && !lightningRoom ? (
+          <LightningJoining onCancel={lightningHandoff.cancel} />
+        ) : null}
+        {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
+          <LightningEndedNotice
+            eyebrow="Lightning Games"
+            title="Lightning Live"
+            pill="Ready"
+            text="Your Game Is Now Lightning. Your Seat Is Ready."
+            onViewGame={lightningHandoff.viewReady}
+          />
+        ) : null}
         {/* LIGHTNING PHASE 7: Lightning ended (the Cluster is MUST MOVE)
             and this room will deal no more. Never a dead felt: the notice
             and the player's own way back to their seat. The player moves
@@ -34778,8 +34798,21 @@ function LiveTablePage({
                 navigate(lightningReturnPath(seatTable), { replace: true });
                 return;
               }
+              if (embeddedTableId && tableId) {
+                masterBus.emit('TABLE_LEFT', { tableId, seat: 0 });
+                masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+                return;
+              }
               navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
             }}
+            onLobby={
+              embeddedTableId && tableId
+                ? () => {
+                    masterBus.emit('TABLE_LEFT', { tableId, seat: 0 });
+                    masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+                  }
+                : undefined
+            }
           />
         ) : null}
       </div>
@@ -35574,26 +35607,10 @@ function LiveTablePage({
                 2026-08-15 for exactly the same reason. There is one button. */}
 
             {/* The Lightning room's own notices ("Next Hand...", "Lightning Is
-                Ending" and the ended notices with VIEW GAME) are felt-level
-                overlays now, mounted in the table area below the seats, so
-                they show between hands too (Lightning transition, phase 1).
-                They used to live here, in a branch the between-hands bar
-                shadowed, and centred in this fixed bar instead of the felt. */}
-            {/* JOIN LIGHTNING completing: the anchor table never deals this
-                player a hand, so it says one neutral line until the tab
-                moves on, rather than showing a dead felt. */}
-            {lightningHandoff.joining && !lightningRoom ? (
-              <LightningJoining onCancel={lightningHandoff.cancel} />
-            ) : null}
-            {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
-              <LightningEndedNotice
-                eyebrow="Lightning Games"
-                title="Lightning Live"
-                pill="Ready"
-                text="Your Game Is Now Lightning. Your Seat Is Ready."
-                onViewGame={lightningHandoff.viewReady}
-              />
-            ) : null}
+                Ending", "Joining Lightning", feeder-conversion ready notice,
+                and the ended notices with VIEW GAME) are all felt-level
+                overlays mounted in .table-container so the between-hands bar
+                never shadows them (Lightning transition phase 1 + Wave 4). */}
 
             {/* ─── ACTION PANEL — Premium 3-button layout ─── */}
             {/* QuickActionsBar REMOVED — Auto-Rebuy is a hamburger menu setting,
