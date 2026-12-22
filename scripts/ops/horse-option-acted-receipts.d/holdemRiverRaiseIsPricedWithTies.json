@@ -1,29 +1,26 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemRiverRaiseIsPricedWithTies (do not edit by hand)",
- "option": "holdemRiverRaiseIsPricedWithTies",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "holdem_river_bet_ties_check",
-   "holdem_river_bet_ties_kept_seen",
-   "holdem_river_raise_ties_call_on_equilibrium",
-   "holdem_river_raise_ties_call_on_own",
-   "holdem_river_raise_ties_call_on_people",
-   "holdem_river_raise_ties_fold_on_equilibrium",
-   "holdem_river_raise_ties_fold_on_own",
-   "holdem_river_raise_ties_fold_on_people",
-   "holdem_river_raise_ties_source_equilibrium_seen",
-   "holdem_river_raise_ties_source_own_seen",
-   "holdem_river_raise_ties_source_people_seen",
-   "holdem_river_raise_ties_stands_seen",
-   "holdem_river_raise_ties_unpriced_seen"
-  ],
-  "prefixes": [
-   "holdem_river_bet_ties_",
-   "holdem_river_raise_ties_"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemRiverRaiseIsPricedWithTies (do not edit by hand)",
+  "option": "holdemRiverRaiseIsPricedWithTies",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "holdem_river_bet_ties_check",
+      "holdem_river_bet_ties_kept_seen",
+      "holdem_river_raise_ties_call_on_equilibrium",
+      "holdem_river_raise_ties_call_on_own",
+      "holdem_river_raise_ties_call_on_people",
+      "holdem_river_raise_ties_fold_on_equilibrium",
+      "holdem_river_raise_ties_fold_on_own",
+      "holdem_river_raise_ties_fold_on_people",
+      "holdem_river_raise_ties_source_equilibrium_seen",
+      "holdem_river_raise_ties_source_own_seen",
+      "holdem_river_raise_ties_source_people_seen",
+      "holdem_river_raise_ties_stands_seen",
+      "holdem_river_raise_ties_unpriced_seen"
+    ],
+    "prefixes": ["holdem_river_bet_ties_", "holdem_river_raise_ties_"],
+    "unlessOn": []
+  }
 }

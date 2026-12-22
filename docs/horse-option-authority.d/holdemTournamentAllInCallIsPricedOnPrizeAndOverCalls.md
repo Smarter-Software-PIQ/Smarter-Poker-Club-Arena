@@ -35,6 +35,14 @@ Receipts: `holdem_tournament_all_in_call_prize_priced_seen`, `_unpriced_seen`, a
 
 The law holds a priced decision to 1.5 times the option-off decision. It read 1.19 to 1.73 on the same code (one hosted failure, 2026-12-22), for two reasons, both fixed: the price folded the hand's players into the field anew for every outcome (about 40 per decision), and the whole hand list was timed as one 8 ms block. `PrizeValue.at` now computes once what the outcomes share, and card removal in `equityVsRange` is a table: about 1.23. The law times hand by hand and proves it still fails when a decision is made twice or priced three times. Answers are unchanged: 207,248 prices of real all-in spots, 0 other verdicts, largest difference 6e-16; `equityVsRange` and the open-jam price are the same bits.
 
+## What The Table Pools
+
+Declared with its tests as `pools` in the option's declaration (2026-12-22, worker mergetrain26, seen hands of Dec 16-21 only; each player one cluster). The test prices real Horse first calls of a first-in all in, entry closed, with this module and a one-place payout, so the price is in chips and can be held against what the call earned.
+
+- One table and one price for every hand class the Horse calls with: the price misses by the same amount in each (p 0.52 over five strength groups, n 11,358).
+- Kept apart: the answerer's role and the callers so far (both p under 0.0001).
+- Seen on the way: in chips the price is kind to calling, by -0.06 +/- 0.06 bb with nobody behind, -0.33 to -0.45 with one to three players behind and -0.79 +/- 0.09 with four or more (n 2,799). So it folds too few calls there, never too many.
+
 ## Prior anchor
 
 - Baseline: every player behind is the measured population of his cell (callers so far, kind of all in, role, chips to add, stack share); each player once; 30 players a cell, none over 30%.

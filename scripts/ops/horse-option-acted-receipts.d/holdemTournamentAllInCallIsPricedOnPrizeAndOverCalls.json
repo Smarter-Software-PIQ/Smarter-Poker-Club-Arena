@@ -1,16 +1,16 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls (do not edit by hand)",
- "option": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
- "entry": {
-  "releaseDefault": "off",
-  "source": "ledger",
-  "keys": [
-   "holdem_tournament_all_in_call_prize_fold",
-   "holdem_tournament_all_in_call_prize_priced_seen",
-   "holdem_tournament_all_in_call_prize_unpriced_seen"
-  ],
-  "prefixes": [],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls (do not edit by hand)",
+  "option": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_all_in_call_prize_fold",
+      "holdem_tournament_all_in_call_prize_priced_seen",
+      "holdem_tournament_all_in_call_prize_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
 }

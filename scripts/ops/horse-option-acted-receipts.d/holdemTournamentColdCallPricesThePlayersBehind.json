@@ -1,16 +1,16 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentColdCallPricesThePlayersBehind (do not edit by hand)",
- "option": "holdemTournamentColdCallPricesThePlayersBehind",
- "entry": {
-  "releaseDefault": "off",
-  "source": "ledger",
-  "keys": [
-   "holdem_tournament_cold_call_behind_fold",
-   "holdem_tournament_cold_call_behind_priced_seen",
-   "holdem_tournament_cold_call_behind_unpriced_seen"
-  ],
-  "prefixes": [],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentColdCallPricesThePlayersBehind (do not edit by hand)",
+  "option": "holdemTournamentColdCallPricesThePlayersBehind",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_cold_call_behind_fold",
+      "holdem_tournament_cold_call_behind_priced_seen",
+      "holdem_tournament_cold_call_behind_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
 }

@@ -34,6 +34,14 @@ Receipts: `holdem_tournament_cold_call_behind_priced_seen`, `_unpriced_seen`, an
 - WATCH (exit 10): outside 0.88 to 1.12 beyond error. Refit within two weeks. A ratio above 1 means the option gives up too few calls, never too many.
 - The weekly drift read of all measured tables covers the cells (`holdem-tournament-cold-call-behind`).
 
+## What The Table Pools
+
+Declared with its tests as `pools` in the option's declaration (2026-12-22, worker mergetrain26, seen hands of Dec 16-21 only; each player one cluster).
+
+- One table and one price for every hand class the Horse calls with, and for entry open and closed: the price misses by the same amount in each (p 0.54 over five strength groups, n 31,901; p 0.64 open against closed). The miss is -0.20 bb: the price is a little kind to calling in every class.
+- Kept apart: the all in's hand classes by players behind it (p under 0.0001).
+- Not kept apart, and they differ: answers behind of people and of Horses. People go on 10.6 +/- 2.7 points less often than Horses in the same cells (441 answers, 40 people). The label is never read (identity never selects a strategy); the option folds only what still loses with every answer behind a quarter rarer.
+
 ## Prior anchor
 
 - Baseline: every player behind is the measured population of his cell (callers so far, role, chips to add, stack share); each player once; 30 players a cell, none over 30%.

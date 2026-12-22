@@ -139,7 +139,130 @@
       "horseShare": 0.997,
       "horseShareRecorded": "counted on the lane's pull of the same window: 39 people of 1,039 answering players (719 of 239,065 answers)",
       "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse|nash)"],
-      "fit": "holdem-tournament-all-in-answers"
+      "fit": "holdem-tournament-all-in-answers",
+      "pools": [
+        {
+          "what": "hand class of the Horse that calls (place in the call order: 0 = the best hand)",
+          "unit": "big blinds a call really earned minus its price from the table, real first calls of a first-in all in, entry closed, in chips",
+          "groups": [
+            {
+              "name": "0-0.05",
+              "n": 1157,
+              "players": 666,
+              "mean": -0.237,
+              "se": 0.155
+            },
+            {
+              "name": "0.05-0.1",
+              "n": 1809,
+              "players": 813,
+              "mean": -0.483,
+              "se": 0.108
+            },
+            {
+              "name": "0.1-0.2",
+              "n": 3095,
+              "players": 927,
+              "mean": -0.488,
+              "se": 0.078
+            },
+            {
+              "name": "0.2-0.35",
+              "n": 2548,
+              "players": 905,
+              "mean": -0.433,
+              "se": 0.077
+            },
+            {
+              "name": "0.35-1",
+              "n": 2749,
+              "players": 908,
+              "mean": -0.361,
+              "se": 0.071
+            }
+          ],
+          "chi2": 3.21,
+          "df": 4,
+          "p": 0.5229,
+          "pooled": true
+        },
+        {
+          "what": "the answerer's role",
+          "unit": "share that goes on against an uncalled all in, 6 to 10 big blinds to add",
+          "groups": [
+            {
+              "name": "nothing posted",
+              "n": 33066,
+              "players": 1020,
+              "mean": 0.1939,
+              "se": 0.0025
+            },
+            {
+              "name": "small blind",
+              "n": 12408,
+              "players": 1014,
+              "mean": 0.2529,
+              "se": 0.0042
+            },
+            {
+              "name": "big blind",
+              "n": 13440,
+              "players": 1019,
+              "mean": 0.2995,
+              "se": 0.0045
+            },
+            {
+              "name": "raised before",
+              "n": 4535,
+              "players": 990,
+              "mean": 0.781,
+              "se": 0.0074
+            },
+            {
+              "name": "called before",
+              "n": 685,
+              "players": 503,
+              "mean": 0.4881,
+              "se": 0.0205
+            }
+          ],
+          "chi2": 5856.01,
+          "df": 4,
+          "p": 0.0,
+          "pooled": false
+        },
+        {
+          "what": "callers of the all in so far",
+          "unit": "share that goes on, nothing posted, 6 to 10 big blinds to add",
+          "groups": [
+            {
+              "name": "none",
+              "n": 33066,
+              "players": 1020,
+              "mean": 0.1939,
+              "se": 0.0025
+            },
+            {
+              "name": "one",
+              "n": 7202,
+              "players": 1007,
+              "mean": 0.0825,
+              "se": 0.0038
+            },
+            {
+              "name": "two or more",
+              "n": 157,
+              "players": 139,
+              "mean": 0.1115,
+              "se": 0.0266
+            }
+          ],
+          "chi2": 603.14,
+          "df": 2,
+          "p": 0.0,
+          "pooled": false
+        }
+      ]
     }
   }
 }

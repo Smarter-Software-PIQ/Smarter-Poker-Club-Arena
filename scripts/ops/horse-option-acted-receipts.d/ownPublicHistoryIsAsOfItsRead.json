@@ -1,13 +1,13 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of ownPublicHistoryIsAsOfItsRead (do not edit by hand)",
- "option": "ownPublicHistoryIsAsOfItsRead",
- "entry": {
-  "releaseDefault": "off",
-  "source": "none_declared",
-  "keys": [],
-  "prefixes": [],
-  "unlessOn": [],
-  "reason": "an input option: its only per-decision receipt names the hydrating decision, and the cache counters are not decision receipts"
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of ownPublicHistoryIsAsOfItsRead (do not edit by hand)",
+  "option": "ownPublicHistoryIsAsOfItsRead",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "none_declared",
+    "keys": [],
+    "prefixes": [],
+    "unlessOn": [],
+    "reason": "an input option: its only per-decision receipt names the hydrating decision, and the cache counters are not decision receipts"
+  }
 }

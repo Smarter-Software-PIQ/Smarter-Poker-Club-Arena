@@ -1,27 +1,27 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (do not edit by hand)",
- "option": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
- "entry": {
-  "releaseDefault": "off",
-  "source": "ledger",
-  "keys": [
-   "holdem_tournament_exact_head_call_10bb_plus",
-   "holdem_tournament_exact_head_call_2_to_5bb",
-   "holdem_tournament_exact_head_call_5_to_10bb",
-   "holdem_tournament_exact_head_call_under_2bb",
-   "holdem_tournament_exact_head_jam_10bb_plus",
-   "holdem_tournament_exact_head_jam_2_to_5bb",
-   "holdem_tournament_exact_head_jam_5_to_10bb",
-   "holdem_tournament_exact_head_jam_kept_seen",
-   "holdem_tournament_exact_head_jam_priced_seen",
-   "holdem_tournament_exact_head_jam_under_2bb",
-   "holdem_tournament_exact_head_kept_seen",
-   "holdem_tournament_exact_head_priced_seen",
-   "holdem_tournament_exact_head_unmeasured_seen",
-   "holdem_tournament_exact_head_unpriced_seen"
-  ],
-  "prefixes": [],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (do not edit by hand)",
+  "option": "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_exact_head_call_10bb_plus",
+      "holdem_tournament_exact_head_call_2_to_5bb",
+      "holdem_tournament_exact_head_call_5_to_10bb",
+      "holdem_tournament_exact_head_call_under_2bb",
+      "holdem_tournament_exact_head_jam_10bb_plus",
+      "holdem_tournament_exact_head_jam_2_to_5bb",
+      "holdem_tournament_exact_head_jam_5_to_10bb",
+      "holdem_tournament_exact_head_jam_kept_seen",
+      "holdem_tournament_exact_head_jam_priced_seen",
+      "holdem_tournament_exact_head_jam_under_2bb",
+      "holdem_tournament_exact_head_kept_seen",
+      "holdem_tournament_exact_head_priced_seen",
+      "holdem_tournament_exact_head_unmeasured_seen",
+      "holdem_tournament_exact_head_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
 }

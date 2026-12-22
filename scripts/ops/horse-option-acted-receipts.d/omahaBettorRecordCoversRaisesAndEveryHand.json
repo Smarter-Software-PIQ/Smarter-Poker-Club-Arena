@@ -1,23 +1,23 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaBettorRecordCoversRaisesAndEveryHand (do not edit by hand)",
- "option": "omahaBettorRecordCoversRaisesAndEveryHand",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "omaha_bettor_record_cell_empty",
-   "omaha_bettor_record_changed",
-   "omaha_bettor_record_every_hand_not_ready_seen",
-   "omaha_bettor_record_every_hand_read",
-   "omaha_bettor_record_raise_read"
-  ],
-  "prefixes": [
-   "omaha_bettor_record_cell_empty",
-   "omaha_bettor_record_changed",
-   "omaha_bettor_record_every_hand_read",
-   "omaha_bettor_record_raise_read"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaBettorRecordCoversRaisesAndEveryHand (do not edit by hand)",
+  "option": "omahaBettorRecordCoversRaisesAndEveryHand",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_bettor_record_cell_empty",
+      "omaha_bettor_record_changed",
+      "omaha_bettor_record_every_hand_not_ready_seen",
+      "omaha_bettor_record_every_hand_read",
+      "omaha_bettor_record_raise_read"
+    ],
+    "prefixes": [
+      "omaha_bettor_record_cell_empty",
+      "omaha_bettor_record_changed",
+      "omaha_bettor_record_every_hand_read",
+      "omaha_bettor_record_raise_read"
+    ],
+    "unlessOn": []
+  }
 }

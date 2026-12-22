@@ -1,21 +1,19 @@
 {
- "schema": "horse-option-acted-receipts-fragment/v1",
- "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaObservedManiacBetIsPricedOnHisOwnRecord (do not edit by hand)",
- "option": "omahaObservedManiacBetIsPricedOnHisOwnRecord",
- "entry": {
-  "releaseDefault": "off",
-  "source": "declared",
-  "keys": [
-   "omaha_observed_maniac_bet_changed",
-   "omaha_observed_maniac_bet_priced",
-   "omaha_observed_maniac_bet_seen",
-   "omaha_observed_maniac_bet_share_lowered",
-   "omaha_observed_maniac_bet_share_raised",
-   "omaha_observed_maniac_bet_thin_record"
-  ],
-  "prefixes": [
-   "omaha_observed_maniac_bet_changed"
-  ],
-  "unlessOn": []
- }
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaObservedManiacBetIsPricedOnHisOwnRecord (do not edit by hand)",
+  "option": "omahaObservedManiacBetIsPricedOnHisOwnRecord",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_observed_maniac_bet_changed",
+      "omaha_observed_maniac_bet_priced",
+      "omaha_observed_maniac_bet_seen",
+      "omaha_observed_maniac_bet_share_lowered",
+      "omaha_observed_maniac_bet_share_raised",
+      "omaha_observed_maniac_bet_thin_record"
+    ],
+    "prefixes": ["omaha_observed_maniac_bet_changed"],
+    "unlessOn": []
+  }
 }
