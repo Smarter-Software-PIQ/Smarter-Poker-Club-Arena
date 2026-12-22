@@ -29,7 +29,6 @@ import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
-import { OfflineQueueService } from './services/OfflineQueueService';
 const GlobalWaitlistListener = lazyWithRetry(
   () => import('./components/common/GlobalWaitlistListener')
 );
@@ -485,9 +484,9 @@ function FullApp() {
     const goOnline = () => {
       setIsOffline(false);
       // Replay queued mutations on reconnect
-      OfflineQueueService.replayQueue().catch((err) =>
-        console.warn('[App] Offline queue replay error:', err)
-      );
+      import('./services/OfflineQueueService')
+        .then(({ OfflineQueueService }) => OfflineQueueService.replayQueue())
+        .catch((err) => console.warn('[App] Offline queue replay error:', err));
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
