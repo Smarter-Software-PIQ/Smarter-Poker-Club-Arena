@@ -4146,10 +4146,18 @@ export class LightningHandHost {
       });
       if (out.ok) {
         this.state = 'complete';
-        const committedActorIds = (handRow.actions as ReadonlyArray<{ userId?: unknown }>)
-          .map((a) => a.userId)
-          .filter((id): id is string => typeof id === 'string' && id.length > 0);
-        if (committedActorIds.length > 0) {
+        const committedActorIds = new Set<string>();
+        for (const action of handRow.actions as ReadonlyArray<{ userId?: unknown }>) {
+          if (typeof action.userId === 'string' && action.userId.length > 0) {
+            committedActorIds.add(action.userId);
+          }
+        }
+        for (const participantId of this.participants.keys()) {
+          if (typeof participantId === 'string' && participantId.length > 0) {
+            committedActorIds.add(participantId);
+          }
+        }
+        if (committedActorIds.size > 0) {
           invalidateExactHorseOpponentProfilesCache(committedActorIds);
         }
         const publicFrame = publicHandStatsFrame({

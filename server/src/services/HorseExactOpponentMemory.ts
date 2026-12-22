@@ -50,7 +50,14 @@ export async function readExactHorseOpponentProfiles(
   signal?: AbortSignal
 ): Promise<DurableOpponentProfile[]> {
   if (!publicMemoryDomainIsValid(domain) || !memoryVariant(variant)) return [];
-  const ids = [...new Set(userIds)].sort();
+  const ids = [
+    ...new Set(
+      userIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim().toLowerCase())
+        .filter((id) => id.length > 0)
+    ),
+  ].sort();
   if (!ids.length || ids.length > 10) throw Error('invalid exact public memory roster');
 
   const startedAt = Date.now();
