@@ -536,6 +536,41 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseSatelliteSeatPrice.data.ts": {
+      "fit": "satellite-seat-price",
+      "generator": "server/scripts/satellite-seat-price-fit/fit.py",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T01:40:00.000Z"
+      },
+      "windowHow": "the generated header: hands dealt 2026-12-04 00:00 to 2026-12-21 19:40 Chicago",
+      "storedSha256": "ded8b45a2232437a0f28a5afcc02a437f36b014ad69ef02ba733023b824cfe22",
+      "status": "reproduced",
+      "cells": 40,
+      "equal": 40,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "curve",
+          "cells": 4,
+          "equal": 4,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "answers",
+          "cells": 36,
+          "equal": 36,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22 satshort24: the committed samples were built from 264 satellites and 27,052 hands read through the SQL connector, then rebuilt from a second pull of the whole window by the pull kind's own SQL (72 six-hour pages): both samples byte-identical, and the fit gives this table"
     }
   }
 }

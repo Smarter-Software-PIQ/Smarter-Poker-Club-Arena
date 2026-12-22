@@ -149,6 +149,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-satellite': {
+    what: 'NLH satellites that completed: who got a seat, and every hand from ten minutes before entry closed (stacks, preflop actions; server/scripts/satellite-seat-price-fit/export.sql; no card selected)',
+    sql: (a, b) =>
+      sqlFile('server/scripts/satellite-seat-price-fit/export.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 6,
+    cards: 'none',
+  },
 });
 
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window

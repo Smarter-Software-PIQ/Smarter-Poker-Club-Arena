@@ -830,7 +830,60 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
   },
+  'satellite-seat-price': {
+    table: 'src/engine/HorseSatelliteSeatPrice.data.ts',
+    kind: 'nlh-satellite',
+    unit: 'event (the seat curve) / person (the answers to a jam: each player once)',
+    generator: 'server/scripts/satellite-seat-price-fit/fit.py',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-22T01:40:00Z',
+      how: 'the generated header: hands dealt 2026-12-04 00:00 to 2026-12-21 19:40 Chicago (lane satshort24, satellites started and completed in it)',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: 'bash',
+        args: ['server/scripts/satellite-seat-price-fit/refit.sh', ctx.pages, ctx.work],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => satelliteSeatPriceCells(m),
+    // the curve's error is by event and printed in the table's header; a jam answer is a player's own share, so its error
+    // is that of a share over the players behind it
+    recent: (ctx, refit, cells) =>
+      Object.fromEntries(
+        Object.entries(cells).map(([k, c]) => [
+          k,
+          k.startsWith('curve:')
+            ? { n: c.n, players: 0, value: c.value, se: null, unit: 'event' }
+            : {
+                n: c.n,
+                players: c.n,
+                value: c.value,
+                se: Math.sqrt(Math.max(0.01, c.value * (1 - c.value)) / Math.max(1, c.n)),
+                unit: 'person',
+              },
+        ])
+      ),
+  },
 });
+
+/** The cells of HorseSatelliteSeatPrice.data.ts: the seat curve's four numbers and the 36 answer shares. */
+export function satelliteSeatPriceCells(m) {
+  const out = Object.fromEntries(
+    Object.entries(m.SATELLITE_SEAT_PRICE_FIT).map(([k, v]) => [`curve:${k}`, { value: v, n: 1 }])
+  );
+  for (const [call, t] of [
+    ['first', m.SATELLITE_JAM_FIRST_CALL],
+    ['over', m.SATELLITE_JAM_OVER_CALL],
+  ])
+    for (const [role, shares] of Object.entries(t))
+      shares.forEach((v, i) => {
+        out[`${call}:${role}|${i}`] = { value: v, n: m.SATELLITE_JAM_ANSWER_COUNTS[call][role][i] };
+      });
+  return out;
+}
 
 /** The fit of a server-relative table path, or null. */
 export function fitOfTable(table) {

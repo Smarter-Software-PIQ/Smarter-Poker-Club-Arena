@@ -607,6 +607,62 @@
         "function": "omahaRiverMediumBetStrongHandCalls",
         "text": "if (omahaFacingBetEvOf(player, gs, opts) !== null) return decision;"
       }
+    },
+    {
+      "first": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "then": "satelliteSeatEquityDecidesBeforeChips",
+      "spot": "every decision of a No Limit Hold'em satellite: the older seat frame is not entered where the seat-probability option is on, so a satellite all-in has one price",
+      "full": true,
+      "evidence": "satshort24 (2026-12-21): the same entry condition as satelliteSeatEquityDecidesExactly, measured there (0 decisions differ with both on); one frame serves the four older options",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "olderSatelliteSeatFrameActs",
+        "text": "if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) return false;"
+      }
+    },
+    {
+      "first": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "then": "satelliteSeatEquityDecidesOnce",
+      "spot": "every decision of a No Limit Hold'em satellite: the older seat frame is not entered where the seat-probability option is on, so a satellite all-in has one price",
+      "full": true,
+      "evidence": "satshort24 (2026-12-21): the same entry condition as satelliteSeatEquityDecidesExactly, measured there (0 decisions differ with both on); one frame serves the four older options",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "olderSatelliteSeatFrameActs",
+        "text": "if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) return false;"
+      }
+    },
+    {
+      "first": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "then": "satelliteSeatEquityDecidesExactly",
+      "spot": "every decision of a No Limit Hold'em satellite: the older seat frame is not entered where the seat-probability option is on, so a satellite all-in has one price",
+      "full": true,
+      "evidence": "satshort24 (2026-12-21): replay of 50,219 recorded satellite decisions of Dec 4-21 on the live switch set: satelliteSeatEquityDecidesExactly alone changes 4,215; with the seat-probability option also on, 0 decisions differ from the seat-probability option alone",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "olderSatelliteSeatFrameActs",
+        "text": "if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) return false;"
+      }
+    },
+    {
+      "first": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "then": "satelliteSeatEquityReachesEveryStack",
+      "spot": "every decision of a No Limit Hold'em satellite: the older seat frame is not entered where the seat-probability option is on, so a satellite all-in has one price",
+      "full": true,
+      "evidence": "satshort24 (2026-12-21): the same entry condition as satelliteSeatEquityDecidesExactly, measured there (0 decisions differ with both on); one frame serves the four older options",
+      "measuredAt": "2026-12-21",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "olderSatelliteSeatFrameActs",
+        "text": "if (opts.satelliteShortStackAllInIsPricedOnSeatProbability === true) return false;"
+      }
     }
   ]
 }
