@@ -92,8 +92,8 @@ CREATE TABLE smarter_private.promo_campaigns (
       AND num_nonnulls(match_percent, max_bonus, min_deposit) = 0
     ELSE destination IS NOT NULL AND num_nonnulls(match_percent, max_bonus, min_deposit, reward, weekly_budget, max_claims, task_url) = 0 END)
 );
-CREATE INDEX promo_campaigns_union ON smarter_private.promo_campaigns (union_id) WHERE union_id IS NOT NULL;
-CREATE INDEX promo_campaigns_club ON smarter_private.promo_campaigns (club_id) WHERE club_id IS NOT NULL;
+CREATE INDEX promo_campaigns_union ON smarter_private.promo_campaigns (union_id);
+CREATE INDEX promo_campaigns_club ON smarter_private.promo_campaigns (club_id);
 CREATE UNIQUE INDEX promo_campaigns_one_deposit_match ON smarter_private.promo_campaigns (COALESCE(union_id, club_id))
   WHERE kind = 'deposit_match' AND status IN ('live', 'paused');
 
@@ -118,7 +118,7 @@ CREATE TABLE smarter_private.promo_campaign_claims (
 );
 CREATE UNIQUE INDEX promo_claims_once_per_player ON smarter_private.promo_campaign_claims (campaign_id, user_id, period) WHERE state <> 'declined';
 CREATE UNIQUE INDEX promo_claims_once_per_phone ON smarter_private.promo_campaign_claims (campaign_id, phone_hash, period) WHERE state <> 'declined';
-CREATE UNIQUE INDEX promo_claims_once_per_deposit ON smarter_private.promo_campaign_claims (deposit_id) WHERE deposit_id IS NOT NULL;
+CREATE UNIQUE INDEX promo_claims_once_per_deposit ON smarter_private.promo_campaign_claims (deposit_id);
 CREATE INDEX promo_claims_paid ON smarter_private.promo_campaign_claims (campaign_id, paid_at) INCLUDE (amount) WHERE state = 'paid';
 
 CREATE TABLE smarter_private.promo_campaign_log (
@@ -679,6 +679,40 @@ INSERT INTO smarter_private.promo_campaigns
 SELECT u.id, 'deposit_match', 'First Deposit Bonus', '25% More Chips On Your First Deposit', 'first-deposit', 'first-deposit',
        25, 1, 250, 2500, 'live', u.owner_id
   FROM public.unions u WHERE u.id = 'fade0000-0000-0000-0000-000000000001' AND u.owner_id IS NOT NULL;
+
+-- @probe-for: smarter_private.promo_campaign_verdict
+-- Read for a real member where the database has one: the whole deposit path runs.
+DO $probe$
+DECLARE
+  c smarter_private.promo_campaigns%ROWTYPE;
+  v_member record;
+  v jsonb;
+BEGIN
+  SELECT * INTO c FROM smarter_private.promo_campaigns p WHERE p.kind = 'deposit_match' LIMIT 1;
+  SELECT cm.user_id, cm.club_id INTO v_member FROM public.club_members cm
+    JOIN public.union_clubs uc ON uc.club_id = cm.club_id AND uc.union_id = c.union_id
+   WHERE cm.role = 'player' AND cm.status = 'active' LIMIT 1;
+  v := smarter_private.promo_campaign_verdict(c, COALESCE(v_member.user_id, gen_random_uuid()), COALESCE(v_member.club_id, gen_random_uuid()));
+  IF v ->> 'state' IS NULL THEN RAISE EXCEPTION 'The Verdict Answered Nothing'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.promo_campaign_pay
+-- A claim that does not exist pays nothing; the paying path is proved on
+-- production's schema by the rehearsal and in CI by tests/sql/promo-engine.sql.
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM smarter_private.promo_campaign_pay(gen_random_uuid());
+    RAISE EXCEPTION 'Paid A Claim That Does Not Exist';
+  EXCEPTION WHEN no_data_found THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- @probe-for: public.fn_club_promo_claim
 DO $probe$
