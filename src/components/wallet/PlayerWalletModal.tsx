@@ -395,7 +395,7 @@ export default function PlayerWalletModal({ isOpen, onClose, clubId }: PlayerWal
           </div>
 
           <div className="cbc-body">
-            <PromoPlayThroughProgress clubId={clubId} autoRefresh />
+            <PromoPlayThroughProgress clubId={clubId} />
             {error && (
               <>
                 <div className="cbc-empty cbc-empty--bad" role="alert">
