@@ -2096,6 +2096,7 @@
     "supabase/migrations/20261222150448_a_late_invite_claim_still_records_the_invite.sql",
     "supabase/migrations/20261222164106_a_referral_reward_waits_for_the_friend_to_join_the_club.sql",
     "supabase/migrations/20261222202526_every_referral_reward_waits_for_a_verified_member_and_is_rea.sql",
+    "supabase/migrations/20261222204245_the_ten_chip_referral_reward_is_for_players_only.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

@@ -198,6 +198,7 @@ const REFUSED: Record<string, string> = {
   existing_player: 'Not Counted. They Already Had An Account.',
   blocked: 'Not Counted. This Invite Was Blocked.',
   not_eligible: 'Not Counted. You Are Not An Active Player In This Club.',
+  players_only: 'Not Counted. This Promo Is For Players Only.',
   another_inviter: 'Not Counted. Someone Else Invited Them First.',
 };
 const HELD: Record<string, string> = {
