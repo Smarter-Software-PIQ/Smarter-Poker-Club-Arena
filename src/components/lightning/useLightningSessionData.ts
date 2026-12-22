@@ -54,6 +54,9 @@ export function useLightningPoolHealth(
 ): LightningPoolHealth | null {
   const [health, setHealth] = useState<LightningPoolHealth | null>(null);
   useEffect(() => {
+    // Always clear stale pool health when clusterId changes or polling pauses
+    // so redirecting between clusters never flashes the previous pool's stats.
+    setHealth(null);
     if (!active || !clusterId) return;
     let live = true;
     const read = () => {
