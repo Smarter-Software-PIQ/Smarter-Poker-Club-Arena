@@ -1,0 +1,73 @@
+{
+  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen and legacyTables may only shrink.",
+  "untestedFrozen": [
+    "V61_RIVER_SHADE_CAP",
+    "V61_RIVER_SHADE_SHAPE",
+    "V63_RIVER_SHADE_CAP",
+    "V63_RIVER_SHADE_SHAPE",
+    "V65_TURN_SHADE_CAP",
+    "V65_TURN_SHADE_SLOPE",
+    "V67_RIVER_RAISE_SHADE",
+    "V67_RIVER_RAISE_SHADE_CAP",
+    "V68_AIR_SHADE_SCALE"
+  ],
+  "legacyTables": [
+    "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts",
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts",
+    "src/engine/HorsePlo6RiverShownRangeTables.json"
+  ],
+  "shades": {
+    "V66_RAISE_SHADE": {
+      "pools": [
+        {
+          "what": "hand class of the call of a flop or turn raise (percentile of holdings beaten)",
+          "unit": "realised chips of real calls, big blinds",
+          "groups": [
+            {
+              "name": "0.6-0.85",
+              "n": 56,
+              "mean": 2.7,
+              "se": 4.7
+            },
+            {
+              "name": "0.85-0.96",
+              "n": 89,
+              "mean": 33.5,
+              "se": 11.9
+            }
+          ],
+          "pooled": true,
+          "refuted": true,
+          "replacedBy": "holdemFlopTurnClosingRaiseCallIsPriced"
+        }
+      ]
+    },
+    "V65_TURN_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V65_TURN_SHADE_SLOPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V61_RIVER_SHADE_SHAPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V61_RIVER_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V63_RIVER_SHADE_SHAPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V63_RIVER_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V67_RIVER_RAISE_SHADE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V68_AIR_SHADE_SCALE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V67_RIVER_RAISE_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    }
+  }
+}

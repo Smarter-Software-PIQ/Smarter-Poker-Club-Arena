@@ -1,0 +1,77 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemFlopTurnClosingRaiseCallIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO / NLH strategy lane lead-24 worker raisefold24. Default off (read === true). NLH cash, heads-up, FLOP or TURN: the Horse made the street's first wager, the opponent raised it once, a call closes the betting, the Horse's hand beats 85% of holdings or more. The fold or call is decided by one price (win share against people's SHOWN closing raises, each player once, minus the call), clearing one standard error, in place of the V66 shade and V20 cap. Never raises, no equity floor. First bets, later wagers, chips behind, multiway, tournaments and other games untouched (HorseHoldemClosingRaisePrice.ts). Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "consumer": "HorseLogic.decide (holdemFlopTurnClosingRaiseCallIsPriced)",
+    "receipts": [
+      {
+        "key": "holdem_closing_raise_call",
+        "consumer": "HorseLogic.holdemClosingRaisePriced (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "note": "a fold facing a closing flop/turn raise became a call: the call is worth more than one standard error above a fold (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_closing_raise_fold",
+        "consumer": "HorseLogic.holdemClosingRaisePriced (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "note": "a call of a closing flop/turn raise became a fold: the call is worth less than one standard error below a fold (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_closing_raise_stands",
+        "consumer": "HorseLogic.holdemClosingRaisePriced (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "note": "the closing raise was priced and the decision stood (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_closing_raise_unpriced",
+        "consumer": "HorseLogic.holdemClosingRaisePriced (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "note": "the closing raise could not be priced (cards, board or a legal call missing): the decision stood (holdemFlopTurnClosingRaiseCallIsPriced)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_closing_raise_call", "holdem_closing_raise_fold"]
+  },
+  "costLaw": "engine/aHoldemClosingRaiseCallIsPriced.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash"],
+    "streets": ["flop", "turn"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_closing_raise_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_holdem_flop_turn_closing_raise_call_is_priced",
+      "variants": ["nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemFlopTurnClosingRaiseCallIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemClosingRaisePrice.ts": "the default-off price of an NLH cash flop/turn raise that closes the betting (lead-24 raisefold24, 2026-12-22, holdemFlopTurnClosingRaiseCallIsPriced)",
+    "src/engine/HorseHoldemClosingRaiseRange.json": "people's shown closing raises by region of holdings, each player once, with the pooling tests (lead-24 raisefold24, 2026-12-22, holdemFlopTurnClosingRaiseCallIsPriced)"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemClosingRaiseRange.json": {
+      "options": ["holdemFlopTurnClosingRaiseCallIsPriced"],
+      "whose": "people",
+      "measures": "the region of holdings people showed when they made the first raise over the street's first wager on an NLH cash flop or turn and the raise closed the betting, each player counted once",
+      "fitWindow": {
+        "from": "2026-11-01",
+        "to": "2026-12-22",
+        "recorded": "server/scripts/holdem-closing-raise-fit: hands created 2026-11-01T05:00Z to 2026-12-22T06:00Z"
+      },
+      "horseShare": 0,
+      "playChangedBy": []
+    }
+  }
+}

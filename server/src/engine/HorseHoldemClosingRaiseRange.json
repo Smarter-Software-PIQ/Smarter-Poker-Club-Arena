@@ -1,0 +1,164 @@
+{
+  "version": "2026-12-22",
+  "node": "first raise over the street's first wager, flop or turn, the call closes the betting",
+  "regions": {
+    "what": "percentile of all holdings on the board (ties half); below 0.7 split into real draws and the rest",
+    "from": [0.975, 0.93, 0.85, 0.7],
+    "names": ["top2.5", "93-97.5", "85-93", "70-85", "draw", "rest"]
+  },
+  "density": [5.2211, 2.8208, 2.7344, 1.4467, 1.2611, 0.3035],
+  "fit": {
+    "raises": 58,
+    "players": 30,
+    "topPlayerShare": 0.121,
+    "eachPlayerOnce": true,
+    "cardsShownOnly": true
+  },
+  "topClassFrom": 0.85,
+  "shownHands": {
+    "what": "actual minus shown-range win share, Horse raisers with every card known",
+    "shift": 0.0022,
+    "se": 0.0234,
+    "n": 238,
+    "raisers": 158
+  },
+  "marginSE": 1,
+  "pools": [
+    {
+      "what": "hand class (percentile of holdings beaten)",
+      "unit": "actual win share minus shown-range win share",
+      "groups": [
+        {
+          "name": "0.85-0.9",
+          "n": 54,
+          "raisers": 51,
+          "mean": 0.038,
+          "se": 0.048
+        },
+        {
+          "name": "0.9-0.93",
+          "n": 48,
+          "raisers": 44,
+          "mean": 0.036,
+          "se": 0.054
+        },
+        {
+          "name": "0.93-0.96",
+          "n": 55,
+          "raisers": 47,
+          "mean": 0.008,
+          "se": 0.045
+        },
+        {
+          "name": "0.96-1",
+          "n": 81,
+          "raisers": 69,
+          "mean": -0.045,
+          "se": 0.031
+        }
+      ],
+      "chi2": 3.12,
+      "df": 3,
+      "p": 0.3728,
+      "pooled": true
+    },
+    {
+      "what": "street (people)",
+      "unit": "total variation of the region shares, permutation over raises",
+      "groups": [
+        {
+          "name": "flop",
+          "n": 26
+        },
+        {
+          "name": "turn",
+          "n": 32
+        }
+      ],
+      "stat": 0.515,
+      "p": 0.5066,
+      "pooled": true
+    },
+    {
+      "what": "hand class, below the 85th percentile",
+      "unit": "value of calling the folded hand at the actual cards, share of the final pot",
+      "groups": [
+        {
+          "name": "0.6-0.85",
+          "n": 28,
+          "raisers": 21,
+          "mean": -0.048,
+          "se": 0.051
+        },
+        {
+          "name": "0.85-1",
+          "n": 40,
+          "raisers": 38,
+          "mean": 0.328,
+          "se": 0.055
+        }
+      ],
+      "chi2": 25.13,
+      "df": 1,
+      "p": 0.0,
+      "pooled": false
+    },
+    {
+      "what": "wager of the street",
+      "unit": "actual win share minus shown-range win share",
+      "groups": [
+        {
+          "name": "2nd",
+          "n": 238,
+          "raisers": 158,
+          "mean": 0.002,
+          "se": 0.023
+        },
+        {
+          "name": "3rd or later",
+          "n": 42,
+          "raisers": 39,
+          "mean": -0.435,
+          "se": 0.049
+        }
+      ],
+      "chi2": 65.18,
+      "df": 1,
+      "p": 0.0,
+      "pooled": false
+    },
+    {
+      "what": "chips behind after the call",
+      "unit": "one-street value of calling the folded hand at the actual cards, share of the final pot",
+      "groups": [
+        {
+          "name": "none",
+          "n": 40,
+          "raisers": 38,
+          "mean": 0.328,
+          "se": 0.055
+        },
+        {
+          "name": "some",
+          "n": 436,
+          "raisers": 216,
+          "mean": 0.067,
+          "se": 0.015
+        }
+      ],
+      "chi2": 20.96,
+      "df": 1,
+      "p": 0.0,
+      "pooled": false
+    }
+  ],
+  "development": {
+    "note": "Horse folds at the node valued at the actual cards; in sample, not the grade",
+    "folds": 40,
+    "meanBB": 107.1,
+    "seBB": 20.8,
+    "callsRealisedMinusValueBB": 0.1,
+    "callsSeBB": 6.1,
+    "calls": 267
+  }
+}
