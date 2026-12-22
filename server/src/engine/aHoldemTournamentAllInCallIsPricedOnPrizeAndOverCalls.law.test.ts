@@ -548,13 +548,13 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
    * own warm-up, the fastest run of each side is kept, and the hands are added up. One hand takes about 0.4 ms, so a stall of
    * the machine spoils one run of one hand. The whole list timed as one 8 ms block read 1.19 to 1.73 on the same code.
    */
-  const costOf = (subject: (spec: SpotSpec) => unknown): number => {
+  const costOf = (subject: (spec: SpotSpec, hand: string) => unknown): number => {
     let on = 0;
     let off = 0;
     for (const hand of HANDS) {
       const spec = buttonSpot(hand);
       const cost = measureRelativeCost(
-        () => subject(spec),
+        () => subject(spec, hand),
         () => run(spec, BASE),
         { warmupRounds: 5, rounds: 40 }
       );
@@ -577,9 +577,9 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
     ).toBeGreaterThan(1.5);
     const built = new Map(HANDS.map((hand) => [hand, buildSpot(buttonSpot(hand))]));
     expect(
-      costOf((spec) => {
+      costOf((spec, hand) => {
         run(spec, ON);
-        const { gs, hero } = built.get(spec.hand)!;
+        const { gs, hero } = built.get(hand)!;
         for (let i = 0; i < 2; i++) holdemAllInCallPrize(hero, gs, BASE as never);
       })
     ).toBeGreaterThan(1.5);
