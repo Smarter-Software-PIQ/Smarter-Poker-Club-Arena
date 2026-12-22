@@ -52,11 +52,13 @@ import { replacesMd5Pins } from '../scripts/ci/migration-stale-pins.mjs';
 import { tableSizeAndLockFindings } from '../scripts/ci/migration-table-size-and-lock-guard.mjs';
 // @ts-expect-error plain ESM CI module
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
+import { undeclaredNotNullPredicates } from './a-partial-index-never-names-a-not-null-column.law.test';
 
 const ROOT = join(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase', 'migrations');
 const ENFORCE_FROM = '20261221200102';
 const MIG_W3 = '20261221200102_cpu_wave3_monitoring_indexes_video_catalog_and_cluster_tick.sql';
+const MIG_W3_PUSH = '20261222002612_cpu_wave3_push_outbox_fillfactor.sql';
 
 function stripComments(sql: string): string {
   return sql
@@ -150,6 +152,7 @@ export function findWave3SqlRegressionViolations(sql: string): string[] {
 
 describe('LAW: Supabase CPU Wave 3 - monitoring snapshot, video catalog pushdown, single-pass admission & lazy cluster tick', () => {
   const sqlW3 = readFileSync(join(MIG_DIR, MIG_W3), 'utf8');
+  const sqlW3Push = readFileSync(join(MIG_DIR, MIG_W3_PUSH), 'utf8');
 
   it('static regression detectors reject pre-Wave-3 anti-patterns and accept Wave 3 implementations', () => {
     expect(
@@ -204,9 +207,17 @@ describe('LAW: Supabase CPU Wave 3 - monitoring snapshot, video catalog pushdown
       )
     ).toEqual([]);
     expect(replacesMd5Pins(sqlW3)).toHaveLength(3);
+    expect(undeclaredNotNullPredicates(sqlW3)).toEqual([]);
+    expect(undeclaredNotNullPredicates(sqlW3Push)).toEqual([]);
+    expect(migrationTransactionShape(MIG_W3_PUSH, sqlW3Push)).toMatchObject({ ok: true });
+    expect(migrationCostRisks(MIG_W3_PUSH, sqlW3Push)).toEqual([]);
+    expect(lintMigration(sqlW3Push, MIG_W3_PUSH)).toEqual([]);
     const proofs = declaredProofs(sqlW3);
     expect(proofs).toHaveLength(1);
     expect(proofs.every(proofIsRunnable)).toBe(true);
+    const pushProofs = declaredProofs(sqlW3Push);
+    expect(pushProofs).toHaveLength(1);
+    expect(pushProofs.every(proofIsRunnable)).toBe(true);
   });
 
   it('every migration >= 20261221200102 obeys all Wave 3 CPU class guards', () => {

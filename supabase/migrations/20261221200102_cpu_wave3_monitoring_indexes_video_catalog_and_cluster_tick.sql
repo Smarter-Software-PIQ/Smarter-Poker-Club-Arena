@@ -41,11 +41,13 @@
 --      and metadata-only `fillfactor = 80` on `0.0% HOT` tables
 --      `public.push_outbox` and `public.horse_observation_capture_work`.
 --
+-- @nullable: tournament_rake_settlements.settled_at
+-- @nullable: table_seats.horse_id
 -- @replaces-md5: public.fn_monitoring_health_snapshot(integer)=67f42cd4257f4c5cb0c0104f7b3bda48
 -- @replaces-md5: public.fn_ca_tournament_admission_snapshot(uuid[])=a72bddf2f9fb2e091a16cac223f6d76d
 -- @replaces-md5: public.fn_cash_clusters_tick_all_uncapped(jsonb)=e315fedf43897d635ddc53062ed53aca
 -- @probe-exempt: public.fn_cash_clusters_tick_all_uncapped ticks every open cash cluster up to 5.5s budget and locks live cash_games rows; covered by plpgsql_check and PG17 harness
--- @live-proof: (SELECT count(*) = 11 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_financial_alerts_unresolved_cover', 'idx_cron_execution_log_job_started_status_cover', 'idx_tournament_rake_settlements_attribution_gaps', 'idx_table_seats_live_horse_table', 'idx_vlv_eligible_checked_at', 'idx_vlv_poker_eligible_scraped', 'idx_vlv_eligible_type_published', 'idx_vlv_eligible_source_published', 'idx_poker_news_slug', 'idx_poker_news_category_published', 'idx_cash_games_club_id_fk')) AND pg_get_functiondef('public.fn_monitoring_health_snapshot(integer)'::regprocedure) LIKE '%FROM public.financial_alerts%WHERE NOT resolved%pgc AS%' AND pg_get_functiondef('public.fn_monitoring_health_snapshot(integer)'::regprocedure) LIKE '%ORDER BY d.runid DESC LIMIT 1%' AND position('bool_or(' IN pg_get_functiondef('public.fn_ca_tournament_admission_snapshot(uuid[])'::regprocedure)) > 0 AND position('v_anyone_seated' IN pg_get_functiondef('public.fn_cash_clusters_tick_all_uncapped(jsonb)'::regprocedure)) > 0 AND position('interval ''180 seconds''' IN pg_get_functiondef('public.fn_cash_clusters_tick_all_uncapped(jsonb)'::regprocedure)) > 0 AND pg_get_viewdef('public.video_library_public_catalog'::regclass, true) LIKE '%verified%FAKE%fn_is_video_library_asset_eligible%' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.push_outbox'::regclass AND c.reloptions @> ARRAY['fillfactor=80']) AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.horse_observation_capture_work'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
+-- @live-proof: (SELECT count(*) = 11 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_financial_alerts_unresolved_cover', 'idx_cron_execution_log_job_started_status_cover', 'idx_tournament_rake_settlements_attribution_gaps', 'idx_table_seats_live_horse_table', 'idx_vlv_eligible_checked_at', 'idx_vlv_poker_eligible_scraped', 'idx_vlv_eligible_type_published', 'idx_vlv_eligible_source_published', 'idx_poker_news_slug', 'idx_poker_news_category_published', 'idx_cash_games_club_id_fk')) AND pg_get_functiondef('public.fn_monitoring_health_snapshot(integer)'::regprocedure) LIKE '%FROM public.financial_alerts%WHERE NOT resolved%pgc AS%' AND pg_get_functiondef('public.fn_monitoring_health_snapshot(integer)'::regprocedure) LIKE '%ORDER BY d.runid DESC LIMIT 1%' AND position('bool_or(' IN pg_get_functiondef('public.fn_ca_tournament_admission_snapshot(uuid[])'::regprocedure)) > 0 AND position('v_anyone_seated' IN pg_get_functiondef('public.fn_cash_clusters_tick_all_uncapped(jsonb)'::regprocedure)) > 0 AND position('interval ''180 seconds''' IN pg_get_functiondef('public.fn_cash_clusters_tick_all_uncapped(jsonb)'::regprocedure)) > 0 AND pg_get_viewdef('public.video_library_public_catalog'::regclass, true) LIKE '%verified%FAKE%fn_is_video_library_asset_eligible%' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'public.horse_observation_capture_work'::regclass AND c.reloptions @> ARRAY['fillfactor=80'])
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_financial_alerts_unresolved_cover
   ON public.financial_alerts (source)
@@ -625,8 +627,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_cash_clusters_tick_all_uncapped(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_clusters_tick_all_uncapped(jsonb) TO service_role;
 
--- 5. Enable HOT updates on 0.0% HOT outbox/work-queue tables (metadata-only).
-ALTER TABLE public.push_outbox SET (fillfactor = 80);
+-- 5. Enable HOT updates on 0.0% HOT observation capture queue table (metadata-only).
 ALTER TABLE public.horse_observation_capture_work SET (fillfactor = 80);
 
 COMMIT;

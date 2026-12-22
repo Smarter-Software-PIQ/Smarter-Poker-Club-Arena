@@ -35,6 +35,12 @@ MIG_FILE = (
     / "migrations"
     / "20261221200102_cpu_wave3_monitoring_indexes_video_catalog_and_cluster_tick.sql"
 )
+MIG_FILE_PUSH = (
+    ROOT
+    / "supabase"
+    / "migrations"
+    / "20261222002612_cpu_wave3_push_outbox_fillfactor.sql"
+)
 
 
 def find_pg_bin():
@@ -625,17 +631,20 @@ def main():
         )
         assert pre_snap == "3|1|2", pre_snap
 
-        # APPLY WAVE 3 MIGRATION VERBATIM
+        # APPLY WAVE 3 MIGRATIONS VERBATIM
         q_file(MIG_FILE)
+        q_file(MIG_FILE_PUSH)
         q("ANALYZE;")
 
-        # 1. @live-proof evaluates to TRUE
+        # 1. @live-proof evaluates to TRUE on both migrations
         live_proof = extract_live_proof(MIG_FILE.read_text(encoding="utf-8"))
         lp_val = q(f"SELECT ({live_proof})::text;")
         if lp_val not in ("t", "true"):
             view_def = q("SELECT pg_get_viewdef('public.video_library_public_catalog'::regclass, true);")
             fn_def = q("SELECT pg_get_functiondef('public.fn_monitoring_health_snapshot(integer)'::regprocedure);")
             raise AssertionError(f"Wave 3 @live-proof evaluated to {lp_val!r}\nVIEWDEF:\n{view_def}\nFNDEF:\n{fn_def[:600]}")
+        live_proof_push = extract_live_proof(MIG_FILE_PUSH.read_text(encoding="utf-8"))
+        assert q(f"SELECT ({live_proof_push})::text;") in ("t", "true")
 
         # 2. PASSES-AFTER PLAN & BEHAVIOR PROOFS
         post_snap = q(
