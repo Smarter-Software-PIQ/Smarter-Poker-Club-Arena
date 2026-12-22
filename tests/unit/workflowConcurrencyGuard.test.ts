@@ -77,6 +77,7 @@ describe('workflow concurrency guards runner capacity without risking production
         'bootstrap-record-gateway',
         'install-record-gateway-credentials',
         'inspect-record-gateway-host',
+        'rebind-record-gateway-host',
       ].sort()
     );
     expect(production.with).toEqual({
