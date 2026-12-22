@@ -28,3 +28,7 @@ connected. They are hidden in the app-store builds, whose rules forbid paid task
 `scripts/dev/rehearsals/20261222191837_promo_engine.verify.sql` on production's
 schema, `tests/a-promo-pays-what-it-shows.law.test.ts`, and the unit and
 component tests beside them.
+
+**Each pill counts the cards it shows.** Live, the first version of this page read
+"0 Active, 5 All Offers" over fourteen offers, because Active counted only what
+could be claimed that minute. The counts now come from the same lists the page draws.

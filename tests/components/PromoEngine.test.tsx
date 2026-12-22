@@ -107,16 +107,32 @@ it('never says paid when the answer was lost', async () => {
   expect(mock.emit).not.toHaveBeenCalled();
 });
 
-it('counts each offer under the pill that shows it', async () => {
+it('each pill counts exactly the cards its view shows', async () => {
+  // Live on 2026-12-22 the page showed 14 offers under "0 Active, 5 All Offers".
+  const shown = async (view: 'all' | 'active' | 'upcoming' | 'micro') => {
+    cleanup();
+    summary.mockClear();
+    const drawn = page(view);
+    await waitFor(() => expect(summary).toHaveBeenCalled());
+    return drawn.container.querySelectorAll('.promo-card').length;
+  };
+  const active = await shown('active');
+  const said = summary.mock.calls.at(-1)![0];
+  expect(active).toBeGreaterThan(5);
+  expect(said).toEqual({ active, upcoming: await shown('upcoming'), micro: await shown('micro') });
+  expect(await shown('all')).toBe(said.active + said.upcoming + said.micro);
+});
+
+it('an offer still to open, or an owner looking at one, is not greyed out', async () => {
+  campaigns = [soon, { ...deposit, state: 'blocked', reason: 'staff', amount: 0 }];
   page();
-  await screen.findByText('Midnight Drop');
-  await waitFor(() => expect(summary).toHaveBeenLastCalledWith({ ready: 1, events: 1, micro: 1 }));
-  cleanup();
-  page('upcoming');
-  expect(
-    ((await screen.findByText('Midnight Drop')).closest('button') as HTMLButtonElement).disabled
-  ).toBe(true);
-  expect(screen.queryByText('25% First Deposit Bonus')).toBeNull();
+  const ahead = (await screen.findByText('Midnight Drop')).closest('button') as HTMLButtonElement;
+  const mine = screen.getByText('25% First Deposit Bonus').closest('button') as HTMLButtonElement;
+  for (const card of [ahead, mine]) {
+    expect(card.disabled).toBe(true);
+    expect(card.className).toContain('promo-card--ahead');
+  }
+  expect(mine.dataset.action).toBe('Preview');
 });
 
 it('a micro task opens its steps and link, then sends what the player did', async () => {

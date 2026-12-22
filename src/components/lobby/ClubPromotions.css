@@ -235,6 +235,9 @@
   opacity: 0.5;
   cursor: default;
 }
+.club-offers-list .promo-card--ahead:disabled {
+  opacity: 1;
+}
 /* THE TWO-UP GRID (Dan, 2026-12-22: "I LIKE THE 2X2 UNDER THE LEAD BANNER").
    What is ready now keeps the full-width lead cards above; every other offer
    sits two to a row with its whole painting showing. */

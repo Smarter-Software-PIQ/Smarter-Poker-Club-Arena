@@ -147,7 +147,7 @@ export const campaignName = (c: PromoCampaign) =>
   c.kind === 'deposit_match' ? `${promoChips(c.matchPercent)}% ${c.title}` : c.title;
 
 const REFUSED: Record<string, string> = {
-  staff: 'Club Owners Run Promos And Do Not Claim Them',
+  staff: 'Owner Preview. Players Claim This',
   returned: 'This Deposit Was Returned Or Cashed Out, So There Is No Bonus On It',
   phone_used: 'This Phone Number Already Claimed It',
   device_used: 'This Device Already Claimed It',
@@ -229,10 +229,13 @@ export function campaignAction(c: PromoCampaign): string {
     case 'claimed':
       return 'Claimed';
     default:
-      return 'Closed';
+      return c.reason === 'staff' ? 'Preview' : 'Closed';
   }
 }
 
+/** Nothing to press yet, but still on offer: shown bright, never greyed out. */
+export const campaignIsAhead = (c: PromoCampaign) =>
+  c.state === 'soon' || c.state === 'waiting' || c.state === 'pending' || c.reason === 'staff';
 export const campaignIsReady = (c: PromoCampaign) => c.kind !== 'micro_task' && c.state === 'open';
 /** A one-time offer already taken has nothing left to say. */
 export const campaignShows = (c: PromoCampaign) => !(c.state === 'claimed' && c.cadence === 'once');

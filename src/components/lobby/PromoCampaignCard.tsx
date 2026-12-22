@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   campaignAction,
+  campaignIsAhead,
   campaignLine,
   campaignName,
   campaignPath,
@@ -55,7 +56,7 @@ export default function PromoCampaignCard({
   const card = (
     <button
       type="button"
-      className="promo-card"
+      className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
       data-action={campaignAction(c)}
       aria-expanded={task ? open : undefined}
       disabled={busy || (!to && c.state !== 'open')}

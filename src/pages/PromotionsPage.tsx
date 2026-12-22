@@ -95,10 +95,8 @@ function PromotionsAccount({
   const [view, setView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
-  /* The count boxes total everything on the page, not only the club's own
-     offer rows: the rewards this player can take now are Active, the free
-     events still to start are Upcoming. */
-  const [memberOffers, setMemberOffers] = useState({ ready: 0, events: 0, micro: 0 });
+  /* Each pill counts the cards its view shows, plus the club's announced events. */
+  const [memberOffers, setMemberOffers] = useState({ active: 0, upcoming: 0, micro: 0 });
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -447,13 +445,13 @@ function PromotionsAccount({
       <div className="promo-view-pills" role="group" aria-label="Offer View">
         {(
           [
-            ['active', 'Active', countFor('active') + memberOffers.ready],
-            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.events],
+            ['active', 'Active', countFor('active') + memberOffers.active],
+            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
             ['micro', 'Micro Tasks', memberOffers.micro],
             [
               'all',
               'All Offers',
-              promotions.length + memberOffers.ready + memberOffers.events + memberOffers.micro,
+              promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
             ],
           ] as const
         ).map(([key, label, total]) => (
