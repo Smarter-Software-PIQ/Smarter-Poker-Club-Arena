@@ -3834,7 +3834,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     promise: ReturnType<typeof loadSeatedPlayers>;
   } | null = null;
 
-  protected clearPreparedLoadSeats(): void {
+  protected override clearPreparedLoadSeats(): void {
     this.preparedLoadSeats = null;
   }
 
@@ -6131,6 +6131,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.running &&
           this.isCurrentEngine()
         ) {
+          if (this.abandonRefusedPreparedOriginal(preparedController, refusal)) {
+            // dealHand's finally releases it; the loop reads the seats again.
+            attempt.cause = 'prepared_original_refused';
+            this.dealAbandonedAtRestEnd = true;
+            this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+            return;
+          }
           attempt.cause = 'prepared_original_retention_unproven';
           reportError(error, `ServerTableEngine.${this.tableId}.hand_continuation_unproven`);
           this.killForRestart(
@@ -6150,6 +6157,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
+      this.refusedOriginalsInARow = 0;
       this.cashBreachSpan?.enter('dealing');
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }

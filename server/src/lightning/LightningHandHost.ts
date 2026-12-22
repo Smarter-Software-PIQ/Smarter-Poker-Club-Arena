@@ -2039,6 +2039,13 @@ export class LightningHandHost {
       );
       if (folded.success) {
         this.pendingFolds.delete(userId);
+        // The fold is in the hand's ordered action list now: a Horse's record and receipt pointers for it are
+        // written here, not when the fold was asked for (executeHorseFastFold).
+        try {
+          pending.afterLanded?.();
+        } catch {
+          /* evidence only */
+        }
         if (this.preActionFolds.has(userId))
           this.notePreAction(userId, 'executed', 'fast_fold', 'held_fold_published');
         return;
@@ -2359,19 +2366,30 @@ export class LightningHandHost {
       }
     );
     if (!out.success) return false;
-    // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
-    countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
-    this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
-    // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this fold's record. Total.
-    this.noteDecisionRecord(
-      userId,
-      decision.fast?.decisionRecord,
-      'fold',
-      false,
-      decision.fast?.optionReceipts,
-      decision.hudReadInstants,
-      decision.ownVpip
-    );
+    const noteLandedFold = () => {
+      // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
+      countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
+      this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this fold's record. Total.
+      this.noteDecisionRecord(
+        userId,
+        decision.fast?.decisionRecord,
+        'fold',
+        false,
+        decision.fast?.optionReceipts,
+        decision.hudReadInstants,
+        decision.ownVpip
+      );
+    };
+    // A FOLD PRESSED OFF THE TURN IS NOT IN THE ACTION LIST YET (2026-12-22, bugtrace25). requestFold only queues
+    // it (pendingFolds); the fold action is appended when the seat's turn comes. The record and the receipt pointers
+    // find their action as "this player's latest entry", so written here they found no entry (the fold kept no
+    // record: every recordless Horse fold since December 18) or the Horse's EARLIER action of the hand (that action
+    // then carried two records and the fold none). They are written when the queued fold lands; a queued fold the
+    // hand ends before (a walk) never became an action and keeps none.
+    const queued = this.pendingFolds.get(userId);
+    if (queued) queued.afterLanded = noteLandedFold;
+    else noteLandedFold();
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
     noteFire('lightning_horse_fast_fold');
@@ -3401,6 +3419,8 @@ export class LightningHandHost {
       origin: 'player' | 'pre_action' | 'horse_policy';
       onAccepted?: (record: Readonly<ActionRecord>) => void;
       onAbandoned?: () => void;
+      /** Evidence only: run once the queued fold has landed in the hand's action list (a Horse fold's record). */
+      afterLanded?: () => void;
     }
   >();
 

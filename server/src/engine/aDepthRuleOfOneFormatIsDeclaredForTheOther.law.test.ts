@@ -135,12 +135,12 @@ describe('LAW: a depth rule of one format is declared for the other', () => {
     expect(cashSites.length).toBe(2);
     for (const i of cashSites) {
       // from the tag to the all in it guards, however many lines that is
-      const end = SOURCE.findIndex((l, k) => k > i && code(l).includes("return { a: 'jam' };"));
+      const end = SOURCE.findIndex((l, k) => k > i && code(l).includes("{ a: 'jam' });"));
       expect(end).toBeGreaterThan(i);
       const block = SOURCE.slice(i, end + 1).join('\n');
       expect(block).toContain("ctx.cashFiveBetJamPriced === 'call'");
       expect(block).toContain("ctx.cashFiveBetJamPriced === 'fold'");
-      expect(block).toContain("return { a: 'jam' };");
+      expect(block).toContain("{ a: 'jam' });");
     }
     // the price is read nowhere else: no third place can move a cash stack in on a bar the price never saw
     expect(SOURCE.filter((l) => code(l).includes('ctx.cashFiveBetJamPriced')).length).toBe(4);

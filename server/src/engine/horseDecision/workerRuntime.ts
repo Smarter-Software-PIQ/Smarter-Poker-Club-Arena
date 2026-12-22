@@ -420,6 +420,7 @@ import {
   decisionTournamentNoteSoFar,
   noteSecondLookFires,
   withBrainTelemetrySuspended,
+  decisionBranchSoFar,
   withDecisionFireScope,
   withOncePerDecisionReceiptsSuppressed,
   withSecondLookFireCapture,
@@ -4578,6 +4579,7 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),
         evSites: decisionEvSitesSoFar(),
+        branch: decisionBranchSoFar(),
         // WHAT THE DECISION HAD (2026-12-18): record only, read after the decision is final.
         opponentRecords: opponentRecordSizesBySeat(request),
         governorScale,
@@ -6016,7 +6018,14 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: readonly DecisionRuleReceipt[] | null;
         tournamentNote: DecisionTournamentNote | undefined;
         evSites: readonly import('../BrainTelemetry.js').DecisionEvSite[] | null;
-      } = { fired: null, ruleReceipts: null, tournamentNote: undefined, evSites: null };
+        branch: import('../BrainTelemetry.js').DecisionBranchNote | null;
+      } = {
+        fired: null,
+        ruleReceipts: null,
+        tournamentNote: undefined,
+        evSites: null,
+        branch: null,
+      };
       try {
         const player = deepFreeze(request.player);
         const gameState = deepFreeze(request.gameState);
@@ -6073,6 +6082,7 @@ export class HorseDecisionWorkerRuntime {
             secondLook.ruleReceipts = captured.ruleReceipts;
             secondLook.tournamentNote = captured.tournamentNote;
             secondLook.evSites = captured.evSites;
+            secondLook.branch = captured.branch;
             return captured.value;
           })
         );
@@ -6171,6 +6181,7 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: secondLook.ruleReceipts,
         tournamentNote: secondLook.tournamentNote ?? null,
         evSites: secondLook.evSites,
+        branch: secondLook.branch,
         // WHAT THE DECISION HAD (2026-12-18): record only.
         opponentRecords: opponentRecordSizesBySeat(request),
       });
