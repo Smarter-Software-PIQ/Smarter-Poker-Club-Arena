@@ -87,3 +87,13 @@ Arm LS = this option alone on the live switch rows; arm B = this option with oma
 - Evidence NOT MET until the fixed-harness grades (value-only bettor, people-calibrated responder, the mucking barreller and give-up bots), the audited replay, flag-off and speed are recorded here.
 - With shown-only cells (`omahaPeoplePriorCountsHiddenBets` off) PLO4 heads-up and 3-way stay above the bar: trial it with that option on.
 - PLO4 heads-up out of position after a checked flop stays over (+3.8 +/- 1.0 bb per bet with hidden cells, n 52): not a people-cell question (stab and lead cells do not differ); the Horse's checked range is weak there.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 66 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 66 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 66 are the same, 0 disappear, 0 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +59.1 +/- 30.2 bb (n 9) then, +59.1 +/- 30.2 bb (n 9) now; without the most frequent person +54.9 +/- 22.3 bb (n 5) then, +54.9 +/- 22.3 bb (n 5) now; against Horses -13.7 +/- 7.2 bb (n 22) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 45 changes without memory, 38 with what a live Horse holds, 32 the same.
+- Finding: **STANDS**. Every change is the same under the pooled and the per-Horse memory; few are valued.

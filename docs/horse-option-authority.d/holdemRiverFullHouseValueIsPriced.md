@@ -45,3 +45,13 @@ Run 2026-11-21 on `origin/main` `09986930d3db` (post-#11556 + #11622), scorer `5
 ## Rollback
 
 Set `holdemRiverFullHouseValueIsPriced` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('holdemRiverFullHouseValueIsPriced', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: no opponent memory at all.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 5 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 6 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 5 are the same, 0 disappear, 1 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: none valued then, none valued now; without the most frequent person none valued then, none valued now; against Horses -32.9 bb (one decision) now.
+- Against no opponent memory at all (Nov 28 to Dec 21): 3 changes without memory, 5 with what a live Horse holds, 1 the same.
+- Finding: **STANDS (too few to value)**. Six changes in 30 days.

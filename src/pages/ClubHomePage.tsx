@@ -98,6 +98,7 @@ import { watchBbjHits } from '../lib/bbjHitFeed';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh';
 import haptic from '../services/HapticService';
+import ClubPromotionsPill from '../components/lobby/ClubPromotionsPill';
 import GameCreationActions, {
   type GameCreationTarget,
 } from '../components/club/GameCreationActions';
@@ -300,6 +301,8 @@ const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
     default: m.AcademyFirstTwentyLobbyBanner,
   }))
 );
+
+const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
@@ -6455,35 +6458,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 userId={currentUser?.id}
               />
             )}
-            {!isAutomaticArena && (
-              <Link
-                to={`/clubs/${club.id}/promotions`}
-                className="lobby-club-promotions-pill"
-                data-testid="club-lobby-promotions-pill"
-                onClick={() => haptic.light()}
-              >
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="3" y="7" width="18" height="5" rx="1" />
-                  <path d="M5 12V21H19V12M12 7V21M12 7C1 7 9 -3 12 7C15 -3 23 7 12 7Z" />
-                </svg>
-                <span className="lobby-club-promotions-pill__copy">
-                  <span className="lobby-club-promotions-pill__label">Club Promotions</span>
-                  <span className="lobby-club-promotions-pill__sub">View Offers And Bonuses</span>
-                </span>
-                <span className="lobby-club-promotions-pill__cta" aria-hidden="true">
-                  Open
-                </span>
-              </Link>
-            )}
+            {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
             {isOwner && !isAutomaticArena && (
               <button
                 type="button"
@@ -6554,6 +6529,18 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             }}
           />
           <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
+          {currentUserId && club?.id && (
+            <Suspense fallback={null}>
+              <LazyPromoExpiryBanner
+                clubId={club.id}
+                onPlayNow={() => {
+                  document
+                    .getElementById('lobby-game-section-controls')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+            </Suspense>
+          )}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

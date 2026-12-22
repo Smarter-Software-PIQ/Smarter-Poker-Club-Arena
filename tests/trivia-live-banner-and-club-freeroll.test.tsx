@@ -232,11 +232,14 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     expect(lobbySrc).toContain(
       '<TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />'
     );
-    expect(lobbySrc).toContain('data-testid="club-lobby-promotions-pill"');
-    expect(lobbySrc).toContain('to={`/clubs/${club.id}/promotions`}');
-    expect(lobbySrc).toContain('Club Promotions');
-    expect(lobbySrc).toContain('View Offers And Bonuses');
-    expect(lobbySrc).not.toContain('club-lobby-trivia-pill');
+    // The door lives in its own component since it carries the live reward count.
+    expect(lobbySrc).toContain('<ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />');
+    const pillSrc = read('src/components/lobby/ClubPromotionsPill.tsx');
+    expect(pillSrc).toContain('data-testid="club-lobby-promotions-pill"');
+    expect(pillSrc).toContain('to={`/clubs/${clubId}/promotions`}');
+    expect(pillSrc).toContain('Club Promotions');
+    expect(pillSrc).toContain('View Offers And Bonuses');
+    expect(lobbySrc + pillSrc).not.toContain('club-lobby-trivia-pill');
     expect(read('src/App.tsx')).toContain('path="clubs/:clubId/promotions"');
 
     // UI guards: zero dollar signs, zero em/en-dashes, zero :hover, zero horse-identity tokens

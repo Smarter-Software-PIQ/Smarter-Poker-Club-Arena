@@ -21,3 +21,11 @@ Dan, verbatim, correcting #13643: "NO, 50 BB POT 25 BB ARE YOURS, ONLY WHEN THE 
 ## Delivery
 
 The client ships with the normal publisher. The engine field arrives at the next certified cutover; until then the client uses the snapshot fallback.
+
+## Hardening (2026-12-22)
+
+Verified live after the Dec 18 outage: engine ddb6a695 (contains the field) is serving, and the published client's hero-celebration proof passes on production (24 BB of profit: no shower; exactly 25 BB: shower).
+
+Why it broke: the first fix (#13643) read "wins" as the whole award because the engine never told the client which part of the pot was the winner's own chips, and the only engine pin (`potWinCarriesEachWinnersInvestment.test.ts`) fed the frame builder a hand-made contribution map. Nothing tied the wire to the money of a real hand, so the engine could drop the field, send it before the uncalled bet is returned, or split a winner across entries without any test noticing.
+
+New pin: `server/src/engine/presentation/potWinProfitIsTheWinnersStackGain.law.test.ts` plays real hands through HandController and the engine's WINNERS handler (an uncalled bet returned to the winner; a three-way all-in with a side pot) and requires `amount - invested` on the wire to equal each winner's actual stack gain. Red when the field is removed, green on main.
