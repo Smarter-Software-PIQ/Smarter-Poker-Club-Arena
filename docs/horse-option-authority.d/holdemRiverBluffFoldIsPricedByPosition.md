@@ -32,6 +32,15 @@ With `holdemRiverChopBetAndRaiseCallArePriced` also on, this option checks a boa
 
 Receipts: `holdem_river_bluff_by_position_changed` (per hand: the live price's action and this one's), `holdem_river_bluff_by_position_tie_check`.
 
+## What The Table Pools
+
+Computed by the fit (`poolsOf`) from the same answers and stored in the table as `pools`, each person once.
+
+- One ratio for every bet size: what is left of the folds is the same at every size (p 0.70, 266 answers).
+- Kept apart: position after a checked turn (+9 +/- 7 points in position, -35 +/- 7 out of position, p under 0.0001) and, out of position, the line (turn bet +2 +/- 6 points, p under 0.0001).
+- Position alone, over all lines, is not proven different between people in this window (p 0.22): the spot that is wrong is out of position after a checked turn.
+- The hand the bettor holds is not a key and cannot be tested: people never see it.
+
 ## Prior anchor
 
 - Baseline: equilibrium, the fold a minimum-defence player gives the bet, under the live table (unchanged).

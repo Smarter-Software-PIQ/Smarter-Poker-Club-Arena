@@ -119,5 +119,93 @@
       "read": false,
       "rho": 0.829251
     }
-  }
+  },
+  "pools": [
+    {
+      "what": "size of the bet, share of the pot",
+      "unit": "fold share minus what the table expects, each person once",
+      "groups": [
+        {
+          "name": "<40",
+          "n": 40,
+          "people": 24,
+          "mean": -0.014854,
+          "se": 0.084336
+        },
+        {
+          "name": "40-70",
+          "n": 133,
+          "people": 44,
+          "mean": -0.047652,
+          "se": 0.052936
+        },
+        {
+          "name": "70-110",
+          "n": 86,
+          "people": 37,
+          "mean": -0.045783,
+          "se": 0.063523
+        },
+        {
+          "name": ">110",
+          "n": 7,
+          "people": 6,
+          "mean": 0.184108,
+          "se": 0.193736
+        }
+      ],
+      "chi2": 1.42,
+      "df": 3,
+      "p": 0.701,
+      "pooled": true
+    },
+    {
+      "what": "the bettor's position after a checked turn",
+      "unit": "fold share minus what the live table alone expects, each person once",
+      "groups": [
+        {
+          "name": "in position",
+          "n": 48,
+          "people": 24,
+          "mean": 0.086226,
+          "se": 0.068657
+        },
+        {
+          "name": "out of position",
+          "n": 52,
+          "people": 31,
+          "mean": -0.352936,
+          "se": 0.066053
+        }
+      ],
+      "chi2": 21.25,
+      "df": 1,
+      "p": 0,
+      "pooled": false
+    },
+    {
+      "what": "line of the bettor out of position",
+      "unit": "fold share minus what the live table alone expects, each person once",
+      "groups": [
+        {
+          "name": "bet the turn",
+          "n": 92,
+          "people": 38,
+          "mean": 0.024036,
+          "se": 0.062383
+        },
+        {
+          "name": "turn checked",
+          "n": 52,
+          "people": 31,
+          "mean": -0.352936,
+          "se": 0.066053
+        }
+      ],
+      "chi2": 17.22,
+      "df": 1,
+      "p": 0,
+      "pooled": false
+    }
+  ]
 }

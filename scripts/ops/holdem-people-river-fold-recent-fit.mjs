@@ -145,6 +145,94 @@ export function recentCells(answers, multiplierOf) {
   return cells;
 }
 
+/** Upper tail of a chi-square: the p of "the groups share one mean". */
+export function sameMean(groups) {
+  const w = groups.map((g) => 1 / g.se ** 2);
+  const total = w.reduce((a, b) => a + b, 0);
+  const mu = groups.reduce((a, g, i) => a + w[i] * g.mean, 0) / total;
+  const chi2 = groups.reduce((a, g, i) => a + w[i] * (g.mean - mu) ** 2, 0);
+  const x = chi2 / 2;
+  const a = (groups.length - 1) / 2;
+  if (!(x > 0)) return { chi2, p: 1 };
+  if (x > 500) return { chi2, p: 0 };
+  let g = Number.isInteger(a) ? 1 : Math.sqrt(Math.PI);
+  for (let k = Number.isInteger(a) ? 1 : 0.5; k <= a; k++) g *= k;
+  let term = Math.exp(-x) * (x ** a / g);
+  let sum = term;
+  for (let i = 1; i < 2000 && term > 1e-14 * sum; i++) {
+    term *= x / (a + i);
+    sum += term;
+  }
+  return { chi2, p: Math.max(0, 1 - sum) };
+}
+
+/**
+ * What the table pools and what it keeps apart, each with its test (aFittedShadeDeclaresWhatItPools.law.test.ts). One
+ * ratio serves every bet size: what is left of the folds after the whole read must be the same at every size. Position
+ * is kept apart where a checked turn came first, and the line where the bettor is out of position: there the folds
+ * against the live table alone must differ. A size with fewer than two people has no error and is not a group.
+ */
+export function poolsOf(answers, multiplierOf, cells) {
+  const expect = (a, ratio) =>
+    Math.max(0.01, Math.min(0.95, multiplierOf(a.line, a.ratio) * a.eq * ratio));
+  const group = (name, rows, ratioOf) => {
+    const c = crowdOf(
+      rows.map((a) => ({ user: a.user, fold: a.fold, expected: expect(a, ratioOf(a)) }))
+    );
+    return { name, n: c.answers, people: c.people, mean: round(c.diff), se: round(c.se) };
+  };
+  const pool = (what, unit, groups, pooled) => {
+    const kept = groups.filter((g) => g.se > 0);
+    const t = sameMean(kept);
+    return {
+      what,
+      unit,
+      groups: kept,
+      chi2: round(t.chi2, 2),
+      df: kept.length - 1,
+      p: round(t.p, 4),
+      pooled,
+    };
+  };
+  const read = (a) => cells[`river|${a.position}|${a.line}`].rho;
+  const live = () => 1;
+  const after = (position, line) =>
+    answers.filter((a) => a.position === position && a.line === line);
+  const FROM_LIVE = 'fold share minus what the live table alone expects, each person once';
+  return [
+    pool(
+      'size of the bet, share of the pot',
+      'fold share minus what the table expects, each person once',
+      ['a<40', 'b40-70', 'c70-110', 'd>110'].map((size) =>
+        group(
+          size.slice(1),
+          answers.filter((a) => sizeOf(a.ratio) === size),
+          read
+        )
+      ),
+      true
+    ),
+    pool(
+      "the bettor's position after a checked turn",
+      FROM_LIVE,
+      [
+        group('in position', after('ip', 'chk'), live),
+        group('out of position', after('oop', 'chk'), live),
+      ],
+      false
+    ),
+    pool(
+      'line of the bettor out of position',
+      FROM_LIVE,
+      [
+        group('bet the turn', after('oop', 'agg'), live),
+        group('turn checked', after('oop', 'chk'), live),
+      ],
+      false
+    ),
+  ];
+}
+
 /** The cash answer of one pulled hand with its position, or null (a Horse's answer is never one). */
 export function recentAnswerOf(h) {
   if (!h || h.t) return null;
@@ -190,9 +278,9 @@ async function main() {
     if (!from || t < from) from = t;
     if (!to || t > to) to = t;
   }
-  const cells = recentCells(answers, (line, ratio) =>
-    liveMultiplierOf(live, 'river', line, ratio, live.priorStrength['pooled|bg'].k)
-  );
+  const multiplier = (line, ratio) =>
+    liveMultiplierOf(live, 'river', line, ratio, live.priorStrength['pooled|bg'].k);
+  const cells = recentCells(answers, multiplier);
   const out = {
     version: arg('version') ?? 'v1',
     note: "The recent crowd's folds to the first wager of a heads-up NLH cash river against what the live table expects of the same bets, by the bettor's position, then position and line; people only (an answer by a Horse is never counted), each person counted once; read = the mix-of-people test passed, rho = the ratio read (else the parent's). scripts/ops/holdem-people-river-fold-recent-fit.mjs.",
@@ -204,6 +292,7 @@ async function main() {
       standardErrors: 1,
     },
     cells,
+    pools: poolsOf(answers, multiplier, cells),
   };
   writeFileSync(arg('out'), JSON.stringify(out, null, 2) + '\n');
   console.log(JSON.stringify({ read, answers: answers.length, from, to }));
