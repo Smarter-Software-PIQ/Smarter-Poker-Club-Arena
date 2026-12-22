@@ -45,8 +45,12 @@ import {
 } from '../services/supabase/cashAndServiceDbMetrics.js';
 import { supabase } from '../services/supabase/client.js';
 import {
+  EVENT_DB_HELD_OVERFLOW,
+  EVENT_DB_MAX_IN_FLIGHT,
+  EVENT_DB_NON_HIGH_FRACTION,
   EVENT_DB_TRANSIT_MIN_SAMPLES,
   EventDatabaseBulkhead,
+  type EventDbPermit,
   getEventDbPriorityOverride,
 } from '../services/supabase/eventDatabaseBulkhead.js';
 import * as walletsSvc from '../services/supabase/wallets.js';
@@ -857,5 +861,137 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     vi.setSystemTime(now + 120_000);
     await e.refreshRakeConfig(false);
     expect(e.lastRakeRefreshAtMs).toBe(lastGoodStamp);
+  });
+
+  it('CA-P4-1: caps single-event wire & nonHigh bursts to heldOverflowCeiling(limit/perEvent) so one busy MTT cannot land >24 held calls or >18 nonHigh calls (2026-12-22 02:42Z Nightly 35K)', () => {
+    let clock = 1_000_000;
+    const bulkhead = new EventDatabaseBulkhead({
+      now: () => clock,
+      random: () => 0.5,
+      log: () => {},
+    });
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const p = bulkhead.acquire(`warm-${i % 4}`, undefined, 'high') as EventDbPermit;
+      clock += 119;
+      bulkhead.release(p, 'ok');
+      clock += 10;
+    }
+    expect(bulkhead.snapshot().transitFloorMs).toBeGreaterThan(0);
+
+    const perEventNonHigh = Math.floor(EVENT_DB_MAX_IN_FLIGHT * EVENT_DB_NON_HIGH_FRACTION);
+    const maxSingleEventNonHighOnWire = Math.floor(perEventNonHigh * EVENT_DB_HELD_OVERFLOW); // 18
+    const maxSingleEventOnWire = Math.floor(EVENT_DB_MAX_IN_FLIGHT * EVENT_DB_HELD_OVERFLOW); // 24
+
+    // 1) Reproduces Nightly 35K (`18f7c294`) nonHigh storm: previously admitted 26 nonHigh calls on wire.
+    const ctl = new AbortController();
+    const nonHighAdmitted: EventDbPermit[] = [];
+    for (let i = 0; i < 40; i++) {
+      const got = bulkhead.acquire('nightly-35k', ctl.signal, i % 2 === 0 ? 'midhand' : 'normal');
+      if (got instanceof Promise) got.catch(() => undefined);
+      else nonHighAdmitted.push(got);
+    }
+    expect(nonHighAdmitted.length).toBeLessThanOrEqual(maxSingleEventNonHighOnWire);
+    expect(nonHighAdmitted.length).toBe(18);
+
+    // 2) High-priority between-hands calls on that SAME event still get all 6 remaining wire slots up to 24.
+    const highAdmitted: EventDbPermit[] = [];
+    for (let i = 0; i < 12; i++) {
+      const got = bulkhead.acquire('nightly-35k', ctl.signal, 'high');
+      if (got instanceof Promise) got.catch(() => undefined);
+      else highAdmitted.push(got);
+    }
+    expect(highAdmitted.length).toBe(maxSingleEventOnWire - maxSingleEventNonHighOnWire);
+    expect(nonHighAdmitted.length + highAdmitted.length).toBe(maxSingleEventOnWire);
+
+    // 3) Transit collapses (`inTransit = 0`): Nightly 35K holds 24 (never 25-30), and another MTT's
+    // high between-hands calls are still admitted synchronously (not locked out).
+    ctl.abort(new Error('clear_parked'));
+    clock += 200;
+    expect(bulkhead.snapshot().inTransit).toBe(0);
+    expect(bulkhead.snapshot().totalInFlight).toBe(24);
+    const otherEventHigh = bulkhead.acquire('prime-time-free-buy', undefined, 'high');
+    expect(otherEventHigh).not.toBeInstanceOf(Promise);
+    bulkhead.release(otherEventHigh as EventDbPermit, 'ok');
+    for (const p of [...nonHighAdmitted, ...highAdmitted]) bulkhead.release(p, 'ok');
+    bulkhead.openForShutdown();
+  });
+
+  it('CA-P4-2: executePlayerMoves batch-prefetches distinct destination door chairs across multi-source rebalances in one high-priority read while keeping same-destination repeats fresh', async () => {
+    vi.spyOn(freeze, 'isMaintenanceFrozen').mockReturnValue(false);
+    const tm = Object.create(TournamentManager.prototype) as any;
+    tm.tournamentId = TOURNAMENT_ID;
+    tm.running = true;
+    tm.tournamentFinished = false;
+    tm.eliminationMutationAllowed = () => true;
+    tm.pendingTournamentSeatMoveOutcomes = new Map();
+    tm.seatLandedAt = new Map();
+    tm.tableEngines = new Map();
+    Object.defineProperty(tm, 'committedSeatShow', {
+      value: { moved: vi.fn() },
+      configurable: true,
+    });
+    tm.finishGapBalancePark = vi.fn();
+    tm.retainsTournamentBreakSource = () => false;
+    tm.requestUrgentEliminationSweepAfter = vi.fn();
+    tm.emitTournamentSeatMovedEvent = vi.fn();
+    tm.balanceBoardEpoch = 1;
+    tm.moveBatchSerial = 0;
+    tm.seatMoveBatchesInFlight = 0;
+    tm.boundaryPlanAwaitingPark = new Set();
+    tm.tournamentSeatMoveSerialTail = Promise.resolve();
+    tm.tournamentSeatMoveAuthorityRevision = 0;
+    tm.tournamentMoveBoundaryOwner = 'move-owner';
+    tm.claimTournamentMoveBoundary = vi.fn(async (move: any) => ({
+      sourceMode: 'live_source',
+      engine: {
+        releaseTournamentMovePause: vi.fn(),
+        executeTournamentMoveAtBoundary: async (_owner: string, fn: () => Promise<void>) => fn(),
+      },
+      tableId: move.fromTableId,
+    }));
+    tm.requestTournamentSeatMoveAtBoundary = vi.fn(async (input: any) => ({
+      requestId: input.requestId,
+      sourceSeatNumber: 1,
+      destinationSeatNumber: input.destinationSeatNumber,
+    }));
+
+    const loadCalls: Array<{ ids: string[]; label: string; priority: string | undefined }> = [];
+    tm.loadBalancerTables = vi.fn(async (ids: string[], label: string) => {
+      loadCalls.push({ ids: [...ids], label, priority: getEventDbPriorityOverride() });
+      return ids.map((tableId) => ({
+        tableId,
+        maxSeats: 9,
+        playerCount: 6,
+        players: [
+          { userId: `${tableId}-p1`, seat: 1, stack: 1000 },
+          { userId: `${tableId}-p2`, seat: 2, stack: 1000 },
+        ],
+      }));
+    });
+
+    // 4 moves across 4 distinct parked source tables: s1->d1, s2->d2, s3->d3, s4->d1 (repeat dest d1)
+    const moves = [
+      { playerId: 'u1', fromTableId: 's1', toTableId: 'd1', toSeat: 3, reason: 'balance' },
+      { playerId: 'u2', fromTableId: 's2', toTableId: 'd2', toSeat: 4, reason: 'balance' },
+      { playerId: 'u3', fromTableId: 's3', toTableId: 'd3', toSeat: 5, reason: 'balance' },
+      { playerId: 'u4', fromTableId: 's4', toTableId: 'd1', toSeat: 6, reason: 'balance' },
+    ];
+
+    const movedCount = await tm.executePlayerMoves(moves);
+    expect(movedCount).toBe(4);
+
+    // 1 batch prefetch for [d1, d2, d3] + 1 fresh read for repeated destination d1 = 2 reads total
+    // (previously 4 serial per-source reads while parked sources waited in tournament_move_pause).
+    expect(loadCalls.length).toBe(2);
+    expect(loadCalls[0]).toEqual({
+      ids: ['d1', 'd2', 'd3'],
+      label: 'moveChairAtTheDoor',
+      priority: 'high',
+    });
+    expect(loadCalls[1]).toEqual({
+      ids: ['d1'],
+      label: 'moveChairAtTheDoor',
+      priority: 'high',
+    });
   });
 });

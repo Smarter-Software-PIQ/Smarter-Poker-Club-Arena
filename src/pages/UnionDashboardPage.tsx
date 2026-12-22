@@ -309,7 +309,8 @@ export default function UnionDashboardPage() {
   const [walletModal, setWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
-    balance: number;
+    /** null when unread. A 0 here makes the wallet refuse every send. */
+    balance: number | null;
   } | null>(null);
   /**
    * Dan 2026-08-24: "rake treasury should open up to see all the data for all
@@ -1495,7 +1496,7 @@ export default function UnionDashboardPage() {
                         key: 'bbj',
                         label: `BBJ Pool${bbjPool ? ` (${bbjPool.hit_count} Hits)` : ''}`,
                         color: '#F7C52A',
-                        value: bbjPool?.main_balance ?? 0,
+                        value: bbjPool?.main_balance ?? null,
                         detail: 'bbj',
                       },
                       {
@@ -1508,7 +1509,7 @@ export default function UnionDashboardPage() {
                       key: UnionWalletKey;
                       label: string;
                       color: string;
-                      value: number;
+                      value: number | null;
                       /**
                        * Tiles WITH a detail mode open the data panel; tiles
                        * without open the send-to-member flow directly. Rake and
@@ -1526,7 +1527,7 @@ export default function UnionDashboardPage() {
                       onClick={() =>
                         w.detail
                           ? setTreasuryModal(w.detail)
-                          : setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                          : setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1588,7 +1589,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -1613,15 +1614,15 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
                     <div className="admin-stat-value" style={{ color: '#39d17a' }}>
-                      {unionSpins.state === null
+                      {unionSpins.state === null || wallets.spin_reserve_wallet == null
                         ? '-'
                         : formatWalletChips(
-                            sumChips([wallets.spin_reserve_wallet || 0, unionSpins.balance])
+                            sumChips([wallets.spin_reserve_wallet, unionSpins.balance])
                           )}
                     </div>
                     <div className="admin-stat-label">Spins Treasury ›</div>
@@ -2043,7 +2044,7 @@ export default function UnionDashboardPage() {
                       style={{ cursor: 'pointer', textAlign: 'center', border: 'none' }}
                       aria-label={`Open ${w.label}`}
                       onClick={() =>
-                        setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                        setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -2085,7 +2086,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -3869,7 +3870,7 @@ export default function UnionDashboardPage() {
                   setWalletModal({
                     key: isRake ? 'rake' : 'bbj',
                     label: isRake ? 'Rake Treasury' : 'BBJ Pool',
-                    balance: isRake ? wallets?.rake_wallet || 0 : (bbjPool?.main_balance ?? 0),
+                    balance: (isRake ? wallets?.rake_wallet : bbjPool?.main_balance) ?? null,
                   });
                 }
           }

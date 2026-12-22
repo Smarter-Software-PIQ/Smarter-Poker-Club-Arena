@@ -65,10 +65,12 @@ export const CLUB_HOME_CACHE_PREFIX = 'club_home_cache_';
 export const CASHIER_RECOVERY_PREFIX = 'smarter-poker:cashier-transfer-recovery:v1';
 export {
   CASHIER_WALLET_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
 } from '../lib/financialJournalKeys';
 import {
   CASHIER_WALLET_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
 } from '../lib/financialJournalKeys';
 export const CASHIER_REQUEST_RECOVERY_PREFIX = 'smarter-poker:cashier-chip-request:v1';
@@ -80,6 +82,7 @@ export const UNRESOLVED_MONEY_JOURNAL_PREFIXES: readonly string[] = [
   CASHIER_WALLET_RECOVERY_PREFIX,
   UNION_WALLET_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
 ];
 
 type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

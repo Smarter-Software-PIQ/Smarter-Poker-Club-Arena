@@ -2204,7 +2204,13 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const shownPlayers =
     playersRemaining !== undefined
       ? playersRemaining
-      : (freshEngineHud?.playersRemaining ?? fieldNow?.remaining ?? undefined);
+      : /* PLAYERS LEFT IS THE RECORDED FIELD (2026-12-22). An engine build that
+           counts chairs loses every player a table break is moving, and near the
+           bubble that said "In The Money" with 134 in and 126 paid. Its number is
+           used only when the engine says it is the recorded field. */
+        ((freshEngineHud?.playersRecorded === true ? freshEngineHud.playersRemaining : undefined) ??
+        fieldNow?.remaining ??
+        undefined);
   const engineOrFieldAvg =
     freshEngineHud?.averageStack !== undefined
       ? Math.trunc(freshEngineHud.averageStack)

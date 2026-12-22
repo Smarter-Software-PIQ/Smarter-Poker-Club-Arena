@@ -143,7 +143,7 @@ describe('D-07 / D-15: every amount is read from its spelling, not from Number()
     expect(src).toContain('const CENT_AMOUNT = /^\\d+(\\.\\d{1,2})?$/;');
     expect(src).toContain('const WHOLE_AMOUNT = /^\\d+$/;');
     expect(src).toMatch(
-      /if \(mode === 'send' && amt > liveBalance\)\s*return `This Wallet Only Holds/
+      /if \(mode === 'send' && spendsOpenWallet && liveBalance !== null && amt > liveBalance\)\s*return `This Wallet Only Holds/
     );
     expect(src).toContain('Boolean(amountRefusal) ||');
     expect(src).toMatch(

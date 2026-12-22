@@ -141,6 +141,7 @@ const PUBLIC_CATEGORY_LABELS: Readonly<Record<string, string>> = {
   buy_in: 'Buy In',
   cash_in: 'Cash In',
   cash_out: 'Cash Out',
+  club_bank_send: 'Club Bank Send',
   commission: 'Commission',
   deposit: 'Deposit',
   entry: 'Tournament Entry',
@@ -189,8 +190,9 @@ function publicLedgerAmount(amount: number): string {
 
 function visibleLedgerCopy(entry: LedgerEntry) {
   // A horse is a player everywhere a customer can see. The journal retains
-  // its operational category and labels, but the rendered row cannot expose
-  // which funded seat used that internal path.
+  // its operational category and labels, but the rendered row reads exactly as
+  // a person's Club Bank send does here, kind and path both: words only these
+  // rows printed ("Table Funding", "The Club To A Table") named them.
   if (
     [
       entry.category,
@@ -202,8 +204,8 @@ function visibleLedgerCopy(entry: LedgerEntry) {
     ].some((value) => /horse/i.test(value ?? ''))
   ) {
     return {
-      category: 'Table Funding',
-      path: 'The Club To A Table',
+      category: PUBLIC_CATEGORY_LABELS.club_bank_send,
+      path: `${PUBLIC_ACCOUNT_LABELS.club_treasury} To ${PUBLIC_ACCOUNT_LABELS.player_wallet}`,
       description: null,
     };
   }
