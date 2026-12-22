@@ -22,6 +22,12 @@
 --
 -- Function bodies only: no table, index or row changes, access restated as it
 -- already stands. No money moves.
+--
+-- @replaces-md5: public.fn_preview_club_assignment(uuid,uuid[],uuid,uuid)=5769e47289c145734163f8cef1432529
+-- @replaces-md5: public.fn_my_wallet_ledger(uuid,integer,integer)=c9dc6280dd607a4e0d14878bdc8a3dc7
+-- @replaces-md5: public.fn_dispute_submit_receipt_core_20261006(text,text,uuid,numeric,text)=338d12d063e0ee667b4b6901a61197fa
+-- @replaces-md5: public.fn_cashier_statement_filters(timestamp with time zone,timestamp with time zone,jsonb)=e6117573c33ba2cfbaf8060f083b906d
+-- @live-proof: md5(pg_get_functiondef('public.fn_preview_club_assignment(uuid,uuid[],uuid,uuid)'::regprocedure)) = '79c7853ebac8a65274905d6bf1d26613' AND md5(pg_get_functiondef('public.fn_my_wallet_ledger(uuid,integer,integer)'::regprocedure)) = 'c930df8963019bf6b9f015d3f96901a9' AND md5(pg_get_functiondef('public.fn_dispute_submit_receipt_core_20261006(text,text,uuid,numeric,text)'::regprocedure)) = '3ff875e1e9d1f256b09a97e221cea540' AND md5(pg_get_functiondef('public.fn_cashier_statement_filters(timestamp with time zone,timestamp with time zone,jsonb)'::regprocedure)) = '8cdc8d080e2ea5219c92501bd310dfb4'
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
