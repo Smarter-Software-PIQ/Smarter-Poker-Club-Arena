@@ -342,7 +342,7 @@ ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
 ca-cutover-readiness-watch-3am	0,15,25 8,9 * * *
 ca-daily-attestation	10 6 * * *
-ca-daily-window-lobby-close-page-5m	*/5 8-11 * * *
+ca-daily-window-lobby-close-page-5m	*/5 8-12 * * *
 ca-diamond-cash-rake-sweep-hourly	14 * * * *
 ca-diamond-economy-watch-daily	25 6 * * *
 ca-diamond-health-watch-hourly	35 * * * *
