@@ -275,6 +275,11 @@
     500 14px/1.35 Inter,
     sans-serif;
 }
+.club-offers-friends li > span:first-child {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
 .club-offers-friends li > span:last-child,
 .club-offers-owner li > span:last-child {
   text-align: right;

@@ -176,7 +176,7 @@ BEGIN
     PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
     UPDATE public.profiles SET phone = '+1312555010' || k, phone_verified = true, email_verified = true WHERE id = f[k];
     SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-    IF w <> CASE k WHEN 6 THEN 968 ELSE 5 END THEN RAISE EXCEPTION 'VERIFY FAILED friend % was paid past a limit: %', k, w; END IF;
+    IF w <> (CASE k WHEN 6 THEN 968 ELSE 5 END) THEN RAISE EXCEPTION 'VERIFY FAILED friend % was paid past a limit: %', k, w; END IF;
     IF NOT (SELECT email_verified FROM public.profiles WHERE id = f[k]) THEN RAISE EXCEPTION 'VERIFY FAILED friend % lost the verification', k; END IF;
   END LOOP;
 
