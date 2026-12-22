@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = '980587d54735294e924dd269b1410741' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_running_games(timestamp with time zone,boolean)'::regprocedure)) = '89869d0d0a68862d423c37ec0d98ce38' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'e7ef392d277581894400d09d3d019878' AND md5(pg_get_functiondef('public.fn_set_lightning_prime_time_evening_alerts(boolean)'::regprocedure)) = '90b6f5e277fd3c02eab341870dadc907' AND md5(pg_get_functiondef('public.fn_cash_lightning_taper_health(uuid,text,jsonb,timestamp with time zone)'::regprocedure)) = '704ab190de2a7ba7041980164796b91e' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 'ffa6dbf65fe0f0cc399d8812653be59b' AND md5(pg_get_functiondef('public.fn_ca_lightning_reap_orphaned_sessions(text,timestamp with time zone,integer)'::regprocedure)) = '1dc4d3b122db83f54d925d1be0b0b63c' AND md5(pg_get_functiondef('public.fn_cash_lightning_dormant_demand(integer)'::regprocedure)) = '74ad11e0975a1559f39f2996dbe4a685' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure)) = '20e2d5e07606bdaf728b390dbf9ffff0' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = '137da52965126b8535b1f64640d62f8f' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-orphan-session-reap-15m') OR EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-orphan-session-reap-15m' AND schedule = '4,19,34,49 * * * *' AND active)) AND (NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-morning-digest-daily') OR EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-morning-digest-daily' AND schedule = '18 14 * * *' AND active))
+-- @live-proof: md5(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure)) = '980587d54735294e924dd269b1410741' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_running_games(timestamp with time zone,boolean)'::regprocedure)) = '89869d0d0a68862d423c37ec0d98ce38' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_lobby_read(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'e7ef392d277581894400d09d3d019878' AND md5(pg_get_functiondef('public.fn_set_lightning_prime_time_evening_alerts(boolean)'::regprocedure)) = '90b6f5e277fd3c02eab341870dadc907' AND md5(pg_get_functiondef('public.fn_cash_lightning_taper_health(uuid,text,jsonb,timestamp with time zone)'::regprocedure)) = '704ab190de2a7ba7041980164796b91e' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) = 'ffa6dbf65fe0f0cc399d8812653be59b' AND md5(pg_get_functiondef('public.fn_ca_lightning_reap_orphaned_sessions(text,timestamp with time zone,integer)'::regprocedure)) = '1dc4d3b122db83f54d925d1be0b0b63c' AND md5(pg_get_functiondef('public.fn_cash_lightning_dormant_demand(integer)'::regprocedure)) = 'dee38d6b67d0f5f741e96c4c19ef6c59' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure)) = '20e2d5e07606bdaf728b390dbf9ffff0' AND md5(pg_get_functiondef('public.fn_lightning_prime_time_alert_send(timestamp with time zone)'::regprocedure)) = '137da52965126b8535b1f64640d62f8f' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_state(uuid,timestamp with time zone)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND regexp_replace(pg_get_functiondef('public.fn_lightning_prime_time_evening_report(date)'::regprocedure), '--[^\n]*', '', 'g') !~ 'is_horse|horse_id' AND position('lightning_bomb_pot' IN pg_get_functiondef('public.fn_lightning_prime_time_check()'::regprocedure)) > 0 AND (NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-orphan-session-reap-15m') OR EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-orphan-session-reap-15m' AND schedule = '4,19,34,49 * * * *' AND active)) AND (NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-morning-digest-daily') OR EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'lightning-morning-digest-daily' AND schedule = '18 14 * * *' AND active))
 -- 20261222061318_lightning_wave3_audit_fixes_and_crons.sql
 -- Wave 3 Lightning DB & Cron Audit Hardening (2026-12-22):
 --   1. fn_lightning_prime_time_state: unify in_window/tapering/ramp on one
@@ -28,6 +28,15 @@
 --  10. fn_lightning_prime_time_alert_send: deduplicate no_game_running audit
 --      rows per (alert_date, alert_slot).
 --  11. Schedule daily off-minute pg_cron lightning-morning-digest-daily.
+--
+-- Fixed in place 2026-12-22 (install refused twice, apply runs 51031794014 and
+-- 51065985360, ERROR 57014 inside the 8 s budget; it also held
+-- 20261222081500 behind it): fn_cash_lightning_dormant_demand read
+-- clock_timestamp() inside every row filter and ran its session-overlap check
+-- across the whole Horse session history, over two minutes on production. It
+-- now reads the clock once and narrows to people inside the window before
+-- comparing sessions: 1.6 s on production, same output. No other statement
+-- in this file changed.
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -596,8 +605,17 @@ AS $function$
 -- demand across BOTH lightning_pool_session and must_move cash_player_session,
 -- counts only active non-sat-out humans in live_seated, and uses LEFT JOIN
 -- profiles (Law 10.5: missing profile counts as a person).
-  WITH win AS (
-    SELECT least(greatest(coalesce(p_days, 14), 1), 90) AS days
+  WITH win AS MATERIALIZED (
+    -- One clock read for the whole report. Reading clock_timestamp() inside
+    -- each row filter (the first Wave 3 shape) made every bound volatile and
+    -- ran the session overlap check across the whole Horse session history:
+    -- over two minutes on production, refused by the 8 s install budget
+    -- (apply runs 51031794014 and 51065985360).
+    SELECT d.days,
+           t.at,
+           t.at - make_interval(days => d.days) AS since
+      FROM (SELECT least(greatest(coalesce(p_days, 14), 1), 90) AS days) d
+      CROSS JOIN (SELECT clock_timestamp() AS at) t
   ),
   dormant AS (
     SELECT cg.id AS game_id, cg.name, cg.cluster_mode, cg.handedness,
@@ -621,33 +639,53 @@ AS $function$
           WHERE p.game_id = cg.id AND p.enabled
        )
   ),
-  all_human_sessions AS (
-    SELECT ps.cluster_id AS game_id,
-           ps.player_id,
-           ps.entered_at AS started_at,
+  human_pool AS MATERIALIZED (
+    -- People only, narrowed to the window (plus the one-minute overlap
+    -- margin) before anything is compared. A missing profile still counts as
+    -- a person (Law 10.5): only a profile marked is_horse is left out.
+    SELECT ps.cluster_id, ps.player_id, ps.entered_at,
            coalesce(ps.hands, 0)::integer AS hands
       FROM public.lightning_pool_session ps
-      LEFT JOIN public.profiles pr ON pr.id = ps.player_id
       CROSS JOIN win
-     WHERE pr.is_horse IS DISTINCT FROM true
-       AND ps.entered_at >= clock_timestamp() - make_interval(days => win.days)
-    UNION ALL
-    SELECT cs.cluster_id AS game_id,
-           cs.player_id,
-           cs.opened_at AS started_at,
+     WHERE ps.entered_at >= win.since - interval '1 minute'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.profiles pr
+          WHERE pr.id = ps.player_id AND pr.is_horse
+       )
+  ),
+  human_must_move AS MATERIALIZED (
+    SELECT cs.cluster_id, cs.player_id, cs.opened_at, cs.closed_at,
            coalesce(cs.hr_hands_played, 0)::integer AS hands
       FROM public.cash_player_session cs
-      LEFT JOIN public.profiles pr ON pr.id = cs.player_id
       CROSS JOIN win
      WHERE cs.cluster_id IS NOT NULL
-       AND pr.is_horse IS DISTINCT FROM true
-       AND cs.opened_at >= clock_timestamp() - make_interval(days => win.days)
+       AND cs.opened_at >= win.since
        AND NOT EXISTS (
-         SELECT 1 FROM public.lightning_pool_session lp
-          WHERE lp.cluster_id = cs.cluster_id
-            AND lp.player_id = cs.player_id
-            AND lp.entered_at >= cs.opened_at - interval '1 minute'
-            AND lp.entered_at <= coalesce(cs.closed_at, clock_timestamp()) + interval '1 minute'
+         SELECT 1 FROM public.profiles pr
+          WHERE pr.id = cs.player_id AND pr.is_horse
+       )
+  ),
+  all_human_sessions AS (
+    SELECT hp.cluster_id AS game_id,
+           hp.player_id,
+           hp.entered_at AS started_at,
+           hp.hands
+      FROM human_pool hp
+      CROSS JOIN win
+     WHERE hp.entered_at >= win.since
+    UNION ALL
+    SELECT mm.cluster_id AS game_id,
+           mm.player_id,
+           mm.opened_at AS started_at,
+           mm.hands
+      FROM human_must_move mm
+      CROSS JOIN win
+     WHERE NOT EXISTS (
+         SELECT 1 FROM human_pool hp
+          WHERE hp.cluster_id = mm.cluster_id
+            AND hp.player_id = mm.player_id
+            AND hp.entered_at >= mm.opened_at - interval '1 minute'
+            AND hp.entered_at <= coalesce(mm.closed_at, win.at) + interval '1 minute'
        )
   ),
   stats AS (

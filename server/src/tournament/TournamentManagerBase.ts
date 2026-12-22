@@ -4802,6 +4802,7 @@ export abstract class TournamentManagerBase {
       // still goes to the sweep, which owns its park record.
       if (engine.awaitsTournamentMoveClaim() && !this.claimGapBalanceAtBoundary(parkedTableId))
         this.requestEliminationSweep('tournament_move_parked');
+      this.onManagedTableParked();
       // A table parking is the edge the stage-end barrier waits for.
       if (this.stageEndPause) this.advanceStageEndBarrier();
     });
@@ -4819,6 +4820,9 @@ export abstract class TournamentManagerBase {
       );
     });
   }
+
+  /** A managed table reached its park. Implemented by TournamentManagerEliminations. */
+  protected onManagedTableParked(): void {}
 
   isRunning(): boolean {
     if (!this.tournamentLeaseAuthorityIsCurrent()) {

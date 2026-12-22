@@ -187,6 +187,7 @@ describe('a promo grant keeps its own payment id', () => {
   it('never replays one grant for another member and amount edited on the Credit tab', async () => {
     h.disburse.mockRejectedValueOnce(new Error('Response Lost')).mockResolvedValue(true);
     await mount('Promo');
+    await screen.findByRole('button', { name: 'Grant Promo' });
     pick(ids.bob);
     type('Amount', '500');
     fireEvent.click(screen.getByRole('button', { name: 'Grant Promo' }));
@@ -197,7 +198,7 @@ describe('a promo grant keeps its own payment id', () => {
     pick(ids.cara);
     type('0', '800');
     fireEvent.click(screen.getByRole('button', { name: 'Promo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Grant Promo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Grant Promo' }));
     await waitFor(() => expect(h.disburse).toHaveBeenCalledTimes(2));
 
     const [first, second] = h.disburse.mock.calls;

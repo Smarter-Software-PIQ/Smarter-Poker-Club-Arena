@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { isClubStaff, type ClubRole } from '../../types/clubRoles';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../../hooks/useReturnToPlace';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -272,6 +273,7 @@ const CLUB_DASHBOARD_REFRESH_FLOOR_MS = 30_000;
 type MemberSortId = 'hands' | 'profit' | 'name' | 'joined' | 'last_active';
 
 export default function ClubDashboard() {
+  useReturnToPlace();
   const [searchParams, setSearchParams] = useSearchParams();
   const { clubId: routeClubId } = useParams<{ clubId?: string }>();
   const clubId = routeClubId || searchParams.get('club') || undefined;

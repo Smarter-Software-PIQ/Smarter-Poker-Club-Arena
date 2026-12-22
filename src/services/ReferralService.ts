@@ -19,7 +19,7 @@ export interface ReferralStats {
   code: string;
   /** Players on record as referred by this player. */
   totalReferrals: number;
-  /** What fn_claim_referral_milestone counts; the panel promises no more. */
+  /** Completed ones: exactly what fn_claim_referral_milestone counts. */
   milestoneReferrals: number;
   /** Dan 2026-09-05: rewards are DIAMONDS. Nothing on this platform earns chips. */
   totalDiamondsEarned: number;
@@ -98,16 +98,17 @@ class ReferralService {
    */
   async getStats(userId: string): Promise<ReferralStats> {
     try {
-      const [profile, referrals, redemptions, rewards] = await Promise.all([
+      const [profile, referrals, completed, rewards] = await Promise.all([
         supabase.from('profiles').select('player_number').eq('id', userId).maybeSingle(),
         supabase
           .from('referrals')
           .select('id', { count: 'exact', head: true })
           .eq('referrer_id', userId),
         supabase
-          .from('referral_redemptions')
+          .from('referrals')
           .select('id', { count: 'exact', head: true })
-          .eq('referrer_id', userId),
+          .eq('referrer_id', userId)
+          .eq('status', 'completed'),
         supabase
           .from('diamond_transactions')
           .select('amount')
@@ -115,13 +116,13 @@ class ReferralService {
           .eq('transaction_type', 'referral_qualified')
           .limit(QUERY_LIMITS.BULK),
       ]);
-      const failed = profile.error || referrals.error || redemptions.error || rewards.error;
+      const failed = profile.error || referrals.error || completed.error || rewards.error;
       if (failed) throw failed;
 
       return {
         code: referralIdFor(profile.data?.player_number) || '',
         totalReferrals: referrals.count || 0,
-        milestoneReferrals: redemptions.count || 0,
+        milestoneReferrals: completed.count || 0,
         totalDiamondsEarned: (rewards.data || []).reduce((sum, r) => sum + (r.amount || 0), 0),
       };
     } catch (err: unknown) {
