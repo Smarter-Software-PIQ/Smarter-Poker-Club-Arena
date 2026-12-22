@@ -59,3 +59,23 @@ export const OWN_READ_NOTICE_WINDOW_MS = 2000;
 
 export const UNREAD_SYNC_CHANNEL = 'smarter_poker_unread_sync';
 export const UNREAD_SYNC_MESSAGE = 'refresh_unread';
+
+// Signed sources for photos, videos and voice notes (dockPrivateMedia.mjs).
+// 50 messages a page (get-messages above) in up to 3 expanded chats
+// (dockCapacity) is 150 attachments when every message is a photo. A source is
+// asked for once its place is near the visible part of the chat, once for all
+// who show it, and again only when a link that ended is needed: nothing is
+// renewed on a timer, so an idle chat asks for nothing.
+export const DOCK_ATTACHMENTS_AT_MOST = 50 * 3;
+//
+// Sent since 2026-12-12: signed by Supabase Storage itself, not a World Hub
+// route, so no World Hub counter applies. One start per attachment a minute.
+export const DOCK_PRIVATE_SOURCES_PER_MINUTE = DOCK_ATTACHMENTS_AT_MOST;
+//
+// Sent earlier: World Hub's /api/messenger/attachment-url, LIMITS.read, 120 a
+// minute per session, its own counter (read 2026-12-21). The dock takes half;
+// the other half is for World Hub's messenger in the same session. Scrolled
+// from end to end in one minute, three chats of 50 earlier photos show 60 in
+// the first minute, 120 in the second and all 150 in the third, and the route
+// is never asked for more than 60 of its 120.
+export const DOCK_EARLIER_SOURCES_PER_MINUTE = WORLD_HUB_READS_PER_MINUTE / 2;
