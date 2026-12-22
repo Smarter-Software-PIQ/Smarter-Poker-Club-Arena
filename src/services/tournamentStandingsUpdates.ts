@@ -3,6 +3,7 @@ import { engineChannelClient } from './EngineStateClient';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { invalidateTournamentStandingsCache } from './tournamentStandingsCache';
+import { invalidateTournamentHudSummaryCache } from './readTournamentHudSummary';
 
 type Listener = () => void;
 
@@ -108,6 +109,7 @@ export function subscribeTournamentStandings(
       owned.timer = setTimeout(() => {
         owned.timer = null;
         invalidateTournamentStandingsCache(tournamentId);
+        invalidateTournamentHudSummaryCache(tournamentId);
         const batchTypes = owned.pendingEventTypes;
         const batchForceUrgent = owned.pendingForceUrgent;
         owned.pendingEventTypes = new Set();

@@ -45,6 +45,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import { createPortal } from 'react-dom';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
@@ -435,6 +436,7 @@ export default function PromoVaultPage() {
           toast.error(String(result.error ?? 'That Purchase Could Not Be Completed'));
           return;
         }
+        invalidateOwnProfileCache(user?.id);
         // The RPC returns the authoritative new numbers, so the screen updates
         // from the answer rather than guessing and re-fetching.
         setItems((prev) =>
@@ -459,7 +461,7 @@ export default function PromoVaultPage() {
         buyInFlightRef.current = false;
       }
     },
-    [resolvedClubId, tab, loadRecords, toast, vaultScope, isMountedRef]
+    [resolvedClubId, tab, loadRecords, toast, vaultScope, isMountedRef, user?.id]
   );
 
   /* ── Grant ────────────────────────────────────────────────────────────── */

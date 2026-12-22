@@ -5,7 +5,7 @@
  * from CompleteProfileModal so existing imports keep working.
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { ownProfile } from '../../lib/ownProfile';
 import { reportError } from '../../utils/errorReporter';
 
 // handle_new_user (20261006050830) uses the first nine UUID hex digits.
@@ -105,10 +105,8 @@ export function useCompleteProfile(user: any) {
 
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('profiles')
+        const { data, error } = await ownProfile(userId)
           .select('username, arena_avatar_url')
-          .eq('id', userId)
           .maybeSingle();
 
         if (cancelled) return;

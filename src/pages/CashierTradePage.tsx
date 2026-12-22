@@ -1442,12 +1442,15 @@ function CashierTradeWorkspace() {
     const version = ++heldTicketCountVersion.current;
     // Dan 2026-12-10: the Cashier must say where tickets are AND how many you
     // hold, so this read carries each ticket's value as well as the count.
-    const { data, count, error } = await supabase
+    // Omit `{ count: 'exact' }` on `< 1000`-row inventories and fall back to a
+    // lightweight `head: true` count only when the 1,000-row limit is saturated.
+    const { data, error } = await supabase
       .from('tournament_tickets')
-      .select('value', { count: 'exact' })
+      .select('value')
       .eq('club_id', clubUuid)
       .eq('holder_id', user.id)
-      .eq('status', 'issued');
+      .eq('status', 'issued')
+      .limit(1000);
     if (
       !isMounted.current ||
       version !== heldTicketCountVersion.current ||
@@ -1459,10 +1462,34 @@ function CashierTradeWorkspace() {
       return false;
     }
     const rows = Array.isArray(data) ? (data as { value: unknown }[]) : null;
-    setHeldTicketCount(count ?? rows?.length ?? 0);
+    let exactTotalKnown = rows !== null && rows.length < 1000;
+    let resolvedCount = rows?.length ?? 0;
+    if (rows && rows.length === 1000) {
+      const headRes = await supabase
+        .from('tournament_tickets')
+        .select('id', { count: 'exact', head: true })
+        .eq('club_id', clubUuid)
+        .eq('holder_id', user.id)
+        .eq('status', 'issued');
+      if (
+        !isMounted.current ||
+        version !== heldTicketCountVersion.current ||
+        requestedClub !== clubUuid
+      )
+        return false;
+      if (headRes.error) {
+        reportError(headRes.error, 'CashierTradePage.heldTicketCount');
+        return false;
+      }
+      if (typeof headRes.count === 'number') {
+        resolvedCount = headRes.count;
+        exactTotalKnown = true;
+      }
+    }
+    setHeldTicketCount(resolvedCount);
     // A capped REST page is not a total. The aggregate book supplies the full value.
     setHeldTicketValue(
-      rows && (count == null || count === rows.length)
+      rows && exactTotalKnown && resolvedCount === rows.length
         ? rows.reduce((sum, row) => sum + (Number(row.value) || 0), 0)
         : null
     );

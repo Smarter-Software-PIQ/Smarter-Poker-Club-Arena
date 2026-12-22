@@ -86,16 +86,34 @@ interface InFlightSummaryEntry {
 }
 
 let rpcUnavailableUntilMs = 0;
+let summaryCacheGeneration = 0;
 const transientCooldownUntil = new Map<string, number>();
 const summaryCache = new Map<string, CachedSummaryEntry>();
 const inFlightSummaries = new Map<string, InFlightSummaryEntry>();
 
 let busWired = false;
+function hasActiveHudBusListeners(eventName: string): boolean {
+  const busAny = masterBus as unknown as {
+    subscribers?: Map<string, Set<unknown>>;
+    listeners?: Map<string, Set<unknown>>;
+  };
+  const internal = busAny?.subscribers ?? busAny?.listeners;
+  if (!(internal instanceof Map)) return busWired;
+  return (internal.get(eventName)?.size ?? 0) > 0;
+}
+
 function ensureHudSummaryBusInvalidators(): void {
-  if (busWired) return;
+  if (
+    busWired &&
+    hasActiveHudBusListeners('AUTH_STATE_CHANGED') &&
+    hasActiveHudBusListeners('TOURNAMENT_REGISTERED')
+  ) {
+    return;
+  }
   if (typeof masterBus?.subscribe !== 'function') return;
   busWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+    summaryCacheGeneration += 1;
     for (const entry of inFlightSummaries.values()) {
       entry.controller.abort();
     }
@@ -103,6 +121,17 @@ function ensureHudSummaryBusInvalidators(): void {
     summaryCache.clear();
     transientCooldownUntil.clear();
   });
+  const onTournamentMutation = (event: { payload?: { tournamentId?: unknown } }) => {
+    const tid =
+      typeof event?.payload?.tournamentId === 'string' && event.payload.tournamentId.length > 0
+        ? event.payload.tournamentId
+        : undefined;
+    invalidateTournamentHudSummaryCache(tid);
+  };
+  masterBus.subscribe('TOURNAMENT_REGISTERED', onTournamentMutation);
+  masterBus.subscribe('TOURNAMENT_UNREGISTERED', onTournamentMutation);
+  masterBus.subscribe('TOURNAMENT_UPDATED', onTournamentMutation);
+  masterBus.subscribe('PLAYER_ELIMINATED', onTournamentMutation);
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -351,6 +380,7 @@ export async function readTournamentHudSummary(
 
   const controller = new AbortController();
   const key = `${tournamentId}:${topN}`;
+  const generationAtStart = summaryCacheGeneration;
   const promise: Promise<ReadTournamentHudSummaryResult> = (async () => {
     try {
       const req = (
@@ -395,7 +425,9 @@ export async function readTournamentHudSummary(
       }
 
       transientCooldownUntil.delete(tournamentId);
-      writeSummaryCache(tournamentId, topN, parsed, Date.now());
+      if (summaryCacheGeneration === generationAtStart) {
+        writeSummaryCache(tournamentId, topN, parsed, Date.now());
+      }
       return { data: parsed, fallback: false, aborted: false };
     } catch (err) {
       if (controller.signal.aborted || isAbortLikeError(err)) {
@@ -437,6 +469,7 @@ export function hasWarmTournamentHudSummaryCache(
 
 /** Drop cached summary entries for one tournament (or all tournaments when omitted). */
 export function invalidateTournamentHudSummaryCache(tournamentId?: string): void {
+  summaryCacheGeneration += 1;
   if (!tournamentId) {
     summaryCache.clear();
     return;
@@ -449,6 +482,8 @@ export function invalidateTournamentHudSummaryCache(tournamentId?: string): void
 /** Test seam: clear circuit breaker, cooldowns, cache, and in-flight coalescing. */
 export function __resetTournamentHudSummaryForTests(): void {
   rpcUnavailableUntilMs = 0;
+  summaryCacheGeneration += 1;
+  busWired = false;
   transientCooldownUntil.clear();
   summaryCache.clear();
   for (const entry of inFlightSummaries.values()) {

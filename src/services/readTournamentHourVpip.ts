@@ -19,10 +19,10 @@ export async function readTournamentHourVpip(
 ): Promise<TournamentVpipHand[] | null> {
   if (readLocalSession()?.userId !== userId) return null;
   try {
-    const { data, count, error } = await runWithRequestDeadline((signal) =>
+    const { data, error } = await runWithRequestDeadline((signal) =>
       supabase
         .from('ca_hand_facts')
-        .select('played_at, vpip', { count: 'exact' })
+        .select('played_at, vpip')
         .eq('user_id', userId)
         .eq('tournament_id', tournamentId)
         .gte('seat', 1)
@@ -30,13 +30,33 @@ export async function readTournamentHourVpip(
         .gte('players_dealt', 2)
         .gt('played_at', new Date(now - VPIP_HOUR_MS).toISOString())
         .lte('played_at', new Date(now).toISOString())
-        .limit(1000)
+        .limit(1001)
         .abortSignal(signal)
     );
-    // Refuse an incomplete sample, including PostgREST row-limit truncation.
-    if (error || !data || count !== data.length) {
+    // Refuse an incomplete sample, including row-limit truncation (> 1000 rows,
+    // or PostgREST 1,000-row max-rows cap confirmed via head: true exact count).
+    if (error || !data || data.length > 1000) {
       reportError(error ?? new Error('Incomplete VPIP Sample'), 'readTournamentHourVpip');
       return null;
+    }
+    if (data.length === 1000) {
+      const headRes = await runWithRequestDeadline((signal) =>
+        supabase
+          .from('ca_hand_facts')
+          .select('played_at', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('tournament_id', tournamentId)
+          .gte('seat', 1)
+          .lte('seat', 10)
+          .gte('players_dealt', 2)
+          .gt('played_at', new Date(now - VPIP_HOUR_MS).toISOString())
+          .lte('played_at', new Date(now).toISOString())
+          .abortSignal(signal)
+      );
+      if (headRes.error || (typeof headRes.count === 'number' && headRes.count > 1000)) {
+        reportError(headRes.error ?? new Error('Incomplete VPIP Sample'), 'readTournamentHourVpip');
+        return null;
+      }
     }
     if (readLocalSession()?.userId !== userId) return null;
     if (
