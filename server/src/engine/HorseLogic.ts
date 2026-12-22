@@ -15031,13 +15031,15 @@ function pairedBoardFold(
         }
         return decision;
       }
+      const underPrice = priced.reason === 'priced_fold';
+      const plo6Behind = priced.reason === 'plo6_chips_behind';
       if (tele)
         noteFire(
           raising && priced.standAside
             ? 'omaha_paired_board_fold_priced_raise_folded'
-            : priced.reason === 'priced_fold'
+            : underPrice
               ? 'omaha_paired_board_fold_priced_fold'
-              : priced.reason === 'plo6_chips_behind'
+              : plo6Behind
                 ? 'omaha_paired_board_fold_priced_plo6_chips_behind_fold'
                 : 'omaha_paired_board_fold_priced_thin_cell_fold'
         );
