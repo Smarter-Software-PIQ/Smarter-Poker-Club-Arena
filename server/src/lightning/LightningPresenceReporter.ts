@@ -48,10 +48,15 @@ import { RateLimitedLog } from './RateLimitedLog.js';
 import { LIGHTNING_FAILURE_LOG_INTERVAL_MS } from './LightningConfig.js';
 import type { LightningWorkerLogger } from './LightningClusterWorker.js';
 
-/** Transitions in one Cluster are batched this long before the one RPC.
- *  Wave 2 (2026-12-22): 10 s grace absorbs mobile Wi-Fi <-> 5G handoffs cleanly
+/** Disconnect transitions wait this long per player before the DB RPC.
+ *  Wave 2+3: 10 s per-player grace absorbs mobile Wi-Fi <-> 5G handoffs cleanly
  *  without stamping disconnected_at or churning RPCs on brief cellular drops. */
 export const LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS = 10_000;
+
+/** Reconnect transitions (and bounded reconnect retry backoff base) flush fast
+ *  so returning players clear disconnected_at well ahead of disconnect_timeout_ms
+ *  (3 retries = 2s + 2s + 4s + 8s = 16s, never 80s). */
+export const LIGHTNING_PRESENCE_RECONNECT_DEBOUNCE_MS = 2_000;
 
 /** After "function not found" (deploy window), nothing is sent for this long. */
 export const LIGHTNING_PRESENCE_REPORT_RETRY_MS = 10 * 60_000;
@@ -83,6 +88,8 @@ export interface LightningPresenceReporterDeps {
   debounceMs?: number;
   /** Injected for tests; Math.random otherwise. */
   random?: () => number;
+  /** Reconnect debounce & retry backoff base (defaults to min(debounceMs, 2000)). */
+  reconnectDebounceMs?: number;
   /** Notified when `fn_lightning_presence_report` confirms stamped/cleared players. */
   onReported?: (outcome: LightningPresenceReportOutcome) => void;
 }
@@ -110,8 +117,13 @@ const defaultLogger: LightningWorkerLogger = {
 
 export class LightningPresenceReporter implements LightningPresenceReport {
   /** Per Cluster: player id -> the LAST transition seen inside the debounce. */
-  private readonly pending = new Map<string, Map<string, 'disconnected' | 'reconnected'>>();
+  /** Per Cluster -> per player pending transition with its own dueAtMs deadline. */
+  private readonly pending = new Map<
+    string,
+    Map<string, { kind: 'disconnected' | 'reconnected'; dueAtMs: number }>
+  >();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly timerDueAt = new Map<string, number>();
   private readonly failureLog = new RateLimitedLog(LIGHTNING_FAILURE_LOG_INTERVAL_MS, 8);
   /**
    * `clusterId:playerId` -> how many times a failed batch's reconnect for
@@ -126,6 +138,7 @@ export class LightningPresenceReporter implements LightningPresenceReport {
   private readonly logger: LightningWorkerLogger;
   private readonly now: () => number;
   private readonly debounceMs: number;
+  private readonly reconnectDebounceMs: number;
   private readonly random: () => number;
   /** In-flight flushes, so a shutdown (or a test) can wait for them. */
   private readonly inFlight = new Set<Promise<void>>();
@@ -136,6 +149,9 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     this.logger = deps.logger ?? defaultLogger;
     this.now = deps.now ?? Date.now;
     this.debounceMs = deps.debounceMs ?? LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS;
+    this.reconnectDebounceMs =
+      deps.reconnectDebounceMs ??
+      Math.min(this.debounceMs, LIGHTNING_PRESENCE_RECONNECT_DEBOUNCE_MS);
     this.random = deps.random ?? Math.random;
     this.onReported = deps.onReported ?? null;
   }
@@ -173,35 +189,69 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     }
     // The LAST state wins: a drop followed by a return inside the debounce is
     // reported as reconnected, which is the state the database should hold.
-    batch.set(playerId, kind);
-    this.scheduleFlush(clusterId, this.debounceMs);
+    // Each player gets their own deadline: disconnects wait the full 10s grace,
+    // reconnects flush fast (2s) so disconnected_at clears immediately.
+    const delayMs = kind === 'reconnected' ? this.reconnectDebounceMs : this.debounceMs;
+    const dueAtMs = this.now() + delayMs;
+    batch.set(playerId, { kind, dueAtMs });
+    this.scheduleFlush(clusterId, dueAtMs);
   }
 
-  private scheduleFlush(clusterId: string, delayMs: number): void {
-    if (this.timers.has(clusterId)) return;
+  private scheduleFlush(clusterId: string, dueAtMs: number): void {
+    const existingDue = this.timerDueAt.get(clusterId);
+    if (existingDue !== undefined && existingDue <= dueAtMs && this.timers.has(clusterId)) return;
+    const prev = this.timers.get(clusterId);
+    if (prev) clearTimeout(prev);
+    const delayMs = Math.max(0, dueAtMs - this.now());
     const timer = setTimeout(() => {
       this.timers.delete(clusterId);
-      const run = this.flush(clusterId);
+      this.timerDueAt.delete(clusterId);
+      const run = this.flushDue(clusterId, false);
       this.inFlight.add(run);
       void run.finally(() => this.inFlight.delete(run));
     }, delayMs);
     (timer as { unref?: () => void }).unref?.();
     this.timers.set(clusterId, timer);
+    this.timerDueAt.set(clusterId, dueAtMs);
   }
 
   /**
-   * Send one Cluster's batch now. Never throws; a failed batch's disconnect
-   * entries are dropped, its reconnect entries bounded-retried (see header).
+   * Send one Cluster's batch now (all pending entries). Never throws; a failed
+   * batch's disconnect entries are dropped, its reconnect entries bounded-retried.
    */
   async flush(clusterId: string): Promise<void> {
+    await this.flushDue(clusterId, true);
+  }
+
+  private async flushDue(clusterId: string, forceAll: boolean): Promise<void> {
     const timer = this.timers.get(clusterId);
     if (timer) {
       clearTimeout(timer);
       this.timers.delete(clusterId);
+      this.timerDueAt.delete(clusterId);
     }
-    const batch = this.pending.get(clusterId);
-    this.pending.delete(clusterId);
-    if (!batch || batch.size === 0) return;
+    const pendingBatch = this.pending.get(clusterId);
+    if (!pendingBatch || pendingBatch.size === 0) {
+      this.pending.delete(clusterId);
+      return;
+    }
+    const nowMs = this.now();
+    const batch = new Map<string, 'disconnected' | 'reconnected'>();
+    let nextDueAtMs = Number.POSITIVE_INFINITY;
+    for (const [playerId, entry] of pendingBatch) {
+      if (forceAll || entry.dueAtMs <= nowMs) {
+        batch.set(playerId, entry.kind);
+        pendingBatch.delete(playerId);
+      } else {
+        nextDueAtMs = Math.min(nextDueAtMs, entry.dueAtMs);
+      }
+    }
+    if (pendingBatch.size === 0) {
+      this.pending.delete(clusterId);
+    } else if (Number.isFinite(nextDueAtMs) && !this.stopped) {
+      this.scheduleFlush(clusterId, nextDueAtMs);
+    }
+    if (batch.size === 0) return;
     const disconnected: string[] = [];
     const reconnected: string[] = [];
     for (const [playerId, kind] of batch) {
@@ -287,16 +337,27 @@ export class LightningPresenceReporter implements LightningPresenceReport {
         target = new Map();
         this.pending.set(clusterId, target);
       }
-      target.set(playerId, 'reconnected');
+      target.set(playerId, { kind: 'reconnected', dueAtMs: 0 });
       worstAttempt = Math.max(worstAttempt, attempts + 1);
     }
     if (worstAttempt === 0) return;
-    // Backed off at least one debounce window, doubling per attempt, with a
-    // little jitter so a fleet of retries never lines up: no retry storm.
+    // Backed off from the fast reconnect base (2s -> 2s/4s/8s = 16s total),
+    // never the 10s disconnect grace, so returning players clear disconnected_at
+    // well before disconnect_timeout_ms (minimum 30s).
     const delay =
-      this.debounceMs * 2 ** (worstAttempt - 1) +
+      this.reconnectDebounceMs * 2 ** (worstAttempt - 1) +
       Math.floor(this.random() * LIGHTNING_PRESENCE_RECONNECT_RETRY_JITTER_MS);
-    this.scheduleFlush(clusterId, delay);
+    const dueAtMs = this.now() + delay;
+    const target = this.pending.get(clusterId);
+    if (target) {
+      for (const playerId of players) {
+        const entry = target.get(playerId);
+        if (entry && entry.kind === 'reconnected' && entry.dueAtMs === 0) {
+          entry.dueAtMs = dueAtMs;
+        }
+      }
+    }
+    this.scheduleFlush(clusterId, dueAtMs);
   }
 
   private noteUnavailable(): void {
@@ -305,6 +366,7 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     this.reconnectRetries.clear();
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    this.timerDueAt.clear();
     if (this.failureLog.shouldLog('unavailable')) {
       this.logger.warn(
         '[LightningPresenceReporter] fn_lightning_presence_report is not deployed yet; ' +
@@ -321,5 +383,6 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     await Promise.allSettled([...this.inFlight]);
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    this.timerDueAt.clear();
   }
 }

@@ -227,11 +227,15 @@ export default function LightningEntryPage() {
   const poolHealth = useLightningPoolHealth(clusterId ?? null, joinsLightning);
   const [liveAlternatives, setLiveAlternatives] = useState<PrimeTimeGame[]>([]);
   const entryMetaClubId = phase.kind === 'entry' ? (phase.meta?.clubId ?? null) : null;
+  const entryModeDisplay =
+    phase.kind === 'entry' ? clusterModeDisplay(phase.meta?.clusterMode ?? null) : null;
   const entryIsDormantOrClosed =
     phase.kind === 'entry' &&
     phase.decision.kind === 'entry' &&
     (phase.meta?.enabled === false ||
       !phase.decision.lightning ||
+      entryModeDisplay?.closedLabel !== null ||
+      poolHealth?.joinable === false ||
       poolHealth?.joinsEnabled === false ||
       (poolHealth !== null && (poolHealth.players ?? 0) === 0));
   useEffect(() => {

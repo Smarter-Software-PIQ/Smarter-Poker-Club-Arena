@@ -1,0 +1,3 @@
+# tests/lightning-wave3-audit-hardening.law.test.tsx
+
+Pins the Wave 3 Lightning DB, pg_cron, and client UX/wiring audit fixes: unified DST-safe/weekend-aware UTC prime-time clock, session-anchored lobby telemetry with union-member access (T9 isolated), full taper/post-taper health guard, stale prime-time alert cleanup, orphan session reaper forensic events and 15m cron, dormant stake must_move demand, evening report taper alert coverage, alert_send no_game_running dedupe, daily morning digest cron, and all 18 client UX/accessibility/wiring fixes across LightningInPoolHud, TablePage, ActionPanel, HomePage, LightningPrimeTimeBanner, LightningEntryPage, lightningJoinBuyIn, and MaintenanceBreakBanner.

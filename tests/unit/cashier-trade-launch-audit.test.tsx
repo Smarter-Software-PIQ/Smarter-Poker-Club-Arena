@@ -1723,7 +1723,8 @@ it('requires a deliberate additional issue when a matching unredeemed ticket exi
   const confirm = await within(dialog).findByRole('checkbox', { name: /issue another/i });
   expect(issue).toBeDisabled();
   expect(batchWrites()).toHaveLength(0);
-  expect(durableRows.size).toBe(0);
+  // The box shows while the unsubmitted reservation is still being released.
+  await waitFor(() => expect(durableRows.size).toBe(0));
   fireEvent.click(confirm);
   state.tickets.push({ ...state.tickets[0], id: CLUB_B });
   fireEvent.click(issue);

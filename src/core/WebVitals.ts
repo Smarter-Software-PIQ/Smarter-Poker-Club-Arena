@@ -2,14 +2,14 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  *  WEB VITALS — Core Web Vitals Performance Monitoring
  * ═══════════════════════════════════════════════════════════════════════════════
- * Reports Core Web Vitals (LCP, FID, CLS, FCP, TTFB, INP) to:
- * the local console (dev mode).
+ * Reports Core Web Vitals (LCP, CLS, FCP, TTFB, INP) to the local console, in
+ * development only.
  *
  * Low-risk, additive only — does NOT modify any existing behavior.
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from 'web-vitals';
+import type { Metric } from 'web-vitals';
 
 const isDev = import.meta.env.DEV;
 
@@ -33,15 +33,6 @@ function logToConsole(metric: Metric) {
 }
 
 /**
- * Handle a web vital metric — route to appropriate reporters
- */
-function handleMetric(metric: Metric) {
-  if (isDev) {
-    logToConsole(metric);
-  }
-}
-
-/**
  * Initialize Core Web Vitals monitoring.
  * Call once in main.tsx after app boot.
  *
@@ -53,13 +44,15 @@ function handleMetric(metric: Metric) {
  * - TTFB (Time to First Byte) — server response time
  */
 export function initWebVitals() {
-  try {
-    onLCP(handleMetric);
-    onFCP(handleMetric);
-    onCLS(handleMetric);
-    onINP(handleMetric);
-    onTTFB(handleMetric);
-  } catch {
-    // Silent fail — web vitals are non-critical monitoring
-  }
+  // The console is the only reader, and only in development. Loading the library
+  // statically put it in every player's first download for nothing (2026-12-22:
+  // the initial load reached 321kB against its 320kB gate).
+  if (!isDev) return;
+  void import('web-vitals')
+    .then(({ onCLS, onFCP, onINP, onLCP, onTTFB }) => {
+      for (const observe of [onLCP, onFCP, onCLS, onINP, onTTFB]) observe(logToConsole);
+    })
+    .catch(() => {
+      // Development-only measurement; the app does not depend on it.
+    });
 }
