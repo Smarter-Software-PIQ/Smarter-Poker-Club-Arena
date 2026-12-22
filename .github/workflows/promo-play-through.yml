@@ -81,6 +81,7 @@ jobs:
             scripts/ci/test-promo-tournament-earning-financial.py
             tests/fixtures/promo-tournament-earning-generation/**
             scripts/ci/test-promo-notices.py
+            scripts/ci/test-promo-p2-operator-caps-and-roi.py
             tests/fixtures/promo-notices/**
             scripts/ci/test-promo-custody.py
             scripts/ci/test-promo-custody-accepted-hand.py
@@ -308,6 +309,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py --output artifacts/promo-leaderboard-bounty-expiry-hardening
+      - name: Phase 2 Track B operator cash-out caps, stale TTL, rescue escalation, forensic drawer, farming guard, ROI and presets
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-p2-operator-caps-and-roi.py
       - name: Promo fee sweep skips idle accounts and short-circuits hand_atomic_commits (6efe4260)
         if: steps.relevant.outputs.run == 'true'
         env:

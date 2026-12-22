@@ -54,7 +54,10 @@ ALTER TABLE public.ca_cashout_settings_audit
       'cashout_union_rescue_escalate',
       'promo_campaign_presets'
     )
-  );
+  ) NOT VALID;
+
+ALTER TABLE public.ca_cashout_settings_audit
+  VALIDATE CONSTRAINT ca_cashout_settings_audit_setting_key_check;
 
 -- ---------------------------------------------------------------------------
 -- B. Effective Max Cash-Out Caps & Stale Auto-Return TTL resolvers and writers.
