@@ -44,6 +44,10 @@ const GRANDFATHERED_UNINDEXED_FKS = new Set<string>([
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.group_id',
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_reports.resolved_by',
   '20261217171640_home_game_trust_safety_schema.sql::public.hg_trust_events.actor',
+  // Same shape for the Trivia Second Chance direct apply of 2026-12-19, indexed by
+  // index_trivia_second_chance_awards_foreign_keys.sql.
+  '20261219153324_trivia_second_chance_awards_table.sql::public.trivia_second_chance_awards.entrant_id',
+  '20261219153324_trivia_second_chance_awards_table.sql::public.trivia_second_chance_awards.redeemed_tournament_id',
 ]);
 
 /**
@@ -570,7 +574,9 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
       // post-check refused to commit while a client role (PUBLIC reaches both) held EXECUTE.
       const inBootstrap =
         new RegExp(`CREATE FUNCTION public\\.${name}\\(`).test(snapshot) &&
-        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(snapshot);
+        new RegExp(`REVOKE ALL ON FUNCTION public\\.${name}\\([^)]*\\) FROM PUBLIC;`).test(
+          snapshot
+        );
       const postCheckRefusesClientExecute = ['anon', 'authenticated'].every((role) =>
         new RegExp(
           `\\$post\\$[\\s\\S]*has_function_privilege\\('${role}',\\s*'public\\.${name}\\([^)]*\\)',\\s*'EXECUTE'\\)[\\s\\S]*RAISE EXCEPTION[\\s\\S]*\\$post\\$`
@@ -581,7 +587,9 @@ describe('new migrations (20261206000000+): SECURITY DEFINER hardening and FK in
         `${key}: the kept ACL must revoke PUBLIC in the bootstrap, or the recording's post-check must refuse anon and authenticated EXECUTE`
       ).toBe(true);
       expect(
-        new RegExp(`GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`).test(snapshot + sql),
+        new RegExp(
+          `GRANT [^;]*ON FUNCTION public\\.${name}\\([^)]*\\) TO (?:anon|authenticated|PUBLIC)\\b`
+        ).test(snapshot + sql),
         `${key}: no client role may hold EXECUTE`
       ).toBe(false);
     }
