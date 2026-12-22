@@ -265,6 +265,43 @@ describe('every emitted alert has an explicit non-unclassified reliability class
       unclassifiedRegisteredSources,
       'Every registered source in alert-producer-resolution.json must classify out of unclassified.'
     ).toEqual([]);
+
+    // Phase 3 RED-before / GREEN-after proof for *_classify_and_resolve_all_remaining_operational_alert_sources.sql
+    const phase3Mig = reliabilityAlertClassCorpus().find((m) =>
+      m.name.endsWith('_classify_and_resolve_all_remaining_operational_alert_sources.sql')
+    );
+    expect(
+      phase3Mig,
+      'Phase 3 operational alert classification migration must exist'
+    ).toBeDefined();
+    expect(phase3Mig!.sql).toContain('-- @live-proof:');
+    const prePhase3Rules = replayReliabilityAlertClasses(phase3Mig!.name.slice(0, 14));
+    const phase3Pairs: Array<[string, string, string]> = [
+      ['worldhub.revenuecat-webhook', 'RevenueCatIapSettlementUnconfirmed', 'money_integrity'],
+      ['kings-club-ad-offers', 'KingsClubAdOfferAutoPayoutStalled', 'money_integrity'],
+      ['kings-club-ad-offers', 'MidwayUnionPromoWalletLow', 'money_integrity'],
+      ['meta-oauth-canary', 'MetaOAuthCanaryFailed', 'product_health'],
+      ['charity-scraper', 'ScraperFailure', 'product_health'],
+      ['tour-scraper', 'ScraperFailure', 'product_health'],
+      ['club-arena.heads-up-rematch-certification', 'ProductionCertificationFailing', 'release'],
+      ['promo-leak-watch', 'PromoUntrackedLeakDetected', 'money_integrity'],
+      ['host-heartbeat', 'HostVolumeNotMounted', 'host_capacity'],
+      ['host-heartbeat', 'HostHeartbeatFutureCheck', 'host_capacity'],
+    ];
+    for (const [source, alertname, expectedClass] of phase3Pairs) {
+      expect(
+        classify(prePhase3Rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} before ${phase3Mig!.name}`
+      ).toBe('unclassified');
+      expect(
+        classify(rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} after ${phase3Mig!.name}`
+      ).toBe(expectedClass);
+    }
+    expect(
+      classify(rules, 'host-heartbeat', 'HostEnvCredentialRejected', 'critical', false)
+        ?.incident_class
+    ).toBe('security_access');
   });
 
   it('replays INSERT SELECT FROM (VALUES ...), job_pattern filters, dollar-quoted DO blocks, and DELETE rules accurately', () => {

@@ -22,6 +22,10 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "a later complete check no longer finds that condition"
     },
+    "charity-scraper": {
+      "kind": "twin-event",
+      "via": "World Hub scripts/operational_alerts.py resolve_scraper_alerts (:resolved twin)"
+    },
     "club-arena.club-create-certification": {
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (club-create-certification.yml resolved verdict)"
@@ -29,6 +33,10 @@
     "club-arena.deploy-monitoring": {
       "kind": "twin-event",
       "via": "deploy-monitoring.yml resolved verdict"
+    },
+    "club-arena.heads-up-rematch-certification": {
+      "kind": "twin-event",
+      "via": "scripts/ci/record-post-deploy-verdict.mjs (heads-up-rematch-certification.yml resolved verdict)"
     },
     "club-arena.migration-merge-window": {
       "kind": "twin-event",
@@ -116,6 +124,10 @@
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "operations/ops-mac/heartbeat.sh: the queue process runs (queue-down); the failed job's migration is recorded installed or its PR closed (failed)"
     },
+    "kings-club-ad-offers": {
+      "kind": "twin-event",
+      "via": "World Hub src/lib/acquisition/kingsClubAdOfferPayout.mjs resolveOpenKingsClubAlerts (:resolved twin + resolves_event_ids)"
+    },
     "ledger-fingerprint": {
       "kind": "twin-event",
       "via": "scripts/ci/ledger-fingerprint.mjs (.github/workflows/ledger-fingerprint.yml verify pass)"
@@ -149,6 +161,10 @@
       "resolvers": ["fn_resolve_operational_alerts"],
       "since": "Z2: every alert source clears on its own condition (2026-11-24)",
       "condition": "operations/ops-mac/git-maintenance-guard.sh: the repo is back at or under PACK_LIMIT pack files"
+    },
+    "meta-oauth-canary": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/cron/meta-oauth-canary.js resolveOpenMetaCanaryAlerts (:resolved twin + resolves_event_ids)"
     },
     "midway-weekly-payout-followup": {
       "kind": "informational",
@@ -190,8 +206,19 @@
     },
     "owner-operational-notifications": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_incident_resolution_reaches_the_alerts"],
-      "since": "#11221"
+      "resolvers": [
+        "fn_ca_incident_resolution_reaches_the_alerts",
+        "fn_ca_promo_run_scheduled_leak_audit"
+      ],
+      "since": "#11221 + 20261222143556"
+    },
+    "owner-operational-push": {
+      "kind": "in-function",
+      "resolvers": [
+        "fn_ca_incident_resolution_reaches_the_alerts",
+        "fn_ca_promo_run_scheduled_leak_audit"
+      ],
+      "since": "#11221 + 20261222143556"
     },
     "player-timeout-watch": {
       "kind": "in-function",
@@ -202,6 +229,12 @@
     "production-integrity-audit": {
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
+    },
+    "promo-leak-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_ca_promo_run_scheduled_leak_audit"],
+      "since": "20261222143556_classify_and_resolve_all_remaining_operational_alert_sources",
+      "condition": "fn_ca_promo_run_scheduled_leak_audit emits promo_untracked_leak:active:resolved and resolves mirror rows once leak_count returns to 0"
     },
     "provider-account-watch": {
       "kind": "in-function",
@@ -234,6 +267,10 @@
       "kind": "in-function",
       "resolvers": ["fn_sp_critical_scan", "fn_sp_digest_sent_resolves_its_missing_alert"],
       "since": "#11197"
+    },
+    "tour-scraper": {
+      "kind": "twin-event",
+      "via": "World Hub scripts/operational_alerts.py resolve_scraper_alerts (:resolved twin)"
     },
     "weekly-payout": {
       "kind": "in-function",
@@ -280,6 +317,10 @@
     "worldhub.push-health": {
       "kind": "twin-event",
       "via": "World Hub push-health resolved twin"
+    },
+    "worldhub.revenuecat-webhook": {
+      "kind": "twin-event",
+      "via": "World Hub pages/api/store/webhooks/revenuecat.js resolveIapSettlementAlerts and public.fn_iap_settle_event (:resolved twin + resolves_event_ids when paid RevenueCat IAP event settles)"
     },
     "worldhub.scheduled-job-watch": {
       "kind": "twin-event",
