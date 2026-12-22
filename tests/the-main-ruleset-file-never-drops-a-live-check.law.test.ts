@@ -38,11 +38,13 @@ const LIVE_20261218 = [
     integration_id: 15368,
   },
 ];
+/** Required live since 2026-12-22, in the same change as this line (#13963). */
+const LIVE = [...LIVE_20261218, { context: 'Laws pass on the merge with current main' }];
 
 describe('the main ruleset file', () => {
   it('lists every check the live ruleset required, with the same integration', () => {
-    expect(droppedChecks(LIVE_20261218, REQUIRED_CHECKS)).toEqual([]);
-    expect(REQUIRED_CHECKS).toEqual(LIVE_20261218);
+    expect(droppedChecks(LIVE, REQUIRED_CHECKS)).toEqual([]);
+    expect(REQUIRED_CHECKS).toEqual(LIVE);
   });
 
   it('finds a live check the file would drop, by context and integration', () => {
