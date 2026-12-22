@@ -26,8 +26,7 @@
   "costLaw": "engine/aHoldemRiverBluffFoldIsPricedByPosition.law.test.ts",
   "shadowStage": {
     "games": ["nlh_cash", "nlh_lightning"],
-    "streets": ["river"],
-    "companions": ["holdemRiverBluffIsPricedOnPeople"]
+    "streets": ["river"]
   },
   "actedReceipts": {
     "prefixes": ["holdem_river_bluff_by_position_"]
