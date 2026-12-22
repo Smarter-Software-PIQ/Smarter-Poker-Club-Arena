@@ -941,7 +941,10 @@ describe('engine resync failure isolation', () => {
     ws.emitMessage({ type: 'SUBSCRIBE', tableId: T1 });
     await flush();
     expect(hub.subscribe).toHaveBeenCalledOnce();
-    expect(onConnect).toHaveBeenCalledWith(T1, 'user-1');
+    expect(onConnect).toHaveBeenCalledWith(T1, 'user-1', null, {
+      clientIp: '1.2.3.4',
+      deviceFingerprint: null,
+    });
     ws.emitClose();
   });
 

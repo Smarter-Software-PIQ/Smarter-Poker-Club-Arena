@@ -21,6 +21,9 @@ export function normalizeClientIp(raw: string | null | undefined): string | null
   if (typeof raw !== 'string') return null;
   let ip = raw.trim().toLowerCase();
   if (!ip) return null;
+  // Strip bracketed IPv6 with optional port (e.g. [2001:db8::1]:54321 or [::ffff:203.0.113.5]:443)
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(ip);
+  if (bracketed) ip = bracketed[1];
   // Strip IPv4-mapped IPv6 prefix ::ffff:
   if (ip.startsWith('::ffff:')) ip = ip.slice(7);
   // Strip port on IPv4 (e.g. 203.0.113.5:54321)
@@ -30,13 +33,15 @@ export function normalizeClientIp(raw: string | null | undefined): string | null
 
 /**
  * True for loopback, RFC1918 private, Docker bridge, CGNAT (100.64.0.0/10),
- * link-local, or IPv6 ULA/link-local addresses — never treated as shared public IP.
+ * link-local, or IPv6 ULA/link-local (fe80::/10, fc00::/7) addresses — never
+ * treated as shared public IP.
  */
 export function isPrivateOrProxyIp(raw: string | null | undefined): boolean {
   const ip = normalizeClientIp(raw);
   if (!ip) return true;
   if (ip === '::1' || ip === 'localhost' || ip === '0.0.0.0' || ip === '::') return true;
-  if (ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  // IPv6 link-local fe80::/10 covers fe80:..febf:, ULA fc00::/7 covers fc.. and fd..
+  if (/^fe[89ab][0-9a-f]:/i.test(ip) || /^f[cd][0-9a-f]{2}:/i.test(ip)) return true;
 
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
   if (v4) {
