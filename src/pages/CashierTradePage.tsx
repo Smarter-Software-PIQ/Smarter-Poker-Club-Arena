@@ -795,27 +795,24 @@ function CashierTradeWorkspace() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
-  const [tab, setTabState] = useState<TabKey>('trade');
-  const setTab = useCallback(
-    (
-      nextOrUpdater: TabKey | ((current: TabKey) => TabKey),
-      options?: { preserveHistorySearch?: boolean }
-    ) => {
-      setTabState((prev) => {
-        const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
-        if (prev !== next) {
-          setSearch('');
-          setSentSearch('');
-          if (!options?.preserveHistorySearch) {
-            setRecordQuery('');
-            setHistorySearch('');
-          }
-        }
-        return next;
-      });
-    },
-    []
-  );
+  const [tab, setTab] = useState<TabKey>('trade');
+  const preserveHistorySearchOnTabChangeRef = useRef(false);
+  const prevCashierTabRef = useRef<TabKey>(tab);
+  useEffect(() => {
+    if (prevCashierTabRef.current !== tab) {
+      prevCashierTabRef.current = tab;
+      setSearch('');
+      setSentSearch('');
+      if (preserveHistorySearchOnTabChangeRef.current) {
+        preserveHistorySearchOnTabChangeRef.current = false;
+      } else {
+        setRecordQuery('');
+        setHistorySearch('');
+      }
+    } else if (preserveHistorySearchOnTabChangeRef.current) {
+      preserveHistorySearchOnTabChangeRef.current = false;
+    }
+  }, [tab]);
   // A ticket notice links to ?tab=tickets (Dan 2026-12-10): open straight on
   // it. Tickets is in every role's tablist, so role resolution keeps it.
   const ticketsDeepLink = new URLSearchParams(location.search).get('tab') === 'tickets';
@@ -5262,7 +5259,8 @@ function CashierTradeWorkspace() {
       setSentSearch('');
       setRecordQuery(id);
       setHistorySearch(id);
-      setTab('record', { preserveHistorySearch: true });
+      preserveHistorySearchOnTabChangeRef.current = true;
+      setTab('record');
     } catch {
       if (isMounted.current && transferView.current === view)
         toast?.error?.('Could Not Read The Transaction Reference. Try Again.');
