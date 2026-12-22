@@ -1,0 +1,118 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker aof24. Every All-In-Or-Fold decision was one fixed strength bar with no range (HorsePreflop.ts), and the priced all-in call stopped at 25 bb. Measured on all 720,118 decisions since the format began (lane aof24/STEP1.md): JJ, QQ, KK and AK folded to an all-in at 16 to 40 bb gave up 4.8 to 6.1 bb each, folds to two or more all-ins 3.2 bb each (n 1,290), first-in folds 0.6 (n 3,360), and all-ins the bar takes too loosely lost 0.5 (n 8,043). Default off (read === true). Where on, the finished answer of a No Limit Hold'em tournament dealt All-In-Or-Fold is priced at every depth against the ranges players of these events really go all in with, side pots and players behind included, lost chips weighted by what a bust costs (rebuys while open, exact prize value after); it changes the answer only where the price also holds against a table where everyone prices. A cell under 30 players, a close price, a satellite, a bounty event: the answer stands. No identity, no draw. Every other table: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "all_in_or_fold_priced_seen",
+        "consumer": "HorseLogic.allInOrFoldPriced (holdemAllInOrFoldIsPricedOnMeasuredRanges)",
+        "note": "an All-In-Or-Fold decision was priced and the price was clear; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "all_in_or_fold_close_seen",
+        "consumer": "HorseLogic.allInOrFoldPriced (holdemAllInOrFoldIsPricedOnMeasuredRanges)",
+        "note": "the price was within 0.1 bb in one of its two readings, or they disagreed: the answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "all_in_or_fold_unpriced_seen",
+        "consumer": "HorseLogic.allInOrFoldPriced (holdemAllInOrFoldIsPricedOnMeasuredRanges)",
+        "note": "not priced (a cell too thin, more than three all in, no trusted field after entry closed, a satellite or bounty event, the ruling on an all-in under 3 bb): the answer stood; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "all_in_or_fold_priced_all_in",
+        "consumer": "HorseLogic.allInOrFoldPriced (holdemAllInOrFoldIsPricedOnMeasuredRanges)",
+        "note": "a fold (or a check) became the all-in: fires exactly on every such change",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "all_in_or_fold_priced_fold",
+        "consumer": "HorseLogic.allInOrFoldPriced (holdemAllInOrFoldIsPricedOnMeasuredRanges)",
+        "note": "an all-in became the fold (or the check where free): fires exactly on every such change",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["all_in_or_fold_priced_all_in", "all_in_or_fold_priced_fold"]
+  },
+  "costLaw": "engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_all_in_or_fold_priced_on_measured_ranges_25bb",
+      "seats": 6,
+      "stackBB": 25,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "allInOrFold": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 300,
+          "spotsPaid": 70,
+          "entrants": 470,
+          "avgStackChips": 50,
+          "medianStackChips": 50,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "rebuyOpen": true,
+          "payoutPct": [14, 8, 6, 5, 4, 3, 3, 3, 2, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 5
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemAllInOrFoldIsPricedOnMeasuredRanges": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseAllInOrFoldPrice.ts": "the default-off price of an All-In-Or-Fold decision (PLO lead-24 aof24, 2026-12-22, holdemAllInOrFoldIsPricedOnMeasuredRanges): the all-in against the fold at every depth, on measured ranges and on a table where everyone prices",
+    "src/engine/HorseAllInOrFoldRanges.data.ts": "generated: how often each hand class goes all in at an All-In-Or-Fold table by place, each player once (server/scripts/all-in-or-fold-ranges-fit/fit.py), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges",
+    "src/engine/HorseAllInOrFoldSolved.data.ts": "generated: the same places solved for a table where everyone prices (server/scripts/all-in-or-fold-ranges-fit/solve.ts), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges"
+  },
+  "measuredTables": {
+    "src/engine/HorseAllInOrFoldRanges.data.ts": {
+      "options": ["holdemAllInOrFoldIsPricedOnMeasuredRanges"],
+      "whose": "mixed",
+      "measures": "All-In-Or-Fold No Limit Hold'em tournaments: how often each hand class goes all in, first in by players behind and depth, over one all-in by its size, the first shover's seat and the big blind, over two or more by size (each player once in a cell; a person's class only where he showed it)",
+      "fitWindow": {
+        "from": "2026-11-06",
+        "to": "2026-12-22",
+        "recorded": "its generated header: hands dealt 2026-11-06 to 2026-12-21 (every hand of the 18 events since 2026-12-04; before that only hands with a person were kept)"
+      },
+      "horseShare": 0.97,
+      "horseShareRecorded": "29 of the 1,019 players who decided were people (its generated header)",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|cashDefence|icm|tournament|horse|aof)"],
+      "fit": "all-in-or-fold-ranges"
+    },
+    "src/engine/HorseAllInOrFoldSolved.data.ts": {
+      "options": ["holdemAllInOrFoldIsPricedOnMeasuredRanges"],
+      "notMeasured": "solved, not measured: the same cells after 18 rounds of every player pricing with the option's own price, started from HorseAllInOrFoldRanges.data.ts (solve.ts); it is solved again whenever that table is refitted"
+    }
+  }
+}

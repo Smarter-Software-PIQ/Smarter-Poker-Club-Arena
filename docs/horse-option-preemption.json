@@ -607,6 +607,34 @@
         "function": "omahaRiverMediumBetStrongHandCalls",
         "text": "if (omahaFacingBetEvOf(player, gs, opts) !== null) return decision;"
       }
+    },
+    {
+      "first": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "then": "holdemTournamentAllInCallIsPriced",
+      "spot": "No Limit Hold'em tournaments dealt All-In-Or-Fold, a call of an all-in at 25 bb or less: the all-in-or-fold price reads the finished answer and decides it where it is clear",
+      "full": false,
+      "evidence": "aof24 (2026-12-22): the priced call runs inside the reference action and the all-in-or-fold price is the last word of the preflop answer; live state of the call price ON",
+      "measuredAt": "2026-12-22",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "allInOrFoldPriced",
+        "text": "if (!changed) return decision;"
+      }
+    },
+    {
+      "first": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "then": "aofClosingSeatNashCall",
+      "spot": "an All-In-Or-Fold closing seat facing a lone all-in at 12 bb or less: the all-in-or-fold price reads the finished answer and decides it where it is clear",
+      "full": false,
+      "evidence": "aof24 (2026-12-22): the Nash caller block returns inside the reference action, before the finished answer is priced; the option is OFF",
+      "measuredAt": "2026-12-22",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "allInOrFoldPriced",
+        "text": "if (!changed) return decision;"
+      }
     }
   ]
 }

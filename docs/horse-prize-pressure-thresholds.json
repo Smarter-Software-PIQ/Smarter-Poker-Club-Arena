@@ -4,7 +4,8 @@
   "enumerated": [
     "IcmModel.ts",
     "HorseTournamentUtility.ts",
-    "HorseHoldemTournamentShortStackOpenJamPrize.ts"
+    "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+    "HorseAllInOrFoldPrice.ts"
   ],
   "entries": [
     {
@@ -340,6 +341,87 @@
       "value": "0.2",
       "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
       "note": "the quadrature step in the logarithm of the finishing clock; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_ENTRY_LOSS_WEIGHT",
+      "kind": "const",
+      "baseline": "1.12",
+      "value": "1.12",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "what a lost chip weighs against a won one while rebuys or entry are open: 87% of busts rebuy, 1.00 buys chips worth 0.65 to 0.73, later busts by stack and level counted on 565,365 snapshots: 1.08 to 1.21 by stack and level, 1.12 in the middle; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_CLOSE_BB",
+      "kind": "const",
+      "baseline": "0.1",
+      "value": "0.1",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "big blinds: an all-in nearer than this to the fold, in either reading, keeps the answer the decision had; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MAX_BB",
+      "kind": "const",
+      "baseline": "250",
+      "value": "250",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "deeper stacks are not priced (the ranges were measured to about 120, a double-up past it); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MIN_PLAYERS",
+      "kind": "const",
+      "baseline": "30",
+      "value": "30",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "a cell read from fewer players is too thin to price on; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MAX_OPPONENTS",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the opponents one pot is priced against (the multiway table); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_LOSS_WEIGHT_MAX",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the most a lost chip can weigh (the engine clamps its bubble factor the same way); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "BRANCH_MIN_CHANCE",
+      "kind": "const",
+      "baseline": "1e-5",
+      "value": "1e-5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "a branch of answers rarer than this is not followed further; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "SHOVER_GROUPS",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the seat groups of the measured table's shover (a table shape, not a strategy limit); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "VILLAIN_COMBOS",
+      "kind": "const",
+      "baseline": "1225",
+      "value": "1225",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the two-card hands one opponent can hold (50 choose 2, exact); default-off option, read only by its module and its site"
     }
   ]
 }
