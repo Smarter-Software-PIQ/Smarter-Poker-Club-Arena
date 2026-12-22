@@ -42,7 +42,6 @@ import {
 } from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
 import { createFramePacer } from './channelReplayPacing';
-import { takeRecentLongFrame, watchLongFrames } from '../lib/longFrameWatch';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
 
@@ -757,7 +756,8 @@ export class EngineStateClient {
 
   constructor(opts: EngineStateClientOptions) {
     // So a display that falls behind can say what held the page (longFrameWatch.ts).
-    watchLongFrames();
+    // Loaded with the table, never in the entry chunk every visitor downloads.
+    void import('../lib/longFrameWatch').then((m) => m.watchLongFrames()).catch(() => undefined);
     this.opts = {
       onStatus: () => undefined,
       onEvent: () => undefined,
@@ -1640,16 +1640,20 @@ export class EngineStateClient {
       stuckMs,
       slowestEventMs,
       ...EngineStateClient.deviceFacts(),
-      ...(takeRecentLongFrame(now) ?? {}),
     };
     void import('../utils/errorReporter')
-      .then((m) =>
+      .then(async (m) => {
+        // The report goes out with or without the note.
+        const longFrame = await import('../lib/longFrameWatch').then(
+          (watch) => watch.takeRecentLongFrame(now),
+          () => null
+        );
         m.reportError(
           new Error('Table Display Fell Behind The Engine And Was Brought To The Present'),
           'EngineStateClient.inbox_skipped_to_present',
-          { skippedEvents, waitedMs: Math.round(waitedMs), ...why }
-        )
-      )
+          { skippedEvents, waitedMs: Math.round(waitedMs), ...why, ...(longFrame ?? {}) }
+        );
+      })
       .catch(() => {
         /* telemetry never disturbs the table */
       });

@@ -541,9 +541,12 @@ describe('LAW: a display that fell behind names what held the page', () => {
     });
 
     it('a table client starts the watch', () => {
-      expect(read('src/services/EngineStateClient.ts')).toMatch(
-        /constructor\(opts: EngineStateClientOptions\) \{\s*\/\/[^\n]*\n\s*watchLongFrames\(\);/
+      const client = read('src/services/EngineStateClient.ts');
+      expect(client).toMatch(
+        /constructor\(opts: EngineStateClientOptions\) \{(?:\s*\/\/[^\n]*\n)+\s*void import\('\.\.\/lib\/longFrameWatch'\)\.then\(\(m\) => m\.watchLongFrames\(\)\)/
       );
+      // Never a static import: that puts it in the entry chunk of every visitor.
+      expect(client).not.toMatch(/from '\.\.\/lib\/longFrameWatch'/);
     });
   });
 });
