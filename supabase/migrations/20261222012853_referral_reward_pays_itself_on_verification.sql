@@ -231,6 +231,8 @@ BEGIN
                          'amount', v_amount, 'op_id', v_op),
       '/hub/club-arena/clubs/' || v.club_id::text || '/promotions');
   EXCEPTION WHEN OTHERS THEN
+    -- A passing conflict undoes the whole attempt, and the caller tries again.
+    IF SQLSTATE IN ('40P01', '40001', '55P03', '57014', '53300') THEN RAISE; END IF;
     RAISE WARNING 'referral reward notice for % failed: %', p_attribution_id, SQLERRM;
   END;
   RETURN 'paid';
