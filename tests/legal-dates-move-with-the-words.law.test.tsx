@@ -36,7 +36,7 @@ const RECORDED = {
   terms: { date: 'November 16, 2026', words: '87a8e57589a09136' },
   acceptanceModal: { date: 'November 16, 2026', words: 'c2881a01e3c1b5fd' },
   privacy: { date: 'December 3, 2026', words: '9ab394f8f51a6b40' },
-  promotions: { date: 'December 21, 2026', words: 'c9f1389c34e2f4a8' },
+  promotions: { date: 'December 22, 2026', words: '76f6531da169b1e2' },
 };
 
 function fingerprint(ui: ReactElement, selector: string, date: string): string {
