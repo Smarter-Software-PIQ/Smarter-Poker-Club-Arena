@@ -89,6 +89,7 @@ function PromotionsAccount({
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const offersFor = useRef<string | null>(null);
   const [filter, setFilter] = usePlayerPreference<'all' | 'active' | 'upcoming'>(
     'PromotionsPage:filter',
     'active'
@@ -321,8 +322,12 @@ function PromotionsAccount({
   );
 
   const loadPromotions = async (getIsMounted?: () => boolean) => {
-    setLoading(true);
-    setLoadError(null);
+    // A refresh keeps the offers on screen until a newer answer replaces them.
+    const held = offersFor.current === (clubId ?? '');
+    if (!held) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       let query = supabase
         .from('promotions')
@@ -347,10 +352,13 @@ function PromotionsAccount({
 
       if (error) throw error;
       setPromotions(data || []);
+      setLoadError(null);
+      offersFor.current = clubId ?? '';
     } catch (error) {
       if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
       reportError(error, 'PromotionsPage.Failed_to_load_promotions');
-      setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
+      if (!held)
+        setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
       toast.error('Failed to load promotions');
     }
     if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
