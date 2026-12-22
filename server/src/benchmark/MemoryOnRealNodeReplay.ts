@@ -59,6 +59,7 @@ import {
   omahaBetReadReset,
   type OmahaBetReadHand,
 } from '../engine/HorseOmahaBetRead.js';
+import { holdemBetReadLearn, holdemBetReadReset } from '../engine/HorseHoldemBetRead.js';
 import {
   AsOfOpponentMemory,
   decisionTimeMs,
@@ -73,9 +74,12 @@ import type {
 import type { ReplayEntryReadFloor } from './ReplayEntryReadFloor.js';
 import { HorseMind } from '../engine/HorseMind.js';
 import { opponentRecordSizesBySeat } from '../engine/horseDecision/opponentRecordSizes.js';
+import { horseDecideOptsFromRuntimeSettings } from '../engine/runtimeSettings/apply.js';
+import type { RuntimeSettingsSnapshot } from '../engine/runtimeSettings/snapshot.js';
 import { installOmahaTurn4bHudProviders } from '../engine/opponentHud/OmahaTurn4bHudProviders.js';
 import { horseDecisionOwnVpipGameState } from '../engine/HorseDecisionRecord.js';
 import { composeObserverDecisionView, type ReplayObserverMemory } from './ReplayObserverMemory.js';
+import type { ReplayMemoryArm } from './ReplayMemoryArm.js';
 import { takeEntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
 import { takeFloorPfrRead } from '../engine/horseDecision/floorPfrReadReceipt.js';
 import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
@@ -97,6 +101,9 @@ import {
 export interface PeopleExportHand {
   id: string;
   gv: string;
+  /** a hand of two boards or a bomb pot (NLH rows of the guard's pull carry both): the NLH learner reads neither */
+  cc2?: boolean;
+  bomb?: boolean;
   cc?: unknown[] | null;
   players?: Array<{ seat: number; userId: string }>;
   shown?: Record<string, unknown[] | null>;
@@ -115,10 +122,13 @@ export interface PeopleExportHand {
 /**
  * The hand as production's bet-read learner receives it: EVERY hand. The showdown list is the players who never
  * folded when two or more reached the end (a live player whose cards were not shown is listed as mucked: his bet
- * is a hidden bet, not a missing hand); otherwise the players who showed. Null for a game the learner does not read.
+ * is a hidden bet, not a missing hand); otherwise the players who showed. Null for a game no bet-read learner reads.
+ * NLH (2026-12-21, replayaudit24): the worker hands every completed hand to holdemBetReadLearn too (what a heads-up
+ * river first bet was shown to be, read by holdemRiverFacingBetPriorIsPeopleMeasured), and the boot rebuild feeds it the
+ * same 72 h; the replay fed it nothing, so that option's own-record read was always empty in a replay.
  */
 export function productionBetReadHandOf(h: PeopleExportHand): OmahaBetReadHand | null {
-  if (!h || (h.gv !== 'plo4' && h.gv !== 'plo5')) return null;
+  if (!h || (h.gv !== 'plo4' && h.gv !== 'plo5' && h.gv !== 'nlh')) return null;
   const P = new Map((h.players ?? []).map((p) => [p.seat, p]));
   const shown = new Map<string, unknown[]>(
     Object.entries(h.shown ?? {}).filter((e): e is [string, unknown[]] => Array.isArray(e[1]))
@@ -192,6 +202,8 @@ export class AsOfBetRead {
   hands = 0;
   learned = 0;
   learnedWithoutAShownCard = 0;
+  /** NLH hands the Hold'em bet-read learner learned (its own store; counted apart from the PLO figures above) */
+  nlhLearned = 0;
   /** true when built with hand times (the hand as-of rule); false = the day rule only (default) */
   readonly handAsOf: boolean;
   /** hand as-of: export hands learned by their own time, and those with no known time left on the day rule */
@@ -261,6 +273,7 @@ export class AsOfBetRead {
     this.timedHands = this.timed.length;
     this.dayRuleHands = this.days.reduce((n, d) => n + d.hands.length, 0);
     omahaBetReadReset();
+    holdemBetReadReset();
   }
   /** A boot: the hands of (from, boot] the boot read does not load become the every-hand layer (the reset dropped the
    *  one before), one game at a time, newest first; the live learner goes on from the boot. */
@@ -293,6 +306,16 @@ export class AsOfBetRead {
   private learnOne(h: PeopleExportHand, atMs: number | null): void {
     const hand = productionBetReadHandOf(h);
     if (!hand) return;
+    if (h.gv === 'nlh') {
+      // the Hold'em learner of the same worker call (workerRuntime, HorseExploitHydrator.hydrateOmahaBetRead)
+      if (
+        h.cc2 !== true &&
+        h.bomb !== true &&
+        holdemBetReadLearn({ ...hand, handTimestampMs: atMs })
+      )
+        this.nlhLearned++;
+      return;
+    }
     this.hands++;
     if (omahaBetReadLearn(atMs !== null ? { ...hand, handTimestampMs: atMs } : hand)) {
       this.learned++;
@@ -318,6 +341,7 @@ export class AsOfBetRead {
           this.bootAt = b;
           this.rebuilds++;
           omahaBetReadReset();
+          holdemBetReadReset();
           this.inRecord = 0;
           this.held = null;
           const from = this.bootsMs[b]! - this.bootWindowMs;
@@ -648,6 +672,20 @@ export function armDecisionOpts(
 }
 
 /**
+ * THE PUBLISHED RUNTIME SETTINGS, AS THE WORKER READS THEM (2026-12-21, replayaudit24). Every live decision carries the
+ * decision options its hand's settings snapshot sets (the game an omaha* option is confined to, the games of the
+ * ten-hand VPIP window, a tuned constant). The replay passed none, so an option published for one game acted in both:
+ * omahaFlopRaiseIsPriced (PLO5 only) raised or folded PLO4 flops and omahaRiverBetPriorReadsHisFrequency (PLO4 only)
+ * called PLO5 rivers no live Horse called. One function for both: the worker's own horseDecideOptsFromRuntimeSettings.
+ */
+export function replayRuntimeSettingOpts(
+  values: Readonly<Record<string, number>> | null | undefined
+): Record<string, unknown> {
+  if (!values) return {};
+  return { ...(horseDecideOptsFromRuntimeSettings({ values } as RuntimeSettingsSnapshot) ?? {}) };
+}
+
+/**
  * Replays every node of the job, in decision-time order, on every arm: the memories learn up to each decision first.
  * Calls `onLine` per node. Returns the meta line every output begins with.
  */
@@ -661,6 +699,8 @@ export function replayJob(
     onLine: (line: ReplayLine) => void;
     /** the band file's maps (horse-memory-replay.ts --bands); absent: every line says `unbanded` */
     bands?: TrafficBandMaps | null;
+    /** the published runtime settings (horse-memory-replay.ts --runtime-settings); absent: the compiled defaults */
+    runtimeSettings?: Readonly<Record<string, number>> | null;
   }
 ): {
   meta: MemoryMode & {
@@ -668,6 +708,11 @@ export function replayJob(
     arms: string[];
     dropped: string[];
     bands: 'file' | 'none';
+    /** 'published' = the decision options of the settings given; 'compiled' = none given: every scoped option acts in
+     *  every game it can, which production does not do */
+    runtimeSettings: 'published' | 'compiled';
+    /** which opponent memory every decision read (ReplayMemoryArm.ts); a verdict copies it */
+    memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
     observer: 'none' | { window: number; views: number; rebuilds: number };
     /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
@@ -691,9 +736,11 @@ export function replayJob(
   // hand check, c-bet raise) was null even with --hud-asof: Dec 21, river openings with a person disagreed with live
   // 16-18% beyond their own draws (NLH, PLO4). Installed here by the worker's own function.
   installOmahaTurn4bHudProviders();
+  const settingOpts = replayRuntimeSettingOpts(opts.runtimeSettings);
   const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
     ...styleSwitchBrainOpts(styleSwitchDecisionOpts(style as never, horseId, false)),
     ...optionSwitchDecisionOpts(optionSwitchStatesFrom(set)!),
+    ...settingOpts,
   });
   const work: Array<{
     hand: ExtractedHand;
@@ -950,6 +997,8 @@ export function replayJob(
       arms: Object.keys(arms),
       dropped,
       bands: opts.bands ? 'file' : 'none',
+      runtimeSettings: opts.runtimeSettings ? 'published' : 'compiled',
+      memoryArm: !opts.memory.history ? 'off' : opts.memory.observer ? 'per-horse' : 'pooled',
       observer: opts.memory.observer
         ? {
             window: opts.memory.observer.window,

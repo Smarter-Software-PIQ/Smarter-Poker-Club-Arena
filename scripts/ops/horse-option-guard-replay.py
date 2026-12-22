@@ -42,6 +42,9 @@ options it is declared to pre-empt off in the base arm `off` (neither), adds the
 (production without the option) and in `on` (production). "Changed" is ON against FALLBACK (what switching the option
 off changes live); the PAIR line is ON against NEITHER (what the option and the options it pre-empts do together) and
 counts the nodes the fallback makes the same (covered). A run without a `fallback` arm reads as before.
+MEMORY line (replayaudit24, 2026-12-21): the replay output's header names the opponent memory it decided from
+(meta.memoryArm); it is copied into guard.txt and guard.json (memory_arm). Any arm but per-horse, an unnamed one
+included, is NOT JUDGEABLE: until Dec 21 the guard gave every Horse one pooled 18-day memory and nothing said so.
 VERDICT line: JUDGED when the reconcile reproduces the live receipts (or does not apply); otherwise NOT JUDGEABLE with
 the reason, and the disagreeing hands split into those where the replay's seeds disagree at a node (the decision
 mixes at random upstream: a replay cannot follow the live draw) and those where all seeds agree (the replay's inputs
@@ -356,6 +359,22 @@ def reconcile(option, live_state, acted, live_hands, replay_hands, job_hands, to
     return dict(out, status='REPRODUCED', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed})')
 
 
+# ---------------------------------------------------------------- memory arm
+MEMORY_ARMS = {
+    'per-horse': "each decision read the deciding Horse's own observer view, restarted at every engine boot (as live)",
+    'pooled': 'every Horse read ONE pooled memory of every history hand, which no live Horse holds',
+    'off': 'no opponent memory',
+}
+
+
+def memory_arm_of(rows):
+    """the replay output's own header line names the opponent memory it decided from (meta.memoryArm, ReplayMemoryArm.ts).
+    -> (arm, sentence); an output without it is 'unrecorded' (replayaudit24, 2026-12-21)."""
+    arm = next((r['meta'].get('memoryArm') for r in rows if isinstance(r.get('meta'), dict)), None)
+    if arm in MEMORY_ARMS: return arm, MEMORY_ARMS[arm]
+    return 'unrecorded', 'the replay output does not say which opponent memory it decided from'
+
+
 # ---------------------------------------------------------------- self-check
 # THE REPLAY MUST REPRODUCE ITS OWN LIVE ARM (inputs24, 2026-12-21). Before any figure, the arm that equals production
 # (the option's live state) is compared with what the live Horses did on the same nodes. A replay whose inputs match the
@@ -488,6 +507,7 @@ def value(a):
         if l.strip():
             h = json.loads(l); EXT[h['handId']] = h
     rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
+    MARM, MSAYS = memory_arm_of(rows)
     rows = [r for r in rows if 'arms' in r]
     maj = lambda v: max(v['kinds'].items(), key=lambda kv: kv[1])[0]
     norm = lambda k: {'allin': 'all_in'}.get(k, k)
@@ -697,9 +717,11 @@ def value(a):
     acted_cells = {f"{fam(r)} {r['street']}" for r in JR if _acted(r)}
     SC = self_check(JR, LA, acted_cells, floored, fam)
     res['self_check'] = SC
-    UNK = rc['status'] == 'UNKNOWN' or SC['status'] != 'PASS'
+    res['memory_arm'] = MARM
+    UNK = rc['status'] == 'UNKNOWN' or SC['status'] != 'PASS' or MARM != 'per-horse'
     shown = (lambda n: 'UNKNOWN' if UNK else n)
     lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {shown(len(D))}"]
+    lines.append(f"  MEMORY {MARM}: {MSAYS}")
     tot = sum(c['n'] for c in SC['cells'].values())
     lines.append(f"  SELF-CHECK {SC['status']}: the live arm `{LA}` replayed against the live actions on {tot} decisions; excess disagreement "
                  f"(seed-vs-seed agreement minus live-vs-seed, declared at most {100 * SELF_CHECK_MAX_EXCESS:.0f}% or within {SELF_CHECK_Z:.0f} SE) in the option's cells: "
@@ -728,7 +750,9 @@ def value(a):
             rc_why = (f"{rc['reason']}; of the {len(dis)} disagreeing hands in the job, {len(mixed)} have a node the replay's seeds split on "
                       f"at the node that matters (the action is drawn at random there: a replay cannot follow the live draw) and {len(unan)} are the same on every seed there "
                       f"(no split in the replay's seeds at that node; whether the inputs differ is the SELF-CHECK's question, not this split's)")
-    if SC['status'] == 'FAIL':
+    if MARM != 'per-horse':
+        res['verdict'] = dict(status='NOT JUDGEABLE', reason=f"memory arm {MARM}: {MSAYS}; run the replay on the per-Horse memory", inputs=['opponent memory'], **rc_extra)
+    elif SC['status'] == 'FAIL':
         why = ('the replay does not reproduce its own live arm: ' + '; '.join(f"{nm['cell']} excess {100 * nm['excess']:+.1f}% with {nm['input']}" for nm in SC['named'])
                + f" (cells failing: {', '.join(SC['failing'])}); receipt reconcile {rc['status']}: {rc_why}")
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=why, inputs=[nm['input'] for nm in SC['named']], **rc_extra)
@@ -740,7 +764,7 @@ def value(a):
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=rc_why, **rc_extra)
     lines.append(f"  VERDICT: {res['verdict']['status']}: {res['verdict']['reason']}")
     if UNK:
-        lines.append(f"  UNKNOWN: the replay does not reproduce {'its own live arm (SELF-CHECK) and ' if SC['status'] != 'PASS' else ''}{'this option' + chr(39) + 's live receipts' if rc['status'] == 'UNKNOWN' else 'what production did'}, so NOTHING below is a result (the replay counted {len(D)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
+        lines.append(f"  UNKNOWN: {'the replay did not decide from the per-Horse memory a live Horse holds; ' if MARM != 'per-horse' else ''}the replay does not reproduce {'its own live arm (SELF-CHECK) and ' if SC['status'] != 'PASS' else ''}{'this option' + chr(39) + 's live receipts' if rc['status'] == 'UNKNOWN' else 'what production did'}, so NOTHING below is a result (the replay counted {len(D)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
         for k in ('live_only', 'replay_only', 'wrong_action'):
             if rc.get(k): lines.append(f"    {k.replace('_', ' ')}: {' '.join(x[:8] for x in rc[k][:12])}")
     for k, lab in (('people', 'vs people'), ('people_without_top', 'vs people without the top person'), ('top', 'vs the top person'), ('not_facing_a_person', 'not facing a person')):
@@ -845,6 +869,10 @@ def selftest():
     # a cell the option never acts in does not decide (scope), and too few nodes is TOO FEW, never PASS
     assert self_check(bad, 'on', {'plo flop'}, nofloor, fam)['status'] == 'FAIL'  # no acted cell found: every cell is in scope
     assert self_check(ok[:10], 'on', {'plo river'}, nofloor, fam)['status'] == 'TOO FEW'
+    # the memory arm is read off the replay output's own header, never assumed
+    assert memory_arm_of([{'meta': {'memoryArm': 'per-horse'}}, {'arms': {}}])[0] == 'per-horse'
+    assert memory_arm_of([{'meta': {'memoryArm': 'pooled'}}])[0] == 'pooled'
+    assert memory_arm_of([{'meta': {'memory': 'on'}}])[0] == 'unrecorded' and memory_arm_of([])[0] == 'unrecorded'
     print('selftest ok')
 
 

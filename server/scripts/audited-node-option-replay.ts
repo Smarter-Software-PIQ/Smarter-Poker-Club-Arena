@@ -7,7 +7,8 @@
  * Run from server/ (local files only; nothing is read from or written to a database):
  *   npx tsx scripts/audited-node-option-replay.ts --job <job.json> --switch <switch-rows.json> \
  *     --arms <arm>=<option>[+<option>][,<arm>=...] --out <replay.jsonl> [--seeds 1,7,42] [--shard <i>/<n>]
- *     [--history <dir of part*.jsonl.gz>] [--bounty-asof <bounty-events.json>]
+ *     [--history <dir of part*.jsonl.gz> (--observer-boots <engine-boots.json> | --pooled-memory)]
+ *     [--bounty-asof <bounty-events.json>] [--runtime-settings <settings.json>]
  *
  * job.json (scripts/hvh48-audit-nodes.py writes it): {set, hands: [{hand: <ExtractedHand of
  * engine/HorseComplaintReplay>, nodes: [{ord, seat, street, k}]}]}. switch-rows.json: the rows of
@@ -26,6 +27,10 @@
  *    sandbox; the decision reads it with mind on, observeMind off, intent captured, real seat ids. <dir> holds the
  *    pull's part*.jsonl.gz (hand_history public columns; no hole cards). Each line then carries `facing` (people /
  *    horses / mixed, with each live opponent's record size in hands) and `memory` (as-of time, hands learned).
+ *    WHICH MEMORY (2026-12-21, src/benchmark/ReplayMemoryArm.ts): each decision reads the deciding Horse's own observer
+ *    view, restarted at every engine boot (--observer-boots), as the live worker does. The one memory of every history
+ *    hand that this script used before is asked for by name (--pooled-memory; the only choice for hands dealt before
+ *    the engine recorded its boots, 2026-11-21). meta.memory.arm says which; the scorer's row copies it.
  *    It is not the original worker request.
  *  - The base arm is the switch rows given, as the live holder would apply them: a style-switch row goes to the
  *    style options, a registered option row to the option set, an off-only option that a row holds on is set off
@@ -71,7 +76,16 @@ import {
 import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
-import { bountyOptsAt } from '../src/benchmark/MemoryOnRealNodeReplay.js';
+import {
+  bountyOptsAt,
+  engineBootInstantsOf,
+  replayRuntimeSettingOpts,
+} from '../src/benchmark/MemoryOnRealNodeReplay.js';
+import {
+  ReplayObserverMemory,
+  composeObserverDecisionView,
+} from '../src/benchmark/ReplayObserverMemory.js';
+import { replayMemoryArmFor, replayMemoryArmStatement } from '../src/benchmark/ReplayMemoryArm.js';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -106,6 +120,14 @@ const [shard, shards] = (opt('shard') ?? '0/1').split('/').map(Number);
 const historyDir = opt('history');
 let memory: AsOfOpponentMemory | null = null;
 let historyHands = 0;
+let observer: ReplayObserverMemory | null = null;
+const observerBoots = opt('observer-boots');
+const memoryArm = replayMemoryArmFor({
+  history: historyDir !== undefined,
+  pooled: args.includes('--pooled-memory'),
+  boots: observerBoots !== undefined,
+});
+console.error(replayMemoryArmStatement(memoryArm));
 if (historyDir) {
   const hands: HistoryHand[] = [];
   for (const f of readdirSync(historyDir)
@@ -120,6 +142,10 @@ if (historyDir) {
     }
   historyHands = hands.length;
   memory = new AsOfOpponentMemory(hands);
+  if (memoryArm === 'per-horse')
+    observer = new ReplayObserverMemory(hands, {
+      boots: engineBootInstantsOf(JSON.parse(readFileSync(observerBoots!, 'utf8'))),
+    });
   console.error(`history: ${hands.length} hands loaded from ${historyDir}`);
 }
 
@@ -167,11 +193,18 @@ for (const o of receiptKeep.unattributed)
     `note: the ledger names no receipt for ${o}; its rows keep only the receipt families`
   );
 
+// --runtime-settings: the published engine runtime settings (the game an option is confined to), as the worker reads them
+const settingsFile = opt('runtime-settings');
+const settingOpts = replayRuntimeSettingOpts(
+  settingsFile ? (JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, number>) : null
+);
+
 const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
   ...styleSwitchBrainOpts(
     styleSwitchDecisionOpts(style as unknown as StyleSwitchStates, horseId, false)
   ),
   ...optionSwitchDecisionOpts(optionSwitchStatesFrom(set)),
+  ...settingOpts,
 });
 
 /** The engine action word of an action kind at this node (a wager facing nothing is a bet). */
@@ -192,13 +225,15 @@ out.write(
       memory: memory
         ? {
             on: true,
+            arm: memoryArm,
             historyHands,
             rule: 'as of the decision action time; settled hands only; never the hand itself',
           }
-        : { on: false },
+        : { on: false, arm: memoryArm },
       // what bounty-event nodes ran with: recorded figures always; 'asof' = rebuilt for older nodes (--bounty-asof);
       // a bounty node with neither is refused (line.refused), never run as a regular event
       bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
+      runtimeSettings: settingsFile ? 'published' : 'compiled',
     },
   }) + '\n'
 );
@@ -281,9 +316,39 @@ for (const { hand, n, node, t } of work) {
         const st0 = stateAt(hand, node, bountyOpts);
         const st = memory ? withSeatIds(st0, hand) : st0;
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
+        // the memory this arm reads: the deciding Horse's own view composed as the live worker composes it, or the one
+        // pooled memory when it was asked for by name
+        const reads = !memory
+          ? null
+          : !observer
+            ? memory
+            : {
+                sandbox: composeObserverDecisionView(
+                  observer.viewAt(
+                    node.userId ?? '',
+                    {
+                      variant: hand.variant,
+                      tournament: !!hand.tournamentId,
+                      dealt: hand.players.length,
+                      publicMemoryDomain: hand.publicMemoryDomain ?? null,
+                    },
+                    t!,
+                    hand.handId
+                  ).sandbox,
+                  memory.sandbox,
+                  {
+                    seatedIds: st.gs.players.map((p) => p.user_id),
+                    variant: hand.variant,
+                    dealt: hand.players.length,
+                    actionHistory: (st.gs as { actionHistory?: unknown }).actionHistory,
+                    players: st.gs.players,
+                    bigBlind: Number(st.pn.bigBlind),
+                  }
+                ),
+              };
         const run = (s: readonly number[]) =>
-          memory
-            ? replayAtWithMemory(memory, st, prof, s, brainOpts(set, node.userId ?? ''))
+          reads
+            ? replayAtWithMemory(reads, st, prof, s, brainOpts(set, node.userId ?? ''))
             : replayAt(st, prof, s, brainOpts(set, node.userId ?? ''));
         const r = run(seeds);
         const kinds = Object.entries(r.kinds).sort((a, b) => b[1]! - a[1]!);
