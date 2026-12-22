@@ -55,6 +55,9 @@ describe('complete production lobby coverage', () => {
     expect(spec).toContain(
       'test(`Watch Tutorial, install guides and Club Promotions at ${width}px`'
     );
+    expect(spec).toContain('if (scroll) await choice.scrollIntoViewIfNeeded();');
+    expect(spec).toContain("await watchInstall(mobile ? 'iPhone' : 'Android');");
+    expect(spec).toContain("await watchInstall(mobile ? 'Android' : 'iPhone', true);");
     for (const mode of ['missing', 'skipped', 'retried', 'duplicate', 'other viewport']) {
       const r = report();
       const target = r.suites[0].specs.find((item) => item.title === title)!;
