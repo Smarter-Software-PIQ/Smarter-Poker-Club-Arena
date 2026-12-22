@@ -13,6 +13,8 @@
 -- game; joined the other way the planner walks every table ever opened (262 ms
 -- against 14 ms, measured on live data). Both objects are service-only: the Hub
 -- passes the account it verified, and no browser can ask about another player.
+--
+-- @live-proof: to_regclass('public.hub_feature_switches') IS NOT NULL AND to_regprocedure('public.hub_my_games(uuid)') IS NOT NULL
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
