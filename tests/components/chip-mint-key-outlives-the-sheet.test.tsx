@@ -8,7 +8,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CLUB = '22222222-2222-4222-8222-222222222222';
-const fx = vi.hoisted(() => ({ mint: vi.fn(), diamonds: 100, success: vi.fn() }));
+const fx = vi.hoisted(() => ({
+  mint: vi.fn(),
+  diamonds: 100,
+  success: vi.fn(),
+  /** The caller's mint receipts in chip_transactions, newest first. */
+  ledger: [] as Array<{ op_id: string; diamonds_spent: number; created_at: string }>,
+  ledgerError: null as Error | null,
+}));
 vi.mock('../../src/hooks/useAuthUser', () => ({
   useAuthUser: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }),
 }));
@@ -38,8 +45,19 @@ vi.mock('../../src/lib/supabase', () => ({
       return fx.mint(args);
     },
     from: () => {
+      let asked: string[] | null = null;
       const q: any = { maybeSingle: async () => ({ data: { role: 'owner' }, error: null }) };
-      q.select = q.eq = () => q;
+      q.select = q.eq = q.order = () => q;
+      q.limit = () => q;
+      q.in = (_column: string, wanted: string[]) => ((asked = wanted), q);
+      q.then = (done: any, fail: any) =>
+        Promise.resolve({
+          error: fx.ledgerError,
+          data: fx.ledger
+            .filter((row) => !asked || asked.includes(row.op_id))
+            .slice(0, asked ? undefined : 1)
+            .map(({ created_at, ...metadata }) => ({ amount: 1, created_at, metadata })),
+        }).then(done, fail);
       return q;
     },
   },
@@ -67,6 +85,8 @@ async function openAndMint(value = '100') {
 beforeEach(() => {
   localStorage.clear();
   fx.diamonds = 100;
+  fx.ledger = [];
+  fx.ledgerError = null;
   fx.mint.mockReset();
   fx.success.mockReset();
 });
@@ -125,5 +145,60 @@ describe('a mint whose answer was lost', () => {
     (await openAndMint('50')).unmount();
     await openAndMint('50');
     expect(keys()[1]).toBe(keys()[0]);
+  });
+
+  const reopen = () => render(<ChipMintModal isOpen onClose={() => {}} clubId={CLUB} />);
+  const later = (ms: number) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + ms);
+  };
+
+  it('settles itself from the ledger when the mint did go through', async () => {
+    fx.mint.mockResolvedValueOnce(LOST);
+    (await openAndMint()).unmount();
+    fx.ledger = [{ op_id: keys()[0], diamonds_spent: 100, created_at: '2026-12-22T14:00:00Z' }];
+    const view = reopen();
+    expect(
+      await screen.findByText(/Your Unanswered Mint Of 100 Diamonds Went Through/)
+    ).toBeVisible();
+    expect(screen.queryByText(/100.* Got No Answer/)).toBeNull();
+    view.unmount();
+    fx.mint.mockResolvedValueOnce(LANDED);
+    await openAndMint();
+    expect(keys()[1]).not.toBe(keys()[0]);
+  });
+
+  it('drops the warning once the mint can no longer land, and not a moment before', async () => {
+    fx.mint.mockResolvedValueOnce(LOST);
+    (await openAndMint()).unmount();
+    later(60_000);
+    const early = reopen();
+    await screen.findByLabelText('Diamonds To Convert');
+    await waitFor(() => expect(screen.getByText(/Got No Answer/)).toBeVisible());
+    early.unmount();
+    later(180_000);
+    reopen();
+    await screen.findByLabelText('Diamonds To Convert');
+    await waitFor(() => expect(screen.queryByText(/Got No Answer/)).toBeNull());
+  });
+
+  it('settles nothing when the ledger cannot be read', async () => {
+    fx.mint.mockResolvedValueOnce(LOST);
+    (await openAndMint()).unmount();
+    later(180_000);
+    fx.ledgerError = new Error('down');
+    reopen();
+    expect(await screen.findByText(/Got No Answer/)).toBeVisible();
+    await waitFor(() => expect(localStorage.length).toBe(1));
+  });
+
+  it('shows the last mint here, whichever device made it', async () => {
+    fx.ledger = [
+      { op_id: 'another-device', diamonds_spent: 2500, created_at: '2026-12-22T14:00:00Z' },
+    ];
+    reopen();
+    expect((await screen.findByText('Your Last Mint')).nextElementSibling).toHaveTextContent(
+      /^2,500 Diamonds, /
+    );
   });
 });
