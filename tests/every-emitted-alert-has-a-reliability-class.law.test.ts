@@ -33,6 +33,7 @@ import {
   reliabilityAlertClassCorpus,
   replayReliabilityAlertClasses,
   serverEngineAlertsInRepo,
+  splitStatements,
 } from './helpers/reliabilityAlertClassReplay';
 import { migrationCorpus } from './helpers/migrationCorpus';
 
@@ -247,6 +248,10 @@ describe('every emitted alert has an explicit non-unclassified reliability class
       'weekly-payout': 'MondayCloseBlockerFoundEarly',
       'worldhub.push-health': 'OwnerAccountPushNotificationsOff',
       'horse-exposure-watch': 'PersonBeatsHorsesBeyondTwoSE',
+      'money-tripwire': 'MoneyTripwireAccountCredit',
+      'ledger-fingerprint': 'LedgerFingerprintMismatch',
+      'player-timeout-watch': 'ConnectedPlayerForcedOut',
+      'local.tour-scraper-runtime': 'DailyDigest.tour_sources_stale',
     };
     const unclassifiedRegisteredSources: string[] = [];
     for (const source of Object.keys(registrySources)) {
@@ -260,5 +265,103 @@ describe('every emitted alert has an explicit non-unclassified reliability class
       unclassifiedRegisteredSources,
       'Every registered source in alert-producer-resolution.json must classify out of unclassified.'
     ).toEqual([]);
+
+    // Phase 3 RED-before / GREEN-after proof for *_classify_and_resolve_all_remaining_operational_alert_sources.sql
+    const phase3Mig = reliabilityAlertClassCorpus().find((m) =>
+      m.name.endsWith('_classify_and_resolve_all_remaining_operational_alert_sources.sql')
+    );
+    expect(
+      phase3Mig,
+      'Phase 3 operational alert classification migration must exist'
+    ).toBeDefined();
+    expect(phase3Mig!.sql).toContain('-- @live-proof:');
+    const prePhase3Rules = replayReliabilityAlertClasses(phase3Mig!.name.slice(0, 14));
+    const phase3Pairs: Array<[string, string, string]> = [
+      ['worldhub.revenuecat-webhook', 'RevenueCatIapSettlementUnconfirmed', 'money_integrity'],
+      ['kings-club-ad-offers', 'KingsClubAdOfferAutoPayoutStalled', 'money_integrity'],
+      ['kings-club-ad-offers', 'MidwayUnionPromoWalletLow', 'money_integrity'],
+      ['meta-oauth-canary', 'MetaOAuthCanaryFailed', 'product_health'],
+      ['charity-scraper', 'ScraperFailure', 'product_health'],
+      ['tour-scraper', 'ScraperFailure', 'product_health'],
+      ['club-arena.heads-up-rematch-certification', 'ProductionCertificationFailing', 'release'],
+      ['promo-leak-watch', 'PromoUntrackedLeakDetected', 'money_integrity'],
+      ['host-heartbeat', 'HostVolumeNotMounted', 'host_capacity'],
+      ['host-heartbeat', 'HostHeartbeatFutureCheck', 'host_capacity'],
+    ];
+    for (const [source, alertname, expectedClass] of phase3Pairs) {
+      expect(
+        classify(prePhase3Rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} before ${phase3Mig!.name}`
+      ).toBe('unclassified');
+      expect(
+        classify(rules, source, alertname, 'critical', false)?.incident_class,
+        `${source}/${alertname} after ${phase3Mig!.name}`
+      ).toBe(expectedClass);
+    }
+    expect(
+      classify(rules, 'host-heartbeat', 'HostEnvCredentialRejected', 'critical', false)
+        ?.incident_class
+    ).toBe('security_access');
+  });
+
+  it('replays INSERT SELECT FROM (VALUES ...), job_pattern filters, dollar-quoted DO blocks, and DELETE rules accurately', () => {
+    // 20261206195814 uses INSERT ... SELECT ... FROM (VALUES (...), (...)) AS v(alertname, hint)
+    expect(
+      classify(rules, 'player-timeout-watch', 'ConnectedPlayerForcedOut', 'warning', false)
+        ?.incident_class
+    ).toBe('client_health');
+    expect(
+      classify(rules, 'player-timeout-watch', 'PlayerLateActionRefused', 'warning', false)
+        ?.incident_class
+    ).toBe('client_health');
+
+    // Dollar-quoted DO block splitting must never cut function bodies or drop multiple DML statements
+    const stmts = splitStatements(`
+      CREATE OR REPLACE FUNCTION public.sample_fn() RETURNS void LANGUAGE plpgsql AS $fn$
+      BEGIN
+        INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
+      END;
+      $fn$;
+      DO $classes$
+      BEGIN
+        IF to_regclass('smarter_private.reliability_alert_classes') IS NOT NULL THEN
+          INSERT INTO smarter_private.reliability_alert_classes (priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class, default_severity, escalate_immediately, is_incident)
+          VALUES (120, 'job-scoped-src', 'JobAlert', '%', 'nightly-job', 'monitoring_self', 'warning', false, true);
+          DELETE FROM smarter_private.reliability_alert_classes WHERE source_pattern = 'obsolete-src';
+        END IF;
+      END
+      $classes$;
+    `);
+    expect(stmts.some((s) => s.startsWith('CREATE OR REPLACE FUNCTION'))).toBe(true);
+    expect(
+      stmts.some((s) => /^INSERT\s+INTO\s+smarter_private\.reliability_alert_classes/i.test(s))
+    ).toBe(true);
+    expect(
+      stmts.some((s) => /^DELETE\s+FROM\s+smarter_private\.reliability_alert_classes/i.test(s))
+    ).toBe(true);
+
+    // 4-arg classify requires job_pattern === '%', while 5-arg classify matches explicit job_pattern
+    const syntheticRules = [
+      ...rules,
+      {
+        id: 99991,
+        priority: 50,
+        source_pattern: 'job-scoped-src',
+        alertname_pattern: 'JobAlert',
+        severity_pattern: '%',
+        job_pattern: 'nightly-job',
+        incident_class: 'monitoring_self',
+        default_severity: 'warning',
+        escalate_immediately: false,
+        is_incident: true,
+      },
+    ];
+    expect(
+      classify(syntheticRules, 'job-scoped-src', 'JobAlert', 'warning', false)?.incident_class
+    ).toBe('unclassified');
+    expect(
+      classify(syntheticRules, 'job-scoped-src', 'JobAlert', 'warning', false, 'nightly-job')
+        ?.incident_class
+    ).toBe('monitoring_self');
   });
 });
