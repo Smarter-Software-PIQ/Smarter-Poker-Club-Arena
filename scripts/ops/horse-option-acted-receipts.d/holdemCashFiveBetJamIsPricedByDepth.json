@@ -6,8 +6,8 @@
     "releaseDefault": "off",
     "source": "ledger",
     "keys": [
-      "holdem_cash_five_bet_jam_aces_seen",
       "holdem_cash_five_bet_jam_loose_record_seen",
+      "holdem_cash_five_bet_jam_premium_pair_seen",
       "holdem_cash_five_bet_jam_priced_call",
       "holdem_cash_five_bet_jam_priced_fold",
       "holdem_cash_five_bet_jam_priced_seen",

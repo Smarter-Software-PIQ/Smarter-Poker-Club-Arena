@@ -25,8 +25,8 @@
  * WHO IT IS APPLIED TO. The table is the Horses' own play, so it is read only against a 4-bettor whose PUBLIC record sits
  * inside the players it was measured on: 20 or more straight hands on record and a looseness (VPIP pulled toward the
  * table size's starting guess) under the line no Horse on record reaches. A loose player, a thin record, a heads-up
- * table: the bar as it is (people's 4-bets are wider; 2 measured answers by people are no range). Aces are never moved
- * off the all in (owner ruling: aces get the stack in before the flop whenever they can). Nothing here reads who he is.
+ * table: the bar as it is (people's 4-bets are wider; 2 measured answers by people are no range). Aces and kings are never
+ * moved off the all in (aces: owner ruling, they get the stack in before the flop whenever they can; kings: below). Nothing here reads who he is.
  * Pure: no clock, no draw, no I/O.
  */
 import type { Card, SeatPlayer } from '../types.js';
@@ -217,7 +217,7 @@ export type CashFiveBetVerdict =
   /** The node is this rule's but it stands down, and why. */
   | {
       readonly kind: 'stands_down';
-      readonly why: 'aces' | 'heads_up_table' | 'thin_record' | 'loose' | 'unpriced';
+      readonly why: 'premium_pair' | 'heads_up_table' | 'thin_record' | 'loose' | 'unpriced';
     };
 
 /**
@@ -254,7 +254,11 @@ export function cashFiveBetVerdict(
   if (raises !== 3 || last !== opp.seat) return null;
   const stand = (why: Extract<CashFiveBetVerdict, { kind: 'stands_down' }>['why']) =>
     ({ kind: 'stands_down', why }) as const;
-  if (player.cards[0].rank === 'A' && player.cards[1].rank === 'A') return stand('aces');
+  // Aces: owner ruling. Kings: the premium rule of the wager rules moves them all in whenever the bar only calls, so a
+  // price read at the bar alone would make their answer depend on the seed; and past 275 big blinds, the only depth
+  // where the price would fold them, the measurement does not clear its error (7 decisions, -100 +/- 69).
+  const pair = player.cards[0].rank === player.cards[1].rank ? player.cards[0].rank : null;
+  if (pair === 'A' || pair === 'K') return stand('premium_pair');
   if (dealt < T.rule.minDealt) return stand('heads_up_table');
   const looseness = cashFourBettorLooseness(recordOf(opp.user_id), dealt <= 5 ? 'short' : 'full');
   if (looseness === null) return stand('thin_record');

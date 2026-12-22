@@ -10,7 +10,7 @@
  * WHAT IT GUARDS:
  *  A  the arithmetic: the three prices equal an independent calculation, fees in; the range is read between band centres;
  *  B  where the bar says all in and the price does not, the all in is gone (queens and ace-king deep); where the price
- *     agrees (kings, shallow stacks) it stays; aces are never moved;
+ *     agrees (shallow stacks) it stays; aces and kings are never moved;
  *  C  the price draws nothing and gives the same answer on the same state;
  *  D  a loose, thin or unknown 4-bettor, a heads-up table, a 4-bet that is all in, a third player, a tournament, an
  *     All-In-Or-Fold table, a straddle and another game pass through; no name or label changes the answer;
@@ -63,7 +63,7 @@ const LOOSE = [{ size: 'full' as const, hands: 200, vpip: 0.6 }];
 const SEEDS = [1, 7, 42, 101, 2026, 5, 13, 77];
 const hy = HORSE_HYBRID_PROFILES.cash;
 /** A looser production style: its 5-bet bar is low enough for queens (the cash profile's own bar only lets kings and
- *  aces through, and those move all in by the premium rule, not by the bar). */
+ *  aces through). */
 const LOOSER = { ...hy.mods, tightness: 0.85 };
 type Rows = Parameters<typeof setPublicVpip>[0] | null;
 const CLASSES: readonly string[] = NASH_PUSH_FOLD_V2.classes;
@@ -160,7 +160,7 @@ describe('LAW A: the three prices', () => {
       expect(s).toBeCloseTo(1, 9);
     }
   });
-  it('queens and ace-king lose their all in deep and keep it shallow; kings keep it; the verdict follows', () => {
+  it('queens and ace-king lose their all in deep and keep it shallow; aces and kings stand down', () => {
     const at = (hero: string, depthBB: number) => {
       const { gs, player } = fiveBetSpot({ hero, depthBB });
       return cashFiveBetVerdict(player, gs, 8, tightRecord);
@@ -173,9 +173,9 @@ describe('LAW A: the three prices', () => {
       }
       expect(at(hero, 40)).toMatchObject({ kind: 'priced', answer: 'jam' });
     }
-    for (const d of [40, 100, 150, 220])
-      expect(at('KhKd', d)).toMatchObject({ kind: 'priced', answer: 'jam' });
-    expect(at('AhAd', 300)).toEqual({ kind: 'stands_down', why: 'aces' });
+    for (const hero of ['AhAd', 'KhKd'])
+      for (const d of [40, 150, 300])
+        expect(at(hero, d)).toEqual({ kind: 'stands_down', why: 'premium_pair' });
   });
 });
 
@@ -213,6 +213,7 @@ describe('LAW B: through the whole decision', () => {
       for (const [hero, depthBB] of [
         ['KhKd', 150],
         ['KhKd', 220],
+        ['KhKd', 320],
         ['QhQd', 40],
         ['AsKs', 40],
         ['AhAd', 150],

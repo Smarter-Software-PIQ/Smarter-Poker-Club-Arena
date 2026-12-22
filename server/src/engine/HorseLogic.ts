@@ -16008,7 +16008,7 @@ function holdemOpenerReraiseFinal(
  * holdemCashFiveBetJamIsPricedByDepth (default OFF; HorseHoldemCashFiveBetJam; cashtwo25, 2026-12-22): the depth price of
  * the node "heads-up against a 4-bet that is not all in" in a No Limit Hold'em cash game, handed to the preflop range play
  * (PreflopCtx.cashFiveBetJamPriced), which reads it only where its own bar says all in. Undefined (the bar as it is)
- * with the option off, at any other node, and where the rule stands down: aces, a heads-up table, a 4-bettor whose
+ * with the option off, at any other node, and where the rule stands down: aces and kings, a heads-up table, a 4-bettor whose
  * public record is thin or loose, a price that cannot be read. Counters only; it changes no decision by itself.
  */
 function holdemCashFiveBetJamAnswer(
@@ -16045,7 +16045,8 @@ function holdemCashFiveBetJamAnswer(
     if (tele) {
       if (verdict.why === 'loose') noteFire('holdem_cash_five_bet_jam_loose_record_seen');
       else if (verdict.why === 'thin_record') noteFire('holdem_cash_five_bet_jam_thin_record_seen');
-      else if (verdict.why === 'aces') noteFire('holdem_cash_five_bet_jam_aces_seen');
+      else if (verdict.why === 'premium_pair')
+        noteFire('holdem_cash_five_bet_jam_premium_pair_seen');
       else if (verdict.why === 'unpriced') noteFire('holdem_cash_five_bet_jam_unpriced_seen');
       else noteFire('holdem_cash_five_bet_jam_unmeasured_seen');
     }

@@ -3,7 +3,7 @@
   "name": "holdemCashFiveBetJamIsPricedByDepth",
   "releaseDefault": "off",
   "ledger": {
-    "note": "2026-12-22 cashtwo25: default off (read === true). No Limit Hold'em cash (table and Lightning), one board, preflop, 3 or more dealt in, not All-In-Or-Fold, no straddle, no bomb pot: heads-up against a 4-bet that is NOT all in, the 4-bettor's stored public record inside the measured players (20 straight hands or more, VPIP pulled toward the table size's starting guess under 0.42). Where the preflop bar says all in, the answer is the best of all in / call / fold in chips from the decision on: all in = fold share x pot + called share x (equity against the hands that continue x the final pot less fees - the all in), call = measured realization x equity against the whole 4-bet range x the pot after the call less fees - the call, fold = 0; the range is the measured 4-bet range at that depth with the Horse's cards removed. Aces are never moved off the all in. Loose, thin or unknown 4-bettors, heads-up tables, a 4-bet that is all in, pots with a third player and every other decision pass through untouched. No identity, no random draw. Tournaments and every other game untouched. Off: identical.",
+    "note": "2026-12-22 cashtwo25: default off (read === true). No Limit Hold'em cash (table and Lightning), one board, preflop, 3 or more dealt in, not All-In-Or-Fold, no straddle, no bomb pot: heads-up against a 4-bet that is NOT all in, the 4-bettor's stored public record inside the measured players (20 straight hands or more, VPIP pulled toward the table size's starting guess under 0.42). Where the preflop bar says all in, the answer is the best of all in / call / fold in chips from the decision on: all in = fold share x pot + called share x (equity against the hands that continue x the final pot less fees - the all in), call = measured realization x equity against the whole 4-bet range x the pot after the call less fees - the call, fold = 0; the range is the measured 4-bet range at that depth with the Horse's cards removed. Aces and kings are never moved off the all in. Loose, thin or unknown 4-bettors, heads-up tables, a 4-bet that is all in, pots with a third player and every other decision pass through untouched. No identity, no random draw. Tournaments and every other game untouched. Off: identical.",
     "since": "Hold'em Strategy",
     "receipts": [
       {
@@ -25,9 +25,9 @@
         "since": "Hold'em Strategy"
       },
       {
-        "key": "holdem_cash_five_bet_jam_aces_seen",
+        "key": "holdem_cash_five_bet_jam_premium_pair_seen",
         "consumer": "HorseLogic.holdemCashFiveBetJamAnswer (holdemCashFiveBetJamIsPricedByDepth)",
-        "note": "stood down: aces are never moved off the all in; occurrence counter, named *_seen",
+        "note": "stood down: aces and kings are never moved off the all in; occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
