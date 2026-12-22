@@ -82,6 +82,82 @@
         }
       ]
     },
+    "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": {
+      "fit": "holdem-tournament-all-in-answers",
+      "generator": "server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-21T17:40:00.000Z"
+      },
+      "windowHow": "declared at the fit; the stored table IS the repository generator's output on the repository pull's own SQL (all-in-answers-export.sql), read through the read-only SQL connector in nine pages (76,501 hands), and the generator run again on those pages gives the same bytes",
+      "storedSha256": "e5cbd5a9593dc21d60d0ae9d4c51da11bd7ca19cf9291759e52a458ac7beeb24",
+      "status": "reproduced",
+      "cells": 449,
+      "equal": 449,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "answer (share continuing at the first answer to an all in)",
+          "cells": 447,
+          "equal": 447,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "called (the all-in player's share when called once)",
+          "cells": 2,
+          "equal": 2,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseHoldemTournamentColdCallBehind.data.ts": {
+      "fit": "holdem-tournament-cold-call-behind",
+      "generator": "server/scripts/holdem-tournament-cold-call-behind-fit/fit.ts",
+      "window": {
+        "from": "2026-12-16T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared at the fit; the stored table IS the repository generator's output on the repository pull's own SQL (first-in-all-in-export.sql), read through the read-only SQL connector in nine pages (67,679 hands), and the generator run again on those pages gives the same cells",
+      "storedSha256": "e061afdbd11c764efa6732d77b9930b0abfee504573eddc5e2550e0bcf6f1f9d",
+      "status": "reproduced",
+      "cells": 362,
+      "equal": 362,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "answer: calls a called all in",
+          "cells": 164,
+          "equal": 164,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "answer: moves over a called all in",
+          "cells": 164,
+          "equal": 164,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "first-in all in: strength place of its classes",
+          "cells": 34,
+          "equal": 34,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
       "fit": "holdem-tournament-raise-defence-priors",
       "generator": "server/scripts/holdem-tournament-raise-defence-fit.ts",

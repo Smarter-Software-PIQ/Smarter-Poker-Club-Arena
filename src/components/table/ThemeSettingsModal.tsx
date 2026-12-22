@@ -24,6 +24,7 @@ import { resumePendingAppearance } from '../../lib/applyTableAppearance';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  DEFAULT_TABLE_SKIN_ID,
   TABLE_SKINS,
   TABLE_BACKGROUNDS,
   TABLE_BACKGROUND_IDS,
@@ -412,7 +413,7 @@ const TAB_TO_CATEGORY: Record<ThemeTab, ThemeAssetCategory> = {
 
 const DEFAULT_SELECTION: ThemeSelection = {
   theme_id: 'default-dark',
-  table_id: 'classic_green',
+  table_id: DEFAULT_TABLE_SKIN_ID,
   button_id: 'classic-white',
   background_id: 'midnight',
   cards_id: 'classic_red',
@@ -616,8 +617,8 @@ function renderAssetPreview(tab: ThemeTab, asset: ThemeAsset) {
   const tableSrc = bundle?.table_id
     ? TABLE_SKIN_THUMBNAILS[bundle.table_id] ||
       TABLE_SKINS[bundle.table_id] ||
-      TABLE_SKIN_THUMBNAILS.classic_green ||
-      TABLE_SKINS.classic_green
+      TABLE_SKIN_THUMBNAILS[DEFAULT_TABLE_SKIN_ID] ||
+      TABLE_SKINS[DEFAULT_TABLE_SKIN_ID]
     : undefined;
   if (!bgSrc && !tableSrc) return fallback;
   return (
@@ -668,8 +669,8 @@ function renderLoadoutPreview(loadout: ThemeSelection) {
   const table =
     TABLE_SKIN_THUMBNAILS[tableId] ||
     TABLE_SKINS[tableId] ||
-    TABLE_SKIN_THUMBNAILS.classic_green ||
-    TABLE_SKINS.classic_green;
+    TABLE_SKIN_THUMBNAILS[DEFAULT_TABLE_SKIN_ID] ||
+    TABLE_SKINS[DEFAULT_TABLE_SKIN_ID];
   const buttonFinish =
     BUTTON_ASSETS.find((asset) => asset.id === loadout.button_id)?.thumbnail ||
     BUTTON_ASSETS[0].thumbnail;

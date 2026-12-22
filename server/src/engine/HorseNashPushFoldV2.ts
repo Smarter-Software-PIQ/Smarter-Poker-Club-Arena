@@ -170,6 +170,11 @@ export function nashV2JamProbability(args: {
   return upTo === null ? null : probabilityAt(upTo, args.depthBB);
 }
 
+/**
+ * PLAYERS BEHIND: none are priced. This is the equilibrium of the FIRST caller with the hand over when he calls; somebody behind
+ * him comes in 55 to 67% of the time when two or more can still act, and its marginal calls then lose
+ * (holdemTournamentColdCallPricesThePlayersBehind prices them; aHoldemTournamentColdCallPricesThePlayersBehind.law.test.ts).
+ */
 export function nashV2CallProbability(args: {
   hand: string | null;
   jammerBehind: number;

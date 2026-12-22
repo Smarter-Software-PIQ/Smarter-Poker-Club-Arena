@@ -329,6 +329,76 @@ export function reshoveOcRecent(cells, fit) {
   return out;
 }
 
+// ------------------------------------------------------- the all-in answer table (shortcalls24, 2026-12-21)
+/** HorseHoldemTournamentAllInAnswers.data.ts as one number per cell (a rate; count: its answers). */
+export function allInAnswerCells(m) {
+  const out = {};
+  for (const [part, cellsOf] of [
+    ['answer', m.ALL_IN_ANSWER_RATES],
+    ['called', m.ALL_IN_CALLED_SHARE],
+  ])
+    for (const [k, c] of Object.entries(cellsOf ?? {}))
+      out[`${part}:${k}`] = { value: Number(c.rate), n: Number(c.events) };
+  return out;
+}
+/** Each cell's own error: the table holds it (standard error over players, each player once; the fit refuses a cell
+ *  where one player holds over 30% of the answers). */
+export const allInAnswerRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const cut = k.indexOf(':');
+      const t = (k.startsWith('answer:') ? m.ALL_IN_ANSWER_RATES : m.ALL_IN_CALLED_SHARE)?.[
+        k.slice(cut + 1)
+      ];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.players) || 0,
+          value: c.value,
+          se: t ? Number(t.se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
+// ------------------------------------------------------- the first call's players behind (coldcall24, 2026-12-22)
+/** HorseHoldemTournamentColdCallBehind.data.ts as one number per cell: an answer's call and shove rates, a jam's band. */
+export function coldCallBehindCells(m) {
+  const out = {};
+  for (const [k, c] of Object.entries(m.COLD_CALL_ANSWERS ?? {})) {
+    out[`call:${k}`] = { value: Number(c[0]), n: Number(c[7]) };
+    out[`shove:${k}`] = { value: Number(c[2]), n: Number(c[7]) };
+  }
+  for (const [k, c] of Object.entries(m.COLD_CALL_JAMS ?? {}))
+    out[`jam:${k}`] = { value: Number(c[2]), n: Number(c[5]) };
+  return out;
+}
+/** Each cell's own error: the table holds it (over players, each once; the fit refuses a one-player cell). */
+export const coldCallBehindRecent = (cells, m) =>
+  Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [part, key] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+      const t = part === 'jam' ? m.COLD_CALL_JAMS?.[key] : m.COLD_CALL_ANSWERS?.[key];
+      const se = part === 'jam' ? t?.[3] : part === 'call' ? t?.[1] : t?.[3];
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(part === 'jam' ? t?.[4] : t?.[6]) || 0,
+          value: c.value,
+          se: t ? Number(se) : null,
+          topShare: null,
+          dominated: false,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+
 // --------------------------------------------------------------------------------------------------- the fits
 const pagesOf = (dir) =>
   readdirSync(dir)
@@ -924,6 +994,60 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reraisedAllInCells(m),
     recent: (ctx, refit, cells) =>
       reraisedAllInRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit7.json'), 'utf8'))),
+  },
+  'holdem-tournament-all-in-answers': {
+    table: 'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
+    kind: 'nlh-tournament-all-in-answers',
+    unit: 'person (each player once; no cell with one player above 30% of its answers)',
+    generator: 'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+    originalWindow: {
+      from: '2026-12-04T06:00:00Z',
+      to: '2026-12-21T17:40:00Z',
+      how: 'declared at the fit (its generated header records both ends): Dec 4 00:00 to Dec 21 11:40 AM Chicago, the hands the lane bars were settled on',
+    },
+    steps: (ctx) => [
+      node([
+        'server/scripts/holdem-tournament-all-in-answer-fit/fit.mjs',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'answers.data.ts'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'answers.data.ts',
+    cells: (m) => allInAnswerCells(m),
+    recent: (ctx, refit, cells) => allInAnswerRecent(cells, refit),
+  },
+  'holdem-tournament-cold-call-behind': {
+    table: 'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
+    kind: 'nlh-tournament-first-in-all-in',
+    unit: 'person (each player once; no cell with one player above 30% of it)',
+    generator: 'server/scripts/holdem-tournament-cold-call-behind-fit/fit.ts',
+    originalWindow: {
+      from: '2026-12-16T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared at the fit (its generated header records both ends): Dec 16 to Dec 21 2026, whole Chicago days, the hands the lane bars were settled on',
+    },
+    steps: (ctx) => [
+      tsx([
+        'scripts/holdem-tournament-cold-call-behind-fit/fit.ts',
+        '--pages',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'behind.data.ts'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'behind.data.ts',
+    cells: (m) => coldCallBehindCells(m),
+    recent: (ctx, refit, cells) => coldCallBehindRecent(cells, refit),
   },
 });
 

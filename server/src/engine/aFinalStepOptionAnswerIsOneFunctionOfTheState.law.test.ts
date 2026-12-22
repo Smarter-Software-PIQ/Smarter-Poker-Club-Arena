@@ -22,7 +22,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
+import {
+  holdemAllInCallPrizeReference,
+  type HorseDecideOpts,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
@@ -150,12 +154,73 @@ const SHORT_HERO_RESHOVE_SPOTS = RESHOVE_SPOTS.slice(0, 60).map((s) => ({
   ...s,
   stacks: { ...s.stacks, [s.hero]: Math.round(s.stacks[s.hero] * 0.6) },
 }));
+/** A cold decision facing an all in: [depth, jammer, all in (bb), callers, hero]. */
+const ALL_IN_GRID: Array<[number, number, number, number[], number]> = [
+  [12, 1, 9, [], 3],
+  [12, 6, 10, [], 9],
+  [18, 4, 12, [5], 7],
+  [24, 2, 7, [], 8],
+];
+const ALL_IN_SPOTS = ALL_IN_GRID.flatMap(([depth, jammer, jam, callers, hero]) =>
+  SAMPLE.map((c): RaiseDefenceSpotSpec => {
+    const pre: Act[] = [];
+    for (const s of NINE) {
+      if (s === hero) break;
+      if (s === jammer) pre.push([s, 'all_in', 0]);
+      else if (callers.includes(s)) pre.push([s, 'call', jam * BB]);
+      else pre.push([s, 'fold', 0]);
+    }
+    return {
+      bb: BB,
+      seats: NINE,
+      dealer: 7,
+      hero,
+      heroCards: comboOf(c),
+      stacks: { ...stacksOf(depth), [jammer]: jam * BB },
+      preflop: pre,
+      ante: 'bba',
+      playersLeft: 40,
+      spotsPaid: 6,
+    };
+  })
+);
+/** The trusted, closed field that option reads (the engine's context carries it; these spots leave entry open). */
+const withClosedField = (gs: HorseGameStateV2): HorseGameStateV2 => {
+  const byUser: Record<string, number> = {};
+  for (const p of gs.players) byUser[p.user_id] = p.stack + p.bet + (p.deadInvested ?? 0);
+  const elsewhere = Array.from({ length: 31 }, (_, i) => BB * (6 + i));
+  Object.assign(gs.tournament as object, {
+    playersLeft: 40,
+    spotsPaid: 38,
+    payoutPct: Array.from({ length: 38 }, (_, i) => 100 / (i + 2)),
+    stacks: [...Object.values(byUser), ...elsewhere],
+    stackByUser: byUser,
+    contextStatus: 'complete',
+    satellite: false,
+    lateRegistrationOpen: false,
+    reentryOpen: false,
+    rebuyOpen: false,
+    isPko: false,
+    isBounty: false,
+    isMysteryBounty: false,
+    bountyFactor: 0,
+    prizePoolCents: 100_000,
+    bountyPoolCents: 0,
+  });
+  return gs;
+};
 const openerHost = {
   inScope: true,
   read: () => null,
   pairwiseFactor: () => null,
 };
 const FINAL_STEP_OPTIONS: FinalStepOption[] = [
+  {
+    wrapper: 'holdemAllInCallPrizeFinal',
+    option: 'holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls',
+    reference: (d, p, gs, o) => holdemAllInCallPrizeReference(d, p, withClosedField(gs), o),
+    spots: [...ALL_IN_SPOTS, ...RESHOVE_SPOTS.slice(0, 20), ...OPENER_SPOTS.slice(0, 20)],
+  },
   {
     wrapper: 'holdemOpenerReraiseFinal',
     option: 'holdemTournamentOpenerFacingReraiseIsPriced',

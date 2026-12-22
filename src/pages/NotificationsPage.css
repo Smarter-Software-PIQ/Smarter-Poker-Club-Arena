@@ -753,3 +753,30 @@
   margin-top: 12px;
   font-size: 14px;
 }
+
+/* ── The sheets' layer in <body> ────────────────────────────────────
+   renderAboveTheFooter portals both sheets out of the page so no ancestor
+   stacking context (AppLayout's isolated .casinoStage) can sink them under the
+   bottom nav. The layer keeps the page's classes for its variables and the
+   sheet rules, but none of the workspace's own box: no frame, background,
+   padding or column width. It sits above the footer (1000) and lets every
+   pointer through except on the sheet itself. */
+.arena-workspace.arena-workspace.ca-notif--layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  width: auto;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  pointer-events: none;
+}
+
+.ca-notif.ca-notif--layer.arena-workspace > * {
+  max-width: none;
+  margin: 0;
+  pointer-events: auto;
+}

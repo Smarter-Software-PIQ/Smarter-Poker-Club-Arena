@@ -465,7 +465,7 @@ describe('system notifications never masquerade as seat calls', () => {
     fireEvent.click(moreBtn);
     await flush();
 
-    const sheetTitle = container.querySelector('.ca-notif__sheetTitle');
+    const sheetTitle = document.body.querySelector('.ca-notif__sheetTitle');
     expect(sheetTitle?.textContent).toBe('Financial Incident Ledger Imbalance');
   });
 
