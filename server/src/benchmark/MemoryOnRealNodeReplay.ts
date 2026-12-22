@@ -72,6 +72,10 @@ import type {
 } from './ReplayStyleEvidenceArms.js';
 import type { ReplayEntryReadFloor } from './ReplayEntryReadFloor.js';
 import { HorseMind } from '../engine/HorseMind.js';
+import { opponentRecordSizesBySeat } from '../engine/horseDecision/opponentRecordSizes.js';
+import { installOmahaTurn4bHudProviders } from '../engine/opponentHud/OmahaTurn4bHudProviders.js';
+import { horseDecisionOwnVpipGameState } from '../engine/HorseDecisionRecord.js';
+import { composeObserverDecisionView, type ReplayObserverMemory } from './ReplayObserverMemory.js';
 import { takeEntryFloorRead } from '../engine/horseDecision/entryReadFloorReceipt.js';
 import { takeFloorPfrRead } from '../engine/horseDecision/floorPfrReadReceipt.js';
 import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
@@ -405,6 +409,13 @@ export interface MemoryInputs {
    * sandbox. Needs `history`. Absent: no arm reads a floor window.
    */
   entryFloor?: ReplayEntryReadFloor | null;
+  /**
+   * The deciding Horse's own observer view (horse-memory-replay.ts --observer-memory; ReplayObserverMemory): each
+   * decision reads the view the live worker decides in (observerReads.ts), the floor memory's per-opponent exploit
+   * rows laid over it and the hand in flight observed into it (composeObserverDecisionView). Needs `history`. Absent:
+   * every Horse reads the one floor memory, as before (meta.observer 'none').
+   */
+  observer?: ReplayObserverMemory | null;
 }
 export interface MemoryMode {
   memory: 'on' | 'off';
@@ -502,7 +513,19 @@ export interface SwitchRow {
 export interface ReplayJob {
   hands: Array<{
     hand: ExtractedHand;
-    nodes: Array<{ seat: number; street: string; ord: number; tag?: string | null }>;
+    nodes: Array<{
+      seat: number;
+      street: string;
+      ord: number;
+      tag?: string | null;
+      /**
+       * The live decision record of this node (the stored Horse decision record, record-only fields; the guard's pull step
+       * attaches it, inputs24 2026-12-21): `ov` is PINNED into the replayed state (the Horse's own judged VPIP, which
+       * the stored public node leaves out), `or` is compared with the replay memory's own (line.inputs), `a` is the
+       * action the live decision took. Absent on hands dealt before the fields existed.
+       */
+      record?: { a?: string; or?: Array<[number, number]>; ov?: unknown; w?: number; hi?: unknown };
+    }>;
   }>;
 }
 export interface ReplayLine {
@@ -512,6 +535,13 @@ export interface ReplayLine {
   ord: number;
   tag: string | null;
   learned?: number;
+  /** with --observer-memory: the hands the deciding Horse's observer view has learned */
+  observerLearned?: number;
+  /** the own-VPIP floor read: 'recorded' = pinned from the live record's `ov`; 'none_recorded' = the record has none
+   *  (no floor, or a record from before the field); 'no_record' = the node carries no live record */
+  ownVpip?: 'recorded' | 'none_recorded' | 'no_record';
+  /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
+  liveHud?: boolean;
   betReadLearned?: number;
   recorded?: string;
   /** the pot at the decision in big blinds (the unit a size change is judged in) */
@@ -546,6 +576,18 @@ export interface ReplayLine {
    *  and whether the pfr rate differs from the replay memory's own (the change marker, BARS-B2 B8) */
   floorPfr?: Record<string, { players: number; differs: boolean }>;
   styleEvidence?: Record<string, { differs: Record<string, boolean>; asOfComplete: boolean }>;
+  /**
+   * WHAT THE REPLAY HELD AT THE NODE (2026-12-21, inputs24), read by the live worker's own reader
+   * (opponentRecordSizesBySeat) from the replay memory before any arm decides: `or` = [opponent seat, hands of him
+   * the replay memory holds], the field the live decision record stores as `or`. The guard replay compares the two
+   * (scripts/ops/horse-replay-inputs-check.mjs). Measurement only: nothing decides on it.
+   */
+  inputs?: {
+    or: Array<[number, number]>;
+    memory: 'observer' | 'floor';
+    /** the live record's own `or` at this node, when the job carries the record */
+    recordedOr?: Array<[number, number]>;
+  };
   arms?: Record<
     string,
     {
@@ -626,6 +668,8 @@ export function replayJob(
     arms: string[];
     dropped: string[];
     bands: 'file' | 'none';
+    /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
+    observer: 'none' | { window: number; views: number; rebuilds: number };
     /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
      *  counters and every engine boot's seed report */
     styleEvidence?: {
@@ -640,6 +684,13 @@ export function replayJob(
 } {
   const mode = memoryModeOf(opts.memory);
   const { style, arms, dropped } = armsOf(rows, opts.armSpecs);
+  // THE LIFETIME-HUD RULE PROVIDERS, AS THE WORKER INSTALLS THEM (inputs24, 2026-12-21). The decision worker installs
+  // them at start and before every decision (workerRuntime: installOmahaTurn4bHudProviders); they read the installed
+  // decision HUD packet, so with no packet every read is null exactly as in a worker without one. The replay never
+  // installed them, so every lifetime record a river opening reads (his first-wager fold record, stab defence, strong-
+  // hand check, c-bet raise) was null even with --hud-asof: Dec 21, river openings with a person disagreed with live
+  // 16-18% beyond their own draws (NLH, PLO4). Installed here by the worker's own function.
+  installOmahaTurn4bHudProviders();
   const brainOpts = (set: Record<string, 'on' | 'off'>, horseId: string) => ({
     ...styleSwitchBrainOpts(styleSwitchDecisionOpts(style as never, horseId, false)),
     ...optionSwitchDecisionOpts(optionSwitchStatesFrom(set)!),
@@ -677,7 +728,15 @@ export function replayJob(
       );
       line.opponentBand = ob.band;
       line.opponentPeople = ob.people;
-      const st0 = stateAt(hand, node, bountyOptsAt(opts.memory.bounty ?? null, hand, node, t));
+      const stRaw = stateAt(hand, node, bountyOptsAt(opts.memory.bounty ?? null, hand, node, t));
+      // THE RECORDED OWN-VPIP READ IS PINNED (inputs24, 2026-12-21): the floor table's own judged VPIP (or the Lightning
+      // pool floor read) the live decision received, from its record `ov`; the stored public node never carries it.
+      const pinnedOwnVpip = n.record ? horseDecisionOwnVpipGameState(n.record.ov) : null;
+      const st0 = pinnedOwnVpip
+        ? ({ ...stRaw, gs: { ...stRaw.gs, ...pinnedOwnVpip } } as typeof stRaw)
+        : stRaw;
+      line.ownVpip = pinnedOwnVpip ? 'recorded' : n.record ? 'none_recorded' : 'no_record';
+      if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
       line.bounty = st0.bounty;
       if (st0.bounty === 'missing') {
         line.refused = 'bounty_figures_missing';
@@ -710,6 +769,50 @@ export function replayJob(
       const hud = opts.memory.hud ?? null;
       const st = history || hud ? withSeatIds(st0, hand) : st0;
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
+      // the memory this decision reads: the deciding Horse's own observer view composed as the live worker composes
+      // it, or (without --observer-memory) the one floor memory
+      const observer = opts.memory.observer ?? null;
+      let decisionSandbox = history ? history.sandbox : null;
+      if (observer && history) {
+        if (t === null)
+          throw new Error('no action time: the observer view needs the decision time');
+        const gs = st.gs as unknown as {
+          players: Array<{ user_id: string }>;
+          actionHistory?: unknown;
+          bigBlind?: number;
+        };
+        const view = observer.viewAt(
+          node.userId ?? '',
+          {
+            variant: hand.variant,
+            tournament: !!hand.tournamentId,
+            dealt: hand.players.length,
+            publicMemoryDomain: hand.publicMemoryDomain ?? null,
+          },
+          t,
+          hand.handId
+        );
+        decisionSandbox = composeObserverDecisionView(view.sandbox, history.sandbox, {
+          seatedIds: gs.players.map((p) => p.user_id),
+          variant: hand.variant,
+          dealt: hand.players.length,
+          actionHistory: gs.actionHistory,
+          players: gs.players,
+          bigBlind: Number(gs.bigBlind ?? st.pn.bigBlind),
+        });
+        line.observerLearned = view.learned;
+      }
+      if (decisionSandbox)
+        line.inputs = {
+          or: HorseMind.runInSandbox(decisionSandbox, () =>
+            opponentRecordSizesBySeat({
+              player: { user_id: node.userId ?? '' },
+              gameState: st.gs as unknown as { players?: unknown },
+            })
+          ),
+          memory: observer && history ? 'observer' : 'floor',
+          ...(n.record?.or ? { recordedOr: n.record.or } : {}),
+        };
       let packet: OpponentHudPacket | null = null;
       if (hud) {
         if (t === null) throw new Error('no action time: the as-of HUD needs the decision time');
@@ -775,7 +878,7 @@ export function replayJob(
             (p) => p.user_id
           );
           const differs = HorseMind.runInSandbox(
-            { ...history.sandbox, entryFloorReads: entryArm },
+            { ...(decisionSandbox ?? history.sandbox), entryFloorReads: entryArm },
             () => HorseMind.entryFloorReadDiffersFor(ids)
           );
           takeEntryFloorRead();
@@ -799,15 +902,15 @@ export function replayJob(
             (p) => p.user_id
           );
           const differs = HorseMind.runInSandbox(
-            { ...history.sandbox, floorPfrReads: pfrArm },
+            { ...(decisionSandbox ?? history.sandbox), floorPfrReads: pfrArm },
             () => HorseMind.floorPfrReadDiffersFor(ids)
           );
           takeFloorPfrRead();
           (line.floorPfr ??= {})[arm] = { players: pfrArm.size, differs };
         }
-        const armSandbox = history
+        const armSandbox = decisionSandbox
           ? {
-              ...history.sandbox,
+              ...decisionSandbox,
               ...(styleArm ? { styleMaps: styleArm.maps } : {}),
               ...(entryArm ? { entryFloorReads: entryArm } : {}),
               ...(pfrArm ? { floorPfrReads: pfrArm } : {}),
@@ -816,7 +919,7 @@ export function replayJob(
         try {
           r = history
             ? replayAtWithMemory(
-                styleArm || entryArm || pfrArm ? { sandbox: armSandbox! } : history,
+                styleArm || entryArm || pfrArm || observer ? { sandbox: armSandbox! } : history,
                 st,
                 prof,
                 opts.seeds,
@@ -847,6 +950,13 @@ export function replayJob(
       arms: Object.keys(arms),
       dropped,
       bands: opts.bands ? 'file' : 'none',
+      observer: opts.memory.observer
+        ? {
+            window: opts.memory.observer.window,
+            views: opts.memory.observer.views,
+            rebuilds: opts.memory.observer.rebuilds,
+          }
+        : 'none',
       ...(opts.memory.styleEvidence
         ? {
             styleEvidence: {

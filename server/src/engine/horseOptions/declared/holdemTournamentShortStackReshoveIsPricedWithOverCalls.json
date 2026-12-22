@@ -178,7 +178,8 @@
       },
       "horseShare": 0.962,
       "horseShareRecorded": "the fit counts in its generated header: 39 people of 1,039 answering players (294 of 130,730 first answers); ranges and realisation are Horse play only",
-      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"]
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-tournament-short-stack-reshove-over-calls"
     }
   }
 }

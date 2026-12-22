@@ -75,6 +75,7 @@ src/benchmark/RemainingVariantPolicyLeague.ts
 src/benchmark/RemainingVariantReferenceSpots.ts
 src/benchmark/ReplayArmReceipts.ts
 src/benchmark/ReplayBountyAsOf.ts
+src/benchmark/ReplayObserverMemory.ts
 src/benchmark/ReplayOpponentMemory.ts
 src/benchmark/ReplayStyleEvidenceArms.ts
 src/benchmark/ReplayEntryReadFloor.ts
