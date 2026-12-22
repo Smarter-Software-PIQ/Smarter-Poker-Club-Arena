@@ -113,7 +113,6 @@ import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
 import {
   ReplayStyleEvidenceArms,
-  STYLE_EVIDENCE_ARMS_DEFAULT,
   type FloorHandRow,
 } from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
@@ -280,7 +279,9 @@ if (se) {
   const refArm = opt('style-every-hand-reference-arm');
   styleEvidence = new ReplayStyleEvidenceArms(
     floorRows,
-    refArm ? { ...STYLE_EVIDENCE_ARMS_DEFAULT, everyHandReference: { [refArm]: 4 } } : undefined,
+    refArm
+      ? { own: { off: 4, fallback: 4 }, floor: [], everyHandReference: { [refArm]: 4 } }
+      : undefined,
     sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
   );
   console.error(
