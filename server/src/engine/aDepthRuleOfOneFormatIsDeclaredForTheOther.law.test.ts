@@ -134,7 +134,10 @@ describe('LAW: a depth rule of one format is declared for the other', () => {
     ).filter((i) => i >= 0);
     expect(cashSites.length).toBe(2);
     for (const i of cashSites) {
-      const block = SOURCE.slice(i, i + 12).join('\n');
+      // from the tag to the all in it guards, however many lines that is
+      const end = SOURCE.findIndex((l, k) => k > i && code(l).includes("return { a: 'jam' };"));
+      expect(end).toBeGreaterThan(i);
+      const block = SOURCE.slice(i, end + 1).join('\n');
       expect(block).toContain("ctx.cashFiveBetJamPriced === 'call'");
       expect(block).toContain("ctx.cashFiveBetJamPriced === 'fold'");
       expect(block).toContain("return { a: 'jam' };");

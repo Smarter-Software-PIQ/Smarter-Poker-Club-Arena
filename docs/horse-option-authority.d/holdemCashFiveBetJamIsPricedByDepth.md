@@ -23,9 +23,13 @@ Aces are never moved (owner ruling: aces get the stack in before the flop whenev
 
 ## Evidence
 
-Not graded. Development figures (Horse-only hands, every card known, 2026-12-04 to 2026-12-21; the hands that found the option, never grade evidence): 301 all-ins at the node; the price removes 89 (all become folds), which were worth -27.7 +/- 9.6 big blinds each as played; queens and ace-king at 100 big blinds or deeper -22.4 +/- 8.6 (n 79); 3 removed under 100 big blinds; the 212 it keeps were worth +97.3. Fitted on one half of the window and judged on the other: -8.7 +/- 15.1 (n 32) and -39.4 +/- 12.5 (n 56). The 4-bettor never folded to the all in (0 of 305). Calls of the 4-bet were worth -12.6 +/- 4.8 (n 376). People: 13 4-bets at the node in the window, 2 answered all-ins, no range; the option stands down on 69% of people at tables by their public record.
+Not graded. Development figures (Horse-only hands, every card known, 2026-12-04 to 2026-12-21; the hands that found the option, never grade evidence).
 
-Not proven: that the call is below the fold for queens between 100 and 175 big blinds (their 31 calls there were worth +38.5 +/- 12.4 while the pooled realization prices the call under 0); what people's 4-bets hold.
+Both actions valued on the same decisions: at EVERY queens or ace-king decision of the node at 100 big blinds or deeper, whatever the Horse did, the all in is worth what the two actual hands make it (the 4-bettor continued 305 of 305) and the fold is 0. All in minus fold: queens -34.9 +/- 7.5 big blinds (n 141; by half of the window -48.0 +/- 10.3 and -19.0 +/- 9.5), ace-king -29.4 +/- 4.9 (n 229; -24.1 +/- 5.7 and -35.6 +/- 8.0). The valuation checked on the all-ins really played: realised minus valued -1.1 to -2.7 big blinds by hand, in proportion to the equity, which is the size of the table's fees (left out of that check, in the option's price). The option's own table price against realised: aces +4.0 +/- 1.9, kings -7.6 +/- 10.9, queens +5.7 +/- 8.9, ace-king +5.2 +/- 7.8.
+
+The price ranks 83 played all-ins below the fold, worth -27.2 +/- 9.6 each as played (halves -34.5 +/- 13.0 and -15.0 +/- 14.0); 4 of them are kings past 275 big blinds, which the premium rule keeps all in. People: 13 4-bets at the node in the window, 2 answered all-ins, no range; the option stands down on 69% of people at tables by their public record.
+
+NOT PROVEN: call against fold. The call is priced at the pooled realization (about -7 for queens), but the queens calls really played were worth +36.4 +/- 13.7 at 100-175 big blinds (n 30) and -38.9 +/- 16.5 deeper (n 55): folding beats the all in, whether calling beats folding at 100-175 is open. Also not proven: what people's 4-bets hold.
 
 ## Replay
 
