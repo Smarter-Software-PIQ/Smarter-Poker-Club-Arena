@@ -92,9 +92,10 @@ describe('Engine cadence optimizations and Prometheus stage export', () => {
   it('pre-warms the hand number when entering tournament_move_pause', () => {
     const movePauseIdx = DEALING_SRC.indexOf("'tournament_move_pause'");
     expect(movePauseIdx).toBeGreaterThan(-1);
-    const slice = DEALING_SRC.slice(movePauseIdx, movePauseIdx + 550);
+    const pauseGateIdx = DEALING_SRC.indexOf('await this.awaitPauseGate()', movePauseIdx);
+    expect(pauseGateIdx).toBeGreaterThan(movePauseIdx);
+    const slice = DEALING_SRC.slice(movePauseIdx, pauseGateIdx);
     expect(slice).toContain('this.ensurePreparedHandNumber()');
-    expect(slice).toContain('await this.awaitPauseGate()');
   });
 
   it('isolates cosmetic horse_table_talk strictly after dealReady in settlement', () => {
