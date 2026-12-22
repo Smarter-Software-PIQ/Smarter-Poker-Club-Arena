@@ -23,6 +23,12 @@ Receipt: the per-hand rule receipt `horse_seat_roles_from_posts_decided` (before
 
 Not graded. The deciding bar is role correctness, not chips: against people about 30 decisions a week change, far too few for real chips to decide (months to years). A role is a fact the engine records, so the bar is 0 wrong roles over every layout and 100% agreement with the recorded posts in the window; behaviour (the big blind's defence and the first seat's opens move toward normal) and a duplicated simulation (chips and prize money not worse) are the safeguards.
 
+Development figures (seen data and development seeds, never a grade), 2026-12-22:
+
+- Replay of 12 hours of 2026-12-21 (449 affected hands, 3,574 decisions, 144 changed, 2 of them with a person): 0 wrong roles, 0 changes in 3,893 decisions of other hands; the big blind's defence of one raise 10.6% -> 28.2% (n 104; comparable hands 40.0% +/- 3.7), the first seat's raises 20.3% -> 14.7% (n 309; comparable 12.2% +/- 1.8).
+- Simulated hands with a dead small blind, one Horse on against the same Horse off: far from the money +3.5 +/- 1.2 bb per 100 seats dealt (41,940 pairs). **10% from the money the prize value is LOWER: -13.0 +/- 3.1 millionths of the prizes per seat dealt (116,670 pairs), while the chips are higher (+1.1 +/- 0.4 bb per 100).** On these figures the prize bar (B4) of the grade fails, and no bar was loosened for it.
+- Where that loss comes from (looked at afterwards, so a lead, not a proof): folds of a stack under 15 bb that become an all in or a call. The correct role hands those stacks the ranges every other hand uses, and those ranges ignore prize money near the money. That is the leak `holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost` and its sister options address; it is not a role error. Until they are on, this option should not be switched on.
+
 ## Replay
 
 - Replay: NOT RUN (the one grade replays the window, arms off / on / offf, seeds 1, 7, 42)
