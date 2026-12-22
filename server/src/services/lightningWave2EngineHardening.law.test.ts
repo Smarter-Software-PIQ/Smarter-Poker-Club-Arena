@@ -127,7 +127,7 @@ describe('Wave 2 Lightning Track B engine hardening law', () => {
       rpc: async (fn, args) => {
         expect(fn).toBe('fn_ca_lightning_reap_orphaned_sessions');
         expect(args).toEqual({ p_reason: 'engine_restart' });
-        return { data: { reaped: 3, skipped_active: 12 }, error: null };
+        return { data: { ok: true, closed: 3, skipped_active: 12 }, error: null };
       },
     });
     expect(ok).toEqual({ status: 'ok', reaped: 3, skippedActive: 12 });

@@ -66,11 +66,12 @@ export function MaintenanceBreakBanner() {
 
   const engineHolding = maintenanceBreak.active && maintenanceBreak.phase !== 'resuming';
   const currentlyBlocked = engineHolding || entry.freeze.frozen;
+  const stillInBreakOrFreeze = currentlyBlocked || maintenanceBreak.active;
   const wasBlockedRef = useRef(false);
   const [thawedNotice, setThawedNotice] = useState(false);
 
   useEffect(() => {
-    if (currentlyBlocked) {
+    if (stillInBreakOrFreeze) {
       wasBlockedRef.current = true;
       setThawedNotice(false);
       return undefined;
@@ -80,7 +81,7 @@ export function MaintenanceBreakBanner() {
     setThawedNotice(true);
     const t = setTimeout(() => setThawedNotice(false), 15_000);
     return () => clearTimeout(t);
-  }, [currentlyBlocked]);
+  }, [stillInBreakOrFreeze]);
 
   if (!engineHolding && entry.freeze.frozen) {
     return (

@@ -44,6 +44,16 @@ describe('the eager app shell stays free of lazy-only code', () => {
     expect(app).toContain("import('./components/lightning/LightningSessionSummary')");
   });
 
+  it('measures web vitals in development only, so no player downloads the library', () => {
+    // Its one reader is the development console. A static import put it in every
+    // first download and left main on its size gate (2026-12-22, 321kB of 320kB).
+    const vitals = read('src/core/WebVitals.ts');
+    expect(vitals).not.toMatch(/^import\s+(?!type\b)[^;]*['"]web-vitals['"]/m);
+    const init = sliceBlockAfter(vitals, 'export function initWebVitals()');
+    expect(init.indexOf('if (!isDev) return;')).toBeGreaterThan(-1);
+    expect(init.indexOf('if (!isDev) return;')).toBeLessThan(init.indexOf("import('web-vitals')"));
+  });
+
   it('the ranking host loads persisted format routing only inside Play Again', () => {
     const host = read('src/components/tournament/TournamentRankingHost.tsx');
     expect(host).not.toMatch(/\bfrom\s+['"][^'"]*tournamentPresentation['"]/);
