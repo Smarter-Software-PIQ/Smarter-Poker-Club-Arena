@@ -33,6 +33,7 @@ it('pays from the friend own live events, with no schedule', () => {
   expect(latest('public.ca_record_device_sighting')).toContain(
     'midway_referral_settle_friend(v_uid)'
   );
+  expect(latest('public.fn_club_invite_claim')).toContain('midway_referral_settle_friend(v_uid)');
   expect(latest('smarter_private.midway_referral_on_verified')).toContain(
     'midway_referral_settle_friend(NEW.id)'
   );
@@ -46,8 +47,10 @@ it('pays from the friend own live events, with no schedule', () => {
 
 it('has one verdict and one function that moves the chips', () => {
   const pay = latest('smarter_private.midway_referral_pay');
-  expect(pay).toContain('pg_advisory_xact_lock');
-  expect(pay.indexOf('pg_advisory_xact_lock')).toBeLessThan(pay.indexOf('midway_referral_verdict'));
+  // The wallet row serializes payments, before the verdict, and never waits.
+  expect(pay).toMatch(/FROM public\.union_wallets w WHERE [^;]* FOR UPDATE NOWAIT;/);
+  expect(pay.indexOf('FOR UPDATE NOWAIT')).toBeLessThan(pay.indexOf('midway_referral_verdict'));
+  expect(pay).not.toContain('advisory');
   expect(pay.indexOf('midway_referral_closed')).toBeLessThan(pay.indexOf('fn_promo_disburse'));
   expect(pay).toContain("fn_promo_disburse('union', v_union, 'player', v.inviter_id, v_amount");
   expect(pay).toContain("'fade0000-0000-0000-0000-000000000001'");
@@ -55,7 +58,7 @@ it('has one verdict and one function that moves the chips', () => {
     'public.fn_ca_promo_referral',
     'smarter_private.midway_referral_settle_friend',
   ]) {
-    expect(latest(door)).toContain('smarter_private.midway_referral_pay(');
+    expect(latest(door)).toContain('smarter_private.midway_referral_try(');
     expect(latest(door)).not.toContain('fn_promo_disburse');
   }
   expect(latest('public.fn_ca_promo_referral_status')).toContain('midway_referral_verdict');
@@ -90,6 +93,11 @@ it('stops at the switch, the wallet, the weekly budget and the monthly limit', (
 });
 
 it('never lets the reward undo a verification or an app open', () => {
+  /* Found in review, 2026-12-21: four waits on a held lock outlasted the 8s
+     statement limit, and the friend's email verification was rolled back. */
+  const attempt = latest('smarter_private.midway_referral_try');
+  expect(attempt).toContain("interval '1500 milliseconds'");
+  expect(attempt).toContain('WHEN OTHERS THEN');
   expect(latest('smarter_private.midway_referral_settle_friend')).toMatch(
     /EXCEPTION WHEN OTHERS THEN RAISE WARNING [^;]*; END \$fn\$;$/
   );

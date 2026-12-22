@@ -203,3 +203,33 @@ export function draftProblem(d: ReferralSettingsDraft): string | null {
     return 'Monthly Limit Must Be From 1 To 500 Friends';
   return null;
 }
+
+const CLAIM_REFUSED: Record<string, string> = {
+  frozen: 'Not Paid Yet. The Arena Is On A Short Break, So Try Again In A Few Minutes.',
+  busy: 'Not Paid Yet. The Cashier Is Busy, So Try Again In A Moment.',
+  weekly_budget: "Not Paid Yet. This Week's Rewards Are Used Up.",
+  monthly_limit: 'Not Paid Yet. You Reached Your Monthly Limit.',
+  wallet: 'Not Paid Yet. The Promo Wallet Needs To Be Funded.',
+  paused: 'Not Paid Yet. Rewards Are Paused Right Now.',
+};
+
+/** What a claim answered. Only an unreadable answer is called unconfirmed. */
+export function claimNotice(data: unknown): { paid: boolean; words: string } {
+  const answer = isRecord(data) ? data : {};
+  if (answer.paid === true) {
+    const amount = Number(answer.amount);
+    return {
+      paid: true,
+      words:
+        answer.replayed === true
+          ? 'Reward Already Paid'
+          : `${amount > 0 ? `${amount.toLocaleString('en-US')} ` : ''}Chips Added To Your Club Wallet`,
+    };
+  }
+  if (answer.paid === false)
+    return {
+      paid: false,
+      words: CLAIM_REFUSED[String(answer.reason)] ?? 'Not Paid. See Your Invites Below.',
+    };
+  return { paid: false, words: 'Credit Unconfirmed. Check Your Wallet And Your Invites Below.' };
+}

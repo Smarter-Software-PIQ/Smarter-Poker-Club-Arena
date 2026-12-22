@@ -3,7 +3,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ClubPromotions from '../../src/components/lobby/ClubPromotions';
 import ClubPromotionsPill from '../../src/components/lobby/ClubPromotionsPill';
-import { clearClubPromoReady, draftProblem, friendLine } from '../../src/lib/clubPromoReady';
+import {
+  claimNotice,
+  clearClubPromoReady,
+  draftProblem,
+  friendLine,
+} from '../../src/lib/clubPromoReady';
 import { freerollLine, openFreeroll } from '../../src/utils/freerollOffer';
 
 type Answer = { data?: unknown; error?: unknown };
@@ -167,13 +172,13 @@ it('claims only the referral the server named, once per tap', async () => {
   });
   answers.fn_ca_promo_referral = () => {
     answers.fn_club_promo_ready = () => ({ data: ready });
-    return { data: { paid: true } };
+    return { data: { paid: true, amount: 12 } };
   };
   page();
   const button = await screen.findByText('Claim 10 Chips');
   fireEvent.click(button);
   fireEvent.click(button);
-  expect(await screen.findByText('10 Chips Added To Your Club Wallet')).toBeTruthy();
+  expect(await screen.findByText('12 Chips Added To Your Club Wallet')).toBeTruthy();
   const claims = mock.rpc.mock.calls.filter(([name]) => name === 'fn_ca_promo_referral');
   expect(claims).toEqual([['fn_ca_promo_referral', { p_club_id: 'club', p_attribution_id: 'r1' }]]);
   expect(screen.queryByText('Claim 10 Chips')).toBeNull();
@@ -296,4 +301,14 @@ it('shows the controls to the owner only, and refuses a bad amount before sendin
     draftProblem({ amount: '10', weekly_budget: '', inviter_monthly_limit: '5' })
   ).toBeTruthy();
   expect(draftProblem({ amount: '10', weekly_budget: '0', inviter_monthly_limit: '5' })).toBeNull();
+});
+
+it('says a refused claim was not paid, and calls only an unreadable answer unconfirmed', () => {
+  expect(claimNotice({ paid: false, reason: 'frozen' }).words).toContain('Not Paid Yet');
+  expect(claimNotice({ paid: false, reason: 'weekly_budget' }).words).toContain('Used Up');
+  expect(claimNotice({ paid: true, replayed: true })).toEqual({
+    paid: true,
+    words: 'Reward Already Paid',
+  });
+  expect(claimNotice(null).words).toContain('Unconfirmed');
 });

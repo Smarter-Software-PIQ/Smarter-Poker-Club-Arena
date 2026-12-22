@@ -146,7 +146,7 @@ $fn$;
 CREATE FUNCTION smarter_private.midway_referral_pay(p_attribution_id uuid)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
-SET lock_timeout TO '3s'
+SET lock_timeout TO '1s'
 AS $fn$
 DECLARE
   v_union constant uuid := 'fade0000-0000-0000-0000-000000000001';
@@ -160,10 +160,12 @@ DECLARE
   v_sub text := current_setting('request.jwt.claim.sub', true);
   v_claims text := current_setting('request.jwt.claims', true);
 BEGIN
-  -- One referral payment at a time: the budget, the limits and the identity
-  -- receipts are read and written under this lock, so two verifications in the
-  -- same second cannot both take the last of the budget.
-  PERFORM pg_advisory_xact_lock(hashtextextended('midway-referral-pay', 0));
+  -- One referral payment at a time, on the wallet row every Midway promo
+  -- payment already locks first (a separate lock deadlocked with the signup
+  -- bonus paid by the same phone verification). The budget, limits and receipts
+  -- are read after it. NOWAIT: this can run inside a friend's verification,
+  -- which must never wait on a wallet; the caller retries within its deadline.
+  PERFORM 1 FROM public.union_wallets w WHERE w.union_id = v_union FOR UPDATE NOWAIT;
   SELECT * INTO v FROM smarter_private.midway_referral_verdict(p_attribution_id);
   IF NOT FOUND THEN RETURN 'not_counted'; END IF;
   IF v.state = 'paid' THEN RETURN 'already_paid'; END IF;
@@ -173,6 +175,8 @@ BEGIN
                     AND cm.status IN ('active', 'approved')) THEN
     RETURN 'inviter_not_member';
   END IF;
+  PERFORM 1 FROM public.club_members cm
+   WHERE cm.club_id = v.club_id AND cm.user_id = v.inviter_id FOR UPDATE NOWAIT;
   v_closed := smarter_private.midway_referral_closed(v.inviter_id);
   IF v_closed IS NOT NULL THEN RETURN v_closed; END IF;
   IF public.fn_platform_frozen() IS NOT FALSE OR public.fn_entry_purchases_frozen() IS NOT FALSE THEN
@@ -222,42 +226,49 @@ BEGIN
 END
 $fn$;
 
+-- Pays, or says why not, within a deadline. Every refusal is an answer, so no
+-- caller's own work is ever lost: the players' sessions stop a statement at 8s,
+-- and a statement stopped there would take the verification with it.
+CREATE FUNCTION smarter_private.midway_referral_try(p_attribution_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $fn$
+DECLARE v_deadline timestamptz := clock_timestamp() + interval '1500 milliseconds';
+BEGIN
+  LOOP
+    BEGIN
+      RETURN smarter_private.midway_referral_pay(p_attribution_id);
+    EXCEPTION
+      WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN
+        IF clock_timestamp() >= v_deadline THEN
+          RAISE WARNING 'referral reward % is earned and waiting: %', p_attribution_id, SQLERRM;
+          RETURN 'busy';
+        END IF;
+      WHEN OTHERS THEN
+        RAISE WARNING 'referral reward % is earned and waiting: %', p_attribution_id, SQLERRM;
+        RETURN 'unavailable';
+    END;
+    PERFORM pg_sleep(0.15);
+  END LOOP;
+END
+$fn$;
+
 -- A live event about this friend happened: pay whatever it completed. It can
 -- never undo the event that called it.
 CREATE FUNCTION smarter_private.midway_referral_settle_friend(p_user_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 AS $fn$
-DECLARE v_id uuid; v_try integer;
+DECLARE v_id uuid;
 BEGIN
   IF EXISTS (SELECT 1 FROM smarter_private.midway_referral_receipts r WHERE r.referee_id = p_user_id) THEN RETURN; END IF;
-  FOR v_id IN
-    SELECT a.id FROM public.club_invite_attributions a
-      JOIN smarter_private.midway_referral_campaign c ON c.singleton AND a.claimed_at >= c.launched_at
-     WHERE a.user_id = p_user_id AND a.fresh_signup AND a.status IN ('signed_up', 'verified', 'joined')
-     ORDER BY a.claimed_at, a.id
-  LOOP
-    CONTINUE WHEN (SELECT x.state FROM smarter_private.midway_referral_verdict(v_id) x) IS DISTINCT FROM 'earned';
-    v_try := 0;
-    LOOP
-      v_try := v_try + 1;
-      BEGIN
-        IF smarter_private.midway_referral_pay(v_id) = 'paid' THEN RETURN; END IF;
-        EXIT;
-      EXCEPTION
-        WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN
-          -- The cashier lane is held by another transfer. Retry in place.
-          IF v_try >= 4 THEN
-            RAISE WARNING 'referral reward % is earned and waiting: %', v_id, SQLERRM;
-            EXIT;
-          END IF;
-          PERFORM pg_sleep(0.1 * v_try);
-        WHEN OTHERS THEN
-          RAISE WARNING 'referral reward % is earned and waiting: %', v_id, SQLERRM;
-          EXIT;
-      END;
-    END LOOP;
-  END LOOP;
+  -- One friend can carry one reward, so the first earned invite is the only try.
+  SELECT a.id INTO v_id FROM public.club_invite_attributions a
+    JOIN smarter_private.midway_referral_campaign c ON c.singleton AND a.claimed_at >= c.launched_at
+    CROSS JOIN LATERAL smarter_private.midway_referral_verdict(a.id) x
+   WHERE a.user_id = p_user_id AND a.fresh_signup AND x.state = 'earned'
+   ORDER BY a.claimed_at, a.id LIMIT 1;
+  IF v_id IS NOT NULL THEN PERFORM smarter_private.midway_referral_try(v_id); END IF;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'referral reward check for % failed: %', p_user_id, SQLERRM;
 END
@@ -346,6 +357,171 @@ BEGIN
 END;
 $function$;
 
+-- The claim can be the last step too. Body otherwise as installed.
+CREATE OR REPLACE FUNCTION public.fn_club_invite_claim(p_code text, p_device_id text DEFAULT NULL::text, p_first_clicked_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  v_uid      uuid := auth.uid();
+  v_code     text := upper(btrim(COALESCE(p_code, '')));
+  v_device   text := NULLIF(left(btrim(COALESCE(p_device_id, '')), 128), '');
+  v_clicked  timestamptz := LEAST(COALESCE(p_first_clicked_at, now()), now());
+  v_link     record;
+  v_club     record;
+  v_me       record;
+  v_existing record;
+  v_member   text;
+  v_fresh    boolean := false;
+  v_status   text := 'signed_up';
+  v_reason   text;
+  v_exempt   boolean;
+  v_inserted uuid;
+  v_late     boolean := false;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000'; END IF;
+
+  IF v_code !~ '^[A-HJ-NP-Z2-9]{7}$' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'invalid_code', 'error', 'That Invite Link Is Not Valid.');
+  END IF;
+
+  SELECT * INTO v_link FROM public.club_invite_links WHERE code = v_code;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'code', 'invalid_code', 'error', 'That Invite Link Is Not Valid.');
+  END IF;
+
+  SELECT id, club_id, slug, name, lifecycle_status INTO v_club FROM public.clubs WHERE id = v_link.club_id;
+  IF NOT FOUND OR COALESCE(v_club.lifecycle_status, 'active') <> 'active' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'club_unavailable', 'error', 'That Club Is No Longer Available.');
+  END IF;
+
+  -- The first click is client-reported: it can never predate the link itself.
+  v_clicked := GREATEST(v_clicked, v_link.created_at);
+
+  -- Attribution lasts 30 days from the first click.
+  IF v_clicked < now() - interval '30 days' THEN
+    RETURN jsonb_build_object('success', false, 'code', 'expired', 'error', 'That Invite Has Expired.');
+  END IF;
+
+  IF v_link.inviter_id = v_uid THEN
+    RETURN jsonb_build_object('success', false, 'code', 'self_referral', 'error', 'You Cannot Invite Yourself.',
+                              'club', jsonb_build_object('id', v_club.id, 'slug', v_club.slug, 'name', v_club.name));
+  END IF;
+
+  -- The join holds this same lock, so one of the two always sees the other.
+  PERFORM 1 FROM public.profiles WHERE id=v_uid FOR NO KEY UPDATE;
+  PERFORM public.fn_club_membership_lock(v_uid);
+
+  SELECT status INTO v_member FROM public.club_members WHERE club_id = v_link.club_id AND user_id = v_uid;
+
+  -- The player opened this link, and another door made them a member before
+  -- the claim arrived: the invite still decides the upline. Not a member who
+  -- opened the link after joining, and not one somebody else referred first.
+  v_late := v_member IS NOT NULL
+    AND public.fn_club_new_member_is_unplaced(v_link.club_id, v_uid)
+    AND v_clicked <= (SELECT cm.created_at + interval '5 minutes' FROM public.club_members cm
+                       WHERE cm.club_id = v_link.club_id AND cm.user_id = v_uid)
+    AND NOT EXISTS (SELECT 1 FROM public.referrals r
+                     WHERE r.referee_id = v_uid AND r.referrer_id <> v_link.inviter_id);
+
+  IF v_member IN ('active', 'approved', 'automatic') AND NOT v_late THEN
+    PERFORM public.fn_club_invite_emit_joined(v_link.club_id,v_uid);
+    RETURN jsonb_build_object('success', true, 'status', 'already_member',
+      'club', jsonb_build_object('id', v_club.id, 'club_id', v_club.club_id, 'slug', v_club.slug, 'name', v_club.name),
+      'join_path', '/hub/club-arena/clubs/' || COALESCE(v_club.slug, v_club.id::text));
+  END IF;
+
+  -- First link wins, per club, for 30 days. An attribution that never reached
+  -- the join inside its window has lapsed and gives way to the new link.
+  DELETE FROM public.club_invite_attributions
+   WHERE user_id = v_uid AND club_id = v_link.club_id
+     AND status IN ('signed_up', 'verified')
+     AND claimed_at <= now() - interval '30 days';
+  SELECT * INTO v_existing FROM public.club_invite_attributions
+   WHERE user_id = v_uid AND club_id = v_link.club_id;
+  IF FOUND THEN
+    PERFORM public.fn_club_invite_emit_joined(v_link.club_id,v_uid);
+    RETURN jsonb_build_object('success', true, 'status', v_existing.status, 'first_wins', v_existing.code IS DISTINCT FROM v_code,
+      'club', jsonb_build_object('id', v_club.id, 'club_id', v_club.club_id, 'slug', v_club.slug, 'name', v_club.name),
+      'join_path', public.fn_club_invite_join_path(v_existing.club_id, v_existing.inviter_id, v_existing.code));
+  END IF;
+
+  SELECT id, COALESCE(NULLIF(btrim(alias), ''), username) AS username, created_at, phone_verified, referred_by INTO v_me FROM public.profiles WHERE id = v_uid;
+
+  -- A FRESH signup is an account created after the link was first opened
+  -- (an hour of slack for clock skew). Only a fresh signup earns the inviter
+  -- platform referral credit; an existing account joining through a link is
+  -- still placed in the inviter's downline when it joins.
+  v_fresh := v_me.created_at IS NOT NULL
+         AND v_me.created_at >= v_clicked - interval '1 hour'
+         AND v_me.created_at >= v_link.created_at;
+
+  v_exempt := public.fn_club_invite_is_exempt(v_uid) OR public.fn_club_invite_is_exempt(v_link.inviter_id);
+  IF NOT v_exempt AND v_device IS NOT NULL AND v_device = v_link.inviter_device_id THEN
+    v_status := 'blocked';
+    v_reason := 'same_device';
+  END IF;
+
+  INSERT INTO public.club_invite_attributions
+    (code, club_id, inviter_id, user_id, status, block_reason, fresh_signup, first_clicked_at, device_id)
+  VALUES
+    (v_code, v_link.club_id, v_link.inviter_id, v_uid, v_status, v_reason, v_fresh, v_clicked, v_device)
+  ON CONFLICT (user_id, club_id) DO NOTHING
+  RETURNING id INTO v_inserted;
+
+  -- A concurrent claim won the row: answer with ITS attribution and credit
+  -- nobody from this call, so attribution and referral can never split.
+  IF v_inserted IS NULL THEN
+    SELECT * INTO v_existing FROM public.club_invite_attributions
+     WHERE user_id = v_uid AND club_id = v_link.club_id;
+    PERFORM public.fn_club_invite_emit_joined(v_link.club_id,v_uid);
+    RETURN jsonb_build_object('success', true, 'status', v_existing.status, 'first_wins', v_existing.code IS DISTINCT FROM v_code,
+      'club', jsonb_build_object('id', v_club.id, 'club_id', v_club.club_id, 'slug', v_club.slug, 'name', v_club.name),
+      'join_path', public.fn_club_invite_join_path(v_existing.club_id, v_existing.inviter_id, v_existing.code));
+  END IF;
+
+  IF v_status <> 'blocked' AND v_fresh THEN
+    INSERT INTO public.referrals (referrer_id, referee_id, referral_code_used, status)
+    VALUES (v_link.inviter_id, v_uid,
+            COALESCE((SELECT player_number FROM public.profiles WHERE id = v_link.inviter_id), v_code),
+            'pending')
+    ON CONFLICT (referee_id) DO NOTHING;
+
+    UPDATE public.profiles SET referred_by = v_link.inviter_id
+     WHERE id = v_uid AND referred_by IS NULL
+       AND EXISTS (SELECT 1 FROM public.referrals r WHERE r.referee_id = v_uid AND r.referrer_id = v_link.inviter_id);
+  END IF;
+
+  -- Already verified (an existing account, or verification raced the claim).
+  IF v_status <> 'blocked' AND v_me.phone_verified IS TRUE THEN
+    PERFORM public.fn_club_invite_mark_verified(v_uid);
+  END IF;
+
+  IF v_late THEN
+    PERFORM public.fn_redeem_club_invite_code(v_link.club_id, v_uid, v_link.inviter_id::text);
+  END IF;
+
+  SELECT status INTO v_status FROM public.club_invite_attributions WHERE user_id = v_uid AND club_id = v_link.club_id;
+
+  -- The claim may arrive after automatic membership. A completed attribution
+  -- alone does not prove that its joined notification was ever recorded.
+  PERFORM public.fn_club_invite_emit_joined(v_link.club_id,v_uid);
+
+  -- A friend who verified and opened the app before this claim landed has
+  -- nothing left to do, so the claim is the event that completes the referral.
+  PERFORM smarter_private.midway_referral_settle_friend(v_uid);
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'status', v_status,
+    'fresh_signup', v_fresh,
+    'club', jsonb_build_object('id', v_club.id, 'club_id', v_club.club_id, 'slug', v_club.slug, 'name', v_club.name),
+    'join_path', public.fn_club_invite_join_path(v_link.club_id, v_link.inviter_id, v_code)
+  );
+END $function$;
+
 -- Same contract as before (NULL reads, an id claims), now through the shared
 -- verdict and the shared payment.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_referral(p_club_id uuid, p_attribution_id uuid DEFAULT NULL)
@@ -374,10 +550,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM smarter_private.midway_referral_receipts r WHERE r.attribution_id = p_attribution_id) THEN
     RETURN jsonb_build_object('offered', true, 'paid', true, 'replayed', true);
   END IF;
-  v_result := smarter_private.midway_referral_pay(p_attribution_id);
+  v_result := smarter_private.midway_referral_try(p_attribution_id);
   -- 'already_paid': the friend's own event landed while this call waited.
   IF v_result IN ('paid', 'already_paid') THEN
-    RETURN jsonb_build_object('offered', true, 'paid', true, 'replayed', v_result = 'already_paid');
+    RETURN jsonb_build_object('offered', true, 'paid', true, 'replayed', v_result = 'already_paid',
+      'amount', (SELECT r.amount FROM smarter_private.midway_referral_receipts r WHERE r.attribution_id = p_attribution_id));
   END IF;
   RETURN jsonb_build_object('offered', true, 'paid', false, 'reason', v_result);
 END
@@ -419,9 +596,18 @@ BEGIN
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
            'id', j.id, 'name', COALESCE(public.fn_player_display_name(j.user_id), 'New Player'),
-           'state', j.state, 'reason', j.reason) ORDER BY j.claimed_at DESC), '[]'::jsonb),
-         (array_agg(j.id ORDER BY j.claimed_at) FILTER (WHERE j.state = 'earned'))[1]
-    INTO v_friends, v_claim FROM judged j;
+           'state', j.state, 'reason', j.reason) ORDER BY j.claimed_at DESC), '[]'::jsonb)
+    INTO v_friends FROM judged j;
+  -- The oldest earned reward, wherever it sits: 25 newer invites must not hide it.
+  IF v_closed IS NULL THEN
+    SELECT a.id INTO v_claim FROM public.club_invite_attributions a
+      JOIN public.profiles p ON p.id = a.user_id AND p.phone_verified
+      CROSS JOIN LATERAL smarter_private.midway_referral_verdict(a.id) x
+     WHERE a.club_id = p_club_id AND a.inviter_id = v_actor AND a.claimed_at >= v_set.launched_at
+       AND a.fresh_signup AND x.state = 'earned'
+       AND NOT EXISTS (SELECT 1 FROM smarter_private.midway_referral_receipts r WHERE r.attribution_id = a.id)
+     ORDER BY a.claimed_at, a.id LIMIT 1;
+  END IF;
 
   RETURN jsonb_build_object(
     'offered', v_closed IS NULL OR v_closed = 'monthly_limit',
@@ -431,7 +617,7 @@ BEGIN
     'monthly_limit', v_set.inviter_monthly_limit,
     'paid_this_month', (SELECT count(*) FROM smarter_private.midway_referral_receipts r
                          WHERE r.inviter_id = v_actor AND r.paid_at >= date_trunc('month', now(), 'America/Chicago')),
-    'claim', CASE WHEN v_closed IS NULL THEN v_claim END,
+    'claim', v_claim,
     'friends', v_friends);
 END
 $fn$;
@@ -557,6 +743,7 @@ $fn$;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_verdict(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_closed(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.midway_referral_try(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_on_verified() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_referral(uuid, uuid), public.fn_ca_promo_referral_status(uuid),
@@ -582,6 +769,31 @@ END $probe$;
 DO $probe$
 BEGIN
   IF smarter_private.midway_referral_pay(gen_random_uuid()) <> 'not_counted' THEN RAISE EXCEPTION 'An Unknown Referral Was Payable'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.midway_referral_try
+DO $probe$
+BEGIN
+  IF smarter_private.midway_referral_try(gen_random_uuid()) <> 'not_counted' THEN RAISE EXCEPTION 'An Unknown Referral Was Tried'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_invite_claim
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  BEGIN
+    PERFORM public.fn_club_invite_claim('ABCDEFG', NULL, NULL);
+    RAISE EXCEPTION 'Signed Out Claim Succeeded';
+  EXCEPTION WHEN invalid_authorization_specification THEN
+    IF SQLERRM <> 'Authentication required' THEN RAISE; END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

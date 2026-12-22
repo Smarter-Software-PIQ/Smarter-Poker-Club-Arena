@@ -17,6 +17,7 @@ import { withClubContext } from '../../utils/clubScopedPath';
 import { applyClubScope } from '../../utils/clubScope';
 import { BANKROLL_CHALLENGE } from '../../config/bankrollChallengeRules';
 import {
+  claimNotice,
   readClubPromoReady,
   readyOffers,
   recordOfferTap,
@@ -124,15 +125,14 @@ export default function ClubPromotions({
         p_club_id: clubId,
         p_attribution_id: id,
       });
-      if (result.error || result.data?.paid !== true) throw new Error('Unconfirmed');
-      setNotice(
-        result.data.replayed
-          ? 'Reward Already Paid'
-          : `${chips(data?.ready?.referral?.amount ?? 0)} Chips Added To Your Club Wallet`
-      );
-      masterBus.emit('BALANCE_UPDATED', { source: 'club_referral', clubId, userId });
+      if (result.error) throw result.error;
+      const answer = claimNotice(result.data);
+      setNotice(answer.words);
+      if (answer.paid) {
+        masterBus.emit('BALANCE_UPDATED', { source: 'club_referral', clubId, userId });
+      }
     } catch {
-      setNotice('Credit Unconfirmed. Check Your Wallet And Your Invites Below.');
+      setNotice(claimNotice(null).words);
     } finally {
       await reload();
       busy.current = false;
