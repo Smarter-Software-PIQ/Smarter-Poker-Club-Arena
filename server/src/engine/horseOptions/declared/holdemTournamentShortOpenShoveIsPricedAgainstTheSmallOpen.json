@@ -8,19 +8,19 @@
     "receipts": [
       {
         "key": "holdem_tournament_first_in_shove_v_open_unpriced_seen",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInShovePricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
         "note": "the shove was not compared with the small open: a declared reason of FIRST_IN_WHY_NOT; the shove stood exactly; occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_first_in_shove_v_open_kept_seen",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInShovePricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
         "note": "the shove was compared with the small open and stood exactly; occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_first_in_shove_became_the_open",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInShovePricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
         "note": "the small open was worth more than the shove beyond the error of both prices and the decision became the 2.2 bb raise: fires exactly on every changed decision",
         "since": "Hold'em Strategy"
       }
@@ -125,5 +125,23 @@
   "referenceDecisionSources": {
     "src/engine/HorseHoldemFirstInShortStackPrice.ts": "the default-off first-in price of fold, small open and shove for a short stack (PLO lead-24 firstin24, 2026-12-22, holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen and holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen): from really played actions, chips or exact prize value",
     "src/engine/HorseHoldemFirstInShortStackPrice.data.ts": "the generated table of that price (hands dealt Dec 14-21 2026; fit in server/scripts/holdem-first-in-short-stack-fit)"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemFirstInShortStackPrice.data.ts": {
+      "options": [
+        "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+        "holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen"
+      ],
+      "whose": "horses",
+      "measures": "luck-adjusted chips, and the outcome shares, of Horses' first-in small opens and shoves at 5-26 bb effective in no-limit hold'em tournaments (three or more dealt, ante in play) against everybody behind them, by hand class, seat, depth and cover; errors clustered by player",
+      "fitWindow": {
+        "from": "2026-12-14",
+        "to": "2026-12-21",
+        "recorded": "its generated header: hands dealt 2026-12-14 .. 2026-12-21 (Chicago), 87,306 opens and 64,186 shoves"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "the acting player is a Horse in every row; 1.3% of the rows had a person still to act behind",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"]
+    }
   }
 }

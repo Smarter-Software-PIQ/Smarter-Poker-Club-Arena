@@ -8,19 +8,19 @@
     "receipts": [
       {
         "key": "holdem_tournament_first_in_fold_v_open_unpriced_seen",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInFoldPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
         "note": "the fold was not compared with the small open: a declared reason of FIRST_IN_WHY_NOT; the fold stood exactly; occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_first_in_fold_v_open_kept_seen",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInFoldPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
         "note": "the fold was compared with the small open and stood exactly; occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_first_in_fold_became_the_open",
-        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "consumer": "HorseLogic.firstInFoldPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
         "note": "the small open was worth more than the fold beyond the error of its price and the decision became the 2.2 bb raise: fires exactly on every changed decision",
         "since": "Hold'em Strategy"
       }

@@ -4683,22 +4683,18 @@ export function firstInShortStackRead(
     raise,
   };
 }
-const FIRST_IN_SHOVE_OPTION = 'holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen';
-const FIRST_IN_FOLD_OPTION = 'holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen';
 /**
  * The two options' sites on the finished preflop answer, around shortfix24's: a shove becomes the small open first, then a
  * remaining shove may fold (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost), then a fold, whoever made it,
  * may become the small open. Off, or anything else: the same object.
  */
-function firstInPricedAgainstTheOpen(
+function firstInShovePricedAgainstTheOpen(
   decision: HorseDecision,
-  against: 'shove' | 'fold',
   player: SeatPlayer,
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseDecision {
-  if (opts[against === 'shove' ? FIRST_IN_SHOVE_OPTION : FIRST_IN_FOLD_OPTION] !== true)
-    return decision;
+  if (opts.holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen !== true) return decision;
   if (gs.stage !== 'preflop') return decision;
   const read = (firstInShortStackLast ??= firstInShortStackRead(gs, player));
   if (!read) return decision;
@@ -4708,40 +4704,50 @@ function firstInPricedAgainstTheOpen(
       read.spot !== null &&
       Number.isFinite(decision.amount) &&
       (decision.amount as number) >= FIRST_IN_SHOVE_SHARE * read.spot.effectiveBB * gs.bigBlind);
-  if (against === 'shove' ? !shoves || openJamMadeForAHead() : decision.action !== 'fold')
-    return decision;
-  const why = against === 'shove' ? read.notAgainstShove : read.notAgainstFold;
-  const seen = telemetryOn(opts);
-  if (why !== null || !read.prices || !read.raise) {
-    if (seen)
-      noteFire(
-        against === 'shove'
-          ? 'holdem_tournament_first_in_shove_v_open_unpriced_seen'
-          : 'holdem_tournament_first_in_fold_v_open_unpriced_seen'
-      );
+  if (!shoves || openJamMadeForAHead()) return decision;
+  if (read.notAgainstShove !== null || !read.prices || !read.raise) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_v_open_unpriced_seen');
     return decision;
   }
-  const opens =
-    against === 'shove' ? firstInOpenBeatsShove(read.prices) : firstInOpenBeatsFold(read.prices);
-  if (!opens) {
-    if (seen)
-      noteFire(
-        against === 'shove'
-          ? 'holdem_tournament_first_in_shove_v_open_kept_seen'
-          : 'holdem_tournament_first_in_fold_v_open_kept_seen'
-      );
+  if (!firstInOpenBeatsShove(read.prices)) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_shove_v_open_kept_seen');
     return decision;
   }
   const raise: HorseDecision = { ...read.raise, thinkTime: decision.thinkTime };
-  if (seen) {
-    const receipt =
-      against === 'shove'
-        ? 'holdem_tournament_first_in_shove_became_the_open'
-        : 'holdem_tournament_first_in_fold_became_the_open';
-    noteFire(receipt);
+  if (telemetryOn(opts)) {
+    noteFire('holdem_tournament_first_in_shove_became_the_open');
     noteDecisionRuleReceipt(
-      receipt,
+      'holdem_tournament_first_in_shove_became_the_open',
       { action: decision.action, amount: decision.amount ?? null },
+      { action: raise.action, amount: raise.amount ?? null }
+    );
+  }
+  return raise;
+}
+function firstInFoldPricedAgainstTheOpen(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen !== true) return decision;
+  if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
+  const read = (firstInShortStackLast ??= firstInShortStackRead(gs, player));
+  if (!read) return decision;
+  if (read.notAgainstFold !== null || !read.prices || !read.raise) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_fold_v_open_unpriced_seen');
+    return decision;
+  }
+  if (!firstInOpenBeatsFold(read.prices)) {
+    if (telemetryOn(opts)) noteFire('holdem_tournament_first_in_fold_v_open_kept_seen');
+    return decision;
+  }
+  const raise: HorseDecision = { ...read.raise, thinkTime: decision.thinkTime };
+  if (telemetryOn(opts)) {
+    noteFire('holdem_tournament_first_in_fold_became_the_open');
+    noteDecisionRuleReceipt(
+      'holdem_tournament_first_in_fold_became_the_open',
+      { action: 'fold', amount: null },
       { action: raise.action, amount: raise.amount ?? null }
     );
   }
@@ -31487,13 +31493,12 @@ export class HorseLogic {
       // holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost (default OFF) reads the finished answer, after both
       // holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen before it and
       // holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen after it (both default OFF): fold, open and shove all priced
-      const d = firstInPricedAgainstTheOpen(
+      const d = firstInFoldPricedAgainstTheOpen(
         shortOpenJamPricedOnPrize(
-          firstInPricedAgainstTheOpen(
+          firstInShovePricedAgainstTheOpen(
             allInPrizeFinal(
               prizePricedFinal(this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts))
             ),
-            'shove',
             player,
             gs,
             opts
@@ -31502,7 +31507,6 @@ export class HorseLogic {
           gs,
           opts
         ),
-        'fold',
         player,
         gs,
         opts
