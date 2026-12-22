@@ -53,6 +53,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -1562,7 +1563,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
           const busy = Boolean(muteTarget && mutingTypeKey === muteTarget.key);
           const deletingThis = deletingIds.has(actionSheetNotif.id);
-          return (
+          return renderAboveTheFooter(
             <div
               ref={actionSheetTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1723,7 +1724,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             (t) => !mutedTypeKeys.has(t.key)
           );
           const managerBusy = mutingTypeKey !== null;
-          return (
+          return renderAboveTheFooter(
             <div
               ref={mutedManagerTrapRef}
               className="ca-notif__sheetBackdrop"
@@ -1810,6 +1811,25 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           );
         })()}
     </div>
+  );
+}
+
+/**
+ * THE SHEETS PAINT ABOVE THE FOOTER (2026-12-22). Post-deploy run 51149069106:
+ * on the live page the Poker Arena bottom nav took the click meant for the
+ * Turned Off sheet's "Turn On" button. AppLayout's `.casinoStage` is
+ * `isolation: isolate` and lifts every page only to `z-index: 1`, so a fixed
+ * sheet rendered inside the page could never rise above the nav's 1000,
+ * whatever its own z-index said. Both sheets now render into <body> (the same
+ * cure as the first-run welcome modal), inside a layer that carries the page's
+ * classes so their styles still apply. Pinned by
+ * tests/unit/notificationSheetsClearTheFooter.test.ts.
+ */
+function renderAboveTheFooter(sheet: React.ReactElement) {
+  if (typeof document === 'undefined') return sheet;
+  return createPortal(
+    <div className="ca-notif ca-notif--layer arena-workspace">{sheet}</div>,
+    document.body
   );
 }
 
