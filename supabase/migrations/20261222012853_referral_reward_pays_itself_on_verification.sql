@@ -744,6 +744,11 @@ REVOKE ALL ON FUNCTION smarter_private.midway_referral_pay(uuid) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_try(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_on_verified() FROM PUBLIC, anon, authenticated, service_role;
+-- The two replaced bodies keep the grants they had.
+REVOKE ALL ON FUNCTION public.ca_record_device_sighting(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ca_record_device_sighting(text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_club_invite_claim(text, text, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_invite_claim(text, text, timestamptz) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_referral(uuid, uuid), public.fn_ca_promo_referral_status(uuid),
   public.fn_club_promo_ready(uuid), public.fn_club_promo_offer_tap(uuid, text),
   public.fn_ca_promo_referral_owner(jsonb) FROM PUBLIC, anon;
