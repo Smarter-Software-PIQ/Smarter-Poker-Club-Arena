@@ -340,6 +340,7 @@ REVOKE ALL ON FUNCTION smarter_private.referral_settle_if_waiting(uuid) FROM PUB
 REVOKE ALL ON FUNCTION public.fn_settle_signup_referral(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_settle_signup_referral(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_club_invite_mark_verified(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.trg_club_invite_phone_verified() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION smarter_private.midway_referral_settle_friend(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE INSERT, UPDATE, DELETE ON public.referrals FROM anon, authenticated;
 
