@@ -152,6 +152,8 @@ const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_below_min_cashout: 'Amount Is Below This Club Minimum Cash Out.',
   cashier_cooldown_active:
     'Cash Out Cooldown Is Active. Please Wait Before Requesting Another Cash Out.',
+  cashier_max_cashout_exceeded: 'Amount Exceeds This Club Maximum Cash Out Per Request.',
+  cashier_daily_cashout_cap_exceeded: 'Amount Exceeds This Club 24-Hour Cash Out Limit.',
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
   cashier_request_already_terminal: 'That Cashout Was Already Decided.',
@@ -203,6 +205,24 @@ function definitiveCashoutRefusal(
     const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
     const iso = timestampValue(rawDetail) ? rawDetail : null;
     return new CashoutRefusedError(formatCooldownActiveMessage(iso), code, token, context);
+  }
+  if (code === '23514' && token === 'cashier_max_cashout_exceeded') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const parsedMax = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    const msg =
+      parsedMax !== null && Number.isFinite(parsedMax) && parsedMax > 0
+        ? `Maximum Cash Out Per Request Is ${formatWalletChips(parsedMax)} Chips.`
+        : CASHOUT_DEFINITIVE_23514.cashier_max_cashout_exceeded;
+    return new CashoutRefusedError(msg, code, token, context);
+  }
+  if (code === '23514' && token === 'cashier_daily_cashout_cap_exceeded') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const parsedRem = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    const msg =
+      parsedRem !== null && Number.isFinite(parsedRem) && parsedRem >= 0
+        ? `Daily Cash Out Limit Reached. Remaining 24-Hour Allowance: ${formatWalletChips(parsedRem)} Chips.`
+        : CASHOUT_DEFINITIVE_23514.cashier_daily_cashout_cap_exceeded;
+    return new CashoutRefusedError(msg, code, token, context);
   }
   const words =
     code === '23514'

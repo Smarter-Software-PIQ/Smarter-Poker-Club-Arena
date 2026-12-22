@@ -92,7 +92,9 @@ describe('a join reads the recorded referral before the owner fallback', () => {
       expect(MIG, door).toMatch(new RegExp(`\\(\\d+, 'public\\.${door}\\(`));
     }
     expect(MIG).toContain('COALESCE(public.fn_club_recorded_upline(p_club_id, v_uid), v_owner)');
-    expect(MIG).toContain('COALESCE(public.fn_club_recorded_upline(v_kings, p_user_id), v_kingfish)');
+    expect(MIG).toContain(
+      'COALESCE(public.fn_club_recorded_upline(v_kings, p_user_id), v_kingfish)'
+    );
     expect(MIG).toContain('COALESCE(public.fn_club_recorded_upline(v_kings, p_user_id), v_owner)');
   });
 
@@ -120,7 +122,10 @@ describe('a join reads the recorded referral before the owner fallback', () => {
       fn_sp_grant_promo_signup_chips: ['remember_club_referral('],
       fn_redeem_club_invite_code: ['remember_club_referral('],
       tr_referral_recorded_settles_referral: ['remember_club_referral('],
-      fn_club_invite_mark_verified: ['remove_blocked_invite_placement(', 'fn_club_membership_lock('],
+      fn_club_invite_mark_verified: [
+        'remove_blocked_invite_placement(',
+        'fn_club_membership_lock(',
+      ],
     };
     const changed = readdirSync(DIR).filter((f) => /^\d{14}_.*\.sql$/.test(f) && f > introduction);
     for (const file of changed) {
@@ -139,7 +144,52 @@ describe('a join reads the recorded referral before the owner fallback', () => {
     expect(violations(door('fn_join_club_membership_impl', 'v_owner'))).toHaveLength(1);
     expect(violations(door('fn_some_new_promo_door', 'v_owner'))).toHaveLength(1);
     expect(
-      violations(door('fn_some_new_promo_door', 'COALESCE(public.fn_club_recorded_upline(c,p), v_owner)'))
+      violations(
+        door('fn_some_new_promo_door', 'COALESCE(public.fn_club_recorded_upline(c,p), v_owner)')
+      )
     ).toEqual([]);
+  });
+
+  it('reads the referrer saved on the account at signup when nothing later recorded one', () => {
+    // 2026-12-22: Mighty0521 and ARCHIKNOCK had one saved and landed under the owner.
+    const newest = readdirSync(DIR)
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      .sort()
+      .map((f) => readFileSync(resolve(DIR, f), 'utf8'))
+      .filter((s) => /FUNCTION smarter_private\.club_placement_referrer\(/.test(strip(s)))
+      .pop() as string;
+    const placement = [...newest.matchAll(FUNCTION)].find(
+      (m) => m[1] === 'club_placement_referrer'
+    )?.[3];
+    for (const source of [
+      'public.club_invite_attributions',
+      'public.referrals',
+      'p.referred_by',
+      'smarter_private.signup_record_referrer(p_user)',
+    ])
+      expect(placement).toContain(source);
+    expect(
+      readFileSync(resolve(process.cwd(), 'scripts/ci/test-recorded-referral-placement.py'), 'utf8')
+    ).toContain('20261222073807_a_join_reads_the_referrer_saved_at_signup.sql');
+  });
+
+  it('a claim arriving after the join still records the invite', () => {
+    // 2026-12-22: J3TheGoat's invite count never included Ciara223. The join had
+    // placed her from his referral, and the late claim answered already_member.
+    const newest = readdirSync(DIR)
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      .sort()
+      .map((f) => strip(readFileSync(resolve(DIR, f), 'utf8')))
+      .filter((s) => /CREATE OR REPLACE FUNCTION public\.fn_club_invite_claim\(/.test(s))
+      .pop() as string;
+    const claim = newest.split('FUNCTION public.fn_club_invite_claim(')[1].split('$function$')[1];
+    expect(claim).toMatch(
+      /v_late := v_member IS NOT NULL\s+AND \(public\.fn_club_new_member_is_unplaced\(v_link\.club_id, v_uid\)\s+OR EXISTS/
+    );
+    expect(claim).toContain('rp.referrer_id = v_link.inviter_id');
+    expect(claim).toContain('smarter_private.remove_blocked_invite_placement(');
+    expect(
+      readFileSync(resolve(process.cwd(), 'scripts/ci/test-recorded-referral-placement.py'), 'utf8')
+    ).toContain('20261222150448_a_late_invite_claim_still_records_the_invite.sql');
   });
 });

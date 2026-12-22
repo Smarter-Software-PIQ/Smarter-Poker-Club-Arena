@@ -334,6 +334,21 @@ function metaOf(file) {
   }
 }
 /**
+ * Which opponent memory the replays of a root decided from, off their own header lines (meta.memoryArm,
+ * server/src/benchmark/ReplayMemoryArm.ts; replayaudit24, 2026-12-21). Until that date every replay gave every Horse one
+ * pooled memory and no output said so; an output that does not name its arm is 'unrecorded', never assumed live-like.
+ */
+export function memoryArmOf(metas) {
+  const arms = [...new Set(metas.map((m) => m?.memoryArm ?? 'unrecorded'))];
+  const memoryArm = arms.length === 1 ? arms[0] : 'mixed';
+  const memoryText =
+    memoryArm === 'per-horse'
+      ? "opponent memory per-horse (each decision reads the deciding Horse's own view, as live)"
+      : `opponent memory ${memoryArm.toUpperCase()} (${arms.join(', ')}): NOT the memory a live Horse holds, so read no option that reads its opponents from these numbers`;
+  return { memoryArm, memoryText };
+}
+
+/**
  * Which bet-read record the replays of a root read, in words for the page. A live engine worker holds only the 72
  * hours before its last boot; a replay run with --betread-boots restarts the record at every boot (meta.betReadBoots),
  * one without it reads every hand since the history began. Every replay of the root must agree, or it says so.
@@ -344,24 +359,29 @@ export function replayRecordOf(root, optionNames = []) {
       .map((o) => join(root, `opt-${o}`, 'replay/out/people-onoff.jsonl'))
       .filter((f) => existsSync(f))
   );
-  const boots = files.map((f) => metaOf(f)?.betReadBoots ?? null);
+  const metas = files.map((f) => metaOf(f));
+  const boots = metas.map((m) => m?.betReadBoots ?? null);
   if (!boots.length || boots[0] === undefined)
-    return { kind: 'unknown', text: 'unknown (no replay output found)' };
+    return { kind: 'unknown', memoryArm: 'unrecorded', text: 'unknown (no replay output found)' };
+  const { memoryArm, memoryText } = memoryArmOf(metas);
   const withBoots = boots.filter((b) => Number(b) > 0).length;
   if (withBoots === boots.length)
     return {
       kind: 'boots',
       boots: boots[0],
-      text: `the live record: restarted at each of ${boots[0]} engine boots from the 72 hours before it (${boots.length} replay outputs, all the same)`,
+      memoryArm,
+      text: `${memoryText}; the live record: restarted at each of ${boots[0]} engine boots from the 72 hours before it (${boots.length} replay outputs, all the same)`,
     };
   if (withBoots === 0)
     return {
       kind: 'long',
-      text: `the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such`,
+      memoryArm,
+      text: `${memoryText}; the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such`,
     };
   return {
     kind: 'mixed',
-    text: `MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result`,
+    memoryArm,
+    text: `${memoryText}; MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result`,
   };
 }
 

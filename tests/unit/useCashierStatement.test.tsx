@@ -733,6 +733,11 @@ describe('ranges and filters', () => {
   it('refuses a custom range that is reversed or longer than 92 days', () => {
     expect(customStatementRange('2026-09-20', '2026-09-01')).toEqual({ problem: 'order' });
     expect(customStatementRange('2026-01-01', '2026-09-01')).toEqual({ problem: 'span' });
+    // 92 accounting days hold 25 hours on one of them across the November change.
+    expect(customStatementRange('2026-09-01', '2026-12-01')).toHaveProperty('range');
+    expect(customStatementRange('2026-09-01', '2026-12-02')).toEqual({ problem: 'span' });
+    expect(customStatementRange('2026-01-15', '2026-04-16')).toHaveProperty('range');
+    expect(customStatementRange('2026-01-15', '2026-04-17')).toEqual({ problem: 'span' });
     expect(customStatementRange('', '2026-09-01')).toEqual({ problem: 'missing' });
     expect('range' in customStatementRange('2026-06-22', '2026-09-21')).toBe(true);
   });

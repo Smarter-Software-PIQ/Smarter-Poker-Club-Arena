@@ -18,6 +18,7 @@ import {
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -119,6 +120,7 @@ interface BBJPool {
 }
 
 export default function UnionGamesPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
 
   const { user } = useAuthUser();

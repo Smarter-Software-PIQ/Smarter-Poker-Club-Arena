@@ -105,6 +105,7 @@ import {
   optionSwitchUnknownNames,
   optionSwitchStatesOf,
 } from '../engine/HorseOptionSwitch.js';
+import { REPLAY_MEMORY_ARMS, type ReplayMemoryArm } from './ReplayMemoryArm.js';
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export const STREETS: readonly Street[] = ['preflop', 'flop', 'turn', 'river'];
@@ -921,6 +922,9 @@ export interface ReplayArmMeta {
 }
 export interface ReplayMeta {
   arms: Record<string, ReplayArmMeta>;
+  /** Which opponent memory every arm decided from, as the harness's own header states it (ReplayMemoryArm.ts, 2026-12-21);
+   *  'unrecorded' when it does not. Copied into the Replay row: a verdict says what it rests on. */
+  memoryArm: ReplayMemoryArm | 'unrecorded';
 }
 /**
  * A node the harness REFUSED to replay, with its reason (2026-12-10): the line carries the node and `refused` and no
@@ -941,7 +945,7 @@ export interface ReplayFile {
 export function parseReplayFile(text: string): ReplayFile {
   const rows: ReplayRow[] = [];
   const refused: ReplayRefusedNode[] = [];
-  const meta: ReplayMeta = { arms: {} };
+  const meta: ReplayMeta = { arms: {}, memoryArm: 'unrecorded' };
   text.split('\n').forEach((line, i) => {
     if (!line.trim()) return;
     const o = JSON.parse(line) as Partial<ReplayRow> & {
@@ -953,6 +957,10 @@ export function parseReplayFile(text: string): ReplayFile {
       if (!arms || typeof arms !== 'object' || Array.isArray(arms))
         throw new Error(`replay line ${i + 1}: a meta line needs arms`);
       for (const [arm, m] of Object.entries(arms)) meta.arms[arm] = { ...meta.arms[arm], ...m };
+      const stated =
+        (o.meta as { memory?: { arm?: unknown } | null }).memory?.arm ?? o.meta?.memoryArm;
+      if ((REPLAY_MEMORY_ARMS as readonly unknown[]).includes(stated))
+        meta.memoryArm = stated as ReplayMemoryArm;
       return;
     }
     if (o.refused !== undefined) {
@@ -1816,7 +1824,7 @@ export function parseReplayBarRows(markdown: string): {
 export function replayBarRows(
   report: ReplayReport,
   arm: string,
-  o: { set: string; scorer: string }
+  o: { set: string; scorer: string; memory?: ReplayMeta['memoryArm'] }
 ): string[] {
   if (report.equalClass) throw new Error(`replay row: ${EQUAL_CLASS_REFUSAL}`);
   if (!o.set.trim() || /[;\n]/.test(o.set))
@@ -1826,7 +1834,7 @@ export function replayBarRows(
   const lines = report.sources.map((s) => {
     const a = s.arms.find((x) => x.arm === arm);
     if (!a) throw new Error(`replay row: arm ${arm} is absent from source ${s.source}`);
-    return `${REPLAY_BAR_ROW_PREFIX}fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; set ${o.set.trim()}; scorer ${o.scorer}; source ${s.source} ${s.method}${a.resizeJudged ? ` size-aware; resizeJudged ${a.resizeJudged}` : ''}; arm ${arm} vs ${report.base}; replayed ${s.replayed} of ${s.audited}`;
+    return `${REPLAY_BAR_ROW_PREFIX}fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; set ${o.set.trim()}; scorer ${o.scorer}; source ${s.source} ${s.method}${a.resizeJudged ? ` size-aware; resizeJudged ${a.resizeJudged}` : ''}; arm ${arm} vs ${report.base}; replayed ${s.replayed} of ${s.audited}${o.memory ? `; memory ${o.memory}` : ''}`;
   });
   for (const line of lines)
     if (parseReplayBarRows(line).rows.length !== 1)

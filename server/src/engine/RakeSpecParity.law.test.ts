@@ -70,14 +70,23 @@ import {
 //
 // 2026-09-02: 24f571834759564ce7929c33e50bb983, the value production returned
 //   from `select public.fn_rake_spec_checksum()` when this law was written.
-// 2026-09-14: the spec changed - short_handed_cap_factor 0.67 -> 0.75 and the
-//   new short_handed_min_seats rule (Dan: the three-handed reduction is
-//   nine-max only) - so the canonical text gained a key and the hash moved.
-//   MIGRATION points at the file that rebuilt the mirror, because that is the
-//   file carrying today's c_expected and today's canonical format strings.
+// 2026-12-21: Dan ruled that only heads-up (2 dealt) receives a rake discount;
+//   everything other than heads-up (3+ dealt, at every table size including
+//   9-max) pays full rake (short_handed_cap_factor 0.75 -> 1.00).
+//   MIGRATION carries today's c_expected; CANONICAL_MIGRATION carries
+//   fn_rake_spec_canonical()'s format strings (unchanged since 2026-09-14).
 // ─────────────────────────────────────────────────────────────────────────────
-const EXPECTED_CHECKSUM = 'f9cfc362daedd898780b84f20be3e4e4';
+const EXPECTED_CHECKSUM = 'f840f289eb710c0bf06bebf6eaabc237';
 const MIGRATION = join(
+  __dirname,
+  '..',
+  '..',
+  '..',
+  'supabase',
+  'migrations',
+  '20261222020017_only_heads_up_gets_rake_discount.sql'
+);
+const CANONICAL_MIGRATION = join(
   __dirname,
   '..',
   '..',
@@ -451,20 +460,22 @@ describe('LAW: one rake spec - calculateRake == fn_effective_rake over 500 cases
   it('the known answers the migration asserts hold on this side too', () => {
     // 1/2 is 10% with a 5.00 cap; the pot is 100 and the flop came.
     expect(engineRake(1, 2, 100, 2, true, undefined, 6)).toBe(2.5); // HU 5%, half cap, ungated
-    expect(engineRake(1, 2, 100, 3, true, undefined, 9)).toBe(3.75); // 3-dealt on 9-max, 75%
+    expect(engineRake(1, 2, 100, 2, true, undefined, 9)).toBe(2.5); // HU 5%, half cap on 9-max
+    expect(engineRake(1, 2, 100, 3, true, undefined, 9)).toBe(5); // 3-dealt on 9-max, FULL
     expect(engineRake(1, 2, 100, 3, true, undefined, 6)).toBe(5); // 3-dealt on 6-max, FULL
-    expect(engineRake(1, 2, 100, 3, true)).toBe(3.75); // no seats -> the nine-max ladder
+    expect(engineRake(1, 2, 100, 3, true)).toBe(5); // no seats -> FULL
     expect(engineRake(1, 2, 100, 4, true, undefined, 6)).toBe(5); // 4+ is full everywhere
     expect(engineRake(1, 2, 100, 6, false)).toBe(0); // no flop, no drop
     expect(engineRake(1.5, 3, 100, 6, true)).toBe(5); // tier-priced 3.00
     expect(engineRake(1, 2, 100, 6, true, { rakePercent: 20, rakeCapBB: 50 })).toBe(5);
   });
 
-  it('only the three-handed rung is seat-gated', () => {
-    // Heads-up is 50% of the cap at every table size, and 4+ is the full cap
-    // at every table size. If a future edit gates either of them this goes red.
+  it('only heads-up receives a rake discount; 3+ dealt pays full cap at every table size', () => {
+    // Heads-up is 50% of the cap at every table size, and 3+ is the full cap
+    // at every table size (including 9-max).
     for (const seats of [null, 2, 6, 7, 8, 9, 10]) {
       expect(engineRake(1, 2, 100, 2, true, undefined, seats), `hu ${seats}`).toBe(2.5);
+      expect(engineRake(1, 2, 100, 3, true, undefined, seats), `3-dealt ${seats}`).toBe(5);
       expect(engineRake(1, 2, 100, 5, true, undefined, seats), `5-dealt ${seats}`).toBe(5);
     }
   });
@@ -588,7 +599,7 @@ describe('LAW: one rake spec - the checksum and the canonical rule', () => {
   });
 
   it('the SQL builds the same key sequences (pinned from the migration text)', () => {
-    const migration = readFileSync(MIGRATION, 'utf8');
+    const migration = readFileSync(CANONICAL_MIGRATION, 'utf8');
     expect(migration).toContain(`'{"bb":"%s","dealt":%s,"cap":"%s"}'`);
     expect(migration).toContain(
       `'{"sb":"%s","bb":"%s","rake_percent":"%s","rake_cap":"%s","bbj_fee_bb":"%s"}'`
