@@ -286,4 +286,18 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)', 'a8c2eefb66cc60c17ac4542845f76ec4'),
+    ('public.fn_ca_promo_notice_profit_unlocked(uuid,timestamp with time zone)', 'dc331811c96e80f9d7de0863b8e9f112'),
+    ('public.fn_ca_promo_send_expiry_reminders(integer)', 'ed1b344d95380dec96d1a56ae8180f64')
+  ) AS t(sig, expected) LOOP
+    IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
+      RAISE EXCEPTION 'promo-plain-words-20261222: post-image drift on %', r.sig;
+    END IF;
+  END LOOP;
+END $postimage$;
+
 COMMIT;
