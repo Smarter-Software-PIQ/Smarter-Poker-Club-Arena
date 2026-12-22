@@ -1,6 +1,6 @@
 # Home Games: Tonight Stays Tonight, And A Direct Write Cannot Approve Itself
 
-Three files recorded byte for byte from World Hub (branch
+Four files recorded byte for byte from World Hub (branch
 `claude/home-games-direct-write-guard`), which holds the screens and tests.
 
 - `20261222072903_home_game_direct_write_guard`: row security lets a signed-in
@@ -33,3 +33,8 @@ the second pins the server clock to an evening in both standard and daylight tim
 player's own saved search list: true once the alert sweep has finished a check of
 that search. World Hub's daily Home Games live check reads it, so a sweep that
 silently stops is reported instead of looking like a quiet week.
+
+`20261222142808_home_game_saved_search_large_first_check` gives `hg_finish_saved_search_alert`
+one optional argument. A search that already matched more than 100 games when its
+alerts were turned on announced the rest as new; the silent first check now goes
+on until every listed game is marked, and always ends.
