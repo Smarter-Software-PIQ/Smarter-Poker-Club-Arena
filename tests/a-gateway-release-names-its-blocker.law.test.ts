@@ -15,8 +15,8 @@
  *    UNKNOWN as its own outcome.
  * 3. #13875 merged green after #13899 put a new law on main, because no
  *    required check ran against the main it merged into. A commit status now
- *    runs the laws either side changed on the merge with CURRENT main, and a
- *    law-changing push to main sets every open verdict back to pending.
+ *    runs the laws either side changed on the merge with CURRENT main, and
+ *    renews itself (tests/a-laws-verdict-renews-itself.law.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -42,10 +42,8 @@ import {
 } from '../scripts/ci/private-record-gateway-freshness.mjs';
 import {
   CONTEXT,
-  finalStatus,
-  invalidationTargets,
+  changedPaths,
   isLawTest,
-  lawsChangedByPush,
   lawsToRun,
 } from '../scripts/ci/laws-on-current-main.mjs';
 
@@ -267,18 +265,19 @@ describe('2. a live gateway that falls behind main is named, and UNKNOWN is its 
 
 describe('3. the laws run on the merge with current main', () => {
   it('a law that landed on main after the pull request is selected (the #13875 case)', () => {
-    const laws = lawsToRun({
-      mainSide: ['tests/a-live-table-is-reproducible-from-the-repo.law.test.ts', 'src/a.ts'],
-      prSide: [
-        'server/src/engine/HorseTable.data.ts',
-        'server/src/engine/aRule.law.test.ts',
-        'docs/x.md',
-      ],
-    });
-    expect(laws).toEqual({
-      root: ['tests/a-live-table-is-reproducible-from-the-repo.law.test.ts'],
-      server: ['src/engine/aRule.law.test.ts'],
-    });
+    expect(
+      lawsToRun({
+        mainSide: ['tests/a-live-table-is-reproducible-from-the-repo.law.test.ts', 'src/a.ts'],
+        prSide: [
+          'server/src/engine/HorseTable.data.ts',
+          'server/src/engine/aRule.law.test.ts',
+          'docs/x.md',
+        ],
+      })
+    ).toEqual([
+      'server/src/engine/aRule.law.test.ts',
+      'tests/a-live-table-is-reproducible-from-the-repo.law.test.ts',
+    ]);
   });
 
   it('only real law tests either vitest runs are law tests', () => {
@@ -293,79 +292,23 @@ describe('3. the laws run on the merge with current main', () => {
     expect(isLawTest('tests/_archive/x.law.test.ts')).toBe(false);
   });
 
-  it('a push reopens verdicts only when it adds or changes a law', () => {
-    expect(lawsChangedByPush('M\tsrc/a.ts\nD\ttests/gone.law.test.ts')).toEqual([]);
+  it('a deleted law is not run, a renamed one is', () => {
     expect(
-      lawsChangedByPush('A\ttests/new.law.test.ts\nR100\ttests/old.ts\ttests/renamed.law.test.ts')
-    ).toEqual(['tests/new.law.test.ts', 'tests/renamed.law.test.ts']);
+      changedPaths('D\ttests/gone.law.test.ts\nR100\ttests/old.ts\ttests/renamed.law.test.ts')
+    ).toEqual(['tests/renamed.law.test.ts']);
   });
 
-  it('only open, ready, same-repository pull requests into main are reopened', () => {
-    const pr = (n: number, extra: Record<string, unknown> = {}) => ({
-      number: n,
-      state: 'open',
-      draft: false,
-      base: { ref: 'main' },
-      head: { sha: String(n).padStart(40, '0'), repo: { full_name: 'o/r' } },
-      ...extra,
-    });
-    expect(
-      invalidationTargets(
-        [
-          pr(1),
-          pr(2, { draft: true }),
-          pr(3, { base: { ref: 'other' } }),
-          pr(4, { head: { sha: 'x', repo: { full_name: 'o/r' } } }),
-          pr(5, { head: { sha: '5'.repeat(40), repo: { full_name: 'fork/r' } } }),
-        ],
-        { repository: 'o/r' }
-      )
-    ).toEqual([{ number: 1, sha: '1'.padStart(40, '0') }]);
-  });
-
-  it('success is posted only for the main that was verified', () => {
-    const main = 'a'.repeat(40);
-    expect(
-      finalStatus({ passed: true, verifiedMain: main, currentMain: main, lawsSince: [] }).state
-    ).toBe('success');
-    expect(
-      finalStatus({ passed: true, verifiedMain: main, currentMain: 'b'.repeat(40), lawsSince: [] })
-        .state
-    ).toBe('success');
-    expect(
-      finalStatus({
-        passed: true,
-        verifiedMain: main,
-        currentMain: 'b'.repeat(40),
-        lawsSince: ['tests/n.law.test.ts'],
-      }).state
-    ).toBe('pending');
-    expect(
-      finalStatus({ passed: true, verifiedMain: main, currentMain: null, lawsSince: [] }).state
-    ).toBe('error');
-    expect(
-      finalStatus({ passed: false, verifiedMain: main, currentMain: main, lawsSince: [] }).state
-    ).toBe('failure');
-    expect(finalStatus({ conflicted: true, verifiedMain: main }).state).toBe('failure');
-  });
-
-  it('the workflow verifies on every pull request event and reopens on every push (wiring)', () => {
+  // How a verdict is renewed, refused and reported is pinned by
+  // tests/a-laws-verdict-renews-itself.law.test.ts.
+  it('the workflow checks every pull request event and re-reads verdicts on every push (wiring)', () => {
     const workflow = parse(read('.github/workflows/laws-on-current-main.yml'));
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch']);
-    expect(workflow.on.push.branches).toEqual(['main']);
-    expect(workflow.permissions).toEqual({
-      contents: 'read',
-      'pull-requests': 'read',
-      statuses: 'write',
-    });
-    // A shared push group keeps one pending run and would drop a push's laws.
-    expect(workflow.concurrency.group).toContain("format('push-{0}', github.sha)");
-    expect(workflow.concurrency['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request' }}"
+    expect(Object.keys(workflow.on)).toEqual(
+      expect.arrayContaining(['pull_request_target', 'push'])
     );
-    expect(JSON.stringify(workflow.jobs.verify.steps)).toContain('laws-on-current-main.mjs verify');
-    expect(JSON.stringify(workflow.jobs.invalidate.steps)).toContain(
-      'laws-on-current-main.mjs invalidate'
+    expect(workflow.on.push.branches).toEqual(['main']);
+    expect(JSON.stringify(workflow.jobs.check.steps)).toContain('laws.mjs\\" run');
+    expect(JSON.stringify(workflow.jobs.reconcile.steps)).toContain(
+      'laws-on-current-main.mjs reconcile'
     );
     expect(CONTEXT).toBe('Laws pass on the merge with current main');
   });

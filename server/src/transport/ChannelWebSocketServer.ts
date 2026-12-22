@@ -15,7 +15,15 @@ import { PrivateRecordListener } from '../services/supabase/privateRecordListene
 import { privateRecordTopicAllowed } from '../services/supabase/client.js';
 import { reportError } from '../services/errorReporter.js';
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
+
+const playerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * ChannelWebSocketServer — WebSocket transport for /ws/channel
@@ -279,6 +287,12 @@ export class ChannelWebSocketServer {
       if (this.closing || !isCurrent()) return;
       await this.revokePlayerSessions(userId, isCurrent);
     }
+  }
+  /** Drop cached club/tournament channel grants after a club_members Realtime recovery. */
+  public revalidateClubAccess(isCurrent = () => true): void {
+    if (this.closing || !isCurrent()) return;
+    this.clubMembershipCache.clear();
+    this.tournamentAccessCache.clear();
   }
   /**
    * Promptly evict a user's club channel access after a kick, ban or suspension.
@@ -1360,6 +1374,8 @@ export class ChannelWebSocketServer {
       path: () => 'channel' as const,
       verify: (t) => verifyToken(t),
       close: (ws, code, reason) => {
+        const conn = this.connections.get(ws);
+        if (conn?.userId) evictSessionVerdictCache(conn.userId);
         try {
           ws.close(code, reason);
         } catch {

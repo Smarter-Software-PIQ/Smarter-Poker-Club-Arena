@@ -371,22 +371,15 @@ describe('UnionWalletModal', () => {
     expect((await screen.findByRole('status')).textContent).toMatch(/sent 250/i);
   });
 
-  it('sends diamonds without a source wallet', async () => {
+  /* MOVED 2026-12-22: this case sent p_kind 'diamonds' against a mocked success.
+     fn_union_send_to_member has refused that kind since 2026-09-07 (DR2:
+     diamonds are issued only by the Mint), so the button is gone. */
+  it('does not offer diamonds, which only the Mint may issue', async () => {
     render(<UnionWalletModal {...base} />);
-    await waitFor(() => expect(screen.getByText('Fish')).toBeTruthy());
-
-    fireEvent.click(screen.getByText('Fish'));
+    fireEvent.click(await screen.findByText('Fish'));
     fireEvent.click(screen.getByRole('button', { name: /send out to fish/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Diamonds' }));
-    fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: /send to fish/i }));
-
-    await waitFor(() =>
-      expect(rpc).toHaveBeenCalledWith(
-        'fn_union_send_to_member',
-        expect.objectContaining({ p_kind: 'diamonds', p_source_wallet: null })
-      )
-    );
+    expect(screen.getByRole('button', { name: 'Promo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Diamonds' })).toBeNull();
   });
 
   it('stays open and shows the refusal when the server says no', async () => {

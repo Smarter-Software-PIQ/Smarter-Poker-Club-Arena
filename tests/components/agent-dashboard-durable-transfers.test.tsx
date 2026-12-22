@@ -58,7 +58,7 @@ vi.mock('../../src/lib/supabase', () => ({
     from: (table: string) => {
       let selection = '';
       const query: Record<string, unknown> = {};
-      for (const method of ['eq', 'in', 'order', 'limit', 'or']) query[method] = () => query;
+      for (const method of ['eq', 'in', 'order', 'limit', 'range', 'or']) query[method] = () => query;
       query.select = (value: string) => {
         selection = value;
         return query;

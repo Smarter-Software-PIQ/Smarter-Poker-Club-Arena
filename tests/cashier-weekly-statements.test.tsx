@@ -35,6 +35,8 @@ vi.mock('../src/core/MasterBus', () => ({
       if (event === 'AUTH_STATE_CHANGED') state.authListeners.add(callback);
       return () => state.authListeners.delete(callback);
     }),
+    // The page re-reads the viewer's own wallets on a balance event.
+    subscribeDebounced: vi.fn(() => () => {}),
   },
 }));
 vi.mock('../src/hooks/useMasterBusChannel', () => ({ useMasterBusChannel: vi.fn() }));

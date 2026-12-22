@@ -1,6 +1,14 @@
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
 import { playerExperienceTelemetry } from '../observability/PlayerExperienceTelemetry.js';
+
+const playerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * EngineWebSocketServer — native WebSocket transport for authoritative state
@@ -506,11 +514,15 @@ async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
         };
   }
   EngineTelemetry.recordCacheMiss();
+  const previousUserId = hit?.userId;
   if (hit) tokenCache.delete(token);
   // 2026-09-04: the verdict says WHY (see wsHelpers). Only successes are
   // cached, as before - a 30s cache of "invalid" would lock a player out for
   // 30s after they sign back in.
   const verdict = await verifySupabaseToken(supabase.auth, token);
+  if (!verdict.userId && previousUserId && tokenDenial(verdict)?.denied === 'invalid') {
+    evictSessionVerdictCache(previousUserId);
+  }
   if (verdict.userId) {
     const session = await playerSessionVerdict(verdict.userId, token);
     if (session !== 'alive')
@@ -662,6 +674,14 @@ export class EngineWebSocketServer {
     for (const userId of users) {
       if (this.closing || !isCurrent()) return;
       await this.revokePlayerSessions(userId, isCurrent);
+    }
+  }
+  /** Re-verify table access for every connected user after a club_members Realtime recovery. */
+  public revalidateTableAccess(isCurrent = () => true): void {
+    const users = new Set(Array.from(this.connections.values(), (connection) => connection.userId));
+    for (const userId of users) {
+      if (this.closing || !isCurrent()) return;
+      this.recheckUserTableAccess(userId);
     }
   }
   private async sessionCanReceive(conn: ConnectionState): Promise<boolean> {
@@ -2247,6 +2267,11 @@ export class EngineWebSocketServer {
       path: (conn) => (conn.isMux ? 'multi' : 'table'),
       verify: (token) => this.verifyToken(token),
       close: (ws, code, reason) => {
+        const conn = this.connections.get(ws);
+        if (conn?.userId) {
+          invalidateTokenCacheForUser(conn.userId);
+          evictSessionVerdictCache(conn.userId);
+        }
         try {
           ws.close(code, reason);
         } catch {

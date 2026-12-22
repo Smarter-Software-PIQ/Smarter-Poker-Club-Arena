@@ -294,6 +294,14 @@ const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
   },
+  onRecovered: (isCurrent) => {
+    engineWs.revalidateTableAccess?.(isCurrent);
+    channelWs.revalidateClubAccess?.(isCurrent);
+    void Promise.all([
+      engineWs.revalidatePlayerSessions(isCurrent),
+      channelWs.revalidatePlayerSessions(isCurrent),
+    ]).catch((error) => reportError(error, 'PlayerAccess.recovered_delivery_unknown'));
+  },
 });
 
 let shuttingDown = false;

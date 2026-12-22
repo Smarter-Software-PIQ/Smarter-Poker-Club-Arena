@@ -603,7 +603,8 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const jobTimeouts = [publish, client, transaction]
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
-    expect(jobTimeouts).toHaveLength(13);
+    // 14 since 2026-12-22: rebind-record-gateway-host (issue #13928).
+    expect(jobTimeouts).toHaveLength(14);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');

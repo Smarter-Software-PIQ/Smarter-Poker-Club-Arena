@@ -9,12 +9,35 @@
  * unchanged on 2026-12-17 so both laws read the same replay.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { migrationCorpus } from './migrationCorpus';
 
 export const ROOT = resolve(__dirname, '..', '..');
 export const MONITORING_DIR = join(ROOT, 'infra', 'monitoring');
+export const SIBLING_ALERT_CLASS_MIGRATIONS_DIR = join(
+  ROOT,
+  'docs',
+  'reliability-controller',
+  'sibling-migrations'
+);
+
+export function reliabilityAlertClassCorpus(): Array<{ name: string; sql: string }> {
+  const byName = new Map<string, { name: string; sql: string }>();
+  for (const mig of migrationCorpus()) {
+    byName.set(mig.name, mig);
+  }
+  if (existsSync(SIBLING_ALERT_CLASS_MIGRATIONS_DIR)) {
+    for (const file of readdirSync(SIBLING_ALERT_CLASS_MIGRATIONS_DIR).sort()) {
+      if (!file.endsWith('.sql') || byName.has(file)) continue;
+      byName.set(file, {
+        name: file,
+        sql: readFileSync(join(SIBLING_ALERT_CLASS_MIGRATIONS_DIR, file), 'utf8'),
+      });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export interface ClassRule {
   id: number;
@@ -219,7 +242,7 @@ export function replayReliabilityAlertClasses(stopBeforeVersion?: string): Class
     rules.push({ id: nextId++, ...row });
   };
 
-  for (const mig of migrationCorpus()) {
+  for (const mig of reliabilityAlertClassCorpus()) {
     const ver = mig.name.slice(0, 14);
     if (stopBeforeVersion && ver >= stopBeforeVersion) break;
     if (!mig.sql.includes('reliability_alert_classes')) continue;
@@ -429,7 +452,11 @@ export function serverEngineAlertsInRepo(): string[] {
   return [...names].sort();
 }
 
-export const CLUB_ARENA_WATCH_ALERTS: Array<{ source: string; alertname: string; severity?: string }> = [
+export const CLUB_ARENA_WATCH_ALERTS: Array<{
+  source: string;
+  alertname: string;
+  severity?: string;
+}> = [
   { source: 'rakeback-settler-read-horizon', alertname: 'rakeback_settler_read_horizon_held' },
   { source: 'host-heartbeat', alertname: 'HostDiskNearlyFull' },
   { source: 'host-heartbeat', alertname: 'HostHeartbeatMissing', severity: 'critical' },

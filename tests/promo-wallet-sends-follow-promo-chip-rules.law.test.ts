@@ -191,16 +191,15 @@ describe('Chips sent to a promo wallet follow promo chip rules regardless of sou
     expect(read('src/components/wallet/PromoChipRulesHelp.tsx')).toMatch(
       /<PromoPlayThroughHelp>\s*<p>\{PROMO_PLAY_THROUGH_SENDER_TERMS\}<\/p>\s*<\/PromoPlayThroughHelp>/
     );
-    for (const sender of [modal, trade]) {
+    const agentDash = read('src/pages/AgentDashboardPage.tsx');
+    for (const sender of [modal, trade, agentDash]) {
       expect(sender).toContain('<PromoChipRulesHelp />');
       expect(sender).not.toContain('PROMO_PLAY_THROUGH_SENDER_TERMS');
     }
     expect(trade).toContain('promoCappedSelected');
     expect(trade).toContain('promoAnyDestinationSelected');
 
-    const agentDash = read('src/pages/AgentDashboardPage.tsx');
     expect(agentDash).toContain("transferDestination === 'promo_wallet'");
-    expect(agentDash).toContain('PROMO_PLAY_THROUGH_SENDER_TERMS');
     expect(agentDash).toContain(
       'Each Downline Can Receive 50 Promo Chips Total From All Agents In Any 7'
     );

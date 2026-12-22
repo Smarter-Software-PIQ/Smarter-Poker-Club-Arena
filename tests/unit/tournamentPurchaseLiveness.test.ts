@@ -140,10 +140,11 @@ describe('tournament financial requests preserve their identity after a hung res
         expect(
           rpc.mock.calls.every((args) => JSON.stringify(args[1]) === JSON.stringify(original))
         ).toBe(true);
-        expect(emit).toHaveBeenCalledTimes(1);
+        const expectedEmits = kind === 'unregister' ? 2 : 1;
+        expect(emit).toHaveBeenCalledTimes(expectedEmits);
         late.forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(0);
-        expect(emit).toHaveBeenCalledTimes(1);
+        expect(emit).toHaveBeenCalledTimes(expectedEmits);
       } finally {
         late.forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(0);

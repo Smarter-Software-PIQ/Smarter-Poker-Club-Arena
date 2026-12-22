@@ -217,6 +217,29 @@ export function noteHorseOwnHandCommitted(context: HorseObserverReadContext): vo
   }
 }
 
+/**
+ * Fallback observer-level notification when a committed hand (e.g. a retained-hand
+ * terminal recovery) proves that `observerId` was dealt in without carrying an exact
+ * `(variant, format, dealtCount)` tuple.
+ */
+export function noteHorseOwnObserverHandCommitted(observerId: string): void {
+  try {
+    if (typeof observerId !== 'string' || observerId.length === 0) return;
+    const prefix = `${observerId.toLowerCase()}|`;
+    const dropNow = ownPublicHistoryIsAsOfItsReadOn();
+    for (const [key, entry] of Array.from(rawReadCache.entries())) {
+      if (!key.startsWith(prefix)) continue;
+      entry.ownHandsSinceRead++;
+      if (dropNow) evictRawReadEntry(key);
+    }
+    for (const [key, flight] of inFlightRawReads.entries()) {
+      if (key.startsWith(prefix)) flight.ownHandsSinceStart++;
+    }
+  } catch {
+    /* telemetry and cache bookkeeping only; never affects the hand */
+  }
+}
+
 function projectWindowForContext(
   rawWindow: HorseOwnPublicHistoryWindow,
   context: HorseObserverReadContext

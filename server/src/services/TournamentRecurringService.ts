@@ -4333,7 +4333,17 @@ export class TournamentRecurringService {
       // own row, and only when a bounty target is in the read (the one kind
       // the Diamond Arena refuses). Unread (null) leaves diamond_host null,
       // which refuses only the bounty targets, never a plain one.
-      const rows = (data ?? []) as SatelliteTargetRow[];
+      const rows = ((data ?? []) as SatelliteTargetRow[]).filter((row) => {
+        try {
+          readPersistedTournamentFormatContract(row);
+          return true;
+        } catch (formatError) {
+          reportError(formatError, 'TournamentRecurring.satellite_target_format_unproven', {
+            tournamentId: row.id,
+          });
+          return false;
+        }
+      });
       const anyBounty = rows.some((r) => r.is_bounty || r.is_pko || r.is_mystery_bounty);
       const diamondHost =
         owner.unionId || !anyBounty ? false : await this.diamondArenaHost(owner.clubId);

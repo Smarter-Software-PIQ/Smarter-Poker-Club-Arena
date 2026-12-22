@@ -104,6 +104,10 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   KINGS_DISPLAY_TOTALS_PATH,
   '/rest/v1/rpc/fn_get_club_entry_flags',
   '/rest/v1/rpc/get_club_players_playing',
+  // Same fallback lobby mounts LightningPrimeTimeBanner, which calls this
+  // STABLE SECURITY DEFINER SELECT-only reader (delegating to STABLE
+  // fn_lightning_prime_time_lobby_read, no DML; live pg_proc 2026-12-22).
+  '/rest/v1/rpc/fn_lightning_prime_time_lobby',
 ] as const);
 
 export type FinancialReadOnlyAction = 'allow' | 'ignore' | 'quarantine' | 'block';
