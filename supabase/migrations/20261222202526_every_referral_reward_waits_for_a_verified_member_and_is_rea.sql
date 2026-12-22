@@ -393,7 +393,12 @@ BEGIN
   RAISE NOTICE 'unpaid referrals: % found, % paid, % waiting', cardinality(v_ids), v_paid, cardinality(v_ids) - v_paid;
 END $settle$;
 
--- @probe-for: smarter_private.referral_waiting_on, smarter_private.referral_settle_if_waiting, public.fn_settle_signup_referral, public.fn_club_invite_mark_verified, public.trg_club_invite_phone_verified, smarter_private.midway_referral_settle_friend
+-- @probe-for: smarter_private.referral_waiting_on
+-- @probe-for: smarter_private.referral_settle_if_waiting
+-- @probe-for: public.fn_settle_signup_referral
+-- @probe-for: public.fn_club_invite_mark_verified
+-- @probe-for: public.trg_club_invite_phone_verified
+-- @probe-for: smarter_private.midway_referral_settle_friend
 DO $probe$
 DECLARE v_nobody uuid := gen_random_uuid(); v_before bigint;
 BEGIN
