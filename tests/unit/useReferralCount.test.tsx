@@ -15,7 +15,7 @@ describe('Referral count ownership', () => {
     mocks.eq.mockResolvedValue({ count: 127, error: null });
     const { result } = renderHook(() => useReferralCount('account-a'));
     await waitFor(() => expect(result.current).toBe(127));
-    expect(mocks.from).toHaveBeenCalledWith('referral_redemptions');
+    expect(mocks.from).toHaveBeenCalledWith('referrals');
     expect(mocks.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
     expect(mocks.eq).toHaveBeenCalledWith('referrer_id', 'account-a');
   });

@@ -28,9 +28,9 @@ describe('resolveSkin', () => {
   });
 
   it.each(['', 'not_a_skin', 'CLASSIC_GREEN', 'null', 'undefined'])(
-    'falls back to classic green for %p',
+    'falls back to the black house table for %p',
     (id) => {
-      expect(resolveSkin(id)).toBe(TABLE_SKINS.classic_green);
+      expect(resolveSkin(id)).toBe(TABLE_SKINS.classic_black);
     }
   );
 
@@ -40,9 +40,9 @@ describe('resolveSkin', () => {
     }
   });
 
-  it('has a real classic_green to fall back to', () => {
+  it('has a real classic_black to fall back to', () => {
     // If this default ever goes missing the fallback silently becomes undefined.
-    expect(TABLE_SKINS.classic_green).toBeTruthy();
+    expect(TABLE_SKINS.classic_black).toBeTruthy();
   });
 });
 
