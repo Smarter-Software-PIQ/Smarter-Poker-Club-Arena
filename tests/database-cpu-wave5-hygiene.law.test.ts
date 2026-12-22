@@ -52,7 +52,7 @@ import { undeclaredNotNullPredicates } from './a-partial-index-never-names-a-not
 const ROOT = join(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase', 'migrations');
 const ENFORCE_FROM = '20261222145700';
-const MIG_W5 = '20261222145700_cpu_wave5_sargable_profiles_news_redemptions_and_hot_fillfactor.sql';
+const MIG_W5 = '20261222145700_cpu_wave5_sargable_indexes_and_fillfactor.sql';
 
 const PROTECTED_WAVE5_INDEXES = [
   'idx_profiles_username',

@@ -18,7 +18,7 @@ heap fetches under generic parameterized `PREPARE` plans:
      returned_at IS NULL` sequential scan upgraded to `Index Only Scan`.
   5. `fillfactor = 80` applied across all 5 low-HOT tables while preserving
      `autovacuum_freeze_max_age=153000000` on `public.training_question_cache`.
-Applies `20261222145700_cpu_wave5_sargable_profiles_news_redemptions_and_hot_fillfactor.sql`
+Applies `20261222145700_cpu_wave5_sargable_indexes_and_fillfactor.sql`
 verbatim and verifies `@live-proof` = true.
 """
 import os
@@ -35,7 +35,7 @@ MIG_FILE = (
     ROOT
     / "supabase"
     / "migrations"
-    / "20261222145700_cpu_wave5_sargable_profiles_news_redemptions_and_hot_fillfactor.sql"
+    / "20261222145700_cpu_wave5_sargable_indexes_and_fillfactor.sql"
 )
 
 
