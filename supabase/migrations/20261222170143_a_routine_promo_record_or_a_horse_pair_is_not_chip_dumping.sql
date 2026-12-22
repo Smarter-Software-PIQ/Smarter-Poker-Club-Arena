@@ -454,6 +454,10 @@ DECLARE
   v_user   constant uuid := '85326e8f-65f1-4f85-ba99-083b165b3f8c';
   v_ledger constant uuid := 'd1eeb800-43b7-4da7-b896-b7a20df6dcd8';
 BEGIN
+  IF md5(pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure))
+     IS DISTINCT FROM 'e1d60caf98d34d3e9f68d38c17b3a9fc' THEN
+    RAISE EXCEPTION 'post-image mismatch: bankroll_challenge_has_chip_dumping';
+  END IF;
   IF position('A_ROUTINE_RECORD_IS_NOT_A_FINDING_20261222' IN
        pg_get_functiondef('smarter_private.bankroll_challenge_has_chip_dumping(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'post-apply failed: the chip-dumping check is not the proven-case body';
