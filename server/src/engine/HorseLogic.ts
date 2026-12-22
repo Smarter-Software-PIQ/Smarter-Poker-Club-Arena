@@ -1448,6 +1448,17 @@ import {
   type ShortOpenJamOpponent,
 } from './HorseHoldemTournamentShortStackOpenJamPrize.js';
 import {
+  deadSmallBlindPostsOf,
+  deadSmallBlindRing,
+  postedBlindSeatsOf,
+  seatRing,
+  seatRolesReadPostsNow,
+  seatRolesReadThePosts,
+  takeSeatRoleMoved,
+  withSeatRolesFromPostedBlinds,
+  type PostedBlindSeats,
+} from './HorseSeatRoles.js';
+import {
   SATELLITE_SEAT_EQUITY_FIELD_MAX,
   SATELLITE_SEAT_EQUITY_NOISE,
   satelliteSeatEquity,
@@ -2303,13 +2314,16 @@ export function resolveHorseStyle(
 type PositionClass = 'early' | 'middle' | 'late' | 'sb' | 'bb';
 
 /** Dealt-in seats clockwise from the seat after the dealer (SB, BB, UTG, ...,
- *  BTN). Null when there is no dealer or fewer than two dealt in. */
+ *  BTN). Null when there is no dealer or fewer than two dealt in. `posted` is given
+ *  where the small blind is dead and the option reads it (HorseSeatRoles.ts): its
+ *  empty slot then heads the ring. */
 function dealtSeatOrder(
   heroSeat: number,
   dealerSeat: number | undefined,
   players: SeatPlayer[],
   v13: boolean = true,
-  allPlayersDealt: boolean = false
+  allPlayersDealt: boolean = false,
+  posted?: PostedBlindSeats
 ): number[] | null {
   // ── V13 (2026-08-23): position comes from who was DEALT IN ───────────────
   // Filtering on `!is_folded` derived position from who is still LIVE, so
@@ -2334,20 +2348,7 @@ function dealtSeatOrder(
     .sort((a, b) => a - b);
   if (dealerSeat === undefined || inHand.length < 2) return null;
 
-  // Order seats clockwise starting after the dealer: SB, BB, UTG, ..., BTN
-  const after = (seat: number) => {
-    const higher = inHand.filter((s) => s > seat);
-    return higher.length > 0 ? higher : inHand;
-  };
-  const order: number[] = [];
-  let cur = dealerSeat;
-  for (let i = 0; i < inHand.length; i++) {
-    const nxt = after(cur)[0];
-    order.push(nxt);
-    cur = nxt;
-    if (order.length > 1 && nxt === order[0]) break;
-  }
-  return order;
+  return seatRing(dealerSeat, inHand, posted);
 }
 
 function classifyPosition(
@@ -2355,9 +2356,10 @@ function classifyPosition(
   dealerSeat: number | undefined,
   players: SeatPlayer[],
   v13: boolean = true,
-  allPlayersDealt: boolean = false
+  allPlayersDealt: boolean = false,
+  posted?: PostedBlindSeats
 ): PositionClass {
-  const order = dealtSeatOrder(heroSeat, dealerSeat, players, v13, allPlayersDealt);
+  const order = dealtSeatOrder(heroSeat, dealerSeat, players, v13, allPlayersDealt, posted);
   if (!order) return 'middle';
   const idx = order.indexOf(heroSeat);
   const n = order.length;
@@ -2411,7 +2413,8 @@ function classifyGamePosition(heroSeat: number, gs: HorseGameStateV2, v13 = true
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
 }
 
@@ -2438,7 +2441,8 @@ function vpipLimpEvAt(
     gs.dealerSeat,
     players,
     opts.v13 !== false,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order || !order.includes(player.seat)) return Number.NaN;
   const n = order.length;
@@ -2529,7 +2533,8 @@ function preflopPlayersBehind(heroSeat: number, gs: HorseGameStateV2, v13 = true
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order) return null;
   const n = order.length;
@@ -2561,7 +2566,8 @@ function preflopStraddleOpenBehind(
     gs.dealerSeat,
     players,
     v13,
-    hasCensus || gs.tournament?.schemaVersion === 1
+    hasCensus || gs.tournament?.schemaVersion === 1,
+    deadSmallBlindPostsOf(gs)
   );
   if (!order) return null;
   const n = order.length;
@@ -4378,19 +4384,6 @@ let shortOpenJamPrizeLast: ShortOpenJamPrizeRead | null = null;
 /** The price of the last decision that priced one (tests and the grade's replay; read by nothing that decides). */
 export function shortOpenJamPrizeOfLastDecision(): ShortOpenJamPrizeRead | null {
   return shortOpenJamPrizeLast;
-}
-/** The blinds this hand posted: the controller's own record, else (older snapshots) the walk from the button. */
-function postedBlindSeatsOf(
-  gs: HorseGameStateV2,
-  seats: readonly number[]
-): { smallBlind: number | null; bigBlind: number } | null {
-  if (gs.blindSeats !== undefined) return gs.blindSeats;
-  const dealer = gs.dealerSeat;
-  if (dealer === undefined || seats.length < 2) return null;
-  const after = (seat: number) => seats.find((s) => s > seat) ?? seats[0]!;
-  if (seats.length === 2)
-    return { smallBlind: dealer, bigBlind: seats.find((s) => s !== dealer) ?? seats[0]! };
-  return { smallBlind: after(dealer), bigBlind: after(after(dealer)) };
 }
 /** Exported for the option's law (every input it reads moves the price); the engine calls it only with the switch on. */
 export function shortOpenJamPrizeRead(
@@ -12521,7 +12514,14 @@ function phase7PlayersBehind(gs: HorseGameStateV2, hero: SeatPlayer): Set<string
     return dealt[(index + steps) % dealt.length].seat;
   };
   let firstSeat: number;
-  if (gs.stage === 'preflop') {
+  const deadRing = deadSmallBlindRing(
+    deadSmallBlindPostsOf(gs),
+    dealt.map((player) => player.seat)
+  );
+  if (deadRing) {
+    // the small blind is dead: the seat after the big blind opens the hand, the big blind every later street
+    firstSeat = gs.stage === 'preflop' ? deadRing[2]! : deadRing[1]!;
+  } else if (gs.stage === 'preflop') {
     if (dealt.length === 2) firstSeat = gs.dealerSeat;
     else {
       // Button -> SB -> BB -> first actor. A live straddle advances one more
@@ -15827,7 +15827,14 @@ function cashThreeBetSizingSpot(
     gs.dealtSeatIds === undefined
       ? gs.players
       : horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds);
-  const order = dealtSeatOrder(player.seat, gs.dealerSeat, dealt, true, true);
+  const order = dealtSeatOrder(
+    player.seat,
+    gs.dealerSeat,
+    dealt,
+    true,
+    true,
+    deadSmallBlindPostsOf(gs)
+  );
   if (!order || !order.includes(player.seat)) return undefined;
   const opponents = gs.players.filter(
     (p) =>
@@ -25811,6 +25818,35 @@ function holdemPricedCall(
   return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime };
 }
 
+/** Every reader of a dealt seat's role, for aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts and the grade. */
+export function horseSeatRoleReads(
+  gs: HorseGameStateV2,
+  seat: number,
+  on: boolean
+): {
+  position: string;
+  behind: number | null;
+  caller: NashCallerKind;
+  atlas: string;
+  actsAfter: string[];
+} {
+  return withSeatRolesFromPostedBlinds(on, () => {
+    const dealt = (
+      gs.dealtSeatIds === undefined
+        ? gs.players
+        : horsePolicyDealtPlayers(gs.players, seat, gs.dealtSeatIds)
+    ).map((p) => p.seat);
+    const hero = gs.players.find((p) => p.seat === seat)!;
+    return {
+      position: classifyGamePosition(seat, gs),
+      behind: preflopPlayersBehind(seat, gs),
+      caller: holdemCallerKind(seat, gs, true),
+      atlas: tournamentPositionForSeat(seat, gs.dealerSeat, dealt, deadSmallBlindPostsOf(gs)),
+      actsAfter: [...phase7PlayersBehind(gs, hero)],
+    };
+  });
+}
+
 /** A seat's caller kind against a jam, from its players behind. */
 function holdemCallerKind(seat: number, gs: HorseGameStateV2, v13: boolean): NashCallerKind {
   const behind = preflopPlayersBehind(seat, gs, v13);
@@ -28183,6 +28219,30 @@ export class HorseLogic {
     planReadCapture?: HorsePlanReadCapture,
     deepDiveCapture?: HorseDeepDiveCapture
   ): HorseDecision {
+    // horseSeatRolesComeFromThePostedBlinds (default OFF; HorseSeatRoles.ts): this decision's seat roles come from
+    // the blinds really posted where the small blind is dead. The outermost frame, so every path of the decision and
+    // every decide entered inside it reads the same roles. Off, or in any other hand: read from the button as before.
+    const rolesReadPosts = seatRolesReadThePosts(opts);
+    if (rolesReadPosts !== seatRolesReadPostsNow()) {
+      takeSeatRoleMoved();
+      const onPostedRoles = withSeatRolesFromPostedBlinds(rolesReadPosts, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+      if (rolesReadPosts && takeSeatRoleMoved() && telemetryOn(opts)) {
+        noteFire('horse_seat_roles_dead_small_blind_seen');
+        noteDecisionRuleReceipt('horse_seat_roles_from_posts_decided', null, onPostedRoles);
+      }
+      return onPostedRoles;
+    }
     // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
     // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
     // decision. The satellite context is completed from the provisional award plan where that is its only gap, and a
@@ -33012,10 +33072,16 @@ export class HorseLogic {
           : horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds).map(
               (candidate) => candidate.seat
             );
-      const heroPosition = tournamentPositionForSeat(player.seat, gs.dealerSeat, dealtInSeats);
+      const postedDead = deadSmallBlindPostsOf(gs);
+      const heroPosition = tournamentPositionForSeat(
+        player.seat,
+        gs.dealerSeat,
+        dealtInSeats,
+        postedDead
+      );
       const exactRaiserPosition =
         lastRaiserSeat >= 0
-          ? tournamentPositionForSeat(lastRaiserSeat, gs.dealerSeat, dealtInSeats)
+          ? tournamentPositionForSeat(lastRaiserSeat, gs.dealerSeat, dealtInSeats, postedDead)
           : null;
       // A player whose blind consumed a short stack is marked is_all_in but
       // made no strategic all-in action. Count only seats with an actual
@@ -33080,7 +33146,11 @@ export class HorseLogic {
       const policyInput: TournamentPreflopPolicyInput = {
         gameFamily,
         contextStatus: tournament.contextStatus ?? 'incomplete',
-        tableSize: tournament.playersAtTable ?? dealtHorseTableSize(gs, player.seat),
+        // the atlas is keyed by the ring its position names come from: a dead small blind keeps its slot
+        tableSize:
+          deadSmallBlindRing(postedDead, dealtInSeats)?.length ??
+          tournament.playersAtTable ??
+          dealtHorseTableSize(gs, player.seat),
         heroPosition,
         raiserPosition: exactRaiserPosition,
         anteType:
