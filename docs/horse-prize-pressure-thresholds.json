@@ -336,8 +336,8 @@
       "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
       "name": "SHORT_OPEN_JAM_CLOCK_STEP",
       "kind": "const",
-      "baseline": "0.15",
-      "value": "0.15",
+      "baseline": "0.2",
+      "value": "0.2",
       "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
       "note": "the quadrature step in the logarithm of the finishing clock; default-off option, read only by its module"
     }

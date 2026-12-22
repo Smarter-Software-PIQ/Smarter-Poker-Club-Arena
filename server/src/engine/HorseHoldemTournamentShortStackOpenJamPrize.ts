@@ -44,7 +44,7 @@ export const SHORT_OPEN_JAM_NEXT_LEVEL_MINUTES = 0.5;
 /** A fold must beat the shove by more than this share of the prizes: above the quadrature's own error. */
 export const SHORT_OPEN_JAM_MIN_EDGE = 1e-6;
 /** The quadrature's step in the logarithm of the finishing clock. */
-export const SHORT_OPEN_JAM_CLOCK_STEP = 0.15;
+export const SHORT_OPEN_JAM_CLOCK_STEP = 0.2;
 
 let prizeValueWork = 0;
 /** Multiply-adds spent on finishing-place distributions since the process started (the cost law; read by nothing that decides). */
@@ -62,9 +62,13 @@ export function shortOpenJamPrizeWork(): number {
  */
 export class PrizeValue {
   private readonly rates: Float64Array;
-  private readonly rateSum: number;
   private readonly scale: number;
   private readonly kept = new Map<number, Float64Array>();
+  /** the first grid point: about one chance in a hundred that anybody has rung */
+  private readonly from: number;
+  private readonly rateSum: number;
+  /** a stack's chance to have rung by each grid point (from `from` on), filled as far as it was asked */
+  private readonly rung = new Map<number, { upTo: number; chance: Float64Array }>();
 
   constructor(
     otherTables: readonly number[],
@@ -80,6 +84,20 @@ export class PrizeValue {
       sum += this.rates[i]!;
     }
     this.rateSum = sum;
+    this.from = Math.floor(Math.log(1e-2 / (sum + tableSeats + 1)) / SHORT_OPEN_JAM_CLOCK_STEP);
+  }
+
+  private chances(stack: number, count: number): Float64Array {
+    let kept = this.rung.get(stack);
+    if (kept === undefined || kept.chance.length < count) {
+      kept = { upTo: 0, chance: new Float64Array(Math.max(160, count)) };
+      this.rung.set(stack, kept);
+    }
+    for (; kept.upTo < count; kept.upTo++)
+      kept.chance[kept.upTo] = -Math.expm1(
+        -stack * this.scale * Math.exp((this.from + kept.upTo) * SHORT_OPEN_JAM_CLOCK_STEP)
+      );
+    return kept.chance;
   }
 
   /** Expected prize when j players of this table (0..tableSeats) and any number of the others rang before clock t. */
@@ -87,33 +105,48 @@ export class PrizeValue {
     const known = this.kept.get(grid);
     if (known) return known;
     const t = Math.exp(grid * SHORT_OPEN_JAM_CLOCK_STEP);
-    const n = this.rates.length;
-    const paid = this.payouts.length;
-    const dist = new Float64Array(Math.min(n, paid) + 2);
-    dist[0] = 1;
-    // [lo, hi]: the counts that carry probability; a count of `paid` or more wins nothing, so it is not followed
+    // the rates are sorted: the big stacks at the end have all but surely rung (e^-25), so they are only counted
+    let open = this.rates.length;
+    while (open > 0 && this.rates[open - 1]! * t > 25) open--;
+    const certain = this.rates.length - open;
+    const out = new Float64Array(this.tableSeats + 1);
+    const paid = this.payouts.length - certain;
+    if (paid <= 0) {
+      this.kept.set(grid, out);
+      return out;
+    }
+    const chance = (i: number): number => {
+      const x = this.rates[i]! * t;
+      return x < 0.02 ? x * (1 - x * (0.5 - x * (1 / 6 - x / 24))) : -Math.expm1(-x);
+    };
+    // dist[k + 2] = the chance that k have rung; two players are folded in at a time. [lo, hi]: the counts that carry
+    // probability; a count of `paid` or more wins nothing, so it is not followed
+    const dist = new Float64Array(Math.min(open, paid) + 6);
+    dist[2] = 1;
     let lo = 0;
     let hi = 0;
     let mean = 0;
     let variance = 0;
-    for (let i = 0; i < n && lo < paid; i++) {
-      const p = -Math.expm1(-this.rates[i]! * t);
-      const q = 1 - p;
-      mean += p;
-      variance += p * q;
-      const reach = 7 * Math.sqrt(variance) + 6;
-      const top = Math.min(paid, hi + 1, Math.ceil(mean + reach));
-      for (let k = top; k > lo; k--) dist[k] = (k > hi ? 0 : dist[k]! * q) + dist[k - 1]! * p;
-      dist[lo]! *= q;
-      if (top < hi) for (let k = top + 1; k <= hi; k++) dist[k] = 0;
+    for (let i = 0; i < open && lo < paid; i += 2) {
+      const p = chance(i);
+      const r = i + 1 < open ? chance(i + 1) : 0;
+      mean += p + r;
+      variance += p * (1 - p) + r * (1 - r);
+      const none = (1 - p) * (1 - r);
+      const both = p * r;
+      const one = 1 - none - both;
+      const reach = 6 * Math.sqrt(variance + 1) + 4;
+      const top = Math.min(paid, hi + 2, Math.ceil(mean + reach));
+      for (let k = top + 2; k >= lo + 2; k--)
+        dist[k] = dist[k]! * none + dist[k - 1]! * one + dist[k - 2]! * both;
       hi = top;
       prizeValueWork += hi - lo + 1;
-      while (lo < mean - reach && lo < hi) dist[lo++] = 0;
+      while (lo < mean - reach && lo < hi) dist[lo++ + 2] = 0;
     }
-    const out = new Float64Array(this.tableSeats + 1);
     for (let j = 0; j <= this.tableSeats; j++) {
       let sum = 0;
-      for (let k = lo; k <= hi && k + j < paid; k++) sum += dist[k]! * this.payouts[k + j]!;
+      for (let k = lo; k <= hi && k + j < paid; k++)
+        sum += dist[k + 2]! * this.payouts[certain + k + j]!;
       out[j] = sum;
     }
     this.kept.set(grid, out);
@@ -126,32 +159,35 @@ export class PrizeValue {
     if (!(hero > 0))
       return bustPaysPlace ? (this.payouts[this.rates.length + others.length] ?? 0) : 0;
     const rate = hero * this.scale;
-    let total = this.rateSum + rate;
-    for (let i = 0; i < others.length; i++) {
-      others[i]! *= this.scale;
-      total += others[i]!;
-    }
-    const from = Math.floor(Math.log(1e-4 / total) / SHORT_OPEN_JAM_CLOCK_STEP);
-    const to = Math.ceil(Math.log(30 / rate) / SHORT_OPEN_JAM_CLOCK_STEP);
+    const count = Math.max(
+      1,
+      Math.ceil(Math.log(30 / rate) / SHORT_OPEN_JAM_CLOCK_STEP) - this.from + 1
+    );
+    const rung = others.map((stack) => this.chances(stack, count));
     const local = new Float64Array(others.length + 1);
-    // below the first grid point nobody has rung before him: first prize, the rest of the step sum in closed form
+    // below the first grid point: first prize unless one other has rung (second order in the clock), summed in closed form
+    const start = Math.exp(this.from * SHORT_OPEN_JAM_CLOCK_STEP);
+    const first = this.payouts[0] ?? 0;
+    const rest = this.rateSum + others.reduce((a, b) => a + b, 0) * this.scale;
     let value =
-      ((this.payouts[0] ?? 0) *
-        rate *
-        Math.exp(from * SHORT_OPEN_JAM_CLOCK_STEP) *
-        SHORT_OPEN_JAM_CLOCK_STEP) /
-      Math.expm1(SHORT_OPEN_JAM_CLOCK_STEP);
-    for (let grid = from; grid <= to; grid++) {
-      const t = Math.exp(grid * SHORT_OPEN_JAM_CLOCK_STEP);
-      const weight = rate * t * Math.exp(-rate * t) * SHORT_OPEN_JAM_CLOCK_STEP;
-      if (weight < 1e-13) continue;
-      const prize = this.atClock(grid);
-      local.fill(0);
+      SHORT_OPEN_JAM_CLOCK_STEP *
+      rate *
+      start *
+      (first / Math.expm1(SHORT_OPEN_JAM_CLOCK_STEP) -
+        ((first * (rest + rate) - (this.payouts[1] ?? 0) * rest) * start) /
+          Math.expm1(2 * SHORT_OPEN_JAM_CLOCK_STEP));
+    for (let g = 0; g < count; g++) {
+      const x = rate * Math.exp((this.from + g) * SHORT_OPEN_JAM_CLOCK_STEP);
+      const weight = x * Math.exp(-x) * SHORT_OPEN_JAM_CLOCK_STEP;
+      if (weight < 1e-12) continue;
+      const prize = this.atClock(this.from + g);
       local[0] = 1;
-      for (let i = 0; i < others.length; i++) {
-        const p = -Math.expm1(-others[i]! * t);
-        for (let k = i + 1; k > 0; k--) local[k] = local[k]! * (1 - p) + local[k - 1]! * p;
-        local[0]! *= 1 - p;
+      for (let i = 0; i < rung.length; i++) {
+        const p = rung[i]![g]!;
+        const q = 1 - p;
+        local[i + 1] = local[i]! * p;
+        for (let k = i; k > 0; k--) local[k] = local[k]! * q + local[k - 1]! * p;
+        local[0]! *= q;
       }
       let sum = 0;
       for (let j = 0; j < local.length; j++) sum += local[j]! * prize[j]!;
@@ -299,7 +335,10 @@ export function shortStackOpenJamPrize(
       eq * value(heroChips + x.risk + dead, [[i, behind[i]!.chips - x.risk]]) +
       (1 - eq) * value(heroChips - x.risk, [[i, behind[i]!.chips + x.risk + dead]]);
     shove += called * alone * headsUp;
-    if (alone >= 1 - 1e-12) continue;
+    if (called * (1 - alone) < SHORT_OPEN_JAM_MIN_EDGE) {
+      shove += called * (1 - alone) * headsUp;
+      continue;
+    }
     // a second caller: the three-way chance from the two pairwise odds, the bigger caller holding the side pot
     let mass3 = 0;
     let sum3 = 0;
