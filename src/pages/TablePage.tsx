@@ -387,11 +387,7 @@ import {
   resolveSeatSitOut,
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
-import {
-  isAwaitingTournamentBalance,
-  resolveHandForHandState,
-  selectBoundaryHoldBanner,
-} from '../utils/boundaryHoldBanner';
+import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -36899,7 +36895,6 @@ function LiveTablePage({
           tournamentDockSnapshot?.tournamentId === tableState.tournamentId
             ? tournamentDockSnapshot
             : null;
-        const nonEliminatedSeatedCount = tableState.players.filter((p) => Boolean(p)).length;
         const breakActive = Boolean(
           tournamentBreak.active ||
           dockForThisTournament?.isBreak === true ||
@@ -36907,19 +36902,6 @@ function LiveTablePage({
           addOnPeriod.active ||
           addOnBreakNotice
         );
-        const awaitingBalance = isAwaitingTournamentBalance({
-          isTournament: Boolean(tableState.tournamentId),
-          isHandInProgress: tableState.isHandInProgress,
-          breakActive,
-          maintenanceActive: maintenanceBreak.active,
-          tournamentWinner: Boolean(tournamentWinner),
-          heroSeat: tableState.heroSeat,
-          tournamentFormat,
-          isFinalTable: tableState.isFinalTable,
-          isRunning: dockForThisTournament?.isRunning === true,
-          nonEliminatedSeatedCount,
-          playersRemaining: dockForThisTournament?.playersRemaining,
-        });
         const holdBanner = selectBoundaryHoldBanner({
           isTournament: Boolean(tableState.tournamentId),
           isHandInProgress: tableState.isHandInProgress,
@@ -36929,7 +36911,6 @@ function LiveTablePage({
           ),
           pauseOwners: tableState.pauseOwners,
           breakActive,
-          awaitingBalance,
         });
         if (!holdBanner) return null;
         return (
