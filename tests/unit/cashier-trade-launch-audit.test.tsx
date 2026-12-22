@@ -155,6 +155,12 @@ vi.mock('../../src/core/MasterBus', () => ({
     subscribe: vi.fn(bus.subscribe),
     subscribeDebounced: vi.fn(bus.subscribe),
     emit: vi.fn(bus.emit),
+    // The Cash Out Requests panel subscribes to its own rows when it opens.
+    getOrCreateChannel: vi.fn(() => {
+      const channel = { on: () => channel, subscribe: () => channel };
+      return channel;
+    }),
+    removeRegisteredChannel: vi.fn(),
   },
   useMasterBusSubscription: vi.fn(),
 }));
@@ -185,6 +191,8 @@ import * as cashierJournal from '../../src/services/CashierResilience';
 import { engineChannelClient } from '../../src/services/EngineStateClient';
 import * as GameServerAPI from '../../src/services/GameServerAPI';
 import { UnionService } from '../../src/services/UnionService';
+import { cashoutService } from '../../src/services/CashoutService';
+import * as identityDNA from '../../src/core/IdentityDNA';
 import { useMasterBusChannel } from '../../src/hooks/useMasterBusChannel';
 import {
   restoreDurableCashierTransfers,
@@ -4126,3 +4134,473 @@ it.each(['restore', 'review', 'delayed restore', 'partial'])(
     acknowledge.mockRestore();
   }
 );
+
+describe('The Cashier page never quotes a figure, a filter or a receipt it no longer has (2026-12-22)', () => {
+  const TICKET = 'a0000000-0000-4000-8000-000000000001';
+  const PREFERENCE = 'ca_player_preference:guest:CashierTradePage:';
+  const historyFeeds = () =>
+    state.rpcCalls.filter((call) => call.name === 'fn_cashier_history_feed').map((c) => c.args);
+  const rosterReads = () =>
+    state.rpcCalls.filter((call) => call.name === 'fn_club_cashier_members_page_v3').length;
+  const cashOutBalance = () => document.getElementById('cashier-cashout-balance');
+
+  /** Answer one RPC here and leave every other to the fixture. */
+  function answer(replies: Record<string, (args: Record<string, unknown>) => unknown>) {
+    const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: unknown) => {
+      if (!replies[name]) return original(name, args as never);
+      state.rpcCalls.push({ name, args: (args ?? {}) as Record<string, unknown> });
+      return Promise.resolve({
+        data: replies[name]((args ?? {}) as Record<string, unknown>),
+        error: null,
+      });
+    }) as never);
+  }
+
+  function historyRow(index: number, over: Record<string, unknown> = {}) {
+    return {
+      id: `70000000-0000-4000-8000-${String(1000 - index).padStart(12, '0')}`,
+      created_at: new Date(Date.UTC(2026, 11, 20, 12, 0, 59 - (index % 60))).toISOString(),
+      transaction_type: 'agent_wallet_send',
+      amount: 5,
+      from_user_id: USER_ID,
+      to_user_id: PLAYER_IDS[0],
+      notes: null,
+      metadata: {},
+      from_name: 'Me',
+      to_name: 'Player 1',
+      ...over,
+    };
+  }
+
+  async function openHistoryPanel() {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    return screen.findByRole('tabpanel', { name: 'Transaction History' });
+  }
+
+  it('reads a redeemed ticket back into the player wallet, so Send Ticket can spend it', async () => {
+    state.myBalance = 0;
+    state.tickets = [
+      {
+        id: TICKET,
+        holder_id: USER_ID,
+        issued_by: PLAYER_IDS[0],
+        value: 100,
+        status: 'issued',
+        redemption_mode: 'wallet_chips',
+        note: null,
+        created_at: '2026-10-09T00:00:00Z',
+      },
+    ];
+    answer({
+      fn_redeem_tournament_ticket: () => {
+        state.myBalance = 100;
+        state.tickets = [];
+        return { success: true };
+      },
+    });
+    mountCashier();
+    await synchronized();
+    expect(cashOutBalance()).toHaveTextContent(/^0\.00 Chips$/);
+    const before = rosterReads();
+    fireEvent.click(screen.getByRole('tab', { name: /Tickets/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Redeem' }));
+    await waitFor(() => expect(cashOutBalance()).toHaveTextContent(/^100\.00 Chips$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Ticket');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
+    await chooseTournament(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() =>
+      expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
+    );
+    expect(toastMocks.error).not.toHaveBeenCalled();
+    // The roster is re-read once, by the ticket that was sent, never by the redeem.
+    expect(rosterReads()).toBeLessThanOrEqual(before + 1);
+  });
+
+  it('shows the agent wallet an approved chip request left, without moving the roster', async () => {
+    state.pendingHead = 1;
+    state.chipRequests = [
+      {
+        id: TICKET,
+        requester_id: PLAYER_IDS[0],
+        approver_id: USER_ID,
+        amount: 120,
+        note: null,
+        status: 'pending',
+        created_at: '2026-10-09T00:00:00Z',
+      },
+    ];
+    answer({
+      fn_respond_chip_request: () => {
+        state.agentWallet = 380;
+        return { success: true };
+      },
+    });
+    mountCashier();
+    await synchronized();
+    const mast = screen.getByRole('region', { name: 'Club And Wallet' });
+    expect(mast).toHaveTextContent('Agent Wallet 500');
+    const before = rosterReads();
+    fireEvent.click(screen.getByRole('tab', { name: /Chip Requests/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mast).toHaveTextContent('Agent Wallet 380'));
+    expect(rosterReads()).toBe(before);
+  });
+
+  it('reads the viewer own wallets when any cashier dialog announces a move, never for another player', async () => {
+    mountCashier();
+    await synchronized();
+    const mast = screen.getByRole('region', { name: 'Club And Wallet' });
+    const before = rosterReads();
+    state.agentWallet = 900;
+    act(() => bus.emit('BALANCE_UPDATED', { payload: { userId: PLAYER_IDS[0] } }));
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(mast).toHaveTextContent('Agent Wallet 500');
+    act(() =>
+      bus.emit('BALANCE_UPDATED', { payload: { source: 'club_bank_cashier', userId: USER_ID } })
+    );
+    await waitFor(() => expect(mast).toHaveTextContent('Agent Wallet 900'));
+    expect(rosterReads()).toBe(before);
+  });
+
+  it('an older wallet read that answers late never repaints the newer balance', async () => {
+    mountCashier();
+    await synchronized();
+    const mast = screen.getByRole('region', { name: 'Club And Wallet' });
+    const slow = deferred<void>();
+    const from = vi.mocked(supabase.from).getMockImplementation()!;
+    let held = false;
+    vi.mocked(supabase.from).mockImplementation(((table: string) => {
+      const builder = from(table as never) as unknown as Record<string, unknown>;
+      if (table === 'agents' && !held) {
+        held = true;
+        builder.maybeSingle = async () => {
+          await slow.promise;
+          return { data: { agent_wallet_balance: 111 }, error: null };
+        };
+      }
+      return builder;
+    }) as never);
+    act(() => bus.emit('BALANCE_UPDATED', { payload: { userId: USER_ID } }));
+    state.agentWallet = 222;
+    act(() => bus.emit('BALANCE_UPDATED', { payload: { userId: USER_ID } }));
+    await waitFor(() => expect(mast).toHaveTextContent('Agent Wallet 222'));
+    await act(async () => slow.resolve());
+    expect(mast).toHaveTextContent('Agent Wallet 222');
+  });
+
+  it('never calls a replayed chip request a new one, and lets the player ask again', async () => {
+    const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+    const asked: string[] = [];
+    vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: unknown) => {
+      if (name !== 'fn_request_chips') return original(name, args as never);
+      const operation = (args as { p_op_id: string }).p_op_id;
+      asked.push(operation);
+      // The first answer is lost after the server filed it; the held key replays it.
+      if (asked.length === 1) return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve({
+        data: { success: true, ...(operation === asked[0] ? { replayed: true } : {}) },
+        error: null,
+      });
+    }) as never);
+    mountCashier();
+    await synchronized();
+    fireEvent.click(screen.getByRole('tab', { name: /Chip Requests/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request Chips From Your Agent' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Chips Requested' }), {
+      target: { value: '100' },
+    });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send Request' }));
+    send();
+    await waitFor(() => expect(toastMocks.error).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send Request' })).toBeEnabled());
+    send();
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).toBe(asked[0]);
+    await waitFor(() =>
+      expect(toastMocks.warning).toHaveBeenCalledWith(
+        'That Request Was Already Sent Earlier. No New Request Was Filed'
+      )
+    );
+    expect(toastMocks.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send Request' })).toBeEnabled());
+    send();
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith('Chip Request Sent'));
+    expect(asked[2]).not.toBe(asked[0]);
+  });
+
+  it('ignores a saved history player who left the downline instead of emptying the history', async () => {
+    state.myRole = 'agent';
+    localStorage.setItem(`${PREFERENCE}historyPerson:global`, JSON.stringify(PLAYER_IDS[4]));
+    mountCashier();
+    await synchronized();
+    const panel = await openHistoryPanel();
+    await waitFor(() => expect(historyFeeds().length).toBeGreaterThan(0));
+    expect(historyFeeds().map((args) => args.p_person)).not.toContain(PLAYER_IDS[4]);
+    expect(historyFeeds().at(-1)).toMatchObject({ p_scope: 'downline', p_person: null });
+    expect(
+      within(panel).getByRole('combobox', { name: 'Show One Player In My Downline' })
+    ).toHaveValue('');
+  });
+
+  it('keeps a saved history player who is still in the downline', async () => {
+    state.myRole = 'agent';
+    localStorage.setItem(`${PREFERENCE}historyPerson:global`, JSON.stringify(PLAYER_IDS[0]));
+    mountCashier();
+    await synchronized();
+    const panel = await openHistoryPanel();
+    await waitFor(() => expect(historyFeeds().at(-1)?.p_person).toBe(PLAYER_IDS[0]));
+    expect(
+      within(panel).getByRole('combobox', { name: 'Show One Player In My Downline' })
+    ).toHaveValue(PLAYER_IDS[0]);
+  });
+
+  it('ignores a saved role filter nobody holds, also while the roster is read again by page', async () => {
+    localStorage.setItem(`${PREFERENCE}roleFilter:global`, JSON.stringify('super_agent'));
+    state.roster = Array.from({ length: 501 }, (_, index) => ({
+      ...player(0, 10, `Member ${index}`),
+      user_id: `44444444-4444-4444-8444-${String(index).padStart(12, '0')}`,
+    }));
+    mountCashier();
+    await synchronized();
+    const roles = () => screen.getByRole('combobox', { name: 'Filter Roster By Role' });
+    await waitFor(() => expect(roles()).toHaveValue('all'));
+    expect(await screen.findByRole('checkbox', { name: 'Include Member 0' })).toBeVisible();
+
+    // The refresh has page one only: that is not proof the role came back.
+    const pageTwo = deferred<{ data: unknown; error: null }>();
+    const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation(((
+      name: string,
+      args?: { p_after_user_id?: string }
+    ) =>
+      name === 'fn_club_cashier_members_page_v3' && args?.p_after_user_id
+        ? pageTwo.promise
+        : original(name, args as never)) as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Reconcile Now' }));
+    await screen.findByText('500 Members Ready. Loading The Rest...');
+    expect(roles()).toHaveValue('all');
+    expect(screen.getByRole('checkbox', { name: 'Include Member 0' })).toBeVisible();
+    await act(async () => pageTwo.resolve({ data: [], error: null }));
+  });
+
+  it('prints no balance and no roster total while they are unread or the load failed', async () => {
+    const from = vi.mocked(supabase.from).getMockImplementation()!;
+    const gate = deferred<void>();
+    vi.mocked(supabase.from).mockImplementation(((table: string) => {
+      const builder = from(table as never) as unknown as Record<string, unknown>;
+      if (table === 'club_members')
+        builder.maybeSingle = async () => {
+          await gate.promise;
+          return { data: null, error: { code: '57014', message: 'timeout' } };
+        };
+      return builder;
+    }) as never);
+    mountCashier();
+    fireEvent.click(await screen.findByRole('button', { name: /^Requests, Tickets And Tools/ }));
+    const cell = (label: string) =>
+      within(screen.getByRole('tabpanel', { name: 'Trade' })).getByText(label).parentElement!;
+    const unread = () => {
+      expect(cell('Club Chips')).toHaveTextContent(/^Club Chips--$/);
+      expect(cell('Downline Holdings')).toHaveTextContent(/^Downline Holdings--$/);
+      expect(screen.queryByText(/\b0 Assigned To Me/)).toBeNull();
+    };
+    unread();
+    await act(async () => gate.resolve());
+    await screen.findByText('Could Not Load This Club. Check Your Connection And Try Again.');
+    unread();
+  });
+
+  it('treats an unread player wallet as unknown when a ticket would spend it', async () => {
+    mountCashier();
+    await synchronized();
+    const from = vi.mocked(supabase.from).getMockImplementation()!;
+    vi.mocked(supabase.from).mockImplementation(((table: string) => {
+      const builder = from(table as never) as unknown as Record<string, unknown>;
+      if (table === 'club_members')
+        builder.maybeSingle = async () => ({ data: null, error: { code: '57014' } });
+      return builder;
+    }) as never);
+    act(() => bus.emit('BALANCE_UPDATED', { payload: { userId: USER_ID } }));
+    await waitFor(() => expect(cashOutBalance()).toHaveTextContent('Balance Unavailable'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Include Player 1' }));
+    launchCashierAction('Send Ticket');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
+    await chooseTournament(dialog);
+    expect(within(dialog).getByText('Selected Wallet Could Not Be Verified')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeDisabled();
+  });
+
+  it('traps focus in the Cash Out Requests dialog, closes it on Escape and returns focus', async () => {
+    mountCashier();
+    await synchronized();
+    const opener = await screen.findByRole('button', { name: /^Cash Out Requests/ });
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'Pending Cashouts' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    expect(document.body.style.overflow).toBe('hidden');
+    // A decided request takes its focused key with it; Tab comes back inside.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Pending Cashouts' })).toBeNull();
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(document.body.style.overflow).not.toBe('hidden');
+  });
+
+  it.each(['settles', 'fails'] as const)(
+    'refuses Escape, backdrop and Close while a cash out decision is in flight, until it %s',
+    async (outcome) => {
+      // The queue only shows rows read under a signed-in account.
+      const identity = vi.spyOn(identityDNA, 'getIdentityDNAStatus').mockReturnValue({
+        loaded: true,
+        authenticated: true,
+        userId: USER_ID,
+      } as never);
+      const queue = vi.spyOn(cashoutService, 'getAgentPendingCashouts').mockResolvedValue([
+        {
+          id: 'a0000000-0000-4000-8000-0000000000c0',
+          clubId: CLUB_A,
+          playerId: PLAYER_IDS[0],
+          agentId: USER_ID,
+          playerName: 'Player 1',
+          amount: 40,
+          status: 'pending',
+          canDecide: true,
+          canEscalate: true,
+          isEscalated: false,
+          createdAt: '2026-12-20T09:00:00+00:00',
+        } as never,
+      ]);
+      const gate = deferred<void>();
+      const send = vi.spyOn(cashoutService, 'escalateCashout').mockImplementation(async () => {
+        await gate.promise;
+        if (outcome === 'fails') throw new Error('Refused');
+        return 'notice';
+      });
+      try {
+        mountCashier();
+        await synchronized();
+        fireEvent.click(await screen.findByRole('button', { name: /^Cash Out Requests/ }));
+        const queueDialog = () => screen.queryByRole('dialog', { name: 'Pending Cashouts' });
+        const dialog = await screen.findByRole('dialog', { name: 'Pending Cashouts' });
+        fireEvent.click(
+          await within(dialog).findByRole('button', { name: 'Send To Notice Board' })
+        );
+        expect(send).toHaveBeenCalledOnce();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(queueDialog()).toBe(dialog);
+        fireEvent.click(dialog.parentElement!);
+        expect(queueDialog()).toBe(dialog);
+        expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+
+        await act(async () => gate.resolve());
+        expect(await within(dialog).findByRole('button', { name: 'Close' })).toBeEnabled();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(queueDialog()).toBeNull();
+      } finally {
+        identity.mockRestore();
+        queue.mockRestore();
+        send.mockRestore();
+      }
+    }
+  );
+
+  it('returns focus to Transfer Between My Wallets, which opened the dialog', async () => {
+    state.roster = [
+      player(0, 75),
+      { ...player(1, 250, 'Me'), user_id: USER_ID, role: 'owner', depth: 0 },
+    ];
+    mountCashier();
+    await synchronized();
+    const opener = screen.getByRole('button', { name: 'Transfer Between My Wallets' });
+    await waitFor(() => expect(opener).toBeEnabled());
+    fireEvent.click(opener);
+    await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('shows no whole-club total over a searched list, and brings it back when the search clears', async () => {
+    answer({
+      fn_cashier_history_feed: () => [historyRow(0)],
+      fn_cashier_history_summary: () => ({
+        mode: 'club',
+        entries: 4210,
+        volume: '99.00',
+        cashouts_paid: '0.00',
+        complete: true,
+      }),
+    });
+    mountCashier();
+    await synchronized();
+    const panel = await openHistoryPanel();
+    await waitFor(() =>
+      expect(within(panel).getByLabelText('Club Totals For These Filters')).toHaveTextContent(
+        '4,210'
+      )
+    );
+    const search = within(panel).getByRole('searchbox', { name: 'Search Transaction History' });
+    fireEvent.change(search, { target: { value: 'Player' } });
+    await waitFor(() => expect(historyFeeds().at(-1)?.p_search).toBe('Player'));
+    expect(within(panel).queryByLabelText('Club Totals For These Filters')).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() =>
+      expect(within(panel).getByLabelText('Club Totals For These Filters')).toHaveTextContent(
+        '4,210'
+      )
+    );
+  });
+
+  it('says only the loaded entries were checked while older pages remain', async () => {
+    let rows = Array.from({ length: 51 }, (_, index) => historyRow(index));
+    answer({ fn_cashier_history_feed: () => rows });
+    mountCashier();
+    await synchronized();
+    const panel = await openHistoryPanel();
+    await within(panel).findAllByRole('button', { name: /^Open Receipt For/ });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Incoming' }));
+    expect(
+      within(panel).getByText(
+        'None In The Entries Loaded So Far. Load Older Entries To Keep Looking.'
+      )
+    ).toBeVisible();
+    expect(within(panel).queryByText('No Ledger Entries Match Those Filters.')).toBeNull();
+    rows = [historyRow(0)];
+    fireEvent.click(within(panel).getByRole('button', { name: '30 Days' }));
+    await within(panel).findByText('No Ledger Entries Match Those Filters.');
+  });
+
+  it('keeps the request and ticket limit explanations behind the question mark', async () => {
+    answer({
+      fn_cashier_ticket_book: () => ({
+        ok: true,
+        held_count: 0,
+        held_value: 0,
+        sent_open_count: 0,
+        sent_open_value: 0,
+        sent_today: 0,
+        is_owner: true,
+        is_management: true,
+        daily_limit: 50,
+      }),
+    });
+    mountCashier();
+    await synchronized();
+    fireEvent.click(screen.getByRole('tab', { name: /Tickets/ }));
+    const limit = await screen.findByText(
+      /Each Agent May Send Up To 50\.00 Chips In Tickets A Day/
+    );
+    expect(limit.closest('details')).not.toBeNull();
+    expect(limit.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByRole('tab', { name: /Chip Requests/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request Chips From Your Agent' }));
+    const receiver = screen.getByText('Goes To Your Agent, Or The Club Owner If You Have None.');
+    expect(receiver.closest('details')).not.toBeNull();
+    expect(receiver.closest('details')).not.toHaveAttribute('open');
+  });
+});
