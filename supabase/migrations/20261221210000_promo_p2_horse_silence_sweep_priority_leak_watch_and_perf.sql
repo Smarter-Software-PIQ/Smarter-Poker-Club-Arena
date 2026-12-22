@@ -858,6 +858,18 @@ BEGIN
   ) <> 2 THEN
     RAISE EXCEPTION 'promo-p2-20261221: concurrent cashout_requests indexes invalid';
   END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_notice_profit_unlocked(uuid,timestamp with time zone)'::regprocedure))
+     IS DISTINCT FROM '5fef75ca19067096f6aae19c9dd4b7b5' THEN
+    RAISE EXCEPTION 'promo-p2-20261221: fn_ca_promo_notice_profit_unlocked post-image drifted from 5fef75ca19067096f6aae19c9dd4b7b5';
+  END IF;
+  IF md5(pg_get_functiondef('public.sp_ca_promo_profit_hourly_sweep(integer)'::regprocedure))
+     IS DISTINCT FROM '171b9a8b84091afe8f665715848457bf' THEN
+    RAISE EXCEPTION 'promo-p2-20261221: sp_ca_promo_profit_hourly_sweep post-image drifted from 171b9a8b84091afe8f665715848457bf';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_ca_promo_expire_principal(integer)'::regprocedure))
+     IS DISTINCT FROM '53e5e871c422b5607523cfb9872ab55c' THEN
+    RAISE EXCEPTION 'promo-p2-20261221: fn_ca_promo_expire_principal post-image drifted from 53e5e871c422b5607523cfb9872ab55c';
+  END IF;
 END $postcheck$;
 
 COMMIT;
