@@ -259,6 +259,7 @@ BEGIN
     SELECT a.* FROM public.club_invite_attributions a
      WHERE a.user_id = p_user_id
        AND (a.status = 'signed_up' OR (a.status = 'joined' AND a.verified_at IS NULL))
+     -- @lifecycle-exclusive-lock: this player's own invite rows, unchanged from the live body; no tournament row is read.
      FOR UPDATE
   LOOP
     SELECT right(regexp_replace(COALESCE(p.phone, ''), '\D', '', 'g'), 10)
