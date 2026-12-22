@@ -1,6 +1,6 @@
 # 2026-12-22 — Lightning Wave 3 DB, Cron & Client UX Audit Hardening
 
-## Database & Cron Root Causes Fixed (`20261222061318_lightning_wave3_audit_fixes_taper_orphan_lobby_evening_and_crons.sql`)
+## Database & Cron Root Causes Fixed (`20261222061318_lightning_wave3_audit_fixes_and_crons.sql`)
 
 1. **DST Fall-Back Saturday + `weekend_ends_local` skipping taper (`fn_lightning_prime_time_state`, `fn_lightning_prime_time_running_games`)**:
    - Unified `in_window`, `in_ramp`, and `tapering` on a single DST-safe UTC boundary (`start_ts`, `end_ts`, `next_start_ts`, `next_end_ts`) and exposed `window_starts_at` / `window_ends_at` so `running_games` honors `weekend_ends_local` and DST without duplicating clock math.

@@ -45,8 +45,7 @@ const MIG2_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard
 const WAVE2_MIG1_NAME =
   '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql';
 const WAVE2_MIG2_NAME = '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
-const WAVE3_MIG_NAME =
-  '20261222061318_lightning_wave3_audit_fixes_taper_orphan_lobby_evening_and_crons.sql';
+const WAVE3_MIG_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
 const MIG1 = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2 = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
 const MIG = `${MIG1}\n${MIG2}`;

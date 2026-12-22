@@ -1,4 +1,5 @@
 import { setOwnTurnActive } from '../lib/actionLane';
+import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -32408,10 +32409,7 @@ function LiveTablePage({
     (gameId: string) => {
       const path = lightningJoinRoute(gameId);
       const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      const opened =
-        typeof window !== 'undefined'
-          ? window.open(`${base}${path}`, '_blank', 'noopener,noreferrer')
-          : null;
+      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
       if (!opened && !embeddedTableId) {
         navigate(path);
       }

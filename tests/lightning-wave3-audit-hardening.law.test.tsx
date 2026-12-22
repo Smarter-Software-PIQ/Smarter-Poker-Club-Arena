@@ -99,7 +99,7 @@ afterEach(() => {
 describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', () => {
   it('1. pins all Wave 3 SQL & cron fixes while obeying Law 10.5 and cron-roster sync', () => {
     const mig = read(
-      'supabase/migrations/20261222061318_lightning_wave3_audit_fixes_taper_orphan_lobby_evening_and_crons.sql'
+      'supabase/migrations/20261222061318_lightning_wave3_audit_fixes_and_crons.sql'
     );
     expect(mig).toContain("'window_starts_at'");
     expect(mig).toContain("'window_ends_at'");
@@ -132,7 +132,7 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
   });
 
   it('2. persists onboardingSeen on 4.5s auto-dismiss, formats null handNumber / zero net, and suppresses false 5 PM prompt on error fallback', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-01-05T18:00:00Z') });
     mockFetchPrimeTime.mockResolvedValue({
       inWindow: false,
       games: [],
@@ -293,7 +293,7 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
     const tablePage = read('src/pages/TablePage.tsx');
     expect(tablePage).toContain('lightningRoom && !lightningRoomClosed && tableId');
     expect(tablePage).toContain('canAddAnotherTable={lightningCanAddAnotherTable}');
-    expect(tablePage).toContain('window.open(`${base}${path}`');
+    expect(tablePage).toContain('openNamedWindow(`${base}${path}`');
     expect(tablePage).toContain('setFoldIntent((n) => n + 1)');
     expect(tablePage).toContain("lightningHold !== 'ending'");
 

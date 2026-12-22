@@ -8,7 +8,7 @@
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-12-22: 202 -> 204. lightning-orphan-session-reap-15m (4,19,34,49 * * * *)
 # and lightning-morning-digest-daily (18 14 * * *) scheduled by migration
-# 20261222061318_lightning_wave3_audit_fixes_taper_orphan_lobby_evening_and_crons.sql.
+# 20261222061318_lightning_wave3_audit_fixes_and_crons.sql.
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
 # three_watchers_whose_defects_were_fixed_stop_running, because the writer that

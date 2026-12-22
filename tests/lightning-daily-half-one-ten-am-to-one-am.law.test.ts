@@ -37,8 +37,7 @@ const HARDENED_CONFIG_NAME = '20261221174128_lightning_config_peak_afk_and_ring_
 const HARDENED_STATE_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql';
 const WAVE2_STATE_NAME =
   '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
-const WAVE3_STATE_NAME =
-  '20261222061318_lightning_wave3_audit_fixes_taper_orphan_lobby_evening_and_crons.sql';
+const WAVE3_STATE_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
 const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
 const CODE = MIGRATION.replace(/--[^\n]*/g, '');
 const SEEDED = JSON.parse(
