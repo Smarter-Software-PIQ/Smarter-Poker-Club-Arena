@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/cashier-last-gaps-20261222. PROMISED, not yet observed: migration 20261222143011_cashier_history_totals_follow_the_search, installed through Apply Merged Migration after merge.",
+  "functions": ["fn_cashier_history_search_summary"]
+}

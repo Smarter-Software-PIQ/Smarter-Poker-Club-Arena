@@ -177,6 +177,31 @@ describe('migration-apply-refusal-alert pure helpers', () => {
     const holdSummary = extractFailureSummary(longHoldLine);
     expect(holdSummary.summaryLines[0]).toContain('16:10 (2026-12-07T22:10:00.000Z)');
   });
+
+  it('names the function a refused statement was cancelled in (WHERE, DETAIL and HINT reach the report)', () => {
+    // Apply run 51031794014, 2026-12-22: the applier logged the function and the
+    // report kept only "statement timeout".
+    const log = [
+      '2026-12-22T10:17:02.101Z [apply] 20261222061318_lightning_wave3_audit_fixes_and_crons.sql',
+      '2026-12-22T10:17:13.038Z [apply] REFUSED after 10937ms',
+      '2026-12-22T10:17:13.039Z [apply] ERROR 57014: canceling statement due to statement timeout',
+      '2026-12-22T10:17:13.039Z [apply] DETAIL: a detail the database gave',
+      '2026-12-22T10:17:13.039Z [apply] HINT: a hint the database gave',
+      '2026-12-22T10:17:13.040Z [apply] WHERE: SQL function "fn_cash_lightning_dormant_demand" statement 1',
+      '2026-12-22T10:17:13.041Z [apply] Database refused the transaction; inspect before another explicit attempt.',
+      '2026-12-22T10:17:13.050Z     echo "[apply] WHERE: an echoed script line is not a database answer"',
+    ].join('\n');
+
+    const summary = extractFailureSummary(log);
+    expect(summary.verdict).toBe('REFUSED');
+    expect(summary.durationMs).toBe(10937);
+    expect(summary.summaryLines).toContain(
+      '[apply] WHERE: SQL function "fn_cash_lightning_dormant_demand" statement 1'
+    );
+    expect(summary.summaryLines).toContain('[apply] DETAIL: a detail the database gave');
+    expect(summary.summaryLines).toContain('[apply] HINT: a hint the database gave');
+    expect(summary.summaryLines.some((l: string) => l.includes('echoed script line'))).toBe(false);
+  });
 });
 
 describe('reportMigrationApplyRefusal orchestration', () => {
