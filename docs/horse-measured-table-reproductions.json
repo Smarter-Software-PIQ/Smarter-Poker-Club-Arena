@@ -4,6 +4,33 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemClosingRaiseRange.json": {
+      "fit": "holdem-closing-raise",
+      "generator": "server/scripts/holdem-closing-raise-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (raisefold24, 2026-12-22), Chicago midnights",
+      "storedSha256": "3c60223a8c6c89e456ff968adc1c4664dea2e53d7781d16b44d5e0a73132d9b8",
+      "status": "reproduced",
+      "cells": 6,
+      "equal": 6,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "density by region of holdings (people's shown closing raises, each player once)",
+          "cells": 6,
+          "equal": 6,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22: every hand with a person pulled a second time with pull.sql as committed (1,189 hands) and refitted: the output file is identical; the Horse-only hands (last 8 days, used by the pooling tests only) were not pulled twice"
+    },
     "src/engine/HorseHoldemFacingBetPeoplePriorTables.json": {
       "fit": "holdem-facing-bet-people-prior",
       "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",

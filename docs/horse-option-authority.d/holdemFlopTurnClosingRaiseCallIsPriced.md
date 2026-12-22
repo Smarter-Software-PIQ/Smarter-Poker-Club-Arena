@@ -23,13 +23,14 @@ after the call, multiway pots, hands below the 85th percentile, the river, tourn
 
 ## Prior anchor
 
-- Range: people's shown first raises that closed the betting, NLH cash flop and turn, Nov 1 to Dec 22 2026: 58 raises, 30
+- Baseline: people's shown first raises that closed the betting, NLH cash flop and turn, Nov 1 to Dec 22 2026: 58 raises, 30
   players, each player counted once, the largest 12% of the raises. A mucked hand is never used.
-- Shown-hands check, on Horse raisers with every card known: actual minus shown-range win share +0.002 +/- 0.023 (n 238).
+- No unshown cards: only hands people showed are used. Check of what that misses, on Horse raisers with every card known: actual minus shown-range win share +0.002 +/- 0.023 (n 238).
   Applied, and its error is part of the margin.
 - Pooling tests: hand classes 85th to 100th percentile p 0.37, flop and turn p 0.51 (pooled); below the 85th percentile,
   a third wager and chips behind each p < 0.001 (kept out of scope).
-- No read of the opponent: every raiser is priced on the same range.
+- Population weight: all of it; the range is not moved by anything about the raiser.
+- Own record: none is read; every raiser is priced on the same range.
 
 ## Evidence
 

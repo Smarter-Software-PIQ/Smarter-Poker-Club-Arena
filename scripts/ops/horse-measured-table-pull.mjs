@@ -149,12 +149,24 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-closing-raise': {
+    what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-closing-raise-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'shown',
+  },
 });
 
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
 export function reshoveSql(from, to) {
-  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql')
+  return sqlFile(
+    'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
+  )
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

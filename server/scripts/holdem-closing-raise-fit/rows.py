@@ -1,5 +1,5 @@
 """rows.py: hands (pull.sql) -> the first raise over the street's first wager on a flop or turn, and the answers to it."""
-import collections, glob, gzip, json, os, re, subprocess
+import collections, glob, gzip, json, os, re, subprocess, tempfile
 import numpy as np
 S = '23456789TJQKA'; SU = 'cdhs'; HERE = os.path.dirname(os.path.abspath(__file__))
 def bc(x):
@@ -7,10 +7,10 @@ def bc(x):
 def hc(x):
     x = (x or '').replace('10', 'T'); return [S.index(x[i]) * 4 + SU.index(x[i + 1].lower()) for i in (0, 2)] if len(x) == 4 else None
 def hands(d):
-    seen = set()
+    seen = {}
     for f in sorted(glob.glob(d + '/*.json*')):
-        for h in json.load(gzip.open(f, 'rt') if f.endswith('.gz') else open(f)):
-            if h['id'] not in seen: seen.add(h['id']); yield h
+        for h in json.load(gzip.open(f, 'rt') if f.endswith('.gz') else open(f)): seen[h['id']] = h
+    return sorted(seen.values(), key=lambda h: (h['t'], h['id']))   # the answer never depends on the paging
 def rake(k, F, n, bb):
     k = k or {}; c = float(k.get('cap', 0) or 0)
     for m, v in k.get('playerCountCaps') or []:
@@ -61,8 +61,7 @@ def rows(d):
 idx = lambda c: (lambda i, j: j * (j - 1) // 2 + i)(*sorted(c))
 def grid(items):
     """[(board, hero or None)] -> for each: hero percentile, region / percentile / hero win share of every holding (ev.c)."""
-    ev = HERE + '/ev'
-    if not os.path.exists(ev): subprocess.check_call(['cc', '-O2', '-w', '-o', ev, HERE + '/ev.c'])
+    tmp = tempfile.TemporaryDirectory(); ev = tmp.name + '/ev'; subprocess.check_call(['cc', '-O2', '-w', '-o', ev, HERE + '/ev.c'])
     for i in range(0, len(items), 200):
         s = '\n'.join(' '.join(map(str, [len(b)] + b + [0] * (5 - len(b)) + (h or [-1, -1]))) for b, h in items[i:i + 200]) + '\n'
         a = np.frombuffer(subprocess.run([ev], input=s.encode(), capture_output=True).stdout, 'f4').reshape(-1, 3979)

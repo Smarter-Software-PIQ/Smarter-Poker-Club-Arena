@@ -63,6 +63,7 @@
   "measuredTables": {
     "src/engine/HorseHoldemClosingRaiseRange.json": {
       "options": ["holdemFlopTurnClosingRaiseCallIsPriced"],
+      "fit": "holdem-closing-raise",
       "whose": "people",
       "measures": "the region of holdings people showed when they made the first raise over the street's first wager on an NLH cash flop or turn and the raise closed the betting, each player counted once",
       "fitWindow": {

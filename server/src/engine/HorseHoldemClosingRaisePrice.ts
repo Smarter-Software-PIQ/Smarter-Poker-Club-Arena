@@ -4,8 +4,8 @@
  *
  * WHY. The Horse bets, one opponent raises, and a call would end the betting. V66 charges the raise twice: its raise
  * stratum already prices the raiser on a raising range, then a fixed 0.10 of equity comes off again, one shade for every
- * hand from the 60th to the 96th percentile. Without the shade 4 of the 4 replayed folds of this kind call; without the
- * V20 cap 0 of 4 do. Folds of top-15% hands here cost 107 +/- 21 bb each (40 folds, every card known); folds of
+ * hand from the 60th to the 96th percentile. With V66 off (range and shade) 4 of the 4 replayed folds of this kind call;
+ * with the V20 cap off 0 of 4 do. Folds of top-15% hands here cost 107 +/- 21 bb each (40 folds, every card known); folds of
  * 60th-85th percentile hands are right.
  *
  * THE PRICE. win share x (pot + call - rake) - call, a fold = 0. The range is what people SHOWED when they made this

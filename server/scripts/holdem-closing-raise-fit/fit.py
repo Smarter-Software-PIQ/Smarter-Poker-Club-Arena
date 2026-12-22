@@ -15,6 +15,10 @@ for r, (p, z) in zip(R, grid([(r['board'], r['cards']) for r in R])):
     rg, _, eq = z; r['s1'] = float(p); r['nr'] = np.array([((rg == g) & (eq >= 0)).sum() for g in range(NR)])
     r['w'] = np.array([eq[(rg == g) & (eq >= 0)].mean() if n else 0 for g, n in enumerate(r['nr'])]); r['te'] = float(eq[idx(r['rc'])])
     r['v'] = r['te'] * (r['F'] - r['rk']) - r['C']
+def shareSE(q):  # one player is one observation
+    u = collections.defaultdict(list)
+    for b in q: u[b['uid']].append(np.eye(NR)[b['rg']])
+    m = np.array([np.mean(v, 0) for v in u.values()]); return m.std(0, ddof=1) / len(m) ** .5
 def shares(q):
     n = collections.Counter(b['uid'] for b in q); s = np.zeros(NR); base = np.zeros(NR)
     for b in q: s[b['rg']] += 1 / n[b['uid']]; base += b['base'] / n[b['uid']]
@@ -56,7 +60,7 @@ pools = [
 fc = [r for r in A if r['act'] == 'fold']; m, e = cl([r['v'] for r in fc], ru(fc)); ca = [r for r in C2 if r['act'] == 'call']; g = cl([r['gain'] - r['v'] for r in ca], ru(ca))
 out = dict(version='2026-12-22', node='first raise over the street\'s first wager, flop or turn, the call closes the betting',
   regions=dict(what='percentile of all holdings on the board (ties half); below 0.7 split into real draws and the rest', **{'from': [.975, .93, .85, .7]}, names=['top2.5', '93-97.5', '85-93', '70-85', 'draw', 'rest']),
-  density=[round(float(x), 4) for x in dens], fit=dict(raises=n, players=players, topPlayerShare=round(topShare, 3), eachPlayerOnce=True, cardsShownOnly=True),
+  density=[round(float(x), 4) for x in dens], densitySE=[round(float(x), 4) for x in shareSE(P) * players / base], fit=dict(raises=n, players=players, topPlayerShare=round(topShare, 3), eachPlayerOnce=True, cardsShownOnly=True),
   topClassFrom=TOP, shownHands=dict(what='actual minus shown-range win share, Horse raisers with every card known', shift=round(shift, 4), se=round(sse, 4), n=len(A), raisers=len(set(ru(A)))), marginSE=1, pools=pools,
   development=dict(note='Horse folds at the node valued at the actual cards; in sample, not the grade', folds=len(fc), meanBB=round(m, 1), seBB=round(e, 1), callsRealisedMinusValueBB=round(g[0], 1), callsSeBB=round(g[1], 1), calls=len(ca)))
 json.dump(out, open(sys.argv[2], 'w'), indent=1); print(json.dumps(out, indent=1))

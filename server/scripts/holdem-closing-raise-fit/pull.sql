@@ -1,10 +1,10 @@
--- Hands for fit.py (SELECT only; run per few days, save each result's JSON array as one file in PULL_DIR).
+-- Hands for fit.py (SELECT only; pull kind nlh-closing-raise of scripts/ops/horse-measured-table-pull.mjs).
 -- NLH cash hands with two or more wagers on the flop or turn. A person's cards are returned ONLY when he showed them
--- (hand_history.showdown, not mucked); the Horses' own cards from ca_hand_facts. :from / :to / :human are literals.
+-- (hand_history.showdown, not mucked); the Horses' own cards from ca_hand_facts. __FROM__ / __TO__: the page window.
 with c as materialized (
   select h.* from hand_history h
-  where h.tournament_id is null and h.game_variant = 'nlh' and h.has_human = :human
-    and h.created_at >= :from and h.created_at < :to and jsonb_array_length(to_jsonb(h.community_cards)) >= 3),
+  where h.tournament_id is null and h.game_variant = 'nlh'
+    and h.created_at >= '__FROM__' and h.created_at < '__TO__' and jsonb_array_length(to_jsonb(h.community_cards)) >= 3),
 k as materialized (
   select distinct id from (
     select c.id from c, jsonb_array_elements(c.actions) a
