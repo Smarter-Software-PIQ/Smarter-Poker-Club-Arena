@@ -29,6 +29,7 @@ const moved = [
   'install-record-gateway-credentials',
   'inspect-record-gateway-host',
   'rebind-record-gateway-host',
+  'install-record-gateway-verifier',
 ];
 const replacements: Record<string, string> = {
   'inputs.selection_base': 'needs.publish-needed.outputs.selection_base',
@@ -162,6 +163,7 @@ describe('one publication transaction follows parallel preparation', () => {
           'install-record-gateway-credentials',
           'inspect-record-gateway-host',
           'rebind-record-gateway-host',
+          'install-record-gateway-verifier',
         ].includes(key)
       ) {
         expect(body['runs-on']).toBe('ubuntu-latest');
