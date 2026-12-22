@@ -664,13 +664,12 @@ BEGIN
 END
 $fn$;
 
-REVOKE ALL ON FUNCTION smarter_private.promo_campaign_window(smarter_private.promo_campaigns, timestamptz),
-  smarter_private.promo_campaign_period(text, timestamptz),
-  smarter_private.promo_campaign_left(smarter_private.promo_campaigns),
-  smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid),
-  smarter_private.promo_campaign_pay(uuid),
-  smarter_private.promo_campaigns_for(uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaign_window(smarter_private.promo_campaigns, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaign_period(text, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaign_left(smarter_private.promo_campaigns) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaign_verdict(smarter_private.promo_campaigns, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaign_pay(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.promo_campaigns_for(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_club_promo_claim(uuid, uuid, text), public.fn_club_promo_engine(uuid, text, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_club_promo_claim(uuid, uuid, text), public.fn_club_promo_engine(uuid, text, jsonb) TO authenticated;
 
