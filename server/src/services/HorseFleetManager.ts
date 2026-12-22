@@ -15,6 +15,8 @@ import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js'
 import {
   HORSE_STARTED_CASH_GAMES,
   LIGHTNING_HORSE_SEEDED,
+  LIGHTNING_SEEDED_POOL_PLAYERS,
+  applyLightningTaperStandDown,
   horseCashPlanPrimaryTables,
   horseCashPlanSecondTables,
   horseUnionCashTableAllowed,
@@ -781,6 +783,7 @@ export class HorseFleetManager {
    * pass is unchanged: this only moves WHEN the pass runs.
    */
   private lightningPrimeTables = new Map<string, string>();
+  private lightningTaperingGames = new Set<string>();
   private lightningRefillTimer: ReturnType<typeof setTimeout> | null = null;
   private lightningRefillOwed = false;
   private lightningRefillsAsked = 0;
@@ -831,6 +834,11 @@ export class HorseFleetManager {
       supabase.rpc('fn_lightning_prime_time_targets')
     );
     const targets = lightningPrimeTargetsOf(rules);
+    const tapering = new Set<string>();
+    for (const [gameId, rule] of rules) {
+      if (rule.target < LIGHTNING_SEEDED_POOL_PLAYERS) tapering.add(gameId);
+    }
+    this.lightningTaperingGames = tapering;
     const now = Date.now();
     this.lightningPrimeRead = {
       at: now,
@@ -2612,12 +2620,19 @@ export class HorseFleetManager {
       const cashPlanLightningGames = await this.lightningClusterIds();
       /* Lightning prime time (Dan 2026-12-17): the ruled games' pool targets. */
       const lightningPrimeTargets = await this.lightningPrimeTargets();
-      /* The tables whose departures start a pass at once (seatVacated). */
+      /* The tables whose departures start a pass at once (seatVacated). Skip
+         ruled games actively tapering below two rings so taper departures do
+         not immediately trigger refill passes. */
       {
         const primeTables = new Map<string, string>();
         for (const t of tables) {
           const gameId = t.cluster_id ? String(t.cluster_id) : '';
-          if (gameId && lightningPrimeTargets.has(gameId)) primeTables.set(String(t.id), gameId);
+          if (
+            gameId &&
+            lightningPrimeTargets.has(gameId) &&
+            !this.lightningTaperingGames.has(gameId)
+          )
+            primeTables.set(String(t.id), gameId);
         }
         this.lightningPrimeTables = primeTables;
       }
@@ -3910,9 +3925,13 @@ export class HorseFleetManager {
          a playing human joins the starter set and lifts its pool target to at
          least LIGHTNING_HUMAN_REBOOST_TARGET (18), so dormant stakes seed rapidly
          and a human joining during a 1-2 AM taper immediately re-boosts the pool. */
-      const effectiveLightning = lightningEffectiveSeededAndTargets(
-        LIGHTNING_HORSE_SEEDED,
-        lightningPrimeTargets,
+      const effectiveLightning = applyLightningTaperStandDown(
+        lightningEffectiveSeededAndTargets(
+          LIGHTNING_HORSE_SEEDED,
+          lightningPrimeTargets,
+          cashPlanLightningHumanGames
+        ),
+        this.lightningTaperingGames,
         cashPlanLightningHumanGames
       );
       const lightningStarters = lightningStarterGameSeats(
