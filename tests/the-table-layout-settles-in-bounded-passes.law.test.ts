@@ -11,15 +11,18 @@
  *
  * What holds now: self-driven passes run at most LAYOUT_PASS_STREAK_LIMIT
  * times in an unbroken run, then once per LAYOUT_PASS_HOLD_MS; any outside
- * event clears that at once. The settle check records what broke each quiet
+ * event clears that at once. A pass that cost more than two frames is also
+ * followed by a rest of four times its cost, for every requester (2026-12-22). The settle check records what broke each quiet
  * run inside its loop. src/hooks/layoutPassBudget.ts,
  * tests/e2e/support/thePostItSeat/sceneCases.ts.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  LAYOUT_PASS_FREE_MS,
   LAYOUT_PASS_HOLD_MS,
   LAYOUT_PASS_QUIET_MS,
+  LAYOUT_PASS_REST_RATIO,
   LAYOUT_PASS_STREAK_LIMIT,
   createLayoutPassBudget,
 } from '../src/hooks/layoutPassBudget';
@@ -75,6 +78,72 @@ describe('the table layout settles in a bounded number of passes', () => {
       }
       t += LAYOUT_PASS_QUIET_MS + 1;
     }
+  });
+
+  /** A table under constant change on a device whose pass costs `cost` ms:
+   *  something asks for a pass every frame, half of it from outside. */
+  function busyTable(cost: number, seconds = 20) {
+    const budget = createLayoutPassBudget();
+    let t = 0;
+    let spent = 0;
+    let longestWait = 0;
+    let external = false;
+    while (t < seconds * 1000) {
+      external = !external;
+      const wait = budget.request(external, t);
+      longestWait = Math.max(longestWait, wait);
+      t += Math.max(wait, 16);
+      budget.ran(t);
+      t += cost;
+      budget.finished(t);
+      spent += cost;
+    }
+    return { share: spent / t, longestWait };
+  }
+
+  /* 2026-12-22: budget Android phones waited 3 to 10 s to run a tap. The count
+     above was never reached; each pass simply cost 150 ms and more, and an
+     ordinary turn asks for about seven of them. */
+  it.each([[60], [150], [240]])(
+    'a pass that costs %i ms leaves the page four fifths of its time, outside events included',
+    (cost) => {
+      const { share, longestWait } = busyTable(cost);
+      expect(share).toBeLessThanOrEqual(0.21);
+      expect(longestWait).toBeLessThanOrEqual(LAYOUT_PASS_HOLD_MS);
+    }
+  );
+
+  it('a device that finishes a pass inside two frames is never made to rest', () => {
+    const budget = createLayoutPassBudget();
+    budget.ran(0);
+    budget.finished(LAYOUT_PASS_FREE_MS);
+    expect(budget.rest(LAYOUT_PASS_FREE_MS)).toBe(0);
+    expect(budget.request(false, LAYOUT_PASS_FREE_MS)).toBe(0);
+  });
+
+  it('a costly pass is followed by a rest that ends, and the next quick pass clears it', () => {
+    const budget = createLayoutPassBudget();
+    budget.ran(0);
+    budget.finished(100);
+    expect(budget.request(true, 100)).toBe(100 * LAYOUT_PASS_REST_RATIO);
+    expect(budget.request(false, 300)).toBe(200);
+    expect(budget.rest(500)).toBe(0);
+    budget.ran(500);
+    budget.finished(505);
+    expect(budget.rest(505)).toBe(0);
+  });
+
+  it('every pass is timed, and nothing asks for a frame around the rest', () => {
+    expect(hook).toMatch(
+      /budget\.ran\(performance\.now\(\)\);\s*place\(\);\s*budget\.finished\(performance\.now\(\)\);/
+    );
+    // The portrait refit used to call runFrame() every frame, up to 240 times.
+    expect(hook).toMatch(/if \(active\) runWhenRested\(\);/);
+    expect(hook).not.toMatch(/requestAnimationFrame\(\(\) => runFrame\(\)\)/);
+    // Two callers only: the end of a wait, and the two doors that ask first.
+    expect(hook.match(/\brunFrame\(\)/g)).toHaveLength(3);
+    // A held request is kept: its timer runs a pass that reads the table then.
+    expect(hook).toMatch(/heldTimer = null;\s*if \(active\) runFrame\(\);\s*\}, wait\);/);
   });
 
   it('the hook routes every pass through the budget', () => {

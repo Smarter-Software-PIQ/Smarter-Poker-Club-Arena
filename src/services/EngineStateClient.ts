@@ -42,6 +42,7 @@ import {
 } from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
 import { createFramePacer } from './channelReplayPacing';
+import { takeRecentLongFrame, watchLongFrames } from '../lib/longFrameWatch';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
 
@@ -755,6 +756,8 @@ export class EngineStateClient {
   private static readonly HANDSHAKE_TIMEOUT_MS = 15_000;
 
   constructor(opts: EngineStateClientOptions) {
+    // So a display that falls behind can say what held the page (longFrameWatch.ts).
+    watchLongFrames();
     this.opts = {
       onStatus: () => undefined,
       onEvent: () => undefined,
@@ -1596,7 +1599,9 @@ export class EngineStateClient {
    *  - neither: the engine simply sent more than one event a turn of the loop.
    *
    * With the phone's own description (`cores`, `memoryGb`) and whether the
-   * enhanced view was on, one report now names the cause. Both maxima are
+   * enhanced view was on, one report now names the cause. Where the browser
+   * can say which script or how much layout made the worst frame of the last
+   * 30 seconds (lib/longFrameWatch.ts), the report carries that too. Both maxima are
    * measured since the last report and cleared when one is filed. Nothing
    * here changes what is skipped, delivered or shown.
    */
@@ -1631,7 +1636,12 @@ export class EngineStateClient {
     const slowestEventMs = Math.round(this.eventDispatchMaxMs);
     this.drainLateMaxMs = 0;
     this.eventDispatchMaxMs = 0;
-    const why = { stuckMs, slowestEventMs, ...EngineStateClient.deviceFacts() };
+    const why = {
+      stuckMs,
+      slowestEventMs,
+      ...EngineStateClient.deviceFacts(),
+      ...(takeRecentLongFrame(now) ?? {}),
+    };
     void import('../utils/errorReporter')
       .then((m) =>
         m.reportError(

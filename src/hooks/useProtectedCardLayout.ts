@@ -3211,8 +3211,12 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        // Self-bounded (240 frames), so it does not ask the pass budget.
-        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => runFrame());
+        // Bounded in number (240), and in time by the rest a costly pass owes
+        // (layoutPassBudget.ts).
+        if (!keepPaint && carryOverPasses++ < 240)
+          requestAnimationFrame(() => {
+            if (active) runWhenRested();
+          });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
         resetMobileAvatarPaint(scaler);
@@ -3266,23 +3270,30 @@ export function useProtectedCardLayout(
         frame = null;
         budget.ran(performance.now());
         place();
+        budget.finished(performance.now());
       });
+    };
+    const runLater = (wait: number) => {
+      if (heldTimer !== null || frame !== null) return;
+      heldTimer = setTimeout(() => {
+        heldTimer = null;
+        if (active) runFrame();
+      }, wait);
+    };
+    const runWhenRested = () => {
+      const wait = budget.rest(performance.now());
+      if (wait > 0) runLater(wait);
+      else runFrame();
     };
     const request = (external: boolean) => {
       const wait = budget.request(external, performance.now());
-      if (wait > 0) {
-        if (heldTimer === null && frame === null)
-          heldTimer = setTimeout(() => {
-            heldTimer = null;
-            if (active) runFrame();
-          }, wait);
-        return;
-      }
-      if (heldTimer !== null) {
+      // An outside event ends a hold: whatever is left to wait is the rest.
+      if (heldTimer !== null && (external || wait === 0)) {
         clearTimeout(heldTimer);
         heldTimer = null;
       }
-      runFrame();
+      if (wait > 0) runLater(wait);
+      else runFrame();
     };
     /** The table's own reactions: observers, motion ends, metadata. */
     const schedule = () => request(false);
