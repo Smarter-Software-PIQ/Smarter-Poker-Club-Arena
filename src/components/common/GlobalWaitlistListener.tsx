@@ -40,6 +40,7 @@ const WAITLIST_SEAT_NOTIFICATION_TYPES = new Set([
 const WAITLIST_FALLBACK_POLL_MS = 5000;
 const WAITLIST_FALLBACK_WINDOW_MS = 180_000;
 const WAITLIST_HEARTBEAT_MS = 120_000;
+const BOOT_SUBSCRIBED_DEDUP_MS = 2_000;
 const OFFER_BROADCAST_CHANNEL = 'ca-waitlist-seat-offer-v1';
 
 const MAX_RETRIES = 5;
@@ -197,6 +198,12 @@ export default function GlobalWaitlistListener() {
    */
   const offeredHoldsRef = useRef<Map<string, string>>(new Map());
   const refreshWatchedInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshInFlightUserIdRef = useRef<string | null>(null);
+  const lastCleanRefreshAtRef = useRef(0);
+  const lastCleanRefreshUserIdRef = useRef<string | null>(null);
+  const watchSubscribedOnceRef = useRef(false);
+  const watchHadDisconnectRef = useRef(false);
+  const watchDirtyBeforeSubscribedRef = useRef(false);
   const activeRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
   const pendingRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
   const queuePositionInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -460,6 +467,7 @@ export default function GlobalWaitlistListener() {
       }
 
       activeRefreshSourceRef.current = deliverySource;
+      refreshInFlightUserIdRef.current = user.id;
       const runSingleRefresh = async (source: CashSeatOfferDeliverySource) => {
         if (!user?.id || cleanedUpRef.current) return;
         if (source !== 'notification' && !isWaitlistDocumentVisible()) return;
@@ -506,6 +514,8 @@ export default function GlobalWaitlistListener() {
             }
           }
           hasActiveWaitingRef.current = hasActiveWaiting;
+          lastCleanRefreshAtRef.current = Date.now();
+          lastCleanRefreshUserIdRef.current = user.id;
 
           /* SEED THE OFFER MEMORY FROM THE AUTHORITATIVE READ.
            Two things depend on this. A player who reloads mid-hold gets the
@@ -564,6 +574,7 @@ export default function GlobalWaitlistListener() {
           }
         } finally {
           refreshWatchedInFlightRef.current = null;
+          refreshInFlightUserIdRef.current = null;
           activeRefreshSourceRef.current = null;
           pendingRefreshSourceRef.current = null;
         }
@@ -639,6 +650,9 @@ export default function GlobalWaitlistListener() {
           },
           (payload) => {
             if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
+            if (!watchChannelLiveRef.current) {
+              watchDirtyBeforeSubscribedRef.current = true;
+            }
             /* ── THE SEAT OFFER (Dan 2026-08-26) ──────────────────────────
                The engine claims the queue head by flipping the row to
                'notified' (notifyWaitlistSeatOpen). That UPDATE (or direct INSERT
@@ -732,9 +746,26 @@ export default function GlobalWaitlistListener() {
           fallbackPollRef.current?.setLive(live);
           if (status === 'SUBSCRIBED') {
             watchRetryCountRef.current = 0;
-            // Close the read/subscribe gap and recover a live offer on reconnect.
-            void refreshWatchedTables();
+            const isInitialCleanSubscribe =
+              !watchSubscribedOnceRef.current &&
+              !watchHadDisconnectRef.current &&
+              !watchDirtyBeforeSubscribedRef.current;
+            watchSubscribedOnceRef.current = true;
+            watchHadDisconnectRef.current = false;
+            watchDirtyBeforeSubscribedRef.current = false;
+            const coveredByBootRefresh =
+              isInitialCleanSubscribe &&
+              ((refreshWatchedInFlightRef.current !== null &&
+                refreshInFlightUserIdRef.current === user.id) ||
+                (lastCleanRefreshUserIdRef.current === user.id &&
+                  lastCleanRefreshAtRef.current > 0 &&
+                  Date.now() - lastCleanRefreshAtRef.current < BOOT_SUBSCRIBED_DEDUP_MS));
+            if (!coveredByBootRefresh) {
+              // Close the read/subscribe gap and recover a live offer on reconnect.
+              void refreshWatchedTables();
+            }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            watchHadDisconnectRef.current = true;
             if (watchRetryCountRef.current >= MAX_RETRIES) return;
             const delay =
               BACKOFF_DELAYS[Math.min(watchRetryCountRef.current, BACKOFF_DELAYS.length - 1)];
@@ -754,6 +785,11 @@ export default function GlobalWaitlistListener() {
     cleanedUpRef.current = false;
     retryCountRef.current = 0;
     watchRetryCountRef.current = 0;
+    watchSubscribedOnceRef.current = false;
+    watchHadDisconnectRef.current = false;
+    watchDirtyBeforeSubscribedRef.current = false;
+    lastCleanRefreshAtRef.current = 0;
+    lastCleanRefreshUserIdRef.current = null;
     openedOffersRef.current.clear();
     offeredHoldsRef.current.clear();
     watchedTableIdsRef.current = [];
@@ -768,6 +804,7 @@ export default function GlobalWaitlistListener() {
     });
     masterBus.registerChannelFactory(WATCH_CHANNEL_KEY, () => {
       watchRetryCountRef.current = 0;
+      watchHadDisconnectRef.current = true;
       setupWatchChannel();
     });
 
@@ -800,6 +837,9 @@ export default function GlobalWaitlistListener() {
       const notif = (event?.payload as { notification?: { type?: string } } | undefined)
         ?.notification;
       if (notif?.type && WAITLIST_SEAT_NOTIFICATION_TYPES.has(String(notif.type))) {
+        if (!watchChannelLiveRef.current) {
+          watchDirtyBeforeSubscribedRef.current = true;
+        }
         void refreshWatchedTables('notification');
       }
     });
@@ -814,6 +854,9 @@ export default function GlobalWaitlistListener() {
         selfEmittingWaitlistChangedRef.current
       ) {
         return;
+      }
+      if (!watchChannelLiveRef.current) {
+        watchDirtyBeforeSubscribedRef.current = true;
       }
       armFallbackPoll();
       void refreshWatchedTables();
@@ -914,6 +957,7 @@ export default function GlobalWaitlistListener() {
           }
           if (watchRetryCountRef.current >= MAX_RETRIES || !watchChannelRef.current) {
             watchRetryCountRef.current = 0;
+            watchHadDisconnectRef.current = true;
             setupWatchChannel();
           }
           await refreshWatchedTables();
