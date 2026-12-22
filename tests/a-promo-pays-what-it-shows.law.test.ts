@@ -1,0 +1,95 @@
+/**
+ * A PROMO PAYS WHAT IT SHOWS, OR IT IS NOT SHOWN.
+ *
+ * Until 2026-12-22 the Promotions page listed offers whose Claim wrote a row
+ * and paid nobody, because the offer and its payment lived in different
+ * places. The behaviour is proved on PostgreSQL by tests/sql/promo-engine.sql
+ * (required CI) and on production's schema by the 20261222191837 rehearsal;
+ * this reads the LATEST definitions so a later migration cannot drop a rule.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const DIR = 'supabase/migrations/';
+const sources = readdirSync(DIR)
+  .filter((f) => f.endsWith('.sql') && f >= '20261222191837')
+  .sort()
+  .map((f) => readFileSync(DIR + f, 'utf8').replace(/--[^\n]*/g, ''));
+function latest(name: string): string {
+  const pattern = new RegExp(
+    `CREATE (?:OR REPLACE )?FUNCTION ${name.replace('.', '\\.')}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`,
+    'g'
+  );
+  const found = sources.flatMap((s) => s.match(pattern) ?? []);
+  expect(found.length, name).toBeGreaterThan(0);
+  return found[found.length - 1].replace(/\s+/g, ' ');
+}
+const claim = () => latest('public.fn_club_promo_claim');
+const pay = () => latest('smarter_private.promo_campaign_pay');
+const verdict = () => latest('smarter_private.promo_campaign_verdict');
+
+it('the card and the claim read one verdict, and one function moves the chips', () => {
+  expect(latest('smarter_private.promo_campaigns_for')).toContain(
+    'promo_campaign_verdict(c, p_user, p_club)'
+  );
+  expect(claim()).toContain('promo_campaign_verdict(c, v_actor, p_club_id)');
+  expect(latest('public.fn_club_promo_ready')).toContain('promo_campaigns_for(v_actor, p_club_id)');
+  expect(pay()).toContain('fn_promo_disburse(');
+  for (const door of [claim(), latest('public.fn_club_promo_engine')]) {
+    expect(door).not.toContain('fn_promo_disburse');
+    expect(door).not.toMatch(/UPDATE public\.(club_members|union_wallets|clubs)/);
+  }
+});
+
+it('holds the campaign before it judges, and pays under the claim own retry key', () => {
+  expect(claim().indexOf('FOR UPDATE NOWAIT')).toBeGreaterThan(0);
+  expect(claim().indexOf('FOR UPDATE NOWAIT')).toBeLessThan(
+    claim().indexOf('promo_campaign_verdict(')
+  );
+  expect(pay()).toMatch(/fn_promo_disburse\([^;]*k\.club_id, k\.id\);/);
+  expect(pay().indexOf('promo_campaign_left(c) < k.amount')).toBeLessThan(
+    pay().indexOf('fn_promo_disburse(')
+  );
+  const all = sources.join('\n');
+  for (const index of [
+    'promo_claims_once_per_player',
+    'promo_claims_once_per_phone',
+    'promo_claims_once_per_deposit',
+  ]) {
+    expect(all).toMatch(new RegExp(`CREATE UNIQUE INDEX ${index}`));
+    expect(all).not.toMatch(new RegExp(`DROP INDEX[^;]*${index}`));
+  }
+});
+
+it('a deposit bonus waits for the take-back window and counts only what was kept', () => {
+  const v = verdict();
+  expect(v).toContain('v_dep.reversible_until');
+  expect(v).toContain("'state', 'waiting'");
+  expect(v).toContain('GREATEST(v_kept, 0) * c.match_percent / 100');
+  expect(v).toContain('v_dep.created_at < c.starts_at');
+  expect(v).toContain('c.max_bonus');
+});
+
+it('never reads horse identity, never runs on a timer, and is not a player role to call', () => {
+  const all = sources.filter((s) => s.includes('promo_campaign')).join('\n');
+  expect(all).not.toMatch(/is_horse/);
+  expect(all).not.toMatch(/cron\.schedule[^;]*promo_campaign/);
+  expect(all).toMatch(
+    /REVOKE ALL ON FUNCTION[\s\S]*promo_campaign_pay\(uuid\)[\s\S]*FROM PUBLIC, anon, authenticated, service_role;/
+  );
+});
+
+it('the page has no claim that cannot pay', () => {
+  const page = readFileSync('src/pages/PromotionsPage.tsx', 'utf8');
+  expect(page).not.toContain('claimPromotion');
+  expect(page).not.toContain('promotion_claims');
+  const lead = readFileSync('src/components/lobby/ClubPromotions.tsx', 'utf8');
+  expect(lead.indexOf('lead.map(card)')).toBeLessThan(lead.indexOf('aria-label="Ready For You"'));
+});
+
+it('no word or icon sits on a promo painting', () => {
+  // Dan, 2026-12-22: "MAKE SURE IMAGES AREN'T OVERLAPPING OTHER IMAGES".
+  const css = readFileSync('src/components/lobby/ClubPromotions.css', 'utf8');
+  expect(css).toMatch(/'art art art'\s+'name name name'\s+'icon text go'/);
+  expect(css).toMatch(/'art art'\s+'name name'\s+'text text'\s+'icon go'/);
+});
