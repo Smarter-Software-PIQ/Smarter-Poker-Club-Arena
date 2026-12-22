@@ -9,7 +9,11 @@ import {
   requireCustomizationCertificationEnvironment,
   updateServiceRows,
 } from './support/temporaryCustomizationAccount';
-import { diamondInvitation, registerDiamondInvitationDismissal } from './support/cashLobbyOverlays';
+import {
+  diamondInvitation,
+  layerCovering,
+  registerDiamondInvitationDismissal,
+} from './support/cashLobbyOverlays';
 import { recordNonVerdict } from './support/nonVerdict';
 import { fixtureBrowserDevice, verifyFixtureEnrollment } from './support/fixtureBrowserDevice';
 
@@ -309,16 +313,44 @@ test('published turn-off hides a type without a muted label and the next one nev
         new URLSearchParams({ related_entity_id: `eq.${second}`, select: 'id' })
       )
     ).toHaveLength(0);
+    // The reloaded page must read the saved switches itself; waiting on that
+    // read is what makes "the row stays hidden" a real check, not a race.
+    const switchesRead = page.waitForResponse(
+      (r) => r.url().includes('/api/notifications/push-types') && r.request().method() === 'GET',
+      { timeout: 30_000 }
+    );
     await page.reload({ waitUntil: 'domcontentloaded' });
+    expect((await switchesRead).status()).toBe(200);
+    const trigger = page.getByTestId('ca-notif-muted-manager-trigger');
+    await expect(trigger).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(`[data-notif-id="${second}"]`)).toHaveCount(0);
 
     console.log('[turn-off-proof] Turn Bonuses Back On');
-    await page.getByTestId('ca-notif-muted-manager-trigger').click();
-    await page
+    // FIRST LIVE RUN 51121009708 (2026-12-22): this step had no bounded wait,
+    // so it sat for the whole three minutes and said nothing about why. Every
+    // action here is bounded, and a failure prints what the page showed.
+    const sheet = page.getByTestId('ca-notif-muted-manager-sheet');
+    const turnOn = sheet
       .locator('.ca-notif__mutedRow')
-      .filter({ hasText: 'Bonuses' })
-      .getByRole('button', { name: 'Turn On', exact: true })
-      .click();
+      .filter({ has: page.locator('.ca-notif__sheetItemLabel', { hasText: /^Bonuses$/ }) })
+      .getByRole('button', { name: 'Turn On', exact: true });
+    try {
+      await trigger.click({ timeout: 15_000 });
+      await expect(sheet).toBeVisible({ timeout: 15_000 });
+      await expect(turnOn).toBeEnabled({ timeout: 15_000 });
+      await turnOn.click({ timeout: 15_000 });
+    } catch (err) {
+      const covering = await layerCovering(turnOn).catch(() => null);
+      const shown = await page
+        .locator('body')
+        .ariaSnapshot({ timeout: 5_000 })
+        .catch(() => '(page could not be read)');
+      console.log(
+        `[turn-off-proof] Turn On did not complete at ${page.url()}\n` +
+          `covering: ${JSON.stringify(covering)}\n${shown.slice(0, 4000)}`
+      );
+      throw err;
+    }
     await expect.poll(bonusOff, { timeout: 15_000 }).toBeNull();
     served = await servedRelease(page);
     if (served === selected)

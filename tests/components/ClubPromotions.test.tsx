@@ -178,7 +178,8 @@ it('hides offers the player has used or cannot get', async () => {
 it('states the amount, the play through, the limit and that payment is automatic', async () => {
   const invite = vi.fn();
   page(invite);
-  const row = await screen.findByText('Refer A Friend');
+  /* The title sits on the card's banner; the card itself is the button. */
+  const row = (await screen.findByText('Refer A Friend')).closest('button') as HTMLButtonElement;
   for (const words of [
     '10 Chips When They Join',
     'Paid Automatically',

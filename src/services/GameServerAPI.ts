@@ -236,6 +236,29 @@ function isExpectedEngineRefusal(
   return path.endsWith('/timebank') && status === 400 && isTimeBankRaceRefusal(error);
 }
 
+/**
+ * ONE LATE TAP IS ONE ROW (2026-12-22).
+ *
+ * STALE_ACTION is the engine saying "the turn moved before this reached me".
+ * It has exactly one source, the engine, and every engine answer walks through
+ * noteEngineRefusal below, which files it once under that code. The table then
+ * shows the sentence to the player, and both doors that show it (the action
+ * toast and the pre-action notice) filed it again. Production, 2026-12-21: 124
+ * refusals, plus 82 rows for what was shown, 66 of them within three seconds
+ * of the refusal they repeated.
+ *
+ * A page asks this before filing what it is about to show. Only a code that
+ * can come from nowhere but the engine belongs here: a code the client can
+ * also raise on its own (ACTION_NOT_DELIVERED, CLIENT_DECISION_REFRESHED) was
+ * never filed by this door and must still be filed where it is shown.
+ */
+const ENGINE_ONLY_REFUSAL_CODES: ReadonlySet<string> = new Set(['STALE_ACTION']);
+
+/** True when noteEngineRefusal has already filed this refusal under its own code. */
+export function isAlreadyFiledEngineRefusal(code: unknown): boolean {
+  return typeof code === 'string' && ENGINE_ONLY_REFUSAL_CODES.has(code);
+}
+
 function noteEngineRefusal(url: string, resp: Response): void {
   try {
     if (resp.ok || resp.status === 401 || resp.status === 429) return;
