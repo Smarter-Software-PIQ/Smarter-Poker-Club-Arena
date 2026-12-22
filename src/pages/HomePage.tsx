@@ -1533,15 +1533,16 @@ function HomePageInner() {
           }}
         />
 
-        {/* Wave 2 Lightning Prime Time compact home pill: renders null when closed or unscheduled. */}
+        {/* Wave 2+3 Lightning Prime Time compact home pill: probes all user club UUIDs. */}
         {(() => {
-          const primaryLightningClubId =
-            displayClubs.map((c) => resolveLightningClubUuid(c.id)).find((id) => id !== null) ??
-            null;
-          return primaryLightningClubId ? (
+          const lightningClubIds = displayClubs
+            .map((c) => resolveLightningClubUuid(c.id))
+            .filter((id): id is string => id !== null);
+          return lightningClubIds.length > 0 ? (
             <LightningPrimeTimeBanner
               compact
-              clubId={primaryLightningClubId}
+              clubId={lightningClubIds[0]}
+              clubIds={lightningClubIds}
               onJoin={(gameId) => navigate(lightningJoinRoute(gameId))}
             />
           ) : null;

@@ -18,7 +18,7 @@ import { serverNow } from '../../utils/serverClock';
 import { titleCase } from '../../utils/titleCase';
 import {
   PRIME_TIME_CLOSED,
-  fetchLightningPrimeTime,
+  fetchLightningPrimeTimeForClubs,
   nextPrimeTimePollMs,
   primeTimeBannerGames,
   primeTimeCountLine,
@@ -39,7 +39,9 @@ const CHICAGO_TIME = new Intl.DateTimeFormat('en-US', {
 });
 
 export interface LightningPrimeTimeBannerProps {
-  clubId: string | null | undefined;
+  clubId?: string | null | undefined;
+  /** Optional list of candidate user club IDs probed in order until a scheduled union matches. */
+  clubIds?: readonly (string | null | undefined)[];
   onJoin: (gameId: string) => void;
   highlighted?: boolean;
   compact?: boolean;
@@ -47,6 +49,7 @@ export interface LightningPrimeTimeBannerProps {
 
 export function LightningPrimeTimeBanner({
   clubId,
+  clubIds,
   onJoin,
   highlighted = false,
   compact = false,
@@ -57,14 +60,18 @@ export function LightningPrimeTimeBanner({
   const [savingEvening, setSavingEvening] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const resolvedIdsKey = (clubIds && clubIds.length > 0 ? clubIds : [clubId])
+    .map((id) => resolveLightningClubUuid(id))
+    .filter((id): id is string => id !== null)
+    .join(',');
 
   useEffect(() => {
     let live = true;
     setState(PRIME_TIME_CLOSED);
-    const resolvedClubId = resolveLightningClubUuid(clubId);
-    if (!resolvedClubId) return undefined;
+    if (!resolvedIdsKey) return undefined;
+    const candidateIds = resolvedIdsKey.split(',');
     const read = async () => {
-      const next = await fetchLightningPrimeTime(resolvedClubId);
+      const next = await fetchLightningPrimeTimeForClubs(candidateIds);
       if (!live) return;
       setState(next);
       timer.current = setTimeout(read, nextPrimeTimePollMs(next, serverNow()));
@@ -74,7 +81,7 @@ export function LightningPrimeTimeBanner({
       live = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [clubId]);
+  }, [resolvedIdsKey]);
 
   /* The end instant is the server's; re-render once it passes so the banner
      transitions cleanly even between reads. */
@@ -148,7 +155,7 @@ export function LightningPrimeTimeBanner({
         data-testid="lightning-prime-time-offhours"
       >
         <p className="lightning-prime-banner__eyebrow sc-ink--silver">
-          {`Lightning .50/1.00 Opens At ${opensAt} Central`}
+          {`Lightning Opens At ${opensAt} Central`}
         </p>
         {alertControls}
       </section>
@@ -184,7 +191,7 @@ export function LightningPrimeTimeBanner({
               <button
                 type="button"
                 className="lightning-prime-banner__join"
-                aria-label={`Join ${label}, ${count}`}
+                aria-label={speed ? `Join ${label}, ${count}, ${speed}` : `Join ${label}, ${count}`}
                 data-testid="lightning-prime-time-join"
                 onClick={() => onJoin(game.gameId)}
               >
