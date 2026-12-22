@@ -787,8 +787,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'omahaMultiwayRiverBetPriorIsPeopleMeasured: decides whether to re-run the verdict on the reads before the multiway river people cell only to name the changed receipt; the decision is the same either way',
       ],
       tele: [
-        3,
+        2,
         'the gate passed as an argument to a module that counts with it (and to omahaValueSizeIsUnreadableRule, which only counts with it; 2026-12-03: +1 omahaFlopRaisePricedRule, which with it also prices the equilibrium fold share beside its answer for the omahaRaiseFoldIsPeopleMeasured per-hand receipt: arithmetic on the same equity bins, read by no decision)',
+      ],
+      '(stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)': [
+        1,
+        'passes the gate to the value size rule, which only counts with it; the size is the same either way',
       ],
       'tele: boolean': [
         5,
@@ -810,11 +814,11 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'passes the gate to receiptWagerRuleStage, which runs the stage either way and only counts with it',
       ],
-      'decision = holdemRaiseDefenceReference(decision, player, gs, opts, tele, {': [
+      'holdemRaiseDefenceReference(stepIn, player, gs, opts, tele, {': [
         1,
         'passes the gate to the tournament raise defence reference (HorseHoldemTournamentRaiseDefenceWiring), which only counts with it (its receipts); the fold, call, jam or re-raise is the same either way',
       ],
-      'decision = holdemAllInCallReference(decision, player, gs, vi, opts, tele);': [
+      'holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the tournament all-in call reference, which only counts with it; the call or fold is the same either way',
       ],
@@ -822,12 +826,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'the gate passed as the last argument to holdemRiverBoatLeadPriced, which only counts with it; the lead is the same either way',
       ],
-      'this.omahaBetSizeByPublicStateRule(d, player, gs, vi, opts, tele),': [
+      'this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the public bet size rule, which only counts with it; the size is the same either way',
       ],
       'tele15,': [1, 'the gate passed in the v31 input, read there to count'],
-      '? { ...r, decision: this.riverNoBlockerBetRule(r.decision, player, gs, vi, opts, tele) }': [
+      'this.riverNoBlockerBetRule(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the river no-blocker-bet rule (horseRiverNoBlockerBet), which only counts with it; the decision is the same either way',
       ],

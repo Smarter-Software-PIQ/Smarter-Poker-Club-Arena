@@ -122,6 +122,8 @@ describe('the record-field read-back reads every declared field', () => {
   it('E: a release whose records leave the deciding branch unnamed above the limit FAILS', () => {
     expect(VAGUE_MAX_RATE).toBeLessThanOrEqual(0.02);
     expect(buildSql(fields, 0, 1000)).toContain(`AND ${VAGUE_SQL}), 'fields'`);
+    // a node that runs many rules is not a name
+    expect(VAGUE_SQL).toContain("'node:wager_rules'");
     expect(VAGUE_SQL).toContain("NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in'");
     const all = Object.fromEntries(fields.map((f) => [f.field, 10_000]));
     const at = (vague: number) =>

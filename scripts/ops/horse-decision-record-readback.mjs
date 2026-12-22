@@ -25,7 +25,7 @@
  * defect and makes the verdict WATCH (exit 10) at least, with the count named. On Dec 21 8:13-9:13 AM Chicago it was 14
  * hands without a record, 0 with a Horse decision (all 14 heads-up walks).
  * THE BRANCH THAT DECIDED (branchrec24, 2026-12-22): the same read counts the decisions whose record does not say which
- * branch decided them (VAGUE_SQL: the route names no rule, only "reference" or the preflop range play, and there is no
+ * branch decided them (VAGUE_SQL: a bare policy node that runs many rules, or the route names no rule, only "reference" or the preflop range play, and there is no
  * branch code `b`, or a later step with no name changed that branch's action, `ba`; a wager or call
  * that became all-in by the size of the stack is the same action). Before the field it was most of a
  * week's play. Above VAGUE_MAX_RATE the verdict is FAIL (exit 11): a release dropped the codes or added exits without one.
@@ -53,7 +53,7 @@ export const WATCH_RATE = 0.99;
 export const VAGUE_MAX_RATE = 0.02;
 /** One stored decision `x` that does not say what decided it. */
 export const VAGUE_SQL =
-  "(x->>'r' IN ('reference', 'unrecorded', 'no_worker_record') OR x->>'r' LIKE 't6:%' OR x->>'r' LIKE 'pf_%') AND (NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in' AND x->>'ba' IN ('call', 'bet', 'raise'))))";
+  "(x->>'r' IN ('unrecorded', 'no_worker_record', 'node:wager_rules', 'node:variant_policy', 'node:joint_policy') OR ((x->>'r' = 'reference' OR x->>'r' LIKE 't6:%' OR x->>'r' LIKE 'pf_%') AND (NOT x ? 'b' OR (x ? 'ba' AND NOT (x->>'a' = 'all_in' AND x->>'ba' IN ('call', 'bet', 'raise'))))))";
 
 /** The declared fields and their class, read from the record source: [{ field, presence }]. Throws if absent. */
 export function declaredFields(sourceText) {

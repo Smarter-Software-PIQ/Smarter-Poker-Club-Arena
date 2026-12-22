@@ -8,8 +8,10 @@
  *
  * WHAT. Every exit of the reference evaluators (HorseLogic decidePostflop, decidePreflopV7Glue, decidePreflop; HorsePreflop
  * decidePreflopV7, decidePreflopV7Core) returns through BrainTelemetry's decidedAt(code, decision), which names the exit and hands the
- * decision back untouched. The last exit taken is the branch that decided; the record keeps it as `b`. The three VPIP-floor steps after the
- * preflop exits that can replace the action with no receipt of their own name themselves the same way (`v.`).
+ * decision back untouched. The last exit taken is the branch that decided; the record keeps it as `b`. A rule that runs after the exit
+ * and replaces its action runs through namedStep(step, before, run) with a name of HORSE_DECISION_STEPS; the record
+ * keeps those in its route trail as `step:<name>:<before>><after>`, and names the last one as the deciding route when no
+ * rule receipt does (before 2026-12-22 such a change was a bare `node:wager_rules`).
  *
  * NEVER IN THE WAY. decidedAt returns its argument (the same object), draws no random number, reads only the action word
  * and writes one module variable, and only inside an open live decision scope (BrainTelemetry): a counterfactual run with
@@ -398,15 +400,74 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
   'f.price_call',
   'f.river_small_bet_catch',
   'f.price_fold',
-  // v. a VPIP-floor step that replaced the preflop exit's action (it has no rule receipt of its own)
-  'v.floor_limp',
-  'v.floor_call_down',
-  'v.floor_by_limp',
 ] as const);
+
+/** The rules after a reference exit that can replace its action (or its size), each by name. Same rules as a code. */
+export const HORSE_DECISION_STEPS = Object.freeze([
+  'all_in_prize',
+  'bluff_priced',
+  'checked_to_small_value_bet',
+  'class_cap_floor_keeps_the_call',
+  'fixed_limit_river_strong_hand_lead',
+  'full_pot_near_pot_wager',
+  'holdem_all_in_call',
+  'holdem_change_aware_facing_bet',
+  'holdem_facing_bet_own_evidence',
+  'holdem_facing_bet_two_sided',
+  'holdem_multiway_opening_priced',
+  'holdem_opening_priced',
+  'holdem_priced',
+  'holdem_raise_defence',
+  'holdem_river_chop_and_raise',
+  'holdem_river_facing_bet_on_people',
+  'holdem_river_raise_with_ties',
+  'holdem_short_stack_all_seat',
+  'holdem_tournament_bluff_priced',
+  'holdem_tournament_first_bet_priced',
+  'holdem_tournament_postflop_parity',
+  'holdem_turn_river_plan_on_people',
+  'holdem_wager_frequency_priced',
+  'hu_postflop_balance',
+  'maniac_call_down',
+  'maniac_short_stack_jam',
+  'omaha_bet_size_by_public_state',
+  'omaha_checked_to_bet_is_priced',
+  'omaha_current_nuts_raise',
+  'omaha_draw_rules',
+  'omaha_multiway_is_priced_in_tournaments',
+  'omaha_owner_ruled',
+  'omaha_strong_hand_slowplay_mix',
+  'omaha_strong_hand_value',
+  'omaha_turn_river_raise_needs_nuts',
+  'omaha_value_size_is_unreadable',
+  'one_pair',
+  'phase10_candidate',
+  'phase11_candidate',
+  'phase12_candidate',
+  'phase13_candidate',
+  'plo6_facing_bet_is_priced',
+  'plo6_facing_bet_is_priced_v2_then_line_priced',
+  'prize_priced',
+  'river_no_blocker_bet',
+  'river_nuts_raise',
+  'tournament_crumbs_call_floor',
+  'tournament_shove_discipline',
+  'v58_plo6_river_nuts',
+  'v59_plo6_river_unpaired_nuts',
+  'vpip_floor_by_limp',
+  'vpip_floor_call_down',
+  'vpip_floor_limp',
+] as const);
+export type HorseDecisionStep = (typeof HORSE_DECISION_STEPS)[number];
 
 export type HorseDecisionBranch = (typeof HORSE_DECISION_BRANCHES)[number];
 const DECLARED: ReadonlySet<string> = new Set(HORSE_DECISION_BRANCHES);
 
 export function isHorseDecisionBranch(value: unknown): value is HorseDecisionBranch {
   return typeof value === 'string' && DECLARED.has(value);
+}
+
+const DECLARED_STEPS: ReadonlySet<string> = new Set(HORSE_DECISION_STEPS);
+export function isHorseDecisionStep(value: unknown): value is HorseDecisionStep {
+  return typeof value === 'string' && DECLARED_STEPS.has(value);
 }

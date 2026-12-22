@@ -10,13 +10,16 @@ the reference action. In the three days to December 22 (one hand in five, 466,00
 ## What changed
 
 - Every exit of the reference evaluators (373 of them: `decidePostflop`, the preflop glue, the preflop range play and the
-  legacy preflop evaluator) returns through `decidedAt('<code>', decision)`; three VPIP-floor steps that replace a preflop
-  action without a receipt name themselves too. The codes are one declared list, `HorseDecisionBranch.ts`:
-  `p.` preflop, `o.` postflop with nothing to call, `f.` facing a bet, `x.` before that split, `v.` VPIP floor, `l.` legacy.
+  legacy preflop evaluator) returns through `decidedAt('<code>', decision)`. The codes are one declared list, `HorseDecisionBranch.ts`:
+  `p.` preflop, `o.` postflop with nothing to call, `f.` facing a bet, `x.` before that split, `l.` legacy.
+- Every rule after the exit that can replace the action or its size runs through `namedStep('<name>', before, run)`
+  (`HORSE_DECISION_STEPS`): the VPIP-floor steps, the later reference steps, every rule of the `wager_rules` node that had
+  no receipt (PLO6 V58/V59 river folds among them) and a selected Phase 10-13 candidate. The trail `rt` holds
+  `step:<name>:<before>><after>`, and `r` names the step where it used to say only `node:wager_rules`.
 - Three new fields of a stored decision: `b` the branch code; `ba` that branch's own action word when a later step changed
   it; `in` what it compared where that was computed: `s` where the sampled equity's opponent hands came from, `e` the
   equity estimate, `q` the equity it was judged on after caps and shades, `p` the price with rake, `n` the equity needed.
-  `r` and every existing field are unchanged. No migration: the table's column is JSON.
+  No existing field is removed. No migration: the table's column is JSON.
 - `scripts/ops/horse-decision-record-readback.mjs` now also counts the decisions whose record names no branch and FAILS
   (exit 11) above 2%.
 
@@ -26,4 +29,4 @@ The Horse's own estimated equity (its own dealt cards are already kept, service 
 lists. Never an opponent's cards, never a player id, never whether a player is a person.
 
 A branch code says where the action was chosen. When a named rule later replaced the action, `r` names that rule as before.
-A later step that keeps the action word and changes only the size of a wager is not marked.
+A step that only resizes a wager is in the trail too.

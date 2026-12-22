@@ -34,7 +34,7 @@
  * to decide or to act. Pinned by everyHorseDecisionKeepsItsRecord.law.test.ts.
  */
 import type { HorseDecision } from '../types.js';
-import { isHorseDecisionBranch } from './HorseDecisionBranch.js';
+import { isHorseDecisionBranch, isHorseDecisionStep } from './HorseDecisionBranch.js';
 import type {
   DecisionBranchNote,
   DecisionEvSite,
@@ -688,6 +688,16 @@ export function buildHorseDecisionRecordCore(
       pushLabel(rt, label);
       lastRule = `rule:${r.receipt}`;
     }
+    // the rules after the reference exit that replaced its action or size, by name (HorseDecisionBranch namedStep)
+    let lastStep: string | null = null;
+    for (const st of scope.branch?.steps ?? []) {
+      if (!isHorseDecisionStep(st.step)) continue;
+      pushLabel(
+        rt,
+        `step:${st.step}:${kindWord({ action: st.before })}>${kindWord({ action: st.after })}`
+      );
+      lastStep = `step:${st.step}`;
+    }
     let lastNode: string | null = null;
     const transitions = d.policyGraph?.transitions;
     if (Array.isArray(transitions))
@@ -707,6 +717,7 @@ export function buildHorseDecisionRecordCore(
     const r =
       (d.policyFallback ? horseDecisionRecordLabel(`fallback:${d.policyFallback}`) : null) ??
       (lastRule !== null ? horseDecisionRecordLabel(lastRule) : null) ??
+      (lastStep !== null ? horseDecisionRecordLabel(lastStep) : null) ??
       (lastNode !== null && lastNode !== 'node:reference'
         ? horseDecisionRecordLabel(lastNode)
         : null) ??

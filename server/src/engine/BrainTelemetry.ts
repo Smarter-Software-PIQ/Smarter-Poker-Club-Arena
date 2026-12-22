@@ -24,7 +24,7 @@
  * - Decisions are synchronous and single-threaded; a plain Map is safe.
  */
 
-import type { HorseDecisionBranch } from './HorseDecisionBranch.js';
+import type { HorseDecisionBranch, HorseDecisionStep } from './HorseDecisionBranch.js';
 
 const fires = new Map<string, number>();
 let enabled = false;
@@ -83,7 +83,11 @@ export interface DecisionBranchNote {
   price: number | null;
   /** the equity the call needed */
   bar: number | null;
+  /** the rules after that exit that replaced the action or its size, in order */
+  steps: Array<{ step: string; before: string; after: string }>;
 }
+/** Bounds one decision's steps. */
+export const DECISION_STEPS_MAX = 8;
 const emptyBranchNote = (): DecisionBranchNote => ({
   code: null,
   action: null,
@@ -92,6 +96,7 @@ const emptyBranchNote = (): DecisionBranchNote => ({
   judged: null,
   price: null,
   bar: null,
+  steps: [],
 });
 let decisionBranch: DecisionBranchNote | null = null;
 /** Bounds one decision's list (the latest are kept: the last priced site is the one nearest the action). */
@@ -517,6 +522,34 @@ export function decidedAt<T extends { action: string } | { a: string }>(
   return decision;
 }
 
+const actionWord = (d: { action: string } | { a: string }): string => ('action' in d ? d.action : d.a);
+const amountOf = (d: object): number | null => {
+  const n = (d as { amount?: unknown; to?: unknown }).amount ?? (d as { to?: unknown }).to;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Run a rule that may replace the open decision's action or size, and name it when it did (a name of
+ * HORSE_DECISION_STEPS). Returns exactly what the rule returned; the action is read before the rule runs, so a rule that
+ * writes on its input is seen too. Same gate as a rule receipt.
+ */
+export function namedStep<
+  B extends { action: string } | { a: string },
+  T extends { action: string } | { a: string },
+>(step: HorseDecisionStep, before: B, run: (before: B) => T): T {
+  const note = decisionBranch;
+  if (!enabled || note === null) return run(before);
+  const word = actionWord(before);
+  const amount = amountOf(before);
+  const after = run(before);
+  if (
+    note.steps.length < DECISION_STEPS_MAX &&
+    (actionWord(after) !== word || amountOf(after) !== amount)
+  )
+    note.steps.push({ step, before: word, after: actionWord(after) });
+  return after;
+}
+
 /** The equity estimate the open decision works from and where it came from; it clears the later numbers. */
 export function noteDecisionEquity(equity: number, source: DecisionEquitySource): void {
   if (!enabled || decisionBranch === null) return;
@@ -537,7 +570,9 @@ export function noteDecisionPrice(price: number, judged?: number, bar?: number):
 
 /** The open decision's branch so far, as a copy, or undefined when no scope is open. */
 export function decisionBranchSoFar(): DecisionBranchNote | undefined {
-  return decisionBranch === null ? undefined : { ...decisionBranch };
+  return decisionBranch === null
+    ? undefined
+    : { ...decisionBranch, steps: decisionBranch.steps.map((s) => ({ ...s })) };
 }
 
 /** True while a decision scope with armed telemetry can record a priced site (a cheap check before building one). */
