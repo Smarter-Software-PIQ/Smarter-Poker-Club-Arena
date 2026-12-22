@@ -42,7 +42,6 @@
  */
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { noteDecisionRuleReceipt, noteFire } from './BrainTelemetry.js';
 import {
   omahaFlopFacingBetEvSpot,
   omahaFlopFacingBetEvVerdict,
@@ -91,7 +90,6 @@ export function omahaSmallBetRaiseReplyShare(
 
 /** What HorseLogic hands the rule: the decision HUD read and its own pricing context. */
 export interface OmahaSmallBetRaiseReplyDeps {
-  telemetry: boolean;
   /** the raiser's record of raising a small first wager on this street (decision HUD); null when there is none */
   record: (
     raiserId: string,
@@ -108,77 +106,66 @@ export interface OmahaSmallBetRaiseReplyDeps {
 }
 
 /**
+ * What happened, for the caller's receipts: 'outside' = not this node (nothing was asked); 'stand_down' = the record was
+ * asked for and there is none, it is not above the population rate, or the spot could not be priced; 'fold' = priced
+ * and the fold stands; 'call' = priced and the fold became the call.
+ */
+export type OmahaSmallBetRaiseReplyOutcome = 'outside' | 'stand_down' | 'fold' | 'call';
+
+/**
  * The rule. A heads-up flop/turn FOLD facing a raise of the Horse's own small first wager becomes a call where the
  * street's verdict calls against the range the raiser's own raise rate implies. Anything else returns the decision given.
+ * Pure: no telemetry, no random draw; the caller fires the receipts from the outcome.
  */
 export function omahaSmallBetRaiseReplyRule(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
   deps: OmahaSmallBetRaiseReplyDeps
-): HorseDecision {
-  if (decision.action !== 'fold') return decision;
-  try {
-    const spot = omahaRaisedOwnBetSpotOf(player, gs);
-    if (!spot || spot.band !== 's' || !spot.raiserId) return decision;
-    const flopSpot = spot.street === 'flop' ? omahaFlopFacingBetEvSpot(player, gs) : null;
-    const turnSpot = spot.street === 'turn' ? omahaFacingBetEvSpot(player, gs) : null;
-    const s = flopSpot ?? turnSpot;
-    if (!s || !s.isRaise || (turnSpot && turnSpot.street !== 'turn')) return decision;
-    // a call for the whole stack stays with the rules
-    if (s.allIn) return decision;
-    // THE RECORD IS CONSULTED HERE: every fold at this node, the bet-time plan's fold included, asks for it.
-    if (deps.telemetry) noteFire('omaha_small_bet_raise_reply_record_asked');
-    const share = omahaSmallBetRaiseReplyShare(
-      deps.record(spot.raiserId, spot.game, spot.street),
-      s.priorBluff
+): { decision: HorseDecision; outcome: OmahaSmallBetRaiseReplyOutcome } {
+  const outside = { decision, outcome: 'outside' as const };
+  if (decision.action !== 'fold') return outside;
+  const spot = omahaRaisedOwnBetSpotOf(player, gs);
+  if (!spot || spot.band !== 's' || !spot.raiserId) return outside;
+  const flopSpot = spot.street === 'flop' ? omahaFlopFacingBetEvSpot(player, gs) : null;
+  const turnSpot = spot.street === 'turn' ? omahaFacingBetEvSpot(player, gs) : null;
+  const s = flopSpot ?? turnSpot;
+  if (!s || !s.isRaise || (turnSpot && turnSpot.street !== 'turn')) return outside;
+  // a call for the whole stack stays with the rules
+  if (s.allIn) return outside;
+  // THE RECORD IS CONSULTED HERE: every fold at this node, the bet-time plan's fold included, asks for it.
+  const share = omahaSmallBetRaiseReplyShare(
+    deps.record(spot.raiserId, spot.game, spot.street),
+    s.priorBluff
+  );
+  if (!share) return { decision, outcome: 'stand_down' };
+  const read = {
+    measured: false,
+    betCheckedToRatio: null,
+    pricedShare: share.q,
+  } as OmahaFacingBetEvRead;
+  let calls: boolean | null = null;
+  if (flopSpot) {
+    const v = omahaFlopFacingBetEvVerdict(
+      flopSpot,
+      player.cards ?? [],
+      gs.communityCards ?? [],
+      player.knownDeadCards ?? [],
+      read,
+      {
+        rake: deps.rake,
+        inPosition: deps.inPosition,
+        riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
+      }
     );
-    if (!share) {
-      if (deps.telemetry) noteFire('omaha_small_bet_raise_reply_stand_down');
-      return decision;
-    }
-    const read = {
-      measured: false,
-      betCheckedToRatio: null,
-      pricedShare: share.q,
-    } as OmahaFacingBetEvRead;
-    let calls: boolean | null = null;
-    if (flopSpot) {
-      const v = omahaFlopFacingBetEvVerdict(
-        flopSpot,
-        player.cards ?? [],
-        gs.communityCards ?? [],
-        player.knownDeadCards ?? [],
-        read,
-        {
-          rake: deps.rake,
-          inPosition: deps.inPosition,
-          riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
-        }
-      );
-      calls = v ? v.call : null;
-    } else if (turnSpot) {
-      const v = deps.turnVerdict(turnSpot, read);
-      calls = v ? v.call : null;
-    }
-    if (calls === null) {
-      if (deps.telemetry) noteFire('omaha_small_bet_raise_reply_stand_down');
-      return decision;
-    }
-    if (!calls) {
-      if (deps.telemetry) noteFire('omaha_small_bet_raise_reply_fold');
-      return decision;
-    }
-    const called: HorseDecision = { ...decision, action: 'call', amount: s.paid };
-    delete called.continuationGuard;
-    if (deps.telemetry) {
-      noteFire('omaha_small_bet_raise_reply_call');
-      // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
-      noteDecisionRuleReceipt('omaha_small_bet_raise_reply_call', decision, called);
-    }
-    return called;
-  } catch {
-    if (deps.telemetry) noteFire('omaha_strategy_rule_failed');
-    return decision;
+    calls = v ? v.call : null;
+  } else if (turnSpot) {
+    const v = deps.turnVerdict(turnSpot, read);
+    calls = v ? v.call : null;
   }
+  if (calls === null) return { decision, outcome: 'stand_down' };
+  if (!calls) return { decision, outcome: 'fold' };
+  const called: HorseDecision = { ...decision, action: 'call', amount: s.paid };
+  delete called.continuationGuard;
+  return { decision: called, outcome: 'call' };
 }

@@ -20373,9 +20373,10 @@ function omahaRaisedOwnBetAfterRules(
  * wager (the decision HUD record f|t.rBet.s). No record, or a record not above the population rate at its narrow side:
  * the fold stands unpriced. Otherwise the street's own facing-bet verdict prices the call against the range that rate
  * implies, with the out-of-position seat priced below the in-position one (HorseOmahaSmallBetRaiseReply.ts). Fold -> call
- * only; never a raise; never a whole-stack call. Who the raiser is never enters.
+ * only; never a raise; never a whole-stack call. Who the raiser is never enters. Exported for the lane's grade replay,
+ * which hands recorded decisions to this exact step.
  */
-function omahaSmallBetRaiseReplyAfterRules(
+export function omahaSmallBetRaiseReplyAfterRules(
   ruled: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -20390,34 +20391,50 @@ function omahaSmallBetRaiseReplyAfterRules(
   const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
   const ip = realizationFactor({ street: 'turn', inPosition: true });
   const oop = realizationFactor({ street: 'turn', inPosition: false });
-  return omahaSmallBetRaiseReplyRule(ruled, player, gs, {
-    telemetry: telemetryOn(opts),
-    // the decision HUD packet the main thread attached to this decision (never the worker's own memory)
-    record: (raiserId, game, street) => {
-      const r = withHudEquilibriumAnchor(false, () =>
-        hudStat(raiserId, game, `${street === 'flop' ? 'f' : 't'}.rBet.s`, null, false)
-      );
-      return r.source === 'lifetime' ? { p: r.p, n: r.n, k: r.k, prior: r.prior } : null;
-    },
-    rake: isTournamentMode(gs)
-      ? 0
-      : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
-    inPosition,
-    turnVerdict: (spot, read) =>
-      omahaFacingBetEvVerdict(
-        spot,
-        player.cards ?? [],
-        gs.communityCards ?? [],
-        player.knownDeadCards ?? [],
-        read,
-        {
-          rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
-          // out of position counts against the call below the chips-behind ceiling too: the engine's own
-          // in-position / out-of-position ratio, applied once more to the out-of-position seat
-          realization: inPosition ? ip : (oop * oop) / ip,
-        }
-      ),
-  });
+  try {
+    const replied = omahaSmallBetRaiseReplyRule(ruled, player, gs, {
+      // the decision HUD packet the main thread attached to this decision (never the worker's own memory)
+      record: (raiserId, game, street) => {
+        const r = withHudEquilibriumAnchor(false, () =>
+          hudStat(raiserId, game, `${street === 'flop' ? 'f' : 't'}.rBet.s`, null, false)
+        );
+        return r.source === 'lifetime' ? { p: r.p, n: r.n, k: r.k, prior: r.prior } : null;
+      },
+      rake: isTournamentMode(gs)
+        ? 0
+        : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
+      inPosition,
+      turnVerdict: (spot, read) =>
+        omahaFacingBetEvVerdict(
+          spot,
+          player.cards ?? [],
+          gs.communityCards ?? [],
+          player.knownDeadCards ?? [],
+          read,
+          {
+            rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
+            // out of position counts against the call below the chips-behind ceiling too: the engine's own
+            // in-position / out-of-position ratio, applied once more to the out-of-position seat
+            realization: inPosition ? ip : (oop * oop) / ip,
+          }
+        ),
+    });
+    if (replied.outcome === 'outside') return ruled;
+    if (telemetryOn(opts)) {
+      noteFire('omaha_small_bet_raise_reply_record_asked');
+      if (replied.outcome === 'stand_down') noteFire('omaha_small_bet_raise_reply_stand_down');
+      else if (replied.outcome === 'fold') noteFire('omaha_small_bet_raise_reply_fold');
+      else {
+        noteFire('omaha_small_bet_raise_reply_call');
+        // PER-HAND OPTION RECEIPT (telemetry only): the fold this option turned into the call.
+        noteDecisionRuleReceipt('omaha_small_bet_raise_reply_call', ruled, replied.decision);
+      }
+    }
+    return replied.decision;
+  } catch {
+    if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
+    return ruled;
+  }
 }
 
 function omahaFacingBetEvRule(

@@ -127,15 +127,16 @@ describe('LAW: a fold to a raise of the Horse own small bet reads the raiser rai
     const src = readFileSync(join(__dirname, 'HorseLogic.ts'), 'utf8');
     expect(src).toContain("noteFire('v23_plan_fold')");
     const inner = src.split('omahaRaisedOwnBetAfterRules(').length - 1;
-    const wrapped =
-      src.split('omahaSmallBetRaiseReplyAfterRules(omahaRaisedOwnBetAfterRules(').length - 1;
+    const wrapped = (
+      src.match(/omahaSmallBetRaiseReplyAfterRules\(\s*omahaRaisedOwnBetAfterRules\(/g) ?? []
+    ).length;
     // one definition of the inner step, and every use of it enclosed
     expect(inner).toBeGreaterThanOrEqual(3);
     expect(wrapped).toBe(inner - 1);
-    const body = src.slice(src.indexOf('function omahaSmallBetRaiseReplyAfterRules('));
+    const body = src.slice(src.indexOf('export function omahaSmallBetRaiseReplyAfterRules('));
     const end = body.indexOf('\nfunction ', 10);
     expect(body.slice(0, end)).toMatch(
-      /hudStat\(raiserId, game, `\$\{street === 'flop' \? 'f' : 't'\}\.rBet\.s`/
+      /hudStat\(\s*raiserId,\s*game,\s*`\$\{street === 'flop' \? 'f' : 't'\}\.rBet\.s`/
     );
     expect(body.slice(0, end)).toContain('omahaSmallBetRaiseReplyRule(');
   });
