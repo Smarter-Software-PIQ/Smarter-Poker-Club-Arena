@@ -21,7 +21,7 @@
  *    of an orbit's forced bets that waiting really costs a short stack, on both sides alike; in a bounty event plus the bounty
  *    money still in play that its chips stand for.
  * The all in is read from the measured range of its role (HorseHoldemTournamentJamByRole), a caller as the top of all hands at
- * his measured calling rate. Pure: no clock, no random draw, no identity, no unshown card.
+ * his measured calling rate. PLAYERS BEHIND: all of them, up to three opponents, at measured rates. Pure: no clock, no random draw, no identity, no unshown card.
  */
 import type { Card } from '../types.js';
 import {

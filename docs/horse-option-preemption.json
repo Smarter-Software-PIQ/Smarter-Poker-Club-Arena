@@ -621,6 +621,20 @@
         "function": "holdemAllInCallPrizeReference",
         "text": "decision.action === 'fold' || decision.action === 'check') return decision;"
       }
+    },
+    {
+      "first": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "then": "holdemTournamentColdCallPricesThePlayersBehind",
+      "spot": "No Limit Hold'em tournament, the first call of a lone first-in all in with players still behind: where the prize price is on and prices the call (near or in the money, entry closed, its own scope) it owns the decision and the chip price with the players behind does nothing; everywhere else (entry open, a head to win, a big stack against an all in of 3 to 8 bb, no stage record) the prize price stands aside and the chip price decides",
+      "full": false,
+      "evidence": "coldcall24 (2026-12-22): of the losing first calls about 10% are inside the prize price's scope (coldcheck24, hands Nov 22 - Dec 21); the pair is replayed on the same decisions in the option's grade (bar B11) and held by its law",
+      "measuredAt": "2026-12-22",
+      "how": "defers",
+      "site": {
+        "file": "server/src/engine/HorseLogic.ts",
+        "function": "coldCallGivesWay",
+        "text": "owned = prize !== null && prize !== 'unpriced';"
+      }
     }
   ]
 }

@@ -78,7 +78,7 @@ order by h.created_at`;
 /**
  * kind -> { sql(fromIso, toIso), rows(result) -> page rows, pageHours, cards }. cards says which cards a row may
  * carry ('none'; 'shown': showdown entries with mucked = false only; 'horse-own': a Horse's own dealt cards, is_horse
- * re-joined in the database, never a person's).
+ * re-joined in the database, never a person's; 'horse-class': a Horse's own hand class behind is_horse, no card).
  */
 export const PULL_KINDS = Object.freeze({
   'nlh-actions': {
@@ -158,6 +158,16 @@ export const PULL_KINDS = Object.freeze({
     rows: unwrap('j'),
     pageHours: 12,
     cards: 'none',
+  },
+  'nlh-tournament-first-in-all-in': {
+    what: "NLH tournament hands (no All-In-Or-Fold, 3+ dealt) whose first voluntary action is an all in: stacks, stage flags, preflop actions, per-seat net, and a Horse's own hand class only (server/scripts/holdem-tournament-cold-call-behind-fit/first-in-all-in-export.sql; a person's cards or class are never selected)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-tournament-cold-call-behind-fit/first-in-all-in-export.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 12,
+    cards: 'horse-class',
   },
 });
 

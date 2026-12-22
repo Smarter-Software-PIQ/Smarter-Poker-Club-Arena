@@ -52,6 +52,11 @@ describe('the pulls are read-only and carry no unshown card', () => {
         );
         expect(sql, kind).toMatch(/case when p\.is_horse then coalesce\(o\.own/);
         expect(sql.match(/\bhole_cards\b/g)?.length, kind).toBe(2);
+      } else if (k.cards === 'horse-class') {
+        // no card at all: a Horse's own hand class, only behind is_horse; never a person's
+        expect(sql, kind).not.toMatch(/hole_cards/);
+        expect(sql, kind).toContain('case when p.is_horse then f.hand_class end');
+        expect(sql.match(/\bhand_class\b/g)?.length, kind).toBe(1);
       } else {
         expect(k.cards, kind).toBe('shown');
         // every hole_cards read sits beside a mucked filter on the showdown entry
@@ -185,7 +190,7 @@ describe('cells and their errors', () => {
 
 describe('the fits and the refit proposal', () => {
   it('every fit names its table, a pull kind, an existing generator and a dated or explained window', () => {
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(18);
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(19);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

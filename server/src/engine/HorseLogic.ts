@@ -1556,6 +1556,11 @@ import {
   type AllInCallPlayer,
   type AllInCallPrice as AllInCallPrizePrice,
 } from './HorseHoldemTournamentAllInCallPrize.js';
+import {
+  priceColdCall,
+  type ColdCallPrice,
+  type ColdCallRole,
+} from './HorseHoldemTournamentColdCallBehind.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -15803,6 +15808,163 @@ export function holdemAllInCallPrizeReference(
   return changed ? folded : decision;
 }
 
+/**
+ * holdemTournamentColdCallPricesThePlayersBehind (default OFF; PLO lead-24 worker coldcall24, 2026-12-22;
+ * HorseHoldemTournamentColdCallBehind.ts): the call the first-caller table makes of a lone first-in all in, priced in chips
+ * over everything the players still behind can do. It is asked only where that table answers CALL and somebody behind can
+ * still act, and only ever turns that call into the fold: where the call is worth less than folding, by more than the error
+ * of what was read, and still is when the answers behind are a quarter rarer.
+ */
+export interface ColdCallBehindNote {
+  readonly status: 'priced' | 'unpriced';
+  readonly price: ColdCallPrice | null;
+  /** the event's own prize price (holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls) owns this decision */
+  readonly owned: boolean;
+  readonly changed: boolean;
+}
+let coldCallBehindLast: ColdCallBehindNote | null = null;
+/** What the option last read (tests, the replay and the grade; read by nothing that decides). */
+export function coldCallBehindOfLastDecision(): ColdCallBehindNote | null {
+  return coldCallBehindLast;
+}
+/** The players behind may tighten: a call is given up only if it also loses when their answers are this much rarer. */
+export const COLD_CALL_BEHIND_RATE_MARGIN = 0.75;
+
+/**
+ * The price of the first call, null outside the option's scope, 'unpriced' inside it when an input is missing (the call then
+ * stands). The price is chips, so it needs no tournament stage: an incomplete context (contextStatus) is read for the event's
+ * own flags only. A satellite, or an event whose kind is not known: null.
+ */
+export function holdemColdCallBehindPrice(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  rate = 1
+): ColdCallPrice | 'unpriced' | null {
+  if (gs.stage !== 'preflop' || gs.allInOrFold === true) return null;
+  if (!holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant))) return null;
+  const t = gs.tournament;
+  if (!t || t.satellite !== false) return null;
+  if (t.contextIssues?.includes('bounty_type_state_missing')) return null;
+  // the owner's rule: 20 big blinds or more facing an all in of under 3 calls
+  if (shortAllInSpot(player, gs) !== null) return null;
+  const totalOf = (p: SeatPlayer) => p.stack + p.bet;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+  );
+  const jammer = live.find((p) => p.is_all_in === true && p.bet >= gs.currentBet - 1e-9);
+  if (!jammer) return null;
+  const canAct = live.filter((p) => p.seat !== jammer.seat && p.is_all_in !== true && p.stack > 0);
+  if (canAct.length === 0) return null;
+  const heroTotal = totalOf(player);
+  const kind = dueHeadKind(t);
+  const headOf = (p: SeatPlayer): number | null => {
+    if (kind === null || totalOf(p) > heroTotal + 1e-9) return 0;
+    const head = exactHeadChips({
+      tournament: t,
+      targetUserId: p.user_id,
+      heroTotalChips: heroTotal,
+      targetTotalChips: totalOf(p),
+    });
+    return head === null ? null : head.chips;
+  };
+  const jamHead = headOf(jammer);
+  // a head is there to win and cannot be read: the call stands
+  if (jamHead === null) return 'unpriced';
+  // who could still answer the all in when it was made: everybody who had not acted
+  const before = new Set<number>();
+  for (const a of gs.actionHistory ?? []) {
+    if (a.stage !== 'preflop') continue;
+    if (a.seat === jammer.seat && a.action === 'all_in') break;
+    before.add(a.seat);
+  }
+  const could = gs.players.filter(
+    (p) => p.seat !== jammer.seat && !before.has(p.seat) && p.is_sitting_out !== true && p.stack > 0
+  ).length;
+  const posted = postedBlindSeatsOf(
+    gs,
+    (gs.dealtSeatIds !== undefined
+      ? horsePolicyDealtPlayers(gs.players, player.seat, gs.dealtSeatIds)
+      : gs.players
+    )
+      .map((p) => p.seat)
+      .sort((a, b) => a - b)
+  );
+  const roleOf = (seat: number): ColdCallRole =>
+    seat === posted?.bigBlind ? 'bb' : seat === posted?.smallBlind ? 'sb' : 'open';
+  const turn = (seat: number) => (seat > player.seat ? seat : seat + 1000);
+  const price = priceColdCall(
+    {
+      hero: player.cards as Card[],
+      heroTotal,
+      heroBet: player.bet,
+      bigBlind: gs.bigBlind,
+      pot: gs.pot ?? 0,
+      jam: { total: totalOf(jammer), behind: Math.max(1, could), head: jamHead },
+      behind: canAct
+        .sort((a, b) => turn(a.seat) - turn(b.seat))
+        .map((p) => ({
+          total: totalOf(p),
+          bet: p.bet,
+          role: roleOf(p.seat),
+          head: headOf(p) ?? 0,
+        })),
+    },
+    rate
+  );
+  return price ?? 'unpriced';
+}
+
+/** Whether the first caller's call becomes the fold. Off: false, and nothing is read. */
+function coldCallGivesWay(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): boolean {
+  if (opts.holdemTournamentColdCallPricesThePlayersBehind !== true) return false;
+  const price = holdemColdCallBehindPrice(player, gs);
+  if (price === null) return false;
+  const tele = telemetryOn(opts);
+  if (price === 'unpriced') {
+    coldCallBehindLast = { status: 'unpriced', price: null, owned: false, changed: false };
+    if (tele) noteFire('holdem_tournament_cold_call_behind_unpriced_seen');
+    return false;
+  }
+  if (tele) noteFire('holdem_tournament_cold_call_behind_priced_seen');
+  let gives = price.folds;
+  if (gives) {
+    const rarer = holdemColdCallBehindPrice(player, gs, COLD_CALL_BEHIND_RATE_MARGIN);
+    gives = rarer !== null && rarer !== 'unpriced' && rarer.ev < 0;
+  }
+  // the crumbs rule keeps its call
+  if (gives)
+    gives =
+      shortAllInCallFloorOutsideGraph({ action: 'fold', thinkTime: 0 }, player, gs).action ===
+      'fold';
+  // one owner per decision: where the event's prize price is on and prices this call, it decides (its own last step)
+  let owned = false;
+  if (gives && opts.holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls === true) {
+    const prize = holdemAllInCallPrize(player, gs, opts);
+    owned = prize !== null && prize !== 'unpriced';
+  }
+  gives = gives && !owned;
+  coldCallBehindLast = { status: 'priced', price, owned, changed: gives };
+  if (!gives) return false;
+  // the heads are in this price: the bounty-head options do not price the fold again
+  holdemExactHeadChartPending = null;
+  holdemDueHeadChartPending = null;
+  holdemPoolHeadChartPending = null;
+  holdemBountyHeadChartPending = null;
+  if (tele) {
+    noteFire('holdem_tournament_cold_call_behind_fold');
+    noteDecisionRuleReceipt(
+      'holdem_tournament_cold_call_behind_fold',
+      { action: 'call', amount: Math.min(Math.max(0, gs.currentBet - player.bet), player.stack) },
+      { action: 'fold', amount: null }
+    );
+  }
+  return true;
+}
+
 /** The LAST step of the decision, after the re-shove options' last step: the priced answer above, with its receipts. */
 function holdemAllInCallPrizeFinal(
   decision: HorseDecision,
@@ -29842,6 +30004,7 @@ export class HorseLogic {
     nearNutFlatExceptionUsed = false;
     clearReshovePending();
     shortOpenJamPrizeLast = null;
+    coldCallBehindLast = null;
     clearReshoveOcPending();
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
@@ -33732,6 +33895,8 @@ export class HorseLogic {
         ) {
           // At an All-In-Or-Fold table the call of an all-in is the all-in.
           if (gs.allInOrFold === true) return { action: 'all_in', thinkTime: 0 };
+          // holdemTournamentColdCallPricesThePlayersBehind (default OFF): the table above prices the jammer alone
+          if (coldCallGivesWay(player, gs, opts)) return { action: 'fold', thinkTime: 0 };
           return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime: 0 };
         }
         return { action: 'fold', thinkTime: 0 };
