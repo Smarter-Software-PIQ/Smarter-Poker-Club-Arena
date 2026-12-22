@@ -72,6 +72,7 @@ jobs:
             tests/fixtures/signup-promo-identity/**
             scripts/ci/test-promo-play-through.py
             scripts/ci/test-promo-activation.py
+            scripts/ci/test-promo-p2-player-live-refresh.py
             scripts/ci/test-promo-profit*.py
             tests/fixtures/promo-profit-*/**
             scripts/ci/test-promo-principal-returns.py
@@ -296,6 +297,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-hot-path-no-history-scans.py --pg-bin /usr/lib/postgresql/17/bin --output artifacts/hot-path-no-history-scans
+      - name: Phase 2 Track C player live play-through refresh, 48h expiry metadata and cash-out timeline
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-promo-p2-player-live-refresh.py
       - name: Freeroll winnings are tracked as promo chips with 2x/4x play-through
         if: steps.relevant.outputs.run == 'true'
         env:
