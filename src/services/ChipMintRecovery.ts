@@ -135,20 +135,28 @@ export async function readChipMintReceipts(
     const record = read(scopeKey(userId, clubId) + diamonds);
     return record ? [{ diamonds, ...record }] : [];
   });
-  const mints = () =>
+  const [newest, answers] = await Promise.all([
     supabase
       .from('chip_transactions')
       .select('amount, created_at, metadata')
       .eq('club_id', clubId)
       .eq('from_user_id', userId)
-      .eq('transaction_type', 'mint');
-  const [newest, answers] = await Promise.all([
-    mints().order('created_at', { ascending: false }).limit(1),
+      .eq('transaction_type', 'mint')
+      .order('created_at', { ascending: false })
+      .limit(1),
     pending.length
-      ? mints().in(
-          'metadata->>op_id',
-          pending.map((mint) => mint.id)
-        )
+      ? supabase
+          .from('chip_transactions')
+          .select('amount, created_at, metadata')
+          .eq('club_id', clubId)
+          .eq('from_user_id', userId)
+          .eq('transaction_type', 'mint')
+          .in(
+            'metadata->>op_id',
+            pending.map((mint) => mint.id)
+          )
+          // One receipt per op id (chip_transactions_staff_ops_op_id_uidx).
+          .limit(pending.length)
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (newest.error) throw newest.error;
