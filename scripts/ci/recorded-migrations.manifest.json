@@ -3166,6 +3166,16 @@
       "refusedBy": [
         "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
       ],
+      "postImages": [
+        {
+          "function": "public.trivia_nightly_seat_ticket_on_daily_submit()",
+          "md5": "885088b00d9eb481b02dc2b535d625f2"
+        },
+        {
+          "function": "public.trivia_nightly_seat_ticket_issue_v1(date)",
+          "md5": "b7c0141ea65dc47674c8d31be3b6d004"
+        }
+      ],
       "liveVerdict": "Read 2026-12-21: public.trivia_nightly_seat_tickets carries trivia_nightly_seat_tickets_correct_count_check (correct_count >= 0), trigger trivia_sessions_daily_seat_ticket is enabled without the >= 8 restriction, and public.trivia_nightly_seat_ticket_issue_v1(date) is service_role only (zero anon/authenticated EXECUTE in fn_definer_exposure_audit)."
     },
     {
@@ -3194,6 +3204,24 @@
       "refusedBy": [
         "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
       ],
+      "postImages": [
+        {
+          "function": "public.trivia_tournament_admit(uuid,uuid,text,text,bigint)",
+          "md5": "82c507b704cbdcc26fc265133e23571d"
+        },
+        {
+          "function": "public.trivia_tournament_settle(uuid,bigint)",
+          "md5": "7ab14fa7f6fe7515b5d6ee6cc52e1cb4"
+        },
+        {
+          "function": "public.trivia_tournament_instance_dto(uuid,uuid)",
+          "md5": "d6f6b557149537b49d8cd2b0d3a9e72a"
+        },
+        {
+          "function": "public.trivia_tournament_receipt_v1(uuid,uuid)",
+          "md5": "72852917b82320f6fe6a823872c343dc"
+        }
+      ],
       "liveVerdict": "Read 2026-12-21: Smart-Gated Second Chance functions exist with SET search_path TO empty string and least-privilege grants (zero anon_writers and zero unauthenticated_writers exposure in fn_definer_exposure_audit; zero undeclared money triggers)."
     },
     {
@@ -3207,6 +3235,20 @@
       "issue": "trivia_tournament_horse_pacing_and_round_skill (2026-12-19T15:35:44Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub / MCP without a matching version-stamped file on main. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
       "refusedBy": [
         "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.trivia_tournament_prepare_horse_seat(uuid,smallint)",
+          "md5": "1dcb0599fa07903480bd0966ce806f79"
+        },
+        {
+          "function": "public.trivia_tournament_drive_horse_seat(uuid,smallint,integer)",
+          "md5": "7d9b94cfa400559fe560643c029e6bd0"
+        },
+        {
+          "function": "public.trivia_tournament_scheduler_tick(uuid,bigint,boolean,integer)",
+          "md5": "346ef808e7c1954b798441f8deb5b42c"
+        }
       ],
       "liveVerdict": "Read 2026-12-21: Trivia tournament horse pacing and round-skill functions exist with pinned search_path and service_role/authenticated caller guards verified clean in fn_definer_exposure_audit."
     },
@@ -3263,56 +3305,6 @@
       "issue": "classify_all_registered_alert_producers (2026-12-21T19:42:13Z): pure DML alert-class registration applied directly via Supabase MCP with SET LOCAL statement_timeout = 15s (exceeding the 12s CI applier statement_timeout ceiling); recorded byte-exact so the CI applier never replays it and both ledger checks stay green.",
       "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
       "liveVerdict": "Read 2026-12-21: Applied in <2s on kuklfnapbkmacvwxktbh (zero DDL, zero functions); open unclassified reliability_incidents dropped from 8 to 0 and reliability_classify returns money_integrity for StripeVipPaymentUnconfirmed and StripePaidCheckoutUnconfirmed."
-    },
-    {
-      "version": "20261221194202",
-      "name": "refusal_record_keeps_long_route_names",
-      "file": "supabase/migrations/20261221194202_refusal_record_keeps_long_route_names.sql",
-      "md5": "618598406b85f8cc0e8ab01422fdeefd",
-      "appliedToProductionAt": "2026-12-21T19:42:02Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221194202 joined by newline (public.fn_ca_migration_text(20261221194202)), md5 618598406b85f8cc0e8ab01422fdeefd, byte-identical to the committed file",
-      "issue": "refusal_record_keeps_long_route_names (2026-12-21T19:42:02Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub PR #4481 without a matching version-stamped file in club-arena. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
-      "refusedBy": [
-        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
-      ],
-      "liveVerdict": "Read 2026-12-21: Recorded in World Hub PR #4481 (0ced4d29006); md5 618598406b85f8cc0e8ab01422fdeefd read live from supabase_migrations.schema_migrations equals the committed file md5 with zero exposure findings in fn_definer_exposure_audit."
-    },
-    {
-      "version": "20261221202350",
-      "name": "operational_alert_repeat_twins_and_hot_indexes",
-      "file": "supabase/migrations/20261221202350_operational_alert_repeat_twins_and_hot_indexes.sql",
-      "md5": "1528a1436ab25b313062108e5ee278a3",
-      "appliedToProductionAt": "2026-12-21T20:23:50Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221202350 joined by newline (public.fn_ca_migration_text(20261221202350)), md5 1528a1436ab25b313062108e5ee278a3, byte-identical to the committed file",
-      "issue": "operational_alert_repeat_twins_and_hot_indexes (2026-12-21T20:23:50Z): World Hub operational alert repeat-twin closure, Stripe webhook 35-day prune, iap_events.locked_at column, and 4 hot-path partial indexes applied to shared production database kuklfnapbkmacvwxktbh; recorded byte-exact in club-arena so the CI applier never replays it.",
-      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
-      "liveVerdict": "Read 2026-12-21: public.iap_events.locked_at, 4 partial hot-path indexes, AFTER INSERT OR UPDATE trigger b_operational_alert_resolved_twin_closes_firing (enabled O), fn_record_operational_alert (service_role only), and complete_stripe_webhook_event (service_role only) verified live on kuklfnapbkmacvwxktbh."
-    },
-    {
-      "version": "20261221203010",
-      "name": "money_commerce_promo_iap_lock_and_subxact_hardening",
-      "file": "supabase/migrations/20261221203010_money_commerce_promo_iap_lock_and_subxact_hardening.sql",
-      "md5": "5dfe17d2ab707449c8eaf1d850045cd6",
-      "appliedToProductionAt": "2026-12-21T20:30:10Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221203010 joined by newline (public.fn_ca_migration_text(20261221203010)), md5 5dfe17d2ab707449c8eaf1d850045cd6, byte-identical to the committed file",
-      "issue": "money_commerce_promo_iap_lock_and_subxact_hardening (2026-12-21T20:30:10Z): World Hub money, commerce, promo, IAP, and VIP lock-ordering and transient-SQLSTATE hardening across 17 pinned functions applied to shared production database kuklfnapbkmacvwxktbh; recorded byte-exact in club-arena so the CI applier never replays it.",
-      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
-      "liveVerdict": "Read 2026-12-21: All 17 hardened public/smarter_private functions and 2 private helpers verified live on kuklfnapbkmacvwxktbh with PUBLIC/anon/authenticated EXECUTE revoked and service_role-only grants confirmed."
-    },
-    {
-      "version": "20261221204707",
-      "name": "operational_alert_twin_recursion_and_indexed_prefix_guard",
-      "file": "supabase/migrations/20261221204707_operational_alert_twin_recursion_and_indexed_prefix_guard.sql",
-      "md5": "8b76874a9d5f1752619de01bf60ec111",
-      "appliedToProductionAt": "2026-12-21T20:47:07Z",
-      "recoveredOn": "2026-12-21",
-      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221204707 joined by newline (public.fn_ca_migration_text(20261221204707)), md5 8b76874a9d5f1752619de01bf60ec111, byte-identical to the committed file",
-      "issue": "operational_alert_twin_recursion_and_indexed_prefix_guard (2026-12-21T20:47:07Z): pg_trigger_depth() > 1 recursion guard and B-tree indexable prefix bounds on fn_operational_alert_resolved_twin_closes_firing plus non-superuser guard on reconcile_stale_operational_alert_mirrors; recorded byte-exact so the CI applier never replays it.",
-      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
-      "liveVerdict": "Read 2026-12-21: fn_operational_alert_resolved_twin_closes_firing and smarter_private.reconcile_stale_operational_alert_mirrors verified live on kuklfnapbkmacvwxktbh, draining all historical stale alertmanager, financial-alerts, and drift-incidents firing rows without recursion."
     }
   ]
 }

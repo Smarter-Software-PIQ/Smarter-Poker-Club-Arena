@@ -183,9 +183,12 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
       // describe an install that will never happen and are not asked of it
       // (2026-12-17, the first recordings past the cutoff without BEGIN;).
       const recorded = isVerifiedRecording(file);
-      if (!recorded)
-        expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(true);
-      expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
+      if (!recorded) {
+        expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(
+          true
+        );
+        expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
+      }
       const lacks = WRITTEN_BEFORE_THE_LAW[file] ?? [];
       // A verified byte-exact recording (scripts/ci/recording-only.mjs) cannot
       // gain a line production never ran; check-recorded-migrations-evidence.mjs

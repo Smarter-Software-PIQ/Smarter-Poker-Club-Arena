@@ -105,7 +105,10 @@ export function functionSwallowsTransientIntoCriticalAlertOrDisburseFailure(
     const handler = rawBlock.split(/\bEND\s*;/i)[0];
     if (!/\bWHEN\s+OTHERS\s+THEN\b/i.test(handler)) continue;
     const whenOthersBody = handler.split(/\bWHEN\s+OTHERS\s+THEN\b/i)[1];
-    if (/^\s*(?:PERFORM\s+set_config\([^;]+;\s*)*RAISE\s*;\s*$/i.test(whenOthersBody)) continue;
+    if (
+      /^\s*(?:PERFORM\s+(?:pg_catalog\.)?set_config\([^;]+;\s*)*RAISE\s*;\s*$/i.test(whenOthersBody)
+    )
+      continue;
     if (!REQUIRED_TRANSIENT_SQLSTATES.every((code) => whenOthersBody.includes(`'${code}'`))) {
       return true;
     }
