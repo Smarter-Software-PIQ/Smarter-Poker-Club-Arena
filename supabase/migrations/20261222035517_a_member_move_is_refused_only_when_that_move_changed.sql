@@ -20,7 +20,8 @@
 -- 4. The 92-day statement limit was measured in elapsed hours, so a 92-day
 --    range holding the November clock change (one extra hour) was refused.
 --
--- Function bodies only: no table, index, grant or row changes. No money moves.
+-- Function bodies only: no table, index or row changes, access restated as it
+-- already stands. No money moves.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
@@ -389,5 +390,15 @@ BEGIN
   );
 END;
 $function$;
+
+-- Exactly the access each has live today (read 2026-12-22), restated so a fresh
+-- install cannot open one. The dispute core is reached only through
+-- fn_dispute_submit, the statement filter only through its readers.
+REVOKE ALL ON FUNCTION public.fn_preview_club_assignment(uuid, uuid[], uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_preview_club_assignment(uuid, uuid[], uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_my_wallet_ledger(uuid, integer, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_my_wallet_ledger(uuid, integer, integer) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_dispute_submit_receipt_core_20261006(text, text, uuid, numeric, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_cashier_statement_filters(timestamptz, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
 COMMIT;
