@@ -14,6 +14,12 @@
 BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='10s';
+-- The installed body is the one 20261222012124 created.
+DO $pre$
+BEGIN
+ IF md5(pg_get_functiondef('smarter_private.hg_saved_search_list(uuid)'::regprocedure)) IS DISTINCT FROM '445cda68dbdcb8071fb302005119d73f' THEN
+  RAISE EXCEPTION 'pre-flight failed: hg_saved_search_list is not the body 20261222012124 installed' USING ERRCODE='55000'; END IF;
+END $pre$;
 CREATE OR REPLACE FUNCTION smarter_private.hg_saved_search_list(u uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog, public AS $$
  SELECT jsonb_build_object('limit', 8,
@@ -25,4 +31,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog, public AS $$
     FROM public.hg_saved_searches s WHERE s.user_id = u), '[]'::jsonb))
 $$;
 REVOKE ALL ON FUNCTION smarter_private.hg_saved_search_list(uuid) FROM PUBLIC, anon, authenticated, service_role;
+DO $post$
+BEGIN
+ IF md5(pg_get_functiondef('smarter_private.hg_saved_search_list(uuid)'::regprocedure)) IS DISTINCT FROM 'a65306763bbe2b1601db1834301d26a6' THEN
+  RAISE EXCEPTION 'Post-image differs for smarter_private.hg_saved_search_list(uuid)'; END IF;
+END $post$;
 COMMIT;
