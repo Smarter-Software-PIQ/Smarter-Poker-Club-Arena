@@ -75,6 +75,7 @@ import {
   seatFirstPartnerHoldStatus,
 } from '../utils/seatFirstPartnerHold';
 import { isUUID } from '../utils/clubIdResolver';
+import { triggerPostSessionPromoRefresh } from '../services/PromoPlayThroughService';
 import { readLocalSession } from '../lib/authUtils';
 import { TableLoadFailureOverlay } from '../components/table/TableLoadFailureOverlay';
 import { InviteLandedLateOverlay } from '../components/table/InviteLandedLateOverlay';
@@ -387,11 +388,7 @@ import {
   resolveSeatSitOut,
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
-import {
-  isAwaitingTournamentBalance,
-  resolveHandForHandState,
-  selectBoundaryHoldBanner,
-} from '../utils/boundaryHoldBanner';
+import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -792,6 +789,7 @@ import { useProtectedCardLayout } from '../hooks/useProtectedCardLayout';
 import PineappleDiscard from '../components/table/PineappleDiscard';
 import GameServerAPI, {
   ACTION_NOT_DELIVERED_MESSAGE,
+  isAlreadyFiledEngineRefusal,
   isTimeBankTurnGone,
   submitAction,
   respondToRIT,
@@ -4984,6 +4982,7 @@ function LiveTablePage({
       serverSetPreAction,
       setPreAction,
       toastError: (message) => toast?.error?.(message),
+      toastNotice: (message) => toast?.warning?.(message),
       reportError,
       // Also emit to MasterBus for local telemetry
       onArmSent: (serverAction) =>
@@ -14404,6 +14403,10 @@ function LiveTablePage({
           // one silently won. Emitting them here, before navigating, keeps the
           // order deterministic.
           // The app-root result card owns closing this table after acknowledgement.
+          const postLeaveClubId = actualClubIdRef.current || lightningClubId;
+          if (postLeaveClubId) {
+            void triggerPostSessionPromoRefresh(postLeaveClubId);
+          }
           showLobbyNow();
 
           // The client-side "Session Complete" notification that sat here is gone
@@ -14803,6 +14806,10 @@ function LiveTablePage({
       // with no seat and made the table impossible to close while watching.
       heroSeatRef.current = 0; // FIX 132: Clear on force leave
       applySeatRemoved(undefined, { announce: false });
+      const postForceLeaveClubId = actualClubIdRef.current || lightningClubId;
+      if (postForceLeaveClubId) {
+        void triggerPostSessionPromoRefresh(postForceLeaveClubId);
+      }
 
       /* The results card. Same payload, same host and the same deferred-cashout
          reconciliation as `handleLeaveTable` — one card, two doors, so the tab
@@ -28835,7 +28842,12 @@ function LiveTablePage({
     }
     // What the player is about to read, with the engine's code, reaches the
     // first-party error sink (2026-10-03).
-    if (data) {
+    // ONE LATE TAP IS ONE ROW (2026-12-22). STALE_ACTION only ever comes
+    // from the engine, and GameServerAPI's refusal door has already filed it
+    // with that code before this runs. Filing what is shown as well counted
+    // the same tap twice (2026-12-21: 14 of 22 within three seconds of it).
+    // The player still reads the sentence; every other code is filed here.
+    if (data && !isAlreadyFiledEngineRefusal(data.code)) {
       reportError(new Error(data.error), 'TablePage.action_error_shown', {
         code: data.code || 'ACTION_ERROR',
       });
@@ -36899,7 +36911,6 @@ function LiveTablePage({
           tournamentDockSnapshot?.tournamentId === tableState.tournamentId
             ? tournamentDockSnapshot
             : null;
-        const nonEliminatedSeatedCount = tableState.players.filter((p) => Boolean(p)).length;
         const breakActive = Boolean(
           tournamentBreak.active ||
           dockForThisTournament?.isBreak === true ||
@@ -36907,19 +36918,6 @@ function LiveTablePage({
           addOnPeriod.active ||
           addOnBreakNotice
         );
-        const awaitingBalance = isAwaitingTournamentBalance({
-          isTournament: Boolean(tableState.tournamentId),
-          isHandInProgress: tableState.isHandInProgress,
-          breakActive,
-          maintenanceActive: maintenanceBreak.active,
-          tournamentWinner: Boolean(tournamentWinner),
-          heroSeat: tableState.heroSeat,
-          tournamentFormat,
-          isFinalTable: tableState.isFinalTable,
-          isRunning: dockForThisTournament?.isRunning === true,
-          nonEliminatedSeatedCount,
-          playersRemaining: dockForThisTournament?.playersRemaining,
-        });
         const holdBanner = selectBoundaryHoldBanner({
           isTournament: Boolean(tableState.tournamentId),
           isHandInProgress: tableState.isHandInProgress,
@@ -36929,7 +36927,6 @@ function LiveTablePage({
           ),
           pauseOwners: tableState.pauseOwners,
           breakActive,
-          awaitingBalance,
         });
         if (!holdBanner) return null;
         return (

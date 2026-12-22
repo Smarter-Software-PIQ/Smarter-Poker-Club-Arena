@@ -40,7 +40,6 @@ export const STATEMENT_PAGE_SIZE = 100;
 export const STATEMENT_EXPORT_PAGE_SIZE = 1000;
 export const STATEMENT_EXPORT_MAX_ROWS = 20000;
 export const STATEMENT_MAX_DAYS = 92;
-const DAY_MS = 86_400_000;
 const PACIFIC = 'America/Los_Angeles';
 
 export type StatementScope = 'all' | 'downline' | 'self';
@@ -211,7 +210,9 @@ export function customStatementRange(
   }
   if (toDay < fromDay) return { problem: 'order' };
   const range = rangeOf(fromDay, toDay);
-  if (Date.parse(range.to) - Date.parse(range.from) > STATEMENT_MAX_DAYS * DAY_MS) {
+  // Accounting days, not elapsed hours: a range holding the November clock
+  // change is an hour longer and no more days.
+  if (addAccountingDays(fromDay, STATEMENT_MAX_DAYS - 1) < toDay) {
     return { problem: 'span' };
   }
   return { range };

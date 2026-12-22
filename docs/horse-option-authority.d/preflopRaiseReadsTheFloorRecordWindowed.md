@@ -37,3 +37,7 @@ Not graded. Bars (BARS-B2.md): B0 off changes nothing and loads nothing; B1 inva
 ## Grade
 
 Replay-only for the chips (an input option cannot be evaluated by the live shadow stage). One grade on hands from 2026-12-22 00:00 Central, bars B0-B10 of BARS-B2.md; job `plo-lead16-01BNteGa/readsB2-24/job`. Trials refuse the option (the read view takes it from the switch alone).
+
+## Note 2026-12-21: The Opponent Memory Of The Pending Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules. The pending grade job replays with one pooled memory of every people hand in its OFF arm. This option replaces the deciding Horse's own thin view, so that OFF arm is not the production state the bars name. On seen hands (Dec 18 to 20 2026, 12,222 Horse decisions with a person dealt in, three seeds, majority) the option changes 16 decisions against the per-Horse view and 26 against the pooled memory, 2 in common. A grade on the pooled OFF arm judges mostly changes no live Horse would make. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.

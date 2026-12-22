@@ -4526,13 +4526,20 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
-  it('shows no whole-club total over a searched list, and brings it back when the search clears', async () => {
+  it('totals a searched list over that search, never the whole club', async () => {
     answer({
       fn_cashier_history_feed: () => [historyRow(0)],
       fn_cashier_history_summary: () => ({
         mode: 'club',
         entries: 4210,
         volume: '99.00',
+        cashouts_paid: '0.00',
+        complete: true,
+      }),
+      fn_cashier_history_search_summary: (args: any) => ({
+        mode: 'club',
+        entries: args.p_search === 'Player' ? 37 : -1,
+        volume: '12.00',
         cashouts_paid: '0.00',
         complete: true,
       }),
@@ -4548,7 +4555,13 @@ describe('The Cashier page never quotes a figure, a filter or a receipt it no lo
     const search = within(panel).getByRole('searchbox', { name: 'Search Transaction History' });
     fireEvent.change(search, { target: { value: 'Player' } });
     await waitFor(() => expect(historyFeeds().at(-1)?.p_search).toBe('Player'));
-    expect(within(panel).queryByLabelText('Club Totals For These Filters')).toBeNull();
+    // The whole-club figure is never left standing beside the searched list.
+    expect(within(panel).getByLabelText('Club Totals For These Filters')).not.toHaveTextContent(
+      '4,210'
+    );
+    await waitFor(() =>
+      expect(within(panel).getByLabelText('Club Totals For These Filters')).toHaveTextContent('37')
+    );
     fireEvent.change(search, { target: { value: '' } });
     await waitFor(() =>
       expect(within(panel).getByLabelText('Club Totals For These Filters')).toHaveTextContent(

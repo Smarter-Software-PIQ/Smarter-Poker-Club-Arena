@@ -1,0 +1,3 @@
+# tests/promo-p2-player-ux-and-live-refresh.law.test.tsx
+
+Phase 2 Track C player promo and cash-out UX law: `fn_ca_my_promo_play_through_refresh` (30s rate-limited live cache refresh + 48h expiry summary) and `fn_ca_my_cashout_timeline` are registered in `scripts/ci/schema-manifest.d/promo-p2-player-ux.json`; `CashoutRequestModal` provides a One-Tap Max Cashable button capped by per-request/daily limits, a 5-point live eligibility checklist (plus automatic 6th cap row when configured), sanitized Support Summary clipboard copy, and a collapsible Recent Cash-Out Timeline; `PromoExpiryBanner` appears only when promo chips expire within 48 hours and persists session dismissal; and `TablePage` triggers throttled post-session promo refresh on table exit.
