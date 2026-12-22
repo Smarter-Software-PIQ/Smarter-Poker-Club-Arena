@@ -3882,7 +3882,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.tableId,
       player.user_id,
       canCheckForPreAction,
-      Date.now() + actionTime * 1000 + 2000
+      Date.now() + actionTime * 1000 + this.unshownDealMs() + 2000
     );
     if (!playerCanAct) {
       // Player is disconnected or sitting out — DisconnectEngine will handle
@@ -3954,7 +3954,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.startTurnTimer(
         player.user_id,
         seat,
-        effectiveActionTime + this.turnLagMs / 1000,
+        effectiveActionTime + (this.turnLagMs + this.unshownDealMs()) / 1000,
         'primary',
         2000 + 2 * this.turnLagMs
       );

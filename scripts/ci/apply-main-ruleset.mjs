@@ -80,6 +80,10 @@ export const REQUIRED_CHECKS = [
   // ordinary migrations, then the PR's, each proven on production's schema,
   // and the Lightning prime-time evening. Pinned to GitHub Actions.
   { context: "Ordinary migrations apply, probe and prove on production's schema", integration_id: 15368 },
+  // laws-on-current-main.yml (required since 2026-12-22): the only check judged
+  // against the main a pull request merges into. It renews itself; nobody
+  // re-runs it (#13954, tests/a-laws-verdict-renews-itself.law.test.ts).
+  { context: 'Laws pass on the merge with current main' },
 ];
 
 const args = process.argv.slice(2);
