@@ -48,3 +48,10 @@ it('the statement, the rakeback week and Agent Funding keep theirs behind a "?"'
     /<p className="arena-ops-copy">\s*Send Funded Chips/
   );
 });
+
+it('DataHelpTip keeps a 44x44px touch target around the 18px visual ring', () => {
+  const css = read('src/components/club/DataHelpTip.module.css');
+  expect(css).toMatch(/\.mark\s*\{[^}]*width:\s*44px;/);
+  expect(css).toMatch(/\.mark\s*\{[^}]*height:\s*44px;/);
+  expect(css).toMatch(/\.mark::before\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/);
+});

@@ -5,13 +5,15 @@
 }
 
 .mark {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1px solid #6fdcff;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -13px;
   color: #6fdcff;
   font-size: 11px;
   font-weight: 700;
@@ -19,6 +21,17 @@
   cursor: pointer;
   list-style: none;
   user-select: none;
+}
+
+.mark::before {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #6fdcff;
+  pointer-events: none;
 }
 
 .mark::-webkit-details-marker {
@@ -30,8 +43,11 @@
 }
 
 .markAlert {
-  border-color: #ef4444;
   color: #ef4444;
+}
+
+.markAlert::before {
+  border-color: #ef4444;
 }
 
 .panel {
