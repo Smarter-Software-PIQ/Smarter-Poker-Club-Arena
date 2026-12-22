@@ -1,4 +1,5 @@
 import { promoBannerUrl, promoIconUrl, type PromoBanner, type PromoIcon } from '../../lib/promoArt';
+import './ClubPromotions.css';
 
 /** The banner and the icon of one promo card. Decorative: the card's words name it. */
 export default function PromoArt({ banner, icon }: { banner: PromoBanner; icon: PromoIcon }) {
