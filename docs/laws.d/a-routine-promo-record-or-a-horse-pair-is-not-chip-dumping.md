@@ -1,0 +1,3 @@
+# tests/a-routine-promo-record-or-a-horse-pair-is-not-chip-dumping.law.test.ts
+
+A promo integrity case counts as chip dumping only when it is proven: unreleased, strictly heads-up (attribution provable_heads_up_lower_bound), an amount above zero, and both players people. A routine evidence_only or zero-amount record never refuses the 25 signup chips, renewal chips or the Bankroll Challenge. A pair that includes a Horse is never stored in collusion_tracking or opened as a collusion flag, existing Horse rows are closed with the reason and not deleted, and chips the owner paid by hand are recorded on both receipts before the rule changes so no retry pays twice (Dan, 2026-12-22: "there can never be collusion if its against a horse").
