@@ -15001,6 +15001,7 @@ function pairedBoardFold(
       pot: gs.pot,
       icmRisk: omahaTournamentIcmRisk(player, gs),
       actionHistory: gs.actionHistory,
+      bombPot: gs.bombPot === true,
     });
     if (priced !== null) {
       const tele = telemetryOn(opts);

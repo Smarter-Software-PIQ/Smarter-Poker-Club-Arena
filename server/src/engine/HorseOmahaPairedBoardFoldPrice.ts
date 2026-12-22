@@ -69,6 +69,8 @@ export interface PairedBoardFoldPriceInput {
   /** The engine's tournament survival premium (icmRisk); 0 or absent in cash. */
   icmRisk?: number;
   actionHistory?: readonly ActionRecord[];
+  /** A bomb pot, one board or two: outside the price (the table holds none). */
+  bombPot?: boolean;
 }
 
 export type PairedBoardFoldPriceReason =
@@ -123,13 +125,14 @@ function levelRaises(history: readonly ActionRecord[] | undefined, stage: string
 
 /**
  * The priced verdict for a spot the paired-board fold is about to fold, or null outside the option's scope (not
- * PLO4/5/6, the PLO6 river, a board that is not a paired flop / turn / river, nothing to call). The caller has already
+ * PLO4/5/6, a bomb pot, the PLO6 river, a board that is not a paired flop / turn / river, nothing to call). The caller has already
  * established that the fold applies (below a full house, a committing bet).
  */
 export function pairedBoardFoldPrice(
   i: PairedBoardFoldPriceInput
 ): PairedBoardFoldPriceVerdict | null {
   try {
+    if (i.bombPot === true) return null;
     const variant = String(i.gameVariant ?? '').toLowerCase();
     if (!PAIRED_FOLD_PRICE_VARIANTS.has(variant)) return null;
     const st =

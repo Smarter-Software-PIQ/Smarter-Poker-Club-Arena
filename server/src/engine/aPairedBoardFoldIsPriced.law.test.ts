@@ -228,7 +228,7 @@ describe('LAW: the PLO paired-board fold is priced (omahaPairedBoardFoldIsPriced
     }
   });
 
-  it('scope: the PLO6 river, no-limit holdem, another hole count, preflop and an unpaired board are outside', () => {
+  it('scope: a bomb pot, the PLO6 river, no-limit holdem, another hole count, preflop and an unpaired board are outside', () => {
     const st = spotOf(PLO6_FX);
     expect(verdictOf(st)).not.toBeNull();
     const input = {
@@ -242,6 +242,12 @@ describe('LAW: the PLO paired-board fold is priced (omahaPairedBoardFoldIsPriced
       toCall: st.gs.toCall,
       pot: st.gs.pot,
     };
+    expect(pairedBoardFoldPrice({ ...input, bombPot: false })).not.toBeNull();
+    expect(pairedBoardFoldPrice({ ...input, bombPot: true })).toBeNull();
+    // the engine passes it: in a bomb pot the option decides nothing and leaves no receipt
+    const bomb = { ...st, gs: { ...st.gs, bombPot: true } } as typeof st;
+    const p = profileOf(PLO6_FX);
+    expect(optionReceipts(replayAt(bomb, p, [1, 2], ON).receipts)).toEqual([]);
     expect(pairedBoardFoldPrice({ ...input, stage: 'river' })).toBeNull();
     expect(pairedBoardFoldPrice({ ...input, gameVariant: 'nlh' })).toBeNull();
     expect(pairedBoardFoldPrice({ ...input, gameVariant: 'plo5' })).toBeNull();
