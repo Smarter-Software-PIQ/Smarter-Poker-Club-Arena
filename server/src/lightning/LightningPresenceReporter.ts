@@ -48,8 +48,10 @@ import { RateLimitedLog } from './RateLimitedLog.js';
 import { LIGHTNING_FAILURE_LOG_INTERVAL_MS } from './LightningConfig.js';
 import type { LightningWorkerLogger } from './LightningClusterWorker.js';
 
-/** Transitions in one Cluster are batched this long before the one RPC. */
-export const LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS = 2_000;
+/** Transitions in one Cluster are batched this long before the one RPC.
+ *  Wave 2 (2026-12-22): 10 s grace absorbs mobile Wi-Fi <-> 5G handoffs cleanly
+ *  without stamping disconnected_at or churning RPCs on brief cellular drops. */
+export const LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS = 10_000;
 
 /** After "function not found" (deploy window), nothing is sent for this long. */
 export const LIGHTNING_PRESENCE_REPORT_RETRY_MS = 10 * 60_000;

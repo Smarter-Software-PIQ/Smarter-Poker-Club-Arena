@@ -217,6 +217,7 @@ import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
   reconcileLightningPresence,
 } from './lightning/LightningPresenceReconciliation.js';
+import { reapOrphanedLightningSessions } from './services/LightningOrphanSessionDoor.js';
 import { createSupabaseLightningHandBackend } from './lightning/LightningHandBackend.js';
 import { lightningAnchorSeat } from './services/supabase/lightningAnchor.js';
 import type { LightningLease } from './lightning/LightningHandHost.js';
@@ -5769,6 +5770,7 @@ export class GameServer {
             presenceSource: () => this.lightningPresenceReports(),
             report: this.lightningPresenceReporter,
           });
+          void reapOrphanedLightningSessions('engine_restart');
         }, LIGHTNING_PRESENCE_RECONCILE_DELAY_MS);
         (this.lightningPresenceReconcileTimer as { unref?: () => void }).unref?.();
       };

@@ -7,7 +7,7 @@ interface PublicHost {
 /** Public physical rooms follow one complete virtual hand, never a player's room. */
 export class LightningObserverProjection {
   private readonly active = new Set<PublicHost>();
-  private readonly states = new Map<PublicHost, Record<string, unknown>>();
+  private readonly states = new Map<PublicHost, () => Record<string, unknown> | null>();
   private readonly selected = new Map<string, PublicHost>();
 
   constructor(
@@ -28,18 +28,25 @@ export class LightningObserverProjection {
   }
 
   state(host: PublicHost, state: Record<string, unknown>): void {
+    this.stateLazy(host, () => state);
+  }
+
+  stateLazy(host: PublicHost, buildState: () => Record<string, unknown> | null): void {
     this.started(host);
-    this.states.set(host, state);
+    this.states.set(host, buildState);
     for (const table of this.anchors(host.clusterId)) {
       const selected = this.selected.get(table);
       if (selected && this.active.has(selected) && selected !== host) continue;
-      this.show(table, host, state);
+      this.show(table, host, buildState);
     }
   }
 
   event(host: PublicHost, event: Record<string, unknown>): void {
     for (const table of this.anchors(host.clusterId)) {
       if (this.selected.get(table) !== host) continue;
+      if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(table)) {
+        continue;
+      }
       this.hub.emitEvent(table, { ...event, table_id: table }, host);
     }
   }
@@ -67,9 +74,27 @@ export class LightningObserverProjection {
     }
   }
 
-  private show(table: string, host: PublicHost, state: Record<string, unknown>): void {
+  private show(
+    table: string,
+    host: PublicHost,
+    buildState: () => Record<string, unknown> | null
+  ): void {
     this.selected.set(table, host);
     this.hub.claimPublicProjection(table, host, () => this.anchors(host.clusterId).includes(table));
-    this.hub.publish(table, { ...state, table_id: table, lightning_observer: true }, host);
+    if (typeof this.hub.publishLazy === 'function') {
+      this.hub.publishLazy(
+        table,
+        () => {
+          const state = buildState();
+          return state ? ({ ...state, table_id: table, lightning_observer: true } as never) : null;
+        },
+        host
+      );
+      return;
+    }
+    const state = buildState();
+    if (state) {
+      this.hub.publish(table, { ...state, table_id: table, lightning_observer: true }, host);
+    }
   }
 }
