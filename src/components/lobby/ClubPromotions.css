@@ -185,3 +185,108 @@
 .arena-workspace .arena-switch > .club-offers-owner__save::after {
   border-image-source: var(--arena-active);
 }
+
+/* PROMO CARDS (Dan, 2026-12-22): every offer is a card built like the lobby's
+   tournament and cash game cards - painted banner with the title on it, then
+   one navy panel with the icon, the line and the action pill - "NOT JUST A
+   BASIC LISTED CLICK AND BROWSE, IT NEEDS TO ENTICE ACTION". The art is the
+   promotion-only library in src/lib/promoArt.ts. */
+.club-offers-list > .promo-card {
+  display: grid;
+  grid-template-columns: clamp(52px, 15vw, 84px) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'art art art'
+    'icon text go';
+  align-items: center;
+  column-gap: 12px;
+  margin: 10px 0 0;
+  padding: 0 12px 10px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(#001025, #001025) padding-box,
+    linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c) border-box;
+  overflow: hidden;
+}
+.club-offers-list > .promo-card:last-child {
+  border-bottom: 2px solid transparent;
+}
+.promo-card__banner {
+  grid-area: art;
+  display: block;
+  width: calc(100% + 22px);
+  max-width: none;
+  height: auto;
+  aspect-ratio: 787 / 220;
+  margin: 0 -12px 0 -10px;
+  object-fit: cover;
+  object-position: left center;
+  border-bottom: 1px solid #669bdb;
+}
+.promo-card--strip .promo-card__banner {
+  aspect-ratio: 787 / 96;
+  object-position: left 40%;
+}
+.promo-card__name {
+  grid-area: art;
+  align-self: end;
+  z-index: 1;
+  margin: 0 -12px 0 -10px;
+  padding: 30px 14px 9px;
+  background: linear-gradient(0deg, rgba(2, 8, 18, 0.9), rgba(2, 8, 18, 0));
+  color: #fff;
+  font:
+    italic 900 clamp(20px, 5.4vw, 34px) / 1.05 Arial,
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 4px #000;
+  overflow-wrap: anywhere;
+}
+.promo-card--strip .promo-card__name {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  background: linear-gradient(90deg, #020812 0%, rgba(2, 8, 18, 0.65) 46%, rgba(0, 0, 0, 0) 87%);
+  font-size: clamp(17px, 4.6vw, 24px);
+}
+.promo-card__icon {
+  grid-area: icon;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  margin-top: 10px;
+  object-fit: contain;
+}
+.club-offers-list > .promo-card small {
+  grid-area: text;
+  margin-top: 10px;
+  color: #f9fcff;
+  font:
+    700 clamp(13px, 3.4vw, 15px) / 1.35 Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+.club-offers-list > .promo-card::after {
+  content: attr(data-action);
+  grid-area: go;
+  position: static;
+  width: auto;
+  height: auto;
+  min-height: 32px;
+  margin-top: 10px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #2185ff;
+  border-radius: 40px;
+  background: linear-gradient(#075eda, #00227d);
+  color: #f0f8ff;
+  font:
+    italic 800 clamp(13px, 3.4vw, 16px) / 1 Arial,
+    sans-serif;
+  text-shadow: 0 1px 6px #2789d6;
+  white-space: nowrap;
+  transform: none;
+}

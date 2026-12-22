@@ -39,6 +39,7 @@ import { publicOrigin } from '../lib/appBase';
 import { getMyInviteLink } from '../services/ClubInviteService';
 import { useReferralCount } from '../hooks/useReferralCount';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { promoEmblemUrl } from '../lib/promoArt';
 
 /** The club's name as the route spells it; a raw UUID names nothing. */
 function clubContext(clubId?: string): string | undefined {
@@ -95,6 +96,10 @@ function PromotionsAccount({
     'active'
   );
   const [showReferral, setShowReferral] = useState(false);
+  /* The count boxes total everything on the page, not only the club's own
+     offer rows: the rewards this player can take now are Active, the free
+     events still to start are Upcoming. */
+  const [memberOffers, setMemberOffers] = useState({ ready: 0, events: 0 });
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -480,9 +485,24 @@ function PromotionsAccount({
         status={loading ? 'Reading Offers' : loadError ? 'Offers Unavailable' : 'Offer Index Live'}
         statusTone={loading ? 'attention' : loadError ? 'danger' : 'live'}
         metrics={[
-          { label: 'Active', value: loading ? '-' : formatInt(countFor('active')), tone: 'live' },
-          { label: 'Upcoming', value: loading ? '-' : formatInt(countFor('upcoming')) },
-          { label: 'All Offers', value: loading ? '-' : formatInt(promotions.length) },
+          {
+            label: 'Active',
+            value: loading ? '-' : formatInt(countFor('active') + memberOffers.ready),
+            tone: 'live',
+            icon: promoEmblemUrl('active'),
+          },
+          {
+            label: 'Upcoming',
+            value: loading ? '-' : formatInt(countFor('upcoming') + memberOffers.events),
+            icon: promoEmblemUrl('upcoming'),
+          },
+          {
+            label: 'All Offers',
+            value: loading
+              ? '-'
+              : formatInt(promotions.length + memberOffers.ready + memberOffers.events),
+            icon: promoEmblemUrl('all'),
+          },
         ]}
       />
       <div className="arena-switch arena-ops-keys arena-ops-primary">
@@ -503,6 +523,7 @@ function PromotionsAccount({
           tracked={Boolean(shortInvite?.scope === inviteScope && shortInvite.url)}
           triviaHref={buildClubTriviaFreerollHref(offerClub.id)}
           onTournament={(id) => navigate(withClubContext('/tournaments/' + id, offerClub.id))}
+          onSummary={setMemberOffers}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (

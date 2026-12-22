@@ -171,3 +171,21 @@
     animation: none;
   }
 }
+
+/* COUNT BOXES (Dan, 2026-12-22): each box carries its painted emblem. */
+.promotions-page.arena-workspace .ca-page-bar__metric {
+  position: relative;
+  padding-right: clamp(44px, 13vw, 64px);
+  min-height: clamp(52px, 14vw, 68px);
+}
+.promotions-page .ca-page-bar__metric-icon {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: clamp(40px, 12vw, 58px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
