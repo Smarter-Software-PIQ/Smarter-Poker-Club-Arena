@@ -201,6 +201,7 @@ import {
   observeLightningHand,
   type LightningObservationDeps,
 } from './LightningHorseObservation.js';
+import { invalidateExactHorseOpponentProfilesCache } from '../services/horseExactOpponentProfilesCache.js';
 import { recordLightningHorseResults } from './LightningHorseResults.js';
 import { buildLightningStatsFacts, type LightningFactsBuilder } from './LightningHandFacts.js';
 import { horseDailyRollupContract } from '../services/HorseDailyRollupContract.js';
@@ -4026,6 +4027,12 @@ export class LightningHandHost {
       });
       if (out.ok) {
         this.state = 'complete';
+        const committedActorIds = (handRow.actions as ReadonlyArray<{ userId?: unknown }>)
+          .map((a) => a.userId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0);
+        if (committedActorIds.length > 0) {
+          invalidateExactHorseOpponentProfilesCache(committedActorIds);
+        }
         const publicFrame = publicHandStatsFrame({
           tableId: '',
           handNumber: this.handNumber,

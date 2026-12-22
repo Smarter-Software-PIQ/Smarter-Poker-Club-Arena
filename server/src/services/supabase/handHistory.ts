@@ -12,6 +12,7 @@ import {
   type HorsePublicMemoryDomain,
 } from '../../engine/HorsePublicMemoryDomain.js';
 import { readExactHorseOpponentProfiles } from '../HorseExactOpponentMemory.js';
+import { invalidateExactHorseOpponentProfilesCache } from '../horseExactOpponentProfilesCache.js';
 import { publicHandStatsFrame } from '../../engine/presentation/publicHandStats.js';
 import {
   admitCompletedHandExactRead,
@@ -273,7 +274,10 @@ export async function resumeRetainedHandSubmission(
     throw new Error('retained_hand_submission_receipt_unproven');
   // HVH2D-EXE-002: the one call whose transaction committed the retained
   // hand counts it; a later call answers financial_handoff false.
-  if (data.financial_handoff === true) countHandedOffHandMemoryDomain(data.submission_id);
+  if (data.financial_handoff === true) {
+    invalidateExactHorseOpponentProfilesCache();
+    countHandedOffHandMemoryDomain(data.submission_id);
+  }
   // Recovery has already settled the original request. Read its immutable
   // terminal once; do not repeat settlement or any opponent-memory learning.
   try {
@@ -1181,6 +1185,18 @@ export async function logHandHistory(params: {
   }
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
+  if (
+    inserted.settlementCommitted &&
+    inserted.stackResult?.replay !== true &&
+    publicMemoryDomainIsValid(params.publicMemoryDomain)
+  ) {
+    const committedActorIds = acceptedActions
+      .map((a) => a.userId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (committedActorIds.length > 0) {
+      invalidateExactHorseOpponentProfilesCache(committedActorIds);
+    }
+  }
   // HVH2D-EXE-002: the row above omits public_memory_domain without a word
   // when the producer's value is not valid, and the exact-memory trigger then
   // skips the hand. Count the accepted hand once, here: every identical retry
