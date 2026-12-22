@@ -997,33 +997,40 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
   });
 
   it('CA-P5-1: CashNextHandSpan.dominantStage and awaitNextHandRest stamp exact granular sub-stage onto currentHandCadence.top_phase instead of coarse dealing', async () => {
-    const span = new CashNextHandSpan(TABLE_ID, 42, 'post_hand_hold', 1_000, 'tournament');
-    span.enter('load_next_hand_inputs', null, 1_005);
-    span.enter('deal_allocate', null, 1_310);
-    span.enter('deal_retain_original', null, 1_620);
-    span.enter('deal_retain_start', null, 1_900);
-    span.enter('next_hand_rest', null, 2_640);
+    vi.useFakeTimers();
+    const t0 = 1_797_910_000_000;
+    vi.setSystemTime(t0);
+    try {
+      const span = new CashNextHandSpan(TABLE_ID, 42, 'post_hand_hold', 1_000, 'tournament');
+      span.enter('load_next_hand_inputs', null, 1_005);
+      span.enter('deal_allocate', null, 1_310);
+      span.enter('deal_retain_original', null, 1_620);
+      span.enter('deal_retain_start', null, 1_900);
+      span.enter('next_hand_rest', null, 2_640);
 
-    const dominant = span.dominantStage(undefined, 3_100);
-    expect(dominant).toEqual({ stage: 'deal_retain_start', ms: 740 });
+      const dominant = span.dominantStage(undefined, 3_100);
+      expect(dominant).toEqual({ stage: 'deal_retain_start', ms: 740 });
 
-    const e = makeTestEngine({ tournament: true });
-    e.lastCompletionAtMs = Date.now() - 2_100;
-    e.gapSawIdle = false;
-    e.gapPhaseMs = { dealing: 1_640, load_next_hand_inputs: 305 };
-    e.gapPhaseName = 'next_hand_rest';
-    e.gapPhaseSinceMs = Date.now();
-    e.nextHandNotBeforeMs = null;
-    e.pendingPriorHandCadence = null;
-    e.handPreparedUnderTheRest = true;
-    e.currentHandCadence = { hold_ms: 4750, rest_ms: 1500 };
-    e.cashBreachSpan = span;
-    e.startRestBlindRead = vi.fn();
-    e.restBlindRead = null;
+      const e = makeTestEngine({ tournament: true });
+      e.lastCompletionAtMs = t0 - 2_100;
+      e.gapSawIdle = false;
+      e.gapPhaseMs = { dealing: 1_640, load_next_hand_inputs: 305 };
+      e.gapPhaseName = 'next_hand_rest';
+      e.gapPhaseSinceMs = t0;
+      e.nextHandNotBeforeMs = null;
+      e.pendingPriorHandCadence = null;
+      e.handPreparedUnderTheRest = true;
+      e.currentHandCadence = { hold_ms: 4750, rest_ms: 1500 };
+      e.cashBreachSpan = span;
+      e.startRestBlindRead = vi.fn();
+      e.restBlindRead = null;
 
-    await e.awaitNextHandRest();
-    expect(e.currentHandCadence.top_phase).toBe('deal_retain_start');
-    expect(e.currentHandCadence.top_phase_ms).toBe(740);
+      await e.awaitNextHandRest();
+      expect(e.currentHandCadence.top_phase).toBe('deal_retain_start');
+      expect(e.currentHandCadence.top_phase_ms).toBe(740);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('CA-P5-2: tournament showdowns (>=3000ms hold) pre-warm load_seats at hold tail once settlement completes, invalidate on pause/stale, and skip pre-warm on fold holds or in-flight settlement', async () => {
