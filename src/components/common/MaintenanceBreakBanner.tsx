@@ -140,7 +140,8 @@ export function MaintenanceBreakBanner() {
       return (
         <div
           className="maintenance-banner maintenance-banner--upcoming"
-          role="status"
+          role="note"
+          aria-live="polite"
           data-testid="maintenance-banner-thawed"
         >
           <span className="maintenance-banner__dot sc-ink--blue" aria-hidden="true">
