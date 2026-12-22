@@ -77,7 +77,8 @@ order by h.created_at`;
 
 /**
  * kind -> { sql(fromIso, toIso), rows(result) -> page rows, pageHours, cards }. cards says which cards a row may
- * carry ('none'; 'shown': showdown entries with mucked = false only; 'horse-own': a Horse's own dealt cards, is_horse
+ * carry ('none'; 'shown': showdown entries with mucked = false only; 'horse-class': no card, a Horse's stored hand class only, behind
+ * is_horse; 'horse-own': a Horse's own dealt cards, is_horse
  * re-joined in the database, never a person's).
  */
 export const PULL_KINDS = Object.freeze({
@@ -157,7 +158,7 @@ export const PULL_KINDS = Object.freeze({
         .replace('__TO__', b),
     rows: unwrap('j'),
     pageHours: 1,
-    cards: 'horse-own',
+    cards: 'horse-class',
   },
 });
 
