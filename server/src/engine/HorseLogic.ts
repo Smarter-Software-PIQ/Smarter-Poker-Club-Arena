@@ -30121,6 +30121,21 @@ export class HorseLogic {
             decision
           );
       }
+      // holdemTournamentBigBlindCallIsPricedAtEffectiveDepth (default OFF): the per-hand receipt of a fold it replaced.
+      // Receipt only: the decision is not read or changed here.
+      const bigBlindCalled =
+        tele &&
+        opts.holdemTournamentBigBlindCallIsPricedAtEffectiveDepth === true &&
+        decision !== beforeRaiseDefence &&
+        !!holdemRaiseDefenceOfLastDecision()?.bigBlindCall;
+      if (bigBlindCalled)
+        noteDecisionRuleReceipt(
+          decision.action === 'call'
+            ? 'holdem_tournament_big_blind_call_call'
+            : 'holdem_tournament_big_blind_call_all_in',
+          { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+          { action: decision.action, amount: decision.amount ?? null }
+        );
       // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the per-hand receipt of a decision it replaced
       // (the option-off decision and the robust one). Receipt only: the decision is not read or changed here.
       if (
