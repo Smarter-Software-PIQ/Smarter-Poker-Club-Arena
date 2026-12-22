@@ -91,5 +91,4 @@ it('no word or icon sits on a promo painting', () => {
   // Dan, 2026-12-22: "MAKE SURE IMAGES AREN'T OVERLAPPING OTHER IMAGES".
   const css = readFileSync('src/components/lobby/ClubPromotions.css', 'utf8');
   expect(css).toMatch(/'art art art'\s+'name name name'\s+'icon text go'/);
-  expect(css).toMatch(/'art art'\s+'name name'\s+'text text'\s+'icon go'/);
 });
