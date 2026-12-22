@@ -9,11 +9,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import {
-  invalidateOwnProfileCache,
-  ownProfile,
-  registerOwnProfileStoreUserIdReader,
-} from '../lib/ownProfile';
+import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
 import { reportError } from '../utils/errorReporter';
 import { resolveVipStatus } from '../utils/vipStatus';
 import { clearCachedIdentity } from '../lib/cachedIdentity';
@@ -365,4 +361,5 @@ export const useUserStore = create<UserState>()(
   )
 );
 
-registerOwnProfileStoreUserIdReader(() => useUserStore.getState().user?.id ?? null);
+(globalThis as { __caOwnProfileUserIdReader?: () => string | null }).__caOwnProfileUserIdReader =
+  () => useUserStore.getState().user?.id ?? null;

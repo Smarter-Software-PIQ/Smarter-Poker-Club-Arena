@@ -31,7 +31,7 @@
  * owner edits their own row with `.update(...).eq('id', id)` as before.
  */
 import { masterBus } from '../core/MasterBus';
-import { readLocalSession } from './authUtils';
+import * as authUtilsMod from './authUtils';
 import { supabase } from './supabase';
 
 let storeUserIdReader: (() => string | null) | null = null;
@@ -48,10 +48,15 @@ export function registerOwnProfileStoreUserIdReader(reader: () => string | null)
  */
 export function isOwnAuthenticatedUser(userId: string | null | undefined): boolean {
   if (!userId || userId === 'guest') return false;
-  const storeUid = typeof storeUserIdReader === 'function' ? storeUserIdReader() : null;
+  const globalReader = (
+    globalThis as { __caOwnProfileUserIdReader?: (() => string | null) | undefined }
+  ).__caOwnProfileUserIdReader;
+  const activeReader = storeUserIdReader ?? globalReader ?? null;
+  const storeUid = typeof activeReader === 'function' ? activeReader() : null;
   if (storeUid) return storeUid === userId;
-  const sessionUid =
-    typeof readLocalSession === 'function' ? (readLocalSession()?.userId ?? null) : null;
+  const readSessionFn =
+    'readLocalSession' in authUtilsMod ? authUtilsMod.readLocalSession : undefined;
+  const sessionUid = typeof readSessionFn === 'function' ? (readSessionFn()?.userId ?? null) : null;
   return Boolean(sessionUid && sessionUid === userId);
 }
 
