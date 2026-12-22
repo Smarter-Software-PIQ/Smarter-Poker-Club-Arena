@@ -142,11 +142,20 @@ export class HorseAdaptiveJournalWorker {
     captureQueueHealthReceivedAt: null,
   };
   constructor(
-    private readonly factory: () => Child = () =>
-      new Worker(new URL('./horseAdaptiveJournal/worker.js', import.meta.url), {
+    private readonly factory: () => Child = () => {
+      let initialGapMs: number | undefined;
+      try {
+        initialGapMs = this.readRetirementPassGapMs();
+      } catch {
+        initialGapMs = undefined;
+      }
+      return new Worker(new URL('./horseAdaptiveJournal/worker.js', import.meta.url), {
         resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 },
         execArgv: [],
-      }),
+        workerData:
+          typeof initialGapMs === 'number' ? { retirementPassGapMs: initialGapMs } : undefined,
+      });
+    },
     /** horseAdaptiveJournal.minRetirementPassGapMs from the process's runtime settings store (compiled default until
      * a published version is read). The worker thread has no store of its own, so the owner posts the value. */
     private readonly readRetirementPassGapMs: () => number = () =>

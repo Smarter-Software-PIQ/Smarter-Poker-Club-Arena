@@ -64,7 +64,7 @@ export const HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS = 5_000;
  * while strict `entry.fetchedAtMs <= cutoffMs` monotonicity ensures zero future
  * hands can ever leak. Failures are never cached.
  */
-export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 4_000;
+export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES = 16_384;
 export const HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 export const HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS = 15 * 60_000;
 export const HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS = 10 * 60_000;
@@ -102,16 +102,46 @@ interface InFlightRawRead {
 
 const rawReadCache = new Map<string, CachedRawReadEntry>();
 let rawReadCacheBytes = 0;
+const keysByObserverId = new Map<string, Set<string>>();
 const inFlightRawReads = new Map<string, InFlightRawRead>();
+const inFlightKeysByObserverId = new Map<string, Set<string>>();
+
+function normalizeObserverKeyId(observerId: string): string {
+  return observerId.trim().toLowerCase();
+}
+
+function observerIdFromBaseKey(key: string): string {
+  const sep = key.indexOf('|');
+  return sep >= 0 ? key.slice(0, sep) : key;
+}
+
+function trackObserverBaseKey(map: Map<string, Set<string>>, key: string): void {
+  const obs = observerIdFromBaseKey(key);
+  let set = map.get(obs);
+  if (!set) {
+    set = new Set<string>();
+    map.set(obs, set);
+  }
+  set.add(key);
+}
+
+function untrackObserverBaseKey(map: Map<string, Set<string>>, key: string): void {
+  const obs = observerIdFromBaseKey(key);
+  const set = map.get(obs);
+  if (!set) return;
+  set.delete(key);
+  if (set.size === 0) map.delete(obs);
+}
 
 function rawReadBaseKey(context: HorseObserverReadContext): string {
-  return `${context.observerId.toLowerCase()}|${context.variant}|${context.format}|${context.dealtCount}`;
+  return `${normalizeObserverKeyId(context.observerId)}|${context.variant}|${context.format}|${context.dealtCount}`;
 }
 
 function evictRawReadEntry(key: string): void {
   const existing = rawReadCache.get(key);
   if (!existing) return;
   rawReadCache.delete(key);
+  untrackObserverBaseKey(keysByObserverId, key);
   rawReadCacheBytes = Math.max(0, rawReadCacheBytes - existing.bytes);
 }
 
@@ -154,6 +184,7 @@ function storeRawReadEntry(
     expiresAtMs: fetchedAtMs + ttlMs,
     ownHandsSinceRead: ownHandsSinceStart,
   });
+  trackObserverBaseKey(keysByObserverId, key);
   rawReadCacheBytes += bytes;
 }
 
@@ -224,16 +255,25 @@ export function noteHorseOwnHandCommitted(context: HorseObserverReadContext): vo
  */
 export function noteHorseOwnObserverHandCommitted(observerId: string): void {
   try {
-    if (typeof observerId !== 'string' || observerId.length === 0) return;
-    const prefix = `${observerId.toLowerCase()}|`;
+    if (typeof observerId !== 'string') return;
+    const normalized = normalizeObserverKeyId(observerId);
+    if (normalized.length === 0) return;
     const dropNow = ownPublicHistoryIsAsOfItsReadOn();
-    for (const [key, entry] of Array.from(rawReadCache.entries())) {
-      if (!key.startsWith(prefix)) continue;
-      entry.ownHandsSinceRead++;
-      if (dropNow) evictRawReadEntry(key);
+    const cachedKeys = keysByObserverId.get(normalized);
+    if (cachedKeys) {
+      for (const key of Array.from(cachedKeys)) {
+        const entry = rawReadCache.get(key);
+        if (!entry) continue;
+        entry.ownHandsSinceRead++;
+        if (dropNow) evictRawReadEntry(key);
+      }
     }
-    for (const [key, flight] of inFlightRawReads.entries()) {
-      if (key.startsWith(prefix)) flight.ownHandsSinceStart++;
+    const flightKeys = inFlightKeysByObserverId.get(normalized);
+    if (flightKeys) {
+      for (const key of flightKeys) {
+        const flight = inFlightRawReads.get(key);
+        if (flight) flight.ownHandsSinceStart++;
+      }
     }
   } catch {
     /* telemetry and cache bookkeeping only; never affects the hand */
@@ -270,8 +310,10 @@ function projectWindowForContext(
 /** Clear the process-wide shared raw-read cache and single-flight map (tests). */
 export function resetHorseOwnPublicHistoryReadCache(): void {
   rawReadCache.clear();
+  keysByObserverId.clear();
   rawReadCacheBytes = 0;
   inFlightRawReads.clear();
+  inFlightKeysByObserverId.clear();
 }
 
 /** Read-only cache statistics for observability and unit tests. */
@@ -364,6 +406,7 @@ async function fetchRawHorseOwnPublicHistory(
       let window = structuredClone(data.window) as HorseOwnPublicHistoryWindow;
       let categoryEnrichmentOk = true;
       try {
+        const categoryDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);
         const { data: rows, error: categoryError } = await runWithBackgroundDbContinuation(
           async () =>
             await supabase
@@ -376,7 +419,7 @@ async function fetchRawHorseOwnPublicHistory(
                 packet.hands.map((h) => h.handId)
               )
               .limit(64)
-              .abortSignal(deadline!)
+              .abortSignal(categoryDeadline)
         );
         if (categoryError || !Array.isArray(rows)) throw Error('public categories unavailable');
         const byId = new Map(rows.map((row) => [row.id, row]));
@@ -420,6 +463,7 @@ async function fetchRawHorseOwnPublicHistory(
         ['nlh', 'plo4', 'plo5', 'plo6'].includes(baseContext.variant)
       ) {
         try {
+          const riverNodesDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);
           const { data: sidecar, error: nodeError } = await runWithBackgroundDbContinuation(
             async () =>
               await supabase
@@ -430,7 +474,7 @@ async function fetchRawHorseOwnPublicHistory(
                   p_before: before,
                   p_hands: riverNodeBindings(window),
                 })
-                .abortSignal(deadline!)
+                .abortSignal(riverNodesDeadline)
           );
           const enriched = nodeError ? null : attachRiverNodeSidecar(window, sidecar, Date.now());
           if (enriched?.status === 'captured') window = enriched.window;
@@ -550,9 +594,11 @@ const readHorseOwnPublicHistoryAtRoot = bindToProcessRoot(
         }
       );
       inFlightRawReads.set(baseKey, flight);
+      trackObserverBaseKey(inFlightKeysByObserverId, baseKey);
       void promise.finally(() => {
         if (inFlightRawReads.get(baseKey) === flight) {
           inFlightRawReads.delete(baseKey);
+          untrackObserverBaseKey(inFlightKeysByObserverId, baseKey);
         }
       });
     }
