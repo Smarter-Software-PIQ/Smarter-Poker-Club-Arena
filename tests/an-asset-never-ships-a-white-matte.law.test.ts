@@ -178,6 +178,17 @@ describe('the baseline is a record of work done, not a list of excuses', () => {
       'public/assets/diamond-spins/wheel-selector-holder-v2.png',
       'public/assets/diamond-spins/wheel-selector-holder-v2.webp',
       'public/assets/diamond-spins/wheel-selector-matte-v1.png',
+      // 2026-12-22: Promotions page art (Nano Banana renders). Opaque banners
+      // with bright painted edges and icons cut out of a black background;
+      // each reason is in the baseline. Added, nothing removed.
+      'public/assets/promotions/promo-banner-afternoon-free-buy-v1.webp',
+      'public/assets/promotions/promo-banner-first-deposit-v1.webp',
+      'public/assets/promotions/promo-banner-midway-free-buy-v1.webp',
+      'public/assets/promotions/promo-banner-morning-free-buy-v1.webp',
+      'public/assets/promotions/promo-header-hero-v1.webp',
+      'public/assets/promotions/promo-icon-bad-beat-jackpot-v1.webp',
+      'public/assets/promotions/promo-icon-daily-bonus-v1.webp',
+      'public/assets/promotions/promo-icon-free-buy-ticket-v1.webp',
     ]);
   });
 });

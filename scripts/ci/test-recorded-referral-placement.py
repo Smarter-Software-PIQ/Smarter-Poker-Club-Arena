@@ -14,7 +14,7 @@ invite on record, joined by the welcome chips code with no referral code, placed
 under the club owner). Then it installs the migration and proves every door and
 both orders of the race between the claim and the join.
 """
-import json, os, pathlib, re, shutil, socket, subprocess, tempfile, time
+import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
@@ -1596,3 +1596,9 @@ try:
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(cluster / 'd'), '-m', 'immediate', 'stop'], capture_output=True)
     shutil.rmtree(cluster, ignore_errors=True)
+
+# 2026-12-22: the milestone claim counts the same referrals; its proof runs in
+# this CI step too.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-milestones.py')], check=True)
+# 2026-12-22: the Midway referral reward waits for the friend to join.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
