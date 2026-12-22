@@ -110,5 +110,5 @@ BEGIN
   SELECT count(*) INTO n FROM public.notifications WHERE user_id = p AND data ->> 'source' = 'promo_campaign';
   IF n <> 2 THEN RAISE EXCEPTION 'VERIFY FAILED notices: %', n; END IF;
   SET CONSTRAINTS ALL IMMEDIATE;
-  RAISE EXCEPTION 'VERIFY PASSED email paid once, app open paid once, claim paid once, late invite paid once, held reward paid after the challenge; books hold at commit; shared device, reused phone, budget, limit, empty wallet and strangers refused';
+  RAISE EXCEPTION 'VERIFY PASSED first deposit bonus paid once as promo chips with play-through, never twice; a player cannot open the engine; an owner made, launched and paid a chip drop; books hold at commit';
 END $verify$;
