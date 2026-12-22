@@ -11,7 +11,8 @@
  *      `shown`: the read carries the one condition, scripts/ops/shown-cards-condition.sql, written out or through
  *      shownCardsSql. `net-only`: the source names both, but takes no card out of ca_hand_facts.
  *   3. went_to_showdown is never the reason a person's cards are read.
- *   4. One recorded exception, by the owner's authorization quoted in its header: the daily decision grade.
+ *   4. One recorded exception, by the owner's authorization quoted in its header: the daily decision grade. Its
+ *      output is a report for people. No fit, engine, option, switch or job source may import it or read its report.
  */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -54,7 +55,20 @@ const NET_ONLY = [
   'scripts/ops/horse-regime-and-tell-report-lib.mjs',
   'server/scripts/holdem-river-chop-and-raise-fit/fit.py',
 ];
+/** Source -> the words of its header that record the authorization, and the only sources that may name it. */
 const OWNER_AUTHORIZED = 'server/src/benchmark/HorseDailyDecisionGrade.ts';
+const AUTHORIZATION = [
+  'OWNER RULE (2026-11-13 23:42 Chicago)',
+  'AUTHORIZATION FOR G1 (2026-12-05)',
+  'It covers this use only.',
+  'any live Horse decision (this is offline',
+];
+const GRADE_CLI = 'server/scripts/horse-daily-decision-grade.ts';
+const MAY_NAME_THE_GRADE = [
+  GRADE_CLI,
+  OWNER_AUTHORIZED,
+  'server/src/benchmark/HorseDailyDecisionGradePooled.ts',
+];
 /** The engine's writer and its types; no reader of ca_hand_facts cards. */
 const ENGINE = [
   'server/src/engine/HorseLogic.ts',
@@ -142,8 +156,34 @@ describe("a person's cards are read only when he showed them", () => {
   });
 
   it('the one exception carries the owner authorization it rests on', () => {
-    const src = read(OWNER_AUTHORIZED);
-    expect(src).toContain('AUTHORIZATION FOR G1 (2026-12-05)');
-    expect(src).toContain('It covers this use only.');
+    const src = flat(read(OWNER_AUTHORIZED).replace(/\n \* ?/g, ' '));
+    for (const words of AUTHORIZATION) expect(src).toContain(words);
   });
+
+  it('nothing but its own report reads the authorized exception: no fit, engine, option, switch or job', () => {
+    const naming = execFileSync(
+      'git',
+      [
+        'grep',
+        '-lE',
+        'HorseDailyDecisionGrade|horse-daily-decision-grade',
+        '--',
+        'server/src',
+        'server/scripts',
+        'scripts',
+        '.github',
+      ],
+      { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }
+    )
+      .split('\n')
+      .filter(Boolean)
+      .filter((f) => !/\.test\.ts$|measuredTestDurations\.json$/.test(f));
+    expect(naming.sort()).toEqual([...MAY_NAME_THE_GRADE].sort());
+    // The command writes the report files the caller names (markdown and JSON) and nothing else.
+    const cli = read(GRADE_CLI);
+    expect(cli.match(/writeFileSync\(/g)).toHaveLength(2);
+    expect(cli).toMatch(/writeFileSync\(out, markdown\)/);
+    expect(cli).toMatch(/writeFileSync\(out\.replace\(/);
+    expect(cli).not.toMatch(/\.(insert|upsert|update|delete|rpc)\(/);
+  }, 180_000);
 });
