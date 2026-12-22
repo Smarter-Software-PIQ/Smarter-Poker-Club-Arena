@@ -321,6 +321,8 @@ describe('LAW: Wave 4 Club Arena Engine Coherency & Transport Hardening', () => 
   });
 
   it('2. tournamentAdmission isolates single-flight batch RPCs at process root and TournamentRecurringService guards malformed satellite target rows per row', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-22T02:00:00.000Z') });
+
     const capturedCalls: Array<{
       tournamentId: string | null;
       inBgLane: boolean;
@@ -1191,12 +1193,16 @@ describe('LAW: Wave 4 Club Arena Engine Coherency & Transport Hardening', () => 
       }
       if (fn === 'fn_club_scope_ids') {
         scopeRpcCalls += 1;
-        await new Promise((r) => setTimeout(r, 5));
+        for (let hop = 0; hop < 8; hop += 1) {
+          await Promise.resolve();
+        }
         return { data: [CLUB_1], error: null };
       }
       if (fn === 'fn_lightning_prime_time_targets') {
         primeTargetsRpcCalls += 1;
-        await new Promise((r) => setTimeout(r, 5));
+        for (let hop = 0; hop < 8; hop += 1) {
+          await Promise.resolve();
+        }
         return {
           data: [{ game_id: CLUB_1, target_players: 18, min_players: 15 }],
           error: null,
