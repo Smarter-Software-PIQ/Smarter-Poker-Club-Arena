@@ -49,6 +49,9 @@ COMMENT ON FUNCTION public.fn_effective_rake(numeric, numeric, integer, boolean,
 SELECT public.fn_rake_spec_rebuild_caps();
 
 -- Post-apply proof in the same transaction.
+-- Schema-only rehearsal DBs carry the production DDL with 0 data rows, so the
+-- live-row assertions run whenever `ca_rake_rules` row 1 is present (always true
+-- in production).
 DO $$
 DECLARE
   -- rakeSpecChecksum() from server/src/config/rakeSpec.ts on this branch.
@@ -66,6 +69,10 @@ DECLARE
   v_nfnd  numeric;
   v_caps  integer;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.ca_rake_rules WHERE id = 1) THEN
+    RETURN;
+  END IF;
+
   SELECT count(*) INTO v_bad FROM public.fn_rake_spec_self_check();
   IF v_bad <> 0 THEN
     RAISE EXCEPTION 'rake spec self-check: % caps row(s) disagree with their derivation', v_bad;
