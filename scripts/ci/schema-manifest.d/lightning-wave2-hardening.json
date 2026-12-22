@@ -1,13 +1,10 @@
 {
-  "_comment": "Wave 2 Lightning Prime Time DB Hardening (20261222003641 & 20261222003742): peak 24, wait_min_pool 25, weekend_ends_local, taper health, orphan session reaper, dormant demand, morning digest, sent=0 alert dedupe, and live lobby speed telemetry.",
-  "tables": {},
-  "columns": {
-    "public.cash_lightning_prime_time": ["weekend_ends_local"]
-  },
+  "_owner": "agent/lightning-wave2/db-client. Migrations 20261222003641 & 20261222003742: peak 24, wait_min_pool 25, weekend_ends_local, taper health alert guard, orphan session reaper, dormant demand, morning digest, sent=0 alert dedupe, and live lobby speed telemetry.",
+  "tables": [],
   "functions": [
-    "public.fn_cash_lightning_taper_health",
-    "public.fn_ca_lightning_reap_orphaned_sessions",
-    "public.fn_cash_lightning_dormant_demand",
-    "public.fn_cash_lightning_morning_digest"
+    "fn_cash_lightning_taper_health",
+    "fn_ca_lightning_reap_orphaned_sessions",
+    "fn_cash_lightning_dormant_demand",
+    "fn_cash_lightning_morning_digest"
   ]
 }
