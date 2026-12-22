@@ -58,12 +58,14 @@
   border-bottom: 1px solid #253e57;
 }
 .arena-workspace .promo-steps {
+  counter-reset: promo-step;
   list-style: none;
   padding: 0;
   margin: 0;
   color: #dce5ef;
 }
 .arena-workspace .promo-steps li {
+  counter-increment: promo-step;
   display: grid;
   grid-template-columns: minmax(125px, 28%) 1fr;
   gap: 10px;
@@ -75,6 +77,9 @@
     700 16px/1.35 'Roboto Condensed',
     Arial,
     sans-serif;
+}
+.arena-workspace .promo-steps b::before {
+  content: counter(promo-step) '. ';
 }
 .arena-workspace.promo-guide details {
   margin-top: 5px;
