@@ -7,7 +7,8 @@
 -- to everybody. Read from production: 230 completed referrals, eight players
 -- past a milestone, zero claims ever paid.
 --
--- The count now reads completed rows in public.referrals. Amounts, the live
+-- The count now reads completed rows in public.referrals whose referred
+-- account exists with a confirmed email. Amounts, the live
 -- session check, one claim per player per milestone, and the idempotent diamond
 -- credit are unchanged. This file pays nobody: each player's own panel makes
 -- the claim, through the same door, the next time it opens.
@@ -61,10 +62,14 @@ BEGIN
 
   -- public.referrals is where every referral is recorded. completed means both
   -- sides' rewards were paid; one row per new player (referee_id is unique).
+  -- A signed-in account may insert its own referral row, so a row counts only
+  -- when the referred account exists with a confirmed email.
   SELECT count(*) INTO v_referrals
-    FROM public.referrals
-   WHERE referrer_id = v_caller
-     AND status = 'completed';
+    FROM public.referrals r
+   WHERE r.referrer_id = v_caller
+     AND r.status = 'completed'
+     AND EXISTS (SELECT 1 FROM auth.users u
+                  WHERE u.id = r.referee_id AND u.email_confirmed_at IS NOT NULL);
 
   IF v_referrals < p_milestone THEN
     RETURN jsonb_build_object('success', false, 'error', 'milestone not reached',

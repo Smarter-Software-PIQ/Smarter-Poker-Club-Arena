@@ -29,7 +29,7 @@ const body = newest.sql.split(`FUNCTION public.${NAME}(p_milestone`)[1].split('$
 describe('the milestone claim', () => {
   it('counts completed referrals on record, in whichever migration defines it last', () => {
     expect(body, newest.f).toMatch(
-      /FROM public\.referrals\s+WHERE referrer_id = v_caller\s+AND status = 'completed'/
+      /FROM public\.referrals r\s+WHERE r\.referrer_id = v_caller\s+AND r\.status = 'completed'\s+AND EXISTS \(SELECT 1 FROM auth\.users u\s+WHERE u\.id = r\.referee_id AND u\.email_confirmed_at IS NOT NULL\)/
     );
     expect(body, newest.f).not.toContain('referral_redemptions');
   });

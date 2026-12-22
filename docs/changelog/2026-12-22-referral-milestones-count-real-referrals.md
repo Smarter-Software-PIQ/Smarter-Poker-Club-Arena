@@ -8,7 +8,7 @@ Follows `2026-12-22-shared-links-credit-their-sender.md`, which left this open.
 
 ## Fix
 
-`20261222143350_referral_milestones_count_recorded_referrals.sql` counts completed rows in `public.referrals`. The Promotions count and the profile panel read the same table. Amounts, the live session check, one claim per player per milestone and the idempotent credit are unchanged.
+`20261222143350_referral_milestones_count_recorded_referrals.sql` counts completed rows in `public.referrals` whose referred account exists with a confirmed email (a signed-in account can insert its own referral row, so the row alone is not enough). The Promotions count and the profile panel read the same table. Amounts, the live session check, one claim per player per milestone and the idempotent credit are unchanged.
 
 ## What is owed, and how it is paid
 

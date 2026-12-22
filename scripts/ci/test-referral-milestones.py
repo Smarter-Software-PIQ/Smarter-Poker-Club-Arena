@@ -50,7 +50,9 @@ def claim(uid, milestone, session='true'):
     return json.loads(out)
 
 
-def refer(referrer, first, count, status='completed'):
+def refer(referrer, first, count, status='completed', confirmed='now()'):
+    q(f"INSERT INTO auth.users SELECT ('00000000-0000-4000-9000-'||lpad(g::text,12,'0'))::uuid, {confirmed} "
+      f"FROM generate_series({first},{first + count - 1}) g")
     q(f"INSERT INTO referrals(referrer_id,referee_id,status) SELECT '{referrer}', "
       f"('00000000-0000-4000-9000-'||lpad(g::text,12,'0'))::uuid,'{status}' "
       f"FROM generate_series({first},{first + count - 1}) g")
@@ -59,6 +61,7 @@ def refer(referrer, first, count, status='completed'):
 SCHEMA = """
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO PUBLIC;
+CREATE TABLE auth.users(id uuid PRIMARY KEY, email_confirmed_at timestamptz);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
   $$SELECT coalesce(nullif(current_setting('test.uid',true),''),
     nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
@@ -120,6 +123,11 @@ try:
     check('every milestone pays its own amount', paid == [250, 500, 1500, 5000], str(paid))
     check('an unknown milestone pays nothing', claim(all_of_them, 6).get('error') == 'unknown milestone')
 
+    forged = user(6)
+    refer(forged, 601, 4)
+    refer(forged, 605, 1, confirmed='NULL')
+    q(f"INSERT INTO referrals(referrer_id,referee_id,status) VALUES('{forged}',gen_random_uuid(),'completed')")
+    check('a row from an unconfirmed or unknown account does not count', claim(forged, 5).get('referrals') == 4)
     refer(four, 111, 1)
     for label, sql, needle in (
         ('a dead session is refused', f"SET ROLE authenticated; SET test.uid='{four}'; SET test.live='false'; ", 'SESSION_REVOKED'),
