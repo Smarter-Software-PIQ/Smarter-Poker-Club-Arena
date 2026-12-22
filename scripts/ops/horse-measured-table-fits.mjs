@@ -243,12 +243,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,11 +271,18 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
   return out;
@@ -793,6 +813,42 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       }),
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
+  },
+  'omaha-paired-board-fold-price': {
+    table: 'src/engine/HorseOmahaPairedBoardFoldPriceTables.json',
+    kind: 'plo-paired-board-horse-cards',
+    unit: 'hand (a table of the Horses own play: every live opponent a Horse, every card known; the error of a cell is clustered by bettor)',
+    generator: 'scripts/ops/omaha-paired-board-fold-price-fit.mjs',
+    originalWindow: {
+      from: '2026-11-22T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared by the fit itself (pairedfold25, 2026-12-22): Nov 22 00:00 .. Dec 22 00:00 America/Chicago, every hand before the grade window of omahaPairedBoardFoldIsPriced, which starts no earlier than Dec 23 00:00 Chicago',
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/omaha-paired-board-fold-price-fit.mjs',
+        'fit',
+        '--in',
+        ctx.pages,
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) =>
+      Object.fromEntries(
+        Object.entries(t.cells ?? {}).map(([k, c]) => [k, { value: c[1], n: c[0] }])
+      ),
+    // the refit's own cells: mean equity, its error clustered by bettor, the bettors as the units
+    recent: (ctx, refit) =>
+      Object.fromEntries(
+        Object.entries(refit.cells ?? {}).map(([k, c]) => [
+          k,
+          { n: c[0], players: c[3], value: c[1], se: c[2], unit: 'bettor' },
+        ])
+      ),
   },
   'holdem-tournament-short-stack-reshove-over-calls': {
     table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',

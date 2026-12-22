@@ -21,6 +21,7 @@ import { pullSql as nlhActionsSql } from './holdem-people-river-fold-fit.mjs';
 import { multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
+import { pullSql as pairedBoardFoldPriceSql } from './omaha-paired-board-fold-price-fit.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = (p) =>
@@ -142,6 +143,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 1,
     cards: 'shown',
   },
+  'plo-paired-board-horse-cards': {
+    what: "PLO4/5/6 hands (cash and tournaments) whose board is paired: public actions with the node figures, each Horse's net result and a Horse's own dealt cards only (omaha-paired-board-fold-price-fit.mjs pullSql)",
+    sql: (a, b) => pairedBoardFoldPriceSql(a, b),
+    rows: unwrap('hand'),
+    pageHours: 6,
+    cards: 'horse-own',
+  },
   'nlh-tournament-reshove': {
     what: "NLH tournament hands, 3+ dealt, preflop folds then a first-in raise: compact public rows, per-seat facts and a Horse's own cards only (server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql; people's cards never selected)",
     sql: (a, b) => reshoveSql(a, b),
@@ -154,7 +162,9 @@ export const PULL_KINDS = Object.freeze({
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
 export function reshoveSql(from, to) {
-  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql')
+  return sqlFile(
+    'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
+  )
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

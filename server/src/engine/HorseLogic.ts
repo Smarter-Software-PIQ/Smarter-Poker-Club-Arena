@@ -1567,6 +1567,7 @@ import {
   ploPairedBoardMustFold,
   ploPairedBoardRiverMustCheck,
 } from './HorsePloPairedBoardFold.js';
+import { pairedBoardFoldPrice } from './HorseOmahaPairedBoardFoldPrice.js';
 import {
   riverBluffEligibility,
   riverBluffProbability,
@@ -14982,6 +14983,66 @@ function pairedBoardFold(
     v86MultiStreetUnblocked: opts.v86MultiStreetUnblocked !== false,
   });
   if (!mustFold) return decision;
+  // omahaPairedBoardFoldIsPriced (default off): PLO4/5/6, cash and tournaments, every street but the PLO6 river. The
+  // fold about to run is priced first (HorseOmahaPairedBoardFoldPrice.ts): the exact share of holdings that beat this
+  // hand, the measured equity of that share against the bettors of the cell, the price and the chips behind. Where
+  // the call is priced the fold stands aside and the call it was given stands (a raise still folds, in every game);
+  // otherwise it runs as before, now with the receipt of its price. It never turns a call into a fold.
+  if (opts.omahaPairedBoardFoldIsPriced === true) {
+    const priced = pairedBoardFoldPrice({
+      gameVariant: gs.gameVariant,
+      tournament: isTournamentMode(gs),
+      stage: String(gs.stage ?? ''),
+      board: gs.communityCards ?? [],
+      hero: player,
+      players: gs.players ?? [],
+      currentBet: gs.currentBet,
+      toCall: gs.toCall,
+      pot: gs.pot,
+      icmRisk: omahaTournamentIcmRisk(player, gs),
+      actionHistory: gs.actionHistory,
+    });
+    if (priced !== null) {
+      const tele = telemetryOn(opts);
+      const raising =
+        decision.action === 'raise' ||
+        (decision.action === 'all_in' &&
+          (player.bet || 0) + player.stack > (gs.currentBet || 0) + 0.005);
+      // A raise never stands aside: left standing it goes to the raise rules, which (measured on Dec 19-21 nodes) fold
+      // hands the fold-then-priced-call path calls. The fold runs on it exactly as before.
+      // trips or better with no cell at all cannot be given a priced fold, so the fold does not run on its call
+      const standsAside =
+        !raising && (priced.standAside || (priced.reason === 'no_cell' && priced.tripsOrBetter));
+      if (standsAside) {
+        if (tele) {
+          const made = priced.standAside
+            ? 'omaha_paired_board_fold_priced_stood_aside'
+            : 'omaha_paired_board_fold_priced_no_cell_stood_aside';
+          omahaProposeReceipt(
+            (final) => final.action !== 'fold',
+            () => noteFire(made),
+            () => noteFire('omaha_paired_board_fold_priced_vetoed_after_standing_aside')
+          );
+          noteDecisionRuleReceipt(
+            'omaha_paired_board_fold_priced_changed',
+            { action: 'fold', amount: null },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+        }
+        return decision;
+      }
+      if (tele)
+        noteFire(
+          raising && priced.standAside
+            ? 'omaha_paired_board_fold_priced_raise_folded'
+            : priced.reason === 'priced_fold'
+              ? 'omaha_paired_board_fold_priced_fold'
+              : priced.reason === 'plo6_chips_behind'
+                ? 'omaha_paired_board_fold_priced_plo6_chips_behind_fold'
+                : 'omaha_paired_board_fold_priced_thin_cell_fold'
+        );
+    }
+  }
   // plo6RiverFacingBetIsPricedOnShownHands (default off): PLO6 cash river, where the call is priced on what PLO6
   // bettors of the cell show (equity - price >= 2 x the error) this owner-ruled fold stands aside.
   if (opts.plo6RiverFacingBetIsPricedOnShownHands === true) {
