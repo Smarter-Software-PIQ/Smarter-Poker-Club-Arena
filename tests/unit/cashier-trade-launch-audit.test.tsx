@@ -3492,9 +3492,20 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
     fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send Ticket From' }), {
       target: { value: 'promo_wallet' },
     });
-    expect(dialog).toHaveTextContent(
-      'Four Times The Original Grant Unlocks The Remaining Original Promo Chips.'
-    );
+    // Dan 2026-11-15: the terms sit behind the "?", never printed on the form.
+    const terms = 'Four Times The Original Grant Unlocks The Remaining Original Promo Chips.';
+    expect(dialog).not.toHaveTextContent(terms);
+    const help = dialog.querySelector<HTMLDetailsElement>('.promo-chip-rules details')!;
+    const panel = document.getElementById(
+      help.querySelector('summary')!.getAttribute('aria-controls')!
+    )!;
+    expect(panel).toHaveTextContent(terms);
+    expect(panel).not.toBeVisible();
+    act(() => {
+      help.open = true;
+      fireEvent(help, new Event('toggle'));
+    });
+    expect(panel).toBeVisible();
     await chooseTournament(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(1));

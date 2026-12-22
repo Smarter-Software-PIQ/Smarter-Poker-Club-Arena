@@ -1,0 +1,20 @@
+.promo-chip-rules {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--sd-silver, #c0c0c0);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* The mark is 18px with a 1px rim; its tap area is a full 44px. */
+.promo-chip-rules summary {
+  position: relative;
+}
+
+.promo-chip-rules summary::after {
+  position: absolute;
+  inset: -14px;
+  content: '';
+}
