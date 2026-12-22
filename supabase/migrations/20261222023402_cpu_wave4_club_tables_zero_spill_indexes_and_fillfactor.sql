@@ -248,6 +248,16 @@ GRANT EXECUTE ON FUNCTION public.ca_club_tables(uuid, integer) TO authenticated,
 COMMENT ON FUNCTION public.ca_club_tables(uuid, integer) IS
   'Club dashboard Tables tab: every live table (fullest first, seats counted from table_seats, capped at 500 and saying so) plus the 25 most recently closed. Membership-gated by ca_can_view_club. Horses are counted like every other player.';
 
+DO $post_wave4_routines$
+BEGIN
+  IF md5(pg_get_functiondef('public.ca_club_tables(uuid,integer)'::regprocedure))
+     IS DISTINCT FROM '91b649c1d4053949547898b34d9ac1e8' THEN
+    RAISE EXCEPTION 'CA_CLUB_TABLES_POSTIMAGE_MISMATCH'
+      USING ERRCODE = '55000';
+  END IF;
+END;
+$post_wave4_routines$;
+
 -- @probe-for: public.ca_club_tables
 DO $probe_ca_club_tables$
 DECLARE
