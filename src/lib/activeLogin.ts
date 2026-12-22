@@ -374,7 +374,11 @@ export function startApproveListener(expectedUserId?: string | null): void {
       const boundUid = approveListenerUserId;
       void supabase.auth
         .getSession()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            console.warn('[activeLogin] getSession failed:', error);
+            return;
+          }
           const nextUid = data?.session?.user?.id ?? null;
           if (
             nextUid &&
