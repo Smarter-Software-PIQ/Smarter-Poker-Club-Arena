@@ -396,7 +396,7 @@ def reconcile(option, live_state, acted, live_hands, replay_hands, job_hands, to
     if not writer and read:
         return dict(out, status='UNKNOWN', reason=f'the option keeps no per-hand receipt of its changes: its rule was read at {read} decisions and neither side can show what it changed, so silence is not agreement')
     if covered < need:
-        return dict(out, status='UNKNOWN', reason=f'the replay reproduces {covered} of the {len(L)} live hands the option changed (at least {need} needed)')
+        return dict(out, status='UNKNOWN', reason=f'the replay reproduces {covered} of the {len(L)} live hands the option changed (at least {need} needed); {disagree} of {len(union)} hands disagree (allowed {allowed})')
     if disagree > allowed:
         return dict(out, status='UNKNOWN', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed}): live only {len(live_only)}, replay only {len(replay_only)}, same hand but another action {len(wrong_action)}')
     return dict(out, status='REPRODUCED', reason=f'{disagree} of {len(union)} hands disagree (allowed {allowed}); {covered} of {len(L)} live hands reproduced')
@@ -558,7 +558,7 @@ def value(a):
             h = json.loads(l); EXT[h['handId']] = h
     rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
     MARM, MSAYS = memory_arm_of(rows)
-    TEXTS = any((r.get('meta') or {}).get('handReceipts') == 'live-writer' for r in rows if isinstance(r.get('meta'), dict))
+    TEXTS = any((r.get('meta') or {}).get('handReceipts') == 'live-writer' and 'handReceiptOptions' in r['meta'] for r in rows if isinstance(r.get('meta'), dict))
     WRITER = any(a.option in ((r.get('meta') or {}).get('handReceiptOptions') or []) for r in rows if isinstance(r.get('meta'), dict))
     NOSTORE = solver_store_missing(rows, {str(h.get('variant')) for h in EXT.values()})
     rows = [r for r in rows if 'arms' in r]
@@ -786,7 +786,7 @@ def value(a):
     if rc['status'] == 'NOT_APPLICABLE':
         lines.append(f"  RECONCILE not applicable: {rc['reason']}")
     else:
-        lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands the option changed {rc.get('replay_acted_hands', 'n/a')} (rule read at {ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
+        lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands with a change by the option {rc.get('replay_acted_hands', 'n/a')} (rule read at {ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
     try: PRE = json.load(open(os.path.join(a.replay, 'preempted.json')))
     except (OSError, ValueError): PRE = []
     PC = pair_counts(JR, norm, maj)
