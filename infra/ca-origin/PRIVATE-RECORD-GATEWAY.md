@@ -93,8 +93,11 @@ Do not weaken sudo rules or use an unrelated credential if access is missing.
 - Root-owned restricted shell wrapper at
   `/usr/local/libexec/ca-private-record-gateway-activate`, and its narrow sudoers
   entry validated by `visudo -cf`. The wrapper discards caller environment.
-- Supported `/usr/bin/node`, `/usr/bin/python3`, `/usr/bin/gh`; the GitHub CLI must
-  support the prepared offline attestation flags. Linux-only systemd unit checks
+- Supported `/usr/bin/node`, `/usr/bin/python3`. `/usr/bin/gh`, which proves each
+  release's signature, is installed by the release itself: job
+  `install-record-gateway-verifier` puts the version pinned in
+  `scripts/ci/private-record-gateway-verifier.mjs` there before every activation
+  and writes nothing when it already is. Never install or update it by hand. Linux-only systemd unit checks
   run in the required hosting CI step; they were not executable on this Mac.
 - Root-owned, publisher-immutable GitHub/Sigstore trusted root metadata at
   `/etc/club-arena/github-actions-trusted-root.jsonl`, obtained through the
@@ -273,8 +276,9 @@ replaced the host, stop: an unexplained new identity is what the check is for.
 1. Send `publish-club-arena` with component `private-record-inspect`. Continue
    only when `hostIdentity.failed` is exactly `["originIsThisMachine"]`. Note
    `machineIdSha256`. `helpers` lists installed against reviewed hashes, and
-   `prerequisites` says whether `/usr/bin/gh` and `/usr/bin/python3`, which the
-   activation helper runs, are on the new host.
+   `prerequisites` says whether `/usr/bin/python3`, which the activation helper
+   runs, is on the new host. `/usr/bin/gh` may be absent: the next gateway release
+   installs it.
 2. Dry run. It makes every check, writes nothing on the host and answers
    `status: "dry-run"` with what a real run would change:
 

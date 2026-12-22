@@ -411,7 +411,11 @@ import {
   type TournamentManagerWakeDatabaseState,
   type TournamentManagerWakeReceipt,
 } from './tournament/TournamentManagerWakeProtocol.js';
-import { isMaintenanceFrozen, setWeeklyPayoutFrozen } from './maintenance/freezeState.js';
+import {
+  isMaintenanceFrozen,
+  onMaintenanceThaw,
+  setWeeklyPayoutFrozen,
+} from './maintenance/freezeState.js';
 import { WeeklyPayoutPause } from './maintenance/WeeklyPayoutPause.js';
 import {
   createWeeklyPayoutPauseStore,
@@ -4553,6 +4557,8 @@ export class GameServer {
   });
   /** The one post-boot presence reconciliation pass (Phase 9 remediation). */
   private lightningPresenceReconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Unsubscribe handle for post-maintenance-thaw orphan Lightning session reaping. */
+  private unsubLightningOrphanThaw: (() => void) | null = null;
   private lightningHosting = new LightningHosting({
     registry: this.lightningRooms,
     backend: createSupabaseLightningHandBackend(),
@@ -5747,7 +5753,12 @@ export class GameServer {
       // controller, behind the same leader gate. Dark until a Cluster qualifies.
       this.lightningSupervisor.start();
       this.lightningOperatorEvents.start();
-      this.lightningOperatorEvents.start();
+      // Wave 3 audit hardening: reap orphaned pool sessions after every
+      // maintenance thaw in addition to post-boot recovery, never during freeze.
+      this.unsubLightningOrphanThaw?.();
+      this.unsubLightningOrphanThaw = onMaintenanceThaw(() => {
+        void reapOrphanedLightningSessions('maintenance_thaw');
+      });
       // Lightning Phase 9 remediation: a restart loses the registry's socket
       // counts, so a player who left BEFORE the restart would never be
       // reported disconnected and their open pool session would sit until
@@ -5766,11 +5777,15 @@ export class GameServer {
             scheduleLightningPresenceReconcile();
             return;
           }
-          void reconcileLightningPresence({
-            presenceSource: () => this.lightningPresenceReports(),
-            report: this.lightningPresenceReporter,
+          // Sequence orphan reaping BEFORE presence reconciliation so closed
+          // orphans are never needlessly stamped disconnected.
+          void reapOrphanedLightningSessions('engine_restart').finally(() => {
+            if (isMaintenanceFrozen()) return;
+            void reconcileLightningPresence({
+              presenceSource: () => this.lightningPresenceReports(),
+              report: this.lightningPresenceReporter,
+            });
           });
-          void reapOrphanedLightningSessions('engine_restart');
         }, LIGHTNING_PRESENCE_RECONCILE_DELAY_MS);
         (this.lightningPresenceReconcileTimer as { unref?: () => void }).unref?.();
       };
@@ -6078,6 +6093,8 @@ export class GameServer {
               clearTimeout(this.lightningPresenceReconcileTimer);
               this.lightningPresenceReconcileTimer = null;
             }
+            this.unsubLightningOrphanThaw?.();
+            this.unsubLightningOrphanThaw = null;
             setLightningEngineInputDeviceSink(null);
             setLightningAnchorAbsenceSink(null);
             return this.lightningPresenceReporter.stop();

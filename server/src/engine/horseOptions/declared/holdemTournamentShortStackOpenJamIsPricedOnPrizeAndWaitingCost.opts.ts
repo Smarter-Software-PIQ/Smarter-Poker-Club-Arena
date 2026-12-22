@@ -2,11 +2,11 @@ export {};
 declare module '../../HorseLogic.js' {
   interface HorseDecideOpts {
     /** HOLD'EM TOURNAMENT SHORT-STACK OPEN JAM, PRICED ON PRIZE VALUE AND THE COST OF WAITING (2026-12-21, PLO lead-24
-     *  worker shortstack24; HorseHoldemTournamentShortStackOpenJamPrize.ts). Folded to at 15 bb or less (the chip push/fold
-     *  table's zone), the jam is read at the prize factor of the players actually behind (each one's pairwise
-     *  Malmuth-Harville factor over the whole field, weighted by his chip-Nash call share), the fold charged the chips the
-     *  Horse has posted and the forced bets of its next hand; never above the chip answer. No identity, no global draw, no
-     *  fitted table. Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
+     *  workers shortstack24 and shortfix24; HorseHoldemTournamentShortStackOpenJamPrize.ts). The last preflop answer of a
+     *  Horse folded to at 20 bb or less, where it is an all in, against the fold in exact prize value over the whole field:
+     *  the solved call ranges of the seats really behind, the fold charged measured shares of one orbit and of the next hand's
+     *  forced bets. It only turns the shove into a fold (a check where free), whichever rule made it. No identity, no draw.
+     *  Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
     holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost?: boolean;
   }
 }
