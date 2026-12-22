@@ -710,6 +710,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      * more than one holder.
      */
     const channelKey = `tournament-${tournamentId}-${channelInstanceRef.current}`;
+    let subscribedOnce = false;
+    let hadChannelDisconnect = false;
 
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
@@ -798,13 +800,21 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       .subscribe((status: string, err?: Error) => {
         if (!isCurrent()) return;
         if (status === 'SUBSCRIBED') {
-          void loadTournament(undefined, { quiet: true });
-        }
-        if (status === 'CHANNEL_ERROR') {
-          if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[TournamentDetails] Realtime channel timed out');
+          const isInitialCleanSubscribe = !subscribedOnce && !hadChannelDisconnect;
+          subscribedOnce = true;
+          hadChannelDisconnect = false;
+          const coveredByInFlightMountRead =
+            isInitialCleanSubscribe && Boolean(snapshotOwnerRef.current?.inFlight);
+          if (!coveredByInFlightMountRead) {
+            void loadTournament(undefined, { quiet: true });
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadChannelDisconnect = true;
+          if (status === 'CHANNEL_ERROR') {
+            if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
+          } else if (status === 'TIMED_OUT') {
+            console.warn('[TournamentDetails] Realtime channel timed out');
+          }
         }
       });
 

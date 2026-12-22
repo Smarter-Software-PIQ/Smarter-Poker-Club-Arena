@@ -47,5 +47,9 @@
   "inspect-record-gateway-host": {
     "bodySHA256": "66dcfd5c0c871794927f655e337052e730a51f3c521006be24171c424d15506f",
     "condition": "needs.publish-needed.outputs.component == 'private-record-inspect'"
+  },
+  "rebind-record-gateway-host": {
+    "bodySHA256": "d4cb523970f686da9381c0abc14413dc4fd2cb792585fe4f437a144ed292a352",
+    "condition": "needs.publish-needed.outputs.component == 'private-record-rebind'"
   }
 }

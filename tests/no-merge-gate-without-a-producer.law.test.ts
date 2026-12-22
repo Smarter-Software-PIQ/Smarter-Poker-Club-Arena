@@ -79,6 +79,12 @@ function producedNames(): { workflows: string[]; jobs: Set<string> } {
       const m = /export\s+const\s+MERGE_WINDOW_CONTEXT\s*=\s*['"]([^'"]+)['"]/.exec(keeper);
       if (m) jobs.add(m[1]);
     }
+    // The laws status, written by its workflow's script the same way.
+    if (raw.includes('scripts/ci/laws-on-current-main.mjs')) {
+      const keeper = readFileSync(resolve(root, 'scripts/ci/laws-on-current-main.mjs'), 'utf8');
+      const m = /export\s+const\s+CONTEXT\s*=\s*['"]([^'"]+)['"]/.exec(keeper);
+      if (m) jobs.add(m[1]);
+    }
     if (raw.includes('scripts/ci/money-trigger-check-report.mjs')) {
       const reporter = readFileSync(
         resolve(root, 'scripts/ci/money-trigger-check-report.mjs'),

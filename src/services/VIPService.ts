@@ -11,6 +11,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { resolveVipStatus, type VipStatus } from '../utils/vipStatus';
 import { retryAsync } from '../utils/retryAsync';
 import { reportError } from '../utils/errorReporter';
@@ -581,6 +582,7 @@ class VIPServiceClass {
 
     const idempotent = data.idempotent === true;
     const granted = data.granted !== false;
+    invalidateOwnProfileCache(userId);
     return {
       success: true,
       charged: idempotent ? 0 : Number(data.cost) || 0,

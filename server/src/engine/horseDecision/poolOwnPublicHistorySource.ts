@@ -4,7 +4,11 @@ import {
   type HorseObserverReadContext,
 } from '../HorseObserverReadContext.js';
 import { publicMemoryDomainKey } from '../HorsePublicMemoryDomain.js';
-import { noteHorseOwnHandCommitted } from '../../services/HorseOwnPublicHistory.js';
+import {
+  noteHorseOwnHandCommitted,
+  noteHorseOwnObserverHandCommitted,
+} from '../../services/HorseOwnPublicHistory.js';
+import { ownPublicHistoryIsAsOfItsReadOn } from './ownPublicHistoryAsOfReadSwitch.js';
 import type { HorseOwnPublicHistoryWindow } from './ownPublicHistory.js';
 import {
   HORSE_HISTORY_LOAD_FAILURES,
@@ -29,6 +33,7 @@ interface PoolCachedRawEntry {
   readonly readAtMs: number;
   readonly expiresAtMs: number;
   readonly unpartitioned: boolean;
+  ownHandsSinceRead: number;
 }
 
 type PoolFlightOutcome =
@@ -53,12 +58,13 @@ interface PoolInFlightRead {
   readonly key: string;
   readonly startedAtMs: number;
   readonly promise: Promise<PoolFlightOutcome>;
-  invalidated: boolean;
+  ownHandsSinceStart: number;
 }
 
 export interface PoolOwnPublicHistorySource {
   readonly load: HorseOwnPublicHistoryLoader;
   noteHandCommitted(context: HorseObserverReadContext): void;
+  noteObserverHandCommitted(observerId: string): void;
   dispose(): void;
 }
 
@@ -141,6 +147,9 @@ export function createPoolOwnPublicHistorySource(
       noteHandCommitted(context: HorseObserverReadContext): void {
         noteHorseOwnHandCommitted(context);
       },
+      noteObserverHandCommitted(observerId: string): void {
+        noteHorseOwnObserverHandCommitted(observerId);
+      },
       dispose(): void {
         /* process-wide service cache owns its own lifecycle */
       },
@@ -181,9 +190,14 @@ export function createPoolOwnPublicHistorySource(
     window: HorseOwnPublicHistoryWindow,
     readAtMs: number,
     fetchedAtMs: number,
-    unpartitioned: boolean
+    unpartitioned: boolean,
+    ownHandsSinceStart = 0
   ): void => {
     if (disposed) return;
+    if (ownHandsSinceStart > 0 && ownPublicHistoryIsAsOfItsReadOn()) {
+      evictKey(cacheKey);
+      return;
+    }
     const utf8 = Buffer.from(JSON.stringify(window), 'utf8');
     const compressed = utf8.byteLength >= COMPRESS_THRESHOLD_BYTES;
     const payload = compressed ? deflateRawSync(utf8, { level: 1 }) : utf8;
@@ -204,6 +218,7 @@ export function createPoolOwnPublicHistorySource(
       readAtMs,
       expiresAtMs: fetchedAtMs + ttlMs,
       unpartitioned,
+      ownHandsSinceRead: ownHandsSinceStart,
     });
     totalBytes += bytes;
     trackKeyForBase(baseKey, cacheKey);
@@ -219,6 +234,10 @@ export function createPoolOwnPublicHistorySource(
       if (!entry) continue;
       if (candidateKey !== scopedKey && !entry.unpartitioned) continue;
       if (cutoffMs >= entry.expiresAtMs) {
+        evictKey(candidateKey);
+        continue;
+      }
+      if (entry.ownHandsSinceRead > 0 && ownPublicHistoryIsAsOfItsReadOn()) {
         evictKey(candidateKey);
         continue;
       }
@@ -249,7 +268,7 @@ export function createPoolOwnPublicHistorySource(
           Object.freeze({
             source: 'shared_cache' as const,
             readAtMs: hit.entry.readAtMs,
-            ownHandsSinceRead: 0,
+            ownHandsSinceRead: hit.entry.ownHandsSinceRead,
           })
         );
       } catch {
@@ -263,7 +282,11 @@ export function createPoolOwnPublicHistorySource(
       (context.version === 2 ? inFlight.get(`${baseKey}|v1`) : undefined);
     let flight: PoolInFlightRead;
     let joined = false;
-    if (existing && !existing.invalidated && existing.startedAtMs <= cutoffMs) {
+    if (
+      existing &&
+      existing.startedAtMs <= cutoffMs &&
+      (existing.ownHandsSinceStart === 0 || !ownPublicHistoryIsAsOfItsReadOn())
+    ) {
       flight = existing;
       joined = true;
     } else {
@@ -273,7 +296,7 @@ export function createPoolOwnPublicHistorySource(
       const currentFlight: PoolInFlightRead = {
         key: scopedKey,
         startedAtMs: cutoffMs,
-        invalidated: false,
+        ownHandsSinceStart: 0,
         promise: Promise.resolve().then(async (): Promise<PoolFlightOutcome> => {
           try {
             const raw = await underlying(
@@ -291,16 +314,15 @@ export function createPoolOwnPublicHistorySource(
             const fetchedAtMs = now();
             const unpartitioned = raw.context.version === 1;
             const storeKey = unpartitioned ? `${baseKey}|v1` : scopedKey;
-            if (!currentFlight.invalidated) {
-              storeEntry(
-                baseKey,
-                storeKey,
-                raw,
-                capturedServed?.readAtMs ?? readAtMs,
-                fetchedAtMs,
-                unpartitioned
-              );
-            }
+            storeEntry(
+              baseKey,
+              storeKey,
+              raw,
+              capturedServed?.readAtMs ?? readAtMs,
+              fetchedAtMs,
+              unpartitioned,
+              currentFlight.ownHandsSinceStart
+            );
             return {
               status: 'ok',
               window: raw,
@@ -347,11 +369,15 @@ export function createPoolOwnPublicHistorySource(
       served?.(
         Object.freeze(
           outcome.served && !joined
-            ? { ...outcome.served }
+            ? {
+                ...outcome.served,
+                ownHandsSinceRead:
+                  (outcome.served.ownHandsSinceRead ?? 0) + flight.ownHandsSinceStart,
+              }
             : {
                 source: joined ? ('joined_flight' as const) : ('fresh' as const),
                 readAtMs: outcome.readAtMs,
-                ownHandsSinceRead: 0,
+                ownHandsSinceRead: flight.ownHandsSinceStart,
               }
         )
       );
@@ -361,22 +387,39 @@ export function createPoolOwnPublicHistorySource(
     return projectForCaller(outcome.window, context);
   };
 
+  const noteBaseCommitted = (baseKey: string): void => {
+    const tracked = keysByBase.get(baseKey);
+    if (!tracked) return;
+    const dropNow = ownPublicHistoryIsAsOfItsReadOn();
+    for (const k of Array.from(tracked)) {
+      const entry = cache.get(k);
+      if (entry) {
+        entry.ownHandsSinceRead += 1;
+        if (dropNow) evictKey(k);
+      }
+      const flight = inFlight.get(k);
+      if (flight) {
+        flight.ownHandsSinceStart += 1;
+        if (dropNow) inFlight.delete(k);
+      }
+      if (!cache.has(k) && !inFlight.has(k)) {
+        tracked.delete(k);
+      }
+    }
+    if (tracked.size === 0) keysByBase.delete(baseKey);
+  };
+
   return {
     load,
     noteHandCommitted(context: HorseObserverReadContext): void {
       if (disposed || !horseObserverReadContextIsValid(context)) return;
-      const baseKey = baseKeyOf(context);
-      const tracked = keysByBase.get(baseKey);
-      if (tracked) {
-        for (const k of tracked) {
-          evictKey(k);
-          const flight = inFlight.get(k);
-          if (flight) {
-            flight.invalidated = true;
-            inFlight.delete(k);
-          }
-        }
-        keysByBase.delete(baseKey);
+      noteBaseCommitted(baseKeyOf(context));
+    },
+    noteObserverHandCommitted(observerId: string): void {
+      if (disposed || typeof observerId !== 'string' || observerId.length === 0) return;
+      const prefix = `${observerId.toLowerCase()}|`;
+      for (const baseKey of Array.from(keysByBase.keys())) {
+        if (baseKey.startsWith(prefix)) noteBaseCommitted(baseKey);
       }
     },
     dispose(): void {

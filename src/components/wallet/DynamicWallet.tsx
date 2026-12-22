@@ -191,11 +191,12 @@ interface DynamicWalletProps {
   onOpenAgentWallet?: () => void;
   onOpenPlayerWallet?: () => void;
   onOpenBBJ?: () => void;
-  onOpenUnionRake?: (balance: number) => void;
-  onOpenUnionBackupBBJ?: (balance: number) => void;
-  onOpenUnionBank?: (balance: number) => void;
-  onOpenUnionPromo?: (balance: number) => void;
-  onOpenUnionSpins?: (balance: number) => void;
+  /** Union figures are null when this panel could not read them. */
+  onOpenUnionRake?: (balance: number | null) => void;
+  onOpenUnionBackupBBJ?: (balance: number | null) => void;
+  onOpenUnionBank?: (balance: number | null) => void;
+  onOpenUnionPromo?: (balance: number | null) => void;
+  onOpenUnionSpins?: (balance: number | null) => void;
   onOpenClubRake?: (balance: number) => void;
   onOpenClubSpins?: (balance: number) => void;
 }
@@ -1128,6 +1129,9 @@ export default function DynamicWallet({
   // owners/admins. If we are not allowed to read them we must say so rather
   // than print 0.00 — a wrong number on a money surface is worse than none.
   const unionFiguresKnown = data.scope === 'union';
+  /** What a union desk is opened with: the figure read, or null. A 0 nobody read
+      makes the desk refuse every send against it. */
+  const unionFigure = (value: number): number | null => (unionFiguresKnown ? value : null);
   const closeDay = data.nextCloseAt
     ? new Date(data.nextCloseAt).toLocaleDateString('en-US', {
         weekday: 'short',
@@ -1143,7 +1147,8 @@ export default function DynamicWallet({
     value: number;
     hint?: string;
     known?: boolean;
-    /** Makes the row a button. Only the Club Bank has one. */
+    /** Makes the row a button. Absent when this page passes no handler, so a
+        row that opens nothing is a plain readout and never a dead control. */
     onOpen?: () => void;
   };
 
@@ -1196,7 +1201,7 @@ export default function DynamicWallet({
       icon: 'treasury',
       value: animSpins,
       known: spins.state !== null,
-      onOpen: () => onOpenClubSpins?.(spins.balance || 0),
+      onOpen: onOpenClubSpins && (() => onOpenClubSpins(spins.balance || 0)),
     },
     rake_treasury: {
       key: 'rake_treasury',
@@ -1206,14 +1211,17 @@ export default function DynamicWallet({
       // A standalone club keeps its own rake. `null` from the panel means the
       // account is not applicable or not readable — "-" beats a made-up zero.
       known: data.clubRakeTreasury !== null,
-      onOpen: () => onOpenClubRake?.(data.clubRakeTreasury || 0),
+      onOpen: onOpenClubRake && (() => onOpenClubRake(data.clubRakeTreasury || 0)),
     },
     backup_bbj: {
       key: 'backup_bbj',
       label: 'BBJ Backup Wallet',
       icon: 'reserve',
       value: animBackupBBJ,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      /* THE CLUB'S OWN JACKPOT (2026-12-22). This row belongs to a standalone
+         club, and it opened the union treasury panel with the club's id: a
+         panel whose pool lookup is by union_id and can never find it. */
+      onOpen: onOpenBBJ,
     },
   };
 
@@ -1226,7 +1234,7 @@ export default function DynamicWallet({
       value: animUnionBank,
       known: unionFiguresKnown,
       hint: unionFiguresKnown ? undefined : 'Union Admins Only',
-      onOpen: () => onOpenUnionBank?.(data.unionBank || 0),
+      onOpen: onOpenUnionBank && (() => onOpenUnionBank(unionFigure(data.unionBank))),
     },
     {
       key: 'union_rake',
@@ -1237,7 +1245,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `Held In Trust · ${formatBalance(data.projectedClubsShare)} To Clubs ${closeDay}`
         : 'Union Admins Only',
-      onOpen: () => onOpenUnionRake?.(data.unionRake || 0),
+      onOpen: onOpenUnionRake && (() => onOpenUnionRake(unionFigure(data.unionRake))),
     },
     {
       key: 'union_backup_bbj',
@@ -1245,7 +1253,7 @@ export default function DynamicWallet({
       icon: 'reserve',
       value: animBackupBBJ,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      onOpen: onOpenUnionBackupBBJ && (() => onOpenUnionBackupBBJ(unionFigure(data.backupBBJ))),
     },
     {
       key: 'union_promo',
@@ -1253,7 +1261,7 @@ export default function DynamicWallet({
       icon: 'promo',
       value: animPromo,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionPromo?.(data.unionPromo || 0),
+      onOpen: onOpenUnionPromo && (() => onOpenUnionPromo(unionFigure(data.unionPromo))),
     },
     {
       key: 'union_spins',
@@ -1268,7 +1276,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `${formatBalance(data.unionSpinDeployed)} Deployed · ${formatBalance(data.unionSpinIdle)} Idle`
         : undefined,
-      onOpen: () => onOpenUnionSpins?.(data.unionSpinIdle || 0),
+      onOpen: onOpenUnionSpins && (() => onOpenUnionSpins(unionFigure(data.unionSpinIdle))),
     },
   ];
 

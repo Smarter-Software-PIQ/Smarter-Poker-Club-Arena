@@ -1339,7 +1339,11 @@ export class EventDatabaseBulkhead {
     const reservedForHigh = Math.max(0, limit - perEvent);
     return Math.max(
       perEvent,
-      Math.min(ceiling, this.eventOnTheWireCeiling(limit) - reservedForHigh)
+      Math.min(
+        ceiling,
+        this.heldOverflowCeiling(perEvent),
+        this.eventOnTheWireCeiling(limit) - reservedForHigh
+      )
     );
   }
 
@@ -1383,14 +1387,16 @@ export class EventDatabaseBulkhead {
 
   /**
    * One event's ceiling on the wire. Everything on the wire can end up held,
-   * so it also stays an event's floor below the held overflow ceiling: the
-   * worst a blocked event can hold still leaves another event its floor.
+   * so it stays bounded by both `heldOverflowCeiling(limit)` (24 at limit=16,
+   * preventing one busy MTT from landing 25-30 held calls past `maxAllEvents`
+   * when transit collapses as in 2026-12-22 02:42Z Nightly 35K `18f7c294`) and
+   * an event's floor below the fleet held-overflow ceiling (`leavesAFloor`).
    */
   private eventOnTheWireCeiling(limit: number): number {
     const ceiling = this.onTheWireCeiling(limit);
     if (this.transitFloorNow === null) return ceiling;
     const leavesAFloor = this.heldOverflowCeiling(this.maxAllEvents) - this.minPerEvent;
-    return Math.max(limit, Math.min(ceiling, leavesAFloor));
+    return Math.max(limit, Math.min(ceiling, leavesAFloor, this.heldOverflowCeiling(limit)));
   }
 
   /** Calls held past the all-events bound that an event not being held may still add to. */

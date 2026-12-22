@@ -9,7 +9,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { ownProfile } from '../lib/ownProfile';
+import { invalidateOwnProfileCache, ownProfile } from '../lib/ownProfile';
 import { reportError } from '../utils/errorReporter';
 import { resolveVipStatus } from '../utils/vipStatus';
 import { clearCachedIdentity } from '../lib/cachedIdentity';
@@ -146,6 +146,7 @@ export const useUserStore = create<UserState>()(
         // logout() → signOut() again. This corrupts auth state and causes spurious
         // redirects to /auth during navigation.
         profileScopeEpoch += 1;
+        invalidateOwnProfileCache();
         set({
           user: null,
           isAuthenticated: false,

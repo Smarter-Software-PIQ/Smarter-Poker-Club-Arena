@@ -319,7 +319,9 @@ describe('clause 6 — the ten minute window is presented honestly', () => {
     expect(MODAL).toContain(
       'const stillClaimable = reversible.filter((r) => secondsLeftFor(r) > 0)'
     );
-    expect(MODAL).toContain('!reversibleLoading && stillClaimable.length === 0');
+    expect(MODAL).toContain(
+      '!reversibleLoading && !reversibleError && stillClaimable.length === 0'
+    );
     expect(MODAL).toContain('Nothing To Claim Back');
   });
 

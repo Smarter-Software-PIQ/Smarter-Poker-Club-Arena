@@ -4020,6 +4020,9 @@ export class LightningHandHost {
         variant: String(rules.game_variant || 'nlh'),
         bigBlind: Number(rules.big_blind) || 2,
         dealtCount: state.players.length,
+        dealtHorseIds: [...this.participants.values()]
+          .filter((p) => p.isHorse)
+          .map((p) => p.playerId),
         hasHuman: this.hasHumanParticipant(),
         actions: acceptedActions,
         showdown: this.showdown,

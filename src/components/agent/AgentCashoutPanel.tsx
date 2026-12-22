@@ -30,7 +30,14 @@
  * per-row stagger fade is unchanged.
  */
 
-import { useState, useEffect, useCallback, useRef, type ComponentProps } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+  type ComponentProps,
+} from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { cashoutService, CashoutRequest } from '../../services/CashoutService';
 import {
@@ -107,6 +114,9 @@ interface AgentCashoutPanelProps {
   eyebrow?: string;
   /** Present when the panel is opened as a dialog over the cashier. */
   onClose?: () => void;
+  /** True from a decision's tap until its outcome is known, so a host that
+   *  shows the panel as a dialog keeps it open until the operator sees it. */
+  onBusyChange?: (busy: boolean) => void;
   /** #SmarterDesign (batch 6, 2026-11-28): a section of an arena workspace
    *  page (Agent Team's Payouts tab and, since batch 7, the player record's
    *  Cash Out Requested panel) wears the thin chrome case, chrome keys and
@@ -133,6 +143,7 @@ function AgentCashoutContent({
   playerId,
   eyebrow = 'Agent Desk',
   onClose,
+  onBusyChange,
   arena = false,
 }: AgentCashoutPanelProps) {
   const Frame = arena ? ArenaCase : SpadeConsole;
@@ -153,6 +164,16 @@ function AgentCashoutContent({
      to "Approve Cashout" the moment card B was tapped, and A's finish then
      cleared B's label. Keyed exactly like `inFlightRef`. */
   const [processing, setProcessing] = useState<ReadonlySet<string>>(() => new Set());
+  const deciding = processing.size > 0;
+  // Before paint, so no key lands between the tap and the host knowing. A panel
+  // that leaves mid-decision (account, club or role change) is no longer busy.
+  const reportBusy = useRef(onBusyChange);
+  reportBusy.current = onBusyChange;
+  useLayoutEffect(() => {
+    if (!deciding) return;
+    reportBusy.current?.(true);
+    return () => reportBusy.current?.(false);
+  }, [deciding]);
   const [error, setError] = useState<string | null>(null);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const [openVerifications, setOpenVerifications] = useState<ReadonlySet<string>>(() => new Set());
@@ -567,7 +588,7 @@ function AgentCashoutContent({
     return (
       <Frame
         eyebrow={eyebrow}
-        onClose={onClose}
+        onClose={deciding ? undefined : onClose}
         title="Pending Cashouts"
         titleId="agent-cashout-title"
         foot="foot"
@@ -602,7 +623,7 @@ function AgentCashoutContent({
     return (
       <Frame
         eyebrow={eyebrow}
-        onClose={onClose}
+        onClose={deciding ? undefined : onClose}
         title="Pending Cashouts"
         titleId="agent-cashout-title"
         foot="foot"
@@ -634,7 +655,7 @@ function AgentCashoutContent({
   return (
     <Frame
       eyebrow={eyebrow}
-      onClose={onClose}
+      onClose={deciding ? undefined : onClose}
       title="Pending Cashouts"
       titleId="agent-cashout-title"
       pill={String(cashouts.length)}
