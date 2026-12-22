@@ -10,12 +10,50 @@ DECLARE
   s uuid; u uuid; r jsonb; a uuid; w numeric; b numeric; n integer; k integer; refused boolean;
   service constant text := '{"role":"service_role"}';
 BEGIN
-  SET LOCAL session_replication_role = replica; -- fixtures only
+  -- Fixtures only, in the throwaway copy: the replica guard is lifted while they
+  -- load and restored before the first step.
+  ALTER TABLE public.unions DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.clubs DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.club_members DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.union_wallets DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  SET LOCAL session_replication_role = replica;
+  -- Production's chip store registry (reference data; the copy holds no rows).
+  INSERT INTO public.ca_chip_store_coverage (store, treatment, counted_by, notes) VALUES
+    ('player_wallet', 'counted', 'member_wallets + member_promo', 'production registry row'),
+    ('club_treasury', 'counted', 'treasuries', 'production registry row'),
+    ('union_bank', 'counted', 'union_wallets', 'production registry row'),
+    ('agent_wallet', 'counted', 'agent_wallets', 'production registry row'),
+    ('table_stack', 'counted', 'felt', 'production registry row'),
+    ('promo_wallet', 'counted', 'club_promo + agent_promo + union promo_wallet', 'production registry row'),
+    ('club_wallet', 'counted', 'club_wallets', 'production registry row'),
+    ('union_wallet', 'counted', 'union_wallets', 'production registry row'),
+    ('bbj_pool', 'counted', 'bbj_pools', 'production registry row'),
+    ('spin_reserve', 'counted', 'spin_pools + union spin_reserve_wallet', 'production registry row'),
+    ('insurance_bank', 'counted', 'club_insurance + union insurance_wallet', 'production registry row'),
+    ('escrow', 'counted', 'ticket_escrow', 'production registry row'),
+    ('prize_liability', 'counted', 'tournament_liability', 'production registry row'),
+    ('bounty_liability', 'counted', 'tournament_liability', 'production registry row'),
+    ('opening_setup', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('leaderboard_round', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('system_mint', 'noncirculating', NULL, 'production registry row'),
+    ('system_burn', 'noncirculating', NULL, 'production registry row'),
+    ('issuance_reserve', 'noncirculating', NULL, 'production registry row'),
+    ('chip_retirement', 'noncirculating', NULL, 'production registry row'),
+    ('settlement_suspense', 'uncounted', NULL, 'production registry row'),
+    ('rakeback_payable', 'uncounted', NULL, 'production registry row'),
+    ('refund_payable', 'uncounted', NULL, 'production registry row'),
+    ('credit_facility', 'uncounted', NULL, 'production registry row'),
+    ('credit_receivable', 'uncounted', NULL, 'production registry row')
+  ON CONFLICT (store) DO NOTHING;
+  -- The journal's fixed system actor (chip_ledger.performed_by).
+  INSERT INTO auth.users (id, email) VALUES ('2d1cd6c3-5700-4af9-a271-d4863fdab20d', 'system-actor@players.example')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.ca_emergency_stops (path, stopped) VALUES ('positive_issuance', false) ON CONFLICT (path) DO NOTHING;
   INSERT INTO public.unions (id, name, owner_id, slug) VALUES (un, 'Verify Union', o, 'verify-union') ON CONFLICT (id) DO UPDATE SET owner_id = o;
-  INSERT INTO public.clubs (id, name, owner_id, union_id) VALUES (c, 'Verify Club', o, un);
+  INSERT INTO public.clubs (id, club_id, name, owner_id, union_id) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Club', o, un);
   INSERT INTO public.union_clubs (union_id, club_id) VALUES (un, c);
   DELETE FROM public.union_wallets WHERE union_id = un;
-  INSERT INTO public.union_wallets (union_id, promo_wallet) VALUES (un, 1000);
+  INSERT INTO public.union_wallets (union_id, promo_wallet) VALUES (un, 60);
   INSERT INTO public.ca_promo_play_through_settings (id, multiplier, expiry_days, enforced_from)
     VALUES (true, 4, 30, now() - interval '1 day')
     ON CONFLICT (id) DO UPDATE SET multiplier = 4, enforced_from = now() - interval '1 day';
@@ -28,11 +66,15 @@ BEGIN
       ON CONFLICT (id) DO NOTHING;
     INSERT INTO auth.sessions (id, user_id, created_at, updated_at) VALUES (u, u, now(), now());
   END LOOP;
-  INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance) VALUES (c, i, 'active', 'member', 0);
+  INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES (c, i, 'active', 'player', 0, now() - interval '1 day');
   INSERT INTO public.club_invite_links (code, club_id, inviter_id, created_at) VALUES ('ABCDEFG', c, i, now() - interval '30 minutes');
   INSERT INTO public.anti_cheat_device_sightings (user_id, device_id, ip, first_seen, last_seen, hits)
     VALUES (i, own_device, '', now(), now(), 1);
   SET LOCAL session_replication_role = origin;
+  ALTER TABLE public.unions ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.club_members ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.union_wallets ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
 
   -- Every friend signs up through the real link.
   FOR k IN 1..7 LOOP
@@ -51,13 +93,13 @@ BEGIN
   PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.profiles SET phone = '+13125550101', phone_verified = true WHERE id = f[1];
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-  IF w <> 1000 THEN RAISE EXCEPTION 'VERIFY FAILED paid before the email was verified: %', w; END IF;
+  IF w <> 60 THEN RAISE EXCEPTION 'VERIFY FAILED paid before the email was verified: %', w; END IF;
   SELECT count(*) INTO n FROM public.notifications WHERE user_id = f[1] AND data ->> 'source' = 'midway_referral_email';
   IF n <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED email reminders: %', n; END IF;
   UPDATE public.profiles SET email_verified = true WHERE id = f[1];
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
   SELECT chip_balance INTO b FROM public.club_members WHERE club_id = c AND user_id = i;
-  IF w <> 990 OR b <> 10 THEN RAISE EXCEPTION 'VERIFY FAILED email did not pay: wallet %, inviter %, says %', w, b,
+  IF w <> 50 OR b <> 10 THEN RAISE EXCEPTION 'VERIFY FAILED email did not pay: wallet %, inviter %, says %', w, b,
     (SELECT jsonb_agg(x) FROM public.club_invite_attributions t, smarter_private.midway_referral_verdict(t.id) x WHERE t.user_id = f[1]); END IF;
   SELECT count(*) INTO n FROM public.ca_promo_play_through_grants WHERE user_id = i AND amount = 10 AND multiplier = 4;
   IF n <> 1 THEN RAISE EXCEPTION 'VERIFY FAILED play-through grants: %', n; END IF;
@@ -67,7 +109,7 @@ BEGIN
   UPDATE public.profiles SET email_verified = false WHERE id = f[1];
   UPDATE public.profiles SET email_verified = true WHERE id = f[1];
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-  IF w <> 990 THEN RAISE EXCEPTION 'VERIFY FAILED paid twice: %', w; END IF;
+  IF w <> 50 THEN RAISE EXCEPTION 'VERIFY FAILED paid twice: %', w; END IF;
 
   -- FRIEND 2: verifies everything first, opens the app last. Paid by the open.
   UPDATE public.profiles SET phone = '+13125550102', phone_verified = true WHERE id = f[2];
@@ -76,7 +118,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', f[2]::text, true);
   PERFORM public.ca_record_device_sighting(gen_random_uuid()::text);
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-  IF w <> 980 THEN RAISE EXCEPTION 'VERIFY FAILED the app open did not pay: %', w; END IF;
+  IF w <> 40 THEN RAISE EXCEPTION 'VERIFY FAILED the app open did not pay: %', w; END IF;
   IF auth.uid() IS DISTINCT FROM f[2] OR public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'VERIFY FAILED the payment left the player with service rights'; END IF;
 
@@ -96,7 +138,7 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL; -- the platform may refuse the reused phone outright
   END;
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-  IF w <> 980 THEN RAISE EXCEPTION 'VERIFY FAILED a shared device or reused phone was paid: %', w; END IF;
+  IF w <> 40 THEN RAISE EXCEPTION 'VERIFY FAILED a shared device or reused phone was paid: %', w; END IF;
 
   -- OWNER CONTROLS: a stranger is refused, the owner sets a budget already spent.
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', i, 'role', 'authenticated', 'session_id', i)::text, true);
@@ -122,7 +164,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.profiles SET phone = '+13125550105', phone_verified = true, email_verified = true WHERE id = f[5];
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-  IF w <> 980 THEN RAISE EXCEPTION 'VERIFY FAILED the weekly budget was exceeded: %', w; END IF;
+  IF w <> 40 THEN RAISE EXCEPTION 'VERIFY FAILED the weekly budget was exceeded: %', w; END IF;
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', i, 'role', 'authenticated', 'session_id', i)::text, true);
   PERFORM set_config('request.jwt.claim.sub', i::text, true);
   r := public.fn_ca_promo_referral_status(c);
@@ -148,7 +190,7 @@ BEGIN
   IF (r ->> 'replayed')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY FAILED second claim: %', r; END IF;
   SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
   SELECT chip_balance INTO b FROM public.club_members WHERE club_id = c AND user_id = i;
-  IF w <> 968 OR b <> 32 THEN RAISE EXCEPTION 'VERIFY FAILED claim totals: wallet %, inviter %', w, b; END IF;
+  IF w <> 28 OR b <> 32 THEN RAISE EXCEPTION 'VERIFY FAILED claim totals: wallet %, inviter %', w, b; END IF;
 
   -- Somebody else cannot claim the inviter's referral.
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', f[2], 'role', 'authenticated', 'session_id', f[2])::text, true);
@@ -156,7 +198,7 @@ BEGIN
   r := public.fn_ca_promo_referral(c, a);
   IF (r ->> 'paid')::boolean THEN RAISE EXCEPTION 'VERIFY FAILED another player read a claim: %', r; END IF;
 
-  -- FRIEND 6: monthly limit. FRIEND 7: an empty wallet. Neither moves a chip,
+  -- FRIEND 6: monthly limit. FRIEND 7: a reward the wallet cannot cover. Neither moves a chip,
   -- and neither can undo the verification that called it.
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated', 'session_id', o)::text, true);
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
@@ -165,10 +207,7 @@ BEGIN
     IF k = 7 THEN
       PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated', 'session_id', o)::text, true);
       PERFORM set_config('request.jwt.claim.sub', o::text, true);
-      PERFORM public.fn_ca_promo_referral_owner('{"inviter_monthly_limit": 50}'::jsonb);
-      SET LOCAL session_replication_role = replica;
-      UPDATE public.union_wallets SET promo_wallet = 5 WHERE union_id = un;
-      SET LOCAL session_replication_role = origin;
+      PERFORM public.fn_ca_promo_referral_owner('{"inviter_monthly_limit": 50, "amount": 100}'::jsonb);
     END IF;
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', f[k], 'role', 'authenticated', 'session_id', f[k])::text, true);
     PERFORM set_config('request.jwt.claim.sub', f[k]::text, true);
@@ -176,7 +215,7 @@ BEGIN
     PERFORM set_config('request.jwt.claims', service, true); PERFORM set_config('request.jwt.claim.sub', '', true);
     UPDATE public.profiles SET phone = '+1312555010' || k, phone_verified = true, email_verified = true WHERE id = f[k];
     SELECT promo_wallet INTO w FROM public.union_wallets WHERE union_id = un;
-    IF w <> (CASE k WHEN 6 THEN 968 ELSE 5 END) THEN RAISE EXCEPTION 'VERIFY FAILED friend % was paid past a limit: %', k, w; END IF;
+    IF w <> 28 THEN RAISE EXCEPTION 'VERIFY FAILED friend % was paid past a limit: %', k, w; END IF;
     IF NOT (SELECT email_verified FROM public.profiles WHERE id = f[k]) THEN RAISE EXCEPTION 'VERIFY FAILED friend % lost the verification', k; END IF;
   END LOOP;
 
