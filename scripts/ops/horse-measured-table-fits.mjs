@@ -25,6 +25,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -243,12 +244,25 @@ export function reshoveOcCells(m) {
  *  once), its largest player's share (top) and the one-player rule; range shares and the computed multiway cells carry
  *  no per-cell SE (a range's error is on its mean strength place; a multiway share is not measured). */
 export function reshoveOcRecent(cells, fit) {
-  const sec = { response: fit.response, overcall: fit.overcall, realisation: fit.realisation, open: fit.open_ranges, call: fit.call_ranges };
+  const sec = {
+    response: fit.response,
+    overcall: fit.overcall,
+    realisation: fit.realisation,
+    open: fit.open_ranges,
+    call: fit.call_ranges,
+  };
   const out = {};
   for (const [k, c] of Object.entries(cells)) {
     const [part, rest] = k.split(':');
     if (part === 'e3' || part === 'e4') {
-      out[k] = { n: c.n, players: 0, value: c.value, se: null, unit: 'computed', why: 'computed multiway share (no hand data)' };
+      out[k] = {
+        n: c.n,
+        players: 0,
+        value: c.value,
+        se: null,
+        unit: 'computed',
+        why: 'computed multiway share (no hand data)',
+      };
       continue;
     }
     const key = part === 'open' || part === 'call' ? rest.split('#')[0] : rest;
@@ -258,11 +272,18 @@ export function reshoveOcRecent(cells, fit) {
       n: c.n,
       players: Number(t?.players) || 0,
       value: c.value,
-      se: part === 'open' || part === 'call' ? null : Number.isFinite(Number(t?.se)) ? Number(t.se) : null,
+      se:
+        part === 'open' || part === 'call'
+          ? null
+          : Number.isFinite(Number(t?.se))
+            ? Number(t.se)
+            : null,
       topShare: Number.isFinite(top) ? top : null,
       dominated: Number.isFinite(top) && top > ONE_PLAYER_SHARE_MAX,
       unit: 'person',
-      ...(part === 'open' || part === 'call' ? { why: 'a range share: the error is on the cell mean strength place' } : {}),
+      ...(part === 'open' || part === 'call'
+        ? { why: 'a range share: the error is on the cell mean strength place' }
+        : {}),
     };
   }
   return out;
@@ -793,6 +814,34 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       }),
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
+  },
+  'holdem-cash-preflop-jam-ranges': {
+    table: 'src/engine/HorseHoldemCashPreflopJamRanges.json',
+    kind: 'nlh-cash-preflop',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-cash-preflop-jam-fit.mjs',
+    originalWindow: {
+      from: '2026-10-19T05:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      nodeTsx([
+        '../scripts/ops/holdem-cash-preflop-jam-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => jamReferenceCells(t),
+    recent: (ctx, refit, cells) => jamReferenceRecent(cells, refit),
   },
   'holdem-tournament-short-stack-reshove-over-calls': {
     table: 'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',

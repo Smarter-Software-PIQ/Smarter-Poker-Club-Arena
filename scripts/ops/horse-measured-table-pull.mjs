@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pullSql as nlhActionsSql } from './holdem-people-river-fold-fit.mjs';
 import { multiwayRiverFoldSql } from './omaha-multiway-river-fold-fit.mjs';
+import { cashPreflopSql } from './holdem-cash-preflop-jam-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
 
@@ -101,6 +102,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 24,
     cards: 'shown',
   },
+  'nlh-cash-preflop': {
+    what: 'NLH cash hands with a person seated: preflop public actions and nodes, and the cards of showdown entries with mucked = false (holdem-cash-preflop-jam-fit.mjs)',
+    sql: (a, b) => cashPreflopSql(a, b),
+    rows: unwrap('hand'),
+    pageHours: 24,
+    cards: 'shown',
+  },
   'plo-actions': {
     what: 'every PLO4/PLO5 cash hand: public actions and the cards of showdown entries with mucked = false (omaha-facing-bet-range-fit.mjs pull)',
     sql: (a, b) => ploActionsTemplate().replace('%FROM%', a).replace('%TO%', b),
@@ -154,7 +162,9 @@ export const PULL_KINDS = Object.freeze({
 /** The reshove fit's export (HorseHoldemTournamentShortStackReshoveOverCalls.data.ts): the template with the page window
  *  and the Horse-own-cards expression of horse-audit-own-cards.mjs (profiles.is_horse re-joined) put in. */
 export function reshoveSql(from, to) {
-  return sqlFile('server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql')
+  return sqlFile(
+    'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql'
+  )
     .replaceAll('__FROM__', from)
     .replaceAll('__TO__', to)
     .replace('__HORSE_OWN_CARDS__', horseOwnCardsSql('m'));

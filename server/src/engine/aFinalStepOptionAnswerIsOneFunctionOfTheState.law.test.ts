@@ -25,6 +25,8 @@ import { describe, expect, it } from 'vitest';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
+import { holdemCashPreflopAllInReference } from './HorseHoldemCashPreflopAllInCall.js';
+import { cashJamSpot } from './HorseHoldemCashPreflopAllInCall.test-support.js';
 import { holdemOpenerReraiseReference } from './HorseHoldemTournamentOpenerReraise.js';
 import { holdemShortStackReshoveReference } from './HorseHoldemTournamentShortStackReshove.js';
 import { holdemShortStackReshoveOverCallsReference } from './HorseHoldemTournamentShortStackReshoveOverCalls.js';
@@ -137,6 +139,8 @@ interface FinalStepOption {
   reference: Reference;
   /** Probe nodes: its own node across depths and hands (and, through the other option's spots, nodes not its own). */
   spots: RaiseDefenceSpotSpec[];
+  /** Probe nodes built another way (a cash node), beside `spots`. */
+  nodes?: () => Array<{ gs: HorseGameStateV2; player: SeatPlayer }>;
 }
 const OPENER_SPOTS = RERAISE_GRID.flatMap(([d, o, op, r, to]) =>
   SAMPLE.map((c) => reraiseSpot(d, o, op, r, to, comboOf(c)))
@@ -236,6 +240,29 @@ const FINAL_STEP_OPTIONS: FinalStepOption[] = [
       }),
     spots: [...RESHOVE_SPOTS.slice(0, 40), ...SHORT_HERO_RESHOVE_SPOTS],
   },
+  {
+    wrapper: 'holdemCashPreflopAllInFinal',
+    option: 'holdemCashPreflopAllInCallIsPriced',
+    reference: (d, p, gs, o) =>
+      holdemCashPreflopAllInReference(d, p, gs, o, {
+        inScope: true,
+        dealt: 8,
+        recordOf: () => ({ hands: 40, vpip: 24 }),
+        priced: (answer, thinkTime) =>
+          answer === 'call'
+            ? { action: 'call', amount: Math.min(gs.currentBet - p.bet, p.stack), thinkTime }
+            : { action: 'fold', thinkTime },
+      }).decision,
+    spots: [],
+    nodes: () =>
+      (['open', 'rejam', 'over3', 'fiveBet'] as const).flatMap((role) =>
+        SAMPLE.flatMap((c) =>
+          [30, 120].map((heroBB) =>
+            cashJamSpot({ role, hero: comboOf(c), heroBB, jamBB: 50, deadBB: 4 })
+          )
+        )
+      ),
+  },
 ];
 /**
  * Fail the law today; reported to the lane lead (lead-21, reraise21 WHY.md), each default OFF. The predecessor of the
@@ -251,8 +278,8 @@ const KNOWN_SEED_PASSTHROUGH = new Set([
 function probe(o: FinalStepOption, on: boolean) {
   const out: Record<FinalStepVerdict, number> = { pass_through: 0, one_answer: 0, mixed: 0 };
   let identityKept = true;
-  for (const spec of o.spots) {
-    const { gs, player } = buildRaiseDefenceSpot(spec);
+  const nodes = [...o.spots.map((spec) => buildRaiseDefenceSpot(spec)), ...(o.nodes?.() ?? [])];
+  for (const { gs, player } of nodes) {
     const handed = possibleOffAnswers(gs, player);
     const opts = (on ? { [o.option]: true } : {}) as HorseDecideOpts;
     const answers = handed.map((d) =>

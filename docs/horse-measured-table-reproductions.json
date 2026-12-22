@@ -4,6 +4,32 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemCashPreflopJamRanges.json": {
+      "fit": "holdem-cash-preflop-jam-ranges",
+      "generator": "scripts/ops/holdem-cash-preflop-jam-fit.mjs",
+      "window": {
+        "from": "2026-10-19T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
+      "storedSha256": "2d64e9d97e3ed352605f59abc511cf4cb84d761483c757439c2e47cfad3db975",
+      "status": "reproduced",
+      "cells": 24,
+      "equal": 24,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 24,
+          "equal": 24,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseHoldemFacingBetPeoplePriorTables.json": {
       "fit": "holdem-facing-bet-people-prior",
       "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",

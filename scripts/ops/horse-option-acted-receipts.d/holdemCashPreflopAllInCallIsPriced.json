@@ -1,0 +1,21 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemCashPreflopAllInCallIsPriced (do not edit by hand)",
+  "option": "holdemCashPreflopAllInCallIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_cash_preflop_all_in_call",
+      "holdem_cash_preflop_all_in_fold",
+      "holdem_cash_preflop_all_in_kept_seen",
+      "holdem_cash_preflop_all_in_not_loose_seen",
+      "holdem_cash_preflop_all_in_priced_seen",
+      "holdem_cash_preflop_all_in_thin_record_seen",
+      "holdem_cash_preflop_all_in_unmeasured_seen",
+      "holdem_cash_preflop_all_in_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}
