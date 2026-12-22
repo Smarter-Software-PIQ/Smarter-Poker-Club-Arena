@@ -262,12 +262,84 @@
     },
     {
       "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
-      "name": "SHORT_OPEN_JAM_PRIZE_FACTOR_MAX",
+      "name": "SHORT_OPEN_JAM_MAX_BB",
       "kind": "const",
-      "baseline": "5",
-      "value": "5",
+      "baseline": "20",
+      "value": "20",
       "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
-      "note": "the factor clamp of the default-off short-stack open-jam prize price (the same clamp as IcmModel.bubbleFactorOf); read only by that option's module"
+      "note": "the deepest stack (big blinds) whose first-in shove is priced; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_UNDER_8BB",
+      "kind": "const",
+      "baseline": "0.6",
+      "value": "0.6",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the share of one orbit of forced bets charged to a fold under 8 bb = the highest realised share of any stage group after 99,973 real first-in Horse folds, hands Dec 4-21 2026 (lane shortfix24/m/waitfit.py); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_8_TO_15BB",
+      "kind": "const",
+      "baseline": "0.45",
+      "value": "0.45",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the same at 8 to 15 bb; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_FROM_15BB",
+      "kind": "const",
+      "baseline": "0.25",
+      "value": "0.25",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the same from 15 bb; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_NEXT_HAND_SHARE",
+      "kind": "const",
+      "baseline": "0.2",
+      "value": "0.2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the share of the next hand's own forced bets charged on top, same fit; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_OVERCALL_BUBBLE",
+      "kind": "const",
+      "baseline": "2",
+      "value": "2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the bubble factor at which a second caller reads the solved call table against a nine-behind shove; predicted two or more callers 16.2% against 17.5% on 26,077 real shoves Dec 4-21 2026; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_NEXT_LEVEL_MINUTES",
+      "kind": "const",
+      "baseline": "0.5",
+      "value": "0.5",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the next level is charged where it is due within this many minutes (hands start 45 s apart in the median, Dec 20 2026, n 29,282); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_MIN_EDGE",
+      "kind": "const",
+      "baseline": "1e-6",
+      "value": "1e-6",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "a fold must beat the shove by more than this share of the prizes (the quadrature agrees with the exact recursion to 1e-6 of the value); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_CLOCK_STEP",
+      "kind": "const",
+      "baseline": "0.2",
+      "value": "0.2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the quadrature step in the logarithm of the finishing clock; default-off option, read only by its module"
     }
   ]
 }
