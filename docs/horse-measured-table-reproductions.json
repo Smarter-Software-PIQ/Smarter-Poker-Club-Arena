@@ -539,13 +539,13 @@
     },
     "src/engine/HorseAllInOrFoldRanges.data.ts": {
       "fit": "all-in-or-fold-ranges",
-      "generator": "server/scripts/all-in-or-fold-ranges-fit/fit.py",
+      "generator": "server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py",
       "window": {
         "from": "2026-11-06T06:00:00.000Z",
         "to": "2026-12-22T06:00:00.000Z"
       },
       "windowHow": "the generated header: every All-In-Or-Fold hand on file at 2026-12-22",
-      "storedSha256": "ed14b2ccfaf3f78886830470c4eeea8c0a88eef961d5ad36a77f3e314989c5db",
+      "storedSha256": "f997c74d053d0c4c567295b46cf6d1dbbdf7494389da4f3690e9b87a846601c5",
       "status": "reproduced",
       "cells": 504,
       "equal": 504,

@@ -330,7 +330,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     table: 'src/engine/HorseAllInOrFoldRanges.data.ts',
     kind: 'nlh-all-in-or-fold',
     unit: 'person (each player once in a cell)',
-    generator: 'server/scripts/all-in-or-fold-ranges-fit/fit.py',
+    generator: 'server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py',
     originalWindow: {
       from: '2026-11-06T06:00:00Z',
       to: '2026-12-22T06:00:00Z',
@@ -341,7 +341,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
         cwd: 'root',
         cmd: process.env.PYTHON ?? 'python3',
         args: [
-          'server/scripts/all-in-or-fold-ranges-fit/fit.py',
+          'server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py',
           '--pages',
           ctx.pages,
           '--out',

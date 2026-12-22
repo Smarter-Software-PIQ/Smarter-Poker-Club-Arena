@@ -46,7 +46,7 @@ Not graded. Seen-data development only (Dec 14-21 with tables of Dec 4-13, not a
 
 ## When The Hold Is Lifted
 
-The registry refuses these declaration entries while an option is held off-only, so whoever lifts the hold adds them in the same change: `handReceipts.ruleReceipts` = `all_in_or_fold_priced_all_in`, `all_in_or_fold_priced_fold`; `costLaw` = `engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts` (its cost case is already there); then the acted-receipts generator.
+The registry refuses these declaration entries while an option is held off-only, so whoever lifts the hold adds them in the same change: `handReceipts.ruleReceipts` = `all_in_or_fold_priced_all_in`, `all_in_or_fold_priced_fold`; `costLaw` = `engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts` (its cost case is already there); `shadowStage` = `{ "games": ["nlh_tournament"], "streets": ["preflop"] }`; then the acted-receipts generator.
 
 ## Tests
 

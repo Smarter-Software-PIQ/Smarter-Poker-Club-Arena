@@ -38,10 +38,6 @@
       }
     ]
   },
-  "shadowStage": {
-    "games": ["nlh_tournament"],
-    "streets": ["preflop"]
-  },
   "league": [
     {
       "name": "mtt6_all_in_or_fold_priced_on_measured_ranges_25bb",
@@ -88,8 +84,8 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseAllInOrFoldPrice.ts": "the default-off price of an All-In-Or-Fold decision (PLO lead-24 aof24, 2026-12-22, holdemAllInOrFoldIsPricedOnMeasuredRanges): the all-in against the fold at every depth, on measured ranges and on a table where everyone prices",
-    "src/engine/HorseAllInOrFoldRanges.data.ts": "generated: how often each hand class goes all in at an All-In-Or-Fold table by place, each player once (server/scripts/all-in-or-fold-ranges-fit/fit.py), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges",
-    "src/engine/HorseAllInOrFoldSolved.data.ts": "generated: the same places solved for a table where everyone prices (server/scripts/all-in-or-fold-ranges-fit/solve.ts), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges"
+    "src/engine/HorseAllInOrFoldRanges.data.ts": "generated: how often each hand class goes all in at an All-In-Or-Fold table by place, each player once (server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges",
+    "src/engine/HorseAllInOrFoldSolved.data.ts": "generated: the same places solved for a table where everyone prices (server/scripts/holdem-all-in-or-fold-ranges-fit/solve.ts), read only through HorseAllInOrFoldPrice.ts by the default-off holdemAllInOrFoldIsPricedOnMeasuredRanges"
   },
   "measuredTables": {
     "src/engine/HorseAllInOrFoldRanges.data.ts": {
