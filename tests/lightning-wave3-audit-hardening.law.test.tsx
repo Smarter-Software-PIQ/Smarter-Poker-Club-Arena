@@ -109,6 +109,11 @@ describe('Wave 3 Lightning Track A DB, cron & client UX audit hardening law', ()
     expect(mig).toContain("'pool_player_left'");
     expect(mig).toContain("'reaped', v_closed");
     expect(mig).toContain('cash_player_session');
+    expect(mig).toContain('lp.cash_player_session_id = cs.id');
+    expect(mig).toContain('dormant AS MATERIALIZED');
+    const dormantSessionsCte = mig.match(/all_human_sessions AS \([\s\S]*?stats AS \(/);
+    expect(dormantSessionsCte?.[0]).toBeTruthy();
+    expect(dormantSessionsCte![0]).not.toContain('clock_timestamp()');
     expect(mig).toContain("v_taper_to + interval '1 hour'");
     expect(mig).toContain("ar.outcome = 'no_game_running'");
     expect(mig).toContain('lightning-orphan-session-reap-15m');
