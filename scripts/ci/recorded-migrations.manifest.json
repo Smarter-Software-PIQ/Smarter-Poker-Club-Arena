@@ -3251,6 +3251,68 @@
         "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
       ],
       "liveVerdict": "Read 2026-12-21: Wave 9 public.fn_lead_pipeline_7d_summary(integer) applied before WH PR #4451 renamed the committed file to 20261221130917_wave9_lead_pipeline_offer_inference_pinned.sql; function ACL is service_role only with zero exposure in fn_definer_exposure_audit."
+    },
+    {
+      "version": "20261221194213",
+      "name": "classify_all_registered_alert_producers",
+      "file": "supabase/migrations/20261221194213_classify_all_registered_alert_producers.sql",
+      "md5": "d091a88f16b4befd6aef9321d471c439",
+      "appliedToProductionAt": "2026-12-21T19:42:13Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221194213 joined by newline (public.fn_ca_migration_text(20261221194213)), md5 d091a88f16b4befd6aef9321d471c439, byte-identical to the committed file",
+      "issue": "classify_all_registered_alert_producers (2026-12-21T19:42:13Z): pure DML alert-class registration applied directly via Supabase MCP with SET LOCAL statement_timeout = 15s (exceeding the 12s CI applier statement_timeout ceiling); recorded byte-exact so the CI applier never replays it and both ledger checks stay green.",
+      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
+      "liveVerdict": "Read 2026-12-21: Applied in <2s on kuklfnapbkmacvwxktbh (zero DDL, zero functions); open unclassified reliability_incidents dropped from 8 to 0 and reliability_classify returns money_integrity for StripeVipPaymentUnconfirmed and StripePaidCheckoutUnconfirmed."
+    },
+    {
+      "version": "20261221194202",
+      "name": "refusal_record_keeps_long_route_names",
+      "file": "supabase/migrations/20261221194202_refusal_record_keeps_long_route_names.sql",
+      "md5": "618598406b85f8cc0e8ab01422fdeefd",
+      "appliedToProductionAt": "2026-12-21T19:42:02Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221194202 joined by newline (public.fn_ca_migration_text(20261221194202)), md5 618598406b85f8cc0e8ab01422fdeefd, byte-identical to the committed file",
+      "issue": "refusal_record_keeps_long_route_names (2026-12-21T19:42:02Z): applied to shared production database kuklfnapbkmacvwxktbh via World Hub PR #4481 without a matching version-stamped file in club-arena. Recorded byte-exact on 2026-12-21 so Migration Ledger Is Reconciled and Applied Migrations Are Recorded stay green; nothing is replayed.",
+      "refusedBy": [
+        "applied to shared production database prior to recording; recorded byte-exact so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-21: Recorded in World Hub PR #4481 (0ced4d29006); md5 618598406b85f8cc0e8ab01422fdeefd read live from supabase_migrations.schema_migrations equals the committed file md5 with zero exposure findings in fn_definer_exposure_audit."
+    },
+    {
+      "version": "20261221202350",
+      "name": "operational_alert_repeat_twins_and_hot_indexes",
+      "file": "supabase/migrations/20261221202350_operational_alert_repeat_twins_and_hot_indexes.sql",
+      "md5": "1528a1436ab25b313062108e5ee278a3",
+      "appliedToProductionAt": "2026-12-21T20:23:50Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221202350 joined by newline (public.fn_ca_migration_text(20261221202350)), md5 1528a1436ab25b313062108e5ee278a3, byte-identical to the committed file",
+      "issue": "operational_alert_repeat_twins_and_hot_indexes (2026-12-21T20:23:50Z): World Hub operational alert repeat-twin closure, Stripe webhook 35-day prune, iap_events.locked_at column, and 4 hot-path partial indexes applied to shared production database kuklfnapbkmacvwxktbh; recorded byte-exact in club-arena so the CI applier never replays it.",
+      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
+      "liveVerdict": "Read 2026-12-21: public.iap_events.locked_at, 4 partial hot-path indexes, AFTER INSERT OR UPDATE trigger b_operational_alert_resolved_twin_closes_firing (enabled O), fn_record_operational_alert (service_role only), and complete_stripe_webhook_event (service_role only) verified live on kuklfnapbkmacvwxktbh."
+    },
+    {
+      "version": "20261221203010",
+      "name": "money_commerce_promo_iap_lock_and_subxact_hardening",
+      "file": "supabase/migrations/20261221203010_money_commerce_promo_iap_lock_and_subxact_hardening.sql",
+      "md5": "5dfe17d2ab707449c8eaf1d850045cd6",
+      "appliedToProductionAt": "2026-12-21T20:30:10Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221203010 joined by newline (public.fn_ca_migration_text(20261221203010)), md5 5dfe17d2ab707449c8eaf1d850045cd6, byte-identical to the committed file",
+      "issue": "money_commerce_promo_iap_lock_and_subxact_hardening (2026-12-21T20:30:10Z): World Hub money, commerce, promo, IAP, and VIP lock-ordering and transient-SQLSTATE hardening across 17 pinned functions applied to shared production database kuklfnapbkmacvwxktbh; recorded byte-exact in club-arena so the CI applier never replays it.",
+      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
+      "liveVerdict": "Read 2026-12-21: All 17 hardened public/smarter_private functions and 2 private helpers verified live on kuklfnapbkmacvwxktbh with PUBLIC/anon/authenticated EXECUTE revoked and service_role-only grants confirmed."
+    },
+    {
+      "version": "20261221204707",
+      "name": "operational_alert_twin_recursion_and_indexed_prefix_guard",
+      "file": "supabase/migrations/20261221204707_operational_alert_twin_recursion_and_indexed_prefix_guard.sql",
+      "md5": "8b76874a9d5f1752619de01bf60ec111",
+      "appliedToProductionAt": "2026-12-21T20:47:07Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261221204707 joined by newline (public.fn_ca_migration_text(20261221204707)), md5 8b76874a9d5f1752619de01bf60ec111, byte-identical to the committed file",
+      "issue": "operational_alert_twin_recursion_and_indexed_prefix_guard (2026-12-21T20:47:07Z): pg_trigger_depth() > 1 recursion guard and B-tree indexable prefix bounds on fn_operational_alert_resolved_twin_closes_firing plus non-superuser guard on reconcile_stale_operational_alert_mirrors; recorded byte-exact so the CI applier never replays it.",
+      "refusedBy": ["migration-cost-shape: statement_timeout > 12s"],
+      "liveVerdict": "Read 2026-12-21: fn_operational_alert_resolved_twin_closes_firing and smarter_private.reconcile_stale_operational_alert_mirrors verified live on kuklfnapbkmacvwxktbh, draining all historical stale alertmanager, financial-alerts, and drift-incidents firing rows without recursion."
     }
   ]
 }
