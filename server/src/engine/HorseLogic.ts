@@ -4396,8 +4396,6 @@ function satelliteSeatPriceDecide(
   if (f === null) return ask();
   const tele = telemetryOn(opts);
   const done = (final: HorseDecision, off: HorseDecision | null): HorseDecision => {
-    difficultyHint = 0;
-    v87HollywoodEligible = false;
     time(final, vi);
     if (tele) {
       // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -28770,16 +28768,7 @@ export class HorseLogic {
               planReadCapture,
               deepDiveCapture
             ),
-          (final, vi) =>
-            HorseLogic.timingStep(
-              final,
-              player,
-              gameState,
-              STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
-              vi,
-              opts,
-              Math.max(0, gameState.currentBet - player.bet)
-            )
+          (final, vi) => HorseLogic.timeSatelliteFrame(final, player, gameState, style, vi, opts)
         );
       } finally {
         satelliteSeatPriceFrameOpen = false;
@@ -28828,20 +28817,8 @@ export class HorseLogic {
         if (underLine && tele) noteFire('satellite_seat_equity_under_line_seen');
         // The successor's think time is the final action's own, by the one timing step (the graded frame took the inner
         // decision's, whose action the verdict may have replaced: a timing tell).
-        const timed = (final: HorseDecision): HorseDecision => {
-          difficultyHint = 0;
-          v87HollywoodEligible = false;
-          HorseLogic.timingStep(
-            final,
-            player,
-            gs,
-            STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
-            vi,
-            opts,
-            Math.max(0, gs.currentBet - player.bet)
-          );
-          return final;
-        };
+        const timed = (final: HorseDecision): HorseDecision =>
+          HorseLogic.timeSatelliteFrame(final, player, gs, style, vi, opts);
         const decided = (final: HorseDecision): void => noteSatelliteSeatDecided(opts, final);
         if (field) {
           const facing = satOnce
@@ -55159,6 +55136,30 @@ export class HorseLogic {
    * bank the engine auto-grants".
    */
   static readonly THINK_TIMEBANK_SENTINEL = 90_000;
+
+  /** The think time of a decision a satellite frame makes itself: the final action's own, by the one timing step, with the
+   *  private hints of the decision it replaced cleared (a hint left over is a timing tell). Both satellite frames use it. */
+  private static timeSatelliteFrame(
+    final: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    style: HorseStyle,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    difficultyHint = 0;
+    v87HollywoodEligible = false;
+    HorseLogic.timingStep(
+      final,
+      player,
+      gs,
+      STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
+      vi,
+      opts,
+      Math.max(0, gs.currentBet - player.bet)
+    );
+    return final;
+  }
 
   /**
    * THE TIMING STEP: the one producer of a decision's think time (horsePublicActionTimeMs on the public spot where
