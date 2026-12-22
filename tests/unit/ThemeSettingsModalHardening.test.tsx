@@ -414,7 +414,7 @@ describe('ThemeSettingsModal hardening', () => {
     expect(screen.getByRole('button', { name: 'Carbon Club' })).toBeDisabled();
     expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
       'data-table-theme',
-      'classic_green'
+      'classic_black'
     );
     await act(async () => {
       currentAccount.resolve({ data: [{ ...savedTheme, table_id: 'ocean_blue' }], error: null });
