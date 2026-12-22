@@ -24,6 +24,8 @@ The all in is made, whatever answer was handed in, only where its value at the W
 
 Not graded. Development figures (not a grade): tables fitted to Dec 4 - Dec 13, read on the hands of Dec 14 - Dec 21 (Chicago; prize zone and strong hands left out): the all in's price against the re-raiser's real cards -0.099 +/- 0.098 bb (n 5,861); a change is worth +4.28 +/- 0.14 bb when he answers as Horses do and **+2.25 +/- 0.15 when he never folds** (n 4,877: fold to all in +2.83 +/- 0.14, n 2,090; call to all in +1.81 +/- 0.24, n 2,787, given-up calls at realised chips, run-out luck removed). These gains are measured on Horse re-raisers; people's re-raising ranges are not measured well enough to price apart.
 
+The valuation against all ins that were really played (same tables, Dec 14 - Dec 21, Horse against Horse): at the nodes this option picks, realised chips minus valued -0.21 +/- 0.44 bb (n 962), the fold/call answer alone -0.09 +/- 0.07. At every non-strong all in played, picked or not, the Horses' answer is valued 0.30 +/- 0.07 bb too kindly (n 1,590); the never-folds value does not use it. The never-folds gain is the same in both halves of the window (+2.25 +/- 0.23 and +2.25 +/- 0.19).
+
 ## Replay
 
 - Replay: NOT RUN (no audited set of opener-facing-a-re-raise decisions with both hands exists in the repo; the lane's one grade replays the window and the HVH-TRN2 set inside it)

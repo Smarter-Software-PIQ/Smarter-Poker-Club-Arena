@@ -70,8 +70,8 @@ Before the grade: pre-grade tests declared in the bars before they were run, fit
 
 ## Replay
 
-- Replay: fixed 40; newlyWrong 12; changed 93; unchanged 5982; unjudged 14; set HVH-TRN2 full; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657
-- Replay: fixed 40; newlyWrong 35; changed 93; unchanged 5982; unjudged 14; set HVH-TRN2 restricted; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657
+- Replay: fixed 40; newlyWrong 12; changed 93; unchanged 5982; unjudged 14; set HVH-TRN2 full; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657; memory pooled
+- Replay: fixed 40; newlyWrong 35; changed 93; unchanged 5982; unjudged 14; set HVH-TRN2 restricted; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 6075 of 7657; memory pooled
 
 ## Tests
 
