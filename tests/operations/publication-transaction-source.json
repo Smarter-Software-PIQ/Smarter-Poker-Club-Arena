@@ -51,5 +51,9 @@
   "rebind-record-gateway-host": {
     "bodySHA256": "d4cb523970f686da9381c0abc14413dc4fd2cb792585fe4f437a144ed292a352",
     "condition": "needs.publish-needed.outputs.component == 'private-record-rebind'"
+  },
+  "install-record-gateway-verifier": {
+    "bodySHA256": "2bdb4ca2f8fffc273d497926b95de0d854f1f11376f775aca8feee987a615689",
+    "condition": "needs.publish-needed.outputs.component == 'private-record-gateway' && needs.build-record-gateway.result == 'success'"
   }
 }

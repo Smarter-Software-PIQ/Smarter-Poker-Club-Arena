@@ -233,6 +233,34 @@ export class CashNextHandSpan {
     }
     return { gapMs: Math.round(end - this.startMono), stages };
   }
+
+  /**
+   * Dominant non-excluded sub-stage recorded so far (e.g. `deal_retain_start`,
+   * `deal_allocate`, `load_next_hand_inputs`, `allocate_hand_number`) without
+   * mutating the span. Used by `awaitNextHandRest()` to stamp exact sub-stage
+   * attribution onto `hand_history.cadence.top_phase` instead of coarse `dealing`.
+   */
+  dominantStage(
+    exclude: ReadonlySet<string> = new Set([
+      'next_hand_rest',
+      'rebuy_pause',
+      'post_hand_hold',
+      'parked_for_pause',
+    ]),
+    now: number = monoNow()
+  ): { stage: string; ms: number } | null {
+    const { stages } = this.close(now);
+    let bestStage: string | null = null;
+    let bestMs = 0;
+    for (const [stage, duration] of Object.entries(stages)) {
+      if (exclude.has(stage)) continue;
+      if (duration > bestMs) {
+        bestMs = duration;
+        bestStage = stage;
+      }
+    }
+    return bestStage !== null && bestMs > 0 ? { stage: bestStage, ms: bestMs } : null;
+  }
 }
 
 export interface CashNextHandBreach {

@@ -145,7 +145,7 @@ describe('a slow phone is never folded early', () => {
     // The turn-change door hands DisconnectEngine the instant the ordinary
     // clock and its grace end; without it the floor above is never applied.
     expect(turns).toMatch(
-      /this\.disconnectEngine\.onPlayerTurn\(\s*this\.tableId,\s*player\.user_id,\s*canCheckForPreAction,\s*Date\.now\(\) \+ actionTime \* 1000 \+ 2000\s*\)/
+      /this\.disconnectEngine\.onPlayerTurn\(\s*this\.tableId,\s*player\.user_id,\s*canCheckForPreAction,\s*Date\.now\(\) \+ actionTime \* 1000 \+ this\.unshownDealMs\(\) \+ 2000\s*\)/
     );
     // The refused-context branch proves presence before it answers.
     const refusal = sliceEnclosingBlock(
