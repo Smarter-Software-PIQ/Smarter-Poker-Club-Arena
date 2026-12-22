@@ -9,7 +9,7 @@ export default function PromoChipRulesLink({ club }: { club?: string | null }) {
       state={club ? { promoClub: club } : null}
       aria-label="Promo Chip Rules"
     >
-      <span>Promo Chip Rules</span> <small>2× / 4× Examples</small>
+      <span>Promo Chip Rules</span> <small>When Your Chips Unlock</small>
     </Link>
   );
 }

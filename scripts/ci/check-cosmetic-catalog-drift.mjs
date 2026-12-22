@@ -142,12 +142,18 @@ export function loadCodeCatalogs() {
   return { code, aliases };
 }
 
+/* Tables have four (2026-12-22): Classic Black joined as the house table, and
+   Classic Green stayed free because players were already using it. Every other
+   category keeps the owner's three. */
+const FREE_ASSETS = { table_id: 4 };
+
 export function compareCosmeticCatalogs({ code, aliases = {}, db }) {
   const problems = [];
   for (const [category, entries] of Object.entries(code)) {
     const freeInCode = [...entries.values()].filter((t) => t === 'free').length;
-    if (freeInCode !== 3) {
-      problems.push(`${category}: code offers ${freeInCode} free assets, the rule is exactly 3`);
+    const allowed = FREE_ASSETS[category] ?? 3;
+    if (freeInCode !== allowed) {
+      problems.push(`${category}: code offers ${freeInCode} free assets, the rule is exactly ${allowed}`);
     }
     for (const [assetId, tier] of entries) {
       const dbTier = db.get(`${category}:${assetId}`);

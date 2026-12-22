@@ -2,27 +2,36 @@
  * Felt status banner for tournament boundary holds (2026-11-21, hardened 2026-12-15).
  *
  * When a tournament table is parked between hands waiting on hand-for-hand
- * synchronization, the Mystery Bounty chests-opening hold, table balancing (tournament_move), final-table deal
- * discussion, solo waiting-for-balance, or terminal closeout, players otherwise
- * stare at a silent idle felt and assume the table froze. This pure selector
- * maps the engine's pause_owners + handForHand + break state into a concise,
- * non-blocking felt banner while no hand is in progress.
+ * synchronization, the Mystery Bounty chests-opening hold, final-table deal
+ * discussion, or terminal closeout, players otherwise stare at a silent idle
+ * felt and assume the table froze. This pure selector maps the engine's
+ * pause_owners + handForHand + break state into a concise, non-blocking felt
+ * banner while no hand is in progress.
  *
  * Break/maintenance guard (2026-12-15): the engine's `pauseAfterHand()` shares
  * the `hand_for_hand` pause owner for :55 and add-on break drains. When a real
  * break overlay (`breakActive`) or a `maintenance` hold is active, suppress the
  * boundary pill so players never see a false "Hand-For-Hand Play" banner over
  * an active break or maintenance freeze.
+ *
+ * A SEAT MOVE IS NEVER ANNOUNCED AS A WAIT (owner ruling 2026-12-22). Dan:
+ * "Users should never get a 'Balancing Tables' 'Next Hand Starts Momentarily'
+ * notification, tables should auto break in real time and directly move the
+ * players when they are needed / ready... players should never be 'waiting'
+ * in an online MTT." The engine names `tournament_move` in pause_owners from
+ * the moment a table is chosen to give up a player or to break, so the pill
+ * (added 2026-11-21) showed through the ordinary showdown hold of every
+ * balance move and table break, about 1,800 times a day, including the moves
+ * that landed before the table's normal next deal. Its second form, shown to
+ * the last player left on a breaking table, flashed the same title. Both are
+ * gone: `tournament_move` selects no banner and there is no lone-player
+ * banner. Moving the players is the engine's work and its delay is measured
+ * there (hand_history.cadence, fn_ca_hand_gap_watch), not narrated here.
+ * Pinned by tests/a-seat-move-is-never-announced-as-a-wait.law.test.ts.
  */
 
 export interface BoundaryHoldBanner {
-  kind:
-    | 'chests_opening'
-    | 'hand_for_hand'
-    | 'tournament_move'
-    | 'terminal_closeout'
-    | 'final_table_deal'
-    | 'awaiting_balance';
+  kind: 'chests_opening' | 'hand_for_hand' | 'terminal_closeout' | 'final_table_deal';
   title: string;
   detail: string;
 }
@@ -41,40 +50,6 @@ export function resolveHandForHandState(
   return fallbackHandForHand === true;
 }
 
-/**
- * True only when hero is genuinely alone at a running non-final-table MTT table
- * waiting to be balanced to another active table — never on REGISTERING/BAGGED/
- * COMPLETED events, Spin/SNGs, Final Tables, maintenance/break/add-on holds, or
- * when a 0-chip opponent is still seated in a rebuy prompt.
- */
-export function isAwaitingTournamentBalance(input: {
-  isTournament: boolean;
-  isHandInProgress: boolean;
-  breakActive: boolean;
-  maintenanceActive?: boolean;
-  tournamentWinner?: boolean;
-  heroSeat: number;
-  tournamentFormat?: 'spin' | 'sng' | 'mtt' | null;
-  isFinalTable?: boolean;
-  isRunning?: boolean;
-  nonEliminatedSeatedCount: number;
-  playersRemaining: number | null | undefined;
-}): boolean {
-  return Boolean(
-    input.isTournament &&
-    !input.isHandInProgress &&
-    !input.breakActive &&
-    !input.maintenanceActive &&
-    !input.tournamentWinner &&
-    input.heroSeat > 0 &&
-    input.tournamentFormat === 'mtt' &&
-    !input.isFinalTable &&
-    input.isRunning === true &&
-    input.nonEliminatedSeatedCount === 1 &&
-    (input.playersRemaining ?? 0) > 1
-  );
-}
-
 export function selectBoundaryHoldBanner(input: {
   isTournament: boolean;
   isHandInProgress: boolean;
@@ -82,8 +57,6 @@ export function selectBoundaryHoldBanner(input: {
   pauseOwners?: readonly string[];
   /** Suppress boundary pills while an explicit tournament break overlay is active. */
   breakActive?: boolean;
-  /** True when hero is the only funded player left at a table in a live multi-player MTT. */
-  awaitingBalance?: boolean;
 }): BoundaryHoldBanner | null {
   if (!input.isTournament || input.isHandInProgress) return null;
   const owners = input.pauseOwners ?? [];
@@ -125,19 +98,6 @@ export function selectBoundaryHoldBanner(input: {
       detail: 'Waiting For Other Tables To Finish The Current Hand',
     };
   }
-  if (owners.includes('tournament_move')) {
-    return {
-      kind: 'tournament_move',
-      title: 'Balancing Tables',
-      detail: 'Next Hand Starts Momentarily',
-    };
-  }
-  if (input.awaitingBalance === true) {
-    return {
-      kind: 'awaiting_balance',
-      title: 'Balancing Tables',
-      detail: 'Waiting To Move You To An Active Table',
-    };
-  }
+  // `tournament_move` selects nothing, on purpose: see the header.
   return null;
 }

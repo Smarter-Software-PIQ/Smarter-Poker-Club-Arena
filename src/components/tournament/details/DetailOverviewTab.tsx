@@ -15,6 +15,7 @@ import {
   satelliteAwardNotice,
 } from './useSatelliteAwards';
 import { lateRegEndMs } from '../../lobby/lateRegWindow';
+import { lateRegCountdown } from '../../lobby/lateRegCountdown';
 import type { LobbyTournamentRow } from '../../lobby/lobbyEntries';
 import { tournamentEntryWindowOpen, tournamentInPlay } from '../../../utils/tournamentEntryWindow';
 import { useTournamentHandForHand } from '../../../hooks/useTournamentHandForHand';
@@ -1016,16 +1017,25 @@ export default function DetailOverviewTab({
             ? 'Maintenance Complete. Tables Are Resuming.'
             : 'Maintenance Break In Progress. Seats And Chips Are Safe.';
 
-  const lateRegOpen = tournamentEntryWindowOpen(tournament, serverNow());
+  /* The same clock the lobby card counts (mttPhaseText). The strict deadline
+     alone has no answer for an add-on event until its add-on window opens, so
+     this read "--:--" for the whole of late registration (Dan 2026-12-22). */
+  const nowMs = serverNow();
+  const lateRegOpen = tournamentEntryWindowOpen(tournament, nowMs);
+  const lateRegRow = tournament as unknown as LobbyTournamentRow;
+  const lateRegProjection = lateRegOpen ? lateRegCountdown(lateRegRow, nowMs) : null;
   const lateRegDeadline = lateRegOpen
-    ? lateRegEndMs(tournament as unknown as LobbyTournamentRow)
+    ? (lateRegProjection?.endMs ?? lateRegEndMs(lateRegRow))
     : null;
-  const lateRegTime =
-    lateRegDeadline === null
-      ? lateRegOpen
-        ? '--:--'
-        : '-'
-      : clockText(Math.max(0, (lateRegDeadline - serverNow()) / 1000));
+  const lateRegCounting = lateRegDeadline !== null && lateRegDeadline > nowMs;
+  const addOnStarting = lateRegOpen && !lateRegCounting && tournament.add_on_available === true;
+  const lateRegTime = lateRegCounting
+    ? clockText((lateRegDeadline - nowMs) / 1000)
+    : addOnStarting
+      ? 'Starting'
+      : lateRegOpen
+        ? 'Open'
+        : '-';
 
   // The countdown already presents these three figures alongside the blinds.
   const scheduledCountdown = status === 'REGISTERING' && !startsWhenFull;
@@ -1046,9 +1056,15 @@ export default function DetailOverviewTab({
   const heroEyebrow = clockPaused
     ? pauseLabel
     : isRunning
-      ? lateRegOpen
-        ? 'Late Reg Ends In'
-        : 'Registration Closed'
+      ? lateRegCounting
+        ? lateRegProjection?.phase === 'add_on'
+          ? 'Add-On Ends In'
+          : 'Late Reg Ends In'
+        : addOnStarting
+          ? 'Add-On'
+          : lateRegOpen
+            ? 'Late Registration'
+            : 'Registration Closed'
       : isBagged
         ? 'Day Complete'
         : isCancelled
