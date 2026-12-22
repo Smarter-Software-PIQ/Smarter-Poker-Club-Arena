@@ -4120,6 +4120,23 @@ export abstract class ServerTableEngineBase {
   // Phase 1.2: playerTurnTimer deleted — DeadlineScheduler via PreciseActionTimer is sole timer authority.
   protected playerTurnStartTime: number = 0;
   protected playerTurnDuration: number = 0;
+
+  /** When the client's deal of the current hand has finished (HAND_START). */
+  protected dealShownAtMs: number = 0;
+
+  /**
+   * THE DEAL NEVER EATS THE FIRST CLOCK (Dan 2026-12-21). Every client hides
+   * the hero's cards and controls until the deal has completed, and this
+   * engine opens the first turn while the cards are still flying (Dan
+   * 2026-09-07: no dead air at the top of a hand). So that turn is given the
+   * rest of the deal on top of its clock: the pace does not change and the
+   * full clock is left when the cards appear. Zero on every later turn, and
+   * the same for every seat, horse or human (CLAUDE.md 10.5).
+   */
+  protected unshownDealMs(): number {
+    // `|| 0` because test doubles of the engine predate the stamp.
+    return Math.max(0, (this.dealShownAtMs || 0) - Date.now());
+  }
   protected timeBankActivatedThisTurn: boolean = false;
   /**
    * WHICH TURN THE ARMED CLOCK BELONGS TO (2026-11-05).
