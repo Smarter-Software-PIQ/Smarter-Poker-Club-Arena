@@ -274,13 +274,22 @@ export interface LightningFormedHand {
 /** The slice of TableStateHub a host publishes through. */
 export interface LightningHub {
   publish(roomId: string, payload: Record<string, unknown>): unknown;
-  publishLazy?(roomId: string, buildState: () => Record<string, unknown> | null): unknown;
+  publishLazy?(
+    roomId: string,
+    buildState: () => Record<string, unknown> | null,
+    owner?: object,
+    lazyToken?: object
+  ): unknown;
   emitEvent(roomId: string, payload: Record<string, unknown>): void;
   sendToUser(roomId: string, userId: string, payload: Record<string, unknown>): number;
   /** Anonymous pool: open the room's alias book and register this hand's players (F4.3). */
   registerSeatUsers?(roomId: string, userIds: Iterable<unknown>, anonymousRoom?: boolean): void;
   /** True when at least one WebSocket subscriber is attached to this room. */
   hasSubscribers?(roomId: string): boolean;
+  /** True when a subscriber recently detached within the short delta-replay window. */
+  hasActiveReplayWindow?(roomId: string): boolean;
+  /** Release a deferred lazy provider still owned by `owner` and prune if empty. */
+  clearLazyProviderIfOwner?(roomId: string, owner: object): boolean;
 }
 
 /** The host table's engine lease, which settlement fences on. */
@@ -636,6 +645,9 @@ export class LightningHandHost {
   readonly instanceId: string;
   readonly clusterId: string;
   private state: LightningHostState = 'created';
+  private disposed = false;
+  /** Frozen pre-dispose public state captured in finish() so observers never pin or read a disposed host. */
+  private terminalPublicBase: Record<string, unknown> | null = null;
   private handId: string;
   private handNumber = 0;
   /**
@@ -1375,13 +1387,23 @@ export class LightningHandHost {
     };
   }
 
+  /** Frozen pre-dispose public state snapshot for observer retention without pinning this host. */
+  terminalPublicSnapshot(): Record<string, unknown> | null {
+    return this.terminalPublicBase;
+  }
+
   private publishState(): void {
-    if (!this.hc || !this.rules) return;
+    if (!this.hc || !this.rules || this.disposed) return;
     const rooms = this.rooms();
     const hub = this.deps.hub;
     const canLazy =
       typeof hub.publishLazy === 'function' && typeof hub.hasSubscribers === 'function';
-    const anyRoomSubscribed = canLazy ? rooms.some(([, room]) => hub.hasSubscribers!(room)) : true;
+    // Rooms with an active subscriber OR inside the 15s short-reconnect delta
+    // replay window stay on the eager publish() path so mobile clients can
+    // delta-resume without losing buffered DELTAs. Unwatched 0-human rooms stay lazy.
+    const needsEager = (room: string): boolean =>
+      hub.hasSubscribers!(room) || hub.hasActiveReplayWindow?.(room) === true;
+    const anyRoomSubscribed = canLazy ? rooms.some(([, room]) => needsEager(room)) : true;
     const publicWatching =
       this.deps.onPublicStateLazy !== undefined
         ? (this.deps.hasPublicObservers?.(this.clusterId) ?? true)
@@ -1393,16 +1415,23 @@ export class LightningHandHost {
     // subscriber still receives an up-to-the-moment SNAPSHOT on demand.
     if (canLazy && !anyRoomSubscribed && !publicWatching) {
       this.deps.onPublicStateLazy?.(this, () => {
+        if (this.disposed) return this.terminalPublicBase;
         const projected = this.projectBaseState();
         return projected ? { ...projected.base, hand_id: this.handId } : null;
       });
       for (const [playerId, room] of rooms) {
-        hub.publishLazy!(room, () => {
-          const projected = this.projectBaseState();
-          return projected
-            ? this.roomStatePayload(playerId, room, projected.base, projected.state)
-            : null;
-        });
+        hub.publishLazy!(
+          room,
+          () => {
+            if (this.disposed) return null;
+            const projected = this.projectBaseState();
+            return projected
+              ? this.roomStatePayload(playerId, room, projected.base, projected.state)
+              : null;
+          },
+          undefined,
+          this
+        );
       }
       return;
     }
@@ -1412,11 +1441,17 @@ export class LightningHandHost {
     const { state, base } = projected;
     this.deps.onPublicState?.(this, { ...base, hand_id: this.handId });
     for (const [playerId, room] of rooms) {
-      if (canLazy && !hub.hasSubscribers!(room)) {
-        hub.publishLazy!(room, () => {
-          const live = this.projectBaseState();
-          return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
-        });
+      if (canLazy && !needsEager(room)) {
+        hub.publishLazy!(
+          room,
+          () => {
+            if (this.disposed) return null;
+            const live = this.projectBaseState();
+            return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
+          },
+          undefined,
+          this
+        );
         continue;
       }
       hub.publish(room, this.roomStatePayload(playerId, room, base, state));
@@ -4536,6 +4571,16 @@ export class LightningHandHost {
     if (this.keepaliveTimer) clearInterval(this.keepaliveTimer);
     this.keepaliveTimer = null;
     this.clearTurn();
+    // Capture a clean pre-dispose public snapshot for observer retention
+    // BEFORE disposing timeBank/disconnect engines so late-joining observers
+    // never read zeroed post-dispose state or pin this host in memory.
+    if (!this.terminalPublicBase && this.hc && this.rules) {
+      const finalProjected = this.projectBaseState();
+      if (finalProjected) {
+        this.terminalPublicBase = { ...finalProjected.base, hand_id: this.handId };
+      }
+    }
+    const ownedRooms = [...this.participants.values()].map((p) => p.poolSessionId);
     for (const pending of this.pendingFolds.values()) pending.onAbandoned?.();
     this.pendingFolds.clear();
     for (const p of this.participants.values()) {
@@ -4552,7 +4597,14 @@ export class LightningHandHost {
       if (armed) this.notePreAction(p.playerId, 'cleared', armed, 'hand_end');
     }
     this.preActions.dispose(this.timerKey);
+    this.disposed = true;
     this.watching.clear();
+    // Release any deferred lazy providers still owned by THIS finished host so
+    // unwatched pool rooms never retain finished LightningHandHost object graphs
+    // in TableStateHub.rooms (safe if a newer hand already took over the room).
+    for (const room of ownedRooms) {
+      this.deps.hub.clearLazyProviderIfOwner?.(room, this);
+    }
     this.telemetry.handEnded(this.clusterId, this.handId, this.now());
     this.resolveFinished();
     this.deps.onFinished?.(this);
