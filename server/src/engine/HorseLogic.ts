@@ -1311,10 +1311,10 @@ import {
   telemetryOn,
   withBrainTelemetrySuspended,
   withOncePerDecisionReceiptsSuppressed,
+  decidedAt,
   noteDecisionEquity,
   noteDecisionPrice,
 } from './BrainTelemetry.js';
-import { decidedAt } from './HorseDecisionBranch.js';
 // V27 (Dan 2026-08-29): the PioSolver push/fold charts, preloaded in memory
 // by GtoChartLoader so the synchronous decision can read them at zero I/O.
 // See engine/GtoCharts.ts for scope and why absence falls back to heuristics.

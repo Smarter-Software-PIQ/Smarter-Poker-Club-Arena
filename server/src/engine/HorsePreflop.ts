@@ -1,6 +1,6 @@
 import type { PpnrCtx } from './HorsePreflopPricedNeverRolled.js';
 import { noteHorseDeepDiveRule } from './HorseDeepDiveReceipt.js';
-import { decidedAt } from './HorseDecisionBranch.js';
+import { decidedAt } from './BrainTelemetry.js';
 import {
   lightningParticipationBbDefend,
   lightningParticipationFirstIn,

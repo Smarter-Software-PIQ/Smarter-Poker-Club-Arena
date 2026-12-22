@@ -17,6 +17,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import {
+  decidedAt,
   decisionBranchSoFar,
   disarmBrainTelemetryForTest,
   enableBrainTelemetry,
@@ -26,7 +27,7 @@ import {
   withDecisionFireScope,
   withSecondLookFireCapture,
 } from './BrainTelemetry.js';
-import { HORSE_DECISION_BRANCHES, decidedAt } from './HorseDecisionBranch.js';
+import { HORSE_DECISION_BRANCHES } from './HorseDecisionBranch.js';
 import {
   buildHorseDecisionRecordCore,
   horseDecisionRecordEntry,

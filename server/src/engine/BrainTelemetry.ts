@@ -24,6 +24,8 @@
  * - Decisions are synchronous and single-threaded; a plain Map is safe.
  */
 
+import type { HorseDecisionBranch } from './HorseDecisionBranch.js';
+
 const fires = new Map<string, number>();
 let enabled = false;
 /** The open per-decision fire scope, or null (withDecisionFireScope below). */
@@ -500,11 +502,19 @@ export function decisionRuleReceiptsSoFar(): DecisionRuleReceipt[] | undefined {
   }));
 }
 
-/** The reference exit the open decision just took (HorseDecisionBranch.decidedAt); the last one stands. */
-export function noteDecisionBranch(code: string, action: string): void {
-  if (!enabled || decisionBranch === null) return;
-  decisionBranch.code = code;
-  decisionBranch.action = action;
+/**
+ * Name the reference exit just taken (a code of HORSE_DECISION_BRANCHES) and return the decision, or the preflop intent,
+ * it was given: the same object, never changed. The last one stands. Same gate as a rule receipt.
+ */
+export function decidedAt<T extends { action: string } | { a: string }>(
+  code: HorseDecisionBranch,
+  decision: T
+): T {
+  if (enabled && decisionBranch !== null) {
+    decisionBranch.code = code;
+    decisionBranch.action = 'action' in decision ? decision.action : decision.a;
+  }
+  return decision;
 }
 
 /** The equity estimate the open decision works from and where it came from; it clears the later numbers. */

@@ -7,7 +7,7 @@
  * preflop, only that the range play decided (`t6:intent_engine:...`). The reference is about 370 different exits.
  *
  * WHAT. Every exit of the reference evaluators (HorseLogic decidePostflop, decidePreflopV7Glue, decidePreflop; HorsePreflop
- * decidePreflopV7, decidePreflopV7Core) returns through decidedAt(code, decision), which names the exit and hands the
+ * decidePreflopV7, decidePreflopV7Core) returns through BrainTelemetry's decidedAt(code, decision), which names the exit and hands the
  * decision back untouched. The last exit taken is the branch that decided; the record keeps it as `b`. The three VPIP-floor steps after the
  * preflop exits that can replace the action with no receipt of their own name themselves the same way (`v.`).
  *
@@ -19,8 +19,6 @@
  * code in this list. Pinned by everyReferenceExitNamesItsBranch.law.test.ts (every exit has a code, every code is
  * declared once and used once).
  */
-import { noteDecisionBranch } from './BrainTelemetry.js';
-
 export const HORSE_DECISION_BRANCHES = Object.freeze([
   // p. preflop
   'p.nash_aof_jam',
@@ -411,13 +409,4 @@ const DECLARED: ReadonlySet<string> = new Set(HORSE_DECISION_BRANCHES);
 
 export function isHorseDecisionBranch(value: unknown): value is HorseDecisionBranch {
   return typeof value === 'string' && DECLARED.has(value);
-}
-
-/** Name the exit and return the decision (or the preflop intent) it was given: the same object, never changed. */
-export function decidedAt<T extends { action: string } | { a: string }>(
-  code: HorseDecisionBranch,
-  decision: T
-): T {
-  noteDecisionBranch(code, 'action' in decision ? decision.action : decision.a);
-  return decision;
 }
