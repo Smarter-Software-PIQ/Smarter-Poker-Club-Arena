@@ -1,22 +1,22 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentShortStackReshoveIsPricedOnEveryAnswer (do not edit by hand)",
-  "option": "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "ledger",
-    "keys": [
-      "holdem_tournament_reshove_every_all_in",
-      "holdem_tournament_reshove_every_bounty_stand_down_seen",
-      "holdem_tournament_reshove_every_call",
-      "holdem_tournament_reshove_every_fold",
-      "holdem_tournament_reshove_every_kept_seen",
-      "holdem_tournament_reshove_every_priced_seen",
-      "holdem_tournament_reshove_every_prize_zone_seen",
-      "holdem_tournament_reshove_every_replaced_raise_seen",
-      "holdem_tournament_reshove_every_unpriced_seen"
-    ],
-    "prefixes": [],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentShortStackReshoveIsPricedOnEveryAnswer (do not edit by hand)",
+ "option": "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "ledger",
+  "keys": [
+   "holdem_tournament_reshove_every_all_in",
+   "holdem_tournament_reshove_every_bounty_stand_down_seen",
+   "holdem_tournament_reshove_every_call",
+   "holdem_tournament_reshove_every_fold",
+   "holdem_tournament_reshove_every_kept_seen",
+   "holdem_tournament_reshove_every_priced_seen",
+   "holdem_tournament_reshove_every_prize_zone_seen",
+   "holdem_tournament_reshove_every_replaced_raise_seen",
+   "holdem_tournament_reshove_every_unpriced_seen"
+  ],
+  "prefixes": [],
+  "unlessOn": []
+ }
 }

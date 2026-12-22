@@ -1,13 +1,13 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of preflopRaiseReadsTheFloorRecordWindowed (do not edit by hand)",
-  "option": "preflopRaiseReadsTheFloorRecordWindowed",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "none_declared",
-    "keys": [],
-    "prefixes": [],
-    "unlessOn": [],
-    "reason": "an input option: its per-decision receipts (floor_pfr_read, floor_pfr_read_differs, floor_pfr_read_seeding) are decision-record rule receipts; its floor's counters are observerEntryReadsTheFloorRecordWindowed's"
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of preflopRaiseReadsTheFloorRecordWindowed (do not edit by hand)",
+ "option": "preflopRaiseReadsTheFloorRecordWindowed",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "none_declared",
+  "keys": [],
+  "prefixes": [],
+  "unlessOn": [],
+  "reason": "an input option: its per-decision receipts (floor_pfr_read, floor_pfr_read_differs, floor_pfr_read_seeding) are decision-record rule receipts; its floor's counters are observerEntryReadsTheFloorRecordWindowed's"
+ }
 }

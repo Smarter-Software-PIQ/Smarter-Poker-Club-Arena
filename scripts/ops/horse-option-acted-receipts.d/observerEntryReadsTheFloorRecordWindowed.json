@@ -1,13 +1,13 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of observerEntryReadsTheFloorRecordWindowed (do not edit by hand)",
-  "option": "observerEntryReadsTheFloorRecordWindowed",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "none_declared",
-    "keys": [],
-    "prefixes": [],
-    "unlessOn": [],
-    "reason": "an input option: its per-decision receipts (entry_floor_read, entry_floor_read_differs, entry_floor_read_seeding) are decision-record rule receipts, and its counters fire only while the option is switched on"
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of observerEntryReadsTheFloorRecordWindowed (do not edit by hand)",
+ "option": "observerEntryReadsTheFloorRecordWindowed",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "none_declared",
+  "keys": [],
+  "prefixes": [],
+  "unlessOn": [],
+  "reason": "an input option: its per-decision receipts (entry_floor_read, entry_floor_read_differs, entry_floor_read_seeding) are decision-record rule receipts, and its counters fire only while the option is switched on"
+ }
 }

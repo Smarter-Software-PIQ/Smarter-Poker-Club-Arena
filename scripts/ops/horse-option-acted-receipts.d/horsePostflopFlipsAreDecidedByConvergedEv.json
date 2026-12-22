@@ -1,20 +1,22 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horsePostflopFlipsAreDecidedByConvergedEv (do not edit by hand)",
-  "option": "horsePostflopFlipsAreDecidedByConvergedEv",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "declared",
-    "keys": [
-      "horse_postflop_flips_converged_ev_bluff_bet",
-      "horse_postflop_flips_converged_ev_bluff_check",
-      "horse_postflop_flips_converged_ev_bluff_size",
-      "horse_postflop_flips_converged_ev_decided",
-      "horse_postflop_flips_converged_ev_equity",
-      "horse_postflop_flips_converged_ev_plan",
-      "horse_postflop_flips_converged_ev_v38_pick"
-    ],
-    "prefixes": ["horse_postflop_flips_converged_ev_"],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horsePostflopFlipsAreDecidedByConvergedEv (do not edit by hand)",
+ "option": "horsePostflopFlipsAreDecidedByConvergedEv",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "declared",
+  "keys": [
+   "horse_postflop_flips_converged_ev_bluff_bet",
+   "horse_postflop_flips_converged_ev_bluff_check",
+   "horse_postflop_flips_converged_ev_bluff_size",
+   "horse_postflop_flips_converged_ev_decided",
+   "horse_postflop_flips_converged_ev_equity",
+   "horse_postflop_flips_converged_ev_plan",
+   "horse_postflop_flips_converged_ev_v38_pick"
+  ],
+  "prefixes": [
+   "horse_postflop_flips_converged_ev_"
+  ],
+  "unlessOn": []
+ }
 }

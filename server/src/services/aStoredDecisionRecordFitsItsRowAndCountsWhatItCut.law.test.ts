@@ -94,6 +94,10 @@ function largestCore(): Record<string, unknown> {
     ),
     gs: 0.99,
     sk: 1,
+    // the branch that decided (2026-12-22): the longest declared code
+    b: 'o.strong_danger_never_rolled_check',
+    ba: 'all_in',
+    in: { s: 'mc_preflop', e: 0.1234, q: -0.5432, p: 1.2345, n: -0.9876 },
   };
 }
 function largestNode(ordinal: number) {
@@ -181,12 +185,16 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     const e = largestEntry(9999) as unknown as Record<string, unknown>;
     const field: Record<string, number> = {
       a: 8,
+      b: 36,
+      ba: 8,
       cs: 230,
       d: 7,
       ev: 708,
       fb: 1,
       gs: 4,
       hi: 305,
+      // read on the same database 2026-12-22
+      in: 73,
       o: 4,
       op: 640,
       or: 215,
@@ -200,7 +208,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(3621);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(3761);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {
@@ -214,7 +222,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     const last = d[d.length - 1];
     expect(isMarker(last)).toBe(true);
     const kept = d.slice(0, -1);
-    expect(kept.length).toBe(18);
+    expect(kept.length).toBe(17);
     expect(kept.length + (last as { cut: number }).cut).toBe(60);
     expect(kept).toEqual(entries.slice(0, kept.length));
     expect(d.filter(isMarker).length).toBe(1);
@@ -260,7 +268,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       ROSTER
     );
     const t = horseDecisionRecordsTally() as unknown as Record<string, number>;
-    expect(t.decisionsWritten).toBe(18);
-    expect(t.decisionsCut).toBe(42);
+    expect(t.decisionsWritten).toBe(17);
+    expect(t.decisionsCut).toBe(43);
   });
 });

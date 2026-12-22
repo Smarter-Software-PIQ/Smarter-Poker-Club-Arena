@@ -1,18 +1,20 @@
 {
-  "schema": "horse-option-acted-receipts-fragment/v1",
-  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemFlopTurnCallReadsTheBettorChangeAware (do not edit by hand)",
-  "option": "holdemFlopTurnCallReadsTheBettorChangeAware",
-  "entry": {
-    "releaseDefault": "off",
-    "source": "declared",
-    "keys": [
-      "holdem_change_aware_read_call",
-      "holdem_change_aware_read_fold",
-      "holdem_change_aware_read_stands",
-      "holdem_change_aware_read_unpriced",
-      "holdem_change_aware_read_unread"
-    ],
-    "prefixes": ["holdem_change_aware_read_"],
-    "unlessOn": []
-  }
+ "schema": "horse-option-acted-receipts-fragment/v1",
+ "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemFlopTurnCallReadsTheBettorChangeAware (do not edit by hand)",
+ "option": "holdemFlopTurnCallReadsTheBettorChangeAware",
+ "entry": {
+  "releaseDefault": "off",
+  "source": "declared",
+  "keys": [
+   "holdem_change_aware_read_call",
+   "holdem_change_aware_read_fold",
+   "holdem_change_aware_read_stands",
+   "holdem_change_aware_read_unpriced",
+   "holdem_change_aware_read_unread"
+  ],
+  "prefixes": [
+   "holdem_change_aware_read_"
+  ],
+  "unlessOn": []
+ }
 }
