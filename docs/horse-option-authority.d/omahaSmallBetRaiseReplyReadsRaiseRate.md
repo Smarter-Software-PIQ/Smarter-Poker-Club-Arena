@@ -63,9 +63,11 @@ PLO4/PLO5 cash, 5,395 raised first wagers; records as of the pull.
   of 2,443 (17.0% against 12.0%). The formula gives q 0.40 (turn) and 0.33 (flop). His shown raising hands were non-value
   67% on the turn (n 12) and 54% on the flop (n 50): the formula is on the cautious side of what was shown. Against him the
   Horses folded 86% on the turn (n 146) and 60% on the flop (n 252).
-- Realised result of real Horse calls of raises of their own first wagers against exact-card value, chips behind: flop
-  in position +0.9 +/- 4.1 bb (n 459), flop out of position +13.6 +/- 7.6 (n 249), turn out of position -9.0 +/- 8.0
-  (n 163). The sample does not measure a position penalty at this node; the option applies the engine's own.
+- Realised result of real Horse calls of raises of their own SMALL first wagers, chips behind, against exact-card value
+  with no later betting (stacks from the public node): flop in position -4.1 +/- 5.3 bb (n 262, realised 0.79 of the
+  equity's pot share), flop out of position -2.9 +/- 11.1 (n 115, 0.86), turn out of position -6.9 +/- 16.7 (n 54, 0.75).
+  Every size together, turn out of position: -46.3 +/- 6.9 (n 228). A turn call out of position with chips behind realises
+  well under its equity; the option prices that seat at 0.785 (the engine's 0.85 times its own 0.85 / 0.92 position ratio).
 - On the lane's real-decision fixture (87 decisions facing a person's raise of the Horse's own first wager), with a record
   of 30% over 2,000 faced bets: the law prints the fold to call counts; with a record at the population rate, a rare
   raiser, a thin record or no record: 0 changes.
