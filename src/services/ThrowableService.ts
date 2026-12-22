@@ -21,6 +21,7 @@ import { isThrowableEventId } from '../throwables/identity';
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { resolveVipStatus } from '../utils/vipStatus';
 import stillManifest from '../throwables/stills.generated.json';
 
@@ -1373,6 +1374,7 @@ class ThrowableServiceClass {
       if (!atomicErr && atomic && typeof (atomic as any).success === 'boolean') {
         this.finishUse(requestKey, requestId);
         if ((atomic as any).success === true) {
+          invalidateOwnProfileCache(userId);
           return {
             success: true,
             requestId,

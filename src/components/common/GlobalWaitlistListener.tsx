@@ -50,6 +50,14 @@ function isWaitlistDocumentVisible(): boolean {
   return typeof document === 'undefined' || document.visibilityState === 'visible';
 }
 
+function mergeWaitlistRefreshSource(
+  existing: CashSeatOfferDeliverySource | null,
+  incoming: CashSeatOfferDeliverySource
+): CashSeatOfferDeliverySource {
+  if (existing === 'notification' || incoming === 'notification') return 'notification';
+  return incoming;
+}
+
 export default function GlobalWaitlistListener() {
   const { user } = useAuthUser();
   const activeUserIdRef = useRef(user?.id);
@@ -197,14 +205,17 @@ export default function GlobalWaitlistListener() {
    * leaves the answer correct whether or not the old row ever arrives.
    */
   const offeredHoldsRef = useRef<Map<string, string>>(new Map());
+  const effectEpochRef = useRef(0);
   const refreshWatchedInFlightRef = useRef<Promise<void> | null>(null);
   const refreshInFlightUserIdRef = useRef<string | null>(null);
+  const refreshInFlightEpochRef = useRef(0);
   const lastCleanRefreshAtRef = useRef(0);
   const lastCleanRefreshUserIdRef = useRef<string | null>(null);
   const watchSubscribedOnceRef = useRef(false);
   const watchHadDisconnectRef = useRef(false);
   const watchDirtyBeforeSubscribedRef = useRef(false);
   const activeRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
+  const pendingRefreshRequestedRef = useRef(false);
   const pendingRefreshSourceRef = useRef<CashSeatOfferDeliverySource | null>(null);
   const queuePositionInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
 
@@ -220,15 +231,25 @@ export default function GlobalWaitlistListener() {
     if (!tableId || cleanedUpRef.current || !isWaitlistDocumentVisible()) return;
     const id = String(tableId);
     if (!watchedTableIdsRef.current.includes(id)) return;
+    const currentEpoch = effectEpochRef.current;
+    const targetUserId = activeUserIdRef.current;
     const existing = queuePositionInFlightRef.current.get(id);
     if (existing) {
       await existing;
       return;
     }
-    const task = (async () => {
+    let task: Promise<void> | null = null;
+    const created = (async () => {
       try {
         const { waitlistService } = await import('../../services/WaitlistService');
         const pos = await waitlistService.getPosition(id);
+        if (
+          cleanedUpRef.current ||
+          effectEpochRef.current !== currentEpoch ||
+          activeUserIdRef.current !== targetUserId
+        ) {
+          return;
+        }
         if (pos && pos.status === 'waiting' && pos.position > 0) {
           masterBus.emit('WAITLIST_POSITION_CHANGED', {
             tableId: id,
@@ -239,11 +260,14 @@ export default function GlobalWaitlistListener() {
       } catch (err) {
         reportError(err, 'GlobalWaitlistListener.Error_checking_waitlist_position');
       } finally {
-        queuePositionInFlightRef.current.delete(id);
+        if (task && queuePositionInFlightRef.current.get(id) === task) {
+          queuePositionInFlightRef.current.delete(id);
+        }
       }
     })();
-    queuePositionInFlightRef.current.set(id, task);
-    await task;
+    task = created;
+    queuePositionInFlightRef.current.set(id, created);
+    await created;
   }, []);
 
   // ─── Core subscription logic (extracted for reuse on reconnect) ───
@@ -411,13 +435,14 @@ export default function GlobalWaitlistListener() {
       }
     );
 
+    const subscribeEpoch = effectEpochRef.current;
     channel.subscribe((status) => {
-      if (cleanedUpRef.current) return;
+      if (cleanedUpRef.current || effectEpochRef.current !== subscribeEpoch) return;
 
       if (status === 'SUBSCRIBED') {
         console.debug('[GlobalWaitlistListener] Connected and listening');
         retryCountRef.current = 0; // Reset on success
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         if (retryCountRef.current >= MAX_RETRIES) {
           console.debug(
             `[GlobalWaitlistListener] Max retries (${MAX_RETRIES}) reached - giving up. Will rely on MasterBus health monitor for recovery.`
@@ -433,7 +458,7 @@ export default function GlobalWaitlistListener() {
 
         if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = setTimeout(() => {
-          if (!cleanedUpRef.current) {
+          if (!cleanedUpRef.current && effectEpochRef.current === subscribeEpoch) {
             setupChannel();
           }
         }, delay);
@@ -458,18 +483,34 @@ export default function GlobalWaitlistListener() {
     async (deliverySource: CashSeatOfferDeliverySource = 'sync') => {
       if (!user?.id || cleanedUpRef.current) return;
       if (deliverySource !== 'notification' && !isWaitlistDocumentVisible()) return;
-      if (refreshWatchedInFlightRef.current) {
-        if (deliverySource !== activeRefreshSourceRef.current) {
-          pendingRefreshSourceRef.current = deliverySource;
-        }
+      const currentEpoch = effectEpochRef.current;
+      const targetUserId = user.id;
+      if (
+        refreshWatchedInFlightRef.current &&
+        refreshInFlightEpochRef.current === currentEpoch &&
+        refreshInFlightUserIdRef.current === targetUserId
+      ) {
+        pendingRefreshRequestedRef.current = true;
+        pendingRefreshSourceRef.current = mergeWaitlistRefreshSource(
+          pendingRefreshSourceRef.current,
+          deliverySource
+        );
         await refreshWatchedInFlightRef.current;
         return;
       }
 
       activeRefreshSourceRef.current = deliverySource;
-      refreshInFlightUserIdRef.current = user.id;
+      refreshInFlightUserIdRef.current = targetUserId;
+      refreshInFlightEpochRef.current = currentEpoch;
       const runSingleRefresh = async (source: CashSeatOfferDeliverySource) => {
-        if (!user?.id || cleanedUpRef.current) return;
+        if (
+          !targetUserId ||
+          cleanedUpRef.current ||
+          effectEpochRef.current !== currentEpoch ||
+          activeUserIdRef.current !== targetUserId
+        ) {
+          return;
+        }
         if (source !== 'notification' && !isWaitlistDocumentVisible()) return;
         try {
           // ACTIVE rows only (2026-08-26): left/seated/cleared/expired rows kept
@@ -478,13 +519,19 @@ export default function GlobalWaitlistListener() {
           const { data, error } = await supabase
             .from('table_waitlist')
             .select('id, table_id, status, hold_expires_at, notified_at')
-            .eq('user_id', user.id)
+            .eq('user_id', targetUserId)
             .in('status', ['waiting', 'notified']);
           if (error) {
             reportError(error, 'GlobalWaitlistListener.refreshWatchedTables');
             return;
           }
-          if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
+          if (
+            cleanedUpRef.current ||
+            effectEpochRef.current !== currentEpoch ||
+            activeUserIdRef.current !== targetUserId
+          ) {
+            return;
+          }
           type WatchedRow = {
             id: string;
             table_id: string;
@@ -499,13 +546,19 @@ export default function GlobalWaitlistListener() {
               const cgQuery = supabase
                 .from('cash_game_waitlist')
                 .select('id')
-                .eq('user_id', user.id)
+                .eq('user_id', targetUserId)
                 .eq('status', 'waiting');
               const { data: cgRows } =
                 typeof (cgQuery as { limit?: unknown }).limit === 'function'
                   ? await cgQuery.limit(1)
                   : await cgQuery;
-              if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
+              if (
+                cleanedUpRef.current ||
+                effectEpochRef.current !== currentEpoch ||
+                activeUserIdRef.current !== targetUserId
+              ) {
+                return;
+              }
               if (Array.isArray(cgRows) && cgRows.length > 0) {
                 hasActiveWaiting = true;
               }
@@ -515,7 +568,7 @@ export default function GlobalWaitlistListener() {
           }
           hasActiveWaitingRef.current = hasActiveWaiting;
           lastCleanRefreshAtRef.current = Date.now();
-          lastCleanRefreshUserIdRef.current = user.id;
+          lastCleanRefreshUserIdRef.current = targetUserId;
 
           /* SEED THE OFFER MEMORY FROM THE AUTHORITATIVE READ.
            Two things depend on this. A player who reloads mid-hold gets the
@@ -563,24 +616,36 @@ export default function GlobalWaitlistListener() {
         }
       };
 
-      const task = (async () => {
+      let task: Promise<void> | null = null;
+      const created = (async () => {
         try {
           await runSingleRefresh(deliverySource);
-          while (pendingRefreshSourceRef.current && !cleanedUpRef.current) {
-            const nextSource = pendingRefreshSourceRef.current;
+          while (
+            pendingRefreshRequestedRef.current &&
+            !cleanedUpRef.current &&
+            effectEpochRef.current === currentEpoch &&
+            activeUserIdRef.current === targetUserId
+          ) {
+            const nextSource = pendingRefreshSourceRef.current ?? 'sync';
+            pendingRefreshRequestedRef.current = false;
             pendingRefreshSourceRef.current = null;
             activeRefreshSourceRef.current = nextSource;
             await runSingleRefresh(nextSource);
           }
         } finally {
-          refreshWatchedInFlightRef.current = null;
-          refreshInFlightUserIdRef.current = null;
-          activeRefreshSourceRef.current = null;
-          pendingRefreshSourceRef.current = null;
+          if (task && refreshWatchedInFlightRef.current === task) {
+            refreshWatchedInFlightRef.current = null;
+            refreshInFlightUserIdRef.current = null;
+            refreshInFlightEpochRef.current = 0;
+            activeRefreshSourceRef.current = null;
+            pendingRefreshRequestedRef.current = false;
+            pendingRefreshSourceRef.current = null;
+          }
         }
       })();
-      refreshWatchedInFlightRef.current = task;
-      await task;
+      task = created;
+      refreshWatchedInFlightRef.current = created;
+      await created;
     },
     [user?.id, setupChannel, openOfferedSeat]
   );
@@ -782,12 +847,20 @@ export default function GlobalWaitlistListener() {
   }, [user?.id, refreshWatchedTables, openOfferedSeat, stopFallbackPoll]);
 
   useEffect(() => {
+    effectEpochRef.current += 1;
     cleanedUpRef.current = false;
     retryCountRef.current = 0;
     watchRetryCountRef.current = 0;
     watchSubscribedOnceRef.current = false;
     watchHadDisconnectRef.current = false;
     watchDirtyBeforeSubscribedRef.current = false;
+    refreshWatchedInFlightRef.current = null;
+    refreshInFlightUserIdRef.current = null;
+    refreshInFlightEpochRef.current = 0;
+    activeRefreshSourceRef.current = null;
+    pendingRefreshRequestedRef.current = false;
+    pendingRefreshSourceRef.current = null;
+    queuePositionInFlightRef.current.clear();
     lastCleanRefreshAtRef.current = 0;
     lastCleanRefreshUserIdRef.current = null;
     openedOffersRef.current.clear();
@@ -985,6 +1058,8 @@ export default function GlobalWaitlistListener() {
       }, WAKE_DEBOUNCE_MS);
     };
     const handleWakeOrOnline = (evt?: Event) => scheduleWakeRecovery(evt?.type === 'online');
+    const handlePageShow = (evt: PageTransitionEvent) =>
+      scheduleWakeRecovery(Boolean(evt?.persisted));
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         scheduleWakeRecovery(false);
@@ -993,13 +1068,22 @@ export default function GlobalWaitlistListener() {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', handleWakeOrOnline);
       window.addEventListener('focus', handleWakeOrOnline);
+      window.addEventListener('pageshow', handlePageShow);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
 
     return () => {
+      effectEpochRef.current += 1;
       cleanedUpRef.current = true;
+      refreshWatchedInFlightRef.current = null;
+      refreshInFlightUserIdRef.current = null;
+      refreshInFlightEpochRef.current = 0;
+      activeRefreshSourceRef.current = null;
+      pendingRefreshRequestedRef.current = false;
+      pendingRefreshSourceRef.current = null;
+      queuePositionInFlightRef.current.clear();
       if (wakeDebounceTimer) {
         clearTimeout(wakeDebounceTimer);
         wakeDebounceTimer = null;
@@ -1022,6 +1106,7 @@ export default function GlobalWaitlistListener() {
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleWakeOrOnline);
         window.removeEventListener('focus', handleWakeOrOnline);
+        window.removeEventListener('pageshow', handlePageShow);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);

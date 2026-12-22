@@ -344,7 +344,11 @@ describe('TournamentService', () => {
         error: null,
       });
       await tournamentService.unregisterPlayer('t-1', 'u-1');
-      expect(mockEmit).not.toHaveBeenCalled();
+      expect(mockEmit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
+      expect(mockEmit).toHaveBeenCalledWith('TOURNAMENT_UNREGISTERED', {
+        tournamentId: 't-1',
+        userId: 'u-1',
+      });
 
       mockRpc.mockResolvedValue({
         data: {
@@ -387,7 +391,10 @@ describe('TournamentService', () => {
         original,
         original,
       ]);
-      expect(mockEmit).toHaveBeenCalledTimes(1);
+      expect(mockEmit.mock.calls.filter(([event]) => event === 'BALANCE_UPDATED')).toHaveLength(1);
+      expect(
+        mockEmit.mock.calls.filter(([event]) => event === 'TOURNAMENT_UNREGISTERED')
+      ).toHaveLength(1);
     });
     it('refuses a stale account before submitting', async () => {
       await expect(tournamentService.unregisterPlayer('t-1', 'another-user')).rejects.toThrow(

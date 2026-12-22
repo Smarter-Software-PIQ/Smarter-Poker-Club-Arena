@@ -67,7 +67,7 @@ export async function readMyLiveStandings(owner: string, ids: string[], signal: 
       const me = field.find((row) => row.user_id === owner);
       if (
         !me ||
-        field.some((row) => !row.user_id || !Number.isSafeInteger(row.chips) || row.chips <= 0)
+        field.some((row) => !row.user_id || !Number.isSafeInteger(row.chips) || row.chips < 0)
       )
         continue;
       const ranks = tournamentChipRanks(field);

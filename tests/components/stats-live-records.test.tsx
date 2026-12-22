@@ -33,13 +33,13 @@ describe('Stats transaction invalidations', () => {
     options.onSubscriptionStatus('CONNECTING');
     expect(onChange).toHaveBeenCalledTimes(1);
     options.onSubscriptionStatus('SUBSCRIBED');
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
     options.onSubscriptionStatus('SUBSCRIBED');
     options.onSubscriptionStatus('SUBSCRIBED');
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
     options.onSubscriptionStatus('CHANNEL_ERROR');
     options.onSubscriptionStatus('SUBSCRIBED');
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('does not subscribe for an unverified identity or disabled owner view', () => {

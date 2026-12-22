@@ -23,6 +23,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache } from '../lib/ownProfile';
 import { reportError } from '../utils/errorReporter';
 import type { AdSlot } from './AdService';
 
@@ -308,6 +309,7 @@ export const AdCampaignService = {
     }
     const r = (data ?? {}) as Record<string, unknown>;
     if (r.ok === true) {
+      invalidateOwnProfileCache();
       return {
         ok: true,
         campaignId: String(r.campaign_id),
@@ -334,6 +336,9 @@ export const AdCampaignService = {
       return { ok: false, reason: error.message };
     }
     const r = (data ?? {}) as Record<string, unknown>;
+    if (r.ok === true) {
+      invalidateOwnProfileCache();
+    }
     return {
       ok: r.ok === true,
       reason: r.reason == null ? undefined : String(r.reason),
@@ -357,6 +362,9 @@ export const AdCampaignService = {
       return { ok: false, reason: error.message };
     }
     const r = (data ?? {}) as Record<string, unknown>;
+    if (r.ok === true) {
+      invalidateOwnProfileCache();
+    }
     return {
       ok: r.ok === true,
       reason: r.reason == null ? undefined : String(r.reason),
