@@ -13,6 +13,7 @@ export type ReferralState =
   | 'waiting_phone'
   | 'waiting_email'
   | 'waiting_app'
+  | 'waiting_join'
   | 'not_counted';
 
 export interface ReferralFriend {
@@ -52,6 +53,7 @@ const STATES: ReadonlySet<string> = new Set([
   'waiting_phone',
   'waiting_email',
   'waiting_app',
+  'waiting_join',
   'not_counted',
 ]);
 
@@ -185,6 +187,7 @@ const WAITING: Partial<Record<ReferralFriend['state'], string>> = {
   waiting_phone: 'Waiting On Phone',
   waiting_email: 'Waiting On Email',
   waiting_app: 'Waiting For Them To Open Club Arena',
+  waiting_join: 'Waiting For Them To Join The Club',
 };
 const REFUSED: Record<string, string> = {
   shared_phone: 'Not Counted. You Share A Phone Number.',
