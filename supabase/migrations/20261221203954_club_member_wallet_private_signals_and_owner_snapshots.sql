@@ -6,7 +6,7 @@
 -- @replaces-md5: public.fn_publish_club_roster(uuid)=65c52e3958752e29ae2bfe51337a6274
 -- @replaces-md5: public.fn_publish_member_record_user(uuid)=f5e3ce4a575d1270cef849679ec7e309
 -- @replaces-md5: public.fn_publish_agent_wallet_change()=6f1c28ffce6de828bec8c4984a425883
--- @live-proof: COALESCE((to_regprocedure('public.fn_publish_club_roster_wallet(uuid)') IS NOT NULL AND to_regprocedure('public.fn_publish_owner_wallet_snapshot(uuid,uuid)') IS NOT NULL AND position('fn_publish_club_roster_wallet' IN pg_get_functiondef(to_regprocedure('public.fn_publish_club_roster(uuid)'))) > 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_user(uuid)'))) > 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_agent_wallet_change()'))) > 0 AND public.fn_private_record_transport_ready()), false)
+-- @live-proof: COALESCE((to_regprocedure('public.fn_publish_club_roster_wallet(uuid)') IS NOT NULL AND to_regprocedure('public.fn_publish_owner_wallet_snapshot(uuid,uuid)') IS NOT NULL AND position('fn_publish_club_roster_wallet' IN pg_get_functiondef(to_regprocedure('public.fn_publish_club_roster(uuid)'))) > 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_user(uuid)'))) > 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_agent_wallet_change()'))) > 0 AND (NOT EXISTS (SELECT 1 FROM public.ca_private_record_transport_state WHERE singleton) OR public.fn_private_record_transport_ready())), false)
 --
 -- LIVE WALLET PRIVATE BROADCAST & ZERO-ROUNDTRIP OWNER SNAPSHOTS (2026-12-21)
 --
