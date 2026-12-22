@@ -191,6 +191,7 @@ import { waitlistService } from '../services/WaitlistService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersLobbyFilter';
 import { useTaggedPlayersLobbyMarks } from '../components/lobby/useTaggedPlayersLobbyMarks';
 import type { NoteFilterValue } from '../hooks/useNoteFilter';
@@ -816,6 +817,8 @@ interface ClubHomePageProps {
   clubIdOverride?: string;
   initialGameType?: EmbeddedLobbyList;
   onInitialGameTypeConsumed?: () => void;
+  /** The "+" tab this lobby is drawn in, so Back in the tab keeps the player's place. */
+  placeKey?: string;
   /**
    * When false (e.g. embedded in a background MultiTablePage lobby tab),
    * background 20s occupancy and 90s fallback polls pause until the tab
@@ -864,6 +867,7 @@ const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  placeKey,
   isVisible = true,
 }: ClubHomePageProps = {}) {
   // Routed entry is checked by ClubMemberGuard. Embedded table lobbies need
@@ -876,6 +880,7 @@ const ClubHomePage = memo(function ClubHomePage({
             clubIdOverride={clubIdOverride}
             initialGameType={initialGameType}
             onInitialGameTypeConsumed={onInitialGameTypeConsumed}
+            placeKey={placeKey}
             isVisible={isVisible}
           />
         </ArenaAccessBoundary>
@@ -892,8 +897,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  placeKey,
   isVisible = true,
 }: ClubHomePageProps = {}) {
+  const homeRef = useRef<HTMLDivElement>(null);
+  useReturnToPlace(homeRef, placeKey);
   const isVisibleRef = useRef(isVisible);
   isVisibleRef.current = isVisible;
   const prevVisibleRef = useRef(isVisible);
@@ -6267,7 +6275,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   );
 
   return (
-    <div className="club-home club-home--unified-mobile">
+    <div className="club-home club-home--unified-mobile" ref={homeRef}>
       <GlobalUXIndicators wsConnected={wsConnected} />
       {plainArrival &&
         !clubIdOverride &&
