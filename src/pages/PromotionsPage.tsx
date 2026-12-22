@@ -89,6 +89,7 @@ function PromotionsAccount({
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const offersFor = useRef<string | null>(null);
   const [filter, setFilter] = usePlayerPreference<'all' | 'active' | 'upcoming'>(
     'PromotionsPage:filter',
     'active'
@@ -163,10 +164,19 @@ function PromotionsAccount({
   const inviteScope = `${clubId || ''}:${user?.id || ''}`;
   const [offerClub, setOfferClub] = useState<{ scope: string; id: string } | null>(null);
   const [shortInvite, setShortInvite] = useState<{ scope: string; url: string } | null>(null);
+  const [resolvedClub, setResolvedClub] = useState<{
+    scope: string;
+    uuid: string;
+  } | null>(null);
   useEffect(() => {
     if (!clubId || !user?.id) return;
     let alive = true;
     const scope = `${clubId}:${user.id}`;
+    resolveClubUUID(clubId)
+      .then((uuid) => {
+        if (alive) setResolvedClub({ scope, uuid });
+      })
+      .catch((err) => reportError(err, 'PromotionsPage.resolveClubUUID'));
     resolveClubUUID(clubId)
       .then((uuid) => getMyInviteLink(uuid))
       .then((link) => {
@@ -177,6 +187,13 @@ function PromotionsAccount({
       alive = false;
     };
   }, [clubId, user?.id]);
+
+  const resolvedClubUuid =
+    resolvedClub && resolvedClub.scope === inviteScope
+      ? resolvedClub.uuid
+      : clubId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)
+        ? clubId
+        : null;
 
   // The short link needs no player number; only the old ref link does.
   const referralLink =
@@ -321,8 +338,12 @@ function PromotionsAccount({
   );
 
   const loadPromotions = async (getIsMounted?: () => boolean) => {
-    setLoading(true);
-    setLoadError(null);
+    // A refresh keeps the offers on screen until a newer answer replaces them.
+    const held = offersFor.current === (clubId ?? '');
+    if (!held) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       let query = supabase
         .from('promotions')
@@ -347,10 +368,13 @@ function PromotionsAccount({
 
       if (error) throw error;
       setPromotions(data || []);
+      setLoadError(null);
+      offersFor.current = clubId ?? '';
     } catch (error) {
       if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
       reportError(error, 'PromotionsPage.Failed_to_load_promotions');
-      setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
+      if (!held)
+        setLoadError('Promotions Could Not Be Loaded. Existing Offers Have Not Been Changed.');
       toast.error('Failed to load promotions');
     }
     if (!ownsAccount() || (getIsMounted && !getIsMounted())) return;
@@ -662,6 +686,7 @@ function PromotionsAccount({
           referralCode={referralCode}
           referralLink={referralLink}
           totalReferrals={totalReferrals}
+          clubId={resolvedClubUuid}
         />
       </RewardsOverlayPortal>
     </StandardContentLayout>

@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 202
+# active: 204
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-22: 202 -> 204. lightning-orphan-session-reap-15m (4,19,34,49 * * * *)
+# and lightning-morning-digest-daily (18 14 * * *) scheduled by migration
+# 20261222061318_lightning_wave3_audit_fixes_and_crons.sql.
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
 # three_watchers_whose_defects_were_fixed_stop_running, because the writer that
@@ -339,7 +342,7 @@ ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
 ca-cutover-readiness-watch-3am	0,15,25 8,9 * * *
 ca-daily-attestation	10 6 * * *
-ca-daily-window-lobby-close-page-5m	*/5 8-11 * * *
+ca-daily-window-lobby-close-page-5m	*/5 8-12 * * *
 ca-diamond-cash-rake-sweep-hourly	14 * * * *
 ca-diamond-economy-watch-daily	25 6 * * *
 ca-diamond-health-watch-hourly	35 * * * *
@@ -456,6 +459,8 @@ invoice-unpaid-reminders-daily	0 15,16 * * *
 leaderboard-payout-waterfall-daily	0 7,8 * * 1
 lightning-alert-sweep-1m	* * * * *
 lightning-experience-rollup-5m	3-58/5 * * * *
+lightning-morning-digest-daily	18 14 * * *
+lightning-orphan-session-reap-15m	4,19,34,49 * * * *
 lightning-prime-time-check-5m	1-56/5 * * * *
 lightning-prime-time-live-alert-5m	*/5 14-17,21-23 * * *
 managed-game-schedules-minute	* * * * *
@@ -501,7 +506,7 @@ spin_unpaid_check	27 * * * *
 tournament_rake_settlement_check_hourly	11 * * * *
 tourney_money_conservation_deep_daily	25 3 * * *
 tourney_money_conservation_hourly	12 * * * *
-tourney_payout_sweep_detect_daily	31 2 * * *
+tourney_payout_sweep_detect_daily	11 6 * * *
 training_leaderboard_refresh_every_5m	7-57/10 * * * *
 ungated-money-rpc-check	15 4 * * *
 union-integrity-sweep	6 * * * *

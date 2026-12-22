@@ -252,9 +252,12 @@ describe('P12.2 Phase 12 strength contract object', () => {
     // moved by the FLO8 pack version (fixed-limit-omaha8-round4-v1) and the
     // policy_clock entry's text; seeds, shards and margins are unchanged (was
     // 6c50e717...16f).
+    // 2026-12-21: Dan removed the 3-handed 9-max rake cap discount
+    // (shortHandedCapFactor 0.75 -> 1; only heads-up receives a rake discount),
+    // moving the 9-seat 3-dealt cap from 3.75 to 5 (was 0abc9fa4...84e2).
     for (const variant of ['short_deck', 'pineapple', 'flo8'] as const)
       expect(remainingVariantStrengthContractDigest(variant), variant).toBe(
-        '0abc9fa4e6e850989e0007a8f5be682ac1a14725c11a6272641533a2000884e2'
+        'ca6e31ef579f5dd6171568433a37be5d9c4c2affd82658d735310515c125b8ef'
       );
   });
 
@@ -341,11 +344,22 @@ describe('P12.2 Phase 12 strength contract object', () => {
     expect(pack.population.rake.playerCountCaps[6]).toEqual(
       getPlayerCountCaps(published.rakeCap, 6)
     );
+    // FLH is frozen at contract v1 (October 2026, before Dan's 2026-12-21 removal
+    // of the 9-max 3-handed cap discount), so its 9-seat ladder stays at the frozen
+    // v1 bytes while v2 packs track live getPlayerCountCaps.
     expect(
       pack.population.rake.playerCountCaps[
         ceiling as keyof typeof pack.population.rake.playerCountCaps
       ]
-    ).toEqual(getPlayerCountCaps(published.rakeCap, ceiling));
+    ).toEqual(
+      variant === 'flh'
+        ? [
+            { players: 2, cap: 2.5 },
+            { players: 3, cap: 3.75 },
+            { players: 4, cap: 5 },
+          ]
+        : getPlayerCountCaps(published.rakeCap, ceiling)
+    );
     expect(pack.population.bbj.enabled).toBe(published.bbjEnabled);
     expect(pack.population.bbj.feeBB).toBe(published.bbjFeeBB);
     // Short Deck is not covered by the jackpot: its row drops nothing.

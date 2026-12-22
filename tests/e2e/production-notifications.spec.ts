@@ -216,6 +216,139 @@ test('published notifications retain pending signals and confirm durable actions
   await standDownIfReplaced(testInfo, 'notification proof', selected, served);
 });
 
+/**
+ * A TYPE THE PLAYER TURNS OFF STOPS ARRIVING (Dan 2026-12-17: "notifications
+ * shouldn't be shown as 'muted' if you shut one off, they should just stop
+ * being received"). The published page, the World Hub switch route and the
+ * database bell trigger are proven together on the disposable account only:
+ * turning Bonuses off hides the row without a "Muted" label, the switch is
+ * saved, the next Bonuses notification is stored already read and never
+ * queued for a phone, and turning it back on clears the switch.
+ */
+test('published turn-off hides a type without a muted label and the next one never reaches the phone', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const accountPath = process.env.E2E_TEST_ACCOUNT_FILE;
+  if (!accountPath) throw new Error('The isolated post-deploy account record is required.');
+  const account = JSON.parse(readFileSync(accountPath, 'utf8')) as { id?: string; email?: string };
+  if (
+    !account.id ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(account.id) ||
+    !account.email?.startsWith('ca-customization-cert-postdeploy-') ||
+    !account.email.endsWith('@example.invalid') ||
+    account.email !== process.env.SP_EMAIL
+  )
+    throw new Error('Turn-off proof refuses an account outside its owning workflow.');
+  const environment = requireCustomizationCertificationEnvironment();
+  const first = randomUUID();
+  const second = randomUUID();
+  const mine = new URLSearchParams({
+    id: `in.(${first},${second})`,
+    user_id: `eq.${account.id}`,
+  });
+  const prefsQuery = new URLSearchParams({
+    user_id: `eq.${account.id}`,
+    select: 'push_type_prefs',
+  });
+  const bonusOff = async () => {
+    const rows = await readServiceRows<{ push_type_prefs: Record<string, unknown> | null }>(
+      environment,
+      'notification_preferences',
+      prefsQuery
+    );
+    return rows[0]?.push_type_prefs?.bonus ?? null;
+  };
+  const title = `Turn Off Proof ${first.slice(0, 8)}`;
+  const selected = await servedRelease(page);
+  let served: string | undefined;
+  try {
+    await insertServiceRows(environment, 'notifications', {
+      id: first,
+      user_id: account.id,
+      type: 'bonus',
+      title,
+      message: 'This Signal Belongs Only To The Disposable Publication Proof Account.',
+      read: false,
+      is_read: false,
+    });
+    await page.goto('notifications', { waitUntil: 'domcontentloaded' });
+    const row = page.locator(`[data-notif-id="${first}"]`);
+    await expect(row).toBeVisible({ timeout: 30_000 });
+
+    console.log('[turn-off-proof] Turn Bonuses Off From The Row');
+    await row.getByRole('button', { name: 'Notification Options', exact: true }).click();
+    await page.getByRole('button', { name: /Don't Receive Bonuses Notifications/ }).click();
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText('Muted', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('ca-notif-muted-manager-trigger')).toBeVisible();
+    await expect.poll(bonusOff, { timeout: 15_000 }).toBe(false);
+
+    console.log('[turn-off-proof] The Next Bonuses Notification Is Stored Read');
+    await insertServiceRows(environment, 'notifications', {
+      id: second,
+      user_id: account.id,
+      type: 'bonus',
+      title: `${title} Second`,
+      message: 'This Signal Belongs Only To The Disposable Publication Proof Account.',
+    });
+    const stored = await readServiceRows<{
+      read: boolean;
+      is_read: boolean;
+      data: Record<string, unknown> | null;
+    }>(environment, 'notifications', new URLSearchParams({ id: `eq.${second}` }));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].read).toBe(true);
+    expect(stored[0].is_read).toBe(true);
+    expect(stored[0].data?.turned_off).toBe(true);
+    expect(stored[0].data?._push).toBe('turned_off');
+    expect(
+      await readServiceRows(
+        environment,
+        'push_outbox',
+        new URLSearchParams({ related_entity_id: `eq.${second}`, select: 'id' })
+      )
+    ).toHaveLength(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator(`[data-notif-id="${second}"]`)).toHaveCount(0);
+
+    console.log('[turn-off-proof] Turn Bonuses Back On');
+    await page.getByTestId('ca-notif-muted-manager-trigger').click();
+    await page
+      .locator('.ca-notif__mutedRow')
+      .filter({ hasText: 'Bonuses' })
+      .getByRole('button', { name: 'Turn On', exact: true })
+      .click();
+    await expect.poll(bonusOff, { timeout: 15_000 }).toBeNull();
+    served = await servedRelease(page);
+    if (served === selected)
+      await testInfo.attach('turn-off-live-proof', {
+        body: JSON.stringify({ clientSha: selected, hidden: true, storedRead: true, queued: 0 }),
+        contentType: 'application/json',
+      });
+  } finally {
+    console.log('[turn-off-proof] Remove The Reserved Signals And Switch');
+    if ((await bonusOff()) !== null) {
+      const rows = await readServiceRows<{ push_type_prefs: Record<string, unknown> }>(
+        environment,
+        'notification_preferences',
+        prefsQuery
+      );
+      const rest = { ...(rows[0]?.push_type_prefs ?? {}) };
+      delete rest.bonus;
+      await updateServiceRows(
+        environment,
+        'notification_preferences',
+        new URLSearchParams({ user_id: `eq.${account.id}` }),
+        { push_type_prefs: rest }
+      );
+    }
+    await deleteServiceRows(environment, 'notifications', mine);
+    expect(await readServiceRows(environment, 'notifications', mine)).toHaveLength(0);
+  }
+  await standDownIfReplaced(testInfo, 'turn-off proof', selected, served);
+});
+
 /** Exact published club lobby message proof: never opens a Club Message popup (Dan 2026-12-12). */
 test('published club entry never opens a club message popup for new or updated messages', async ({
   page,

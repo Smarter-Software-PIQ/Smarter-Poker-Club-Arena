@@ -46,6 +46,7 @@ vi.mock('react-router-dom', () => ({
   ),
   useParams: () => ({ clubId: routeState.clubId }),
   useSearchParams: () => [searchState.params, vi.fn()],
+  useNavigationType: () => 'PUSH',
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({
   useAuthUser: () => ({ user: authState.user, isHydrating: false }),

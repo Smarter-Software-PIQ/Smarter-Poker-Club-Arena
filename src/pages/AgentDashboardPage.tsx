@@ -39,6 +39,7 @@ import {
 } from '../hooks/usePreparedCashoutOperations';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { WalletService } from '../services/WalletService';
+import { readPromoGrantRight } from '../services/promoGrantRight';
 import { CreditService } from '../services/CreditService';
 import {
   prepareCreditReduction,
@@ -354,6 +355,27 @@ function AgentDashboardContent() {
   // handlers was replayed for a different member and amount, and the page
   // announced a grant nobody received.
   const promoOpIdsRef = useRef(new Map<string, string>());
+
+  /* WHO MAY GRANT, asked the way fn_promo_disburse answers it (2026-12-22): in
+     a union only the union owner, otherwise the club's owner or co-owner. The
+     form was shown to every admin, whom the server always refused. */
+  const [promoRight, setPromoRight] = useState<'checking' | 'owner' | 'refused' | 'unread'>(
+    'checking'
+  );
+  useEffect(() => {
+    if (tab !== 'promo' || !resolvedClubUuid || !user?.id) return;
+    let live = true;
+    setPromoRight('checking');
+    readPromoGrantRight(resolvedClubUuid, user.id, role)
+      .then((may) => live && setPromoRight(may ? 'owner' : 'refused'))
+      .catch((e) => {
+        reportError(e, 'AgentDashboardPage.promoRight');
+        if (live) setPromoRight('unread');
+      });
+    return () => {
+      live = false;
+    };
+  }, [tab, resolvedClubUuid, user?.id, role]);
 
   // Auto-clear success
   useEffect(() => {
@@ -1904,7 +1926,19 @@ function AgentDashboardContent() {
       )}
 
       {/* ══════ TAB: PROMO ══════ */}
-      {tab === 'promo' && isOwnerOrAdmin && (
+      {tab === 'promo' && isOwnerOrAdmin && promoRight !== 'owner' && (
+        <section className="arena-case arena-ops-case" aria-label="Grant Promo To Agent">
+          <h2 className="arena-section-title">Grant Promo Into A Player Wallet</h2>
+          <p className="arena-ops-copy" role="status">
+            {promoRight === 'refused'
+              ? 'Only The Owner Of This Promo Fund Can Grant From It.'
+              : promoRight === 'unread'
+                ? 'Promo Rights Could Not Be Checked. Refresh To Try Again.'
+                : 'Checking Promo Rights...'}
+          </p>
+        </section>
+      )}
+      {tab === 'promo' && isOwnerOrAdmin && promoRight === 'owner' && (
         <section className="arena-case arena-ops-case" aria-label="Grant Promo To Agent">
           {/* fn_promo_disburse lands a grant as ordinary chips in the member's
               Player Wallet, never in an agent's Promo Wallet. */}

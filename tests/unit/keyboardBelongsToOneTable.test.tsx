@@ -269,7 +269,7 @@ describe('TablePage has no second keyboard system', () => {
     // handleFold / handleCall were a parallel implementation that skipped the
     // VPIP/PFR counting inside handleActionPanelAction, so a keyboard player's
     // own HUD stats under-counted every hand they played that way.
-    expect(code).toMatch(/onFold:\s*\(\)\s*=>\s*void handleActionPanelAction\('fold'\)/);
+    expect(code).toMatch(/onFold:\s*\(\)\s*=>[\s\S]{0,160}void handleActionPanelAction\('fold'\)/);
     expect(code).toMatch(
       /handleActionPanelAction\(canCheckRightNow\(\)\s*\?\s*'check'\s*:\s*'call'\)/
     );

@@ -2047,15 +2047,26 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       />
     );
 
-  /* The way out of the popup. Drawn in EVERY state the shell can be in - a
+  /* The way out, on every mount. Drawn in EVERY state the shell can be in - a
      full screen popup that is still loading, or failed to load, with no
      visible way to leave it is a trap on a phone, where there is no Escape
      key and no backdrop left to tap. */
-  const closeButton = onClose ? (
+  /* On its own page the X is a step back to wherever the event was opened
+     from, or its club's lobby when a shared link opened it (Dan 2026-12-22:
+     "there is no way to close it out"). In a "+" tab, navigate(-1) is the
+     tab's own Back. */
+  const linkedClub = viewerLinkClub ?? tournament?.club_id;
+  const closeLobby =
+    onClose ??
+    (() => {
+      if (inLobbyTab || window.history.state?.idx > 0) navigate(-1);
+      else navigate(linkedClub ? `/clubs/${linkedClub}` : '/clubs', { replace: true });
+    });
+  const closeButton = (
     <button
       className="details-close"
       type="button"
-      onClick={onClose}
+      onClick={closeLobby}
       aria-label="Close Tournament Lobby"
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -2068,7 +2079,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         />
       </svg>
     </button>
-  ) : null;
+  );
 
   if (isLoading) {
     return (
