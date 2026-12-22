@@ -2,6 +2,7 @@
 group: Process Defects Found On The Way
 options: []
 guards: [server/src/services/supabase/theStoredPositionFollowsTheBlindsPosted.law.test.ts]
+kind: process
 ---
 
 ### The stored position was one seat wrong with a dead small blind (PLO lead-24 worker evfix25, 2026-12-22)
