@@ -97,6 +97,7 @@
 
 .bbjc.bbj-modal__amount--mini .bbjc__console.sc.sc--sd.sc--sd .sc__title {
   font-size: clamp(22px, 5cqw, 40px);
+  line-height: clamp(27px, 6.3cqw, 54px);
 }
 
 .bbjc .bbjc__console.sc.sc--sd.sc--sd .sc__close {
@@ -275,6 +276,14 @@
   border-radius: 0;
   background: var(--sd-panel);
   box-shadow: none;
+}
+
+/* Dan 2026-11-15: explanatory paragraphs never sit on a page, only behind the
+   "?". Figures, tables and state messages always stay visible. */
+.bbjc:not(.is-help)
+  .bbj-modal__rules
+  :is(.bbj-basic__rules, .bbj-basic__note, .bbj-qh__intro, .bbj-modal__fineprint) {
+  display: none;
 }
 
 .bbj-modal__rule-label {
@@ -472,6 +481,14 @@
   flex-basis: 32px;
 }
 
+.bbjc .bbj-hits__you,
+.bbjc .bbj-hits__mini,
+.bbjc .bbj-hits__tag {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-shadow: none;
+}
+
 .bbjc .bbj-hits__vs {
   color: #a4c2db;
   font-size: 11px;
@@ -488,6 +505,15 @@
 }
 
 @container (max-width: 620px) {
+  .bbjc .bbj-hits__name {
+    font-size: 14px;
+  }
+
+  .bbjc .bbj-hits__right > .bbj-hits__when {
+    max-width: 90px;
+    text-align: right;
+  }
+
   .bbjc .bbj-hits__hand--versus {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas: 'bad vs winner' 'board board board';

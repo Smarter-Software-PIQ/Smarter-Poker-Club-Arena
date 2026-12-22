@@ -117,6 +117,8 @@ export function BBJInfoModal({
 }: BBJInfoModalProps) {
   const [tab, setTab] = useState<Tab>('winner');
   const [tier, setTier] = useState<Tier>('main');
+  /** The rules paragraphs, shown only while the mast "?" is open. */
+  const [helpOpen, setHelpOpen] = useState(false);
   /** Non-null while the winners tab is drilled into one hand. */
   const [openHandPayoutId, setOpenHandPayoutId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +240,7 @@ export function BBJInfoModal({
     if (!isOpen) {
       setTab('winner');
       setTier('main');
+      setHelpOpen(false);
       setOpenHandPayoutId(null);
     }
   }, [isOpen]);
@@ -372,7 +375,7 @@ export function BBJInfoModal({
   return createPortal(
     <div className="bbj-modal__backdrop" onClick={onClose} role="presentation">
       <div
-        className={isMini ? 'bbjc bbj-modal__amount--mini' : 'bbjc'}
+        className={`bbjc${isMini ? ' bbj-modal__amount--mini' : ''}${helpOpen ? ' is-help' : ''}`}
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
@@ -633,7 +636,13 @@ export function BBJInfoModal({
           type="button"
           className="bbj-modal__help"
           aria-label="How The Bad Beat Jackpot Works"
+          aria-expanded={helpOpen}
           onClick={() => {
+            if (helpOpen && tab === 'basic') {
+              setHelpOpen(false);
+              return;
+            }
+            setHelpOpen(true);
             switchTab('basic');
             panelRef.current?.focus({ preventScroll: true });
           }}

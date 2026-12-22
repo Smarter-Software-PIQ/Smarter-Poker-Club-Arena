@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, it, expect, vi } from 'vitest';
@@ -80,6 +81,19 @@ it('moves focus with the jackpot tabs and opens the rules from the mast help', (
     'true'
   );
   expect(screen.getByText(/5,000 Diamonds/)).toBeTruthy();
+  const help = screen.getByRole('button', { name: 'How The Bad Beat Jackpot Works' });
+  expect(help).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('dialog')).toHaveClass('is-help');
+  fireEvent.click(help);
+  expect(help).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('dialog')).not.toHaveClass('is-help');
+});
+
+it('keeps explanatory paragraphs behind the mast help', () => {
+  const css = readFileSync('src/components/bbj/BBJInfoModal.css', 'utf8');
+  expect(css).toMatch(
+    /\.bbjc:not\(\.is-help\)\s+\.bbj-modal__rules\s+:is\(\.bbj-basic__rules, \.bbj-basic__note, \.bbj-qh__intro, \.bbj-modal__fineprint\)\s*\{\s*display: none;/
+  );
 });
 
 it('whole-Diamond feed refuses unknown/malformed money instead of printing zero', () => {

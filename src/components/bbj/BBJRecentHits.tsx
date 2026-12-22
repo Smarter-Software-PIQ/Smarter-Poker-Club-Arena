@@ -439,7 +439,7 @@ export function BBJRecentHits({
   if (settledKey === layoutKey && failed) {
     return (
       <div className="bbj-hits__empty" data-initial-layout="settled">
-        Couldn&rsquo;T Load Recent Jackpots. Try Again Shortly.
+        Could Not Load Recent Jackpots. Try Again Shortly.
       </div>
     );
   }
