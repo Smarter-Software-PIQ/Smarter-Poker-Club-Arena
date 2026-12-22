@@ -27,8 +27,6 @@ ALTER TABLE smarter_private.midway_referral_campaign
   ADD COLUMN updated_by uuid;
 ALTER TABLE smarter_private.midway_referral_receipts
   ADD COLUMN amount numeric NOT NULL DEFAULT 10 CHECK (amount > 0);
-CREATE INDEX midway_referral_receipts_inviter_idx ON smarter_private.midway_referral_receipts (inviter_id, paid_at);
-CREATE INDEX midway_referral_receipts_paid_idx ON smarter_private.midway_referral_receipts (paid_at);
 
 CREATE TABLE smarter_private.midway_referral_settings_log (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
