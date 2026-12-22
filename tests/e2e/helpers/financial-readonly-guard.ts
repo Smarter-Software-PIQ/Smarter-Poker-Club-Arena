@@ -104,6 +104,11 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   KINGS_DISPLAY_TOTALS_PATH,
   '/rest/v1/rpc/fn_get_club_entry_flags',
   '/rest/v1/rpc/get_club_players_playing',
+  // LightningPrimeTimeBanner on the same lobby fallback reads whether the
+  // Lightning Prime Time window is live. Both fn_lightning_prime_time_lobby and
+  // fn_lightning_prime_time_lobby_read are STABLE SECURITY DEFINER, SELECT-only,
+  // no DML (live pg_proc, 2026-12-22); fn_set_lightning_prime_time_alerts stays blocked.
+  '/rest/v1/rpc/fn_lightning_prime_time_lobby',
 ] as const);
 
 export type FinancialReadOnlyAction = 'allow' | 'ignore' | 'quarantine' | 'block';
