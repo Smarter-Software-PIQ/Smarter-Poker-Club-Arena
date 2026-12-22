@@ -220,22 +220,24 @@ function awaitEntryWithCallerSignal(
 
     callerSignal.addEventListener('abort', onAbort, { once: true });
 
-    void entry.promise.then(
-      (outcome) => {
-        callerSignal.removeEventListener('abort', onAbort);
-        if (settled) return;
-        settled = true;
-        entry.waiters = Math.max(0, entry.waiters - 1);
-        resolve(outcome);
-      },
-      (error: unknown) => {
-        callerSignal.removeEventListener('abort', onAbort);
-        if (settled) return;
-        settled = true;
-        entry.waiters = Math.max(0, entry.waiters - 1);
-        resolve({ kind: 'transport_error', error });
-      }
-    );
+    void entry.promise
+      .then(
+        (outcome) => {
+          callerSignal.removeEventListener('abort', onAbort);
+          if (settled) return;
+          settled = true;
+          entry.waiters = Math.max(0, entry.waiters - 1);
+          resolve(outcome);
+        },
+        (error: unknown) => {
+          callerSignal.removeEventListener('abort', onAbort);
+          if (settled) return;
+          settled = true;
+          entry.waiters = Math.max(0, entry.waiters - 1);
+          resolve({ kind: 'transport_error', error });
+        }
+      )
+      .catch(() => {});
   });
 }
 
