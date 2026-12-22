@@ -1,6 +1,7 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
+import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
 export { opponentRecordSizesBySeat };
 import {
@@ -581,6 +582,8 @@ export interface HorseDecisionWorkerDependencies {
   learnPersistedMemory?(request: ObserveCompletedHandRequest, owned: boolean): void;
   noteDecision(scope: string, ms: number): void;
   noteFeature(feature: string): void;
+  /** TESTS ONLY: the opponent-memory invariant throws on a fall inside one view or another player's view. */
+  opponentMemoryContinuityStrict?: boolean;
   now(): number;
   /**
    * SHADOW STAGE BREAKER (2026-11-23): this worker thread's own CPU time in ms (process.threadCpuUsage, the calling
@@ -1594,6 +1597,12 @@ export class HorseDecisionWorkerRuntime {
       frame: HorseDecisionReadFrame | null;
       snapshot: FastHorseDecisionRequest;
       observerReads?: HorseObserverReadReceipt | null;
+      /** RECORD ONLY (2026-12-22, membug25): the FAST look's opponent record sizes and observer view, read inside
+       * its own view, for the second look's decision record. The second look decides on this look's read frame, so
+       * these are what it had; reading HorseMind again where the second look builds its record reads the WORKER'S
+       * process mind, not the Horse's view (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). */
+      opponentRecords?: Array<[number, number]>;
+      observerView?: import('./observerReads.js').HorseObserverViewNote | null;
       /** SHADOW STAGE (2026-12-01): the option this decision handed to the stage and the fast answer it compares
        * against, so the second look can count when its answer moved off that answer (telemetry only). */
       staged?: StagedLook | null;
@@ -1838,6 +1847,13 @@ export class HorseDecisionWorkerRuntime {
    * only while the switch says `on` for it or for preflopRaiseReadsTheFloorRecordWindowed (which reads the same floor's
    * pfr window; BARS-B2 R1). Read from the states applyProcessSwitches has just refreshed (no second read).
    */
+  /** THE RUNTIME INVARIANT OF A HORSE'S OPPONENT MEMORY (opponentMemoryContinuity.ts): count only, never a decision. */
+  private memoryContinuityCheck: OpponentMemoryContinuity | null = null;
+  private get memoryContinuity(): OpponentMemoryContinuity {
+    return (this.memoryContinuityCheck ??= new OpponentMemoryContinuity(
+      this.deps.opponentMemoryContinuityStrict === true
+    ));
+  }
   private applyEntryReadFloorArming(): void {
     const states = this.optionSwitch.current();
     (this.deps.entryReadFloorArming ?? liveEntryReadFloorArming).set(entryReadFloorArmedBy(states));
@@ -4494,6 +4510,8 @@ export class HorseDecisionWorkerRuntime {
         frame: ambiguous ? null : readFrame,
         snapshot: request,
         observerReads: this.observerReads.receipt(request),
+        opponentRecords: opponentRecordSizesBySeat(request),
+        observerView: this.observerReads.viewNote(request),
         staged: stagedLook,
       });
       const computeMs = Math.max(0, this.deps.now() - startedAt);
@@ -4574,12 +4592,31 @@ export class HorseDecisionWorkerRuntime {
       // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): the deciding route and the EVs the
       // engine priced, read from the final decision and this decision's scope. Pure and total; never changes the reply's
       // decision. Evidence only.
+      // THE RUNTIME INVARIANT OF A HORSE'S OPPONENT MEMORY (2026-12-22): after the decision is final, from the counts
+      // and the view the record carries. Counted (noteFeature); in a strict test a fall inside one view or another
+      // player's view throws. Never read to decide.
+      const opponentRecords = opponentRecordSizesBySeat(request);
+      const observerView = this.observerReads.viewNote(request);
+      const memoryFindings = this.memoryContinuity.check(
+        request,
+        opponentRecords,
+        observerView,
+        this.observerReads.receipt(request)?.context?.observerId ?? null
+      );
+      if (memoryFindings.includes('observer_memory_fell_new_view'))
+        this.deps.noteFeature('observer_memory_fell_new_view');
+      if (memoryFindings.includes('observer_memory_fell_in_view'))
+        this.deps.noteFeature('observer_memory_fell_in_view');
+      if (memoryFindings.includes('observer_memory_not_own_view'))
+        this.deps.noteFeature('observer_memory_not_own_view');
       const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),
         evSites: decisionEvSitesSoFar(),
         // WHAT THE DECISION HAD (2026-12-18): record only, read after the decision is final.
-        opponentRecords: opponentRecordSizesBySeat(request),
+        opponentRecords,
+        // WHICH VIEW IT READ (2026-12-22): record only.
+        observerView,
         governorScale,
         computeMs,
       });
@@ -6171,8 +6208,12 @@ export class HorseDecisionWorkerRuntime {
         ruleReceipts: secondLook.ruleReceipts,
         tournamentNote: secondLook.tournamentNote ?? null,
         evSites: secondLook.evSites,
-        // WHAT THE DECISION HAD (2026-12-18): record only.
-        opponentRecords: opponentRecordSizesBySeat(request),
+        // WHAT THE DECISION HAD (2026-12-18): record only. The second look decided on the FAST look's read frame,
+        // so its record carries the sizes and the view that look read inside its own view (2026-12-22, membug25).
+        // Never HorseMind here: outside a view it is the worker's process mind (147,000-231,000 hands of a Horse
+        // were stored on 710 decisions Dec 20-22).
+        opponentRecords: retained.opponentRecords,
+        observerView: retained.observerView,
       });
       this.send({
         type: 'DEEP_RESULT',

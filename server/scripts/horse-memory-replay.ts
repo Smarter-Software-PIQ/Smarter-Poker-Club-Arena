@@ -173,10 +173,23 @@ const memoryArm = replayMemoryArmFor({
 });
 if (args.includes('--observer-memory') && memoryArm !== 'per-horse')
   throw new Error('--observer-memory needs --history and refuses --pooled-memory');
+// --observer-view-key exact|table-size|one (MEASUREMENT ONLY, membug25 2026-12-22): how the per-Horse view is keyed.
+// `exact` (the default) is the live worker's key. The others are views no live Horse holds; they measure what the exact
+// key costs (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md) and the run's stderr says so.
+const observerViewKey = opt('observer-view-key') ?? 'exact';
+if (observerViewKey !== 'exact' && observerViewKey !== 'table-size' && observerViewKey !== 'one')
+  throw new Error('--observer-view-key is exact, table-size or one');
+if (observerViewKey !== 'exact' && memoryArm !== 'per-horse')
+  throw new Error('--observer-view-key needs the per-Horse memory');
 if (memoryArm === 'per-horse')
   observer = new ReplayObserverMemory(historyHands, {
     boots: engineBootInstantsOf(JSON.parse(readFileSync(observerBootsFile!, 'utf8'))),
+    viewKey: observerViewKey,
   });
+if (observerViewKey !== 'exact')
+  console.error(
+    `MEASUREMENT RUN: observer views keyed "${observerViewKey}"; no live Horse holds this memory, and this output is not a grade`
+  );
 console.error(replayMemoryArmStatement(memoryArm));
 let betRead: AsOfBetRead | null = null;
 const bd = opt('betread');

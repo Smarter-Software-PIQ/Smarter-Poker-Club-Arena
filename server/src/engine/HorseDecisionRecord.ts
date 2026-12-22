@@ -183,11 +183,67 @@ export interface HorseDecisionRecordCore {
    *   gs: the equity load governor's scale the decision ran at, kept only when under 1 (a smaller Monte Carlo sample).
    *   sk: 1 when the acted decision took longer than the option shadow stage's acted budget, so every staged
    *       shadow evaluation of this decision was skipped for budget.
+   *   om: WHICH MEMORY VIEW THE DECISION READ (2026-12-22, PLO lead-24 worker membug25; HorseDecisionRecordView). A
+   *       Horse's `or` counts fell inside one boot on 45% of decisions Dec 20-22 and the record could not say why
+   *       (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md). Read by
+   *       scripts/ops/horse-opponent-memory-continuity.mjs: one view per Horse per hand, and a count that falls
+   *       inside one view is a defect.
    */
   readonly or?: ReadonlyArray<readonly [number, number]>;
   readonly cs?: readonly string[];
   readonly gs?: number;
   readonly sk?: 1;
+  readonly om?: HorseDecisionRecordView;
+}
+
+/**
+ * RECORD ONLY: the observer view a decision ran in (horseDecision/observerReads.ts HorseObserverViewNote).
+ *   v: the view's serial on the deciding worker since its boot (0 = no resident view: an empty one)
+ *   d: why, one of HORSE_DECISION_RECORD_VIEW_DISPOSITIONS' codes
+ *   n: the view's dealt count (0 = none)
+ *   h: own public history window hands loaded into the view (-1 none, -2 still pending)
+ */
+export interface HorseDecisionRecordView {
+  readonly v: number;
+  readonly d: string;
+  readonly n: number;
+  readonly h: number;
+}
+/** The stored code of each observer read disposition (observerReads.ts HorseObserverReadReceipt.disposition). */
+export const HORSE_DECISION_RECORD_VIEW_DISPOSITIONS: Readonly<Record<string, string>> =
+  Object.freeze({
+    independent: 'i',
+    pooled_public: 'p',
+    unknown_context: 'uc',
+    unknown_hand: 'uh',
+    cutoff_unavailable: 'cu',
+    capacity_reset: 'cr',
+    history_unavailable: 'hu',
+  });
+const VIEW_CODES = new Set(Object.values(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS));
+export const HORSE_DECISION_RECORD_VIEW_SERIAL_MAX = 1_000_000_000;
+/** The observer view as the record may hold it; a worker's note (long disposition) or a stored one (code). */
+export function cleanHorseDecisionRecordView(value: unknown): HorseDecisionRecordView | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const x = value as Record<string, unknown>;
+  const d =
+    typeof x.d !== 'string'
+      ? undefined
+      : VIEW_CODES.has(x.d)
+        ? x.d
+        : Object.hasOwn(HORSE_DECISION_RECORD_VIEW_DISPOSITIONS, x.d)
+          ? HORSE_DECISION_RECORD_VIEW_DISPOSITIONS[x.d]
+          : undefined;
+  const int = (n: unknown, lo: number, hi: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
+  if (
+    d === undefined ||
+    !int(x.v, 0, HORSE_DECISION_RECORD_VIEW_SERIAL_MAX) ||
+    !int(x.n, 0, 10) ||
+    !int(x.h, -2, 4096)
+  )
+    return undefined;
+  return { v: x.v, d, n: x.n, h: x.h };
 }
 
 /** One stored record (one element of ca_horse_decision_records.decisions). */
@@ -219,6 +275,8 @@ export interface HorseDecisionRecordEntry {
   readonly cs?: readonly string[];
   readonly gs?: number;
   readonly sk?: 1;
+  /** WHICH MEMORY VIEW THE DECISION READ (2026-12-22), record only: see HorseDecisionRecordCore. */
+  readonly om?: HorseDecisionRecordView;
   /** the decision-worker shard that decided (lane.ts routes a table to one shard); added by the table engine */
   readonly w?: number;
   /**
@@ -593,6 +651,8 @@ export function buildHorseDecisionRecordCore(
     evSites?: readonly DecisionEvSite[] | null;
     /** RECORD ONLY: [seat, hands] of each live opponent in the deciding worker's memory, read after the decision */
     opponentRecords?: unknown;
+    /** RECORD ONLY: the observer view the decision ran in (observerReads.ts viewNote) */
+    observerView?: unknown;
     /** RECORD ONLY: the equity load governor's scale this decision ran at */
     governorScale?: unknown;
     /** RECORD ONLY: the acted decision's compute time, ms */
@@ -690,6 +750,7 @@ export function buildHorseDecisionRecordCore(
       if (entry !== null) ev.push(entry);
     }
     const or = cleanOpponentRecords(scope.opponentRecords);
+    const om = cleanHorseDecisionRecordView(scope.observerView);
     const cs = budgetStopsOf(d);
     const gs = cleanGovernorScale(scope.governorScale);
     const sk =
@@ -704,6 +765,7 @@ export function buildHorseDecisionRecordCore(
       ...(cs ? { cs } : {}),
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
+      ...(om ? { om } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
@@ -902,6 +964,7 @@ export function horseDecisionRecordEntry(
     const cs = cleanBudgetStops(c?.cs);
     const gs = cleanGovernorScale(c?.gs);
     const sk = c?.sk === 1;
+    const om = cleanHorseDecisionRecordView(c?.om);
     const w =
       typeof node.workerShard === 'number' &&
       Number.isInteger(node.workerShard) &&
@@ -925,6 +988,7 @@ export function horseDecisionRecordEntry(
       ...(cs ? { cs } : {}),
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
+      ...(om ? { om } : {}),
       ...(w !== undefined ? { w } : {}),
       ...(ov ? { ov } : {}),
     };
@@ -1052,6 +1116,7 @@ const ENTRY_FIELD_INPUTS: {
   cs: toCore('cs'),
   gs: toCore('gs'),
   sk: toCore('sk'),
+  om: toCore('om'),
   w: (v, into) => {
     into.node.workerShard = v;
   },
@@ -1088,6 +1153,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   cs: 'when_it_applies',
   gs: 'when_it_applies',
   sk: 'when_it_applies',
+  om: 'when_it_applies',
   w: 'always',
   ov: 'when_it_applies',
 });

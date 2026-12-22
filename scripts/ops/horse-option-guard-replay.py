@@ -226,7 +226,7 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om') if k in d}
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -417,11 +417,21 @@ def draw_gap(kinds, recorded):
     return live, sum(c * (c - 1) for c in cls.values()) / (n * (n - 1))
 
 
+# A LIVE RECORD THAT IS NOT THE HORSE'S VIEW (membug25, 2026-12-22). Until the release that carries this fix the second
+# look stored the worker's process mind in `or` (up to 231,000 hands of a Horse; 710 of 1,291,809 decisions Dec 20-22),
+# not the view its decision read. No observer view can hold this many hands of one opponent inside a boot (it starts
+# from a 64-hand window), so such a record says nothing about the replay's memory: it gets its own label and is never
+# counted as "differs from live" (docs/horse-root-causes.d/a-horses-opponent-count-falls-inside-a-boot.md).
+OR_NOT_A_VIEW_HANDS = 5000
+OR_NOT_A_VIEW_LABEL = "opponent record (or): LIVE RECORD IS NOT THE HORSE'S VIEW (a count of 5,000 or more: the worker's process mind)"
+
+
 def node_inputs(r, floored):
     """what is known about the node's inputs against the live record: the labels the self-check splits the excess by."""
     rec_or = (r.get('inputs') or {}).get('recordedOr')
     rep_or = (r.get('inputs') or {}).get('or')
     if rec_or is None: o = 'opponent record (or): no live record'
+    elif any(isinstance(p, (list, tuple)) and len(p) == 2 and isinstance(p[1], (int, float)) and p[1] >= OR_NOT_A_VIEW_HANDS for p in rec_or): o = OR_NOT_A_VIEW_LABEL
     else: o = 'opponent record (or): ' + ('as live' if sorted(map(tuple, rec_or)) == sorted(map(tuple, rep_or or [])) else 'differs from live')
     hud = r.get('liveHud')
     if hud is None: h = 'HUD packet: no live record'
@@ -869,6 +879,10 @@ def selftest():
         return {'hand': f'h{i}', 'ord': 2, 'street': 'river', 'recorded': rec, 'arms': {'on': {'kinds': kinds}},
                 'liveHud': hud, 'inputs': {'or': [[1, 4]], 'recordedOr': [[1, 4]]}, 'ownVpip': 'none_recorded'}
     fam = lambda r: 'plo'; nofloor = lambda r: False
+    # a live record that carried the worker's process mind (membug25): its own label, never "differs from live"
+    big = mkrow(1, {'check': 3}, 'check', False); big['inputs'] = {'or': [[1, 4]], 'recordedOr': [[1, 163549], [2, 78]]}
+    assert node_inputs(big, False)[0] == OR_NOT_A_VIEW_LABEL, node_inputs(big, False)
+    assert node_inputs(mkrow(2, {'check': 3}, 'check', False), False)[0] == 'opponent record (or): as live'
     # a random 50/50 node the live Horse drew either way: no excess, PASS
     ok = [mkrow(i, {'check': 2, 'raise': 1} if i % 2 else {'check': 1, 'raise': 2}, 'check' if i % 3 else 'bet', False) for i in range(200)]
     sc = self_check(ok, 'on', {'plo river'}, nofloor, fam); assert sc['status'] == 'PASS', sc['cells']

@@ -737,7 +737,7 @@ export function replayJob(
     /** which opponent memory every decision read (ReplayMemoryArm.ts); a verdict copies it */
     memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
-    observer: 'none' | { window: number; views: number; rebuilds: number };
+    observer: 'none' | { window: number; views: number; rebuilds: number; viewKey?: string };
     /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
      *  counters and every engine boot's seed report */
     styleEvidence?: {
@@ -1061,6 +1061,10 @@ export function replayJob(
             window: opts.memory.observer.window,
             views: opts.memory.observer.views,
             rebuilds: opts.memory.observer.rebuilds,
+            // measurement runs only (ReplayObserverViewKey): absent = the live worker's exact key
+            ...(opts.memory.observer.viewKey !== 'exact'
+              ? { viewKey: opts.memory.observer.viewKey }
+              : {}),
           }
         : 'none',
       ...(opts.memory.styleEvidence
