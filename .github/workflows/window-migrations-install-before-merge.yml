@@ -338,6 +338,20 @@ jobs:
       - name: Restore production's schema into a throwaway database
         if: needs.scope.outputs.rehearse == 'true'
         run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" window-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
+      # What the PL/pgSQL bodies that read a table this pull request changes
+      # already got wrong BEFORE the queue installs, so the check after it
+      # charges the pull request only with what its column change broke
+      # (2026-12-22: the diamond journal's column swap left the gift guard
+      # calling a cap that no longer resolved, and nothing here looked).
+      - name: Take plpgsql_check's baseline of the tables this pull request changes
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          BASELINE_OUT: ${{ runner.temp }}/plpgsql-baseline.txt
+        run: bash scripts/ci/plpgsql-check-changed.sh
       - name: Install the queue in the installer's order
         if: needs.scope.outputs.rehearse == 'true'
         env:
@@ -353,13 +367,16 @@ jobs:
         run: bash scripts/ci/rehearse-window-queue.sh
       # Every PL/pgSQL function the pull request's migrations define, checked
       # statically against the copy it just installed into (incident d2d79c4f:
-      # a body that installs is not a body that runs).
-      - name: plpgsql_check passes every function this pull request defines
+      # a body that installs is not a body that runs), and every body that reads
+      # a table whose columns they change (2026-12-22, diamond gifts).
+      - name: plpgsql_check passes every function this pull request defines or whose table it changes
         if: needs.scope.outputs.rehearse == 'true'
         env:
           REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
           MIG_DIR: ${{ runner.temp }}/mig
           CHANGED: ${{ runner.temp }}/in/changed.txt
+          # Findings the bodies of a changed table already had before the install.
+          BASELINE: ${{ runner.temp }}/plpgsql-baseline.txt
           # Production's own installed versions: a file production already holds
           # is never applied again and defines nothing new (#12438).
           INSTALLED: ${{ runner.temp }}/in/installed.txt
