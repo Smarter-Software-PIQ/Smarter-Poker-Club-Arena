@@ -164,7 +164,7 @@ describe('a Horse never decides on fewer hands of an opponent than it has held',
     // a player the Horse was never dealt in with is not in his memory
     expect(a.read(horse, ['someone-else'], 'nlh').get('someone-else')).toEqual({
       held: 0,
-      row: null,
+      counters: null,
     });
   });
 
@@ -196,7 +196,9 @@ describe('a Horse never decides on fewer hands of an opponent than it has held',
     ];
     spots.forEach((spot, i) => memory.learn(completed(i + 1, spot)));
     const holdem = memory.read(horse, [villain], 'nlh').get(villain)!;
-    expect(holdem).toMatchObject({ held: 3, row: { hands: 3, vpip: 3, pfr: 3 } });
+    expect(holdem.held).toBe(3);
+    // hands, vpip, pfr: three hands, a raise in each
+    expect([...holdem.counters!.slice(0, 3)]).toEqual([3, 3, 3]);
     expect(memory.read(horse, [villain], 'plo6').get(villain)!.held).toBe(2);
     // seat 6 was dealt into one Hold'em hand with the opponent
     expect(memory.read(seats[5]!.user_id, [villain], 'nlh').get(villain)!.held).toBe(1);
@@ -262,6 +264,10 @@ describe('a Horse never decides on fewer hands of an opponent than it has held',
         for (const s of spots) oopAsk(s.spec as never, OFF, [], s.seed);
       },
       { warmupRounds: 3, rounds: 9 }
+    );
+    console.info(
+      `[one memory] adds ${((1000 * work.subjectMs) / spots.length).toFixed(0)} us to a decision of ` +
+        `${((1000 * work.referenceMs) / spots.length).toFixed(0)} us, ratio ${(1 + work.ratio).toFixed(3)} (limit 1.10)`
     );
     expect(1 + work.ratio).toBeLessThan(1.1);
     // the decision itself reads the option only for its receipts: with no memory laid it answers alike on and off

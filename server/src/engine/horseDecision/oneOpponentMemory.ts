@@ -96,8 +96,8 @@ export function oneMemoryFamilyOf(variant: string | null | undefined): OneMemory
 export interface OneMemoryRead {
   /** hands of the opponent the Horse has seen in the card family: the record's `or` */
   readonly held: number;
-  /** the counters the decision reads; null when the Horse has never seen him act */
-  readonly row: Readonly<Record<OneMemoryField, number>> | null;
+  /** the counters the decision reads, in ONE_MEMORY_FIELDS order; null when the Horse has never seen him act. Read only. */
+  readonly counters: Float64Array | null;
 }
 
 interface FiledHand {
@@ -263,18 +263,26 @@ export class HorseOneOpponentMemory {
     for (const id of opponents) {
       if (id === horseId || out.has(id)) continue;
       const c = memory.get(id);
-      out.set(id, {
-        held: c?.[0] ?? 0,
-        row: c
-          ? (Object.fromEntries(ONE_MEMORY_FIELDS.map((f, i) => [f, c[i]!])) as Record<
-              OneMemoryField,
-              number
-            >)
-          : null,
-      });
+      out.set(id, { held: c?.[0] ?? 0, counters: c ?? null });
     }
     return out;
   }
+}
+
+/** A detached copy of one counter row: flat numbers copied, a nested part (a window, a recency block) cloned. */
+function copyRow<V>(row: V): V {
+  const out = { ...row } as Record<string, unknown>;
+  for (const k in out)
+    if (typeof out[k] === 'object' && out[k] !== null) out[k] = structuredClone(out[k]);
+  return out as V;
+}
+/** A detached copy of one opponent's row (its two nested parts by name) carrying the one memory's counters. */
+function laidRow(view: OpponentStats | undefined, counters: Float64Array): OpponentStats {
+  const out: OpponentStats = view ? { ...view } : freshStats();
+  if (out.riverHu) out.riverHu = structuredClone(out.riverHu);
+  if (out.sourceWindow) out.sourceWindow = { ...out.sourceWindow };
+  for (let i = 0; i < W; i++) out[ONE_MEMORY_FIELDS[i]!] = counters[i]!;
+  return out;
 }
 
 /**
@@ -293,16 +301,24 @@ export function layOneMemory(
   const isSeated = (key: string): boolean => ids.has(key.slice(key.lastIndexOf('|') + 1));
   const copy = <V>(map: ReadonlyMap<string, V> | undefined): Map<string, V> => {
     const out = new Map<string, V>();
-    for (const [k, v] of map ?? []) if (isSeated(k)) out.set(k, structuredClone(v));
+    for (const [k, v] of map ?? []) if (isSeated(k)) out.set(k, copyRow(v));
     return out;
   };
-  const stats = copy(state.stats);
-  const scoped = copy(state.scoped);
-  for (const [id, { row }] of reads) {
-    if (!row) continue;
-    stats.set(id, { ...(stats.get(id) ?? freshStats()), ...row });
+  // every seated player's rows are rebuilt from his memory; one the Horse has never seen act keeps the view's own copy
+  const stats = new Map<string, OpponentStats>();
+  const scoped = new Map<string, OpponentStats>();
+  for (const id of ids) {
+    const counters = reads.get(id)?.counters;
     const key = `${scope}|${id}`;
-    scoped.set(key, { ...(scoped.get(key) ?? freshStats()), ...row });
+    const own = state.stats.get(id);
+    const ownScoped = state.scoped.get(key);
+    if (counters) {
+      stats.set(id, laidRow(own, counters));
+      scoped.set(key, laidRow(ownScoped, counters));
+    } else {
+      if (own) stats.set(id, copyRow(own));
+      if (ownScoped) scoped.set(key, copyRow(ownScoped));
+    }
   }
   return {
     ...state,
