@@ -66,7 +66,9 @@ export class LightningConsecutiveTimeouts {
     private readonly getHandler: () => LightningTimeoutSitOutHandler | null = () => globalHandler
   ) {}
 
-  /** Record a voluntary action on this pool sitting; resets the timeout streak. */
+  /** Record a voluntary action on this pool sitting; resets the timeout streak
+   *  and invalidates any in-flight async sit-out ask so a late callback cannot
+   *  mark the player satOut after they resumed acting. */
   recordVoluntaryAction(poolSessionId: string | null | undefined): void {
     if (!poolSessionId) return;
     const existing = this.sessions.get(poolSessionId);
@@ -74,6 +76,8 @@ export class LightningConsecutiveTimeouts {
     existing.consecutiveTimeouts = 0;
     existing.satOut = false;
     existing.cooldownUntilMs = null;
+    existing.askedAtMs = null;
+    existing.askToken = ++this.nextToken;
   }
 
   /**

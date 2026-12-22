@@ -196,12 +196,12 @@ const engineWs = new EngineWebSocketServer({
   // milliseconds; before this the engine waited up to 30s for the HTTP
   // heartbeat to go stale, burning a full action clock on a player who was
   // already gone (and giving reconnects a laggy, frozen-feeling re-entry).
-  onConnect: (tableId, userId, platform) => {
+  onConnect: (tableId, userId, platform, meta) => {
     // Socket admission proves transport life; foreground app presence clears explicit absence.
     gameServer.getTableEngine(tableId)?.heartbeat(userId, { transportOnly: true });
-    // Lightning Phase 8: the device class rides along for the matcher's
-    // per-platform Cluster limit (only a Lightning room records it).
-    gameServer.lightningRooms.connect(tableId, userId, platform ?? null);
+    // Lightning Phase 8: the device class and transport identity metadata ride
+    // along for per-platform limits and player-agnostic anti-collusion telemetry.
+    gameServer.lightningRooms.connect(tableId, userId, platform ?? null, meta);
   },
   // A PONG or RESYNC refreshes ordinary transport presence, never strikes.
   // Explicit app absence is cleared only by a foreground app heartbeat.

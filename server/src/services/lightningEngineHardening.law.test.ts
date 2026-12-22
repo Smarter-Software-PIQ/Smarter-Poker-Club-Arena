@@ -261,7 +261,9 @@ describe('4. Connected-AFK consecutive timeout auto-sit-out', () => {
         now: () => 9_999,
       })
     ).toBe('sat_out');
-    expect(sitOut).toHaveBeenCalledWith('user-afk', true);
+    expect(sitOut).toHaveBeenCalledWith('user-afk', true, {
+      completedLightningOccupancyId: 'occ-1',
+    });
     expect(emitted).toHaveLength(1);
   });
 
