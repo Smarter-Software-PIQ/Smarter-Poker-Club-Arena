@@ -26,6 +26,14 @@ import { nativePlatform } from '../appBase';
 import { diamondProductId, vipProductId } from '../iapProducts';
 
 let configuredFor: string | null = null;
+let configuringFor: string | null = null;
+let configuringPromise: Promise<boolean> | null = null;
+
+export function __resetPurchasesForTest(): void {
+  configuredFor = null;
+  configuringFor = null;
+  configuringPromise = null;
+}
 
 async function sdk() {
   const { Purchases, LOG_LEVEL, PRODUCT_CATEGORY } =
@@ -46,18 +54,38 @@ export function storeKeyForThisPlatform(): string | undefined {
 
 /** Configure once per user. The Supabase user id is the RevenueCat app user id (the webhook needs it). */
 export async function configurePurchases(userId: string): Promise<boolean> {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId) return false;
   const key = storeKeyForThisPlatform();
   if (!key) return false;
-  const { Purchases, LOG_LEVEL } = await sdk();
-  if (configuredFor === userId) return true;
-  if (configuredFor === null) {
-    await Purchases.setLogLevel({ level: import.meta.env.DEV ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN });
-    await Purchases.configure({ apiKey: key, appUserID: userId });
-  } else {
-    await Purchases.logIn({ appUserID: userId });
+  if (configuredFor === cleanUserId) return true;
+  if (configuringPromise && configuringFor === cleanUserId) {
+    return configuringPromise;
   }
-  configuredFor = userId;
-  return true;
+  const run = (async () => {
+    const { Purchases, LOG_LEVEL } = await sdk();
+    if (configuredFor === cleanUserId) return true;
+    if (configuredFor === null) {
+      await Purchases.setLogLevel({
+        level: import.meta.env.DEV ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN,
+      });
+      await Purchases.configure({ apiKey: key, appUserID: cleanUserId });
+    } else {
+      await Purchases.logIn({ appUserID: cleanUserId });
+    }
+    configuredFor = cleanUserId;
+    return true;
+  })();
+  configuringFor = cleanUserId;
+  configuringPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (configuringPromise === run) {
+      configuringPromise = null;
+      configuringFor = null;
+    }
+  }
 }
 
 export type NativePurchaseRequest =
@@ -118,7 +146,13 @@ export async function restoreNativePurchases(
 }
 
 /** The stores' own subscription management screen (App Store requirement). */
-export async function openNativeSubscriptionManagement(): Promise<void> {
+export async function openNativeSubscriptionManagement(userId?: string): Promise<void> {
+  if (userId) {
+    const configured = await configurePurchases(userId);
+    if (!configured) throw new Error('store_not_configured');
+  } else if (configuredFor === null) {
+    throw new Error('purchases_not_configured');
+  }
   const { Purchases } = await sdk();
   const info = await Purchases.getCustomerInfo();
   const url = info.customerInfo.managementURL;

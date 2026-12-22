@@ -53,3 +53,10 @@ Exploit probes, this option alone, re-run with the mirror (`plo-lead7-01TLQer8/p
 
 - Replay: fixed 2; newlyWrong 0; changed 2; unchanged 867; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm RR vs off; replayed 869 of 869
 - Replay: fixed 10; newlyWrong 0; changed 12; unchanged 2685; unjudged 2; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm RR vs off; replayed 2697 of 2697
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: a memory built from each opponent's own public hands.
+- Finding: **NOTHING TO RESTATE**. It changed no decision in the window under any memory: omahaRiverBluffIsPricedOnPeopleFolds acts first (docs/horse-option-preemption.json).

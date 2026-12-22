@@ -262,7 +262,7 @@ export default function MembershipTab({
       activeOwnerRef.current.clubId === clubId;
     try {
       const { openNativeSubscriptionManagement } = await nativePurchases();
-      await openNativeSubscriptionManagement();
+      await openNativeSubscriptionManagement(userId);
     } catch {
       if (attemptIsCurrent()) toast.error('Could Not Open Subscription Settings.');
     } finally {

@@ -109,13 +109,16 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
         pauseOwners: ['final_table_deal'],
       })
     ).toMatchObject({ kind: 'final_table_deal' });
+    // The solo `awaiting_balance` banner and the `tournament_move` banner were
+    // removed by owner ruling on 2026-12-22: a seat move is never announced as
+    // a wait (tests/a-seat-move-is-never-announced-as-a-wait.law.test.ts).
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
         isHandInProgress: false,
-        awaitingBalance: true,
+        pauseOwners: ['tournament_move'],
       })
-    ).toMatchObject({ kind: 'awaiting_balance' });
+    ).toBeNull();
 
     const hud = read('src/components/tournament/TournamentHUD.tsx');
     expect(hud).toContain('handForHand?: boolean | null;');
@@ -125,12 +128,10 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
 
     const tp = read('src/pages/TablePage.tsx');
     expect(tp).toContain('resolveHandForHandState(');
-    expect(tp).toContain('isAwaitingTournamentBalance({');
     expect(tp).toContain('maintenanceBreak.active');
     expect(tp).toContain('addOnPeriod.active');
     expect(tp).toContain('addOnBreakNotice');
     expect(tp).toContain('breakActive,');
-    expect(tp).toContain('awaitingBalance,');
 
     const infoPanel = read('src/components/tournament/TournamentInfoPanel.tsx');
     expect(infoPanel).toContain('owner.controller.signal');

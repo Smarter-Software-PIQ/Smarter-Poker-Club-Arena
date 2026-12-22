@@ -15,13 +15,15 @@
  *   E  the replay's `or` is read by the live worker's own reader (opponentRecordSizesBySeat, one function for both)
  *   F  the replay installs the lifetime-HUD rule providers the worker installs (installOmahaTurn4bHudProviders): without
  *      them every lifetime record a river opening reads was null even with the as-of packet
+ *   G  the replay decides with the decision options the published runtime settings set (replayaudit24): without them an
+ *      option confined to one game acted in both, and the replay played PLO4 flops and PLO5 rivers no live Horse played
  */
 import { describe, expect, it } from 'vitest';
 import { HorseMind } from '../engine/HorseMind.js';
 import { opponentRecordSizesBySeat } from '../engine/horseDecision/opponentRecordSizes.js';
 import { opponentRecordSizesBySeat as workerReader } from '../engine/horseDecision/workerRuntime.js';
 import { AsOfOpponentMemory, type HistoryHand } from './ReplayOpponentMemory.js';
-import { replayJob } from './MemoryOnRealNodeReplay.js';
+import { replayJob, replayRuntimeSettingOpts } from './MemoryOnRealNodeReplay.js';
 import {
   OWN_PUBLIC_HISTORY_WINDOW_HANDS,
   ReplayObserverMemory,
@@ -239,5 +241,31 @@ describe('the replay reads what the deciding Horse held', () => {
     });
     expect(HorseMind.omahaLifetimeStreetRecordProviderIsSet()).toBe(true);
     HorseMind.setOmahaLifetimeStreetRecordProvider(null);
+  });
+
+  it('G: the published settings confine an option to its game, and the output says which settings it ran with', () => {
+    const values = {
+      'horse.omahaGameScope.omahaFlopRaiseIsPriced': 5,
+      'horse.omahaGameScope.omahaRiverBetPriorReadsHisFrequency': 4,
+      'horse.omahaGameScope.omahaFlopPressureCapIsPriced': 0,
+      'horse.vpipFloorTenHandWindowGame.plo5': 1,
+    };
+    expect(replayRuntimeSettingOpts(values)).toEqual({
+      omahaOptionGameScope: {
+        omahaFlopRaiseIsPriced: 5,
+        omahaRiverBetPriorReadsHisFrequency: 4,
+      },
+      vpipFloorLimpOnlyTenHandWindowGames: ['plo5'],
+    });
+    expect(replayRuntimeSettingOpts(null)).toEqual({});
+    const run = (runtimeSettings: Record<string, number> | null) =>
+      replayJob({ hands: [] }, [], {
+        seeds: [1],
+        memory: { history: null, betRead: null, allowMemoryOff: true },
+        onLine: () => undefined,
+        runtimeSettings,
+      }).meta;
+    expect(run(values).runtimeSettings).toBe('published');
+    expect(run(null)).toMatchObject({ runtimeSettings: 'compiled', memoryArm: 'off' });
   });
 });

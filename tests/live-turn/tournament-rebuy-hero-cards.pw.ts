@@ -972,8 +972,18 @@ for (const order of ['start first', 'snapshot first', 'cards first'] as const) {
       expect(early.filter((f) => f.hand.length)).toEqual([]);
       expect(early.filter((f) => f.act)).toEqual([]);
       expect(Math.max(...early.map((f) => f.ghost)), 'dealt cards stay ghostly').toBeLessThan(0.4);
-      const after = frames.slice(last + 1);
-      expect(after.some((f) => f.hand.length === 2 && f.act)).toBe(true);
+      // The locators above can see the buttons before the recorder's next frame does.
+      await expect
+        .poll(() =>
+          page.evaluate(
+            (from) =>
+              (window as any).dealFrames
+                .slice(from)
+                .some((f: { hand: string[]; act: boolean }) => f.hand.length === 2 && f.act),
+            last + 1
+          )
+        )
+        .toBe(true);
     } finally {
       engine.dispose();
     }

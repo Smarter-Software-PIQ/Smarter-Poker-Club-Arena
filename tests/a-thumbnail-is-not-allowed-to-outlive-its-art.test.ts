@@ -80,7 +80,7 @@ const sha256 = (rel: string) =>
 describe('every Studio thumbnail knows which art it came from', () => {
   it('finds the art at all, so a move does not make every case below vacuous', () => {
     // 14 table skins + 31 backgrounds.
-    expect(sourceFiles.length).toBe(45);
+    expect(sourceFiles.length).toBe(46);
   });
 
   it.each(sourceFiles)('$output has a manifest entry', ({ output }) => {

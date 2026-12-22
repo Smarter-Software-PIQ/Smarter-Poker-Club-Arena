@@ -68,7 +68,7 @@ function fixture(name: string, given: Spec[], liveState = 'on') {
   mkdirSync(join(dir, 'full'), { recursive: true });
   const ext: string[] = [];
   const full: string[] = [];
-  const rows: string[] = [JSON.stringify({ meta: { memory: 'on' } })];
+  const rows: string[] = [JSON.stringify({ meta: { memory: 'on', memoryArm: 'per-horse' } })];
   for (const s of specs) {
     const live = s.recorded === 'raise' ? 'bet' : s.recorded;
     ext.push(
