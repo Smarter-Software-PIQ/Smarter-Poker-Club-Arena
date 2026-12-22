@@ -1,0 +1,125 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker firstin24. Where the push/fold chart does not shove it folds, and the fixed opening bars fold above it, without pricing the small open. Really played hands Dec 14-21: the opens other Horses made with the same class, seat, depth and cover earned 0.75 +/- 0.04 bb over folding (10,749 folds). Default off (read === true). Where on, a first-in fold at 10-25 bb becomes the 2.2 bb open where the class was really opened in that cell and the open beats the fold by more than 2 SE of its price; chips while entry is open, exact prize value once closed. Not within 2% of the money. It never shoves and never folds an open. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_first_in_fold_v_open_unpriced_seen",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "note": "the fold was not compared with the small open: a declared reason of FIRST_IN_WHY_NOT; the fold stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_fold_v_open_kept_seen",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "note": "the fold was compared with the small open and stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_fold_became_the_open",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen)",
+        "note": "the small open was worth more than the fold beyond the error of its price and the decision became the 2.2 bb raise: fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_first_in_fold_became_the_open"]
+  },
+  "costLaw": "engine/aShortStackFirstInPricesAllThree.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_short_first_in_fold_priced_against_the_small_open_18bb",
+      "seats": 6,
+      "stackBB": 18,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 120,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 36,
+          "medianStackChips": 36,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 7.2,
+            "effectiveM": 4.32,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.6,
+            "projectedEffectiveM": 2.16,
+            "projectedStackBB": 9.0,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 7.2,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 36,
+                "realM": 7.2,
+                "effectiveM": 4.32
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 36,
+                "realM": 7.2,
+                "effectiveM": 4.32
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 36,
+                "realM": 7.2,
+                "effectiveM": 4.32
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 36,
+                "realM": 7.2,
+                "effectiveM": 4.32
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 36,
+                "realM": 7.2,
+                "effectiveM": 4.32
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen": true
+      },
+      "b": {}
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker firstin24. The push/fold chart never met the small open. Really played hands Dec 14-21: a Horse covering everyone behind from the cutoff, button or small blind shoves weak hands into 10-20 bb stacks where the 2.2 bb open really earned 1.02 +/- 0.10 bb more (n 1,543). Default off (read === true). Where on, that shove becomes the 2.2 bb open where the class was really played, the open beats the shove by more than 2 SE of the two prices and is worth the fold; chips while entry is open, exact prize value once closed, the knockout head priced. Not within 2% of the money. It never adds a shove and never folds. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_first_in_shove_v_open_unpriced_seen",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "note": "the shove was not compared with the small open: a declared reason of FIRST_IN_WHY_NOT; the shove stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_shove_v_open_kept_seen",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "note": "the shove was compared with the small open and stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_first_in_shove_became_the_open",
+        "consumer": "HorseLogic.firstInPricedAgainstTheOpen (holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen)",
+        "note": "the small open was worth more than the shove beyond the error of both prices and the decision became the 2.2 bb raise: fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_first_in_shove_became_the_open"]
+  },
+  "costLaw": "engine/aShortStackFirstInPricesAllThree.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_short_open_shove_priced_against_the_small_open_14bb",
+      "seats": 6,
+      "stackBB": 14,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 120,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 28,
+          "medianStackChips": 28,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 5.6,
+            "effectiveM": 3.36,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 2.8,
+            "projectedEffectiveM": 1.68,
+            "projectedStackBB": 7.0,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 5.6,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 28,
+                "realM": 5.6,
+                "effectiveM": 3.36
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 28,
+                "realM": 5.6,
+                "effectiveM": 3.36
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 28,
+                "realM": 5.6,
+                "effectiveM": 3.36
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 28,
+                "realM": 5.6,
+                "effectiveM": 3.36
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 28,
+                "realM": 5.6,
+                "effectiveM": 3.36
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemFirstInShortStackPrice.ts": "the default-off first-in price of fold, small open and shove for a short stack (PLO lead-24 firstin24, 2026-12-22, holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen and holdemTournamentShortFirstInFoldIsPricedAgainstTheSmallOpen): from really played actions, chips or exact prize value",
+    "src/engine/HorseHoldemFirstInShortStackPrice.data.ts": "the generated table of that price (hands dealt Dec 14-21 2026; fit in server/scripts/holdem-first-in-short-stack-fit)"
+  }
+}
