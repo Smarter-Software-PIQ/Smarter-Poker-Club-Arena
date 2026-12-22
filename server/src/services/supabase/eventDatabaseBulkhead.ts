@@ -724,6 +724,12 @@ export interface EventDbBulkheadSnapshot {
   maxAllEventsNonHigh: number;
   /** Hard engine-side ceiling on every event together (maxAllEvents x transit headroom). */
   maxAllEventsOnTheWire: number;
+  /** Non-high fleet ceiling on the wire (capped by held-overflow once transit floor is measured). */
+  maxAllEventsNonHighOnTheWire: number;
+  /** Effective fleet on-the-wire ceiling right now (maxAllEvents before transit floor is measured; maxAllEventsOnTheWire once measured). */
+  effectiveAllEventsOnTheWireCeiling: number;
+  /** Effective single-event on-the-wire ceiling right now (maxPerEvent before transit floor is measured; held-overflow-bounded eventOnTheWireCeiling once measured). */
+  effectivePerEventOnTheWireCeiling: number;
   /** Measured transit floor in ms; null when there is no measurement and every call counts. */
   transitFloorMs: number | null;
   /** In-flight calls still inside the transit floor: not counted against the pool fractions. */
@@ -1184,6 +1190,15 @@ export class EventDatabaseBulkhead {
       maxAllEvents: this.maxAllEvents,
       maxAllEventsNonHigh: this.maxAllEventsNonHigh,
       maxAllEventsOnTheWire: this.onTheWireCeiling(this.maxAllEvents),
+      maxAllEventsNonHighOnTheWire: this.allEventsNonHighOnTheWireCeiling(),
+      effectiveAllEventsOnTheWireCeiling:
+        this.transitFloorNow === null
+          ? this.maxAllEvents
+          : this.onTheWireCeiling(this.maxAllEvents),
+      effectivePerEventOnTheWireCeiling:
+        this.transitFloorNow === null
+          ? this.maxPerEvent
+          : this.eventOnTheWireCeiling(this.maxPerEvent),
       transitFloorMs:
         this.transitFloorNow === null ? null : Math.round(this.transitFloorNow * 10) / 10,
       inTransit: this.totalInTransit,

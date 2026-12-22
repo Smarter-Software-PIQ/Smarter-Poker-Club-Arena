@@ -355,4 +355,71 @@ describe('NotificationDropdown hardening', () => {
     expect(leaveForHub).toHaveBeenCalledWith('/hub/club-arena-guide');
     expect(onNavigate).not.toHaveBeenCalledWith('-guide');
   });
+
+  it('CA-P4-6: renders Resolved vs Active operational status pills and routes expanded in-app Club Arena destinations', async () => {
+    const { leaveForHub } = await import('../../src/lib/openExternal');
+    vi.mocked(leaveForHub).mockClear();
+    const onNavigate = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/notifications/mark-read')) {
+          return { ok: true, json: async () => ({ success: true }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            notifications: [
+              makeRow(
+                'ops-resolved',
+                'Hand Gap Watch [tournament 18f7c294-1111-4222-8333-444444444444]',
+                {
+                  type: 'system',
+                  read: true,
+                  is_read: true,
+                  message:
+                    'Recovered phase=deal_retain_start [table 7a8db697-8592-4c7e-8588-99ad001fb5f7]',
+                  link: '/engine',
+                  operational_resolution: { status: 'resolved' },
+                }
+              ),
+              makeRow('ops-open', 'Financial Incident', {
+                type: 'financial_incident',
+                read: true,
+                is_read: true,
+                message: 'Investigating Tournament.final_table_count_unavailable',
+                link: null,
+                action_url: '/financial-incidents',
+                data: { operational_resolution: { status: 'open' } },
+              }),
+            ],
+          }),
+        };
+      })
+    );
+
+    render(<NotificationDropdown onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(await screen.findByTestId('ca-dropdown-resolution-resolved')).toHaveTextContent(
+      'Resolved'
+    );
+    expect(screen.getByTestId('ca-dropdown-resolution-open')).toHaveTextContent('Active');
+
+    // Internal [tournament ...] and [table ...] tokens are stripped and =/. snake_case telemetry is humanised.
+    expect(screen.getByText('Hand Gap Watch')).toBeInTheDocument();
+    expect(screen.getByText('Recovered phase=Deal Retain Start')).toBeInTheDocument();
+    expect(
+      screen.getByText('Investigating Tournament.Final Table Count Unavailable')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Hand Gap Watch'));
+    expect(onNavigate).toHaveBeenCalledWith('/engine');
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Financial Incident'));
+    expect(onNavigate).toHaveBeenCalledWith('/financial-incidents');
+    expect(leaveForHub).not.toHaveBeenCalled();
+  });
 });
