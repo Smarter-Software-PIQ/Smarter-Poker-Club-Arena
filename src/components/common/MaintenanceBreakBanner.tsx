@@ -14,7 +14,7 @@
  * all outside a break, which is almost always.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMaintenanceBreak } from '../../hooks/useMaintenanceBreak';
 import { serverNow } from '../../utils/serverClock';
 import {
@@ -65,6 +65,23 @@ export function MaintenanceBreakBanner() {
   }, [maintenanceBreak.active]);
 
   const engineHolding = maintenanceBreak.active && maintenanceBreak.phase !== 'resuming';
+  const currentlyBlocked = engineHolding || entry.freeze.frozen;
+  const wasBlockedRef = useRef(false);
+  const [thawedNotice, setThawedNotice] = useState(false);
+
+  useEffect(() => {
+    if (currentlyBlocked) {
+      wasBlockedRef.current = true;
+      setThawedNotice(false);
+      return undefined;
+    }
+    if (!wasBlockedRef.current) return undefined;
+    wasBlockedRef.current = false;
+    setThawedNotice(true);
+    const t = setTimeout(() => setThawedNotice(false), 15_000);
+    return () => clearTimeout(t);
+  }, [currentlyBlocked]);
+
   if (!engineHolding && entry.freeze.frozen) {
     return (
       <div className="maintenance-banner" role="status" data-testid="maintenance-banner-entry">
@@ -116,6 +133,30 @@ export function MaintenanceBreakBanner() {
                 ? 'Scheduled Maintenance At The Top Of The Hour. Expected Resume Five Minutes Later.'
                 : 'Daily Maintenance At 4 AM Chicago Time. Expected Resume At 4:05 AM.'}
           </span>
+        </div>
+      );
+    }
+    if (thawedNotice) {
+      return (
+        <div
+          className="maintenance-banner maintenance-banner--upcoming"
+          role="status"
+          data-testid="maintenance-banner-thawed"
+        >
+          <span className="maintenance-banner__dot sc-ink--blue" aria-hidden="true">
+            &bull;
+          </span>
+          <span className="maintenance-banner__text">
+            Tables Are Open Now. Seats And Lightning Pools Are Live.
+          </span>
+          <button
+            type="button"
+            className="maintenance-banner__dismiss"
+            aria-label="Close Notice"
+            onClick={() => setThawedNotice(false)}
+          >
+            &times;
+          </button>
         </div>
       );
     }
