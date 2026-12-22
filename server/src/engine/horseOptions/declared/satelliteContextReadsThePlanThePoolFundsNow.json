@@ -1,0 +1,21 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "satelliteContextReadsThePlanThePoolFundsNow",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 PLO lead-24 worker satshort24. A satellite's award plan is written when entry closes; until then its context is incomplete (satellite_award_depth_unavailable) and every tournament reader stands aside, so the Horses play chips in a seat event. Default off (read === true). On, a satellite whose only gap is that plan (or a pending rebuy answer) is read on the seats the pool funds now, the fewest the final plan can give, as every other tournament is read on today's field while its entry is open. While entry is open there is no bubble, no seat lock and nobody in the money. A complete satellite, any other missing input, every other tournament and cash are untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "satellite_current_pool_context_seen",
+        "consumer": "HorseLogic.decide (satelliteContextReadsThePlanThePoolFundsNow)",
+        "note": "default-off: a satellite decision before its award plan existed was read on the plan the pool funds now; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop", "flop", "turn", "river"]
+  }
+}

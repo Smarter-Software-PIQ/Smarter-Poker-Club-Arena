@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of satelliteContextReadsThePlanThePoolFundsNow (do not edit by hand)",
+  "option": "satelliteContextReadsThePlanThePoolFundsNow",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["satellite_current_pool_context_seen"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}
