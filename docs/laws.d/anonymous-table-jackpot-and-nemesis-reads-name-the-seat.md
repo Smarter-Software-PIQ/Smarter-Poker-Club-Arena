@@ -1,0 +1,3 @@
+# tests/anonymous-table-jackpot-and-nemesis-reads-name-the-seat.law.test.ts
+
+A hand dealt at an anonymous table (stored stamp or `tables.is_anonymous`) is named by seat (`Player <seat>`, no avatar or player number) in `fn_bbj_recent_hits`, `fn_bbj_hand_detail` and `fn_poker_diamond_jackpot_hand_detail`, is left out of `ca_player_nemesis` and `ca_player_nemesis_by_club`, and the jackpot payouts (`bbj_atomic_payout_v2`, `fn_bbj_mini_payout`) store the seat name in `bbj_winners` through one anchored replacement each that changes only the two display-name values; nothing reads whether a seat is a horse.
