@@ -2894,6 +2894,11 @@ export abstract class ServerTableEngineBase {
   protected lastAcceptedHandEndedAtMs: number | null = null;
   protected lastHoldDeadlineMs: number | null = null;
 
+  /** Overridden by ServerTableEngineDealing to pre-warm load_seats on long showdown holds. */
+  protected scheduleShowdownLoadSeatsPrewarm(_totalMs: number): () => void {
+    return () => {};
+  }
+
   protected async awaitHandCompletionDisplay(totalMs: number): Promise<void> {
     // Multi-board and BBJ hold formulas do not contain this showdown-read
     // term. Their complete presentation must remain untouched.
@@ -2911,8 +2916,13 @@ export abstract class ServerTableEngineBase {
     const holdAnchorMs = handEndedAt !== null && handEndedAt <= enteredAt ? handEndedAt : enteredAt;
     const holdDeadlineMs = holdAnchorMs + targetHoldMs;
     this.lastHoldDeadlineMs = holdDeadlineMs;
-    // Not before its deadline: one timer can wake 1-2 ms short of it.
-    await this.sleepUntil(holdDeadlineMs);
+    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(targetHoldMs);
+    try {
+      // Not before its deadline: one timer can wake 1-2 ms short of it.
+      await this.sleepUntil(holdDeadlineMs);
+    } finally {
+      cancelPrewarm();
+    }
   }
 
   /**
