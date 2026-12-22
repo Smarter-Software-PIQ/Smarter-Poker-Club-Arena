@@ -161,7 +161,7 @@ beforeEach(() => {
   vi.spyOn(cashoutService, 'getPlayerCashouts').mockResolvedValue([row]);
   vi.mocked(supabase.from).mockImplementation((table: string) => {
     const query: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'or'])
+    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'range', 'or'])
       query[method] = () => query;
     query.maybeSingle = () => Promise.resolve({ data: { role: 'agent' }, error: null });
     query.then = (resolve: (value: unknown) => unknown) => {
