@@ -493,6 +493,8 @@ export default function MessengerChat({
           body: JSON.stringify(body),
           actorId,
           currentActor: () => identity.current,
+          // A save made on leaving must survive the tab closing.
+          ...(body?.action === 'write' ? { keepalive: true } : {}),
         });
         // A refusal from a proxy may not be JSON; its status still decides.
         let data = null;
@@ -816,6 +818,10 @@ export default function MessengerChat({
           request('mark-read', {
             conversationId: id,
             throughMessageId: boundary.last,
+            // The dock's inbox shows one row per invoice issuer; reading it
+            // reads that issuer's other per-club threads too, or the unread
+            // count would stay lit.
+            includeIssuerThreads: true,
           }),
         { stillWanted: () => current() && document.visibilityState === 'visible' }
       );
