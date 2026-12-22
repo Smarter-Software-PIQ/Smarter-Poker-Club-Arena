@@ -29,6 +29,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
+import { masterBus } from '../../core/MasterBus';
 import { useUserStore } from '../../stores/useUserStore';
 import { sanitizeInput } from '../../utils/sanitizeInput';
 import { reportError } from '../../utils/errorReporter';
@@ -355,6 +357,17 @@ export default function CompleteProfileModal({
       if (!avatarSaved) {
         throw new Error('Could not save that avatar. Please choose another.');
       }
+
+      invalidateOwnProfileCache(user.id);
+      masterBus.emit('PROFILE_UPDATED', {
+        userId: user.id,
+        updates: {
+          username: safeAlias,
+          display_name: safeRealName,
+          arena_avatar_url: currentAvatar,
+        },
+        source: 'complete-profile',
+      });
 
       // 3. Update Local Store (Removed users table update to prevent silent RLS failures)
       setUser({

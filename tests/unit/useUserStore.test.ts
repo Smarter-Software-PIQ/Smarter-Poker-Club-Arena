@@ -6,9 +6,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ maybeSingle: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  maybeSingle: vi.fn(),
+  invalidateOwnProfileCache: vi.fn(),
+}));
 
 vi.mock('../../src/lib/ownProfile', () => ({
+  invalidateOwnProfileCache: mocks.invalidateOwnProfileCache,
   ownProfile: () => ({
     select: () => ({ maybeSingle: mocks.maybeSingle }),
   }),

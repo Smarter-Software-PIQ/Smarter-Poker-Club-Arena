@@ -75,6 +75,8 @@ const CANONICAL_SOURCE_COLUMNS = [
   'avatar_url',
   'arena_avatar_url',
   'use_avatar_as_profile_pic',
+  'equipped_frame',
+  'equipped_aura',
   'tier',
   'is_vip',
   'vip_tier',
@@ -128,6 +130,9 @@ const activeScopes = new Set<RpcScopeState>();
 const INVALIDATING_BUS_EVENTS = new Set<string>([
   'AUTH_STATE_CHANGED',
   'PROFILE_UPDATED',
+  'PLAYER_APPEARANCE_CHANGED',
+  'USER_PROFILE_LOADED',
+  'UI_THEME_CHANGED',
   'BALANCE_UPDATED',
   'WALLET_REFRESHED',
   'DIAMOND_BALANCE_CHANGED',
@@ -222,7 +227,7 @@ function parseSelectSpecs(columns: string | undefined): SelectSpec[] | null {
     const match = SELECT_TOKEN_RE.exec(token);
     if (!match) return null;
     const [, first, second, jsonOp, jsonKey] = match;
-    const alias = first;
+    const alias = jsonKey && second === undefined ? jsonKey : first;
     const sourceCol = second ?? first;
     if (!CANONICAL_SOURCE_COLUMN_SET.has(sourceCol)) return null;
     specs.push({
@@ -242,9 +247,7 @@ function projectOwnProfileRow(
   const projected: Record<string, unknown> = {};
   for (const spec of specs) {
     if (spec.jsonKey) {
-      if (spec.alias in rawRow) {
-        projected[spec.alias] = rawRow[spec.alias];
-      } else {
+      if (spec.sourceCol in rawRow) {
         const container = rawRow[spec.sourceCol];
         const nested =
           container && typeof container === 'object' && !Array.isArray(container)
@@ -256,6 +259,12 @@ function projectOwnProfileRow(
             : spec.jsonOp === '->>' && nested !== null
               ? String(nested)
               : nested;
+      } else if (spec.alias in rawRow && spec.alias !== spec.sourceCol) {
+        const val = rawRow[spec.alias];
+        projected[spec.alias] =
+          val === undefined ? null : spec.jsonOp === '->>' && val !== null ? String(val) : val;
+      } else {
+        projected[spec.alias] = null;
       }
     } else if (spec.sourceCol in rawRow) {
       projected[spec.alias] = rawRow[spec.sourceCol];
@@ -272,8 +281,18 @@ function abortReasonOf(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
-function rawOwnProfileDoor(userId: string) {
+function nativeOwnProfileDoor(userId: string) {
   return supabase.rpc('get_my_full_profile').eq('id', userId);
+}
+
+function rawOwnProfileDoor(userId: string): ReturnType<typeof nativeOwnProfileDoor> {
+  if (typeof (supabase as unknown as { rpc?: unknown })?.rpc !== 'function') {
+    const fromFn = (supabase as unknown as { from?: (table: string) => unknown })?.from;
+    if (typeof fromFn === 'function') {
+      return (fromFn('profiles') as ReturnType<typeof nativeOwnProfileDoor>).eq('id', userId);
+    }
+  }
+  return nativeOwnProfileDoor(userId);
 }
 
 function executeCoalescedOwnProfileRead(

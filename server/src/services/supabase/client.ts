@@ -51,6 +51,8 @@ import {
 
 import { resolveSupabaseSecretKey } from '../../config/supabaseSecretKey.js';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://kuklfnapbkmacvwxktbh.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx';
 // This app's own named secret key (SUPABASE_SECRET_KEY) is preferred over the
 // shared legacy service key (config/supabaseSecretKey.ts, 2026-12-11).
 const SUPABASE_SERVICE_ROLE_KEY = resolveSupabaseSecretKey(process.env).key;
@@ -530,9 +532,7 @@ function createBoundedServiceClient(
   eventBulkhead = true
 ): SupabaseClient {
   const bounded = eventBulkhead && !actorToken && !replacementSubject;
-  const clientKey = replacementSubject
-    ? 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-    : EFFECTIVE_SERVICE_ROLE_KEY;
+  const clientKey = replacementSubject ? SUPABASE_PUBLISHABLE_KEY : EFFECTIVE_SERVICE_ROLE_KEY;
   const client = createClient(SUPABASE_URL, clientKey, {
     auth: {
       autoRefreshToken: false,
@@ -838,13 +838,140 @@ export { SEEDING_DB_TIMEOUT_MS };
 // the game-state transport — engine WebSocket at /ws/table/:tableId is the
 // sole path, served by TableStateHub in server/src/transport/.
 
-/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid(). */
+/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid().
+ *  Executes a zero-client-allocation bounded PostgREST fetch with the publishable key
+ *  and shared keep-alive dispatcher so broadcast bursts never instantiate SupabaseClients. */
 export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
   const fn = topic.startsWith('member-record:')
     ? 'ca_member_record_can_subscribe'
     : 'ca_club_roster_can_subscribe';
-  const actor = createBoundedServiceClient(DB_TIMEOUT_MS, token);
-  const { data, error } = await actor.rpc(fn, { topic });
-  if (error) throw error;
-  return data === true;
+  const url = new URL(`/rest/v1/rpc/${fn}`, SUPABASE_URL).toString();
+  const body = JSON.stringify({ topic });
+  const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
+  const DELAYS_MS = [300, 1200];
+
+  const attemptOnce = async (): Promise<Response> => {
+    const ctl = new AbortController();
+    let rejectBoundary!: (reason: unknown) => void;
+    const boundary = new Promise<never>((_, reject) => {
+      rejectBoundary = reject;
+    });
+    let settled = false;
+    const refuse = (reason: unknown): void => {
+      if (settled) return;
+      settled = true;
+      ctl.abort(reason);
+      rejectBoundary(reason);
+    };
+    const t = setTimeout(() => refuse(new Error('supabase_timeout')), DB_TIMEOUT_MS);
+    const sentAt = performance.now();
+    try {
+      const headers = new Headers({
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      });
+      const dispatcher = resolveSupabaseKeepAliveDispatcher();
+      const operation = (async () => {
+        const req = fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: ctl.signal,
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+        if (
+          !process.env.VITEST &&
+          sharedSupabaseDispatcher === undefined &&
+          !supabaseDispatcherAttempted &&
+          hasUndiciGlobalDispatcher()
+        ) {
+          const postInit = createSupabaseKeepAliveDispatcher();
+          supabaseDispatcherAttempted = true;
+          if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
+        }
+        const response = await req;
+        if (ctl.signal.aborted) {
+          void response.body?.cancel(ctl.signal.reason).catch(() => {});
+          ctl.signal.throwIfAborted();
+        }
+        const bytes = response.body === null ? null : await response.arrayBuffer();
+        ctl.signal.throwIfAborted();
+        if (bytes === null) return response;
+        return preserveResponseMetadata(
+          new Response(bytes, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          }),
+          response
+        );
+      })();
+      const answered = await Promise.race([operation, boundary]);
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      return answered;
+    } catch (error) {
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      recordDbAttemptFailure(error);
+      throw error;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    const resp = await attemptOnce();
+    recordDbResponseStatus(resp.status);
+    let parsed: unknown = null;
+    let parsedOk = false;
+    try {
+      const text = await resp.text();
+      if (text.length > 0) {
+        parsed = JSON.parse(text);
+        parsedOk = true;
+      }
+    } catch {
+      parsedOk = false;
+    }
+    if (resp.status === 503 && attempt < DELAYS_MS.length) {
+      const code =
+        parsedOk && parsed && typeof parsed === 'object'
+          ? (parsed as { code?: unknown }).code
+          : undefined;
+      if (typeof code === 'string' && RETRYABLE.has(code)) {
+        await new Promise((r) => setTimeout(r, DELAYS_MS[attempt] + Math.random() * 200));
+        continue;
+      }
+    }
+    if (resp.status < 200 || resp.status >= 300) {
+      if (parsedOk && parsed && typeof parsed === 'object') {
+        const errBody = parsed as {
+          message?: unknown;
+          code?: unknown;
+          details?: unknown;
+          hint?: unknown;
+        };
+        throw Object.assign(
+          new Error(
+            typeof errBody.message === 'string'
+              ? errBody.message
+              : `private_record_acl_http_${resp.status}`
+          ),
+          {
+            status: resp.status,
+            ...(typeof errBody.code === 'string' ? { code: errBody.code } : {}),
+            ...(typeof errBody.details === 'string' ? { details: errBody.details } : {}),
+            ...(typeof errBody.hint === 'string' ? { hint: errBody.hint } : {}),
+          }
+        );
+      }
+      throw Object.assign(new Error(`private_record_acl_http_${resp.status}`), {
+        status: resp.status,
+      });
+    }
+    return parsed === true;
+  }
 }

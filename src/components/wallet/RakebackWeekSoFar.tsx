@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { compactChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
+import DataHelpTip from '../club/DataHelpTip';
 import './ChipStatement.css';
 
 interface WeekClub {
@@ -86,9 +87,17 @@ export function RakebackWeekSoFar({ refreshKey = 0 }: { refreshKey?: number }) {
   }
   return (
     <section className="rakeback-week arena-case arena-ops-case" aria-label="Rakeback This Week">
-      <h3 className="arena-section-title">Rakeback This Week So Far</h3>
+      <div className="rakeback-week__head">
+        <h3 className="arena-section-title">Rakeback This Week So Far</h3>
+        <DataHelpTip label="How This Estimate Is Made">
+          <p>
+            Estimated From Every Raked Hand Recorded So Far At The Rate In Effect When It Was
+            Played.
+          </p>
+        </DataHelpTip>
+      </div>
+      {/* When it is paid, and that this is not yet the paid figure, stay visible. */}
       <p className="rakeback-week__note">
-        Estimated From Every Raked Hand Recorded So Far At The Rate In Effect When It Was Played.
         Paid {payday(data.paid_at)}; The Paid Amount Is Computed Then.
       </p>
       <ul>

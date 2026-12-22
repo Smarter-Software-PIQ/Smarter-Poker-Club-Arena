@@ -708,11 +708,12 @@ export default function MessengerChat({
     let activeRealtime = null;
     let reconnectTimer = null;
     let reconnectAttempt = 0;
+    let hasSubscribedOnce = false;
+    let hadRealtimeDisconnect = false;
     let disposed = false;
 
     const connectConversationChannel = () => {
       if (disposed || !current()) return;
-      const isInitialConnect = reconnectAttempt === 0;
       const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const realtime = services.supabase.channel(
         `dock-conversation:${actorId}:${id}:${instanceSuffix}`
@@ -732,10 +733,13 @@ export default function MessengerChat({
         .subscribe((status) => {
           if (disposed || activeRealtime !== realtime) return;
           if (status === 'SUBSCRIBED' && current()) {
+            const isInitialCleanSubscribe = !hasSubscribedOnce && !hadRealtimeDisconnect;
+            hasSubscribedOnce = true;
+            hadRealtimeDisconnect = false;
             reconnectAttempt = 0;
-            if (isInitialConnect) void load();
-            else reread();
+            if (!isInitialCleanSubscribe) reread();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            hadRealtimeDisconnect = true;
             realtime.__retiredByRealtimeFailure = true;
             activeRealtime = null;
             try {

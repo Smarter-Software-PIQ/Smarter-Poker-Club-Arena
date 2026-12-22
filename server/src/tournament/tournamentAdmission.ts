@@ -1,4 +1,5 @@
 import { supabase } from '../services/supabase.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import {
   readPersistedTournamentFormatContract,
   type TournamentFormatContract,
@@ -133,11 +134,13 @@ export async function projectTournamentAdmission<
 
     let pending = singleFlight.inFlightByKey.get(flightKey);
     if (!pending) {
-      const created: Promise<AdmissionRpcResponse> = Promise.resolve(
-        supabase.rpc('fn_ca_tournament_admission_snapshot', {
-          p_tournament_ids: ids,
-        })
-      ).then((res) => ({
+      const created: Promise<AdmissionRpcResponse> = bindToProcessRoot(() =>
+        Promise.resolve(
+          supabase.rpc('fn_ca_tournament_admission_snapshot', {
+            p_tournament_ids: ids,
+          })
+        )
+      )().then((res) => ({
         data: res?.data,
         error: (res?.error as { message?: string } | null) ?? null,
       }));

@@ -201,12 +201,11 @@ describe('3. LIGHTNING FOLD answers the press', () => {
 });
 
 describe('4. cards arrive with the deal, and the slide cue follows it', () => {
-  it('holds the hero cue only for a scheduled deal that has not landed, in a Lightning room', () => {
-    const base = { lightningRoom: true, hand: 7, presentedHand: 7, settledHand: 6 };
+  it('holds the hero cue only for a scheduled deal that has not landed', () => {
+    const base = { hand: 7, presentedHand: 7, settledHand: 6 };
     expect(lightningHoldsHeroDealSound(base)).toBe(true);
     expect(lightningHoldsHeroDealSound({ ...base, settledHand: 7 })).toBe(false);
     expect(lightningHoldsHeroDealSound({ ...base, presentedHand: 6 })).toBe(false);
-    expect(lightningHoldsHeroDealSound({ ...base, lightningRoom: false })).toBe(false);
     expect(lightningHoldsHeroDealSound({ ...base, hand: 0 })).toBe(false);
   });
 
@@ -225,14 +224,16 @@ describe('4. cards arrive with the deal, and the slide cue follows it', () => {
 
   it('one Lightning flight owns the cards and controls until it lands or the ceiling releases it', () => {
     expect(PAGE).toContain('const lightningDealPending = Boolean(lightningRoom) && dealInFlight;');
-    expect(PAGE).toContain('dealPending={lightningDealPending}');
+    expect(PAGE).toContain(
+      'dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}'
+    );
     expect(PAGE).toContain('setIsSeatDealing(!lightningRoomRef.current)');
     expect(PAGE).toContain('Number(engineSnapshot.turn_deadline_ms) > serverNow()');
     expect(PAGE).toMatch(/handStillTakingAction &&\s*!lightningDealPending &&/);
     expect(PAGE).toMatch(/if \(lightningRoomRef\.current\) setDealAnimationKey\(0\);/);
     expect(PAGE).toMatch(/setDealInFlight\(false\);[\s\S]{0,180}\}, 2600\);/);
     expect(read('src/components/table/SeatSlot.css')).toMatch(
-      /\.seat__cards--deal-pending \.seat__card \{\s*opacity: 0;\s*\}/
+      /\.seat__cards--deal-pending \.seat__card \{\s*opacity: 0;\s*animation: none;\s*\}/
     );
   });
 
@@ -284,7 +285,7 @@ describe('4. cards arrive with the deal, and the slide cue follows it', () => {
     expect(container.querySelectorAll('.seat__cards--dealing')).toHaveLength(2);
   });
 
-  it('a Classic seat (no dealPending) is never marked', () => {
+  it('a seat without dealPending is never marked', () => {
     const { container } = render(
       <SeatSlot
         seatNumber={1}
