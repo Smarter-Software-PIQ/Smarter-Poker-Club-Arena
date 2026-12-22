@@ -40,3 +40,20 @@ installs both files on PostgreSQL 17 over production's own alert gate and
 proves the limit under racing saves, owner-only access, the claim under an
 overlapping run, the coarse point's storage and deletion, the preference, the
 cap in both directions, the staff switch and account deletion.
+
+## The Installed Chain Is Recorded With It
+
+`20261221122017_home_game_confirmation_epoch`, `20261221122022_home_game_health_window`
+and `20261221123546_home_game_alert_room_clock` were installed on 2026-12-21
+from World Hub through the management API migration endpoint and existed only
+on World Hub's main. This repository still read the 2026-12-17 post-image of
+`hg_filter_alert` (`b7a4ba69`) as current, so `check-migration-preimage-collisions`
+refused the new file's correct pin of production's body. The three files are
+recorded here byte for byte (each md5 equals `fn_ca_migration_text(version)`
+read from production on 2026-12-22), with a manifest row each. Nothing is
+replayed: production holds all three versions.
+
+The schema file's post-check first required seven switch rows. Production has
+them, but the pre-merge rehearsal installs into a copy with no rows, so that
+count was a claim about data, not about what the file installs. The check now
+asks only for its own row.

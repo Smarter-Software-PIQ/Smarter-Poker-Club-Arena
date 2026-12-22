@@ -113,8 +113,7 @@ BEGIN
      OR has_table_privilege('anon', 'public.hg_saved_searches', 'SELECT')
      OR has_table_privilege('service_role', 'public.hg_saved_searches', 'SELECT')
      OR NOT (SELECT relrowsecurity FROM pg_catalog.pg_class WHERE oid = 'public.hg_saved_searches'::regclass)
-     OR NOT EXISTS (SELECT 1 FROM public.hg_feature_switches WHERE key = 'saved_search_alerts' AND enabled)
-     OR (SELECT count(*) FROM public.hg_feature_switches) < 7 THEN
+     OR NOT EXISTS (SELECT 1 FROM public.hg_feature_switches WHERE key = 'saved_search_alerts' AND enabled) THEN
     RAISE EXCEPTION 'post-check failed: saved search storage or its switch';
   END IF;
 END $post$;
