@@ -55,7 +55,8 @@
  *   0  every older file APPLIED or ALREADY-APPLIED (or none was pending);
  *      the workflow then installs V.
  *   1  REFUSED: an older file was refused, or production's history could not
- *      be read, or more than MAX_OLDER files are pending. V is NOT sent: sending
+ *      be read, or the backlog outlasted this run's budget (the oldest files
+ *      are then installed and the next run goes on). V is NOT sent: sending
  *      it would be exactly the inversion this exists to prevent. The fix for a
  *      refused older file is the file (fix it in place, or mark it SUPERSEDED BY
  *      its successor), never sending V over it.
@@ -84,11 +85,36 @@ import {
 import { declaredCutoverCadence } from './release-freeze-admission.mjs';
 
 export const ORDER_FLOOR = '20261110000000';
-// One run installs at most this many older files before V, so the applier
-// job's 35-minute timeout (queue 15 + one DDL admission wait 12 + sends) holds.
-// A longer backlog is REFUSED with nothing sent and names the oldest file:
-// dispatching that one first drains the backlog in order.
+// How much of a backlog one run installs. The first MAX_OLDER files are always
+// allowed; beyond them a new send starts only while BATCH_BUDGET_MS of this
+// phase is left. The applier job has 35 minutes: queue 15 + one DDL admission
+// wait 12 leave 8, and the older phase and the drain phase may each use 3.
+//
+// It used to be the count alone, and a longer backlog was REFUSED with nothing
+// sent (2026-12-22). One refused file at the head held 18 merged migrations
+// from every lane. The run that finally installs such a head drains the next
+// few, and from then on every newer run saw more than five older files and sent
+// nothing, so the queue could not empty until somebody dispatched the oldest
+// file by hand, again and again.
 export const MAX_OLDER = 5;
+export const BATCH_BUDGET_MS = 180_000;
+
+/**
+ * Send `files` once each, in order, until the batch is spent or one does not
+ * install. {sent, code}: code is the first non-zero answer, else 0.
+ */
+function sendInOrder({ files, send, log, tag, clock }) {
+  const started = clock();
+  let sent = 0;
+  for (const f of files) {
+    if (sent >= MAX_OLDER && clock() - started >= BATCH_BUDGET_MS) break;
+    log(`${tag} ${f} ---`);
+    const code = send(f);
+    if (code !== 0) return { sent, code, stopped: f };
+    sent += 1;
+  }
+  return { sent, code: 0, stopped: null };
+}
 const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 
 /**
@@ -127,30 +153,34 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
  * applier); stop at the first that does not install. Returns the run's code:
  * 0 means the target may be sent next, anything else means it must not be.
  */
-export function installOlderFirst({ target, plan, send, log }) {
+export function installOlderFirst({ target, plan, send, log, clock = Date.now }) {
   if (plan.install.length === 0) {
     log(`[order] no older ordinary migration is pending; installing ${target}.`);
     return 0;
   }
-  if (plan.install.length > MAX_OLDER) {
-    log(
-      `[order] REFUSED: ${plan.install.length} older migrations are pending (${plan.install.join(', ')}), more than one run installs (${MAX_OLDER}). Nothing was sent. Dispatch apply-merged-migration for ${plan.install[0]} first; each run installs the oldest pending files in order.`
-    );
-    return 1;
-  }
   log(
     `[order] ${plan.install.length} older migration(s) pending; installing them first, oldest first: ${plan.install.join(', ')}`
   );
-  for (const f of plan.install) {
-    log(`[order] --- older ${f} ---`);
-    const code = send(f);
-    if (code !== 0) {
-      const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
-      log(
-        `[order] ${verdict}: older ${f} did not install (exit ${code}), so ${target} was NOT sent: installing it over a missing older file is the inversion this order prevents. Fix ${f} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
-      );
-      return code === 1 ? 1 : 3;
-    }
+  const { sent, code, stopped } = sendInOrder({
+    files: plan.install,
+    send,
+    log,
+    clock,
+    tag: '[order] --- older',
+  });
+  if (code !== 0) {
+    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+    log(
+      `[order] ${verdict}: older ${stopped} did not install (exit ${code}), so ${target} was NOT sent: installing it over a missing older file is the inversion this order prevents. Fix ${stopped} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
+    );
+    return code === 1 ? 1 : 3;
+  }
+  const left = plan.install.slice(sent);
+  if (left.length > 0) {
+    log(
+      `[order] REFUSED: this run installed the ${sent} oldest and had no time left for ${left.length} more (${left.join(', ')}), so ${target} was NOT sent. The next run goes on from ${left[0]}; dispatching ${target} again is enough.`
+    );
+    return 1;
   }
   log(`[order] every older pending migration is installed; installing ${target}.`);
   return 0;
@@ -244,9 +274,9 @@ export function pendingNewerDrainFiles({
 
 /**
  * Drain stranded newer pending migrations after `target` succeeded, oldest
- * first, capped at MAX_OLDER per run so the job timeout always holds.
+ * first, within the run's batch budget so the job timeout always holds.
  */
-export function drainNewerBlocked({ target, plan, send, log }) {
+export function drainNewerBlocked({ target, plan, send, log, clock = Date.now }) {
   if (plan.heldByFreeze) {
     log(
       `[drain] nightly release schema freeze is active; leaving any newer pending migrations after ${target} for the post-freeze window.`
@@ -263,23 +293,27 @@ export function drainNewerBlocked({ target, plan, send, log }) {
     }
     return 0;
   }
-  const batch = plan.install.slice(0, MAX_OLDER);
-  const remaining = plan.install.length - batch.length;
   log(
-    `[drain] ${plan.install.length} stranded newer ordinary migration(s) pending after ${target}; draining ${batch.length} oldest first: ${batch.join(', ')}${remaining > 0 ? ` (${remaining} more left for next run)` : ''}`
+    `[drain] ${plan.install.length} stranded newer ordinary migration(s) pending after ${target}; draining oldest first: ${plan.install.join(', ')}`
   );
-  for (const f of batch) {
-    log(`[drain] --- newer ${f} ---`);
-    const code = send(f);
-    if (code !== 0) {
-      const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
-      log(
-        `[drain] ${verdict}: newer ${f} did not install (exit ${code}); stopping drain so later migrations stay in version order.`
-      );
-      return code === 1 ? 1 : 3;
-    }
+  const { sent, code, stopped } = sendInOrder({
+    files: plan.install,
+    send,
+    log,
+    clock,
+    tag: '[drain] --- newer',
+  });
+  if (code !== 0) {
+    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+    log(
+      `[drain] ${verdict}: newer ${stopped} did not install (exit ${code}); stopping drain so later migrations stay in version order.`
+    );
+    return code === 1 ? 1 : 3;
   }
-  log(`[drain] drained ${batch.length} stranded newer migration(s) after ${target}.`);
+  const left = plan.install.length - sent;
+  log(
+    `[drain] drained ${sent} stranded newer migration(s) after ${target}${left > 0 ? `; ${left} more left for the next run, from ${plan.install[sent]}` : ''}.`
+  );
   return 0;
 }
 
