@@ -1,0 +1,3 @@
+# tests/database-cpu-wave4-hygiene.law.test.ts
+
+Enforces permanent Supabase PostgreSQL Wave 4 CPU, zero-spill `ca_club_tables`, completed-tournament anti-join indexing, user-leading lookup indexing, and operational HOT-update fillfactor hygiene across all migrations from `20261222023402` onward: requires function-scoped `SET work_mem`, single-pass `public.table_seats` reading, `ca_can_view_club(p_club_id)` authorization, and non-materialized historical union table scanning in `public.ca_club_tables`, validates all static CI shape/cost/probe/security/lock/pin/nullable/live-proof gates on `20261222023402`, and runs `scripts/ci/test-database-cpu-wave4-hygiene.py` against throwaway PostgreSQL 17.

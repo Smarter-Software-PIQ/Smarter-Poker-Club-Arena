@@ -193,11 +193,12 @@ describe('the sweep serves parked sources before every stage ahead of balance', 
   it('calls the hook at the top of the final-deal and add-on stages, before checkTableBalance', async () => {
     // Admission reads the wake inbox before stage 3. Keep this proof
     // independent of network latency and the five-second sweep budget.
+    const order: string[] = [];
     const read = vi.spyOn(supabase, 'from').mockImplementation((name: string) => {
       if (name !== 'tournament_manager_wakes') throw new Error('Unexpected sweep read: ' + name);
+      order.push('wakes');
       return emptyManagerWakeInbox();
     });
-    const order: string[] = [];
     const manager = Object.create(TournamentManagerEliminations.prototype) as any;
     Object.assign(manager, {
       tournamentId: 'aaaaaaaa-0000-4000-8000-000000000001',
@@ -224,7 +225,8 @@ describe('the sweep serves parked sources before every stage ahead of balance', 
     manager.eliminationSweepCursor.advanceTo(3);
     await manager.runEliminationSweep(new AbortController().signal);
     expect(read.mock.calls).toEqual([['tournament_manager_wakes']]);
-    expect(order.slice(0, 4)).toEqual(['serve', 'finalDeal', 'serve', 'balance']);
+    // Since 2026-12-22 a parked table is also served before the sweep's first read.
+    expect(order.slice(0, 6)).toEqual(['serve', 'wakes', 'serve', 'finalDeal', 'serve', 'balance']);
   });
 
   it('the bust batch serves a parked source between two busts, and every pre-balance stage serves one first', () => {

@@ -93,6 +93,8 @@ export function hostIo({ root = '/', uid = 0, gid = 0, now = () => new Date(), p
   };
   return {
     now,
+    /** Where a host path really is, for a program that has to be run. */
+    hostPath: at,
     exists: (path) => existsSync(at(path)),
     link: (path) => readlinkSync(at(path)),
     ownedDirectory(path) {

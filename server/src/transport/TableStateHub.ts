@@ -368,6 +368,7 @@ interface TableRoom {
    */
   lazySnapshotProvider: (() => GameStateSnapshot | null) | null;
   lazySnapshotOwner?: object;
+  lazySnapshotToken?: object;
   lastSeq: number;
   lastPublishedAt: number;
   /** Epoch ms when a subscriber last detached, bounding solo-blip delta buffering. */
@@ -710,6 +711,7 @@ export class TableStateHub {
       if (room) {
         room.lazySnapshotProvider = null;
         room.lazySnapshotOwner = undefined;
+        room.lazySnapshotToken = undefined;
         this.clearReplayBuffer(room);
       }
     }
@@ -751,7 +753,12 @@ export class TableStateHub {
    * subscriber is attached, evaluate `buildState` immediately and run the
    * exact `publish()` SNAPSHOT/DELTA path.
    */
-  publishLazy(tableId: string, buildState: () => GameStateSnapshot | null, owner?: object): number {
+  publishLazy(
+    tableId: string,
+    buildState: () => GameStateSnapshot | null,
+    owner?: object,
+    lazyToken?: object
+  ): number {
     if (!this.acceptsPublisher(tableId, owner)) return this.rooms.get(tableId)?.lastSeq ?? 0;
     const room = this.getOrCreateRoom(tableId);
     if (room.subscribers.size > 0) {
@@ -761,6 +768,7 @@ export class TableStateHub {
     }
     room.lazySnapshotProvider = buildState;
     room.lazySnapshotOwner = owner;
+    room.lazySnapshotToken = lazyToken ?? owner;
     room.lastSnapshot = null;
     this.invalidateSnapshotCache(room);
     this.clearReplayBuffer(room);
@@ -791,6 +799,7 @@ export class TableStateHub {
     const room = this.getOrCreateRoom(tableId);
     room.lazySnapshotProvider = null;
     room.lazySnapshotOwner = undefined;
+    room.lazySnapshotToken = undefined;
     const prev = room.lastSeq;
     const next = prev + 1;
     const now = Date.now();
@@ -1009,6 +1018,7 @@ export class TableStateHub {
     if (!this.acceptsPublisher(room.tableId, room.lazySnapshotOwner)) {
       room.lazySnapshotProvider = null;
       room.lazySnapshotOwner = undefined;
+      room.lazySnapshotToken = undefined;
       return null;
     }
     let raw: GameStateSnapshot | null;
@@ -1457,6 +1467,7 @@ export class TableStateHub {
       this.invalidateSnapshotCache(room);
       room.lazySnapshotProvider = null;
       room.lazySnapshotOwner = undefined;
+      room.lazySnapshotToken = undefined;
       for (const sub of Array.from(room.subscribers)) {
         this.removeRoomSubscriber(tableId, room, sub);
       }
@@ -1471,6 +1482,33 @@ export class TableStateHub {
   }
 
   // ─── Metrics helpers — used by /health and tests ───────────────────────────
+
+  /**
+   * Release a deferred lazy snapshot provider owned by `owner` when the room
+   * has zero subscribers, and evict the room if it is now completely empty.
+   * Safe against newer hands reusing the same room: if another owner has
+   * already published or registered a lazy provider, this is a no-op.
+   */
+  clearLazyProviderIfOwner(tableId: string, token: object): boolean {
+    const room = this.rooms.get(tableId);
+    if (!room || room.lazySnapshotToken !== token) return false;
+    room.lazySnapshotProvider = null;
+    room.lazySnapshotOwner = undefined;
+    room.lazySnapshotToken = undefined;
+    this.pruneEmptyResetRoom(tableId, room);
+    return true;
+  }
+
+  /**
+   * True when a subscriber recently unsubscribed from `tableId` within
+   * `DELTA_REPLAY_MAX_AGE_MS` (15s), meaning a short mobile reconnect can
+   * still delta-resume instead of forcing a full SNAPSHOT.
+   */
+  hasActiveReplayWindow(tableId: string): boolean {
+    const room = this.rooms.get(tableId);
+    if (!room || room.lastUnsubscribedAt <= 0) return false;
+    return Date.now() - room.lastUnsubscribedAt <= DELTA_REPLAY_MAX_AGE_MS;
+  }
 
   hasSubscribers(tableId: string): boolean {
     return (this.rooms.get(tableId)?.subscribers.size ?? 0) > 0;

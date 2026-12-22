@@ -349,6 +349,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const muteBusyRef = useRef(false);
   const mutePrefsSeqRef = useRef(0);
   const mutedHydratedRef = useRef(false);
+  const mutedLoadingRef = useRef(false);
   const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
   const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
 
@@ -656,6 +657,47 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
   }, [userId, clearLongPress]);
 
+  // THE TURNED OFF LIST NEVER WAITS ON THE FEED (2026-12-22). The saved
+  // switches used to load only after a successful feed read, so a fresh page
+  // whose feed was slow or refused showed no "Turned Off" button at all, and a
+  // player could not see or turn back on a type they had shut off. The
+  // switches now load on their own when the page opens (one retry); the
+  // feed's hydration below remains as a further retry.
+  useEffect(() => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active) return;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const load = async (attempt: number) => {
+      if (mutedHydratedRef.current || !owner.active || ownerRef.current !== owner) return;
+      const seq = ++mutePrefsSeqRef.current;
+      mutedLoadingRef.current = true;
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) return;
+        const session = data?.session;
+        if (!session?.access_token || session.user?.id !== userId) throw new Error('No Session');
+        const switches = await fetchNotificationSwitches(
+          session.access_token,
+          fetch,
+          owner.controller.signal
+        );
+        if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current) return;
+        mutedHydratedRef.current = true;
+        applySwitches(switches);
+      } catch {
+        if (attempt === 0 && owner.active && ownerRef.current === owner) {
+          retry = setTimeout(() => void load(1), 2000);
+        }
+      } finally {
+        mutedLoadingRef.current = false;
+      }
+    };
+    void load(0);
+    return () => {
+      if (retry) clearTimeout(retry);
+    };
+  }, [userId, applySwitches]);
+
   useEffect(() => {
     document.title = 'Notifications | Smarter Poker';
   }, []);
@@ -760,7 +802,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             owner.hasSnapshot = true;
             setError(null);
             setLoading(false);
-            if (!mutedHydratedRef.current) {
+            if (!mutedHydratedRef.current && !mutedLoadingRef.current) {
               const prefSeq = ++mutePrefsSeqRef.current;
               void fetchNotificationSwitches(session.access_token, fetch, owner.controller.signal)
                 .then((switches) => {

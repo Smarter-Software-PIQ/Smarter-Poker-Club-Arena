@@ -294,7 +294,7 @@ export async function buyIntoLightning(
         continue;
       const errMsg = errorText(outcome.error);
       if (
-        /lightning_pool_slot_one_open_per_player|lightning_reservation_one_active_per_player|already.*active.*pool|ALREADY_IN_POOL/i.test(
+        /lightning_pool_slot_one_open_per_player|lightning_reservation_one_active_per_player|idx_unique_active_user_per_table|idx_table_seats_one_active_per_user_per_table|Player already seated at this table|already.*active.*pool|ALREADY_IN_POOL/i.test(
           errMsg
         )
       ) {

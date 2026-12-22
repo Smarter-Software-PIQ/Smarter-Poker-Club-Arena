@@ -621,7 +621,8 @@ describe('Tournament details snapshot recovery', () => {
         late_reg_levels: 10,
         started_at: new Date(now - 3_600_000).toISOString(),
         level_started_at: new Date(now - 228_000).toISOString(),
-        blind_structure: levels,
+        // Text, as the column stores it.
+        blind_structure: JSON.stringify(levels),
         blind_level_state: { index: 7, small_blind: 400, big_blind: 800, ante: 800 },
       });
       fixture.getTournament.mockResolvedValue(live);
@@ -651,6 +652,7 @@ describe('Tournament details snapshot recovery', () => {
       const details = open('Details');
       expect(details.getByRole('region', { name: 'Tournament Overview' })).toBeVisible();
       expect(details.getByText('Late Reg Ends In')).toBeVisible();
+      expect(document.querySelector('.dov-hero__time')?.textContent).toMatch(/^\d+:\d\d$/);
       expect(details.getByText('400 / 800')).toBeVisible();
       expect(details.getByText('4:12')).toBeVisible();
 

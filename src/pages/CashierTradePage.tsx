@@ -2273,32 +2273,37 @@ function CashierTradeWorkspace() {
      totals count each closed day once; while days are still being counted
      the answer says so and is asked again. */
   const totalsSeqRef = useRef(0);
-  /** fn_cashier_history_summary takes no search: its totals never describe a
-      searched list, so while one is on screen they are neither read nor shown. */
-  const historySearching = historySearch !== '';
   const historySummaryKey = JSON.stringify([
     clubUuid,
     historyBook,
     historyKind,
     historyRange,
     activeHistoryPerson,
+    historySearch,
   ]);
   useEffect(() => {
-    if (tab !== 'record' || !user?.id || !clubUuid || !roleResolved || historySearching) return;
+    if (tab !== 'record' || !user?.id || !clubUuid || !roleResolved) return;
     const seq = ++totalsSeqRef.current;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     setHistoryTotalsState('loading');
     const ask = async (attempt: number) => {
       try {
-        const { data, error } = await supabase.rpc('fn_cashier_history_summary', {
+        const filters = {
           p_club_id: clubUuid,
           p_scope: historyBook,
           p_kind: historyKind,
           p_from: historyRangeStart(historyRange),
           p_to: null,
           p_person: activeHistoryPerson,
-        });
+        };
+        // A searched list has its own total, over every entry the search finds.
+        const { data, error } = historySearch
+          ? await supabase.rpc('fn_cashier_history_search_summary', {
+              ...filters,
+              p_search: historySearch,
+            })
+          : await supabase.rpc('fn_cashier_history_summary', filters);
         if (!active || !isMounted.current || seq !== totalsSeqRef.current) return;
         if (error) throw error;
         const t = (data ?? null) as Record<string, unknown> | null;
@@ -2373,7 +2378,7 @@ function CashierTradeWorkspace() {
     historyRange,
     activeHistoryPerson,
     historySummaryKey,
-    historySearching,
+    historySearch,
     recordsReload,
   ]);
 
@@ -7036,7 +7041,6 @@ function CashierTradeWorkspace() {
               wallet, a downline as one group, or the whole club. Never the rows
               on screen, never a 0 that could not be read. */}
                 {(() => {
-                  if (historySearching) return null;
                   const ready =
                     historyTotalsState === 'ready' &&
                     historyTotals?.filterKey === historySummaryKey &&
@@ -7126,7 +7130,7 @@ function CashierTradeWorkspace() {
                     </div>
                   );
                 })()}
-                {historyTotalsState === 'unavailable' && !historySearching ? (
+                {historyTotalsState === 'unavailable' ? (
                   <div className={styles.empty} role="status">
                     Totals Could Not Be Read.{' '}
                     <button

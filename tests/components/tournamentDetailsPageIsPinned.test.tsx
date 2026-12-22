@@ -460,6 +460,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "button|Details [selected=true]",
@@ -522,6 +523,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "div|tablist|Tournament Sections|||",
@@ -564,6 +566,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "button|Details [selected=true]",
@@ -626,6 +629,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "div|tablist|Tournament Sections|||",
@@ -684,6 +688,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels",
           "button|Late Register, 25 Mins Remaining",
@@ -748,6 +753,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "button||Late Register, 25 Mins Remaining|||",
@@ -802,6 +808,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "a|TAKE SEAT ->/table/table-1",
@@ -863,6 +870,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "div|tablist|Tournament Sections|||",
@@ -914,6 +922,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "button|WATCH [title=Watch The Featured Table]",
@@ -972,6 +981,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "div|tablist|Tournament Sections|||",
@@ -1018,6 +1028,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Invite",
           "summary|20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6",
           "button|Details [selected=true]",
@@ -1069,6 +1080,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h1|||||",
           "button|||||tournament-invite-btn",
           "div|tablist|Tournament Sections|||",
@@ -1108,6 +1120,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "a|Back To Clubs ->/clubs",
         ],
         "money": {
@@ -1117,6 +1130,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "h2|||||",
         ],
         "root": {
@@ -1138,6 +1152,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Back To Clubs",
           "button|Join Club & Open Tournament",
         ],
@@ -1148,6 +1163,7 @@ describe('the tournament details page prints the same figures, words and control
           ],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "div|alert||||",
           "h2|||||",
           "p|||||tournament-club-join-copy",
@@ -1176,6 +1192,7 @@ describe('the tournament details page prints the same figures, words and control
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
+          "button|Close Tournament Lobby",
           "button|Try Again",
         ],
         "money": {
@@ -1183,6 +1200,7 @@ describe('the tournament details page prints the same figures, words and control
           "hooks": [],
         },
         "regions": [
+          "button||Close Tournament Lobby|||",
           "div|alert||||",
         ],
         "root": {
@@ -1202,12 +1220,16 @@ describe('the tournament details page prints the same figures, words and control
     expect(screen.getByText('Loading Tournament...')).toBeTruthy();
     expect(pin(container)).toMatchInlineSnapshot(`
       {
-        "controls": [],
+        "controls": [
+          "button|Close Tournament Lobby",
+        ],
         "money": {
           "figures": [],
           "hooks": [],
         },
-        "regions": [],
+        "regions": [
+          "button||Close Tournament Lobby|||",
+        ],
         "root": {
           "busy": "true",
           "embedded": null,
@@ -1217,6 +1239,21 @@ describe('the tournament details page prints the same figures, words and control
         "text": "Loading Tournament...",
       }
     `);
+  });
+
+  it('closes back to where it was opened from, or to its club from a shared link (Dan 2026-12-22)', async () => {
+    fixture.getTournament.mockImplementation(() => new Promise(() => {}));
+    await show({ search: '?club=c1' });
+    const close = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Close Tournament Lobby' }));
+    const before = window.history.state;
+    window.history.replaceState({ idx: 1 }, '');
+    close();
+    expect(fixture.navigate).toHaveBeenLastCalledWith(-1);
+    window.history.replaceState({ idx: 0 }, '');
+    close();
+    expect(fixture.navigate).toHaveBeenLastCalledWith('/clubs/c1', { replace: true });
+    window.history.replaceState(before, '');
   });
 
   it('the in-game popup: registering, with its close control', async () => {

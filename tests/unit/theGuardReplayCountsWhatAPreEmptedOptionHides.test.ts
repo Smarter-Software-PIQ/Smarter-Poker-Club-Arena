@@ -50,7 +50,13 @@ const filler = (n: number, bad = false): Node[] =>
     on: 'check',
   }));
 
-function fixture(name: string, given: Node[], withFallback: boolean, extra: Node[] = filler(40)) {
+function fixture(
+  name: string,
+  given: Node[],
+  withFallback: boolean,
+  extra: Node[] = filler(40),
+  arm: string | null = 'per-horse'
+) {
   const nodes = [...given, ...extra];
   const dir = join(work, name);
   mkdirSync(join(dir, 'replay/ext'), { recursive: true });
@@ -58,7 +64,9 @@ function fixture(name: string, given: Node[], withFallback: boolean, extra: Node
   mkdirSync(join(dir, 'full'), { recursive: true });
   const ext: string[] = [];
   const full: string[] = [];
-  const rows: string[] = [JSON.stringify({ meta: { memory: 'on' } })];
+  const rows: string[] = [
+    JSON.stringify({ meta: { memory: 'on', ...(arm ? { memoryArm: arm } : {}) } }),
+  ];
   for (const s of nodes) {
     const live = s.recorded === 'raise' ? 'bet' : s.recorded;
     ext.push(
@@ -283,5 +291,29 @@ describe('the guard replay and a pre-empted option', () => {
     }
     const py = spawnSync('python3', [PY, 'selftest'], { encoding: 'utf8' });
     expect(py.stdout).toContain('selftest ok');
+  });
+  it('a verdict names the opponent memory its replay decided from, and only the per-Horse memory is judged', () => {
+    const ok = value(fixture('mem-ok', six, true));
+    expect(ok.status).toBe(0);
+    expect(ok.json().memory_arm).toBe('per-horse');
+    expect(ok.out).toMatch(/MEMORY per-horse: /);
+    for (const [name, arm] of [
+      ['mem-pooled', 'pooled'],
+      ['mem-none', null],
+    ] as const) {
+      const r = value(fixture(name, six, true, filler(40), arm));
+      expect(r.status).toBe(75);
+      expect(r.json().memory_arm).toBe(arm ?? 'unrecorded');
+      expect(r.json().verdict.status).toBe('NOT JUDGEABLE');
+      expect(r.json().verdict.reason).toMatch(/memory arm/);
+      expect(r.out).toMatch(/changed UNKNOWN/);
+    }
+  });
+  it('the guard keeps a day of the cache only once the day is over', () => {
+    const sh = readFileSync(join(ROOT, 'scripts/ops/horse-option-guard-replay.sh'), 'utf8');
+    const writes = sh.split('\n').filter((l) => /cp \$(R\/hist\/\$f|g) \$CACHE\//.test(l));
+    expect(writes).toHaveLength(2);
+    for (const l of writes) expect(l).toContain('"$day" < "$TODAY"');
+    expect(sh).not.toMatch(/\$CACHE\/(hist|betread)\//); // folders written before the rule are never read
   });
 });

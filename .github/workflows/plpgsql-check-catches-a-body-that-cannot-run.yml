@@ -94,3 +94,42 @@ jobs:
             [ "$rc" -eq 1 ] && grep -q 'ERROR.*ca_fixture_capture(jsonb).*42702' "$RUNNER_TEMP/still.log" \
               || { cat "$RUNNER_TEMP/still.log"; echo "::error::the defect was not refused with INSTALLED=$list (exit $rc)"; exit 1; }
           done
+      # 2026-12-22 (diamond gifts refused 2026-12-05 to 2026-12-15): a column
+      # change re-checks the bodies that read the table. Each case starts from
+      # the integer journal, takes the baseline, installs one change and judges.
+      # The widening by TYPE and by column swap must name the gift guard (42883)
+      # as new; the repair must pass; the legacy note's unresolved call was there
+      # before and must stay pre-existing; with no baseline it counts as new.
+      - name: A column change re-checks the bodies that read its table
+        run: |
+          set -uo pipefail
+          D=scripts/ci/fixtures/plpgsql-check/column-type
+          PSQL_ADMIN="docker exec -i -e PGPASSWORD=plc-only plc-db psql -U supabase_admin"
+          judge() { # db  file  expected-exit  [no-baseline]
+            $PSQL_ADMIN -d postgres -qc "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -qc 'CREATE EXTENSION IF NOT EXISTS plpgsql_check' >/dev/null
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -q < "$D/00_gift_journal_before_the_type_change.sql" \
+              || { echo "::error::$1: the base fixture did not install"; exit 1; }
+            echo "$D/$2" > "$RUNNER_TEMP/$1.changed"
+            export REHEARSAL_PSQL="$PSQL_ADMIN -d $1" MIG_DIR="$D" CHANGED="$RUNNER_TEMP/$1.changed"
+            BASELINE_OUT="$RUNNER_TEMP/$1.base" bash scripts/ci/plpgsql-check-changed.sh \
+              || { echo "::error::$1: the baseline run failed"; exit 1; }
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -q < "$D/$2" || { echo "::error::$1: $2 did not install"; exit 1; }
+            base="$RUNNER_TEMP/$1.base"; [ "${4:-}" = no-baseline ] && base="$RUNNER_TEMP/no-such-baseline.txt"
+            rc=0
+            BASELINE="$base" bash scripts/ci/plpgsql-check-changed.sh 2> "$RUNNER_TEMP/$1.log" || rc=$?
+            cat "$RUNNER_TEMP/$1.log"
+            [ "$rc" -eq "$3" ] || { echo "::error::$1: $2 exited $rc, expected $3"; exit 1; }
+          }
+          judge plc_type 20261205000000_widen_the_gift_journal.sql 1
+          grep -q 'ERROR.*ca_fixture_gift_guard().*42883' "$RUNNER_TEMP/plc_type.log" \
+            || { echo "::error::the TYPE widening did not name the gift guard"; exit 1; }
+          grep -q 'pre-existing .*ca_fixture_gift_legacy_note()' "$RUNNER_TEMP/plc_type.log" \
+            || { echo "::error::the legacy note was not reported as pre-existing"; exit 1; }
+          judge plc_swap 20261205000100_swap_the_gift_journal_column.sql 1
+          grep -q 'ERROR.*ca_fixture_gift_guard().*42883' "$RUNNER_TEMP/plc_swap.log" \
+            || { echo "::error::the column swap did not name the gift guard"; exit 1; }
+          judge plc_fix 20261214000000_widen_with_the_gift_guard_repaired.sql 0
+          judge plc_nobase 20261214000000_widen_with_the_gift_guard_repaired.sql 1 no-baseline
+          grep -q 'ERROR.*ca_fixture_gift_legacy_note()' "$RUNNER_TEMP/plc_nobase.log" \
+            || { echo "::error::without a baseline the old finding was not counted"; exit 1; }

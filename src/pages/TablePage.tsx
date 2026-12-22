@@ -1,4 +1,5 @@
 import { setOwnTurnActive } from '../lib/actionLane';
+import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -74,6 +75,7 @@ import {
   seatFirstPartnerHoldStatus,
 } from '../utils/seatFirstPartnerHold';
 import { isUUID } from '../utils/clubIdResolver';
+import { triggerPostSessionPromoRefresh } from '../services/PromoPlayThroughService';
 import { readLocalSession } from '../lib/authUtils';
 import { TableLoadFailureOverlay } from '../components/table/TableLoadFailureOverlay';
 import { InviteLandedLateOverlay } from '../components/table/InviteLandedLateOverlay';
@@ -386,11 +388,7 @@ import {
   resolveSeatSitOut,
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
-import {
-  isAwaitingTournamentBalance,
-  resolveHandForHandState,
-  selectBoundaryHoldBanner,
-} from '../utils/boundaryHoldBanner';
+import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
 import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
@@ -600,6 +598,9 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
+import { useLightningMySessions } from '../components/lightning/LightningMySessions';
+import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
+import { lightningDeviceNow } from '../lightning/lightningDeviceReport';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -788,6 +789,7 @@ import { useProtectedCardLayout } from '../hooks/useProtectedCardLayout';
 import PineappleDiscard from '../components/table/PineappleDiscard';
 import GameServerAPI, {
   ACTION_NOT_DELIVERED_MESSAGE,
+  isAlreadyFiledEngineRefusal,
   isTimeBankTurnGone,
   submitAction,
   respondToRIT,
@@ -4437,6 +4439,8 @@ function LiveTablePage({
      press into "slider all the way up" (or an armed ALL IN) and only the second
      press into the shove, through the same onAction path the buttons use. */
   const [allInIntent, setAllInIntent] = useState(0);
+  /* Wave 3: keyboard Fold nonce so desktop F key obeys confirmFreeCheckFold in Lightning rooms. */
+  const [foldIntent, setFoldIntent] = useState(0);
   /* AUDIT 2026-08-25: a SECOND `actionError` / `setActionError` pair lived
      here, typed ActionErrorData, written by nothing and read by nothing. The
      live one is `actionErrorData` / `setActionErrorData` — that is the pair
@@ -4978,6 +4982,7 @@ function LiveTablePage({
       serverSetPreAction,
       setPreAction,
       toastError: (message) => toast?.error?.(message),
+      toastNotice: (message) => toast?.warning?.(message),
       reportError,
       // Also emit to MasterBus for local telemetry
       onArmSent: (serverAction) =>
@@ -14398,6 +14403,10 @@ function LiveTablePage({
           // one silently won. Emitting them here, before navigating, keeps the
           // order deterministic.
           // The app-root result card owns closing this table after acknowledgement.
+          const postLeaveClubId = actualClubIdRef.current || lightningClubId;
+          if (postLeaveClubId) {
+            void triggerPostSessionPromoRefresh(postLeaveClubId);
+          }
           showLobbyNow();
 
           // The client-side "Session Complete" notification that sat here is gone
@@ -14797,6 +14806,10 @@ function LiveTablePage({
       // with no seat and made the table impossible to close while watching.
       heroSeatRef.current = 0; // FIX 132: Clear on force leave
       applySeatRemoved(undefined, { announce: false });
+      const postForceLeaveClubId = actualClubIdRef.current || lightningClubId;
+      if (postForceLeaveClubId) {
+        void triggerPostSessionPromoRefresh(postForceLeaveClubId);
+      }
 
       /* The results card. Same payload, same host and the same deferred-cashout
          reconciliation as `handleLeaveTable` — one card, two doors, so the tab
@@ -28829,7 +28842,12 @@ function LiveTablePage({
     }
     // What the player is about to read, with the engine's code, reaches the
     // first-party error sink (2026-10-03).
-    if (data) {
+    // ONE LATE TAP IS ONE ROW (2026-12-22). STALE_ACTION only ever comes
+    // from the engine, and GameServerAPI's refusal door has already filed it
+    // with that code before this runs. Filing what is shown as well counted
+    // the same tap twice (2026-12-21: 14 of 22 within three seconds of it).
+    // The player still reads the sentence; every other code is filed here.
+    if (data && !isAlreadyFiledEngineRefusal(data.code)) {
       reportError(new Error(data.error), 'TablePage.action_error_shown', {
         code: data.code || 'ACTION_ERROR',
       });
@@ -30421,7 +30439,13 @@ function LiveTablePage({
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
        keyboard player's own HUD stats under-counted every hand. A fold folds,
        with or without a free check (Dan 2026-09-04). */
-    onFold: () => void handleActionPanelAction('fold'),
+    onFold: () => {
+      if (lightningRoom && canCheckRightNow()) {
+        setFoldIntent((n) => n + 1);
+        return;
+      }
+      void handleActionPanelAction('fold');
+    },
     onCallCheck: () => {
       // Bible V8: Check is legal when currentBet <= hero's current bet.
       //
@@ -32382,10 +32406,33 @@ function LiveTablePage({
     ]
   );
 
+  const lightningMySessions = useLightningMySessions(
+    lightningRoom?.clusterId ?? null,
+    Boolean(lightningRoom && !lightningRoomClosed)
+  );
+  const lightningCanAddAnotherTable = useMemo(() => {
+    const rows = lightningMySessions.rows;
+    if (!rows) return true;
+    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
+    return rows.length < limit;
+  }, [lightningMySessions.rows]);
+
+  const handleOpenSiblingLightningPool = useCallback(
+    (gameId: string) => {
+      const path = lightningJoinRoute(gameId);
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
+      if (!opened && !embeddedTableId) {
+        navigate(path);
+      }
+    },
+    [embeddedTableId, navigate]
+  );
+
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
-        {lightningRoom && tableId ? (
+        {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
             clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
@@ -32393,7 +32440,8 @@ function LiveTablePage({
             handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={(gameId) => navigate(lightningJoinRoute(gameId))}
+            onOpenSiblingPool={handleOpenSiblingLightningPool}
+            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32418,9 +32466,11 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
+      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
+      lightningCanAddAnotherTable,
       lightningRoom,
-      navigate,
+      lightningRoomClosed,
       seatChangeEnabled,
       setIsAutoRebuyEnabled,
       tableId,
@@ -32801,7 +32851,7 @@ function LiveTablePage({
                     !lightningObserver &&
                     !lightningRoomClosed &&
                     !heroIsSittingOut &&
-                    !lightningHold
+                    lightningHold !== 'ending'
                   }
                 />
                 <LightningEndingNotice clusterId={lightningRoom.clusterId} />
@@ -35782,6 +35832,8 @@ function LiveTablePage({
                            back on reopen. */
                         showBetSizePresets={userSettings.showBetSizePresets}
                         confirmFreeCheckFold={!!lightningRoom}
+                        foldIntent={foldIntent}
+                        actionTurnKey={`${tableState.handNumber ?? 0}:${tableState.boardStage ?? ''}`}
                       />
                     </>
                   );
@@ -36859,7 +36911,6 @@ function LiveTablePage({
           tournamentDockSnapshot?.tournamentId === tableState.tournamentId
             ? tournamentDockSnapshot
             : null;
-        const nonEliminatedSeatedCount = tableState.players.filter((p) => Boolean(p)).length;
         const breakActive = Boolean(
           tournamentBreak.active ||
           dockForThisTournament?.isBreak === true ||
@@ -36867,19 +36918,6 @@ function LiveTablePage({
           addOnPeriod.active ||
           addOnBreakNotice
         );
-        const awaitingBalance = isAwaitingTournamentBalance({
-          isTournament: Boolean(tableState.tournamentId),
-          isHandInProgress: tableState.isHandInProgress,
-          breakActive,
-          maintenanceActive: maintenanceBreak.active,
-          tournamentWinner: Boolean(tournamentWinner),
-          heroSeat: tableState.heroSeat,
-          tournamentFormat,
-          isFinalTable: tableState.isFinalTable,
-          isRunning: dockForThisTournament?.isRunning === true,
-          nonEliminatedSeatedCount,
-          playersRemaining: dockForThisTournament?.playersRemaining,
-        });
         const holdBanner = selectBoundaryHoldBanner({
           isTournament: Boolean(tableState.tournamentId),
           isHandInProgress: tableState.isHandInProgress,
@@ -36889,7 +36927,6 @@ function LiveTablePage({
           ),
           pauseOwners: tableState.pauseOwners,
           breakActive,
-          awaitingBalance,
         });
         if (!holdBanner) return null;
         return (

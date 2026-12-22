@@ -75,6 +75,11 @@
   opacity: 0.78;
 }
 
+.arena-workspace.lightning-entry-page .lightning-entry__redirect-btn:focus-visible {
+  outline: 2px solid #74dfff;
+  outline-offset: -2px;
+}
+
 .arena-workspace.lightning-entry-page .lightning-entry__redirect-meta {
   color: #b7c8da;
   font-size: 12px;

@@ -65,7 +65,8 @@ replay() {
   ( cd $ROOT/server && TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid \
       EQUITY_GOVERNOR=off NODE_ENV=test exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts \
       --job $job --switch $sw --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
-      --betread-boots $R/boots.json --observer-memory --observer-boots $R/boots.json --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
+      --betread-boots $R/boots.json --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json \
+      $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz" ) --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
   local pid=$!
   # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
   while kill -0 $pid 2>/dev/null; do
