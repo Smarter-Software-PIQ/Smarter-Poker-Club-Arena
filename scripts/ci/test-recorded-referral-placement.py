@@ -48,6 +48,8 @@ VIP_SIGNUP_SUCCESSORS = [
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
+# 2026-12-22: a claim arriving after the join still records the invite.
+LATE_CLAIM = MIG / '20261222150448_a_late_invite_claim_still_records_the_invite.sql'
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
 # match still fails. Each names the harness that proves its own change.
@@ -292,7 +294,7 @@ def notification_writer_coverage():
         + relations, re.I)
     index_ddl = re.compile(
         r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + relations, re.I)
-    covered = set(NOTIFICATION_SUCCESSORS) | set(VIP_SIGNUP_SUCCESSORS)
+    covered = set(NOTIFICATION_SUCCESSORS) | set(VIP_SIGNUP_SUCCESSORS) | {LATE_CLAIM.name}
     missed = []
     for path in sorted(MIG.glob('*.sql')):
         if not re.match(r'^\d{14}_', path.name) or path.name <= NOTICES.name:
@@ -1525,6 +1527,63 @@ try:
     check('browser roles cannot ask who referred an account', q(
         "SELECT has_function_privilege('authenticated','smarter_private.signup_record_referrer(uuid)','EXECUTE') "
         "OR has_function_privilege('anon','smarter_private.signup_record_referrer(uuid)','EXECUTE')") == 'f')
+
+    print('-- 2026-12-22: the claim arrives after the join placed the player (J3TheGoat and Ciara223)')
+    q("CREATE OR REPLACE FUNCTION fn_club_invite_my_stats_for(p uuid) RETURNS text LANGUAGE sql AS "
+      f"$$SELECT count(*) FILTER (WHERE fresh_signup AND status<>'blocked')||':'||count(*) FILTER (WHERE status='joined') "
+      f"FROM club_invite_attributions WHERE club_id='{KINGS}' AND inviter_id=p$$")
+
+    def late_signup(name, inviter, code, verified=True):
+        u = signed_up(name, {'club_invite_code': code}, verified=verified)
+        q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used,status) VALUES('{inviter}','{u}','x','completed')")
+        q(f"SELECT fn_sp_grant_promo_signup_chips('{u}',NULL)")
+        return u
+
+    counted = q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')")
+    stuck = late_signup('ciara-before', FRIEND, 'FRNDCCC')
+    check('BEFORE: the join placed her under her inviter\'s agent', member(stuck)['agent_id'] == AGENT and receipt(stuck) == FRIEND)
+    res = claim(stuck, 'FRNDCCC')
+    check('BEFORE: the late claim answers already_member and records nothing',
+          res.get('status') == 'already_member' and invite(stuck) == '' and member(stuck)['invited_by'] is None
+          and q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')") == counted, str(res))
+    money = q("SELECT sum(chip_balance+promo_balance) FROM club_members")
+    agents_of = "SELECT md5(string_agg(user_id||':'||coalesce(agent_id::text,''),',' ORDER BY club_id,user_id)) FROM club_members"
+    homes_now = q(agents_of)
+    q(LATE_CLAIM.read_text())
+    check('installing it records the invite the old claim dropped',
+          invite(stuck) == 'joined' and member(stuck)['invited_by'] == FRIEND and member(stuck)['agent_id'] == AGENT)
+    check('installing it moves no member and no chips',
+          q(agents_of) == homes_now and q("SELECT sum(chip_balance+promo_balance) FROM club_members") == money)
+    before = q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')")
+    p = late_signup('ciara-after', FRIEND, 'FRNDCCC')
+    res = claim(p, 'FRNDCCC')
+    m = member(p)
+    check('a late claim from a member\'s link records the invite and keeps the agent',
+          invite(p) == 'joined' and m['invited_by'] == FRIEND and m['agent_id'] == AGENT and receipt(p) == FRIEND, str(res) + str(m))
+    signed, joined = (int(x) for x in q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')").split(':'))
+    b_signed, b_joined = (int(x) for x in before.split(':'))
+    check('the inviter\'s invite count includes the player', (signed, joined) == (b_signed + 1, b_joined + 1))
+    check('claiming again changes nothing', claim(p, 'FRNDCCC').get('status') == 'already_member'
+          and q(f"SELECT count(*) FROM club_invite_attributions WHERE user_id='{p}'") == '1')
+    p = late_signup('late-agent-link', AGENT, 'AGENTAA')
+    claim(p, 'AGENTAA')
+    check('the same holds for an agent\'s link', invite(p) == 'joined' and member(p)['invited_by'] == AGENT and member(p)['agent_id'] == AGENT)
+    p = late_signup('late-other-link', FRIEND, 'FRNDCCC')
+    res = claim(p, 'BURLSBB')
+    check('another inviter\'s link is still refused for a member someone else referred',
+          res.get('status') == 'already_member' and invite(p) == '' and member(p)['agent_id'] == AGENT, str(res))
+    p = late_signup('late-staff-moved', FRIEND, 'FRNDCCC')
+    staff_assign(p, AGENT2)
+    claim(p, 'FRNDCCC')
+    check('a member staff already moved keeps the staff decision', member(p)['agent_id'] == AGENT2 and invite(p) == '')
+    p = late_signup('late-same-device', AGENT, 'AGENTAA')
+    res = claim(p, 'AGENTAA', device="'dev-agent'")
+    check('a late self referral is refused and loses the placement it named',
+          res.get('status') == 'blocked' and member(p)['agent_id'] == OWNER and member(p)['invited_by'] is None and not receipt(p), str(res) + str(member(p)))
+    p = player('settled-member'); join(p)
+    q(f"UPDATE club_members SET created_at=now()-interval '40 days' WHERE user_id='{p}' AND club_id='{KINGS}'")
+    check('a long-standing member opening a link is still only a member',
+          claim(p, 'FRNDCCC', clicked='now()').get('status') == 'already_member' and invite(p) == '')
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')

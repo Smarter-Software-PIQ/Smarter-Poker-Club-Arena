@@ -172,4 +172,24 @@ describe('a join reads the recorded referral before the owner fallback', () => {
       readFileSync(resolve(process.cwd(), 'scripts/ci/test-recorded-referral-placement.py'), 'utf8')
     ).toContain('20261222073807_a_join_reads_the_referrer_saved_at_signup.sql');
   });
+
+  it('a claim arriving after the join still records the invite', () => {
+    // 2026-12-22: J3TheGoat's invite count never included Ciara223. The join had
+    // placed her from his referral, and the late claim answered already_member.
+    const newest = readdirSync(DIR)
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      .sort()
+      .map((f) => strip(readFileSync(resolve(DIR, f), 'utf8')))
+      .filter((s) => /CREATE OR REPLACE FUNCTION public\.fn_club_invite_claim\(/.test(s))
+      .pop() as string;
+    const claim = newest.split('FUNCTION public.fn_club_invite_claim(')[1].split('$function$')[1];
+    expect(claim).toMatch(
+      /v_late := v_member IS NOT NULL\s+AND \(public\.fn_club_new_member_is_unplaced\(v_link\.club_id, v_uid\)\s+OR EXISTS/
+    );
+    expect(claim).toContain('rp.referrer_id = v_link.inviter_id');
+    expect(claim).toContain('smarter_private.remove_blocked_invite_placement(');
+    expect(
+      readFileSync(resolve(process.cwd(), 'scripts/ci/test-recorded-referral-placement.py'), 'utf8')
+    ).toContain('20261222150448_a_late_invite_claim_still_records_the_invite.sql');
+  });
 });

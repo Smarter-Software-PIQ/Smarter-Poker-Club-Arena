@@ -2086,6 +2086,7 @@
     "supabase/migrations/20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql",
     "supabase/migrations/20261222002612_cpu_wave3_push_outbox_fillfactor.sql",
     "supabase/migrations/20261222073807_a_join_reads_the_referrer_saved_at_signup.sql",
+    "supabase/migrations/20261222150448_a_late_invite_claim_still_records_the_invite.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",
