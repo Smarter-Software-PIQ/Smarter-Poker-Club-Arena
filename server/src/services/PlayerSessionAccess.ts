@@ -208,40 +208,44 @@ export async function playerSessionVerdict(
   }
 
   const epochAtStart = sessionVerdictCacheEpoch;
-  const runSessionRpcAtRoot = bindToProcessRoot(async () =>
+  const runSessionRpcAtRoot = bindToProcessRoot(() =>
     db.rpc('fn_ca_player_session_live', {
       p_user_id: trimmedUserId,
       p_session_id: sessionId,
     })
   );
+  let currentFlight: InFlightSessionCheck | undefined;
+  const promise = (async (): Promise<PlayerSessionVerdict> => {
+    try {
+      const { data, error } = await runSessionRpcAtRoot();
+      if (error || typeof data !== 'boolean') return 'unknown';
+      const verdict: PlayerSessionVerdict = data ? 'alive' : 'revoked';
+      if (
+        verdict === 'alive' &&
+        db === supabase &&
+        healthyRevocationSubscribers > 0 &&
+        currentFlight &&
+        !currentFlight.invalidated &&
+        sessionVerdictCacheEpoch === currentFlight.epoch
+      ) {
+        storeAliveVerdict(cacheKey, normUserId, Date.now());
+      }
+      return verdict;
+    } catch {
+      return 'unknown';
+    } finally {
+      if (currentFlight && flights.get(cacheKey) === currentFlight) {
+        flights.delete(cacheKey);
+      }
+    }
+  })();
   const flight: InFlightSessionCheck = {
     userId: normUserId,
     epoch: epochAtStart,
     invalidated: false,
-    promise: Promise.resolve().then(async (): Promise<PlayerSessionVerdict> => {
-      try {
-        const { data, error } = await runSessionRpcAtRoot();
-        if (error || typeof data !== 'boolean') return 'unknown';
-        const verdict: PlayerSessionVerdict = data ? 'alive' : 'revoked';
-        if (
-          verdict === 'alive' &&
-          db === supabase &&
-          healthyRevocationSubscribers > 0 &&
-          !flight.invalidated &&
-          sessionVerdictCacheEpoch === flight.epoch
-        ) {
-          storeAliveVerdict(cacheKey, normUserId, Date.now());
-        }
-        return verdict;
-      } catch {
-        return 'unknown';
-      } finally {
-        if (flights.get(cacheKey) === flight) {
-          flights.delete(cacheKey);
-        }
-      }
-    }),
+    promise,
   };
+  currentFlight = flight;
   flights.set(cacheKey, flight);
   return flight.promise;
 }

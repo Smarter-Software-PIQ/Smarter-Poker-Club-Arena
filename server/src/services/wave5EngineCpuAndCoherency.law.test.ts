@@ -80,7 +80,7 @@ describe('Wave 5 engine CPU and cache coherency laws', () => {
     ).toThrow('Invalid individual history cache bound');
   });
 
-  it('indexes HorseOwnPublicHistory observer keys in O(1) with case-insensitive observer invalidation and per-step deadlines', () => {
+  it('indexes HorseOwnPublicHistory observer keys in O(1) with case-insensitive observer invalidation and shared load deadline', () => {
     const src = readFileSync(
       join(REPO_ROOT, 'server/src/services/HorseOwnPublicHistory.ts'),
       'utf8'
@@ -88,12 +88,9 @@ describe('Wave 5 engine CPU and cache coherency laws', () => {
     expect(src).toContain('const keysByObserverId = new Map<string, Set<string>>();');
     expect(src).toContain('const inFlightKeysByObserverId = new Map<string, Set<string>>();');
     expect(src).not.toContain('Array.from(rawReadCache.entries())');
-    expect(src).toContain(
-      'const categoryDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);'
-    );
-    expect(src).toContain(
-      'const riverNodesDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);'
-    );
+    expect(src).toContain('deadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);');
+    expect(src).not.toContain('categoryDeadline');
+    expect(src).not.toContain('riverNodesDeadline');
 
     const laneSrc = readFileSync(
       join(REPO_ROOT, 'server/src/engine/horseDecision/lane.ts'),

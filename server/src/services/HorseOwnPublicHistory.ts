@@ -406,7 +406,6 @@ async function fetchRawHorseOwnPublicHistory(
       let window = structuredClone(data.window) as HorseOwnPublicHistoryWindow;
       let categoryEnrichmentOk = true;
       try {
-        const categoryDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);
         const { data: rows, error: categoryError } = await runWithBackgroundDbContinuation(
           async () =>
             await supabase
@@ -419,7 +418,7 @@ async function fetchRawHorseOwnPublicHistory(
                 packet.hands.map((h) => h.handId)
               )
               .limit(64)
-              .abortSignal(categoryDeadline)
+              .abortSignal(deadline!)
         );
         if (categoryError || !Array.isArray(rows)) throw Error('public categories unavailable');
         const byId = new Map(rows.map((row) => [row.id, row]));
@@ -463,7 +462,6 @@ async function fetchRawHorseOwnPublicHistory(
         ['nlh', 'plo4', 'plo5', 'plo6'].includes(baseContext.variant)
       ) {
         try {
-          const riverNodesDeadline = AbortSignal.timeout(HORSE_OWN_PUBLIC_HISTORY_TIMEOUT_MS);
           const { data: sidecar, error: nodeError } = await runWithBackgroundDbContinuation(
             async () =>
               await supabase
@@ -474,7 +472,7 @@ async function fetchRawHorseOwnPublicHistory(
                   p_before: before,
                   p_hands: riverNodeBindings(window),
                 })
-                .abortSignal(riverNodesDeadline)
+                .abortSignal(deadline!)
           );
           const enriched = nodeError ? null : attachRiverNodeSidecar(window, sidecar, Date.now());
           if (enriched?.status === 'captured') window = enriched.window;
