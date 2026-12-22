@@ -36,6 +36,9 @@ it('pays from the friend own live events, with no schedule', () => {
   expect(latest('smarter_private.midway_referral_on_verified')).toContain(
     'midway_referral_settle_friend(NEW.id)'
   );
+  expect(latest('smarter_private.midway_referral_on_attributed')).toContain(
+    'midway_referral_settle_friend(NEW.user_id)'
+  );
   const all = sources.join('\n');
   expect(all).toMatch(
     /CREATE TRIGGER zzz_midway_referral_pays_on_verification\s+AFTER UPDATE OF email_verified, phone_verified ON public\.profiles/
@@ -70,6 +73,12 @@ it('requires a new signup, a verified phone, a verified email and an own device'
   const verdict = latest('smarter_private.midway_referral_verdict');
   for (const state of ['waiting_phone', 'waiting_email', 'waiting_app'])
     expect(verdict.indexOf(state)).toBeLessThan(verdict.indexOf("ELSE state := 'earned'"));
+  // Each rule with its condition: a state that is only named decides nothing.
+  expect(verdict).toContain(
+    "ELSIF NOT v_phone OR phone_hash IS NULL THEN state := 'waiting_phone'; " +
+      "ELSIF NOT v_email THEN state := 'waiting_email'; " +
+      "ELSIF devices IS NULL THEN state := 'waiting_app'; ELSE state := 'earned';"
+  );
   for (const reason of [
     'before_launch',
     'existing_player',
@@ -91,6 +100,7 @@ it('stops at the switch, the wallet, the weekly budget and the monthly limit', (
   const closed = latest('smarter_private.midway_referral_closed');
   for (const stop of ['paused', 'wallet', 'weekly_budget', 'monthly_limit'])
     expect(closed).toContain(`'${stop}'`);
+  expect(closed).toContain("c.singleton IS NULL OR NOT c.enabled THEN 'paused'");
   expect(latest('public.fn_ca_promo_referral_owner')).toContain('u.owner_id = v_actor');
 });
 
@@ -103,4 +113,13 @@ it('never lets the reward undo a verification or an app open', () => {
   expect(latest('smarter_private.midway_referral_settle_friend')).toMatch(
     /EXCEPTION WHEN OTHERS THEN RAISE WARNING [^;]*; END \$fn\$;$/
   );
+});
+
+it('tells the inviter they were paid, and asks the friend for a missing email', () => {
+  const pay = latest('smarter_private.midway_referral_pay');
+  expect(pay).toMatch(/INSERT INTO public\.notifications[^;]*VALUES \(v\.inviter_id/);
+  expect(pay).toContain("' Chips Added For Your Referral'");
+  const reminder = latest('smarter_private.midway_referral_on_verified');
+  expect(reminder).toMatch(/INSERT INTO public\.notifications[^;]*VALUES \(NEW\.id/);
+  expect(reminder).toContain("'One Step Left: Verify Your Email'");
 });
