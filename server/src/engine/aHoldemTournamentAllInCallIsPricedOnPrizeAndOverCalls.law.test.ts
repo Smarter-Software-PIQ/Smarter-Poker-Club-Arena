@@ -445,6 +445,26 @@ describe('LAW: a call of an all in is priced on prize value with the players sti
     expect(price(buttonSpot('AJo', {}, heads))).toBeNull();
     const covered = price(buttonSpot('AJo', { 7: 40_000 }, heads));
     expect(covered === null || covered === 'unpriced').toBe(false);
+    // a mystery event: before its chests open the whole bounty pool is in play, once they are gone none of it
+    const mystery = (mysteryBountyStage: string, bountyPoolCents: number) =>
+      price(
+        buttonSpot('AJo', { 7: 40_000 }, {
+          ...heads,
+          isPko: false,
+          isBounty: true,
+          isMysteryBounty: true,
+          mysteryBountyStage,
+          mysteryChestsLeft: 0,
+          mysteryMeanCents: 0,
+          prizePoolCents: 100_000,
+          bountyPoolCents,
+        } as never)
+      ) as { call: number; fold: number };
+    const gone = mystery('complete', 100_000);
+    const waiting = mystery('pending', 100_000);
+    expect(gone.fold).toBeGreaterThan(0);
+    expect(waiting.fold).toBeGreaterThan(gone.fold);
+    expect(mystery('pending', 0).fold).toBeCloseTo(gone.fold, 9);
     const { gs, hero } = buildSpot(buttonSpot('AJo', { 7: 40_000 }, heads));
     expect(
       holdemAllInCallPrize(hero, gs, {

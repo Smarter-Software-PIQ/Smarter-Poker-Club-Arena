@@ -22,6 +22,14 @@ export interface PrizeCurve {
   readonly place: number;
 }
 
+/** What each count of finished players is worth at every node, after some of the players of the hand; the walks share it. */
+interface Worth {
+  readonly of: Float64Array;
+  readonly players: number;
+  /** the prize still to be won at each node with one more player, by his stack */
+  readonly read: Map<number, Float64Array>;
+  readonly next: Map<number, Worth>;
+}
 export class PrizeField {
   /** e^(-stack t) at every node, by stack: the players of a hand come back in every outcome */
   private readonly decay = new Map<number, Float64Array>();
@@ -30,21 +38,27 @@ export class PrizeField {
   private readonly base: Float64Array[] = [];
   /** columns of each node that can still hold mass */
   private readonly width: number[] = [];
+  /** where each node's columns start in a Worth, and how many players of the hand it leaves room for */
+  private readonly from: number[] = [];
+  private root: Worth | null = null;
+  private room = 0;
   private readonly paid: number;
   private readonly fixed: number;
   private readonly firstPrize: number;
-  /** multiply-adds done, for the cost law */
+  /** multiplications done, for the cost law */
   work = 0;
 
   /**
    * fixedStacks: every live player whose stack no outcome of this decision changes. payouts: the ladder, first place first
-   * (any scale). totalChips: all live chips. smallest: the smallest stack that will be asked for.
+   * (any scale). totalChips: all live chips. smallest: the smallest stack that will be asked for. expected: how many other
+   * players of the hand will be asked for (more are fine, they only cost the shared work).
    */
   constructor(
     fixedStacks: readonly number[],
     private readonly payouts: readonly number[],
     totalChips: number,
-    smallest: number
+    smallest: number,
+    private readonly expected = 9
   ) {
     let paid = 0;
     for (let i = 0; i < payouts.length; i++) if (payouts[i] > 0) paid = i + 1;
@@ -55,12 +69,14 @@ export class PrizeField {
     this.fixed = stacks.length;
     const from = Math.log(1e-3 / totalChips);
     const to = Math.log(30 / Math.max(smallest, totalChips * 1e-6));
+    const left = new Float64Array(stacks.length);
     for (let x = from; x <= to; x += PRIZE_VALUE_LOG_STEP) {
       const t = Math.exp(x);
       let mean = 0;
       let variance = 0;
-      for (const s of stacks) {
-        const q = Math.exp(-s * t);
+      for (let i = 0; i < stacks.length; i++) {
+        const q = Math.exp(-stacks[i] * t);
+        left[i] = q;
         mean += 1 - q;
         variance += q * (1 - q);
       }
@@ -71,14 +87,43 @@ export class PrizeField {
       const p = new Float64Array(paid);
       p[0] = 1;
       let filled = 1;
-      for (const s of stacks) {
-        const q = Math.exp(-s * t);
+      let n = 0;
+      // four players in one pass: their own count (0 to 4 of them finished) spread over the columns
+      for (; n + 4 <= stacks.length; n += 4) {
+        const qa = left[n];
+        const qb = left[n + 1];
+        const qc = left[n + 2];
+        const qd = left[n + 3];
+        const ab0 = qa * qb;
+        const ab1 = qa * (1 - qb) + (1 - qa) * qb;
+        const ab2 = (1 - qa) * (1 - qb);
+        const cd0 = qc * qd;
+        const cd1 = qc * (1 - qd) + (1 - qc) * qd;
+        const cd2 = (1 - qc) * (1 - qd);
+        const w0 = ab0 * cd0;
+        const w1 = ab0 * cd1 + ab1 * cd0;
+        const w2 = ab0 * cd2 + ab1 * cd1 + ab2 * cd0;
+        const w3 = ab1 * cd2 + ab2 * cd1;
+        const w4 = ab2 * cd2;
+        const top = Math.min(width - 1, filled + 3);
+        let k = top;
+        for (; k > 3; k--)
+          p[k] = p[k] * w0 + p[k - 1] * w1 + p[k - 2] * w2 + p[k - 3] * w3 + p[k - 4] * w4;
+        for (; k > 0; k--)
+          p[k] =
+            p[k] * w0 + p[k - 1] * w1 + (k > 1 ? p[k - 2] * w2 : 0) + (k > 2 ? p[k - 3] * w3 : 0);
+        p[0] *= w0;
+        filled = Math.min(width, filled + 4);
+        this.work += 5 * top;
+      }
+      for (; n < stacks.length; n++) {
+        const q = left[n];
         const done = 1 - q;
         const top = Math.min(width - 1, filled);
         for (let k = top; k > 0; k--) p[k] = p[k] * q + p[k - 1] * done;
         p[0] *= q;
         if (filled < width) filled++;
-        this.work += top;
+        this.work += 2 * top;
       }
       this.t.push(t);
       this.base.push(p);
@@ -96,28 +141,84 @@ export class PrizeField {
     return d;
   }
 
-  /** The prize still to be won at each node, given the other players of the hand at `others` (busted ones dropped). */
+  /**
+   * The prize still to be won at each node, given the other players of the hand at `others` (busted ones dropped). The players
+   * of the hand are read from the prize side: what a count so far is worth once they too may have finished. That is the same
+   * sum as adding them to the count, and the part common to two outcomes (`others` in one order) is computed once.
+   */
   curve(others: readonly number[]): PrizeCurve {
-    const live = others.filter((s) => s > 0).sort((a, b) => a - b);
-    const decay = live.map((s) => this.decayOf(s));
-    const g = new Float64Array(this.t.length);
-    const p = new Float64Array(this.paid);
-    for (let i = 0; i < this.t.length; i++) {
-      p.set(this.base[i]);
-      let width = this.width[i];
-      for (const d of decay) {
-        const q = d[i];
-        const done = 1 - q;
-        if (width < this.paid) width++;
-        for (let k = width - 1; k > 0; k--) p[k] = p[k] * q + p[k - 1] * done;
-        p[0] *= q;
-        this.work += width;
+    const live = others.filter((s) => s > 0);
+    const place = this.fixed + live.length + 1;
+    let worth = this.worthRoot(live.length);
+    const last = live.length - 1;
+    for (let j = 0; j < last; j++) worth = this.worthWith(worth, live[j]);
+    // the last player is read together with the count
+    const key = last < 0 ? 0 : live[last];
+    let g = worth.read.get(key);
+    if (g === undefined) {
+      const d = last < 0 ? null : this.decayOf(key);
+      g = new Float64Array(this.t.length);
+      for (let i = 0; i < g.length; i++) {
+        const p = this.base[i];
+        const from = this.from[i];
+        const width = this.width[i];
+        const next = Math.min(width, this.paid - 1);
+        let same = 0;
+        let ahead = 0;
+        for (let k = 0; k < width; k++) same += p[k] * worth.of[from + k];
+        if (d !== null) for (let k = 0; k < next; k++) ahead += p[k] * worth.of[from + k + 1];
+        const q = d === null ? 1 : d[i];
+        g[i] = same * q + ahead * (1 - q);
+        this.work += 2 * width;
       }
-      let v = 0;
-      for (let k = 0; k < width; k++) v += p[k] * this.payouts[k];
-      g[i] = v;
+      worth.read.set(key, g);
     }
-    return { g, place: this.fixed + live.length + 1 };
+    return { g, place };
+  }
+
+  /** The prize of every count, at every node: what the walk above starts from. */
+  private worthRoot(players: number): Worth {
+    if (this.root === null || players > this.room) {
+      this.room = Math.max(players, this.expected);
+      this.from.length = 0;
+      let size = 0;
+      for (const width of this.width) {
+        this.from.push(size);
+        size += Math.min(this.paid, width + this.room);
+      }
+      const of = new Float64Array(size);
+      for (let i = 0; i < this.width.length; i++) {
+        const columns = Math.min(this.paid, this.width[i] + this.room);
+        for (let k = 0; k < columns; k++)
+          of[this.from[i] + k] = this.payouts[k] > 0 ? this.payouts[k] : 0;
+      }
+      this.root = { of, players: 0, read: new Map(), next: new Map() };
+    }
+    return this.root;
+  }
+
+  /** One more player: at each node he has finished before it or not. */
+  private worthWith(before: Worth, stack: number): Worth {
+    const held = before.next.get(stack);
+    if (held !== undefined) return held;
+    const d = this.decayOf(stack);
+    const of = new Float64Array(before.of.length);
+    const players = before.players + 1;
+    for (let i = 0; i < d.length; i++) {
+      const from = this.from[i];
+      const q = d[i];
+      const done = 1 - q;
+      // the columns the players still to come can reach; a count of `paid` or more wins nothing
+      const reach = this.width[i] + this.room - players;
+      const columns = Math.min(this.paid - 1, reach);
+      for (let k = from; k < from + columns; k++)
+        of[k] = before.of[k] * q + before.of[k + 1] * done;
+      if (reach >= this.paid) of[from + this.paid - 1] = before.of[from + this.paid - 1] * q;
+      this.work += 2 * columns;
+    }
+    const worth: Worth = { of, players, read: new Map(), next: new Map() };
+    before.next.set(stack, worth);
+    return worth;
   }
 
   /** The Horse's prize equity holding `chips`; at 0 chips it finishes behind everyone still alive. */

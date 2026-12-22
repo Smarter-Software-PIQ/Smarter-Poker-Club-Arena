@@ -38,7 +38,7 @@ import {
   ALL_IN_ANSWER_RATES,
   ALL_IN_CALLED_SHARE,
 } from './HorseHoldemTournamentAllInAnswers.data.js';
-import { PrizeField, type PrizeCurve } from './HorsePrizeValueExact.js';
+import { PrizeField } from './HorsePrizeValueExact.js';
 
 /** The multiway table holds the Horse against at most three opponents. */
 export const ALL_IN_CALL_MAX_OPPONENTS = 3;
@@ -238,16 +238,16 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   // ---- the prize value of a state
   const everyone = [s.heroTotal, ...s.inPot.map((o) => o.total), ...s.behind.map((p) => p.total)];
   const total = everyone.reduce((a, b) => a + b, 0) + s.field.reduce((a, b) => a + b, 0);
-  const field = new PrizeField(s.field, s.payouts, total, Math.min(...everyone) * 0.05);
-  const curves = new Map<string, PrizeCurve>();
+  const field = new PrizeField(
+    s.field,
+    s.payouts,
+    total,
+    Math.min(...everyone) * 0.05,
+    everyone.length - 1
+  );
   const value = (chips: number, others: readonly number[]): number => {
-    const live = others.filter((x) => x > 0).sort((a, b) => a - b);
-    const key = live.join(',');
-    let c = curves.get(key);
-    if (c === undefined) {
-      c = field.curve(live);
-      curves.set(key, c);
-    }
+    // the players an outcome does not change come first in `others`: the field shares what they have in common
+    const c = field.curve(others);
     const v = field.equity(chips, c);
     if (!(chips > 0)) return v;
     const short = clamp01(
@@ -340,7 +340,7 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
       const lost = layers.slice(0, j).reduce((a, l) => a + l.size, 0);
       const chips = s.heroTotal - heroPut + mine;
       if (j === 0) {
-        v += p * value(chips, [...left, ...others]);
+        v += p * value(chips, [...others, ...left]);
         won += p;
         continue;
       }
@@ -356,7 +356,7 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
       for (const { i, o } of beat) {
         const after = left.slice();
         after[i] += lost;
-        v += ((p * (1 - o.share)) / weight) * value(chips, [...after, ...others]);
+        v += ((p * (1 - o.share)) / weight) * value(chips, [...others, ...after]);
       }
     }
     return [v, won];
@@ -390,7 +390,7 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
             ? put.reduce((a, c) => a + Math.min(c, put[i]), 0) + dead
             : Math.max(0, put[k] - put[i]))
       );
-      v += p * value(heroLeft, [...after, ...others]);
+      v += p * value(heroLeft, [...others, ...after]);
     });
     return v;
   };
@@ -406,9 +406,9 @@ export function priceAllInCallOnPrize(s: AllInCallSpot): AllInCallPrice | null {
   let error = 0;
   if (gap <= 0) {
     const others = [
-      ...inPot.map((o) => o.total - o.put),
       ...later.map((p) => p.total - p.bet),
       ...idle,
+      ...inPot.map((o) => o.total - o.put),
     ];
     const winnable = s.pot - inPot.reduce((a, o) => a + Math.max(0, o.put - heroPut), 0);
     error =

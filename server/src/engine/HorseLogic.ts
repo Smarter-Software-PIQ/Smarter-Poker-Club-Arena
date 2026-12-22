@@ -15626,11 +15626,16 @@ export function holdemAllInCallPrize(
     const kind = dueHeadKind(t);
     const pool = t.prizePoolCents ?? 0;
     const remaining =
-      kind === null
-        ? Number.NaN
-        : kind === 'mystery'
-          ? (t.mysteryChestsLeft ?? Number.NaN) * (t.mysteryMeanCents ?? Number.NaN)
-          : (t.meanBountyCents ?? Number.NaN) * (t.playersLeft ?? Number.NaN);
+      kind === 'mystery'
+        ? (t.mysteryChestsLeft ?? Number.NaN) * (t.mysteryMeanCents ?? Number.NaN)
+        : kind !== null
+          ? (t.meanBountyCents ?? Number.NaN) * (t.playersLeft ?? Number.NaN)
+          : t.isMysteryBounty !== true
+            ? Number.NaN
+            : // before its chests open the whole bounty pool is still in play, once they are gone nothing is
+              t.mysteryBountyStage === 'complete'
+              ? 0
+              : (t.bountyPoolCents ?? Number.NaN);
     const chips =
       heroTotal + live.reduce((a, p) => a + totalOf(p), 0) + field.reduce((a, v) => a + v, 0);
     const ladder = payouts.reduce((a, x) => a + (x > 0 ? x : 0), 0);
