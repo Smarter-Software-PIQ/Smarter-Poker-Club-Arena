@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { readClubScopeIdsCoalesced } from './clubScopeIdsCache.js';
 import { parseTableArenaIdentity } from '../domain/ArenaContext.js';
 
 export type TableViewerAccessReason =
@@ -96,7 +97,9 @@ export async function authorizeTableViewer(
       .select('club_id')
       .eq('user_id', userId)
       .in('status', ['active', 'approved']),
-    supabase.rpc('fn_club_scope_ids', { p_club_id: accessScopeId }),
+    readClubScopeIdsCoalesced(supabase, accessScopeId, () =>
+      supabase.rpc('fn_club_scope_ids', { p_club_id: accessScopeId })
+    ),
   ]);
 
   if (membershipsResult.error || scopeResult.error) {

@@ -427,6 +427,7 @@ describe('LAW — Cross-shard Horse ownPublicHistory coalescing, invalidation & 
   });
 
   it('invalidates cached own-public-history across shards when a hand completes on Shard 1 so cold Shard 3 never loads stale pre-completion history', async () => {
+    setOwnPublicHistoryAsOfReadForTest(true);
     const tables = findTablesForShards(4);
     const workers: RealDecisionLocalWorker[] = [];
     const currentHands = buildHistoricHands(tables[1]!, nowMs, 32);

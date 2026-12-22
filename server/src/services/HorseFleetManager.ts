@@ -3,6 +3,7 @@ import {
   invalidatePloLightningPostHumanDemandCache,
   readPloLightningPostHumanDemandCoalesced,
 } from './ploLightningPostHumanDemandCache.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
   invalidateHourlyDrainCandidateCache,
@@ -826,27 +827,17 @@ export class HorseFleetManager {
   }
 
   private async lightningPrimeTargets(): Promise<LightningPrimeTargets> {
+    const rules = await readLightningPrimeRulesCoalesced(supabase, () =>
+      supabase.rpc('fn_lightning_prime_time_targets')
+    );
+    const targets = lightningPrimeTargetsOf(rules);
     const now = Date.now();
-    if (now - this.lightningPrimeRead.at < 60_000) return this.lightningPrimeRead.targets;
-    const keepOrDrop = (): LightningPrimeTargets => {
-      const stale = now - this.lightningPrimeRead.okAt > 600_000;
-      this.lightningPrimeRead = {
-        at: now,
-        okAt: this.lightningPrimeRead.okAt,
-        targets: stale ? new Map() : this.lightningPrimeRead.targets,
-      };
-      return this.lightningPrimeRead.targets;
+    this.lightningPrimeRead = {
+      at: now,
+      okAt: rules.size > 0 ? now : this.lightningPrimeRead.okAt,
+      targets,
     };
-    try {
-      const { data, error } = await supabase.rpc('fn_lightning_prime_time_targets');
-      if (error) return keepOrDrop();
-      /* One parser for the fleet and the rotator's hand-off (HorseLightningHandoff). */
-      const targets = lightningPrimeTargetsOf(parseLightningPrimeRules(data ?? []));
-      this.lightningPrimeRead = { at: now, okAt: now, targets };
-      return targets;
-    } catch {
-      return keepOrDrop();
-    }
+    return targets;
   }
 
   /** Does this horse sit at this table with Auto Top Up on? (HorseTopUpStyle) */
@@ -1612,7 +1603,9 @@ export class HorseFleetManager {
    * its list now instead of at the next cycle. See HorseLineOnArrival.
    */
   lineOnSeatCommitted(tableId: string): void {
-    if (!this.isRunning || isMaintenanceFrozen() || this.lineAsksInFlight.has(tableId)) return;
+    if (!this.isRunning || isMaintenanceFrozen()) return;
+    invalidatePloLightningPostHumanDemandCache(supabase);
+    if (this.lineAsksInFlight.has(tableId)) return;
     this.lineAsksInFlight.add(tableId);
     const generation = this.lifecycleGeneration;
     void this.trackLifecycleJob(this.askLineOnArrival(tableId, generation))

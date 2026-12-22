@@ -63,6 +63,7 @@ import {
 } from '../horseAcceptedRoster/acceptance.js';
 import type { ReturnedRosterTransport } from '../horseAcceptedRoster/contract.js';
 import { anonymousHandRoster } from '../../engine/presentation/anonymousSeat.js';
+import { peekTournamentBrainContext } from '../TournamentBrainContext.js';
 
 /**
  * A RETAINED HAND THE DOOR REFUSES FROM DURABLE STATE (2026-09-29).
@@ -1185,11 +1186,7 @@ export async function logHandHistory(params: {
   }
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
-  if (
-    inserted.settlementCommitted &&
-    inserted.stackResult?.replay !== true &&
-    publicMemoryDomainIsValid(params.publicMemoryDomain)
-  ) {
+  if (inserted.settlementCommitted && publicMemoryDomainIsValid(params.publicMemoryDomain)) {
     const committedActorIds = acceptedActions
       .map((a) => a.userId)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
@@ -1233,6 +1230,29 @@ export async function logHandHistory(params: {
     );
     // P14.2: private only. Absent (never undefined-valued) is the explicit unknown.
     const acceptedRosterField = acceptedActorRoster ? { acceptedActorRoster } : {};
+    const dealtHorseIds = (params.roster ?? [])
+      .filter(
+        (p) =>
+          p.isHorse === true &&
+          typeof p.userId === 'string' &&
+          p.userId.length > 0 &&
+          (!params.holeCardsAll ||
+            params.holeCardsAll.size === 0 ||
+            params.holeCardsAll.has(p.userId))
+      )
+      .map((p) => p.userId);
+    const dealtHorseFormat = !params.tournamentId
+      ? ('cash' as const)
+      : peekTournamentBrainContext(params.tournamentId)?.format;
+    const dealtHorsesObservationField =
+      dealtHorseIds.length > 0
+        ? {
+            dealtHorseIds,
+            ...(dealtHorseFormat ? { dealtHorseFormat } : {}),
+            dealtHorseCount:
+              params.holeCardsAll?.size ?? params.roster?.length ?? params.players?.length ?? 0,
+          }
+        : {};
     const variant = memoryVariant(params.gameVariant);
     const dealt = params.holeCardsAll?.size ?? params.roster?.length ?? params.players?.length ?? 0;
     // 2026-11-24 (incident 1e532243): never hold logHandHistory / postHandTasks /
@@ -1350,6 +1370,7 @@ export async function logHandHistory(params: {
           ),
           ...(capturedAcceptedTerminal?.observation ?? {}),
           ...acceptedRosterField,
+          ...dealtHorsesObservationField,
         });
         void observation.catch((error) =>
           reportError(error, 'HandHistory.horse_mind_observation_failed')

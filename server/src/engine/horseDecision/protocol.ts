@@ -387,6 +387,10 @@ export interface CompletedHandObservation extends HorseDecisionFence {
    * observes without it when it does not bind to this hand.
    */
   acceptedActorRoster?: import('../../services/horseAcceptedRoster/contract.js').ReturnedRosterTransport;
+  /** Main-thread pool invalidation metadata for dealt Horses (stripped before worker IPC). */
+  dealtHorseIds?: string[];
+  dealtHorseFormat?: 'cash' | 'mtt' | 'sng' | 'spin' | 'hu_sng';
+  dealtHorseCount?: number;
 }
 
 export interface ObserveCompletedHandRequest extends CompletedHandObservation {

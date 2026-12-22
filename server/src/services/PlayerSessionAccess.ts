@@ -17,7 +17,7 @@ interface SessionDatabase {
  *      `verifySupabaseToken`) BEFORE `playerSessionVerdict` is called.
  *   2. Single-flight coalescing shares one in-flight `fn_ca_player_session_live` RPC
  *      across concurrent callers for the exact same `(db, userId, sessionId)` tuple.
- *   3. Short-TTL `'alive'` caching (`15s`, max `4,000` entries) is enabled ONLY when
+ *   3. Short-TTL `'alive'` caching (`2.5s`, max `4,000` entries) is enabled ONLY when
  *      `db === supabase` AND `subscribePlayerSessionRevocations` is actively healthy in
  *      the `'SUBSCRIBED'` state (`healthyRevocationSubscribers > 0`). Whenever Realtime
  *      is unsubscribed, disconnected, errored, or disposed — or when a caller passes an
@@ -29,7 +29,7 @@ interface SessionDatabase {
  *      cached grants and detaches any pre-revocation in-flight check BEFORE invoking
  *      `onRevoke`, guaranteeing immediate fresh DB re-verification.
  */
-export const PLAYER_SESSION_VERDICT_CACHE_TTL_MS = 15_000;
+export const PLAYER_SESSION_VERDICT_CACHE_TTL_MS = 2_500;
 export const PLAYER_SESSION_VERDICT_CACHE_MAX_ENTRIES = 4_000;
 
 interface CachedAliveSessionEntry {
@@ -387,6 +387,7 @@ export function subscribePlayerAccessRevocations(handlers: {
         return;
       }
       if (subscribed) return;
+      invalidatePlayerSessionVerdictCache();
       subscribed = true;
       const original = ++generation;
       handlers.onRecovered?.(() => !disposed && subscribed && generation === original);
