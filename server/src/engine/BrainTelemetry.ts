@@ -62,6 +62,36 @@ export interface DecisionEvSite {
   candidates: DecisionEvCandidate[];
 }
 let decisionEvSites: DecisionEvSite[] | null = null;
+/**
+ * THE BRANCH THAT DECIDED AND WHAT IT PRICED (2026-12-22, HorseDecisionBranch.ts). The last reference exit the open
+ * decision took and the numbers it compared: the equity estimate and where its opponents' hands came from, the equity
+ * the call was judged on, the raw price and the bar. Opened and closed with the rule receipts (same scope, same
+ * isolation for a second look, silent while suspended). Measurement only: nothing reads it to decide.
+ */
+export type DecisionEquitySource = 'mc_random' | 'mc_range' | 'mc_reads' | 'mc_boards' | 'mc_preflop';
+export interface DecisionBranchNote {
+  code: string | null;
+  /** the action word of that exit (an intent's word preflop) */
+  action: string | null;
+  equity: number | null;
+  source: DecisionEquitySource | null;
+  /** the equity the call or fold was judged on, after every cap and shade */
+  judged: number | null;
+  /** the price of the call, rake included, as a share of the final pot */
+  price: number | null;
+  /** the equity the call needed */
+  bar: number | null;
+}
+const emptyBranchNote = (): DecisionBranchNote => ({
+  code: null,
+  action: null,
+  equity: null,
+  source: null,
+  judged: null,
+  price: null,
+  bar: null,
+});
+let decisionBranch: DecisionBranchNote | null = null;
 /** Bounds one decision's list (the latest are kept: the last priced site is the one nearest the action). */
 export const DECISION_EV_SITES_MAX = 8;
 /** Bounds one site's candidates. */
@@ -212,6 +242,8 @@ export function withDecisionFireScope<T>(fn: () => T): {
   const outerNote = decisionTournamentNote;
   const outerEvSites = decisionEvSites;
   decisionEvSites = [];
+  const outerBranch = decisionBranch;
+  decisionBranch = emptyBranchNote();
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
   const tournamentNote: DecisionTournamentNote = {
@@ -226,6 +258,10 @@ export function withDecisionFireScope<T>(fn: () => T): {
     return { value: fn(), fired, ruleReceipts, tournamentNote };
   } finally {
     const innerEvSites = decisionEvSites;
+    const innerBranch = decisionBranch;
+    decisionBranch = outerBranch;
+    if (outerBranch && innerBranch && innerBranch.code !== null)
+      Object.assign(outerBranch, innerBranch);
     decisionScope = outer;
     decisionRuleReceipts = outerReceipts;
     decisionTournamentNote = outerNote;
@@ -266,6 +302,8 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   tournamentNote: DecisionTournamentNote;
   /** The second look's own priced sites (HorseDecisionRecord), never merged into the FAST decision's list. */
   evSites: readonly DecisionEvSite[];
+  /** The second look's own deciding branch, never merged into the FAST decision's. */
+  branch: DecisionBranchNote;
 } {
   const outer = secondLookCapture;
   const outerReceipts = decisionRuleReceipts;
@@ -273,6 +311,9 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   const outerEvSites = decisionEvSites;
   const evSites: DecisionEvSite[] = [];
   decisionEvSites = evSites;
+  const outerBranch = decisionBranch;
+  const branch = emptyBranchNote();
+  decisionBranch = branch;
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
   secondLookCapture = fired;
@@ -285,12 +326,13 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   };
   decisionTournamentNote = tournamentNote;
   try {
-    return { value: fn(), fired, ruleReceipts, tournamentNote, evSites };
+    return { value: fn(), fired, ruleReceipts, tournamentNote, evSites, branch };
   } finally {
     secondLookCapture = outer;
     decisionRuleReceipts = outerReceipts;
     decisionTournamentNote = outerNote;
     decisionEvSites = outerEvSites;
+    decisionBranch = outerBranch;
     if (outer) {
       for (const feature of fired) outer.add(feature);
       if (outerReceipts)
@@ -311,10 +353,12 @@ export function outsideSecondLookCapture<T>(fn: () => T): T {
   const heldReceipts = decisionRuleReceipts;
   const heldNote = decisionTournamentNote;
   const heldEvSites = decisionEvSites;
+  const heldBranch = decisionBranch;
   secondLookCapture = null;
   decisionRuleReceipts = null;
   decisionTournamentNote = null;
   decisionEvSites = null;
+  decisionBranch = null;
   try {
     return fn();
   } finally {
@@ -322,6 +366,7 @@ export function outsideSecondLookCapture<T>(fn: () => T): T {
     decisionRuleReceipts = heldReceipts;
     decisionTournamentNote = heldNote;
     decisionEvSites = heldEvSites;
+    decisionBranch = heldBranch;
   }
 }
 
@@ -453,6 +498,36 @@ export function decisionRuleReceiptsSoFar(): DecisionRuleReceipt[] | undefined {
     before: r.before === null ? null : { ...r.before },
     after: { ...r.after },
   }));
+}
+
+/** The reference exit the open decision just took (HorseDecisionBranch.decidedAt); the last one stands. */
+export function noteDecisionBranch(code: string, action: string): void {
+  if (!enabled || decisionBranch === null) return;
+  decisionBranch.code = code;
+  decisionBranch.action = action;
+}
+
+/** The equity estimate the open decision works from and where it came from; it clears the later numbers. */
+export function noteDecisionEquity(equity: number, source: DecisionEquitySource): void {
+  if (!enabled || decisionBranch === null) return;
+  decisionBranch.equity = equity;
+  decisionBranch.source = source;
+  decisionBranch.judged = null;
+  decisionBranch.price = null;
+  decisionBranch.bar = null;
+}
+
+/** The price the open decision faces and, where a branch compared them, the judged equity and the bar. */
+export function noteDecisionPrice(price: number, judged?: number, bar?: number): void {
+  if (!enabled || decisionBranch === null) return;
+  decisionBranch.price = price;
+  if (judged !== undefined) decisionBranch.judged = judged;
+  if (bar !== undefined) decisionBranch.bar = bar;
+}
+
+/** The open decision's branch so far, as a copy, or undefined when no scope is open. */
+export function decisionBranchSoFar(): DecisionBranchNote | undefined {
+  return decisionBranch === null ? undefined : { ...decisionBranch };
 }
 
 /** True while a decision scope with armed telemetry can record a priced site (a cheap check before building one). */

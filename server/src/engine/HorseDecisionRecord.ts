@@ -21,8 +21,9 @@
  *
  * CARDS ARE NOT IN IT. A Horse's own dealt cards are already kept for every Horse seat of every hand by
  * the private Horse dealt-card table (migration 20261120014240; measured 2026-12-13: 14,354 of 14,354 Horse seats
- * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no equity of a
- * holding, only labels from a closed alphabet, ordinals, a seat, action words and EVs. horseDecisionRecordLabel
+ * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no opponent's
+ * holding, only labels from a closed alphabet, ordinals, a seat, action words, EVs and (since 2026-12-22, `in`) the
+ * Horse's own estimated equity with the price it was compared to. horseDecisionRecordLabel
  * refuses any label that reads as a card, and the table's CHECK refuses any string that starts like one.
  *
  * HORSES ONLY. Noted only on the Horse decision path; the row keeps a record only when the hand's roster says that
@@ -33,7 +34,9 @@
  * to decide or to act. Pinned by everyHorseDecisionKeepsItsRecord.law.test.ts.
  */
 import type { HorseDecision } from '../types.js';
+import { isHorseDecisionBranch } from './HorseDecisionBranch.js';
 import type {
+  DecisionBranchNote,
   DecisionEvSite,
   DecisionRuleReceipt,
   DecisionTournamentNote,
@@ -164,6 +167,34 @@ export interface HorseDecisionRecordEv {
   readonly ba: HorseDecisionActionKind | null;
 }
 
+/** Where an equity estimate came from: all are sampled runouts; the range the opponents' hands were drawn from differs. */
+export const HORSE_DECISION_EQUITY_SOURCES = [
+  /** any two (or four, five, six) cards */
+  'mc_random',
+  /** the opponents' preflop bands */
+  'mc_range',
+  /** those bands weighed by how each opponent has bet this hand */
+  'mc_reads',
+  /** the mean over two or three boards */
+  'mc_boards',
+  /** a preflop call priced against the raisers' bands */
+  'mc_preflop',
+] as const;
+
+/**
+ * What the deciding branch compared, each share rounded to 4 decimals: s the source of e, e the equity estimate, q the
+ * equity the call was judged on when a cap or shade moved it, p the price of the call with rake (absent with nothing to
+ * call), n the equity that branch required when it computed one. A branch whose code names a chart or a table read the
+ * table instead; its `in` is only what was estimated before it.
+ */
+export interface HorseDecisionRecordInputs {
+  readonly s: (typeof HORSE_DECISION_EQUITY_SOURCES)[number];
+  readonly e: number;
+  readonly q?: number;
+  readonly p?: number;
+  readonly n?: number;
+}
+
 /** What the worker knows of one decision, built after it is final (no seat, no ordinal: the table adds those). */
 export interface HorseDecisionRecordCore {
   /** the deciding route */
@@ -171,6 +202,15 @@ export interface HorseDecisionRecordCore {
   /** the route trail, in order */
   readonly rt?: readonly string[];
   readonly ev?: readonly HorseDecisionRecordEv[];
+  /**
+   * THE BRANCH THAT DECIDED (2026-12-22, PLO lead-24 worker branchrec24; HorseDecisionBranch.ts). RECORD ONLY.
+   *   b:  the reference exit this decision was made at, a code of HORSE_DECISION_BRANCHES.
+   *   ba: that exit's own action word, only when the final action is another (a later rule or policy node changed it).
+   *   in: what that exit had to compare, where it was computed (HorseDecisionRecordInputs).
+   */
+  readonly b?: string;
+  readonly ba?: HorseDecisionActionKind;
+  readonly in?: HorseDecisionRecordInputs;
   /**
    * WHAT THE DECISION HAD (2026-12-18, PLO lead-23 worker reraise22). RECORD ONLY: built by the worker AFTER its
    * decision is final, from values the decision already produced; nothing reads them to decide, and they are in no
@@ -232,6 +272,10 @@ export interface HorseDecisionRecordEntry {
    * or key names it.
    */
   readonly ov?: HorseDecisionRecordOwnVpip;
+  /** THE BRANCH THAT DECIDED (2026-12-22), record only: see HorseDecisionRecordCore. */
+  readonly b?: string;
+  readonly ba?: HorseDecisionActionKind;
+  readonly in?: HorseDecisionRecordInputs;
 }
 
 /**
@@ -591,6 +635,8 @@ export function buildHorseDecisionRecordCore(
     ruleReceipts?: readonly DecisionRuleReceipt[] | null;
     tournamentNote?: DecisionTournamentNote | null;
     evSites?: readonly DecisionEvSite[] | null;
+    /** RECORD ONLY: the reference exit taken and what it compared (BrainTelemetry decisionBranchSoFar) */
+    branch?: DecisionBranchNote | null;
     /** RECORD ONLY: [seat, hands] of each live opponent in the deciding worker's memory, read after the decision */
     opponentRecords?: unknown;
     /** RECORD ONLY: the equity load governor's scale this decision ran at */
@@ -700,6 +746,7 @@ export function buildHorseDecisionRecordCore(
       r,
       ...(rt.length > 0 ? { rt } : {}),
       ...(ev.length > 0 ? { ev } : {}),
+      ...branchFields(scope.branch, d.action),
       ...(or ? { or } : {}),
       ...(cs ? { cs } : {}),
       ...(gs !== undefined ? { gs } : {}),
@@ -854,6 +901,52 @@ function optionReceiptLabels(receipts: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+const EQUITY_SOURCES: ReadonlySet<string> = new Set(HORSE_DECISION_EQUITY_SOURCES);
+/** A share kept to 4 decimals. A bar can sit a little outside 0..1 (premiums added to a price); beyond 2 it is refused. */
+const share = (v: unknown, lo: number, hi: number): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
+    ? Math.round(v * 10000) / 10000 + 0
+    : undefined;
+
+/** An `in` value cleaned to its closed form, or undefined. */
+function cleanInputs(value: unknown): HorseDecisionRecordInputs | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const e = share(v.e, 0, 1);
+  if (e === undefined || typeof v.s !== 'string' || !EQUITY_SOURCES.has(v.s)) return undefined;
+  const q = share(v.q, -1, 2);
+  const p = share(v.p, 0, 2);
+  const n = share(v.n, -1, 2);
+  return {
+    s: v.s as HorseDecisionRecordInputs['s'],
+    e,
+    ...(q !== undefined && q !== e ? { q } : {}),
+    ...(p !== undefined ? { p } : {}),
+    ...(n !== undefined ? { n } : {}),
+  };
+}
+
+/** The record fields of a decision's branch note against the action it finally took. Pure; never throws. */
+function branchFields(
+  note: DecisionBranchNote | null | undefined,
+  finalAction: unknown
+): Pick<HorseDecisionRecordCore, 'b' | 'ba' | 'in'> {
+  if (!note || !isHorseDecisionBranch(note.code)) return {};
+  const at = horseDecisionActionKind(note.action);
+  const inputs = cleanInputs({
+    s: note.source,
+    e: note.equity,
+    q: note.judged ?? undefined,
+    p: note.price ?? undefined,
+    n: note.bar ?? undefined,
+  });
+  return {
+    b: note.code,
+    ...(at !== null && at !== horseDecisionActionKind(finalAction) ? { ba: at } : {}),
+    ...(inputs ? { in: inputs } : {}),
+  };
+}
+
 /** One stored entry rebuilt from closed fields only, or null. Never throws. */
 export function horseDecisionRecordEntry(
   core: unknown,
@@ -910,6 +1003,9 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
+    const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
+    const inputs = b === undefined ? undefined : cleanInputs(c?.in);
     return {
       o,
       s,
@@ -927,6 +1023,9 @@ export function horseDecisionRecordEntry(
       ...(sk ? { sk: 1 as const } : {}),
       ...(w !== undefined ? { w } : {}),
       ...(ov ? { ov } : {}),
+      ...(b !== undefined ? { b } : {}),
+      ...(ba !== null ? { ba } : {}),
+      ...(inputs ? { in: inputs } : {}),
     };
   } catch {
     return null;
@@ -1058,6 +1157,9 @@ const ENTRY_FIELD_INPUTS: {
   ov: (v, into) => {
     into.node.ownVpip = v;
   },
+  b: toCore('b'),
+  ba: toCore('ba'),
+  in: toCore('in'),
 };
 
 /**
@@ -1090,6 +1192,9 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   sk: 'when_it_applies',
   w: 'always',
   ov: 'when_it_applies',
+  b: 'when_it_applies',
+  ba: 'when_it_applies',
+  in: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */
