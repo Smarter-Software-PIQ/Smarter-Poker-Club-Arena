@@ -129,7 +129,28 @@ VALUES
    'Drift incident rows are ledger health findings and mirror copies of an alert that is routed under its own source; agents work them.'),
   ('stripe_vip_payment_unconfirmed', 'operational_alert_events', 'worldhub.stripe-webhook', false,
    'StripeVipPaymentUnconfirmed', true, 'VIP Payment Not Confirmed', 1800,
-   'A VIP payment was taken and its membership and rewards are still unverified half an hour later.');
+   'A VIP payment was taken and its membership and rewards are still unverified half an hour later.'),
+  ('stripe_paid_checkout_unconfirmed', 'operational_alert_events', 'worldhub.stripe-webhook', false,
+   'StripePaidCheckoutUnconfirmed', true, 'Paid Checkout Not Confirmed', 1800,
+   'A customer paid at checkout and the order is still unverified half an hour later.'),
+  ('revenuecat_iap_unconfirmed', 'operational_alert_events', 'worldhub.revenuecat-webhook', false,
+   'RevenueCatIapSettlementUnconfirmed', true, 'Mobile Purchase Not Confirmed', 1800,
+   'A customer paid in the mobile app and the purchase is still unverified half an hour later.'),
+  ('stripe_vip_dispute_review', 'operational_alert_events', 'worldhub.stripe-webhook', false,
+   'StripeVipDisputeReview', true, 'Stripe Dispute On A VIP Payment', 300,
+   'A customer disputed a VIP payment with their bank; the owner decides how to answer it.'),
+  ('stripe_charge_dispute_created', 'operational_alert_events', 'worldhub.stripe-webhook', false,
+   'StripeChargeDisputeCreated', true, 'Stripe Chargeback Opened', 300,
+   'A customer opened a chargeback with their bank; the owner decides how to answer it.'),
+  ('kings_club_ad_offer_payout_stalled', 'operational_alert_events', 'kings-club-ad-offers', false,
+   'KingsClubAdOfferAutoPayoutStalled', true, 'Kings Club Ad Offer Payout Stalled', 1800,
+   'A player earned a Kings Club ad offer payout and the automatic payout has stalled.'),
+  ('bbj_payout_failed', 'financial_alerts', 'processBBJPayout.exhausted', false, NULL, true,
+   'Bad Beat Jackpot Payout Failed', 600,
+   'A bad beat jackpot was won and its payout failed after every retry. Past cases stayed open for hours.'),
+  ('tournament_payout_refused', 'financial_alerts', 'tournament.real_time_payout_refused', false, NULL, true,
+   'Tournament Payout Refused', 600,
+   'A tournament payout to a player was refused and has not been paid.');
 
 -- THE DELIVERY. Called only by reliability_deliver_notifications, inside the
 -- existing Reliability Controller tick.
