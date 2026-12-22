@@ -48,3 +48,15 @@ it('the statement, the rakeback week and Agent Funding keep theirs behind a "?"'
     /<p className="arena-ops-copy">\s*Send Funded Chips/
   );
 });
+
+it('the statement "?" is 18px to the eye and 44px to the finger', () => {
+  // Financial Admin's live proof went red on an 18px target (2026-12-22).
+  const mark = read('src/components/club/DataHelpTip.module.css').match(/\.mark \{[^}]*\}/)![0];
+  const size = Number(mark.match(/width: (\d+)px/)![1]);
+  const border = Number(mark.match(/border: (\d+)px/)![1]);
+  const pad = read('src/components/wallet/ChipStatement.css').match(
+    /\.chip-statement__footer details > summary::after \{[^}]*inset: -(\d+)px/
+  );
+  expect(pad).not.toBeNull();
+  expect(size - 2 * border + 2 * Number(pad![1])).toBeGreaterThanOrEqual(44);
+});
