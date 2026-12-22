@@ -33,6 +33,9 @@
   --da-ease-arc: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --da-ease-land: cubic-bezier(0.175, 0.885, 0.32, 1.275);
   --da-flight-duration: 0.32s;
+  /* Dan 2026-12-21: dealt cards are "ghostly", a hint of motion and never an
+     object to look at. The WebGL flight (motion/table.css) reads this too. */
+  --da-ghost-opacity: 0.3;
   --da-card-width: 30px;
   --da-card-height: 42px;
   --da-card-radius: 4px;
@@ -106,12 +109,8 @@
   background-size: cover, cover;
   background-position: center center;
   background-repeat: no-repeat;
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow:
-    /* Drop shadow */
-    0 3px 10px rgba(0, 0, 0, 0.62),
-    /* Edge shadow */ 0 1px 3px rgba(0, 0, 0, 0.45),
-    /* Neutral ambient shadow during flight */ 0 0 12px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   /* Anchor statically at landing seat; dealFly translates from deck origin on GPU */
   left: var(--target-x, 50%);
   top: var(--target-y, 50%);
@@ -203,7 +202,7 @@
     opacity: 0;
   }
   8% {
-    opacity: 1;
+    opacity: var(--da-ghost-opacity);
     transform: translate3d(
         calc(-50% + var(--delta-x, 0px) * 0.893),
         calc(-50% + var(--delta-y, 0px) * 0.893),
@@ -232,6 +231,7 @@
     transform: translate3d(-50%, -50%, 0) scale(1.06) rotate(2deg);
   }
   88% {
+    opacity: var(--da-ghost-opacity);
     /* Overshoot — card snaps past resting position then settles */
     transform: translate3d(-50%, -50%, 0) scale(0.94) rotate(0deg);
   }
@@ -333,7 +333,7 @@
   }
   30%,
   70% {
-    opacity: 1;
+    opacity: var(--da-ghost-opacity);
     transform: translate3d(-50%, -50%, 0) scale(1);
   }
   100% {

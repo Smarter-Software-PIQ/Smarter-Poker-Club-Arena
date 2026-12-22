@@ -8821,6 +8821,8 @@ function LiveTablePage({
     const hero = tableState.players[tableState.heroSeat - 1];
     if (!hero || !tableState.isHandInProgress || hero.status === 'folded') return '';
     if (heroHandIsOver || breakHidesCards) return '';
+    // The tab must not show a hand the felt is still dealing (Dan 2026-12-21).
+    if (dealInFlight) return '';
     return (hero.holeCards ?? [])
       .filter((c): c is NonNullable<typeof c> => c != null)
       .map((c) => `${c.rank}${c.suit}`)
@@ -8831,6 +8833,7 @@ function LiveTablePage({
     tableState.isHandInProgress,
     heroHandIsOver,
     breakHidesCards,
+    dealInFlight,
   ]);
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
@@ -9294,18 +9297,21 @@ function LiveTablePage({
     Number(engineSnapshot.turn_deadline_ms) > serverNow()
   );
   useEffect(() => {
-    if (dealInFlight && heroCanDecideWithCards && (!lightningRoom || liveLightningDecision)) {
-      // The engine starts the first clock after its deal budget. If its
-      // authoritative turn has arrived, local motion must yield immediately.
-      if (lightningRoom) {
-        if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
-        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
-        setDealAnimationKey(0);
-      }
+    /* Lightning only. Its engine starts the first clock after its deal budget,
+       so if the authoritative turn has arrived, local motion yields at once.
+       A Classic engine starts that clock while the cards are still flying, so
+       yielding there showed the first player to act their hand mid-deal. Dan
+       2026-12-21: the hero's cards appear only after the deal is completed.
+       Classic cards and controls therefore arrive together when the flight
+       lands, or at beginDealHold's ceiling. */
+    if (dealInFlight && liveLightningDecision) {
+      if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
+      setDealAnimationKey(0);
       endDealHold();
       settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);
     }
-  }, [lightningRoom, liveLightningDecision, heroCanDecideWithCards, dealInFlight, endDealHold]);
+  }, [liveLightningDecision, dealInFlight, endDealHold]);
   /**
    * The bell and the buzz follow the SAME boolean. The TURN_CHANGE handler
    * rings on the discrete event (which lands before the snapshot, so the
@@ -15068,13 +15074,12 @@ function LiveTablePage({
         if (
           heroDealSoundHandRef.current !== dealtHandNumber &&
           lightningHoldsHeroDealSound({
-            lightningRoom: !!lightningRoomRef.current,
             hand: dealtHandNumber,
             presentedHand: lastDealPresentationHandRef.current,
             settledHand: dealSettledHandRef.current,
           })
         ) {
-          // LIGHTNING TRANSITION, PHASE 3: owed once, played when the deal lands.
+          // Owed once, played when the deal lands and the cards appear.
           heroDealSoundHandRef.current = dealtHandNumber;
           heldHeroDealSoundRef.current = dealtHandNumber;
         } else if (
@@ -34286,7 +34291,7 @@ function LiveTablePage({
                      no cards beside it is the same finished hand still on
                      show (2026-10-04). */
                   handStrength={
-                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards && !dealInFlight
                       ? heroHandStrength
                       : null
                   }
@@ -34508,8 +34513,11 @@ function LiveTablePage({
                     tableState.heroSeat === seatNumber || pendingSeat === seatNumber
                   }
                   onAvatarClick={seatHandlers?.onAvatarClick}
-                  isDealing={isSeatDealing}
-                  dealPending={lightningDealPending}
+                  /* Dan 2026-12-21: the hero's cards appear only once the
+                     deal is completed, on every table. The seat slide-in runs
+                     from the first card out, so it is for the other seats. */
+                  isDealing={isSeatDealing && !displayPlayer?.isHero}
+                  dealPending={lightningDealPending || (!!displayPlayer?.isHero && dealInFlight)}
                   isMucking={muckingSeats[idx] || false}
                   /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
                      Force-reveal conditions (showdown stage) are folded in
