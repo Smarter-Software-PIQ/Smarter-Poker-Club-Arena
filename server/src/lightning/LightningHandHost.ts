@@ -274,6 +274,7 @@ export interface LightningFormedHand {
 /** The slice of TableStateHub a host publishes through. */
 export interface LightningHub {
   publish(roomId: string, payload: Record<string, unknown>): unknown;
+  publishLazy?(roomId: string, buildState: () => Record<string, unknown> | null): unknown;
   emitEvent(roomId: string, payload: Record<string, unknown>): void;
   sendToUser(roomId: string, userId: string, payload: Record<string, unknown>): number;
   /** Anonymous pool: open the room's alias book and register this hand's players (F4.3). */
@@ -488,6 +489,10 @@ export interface LightningHandHostDeps {
   onDealing?(host: LightningHandHost): void;
   /** Shared presentation only; never personal Lightning blocks or hole cards. */
   onPublicState?(host: LightningHandHost, state: Record<string, unknown>): void;
+  onPublicStateLazy?(
+    host: LightningHandHost,
+    buildState: () => Record<string, unknown> | null
+  ): void;
   onPublicEvent?(host: LightningHandHost, event: Record<string, unknown>): void;
   observedHands?(
     host: LightningHandHost,
@@ -1285,15 +1290,17 @@ export class LightningHandHost {
       this.rules?.is_anonymous === true
         ? (this.hc?.getState().players ?? []).map((p) => p.user_id)
         : null;
+    const hasSub = this.deps.hub.hasSubscribers;
     for (const [, room] of this.rooms()) {
       if (anonymousIds) this.deps.hub.registerSeatUsers?.(room, anonymousIds, true);
+      if (typeof hasSub === 'function' && !hasSub.call(this.deps.hub, room)) continue;
       this.deps.hub.emitEvent(room, { ...frame, table_id: room });
     }
   }
 
-  private publishState(): void {
+  private projectBaseState(): { state: GameState; base: Record<string, unknown> } | null {
     const hc = this.hc;
-    if (!hc || !this.rules) return;
+    if (!hc || !this.rules) return null;
     const state = hc.getState();
     const anonymous = this.rules.is_anonymous === true;
     const base = projectLiveHandState(state, {
@@ -1350,15 +1357,69 @@ export class LightningHandHost {
         handHasWinners: this.winners.length > 0,
       },
     });
-    this.deps.onPublicState?.(this, { ...base, hand_id: this.handId });
-    for (const [playerId, room] of this.rooms()) {
-      this.deps.hub.publish(room, {
-        ...base,
-        lightning_original_top_up: true,
-        table_id: room,
-        hand_id: this.handId,
-        lightning: this.lightningBlock(playerId, state),
+    return { state, base };
+  }
+
+  private roomStatePayload(
+    playerId: string,
+    room: string,
+    base: Record<string, unknown>,
+    state: GameState
+  ): Record<string, unknown> {
+    return {
+      ...base,
+      lightning_original_top_up: true,
+      table_id: room,
+      hand_id: this.handId,
+      lightning: this.lightningBlock(playerId, state),
+    };
+  }
+
+  private publishState(): void {
+    if (!this.hc || !this.rules) return;
+    const rooms = this.rooms();
+    const hub = this.deps.hub;
+    const canLazy =
+      typeof hub.publishLazy === 'function' && typeof hub.hasSubscribers === 'function';
+    const anyRoomSubscribed = canLazy ? rooms.some(([, room]) => hub.hasSubscribers!(room)) : true;
+    const publicWatching =
+      this.deps.onPublicStateLazy !== undefined
+        ? (this.deps.hasPublicObservers?.(this.clusterId) ?? true)
+        : this.deps.onPublicState !== undefined;
+
+    // Wave 2 quiet-hour CPU optimization: when zero human rooms and zero public
+    // observers are watching, register lazy snapshot providers without running
+    // projectLiveHandState / cloneJsonWire / JSON diffing. A late-joining
+    // subscriber still receives an up-to-the-moment SNAPSHOT on demand.
+    if (canLazy && !anyRoomSubscribed && !publicWatching) {
+      this.deps.onPublicStateLazy?.(this, () => {
+        const projected = this.projectBaseState();
+        return projected ? { ...projected.base, hand_id: this.handId } : null;
       });
+      for (const [playerId, room] of rooms) {
+        hub.publishLazy!(room, () => {
+          const projected = this.projectBaseState();
+          return projected
+            ? this.roomStatePayload(playerId, room, projected.base, projected.state)
+            : null;
+        });
+      }
+      return;
+    }
+
+    const projected = this.projectBaseState();
+    if (!projected) return;
+    const { state, base } = projected;
+    this.deps.onPublicState?.(this, { ...base, hand_id: this.handId });
+    for (const [playerId, room] of rooms) {
+      if (canLazy && !hub.hasSubscribers!(room)) {
+        hub.publishLazy!(room, () => {
+          const live = this.projectBaseState();
+          return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
+        });
+        continue;
+      }
+      hub.publish(room, this.roomStatePayload(playerId, room, base, state));
     }
   }
 
