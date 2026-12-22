@@ -7,7 +7,7 @@
  * half when called, and bets it when the model's EV clears the fold rate's sampling error. Audit omahariver25
  * (2026-12-22): 93% of the bluff rules' river bets held a pair or better; against Horse opponents with every card
  * known the middling ones lost 8.8 +/- 1.6 bb a bet to the check, the very weak ones broke even. Nothing compared
- * the model's inputs with outcomes: the fold it priced for a bet over 3/4 pot was 0.70 where 0.55 really folded.
+ * the model's inputs with outcomes: the fold it priced for a bet over 3/4 pot was 0.69 where 0.55 really folded.
  *
  * This law holds the option that prices such a bet on measured outcomes: (1) the table is the fit's; (2) q is the
  * exact share of holdings that beat the hand; (3) "wins under half when called" does not decide: some such bets stand

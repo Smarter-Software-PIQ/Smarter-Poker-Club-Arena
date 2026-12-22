@@ -9,7 +9,7 @@
  * its margin covers only the fold rate's sampling error. Nothing compared those inputs with what really happened.
  * Audit omahariver25 (Horse opponents, every card known, PLO4 cash): 93% of the bluff rules' river bets held a pair
  * or better; the middling ones lost 8.8 +/- 1.6 bb a bet against the check, the very weak hands broke even and the
- * strong hands gained. On the recorded bets of Dec 15-21 the price put the fold to a bet over 3/4 pot at 0.70 where
+ * strong hands gained. On the recorded bets of Dec 15-21 the price put the fold to a bet over 3/4 pot at 0.69 where
  * 0.55 really folded, and the lifetime record did not predict the answer at all.
  *
  * WHAT THIS DOES. PLO4, PLO5 and PLO6 cash (high only, one board, no bomb pot, never a tournament), heads-up river,
