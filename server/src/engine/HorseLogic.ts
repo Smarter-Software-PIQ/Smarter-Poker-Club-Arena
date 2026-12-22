@@ -293,6 +293,7 @@ import {
 } from './HorsePlo6RiverFacingComposition.js';
 import { plo6ShownVerdict, type Plo6ShownVerdict } from './HorsePlo6RiverShownRange.js';
 import { plo6RiverBluffV2Rule } from './HorsePlo6RiverBluffV2.js';
+import { omahaRiverWhoContinuesRule } from './HorseOmahaRiverWhoContinues.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
@@ -32406,6 +32407,39 @@ export class HorseLogic {
           nutsFloored,
           strongCheck.decision
         );
+      }
+      // omahaRiverOpeningBetIsPricedOnWhoContinues (PLO lead-24 omahabluff25 2026-12-22, default off): the river opening
+      // bet that reaches the end of this node (the brain's, or one a river bluff rule above made) in PLO4/PLO5/PLO6
+      // cash, heads-up with nothing to call, priced on who continues: the measured outcomes of such bets and of the
+      // check by the hand's band, size and position, his fold from the population cell moved by his own record
+      // (HorseOmahaRiverWhoContinues.ts). It changes only a bet into the check; off it returns the decision it was
+      // given (the same object).
+      const whoContinues = omahaRiverWhoContinuesRule(
+        strongCheck.decision,
+        player,
+        gs,
+        opts.omahaRiverOpeningBetIsPricedOnWhoContinues === true,
+        {
+          record: (opponent) =>
+            HorseMind.omahaStrongHandCheckRecordsOf(
+              opponent.user_id,
+              String(gs.gameVariant ?? ''),
+              'river',
+              1
+            ),
+          record6: (opponent) => HorseMind.riverBetFoldRecordOf(opponent.user_id),
+        }
+      );
+      if (whoContinues.changed) {
+        if (tele) {
+          noteFire('omaha_river_bet_priced_on_who_continues_checked');
+          noteDecisionRuleReceipt(
+            'omaha_river_bet_priced_on_who_continues_checked',
+            strongCheck.decision,
+            whoContinues.decision
+          );
+        }
+        (strongCheck as { decision: HorseDecision }).decision = whoContinues.decision;
       }
       // EMERG lane PREFLOP-UNCONTESTED 2026-11-20 (omahaFourBetFoldPricedCall, default off): a final
       // preflop fold after hero's own raise, facing a 4-bet or more heads-up, becomes the legal call only

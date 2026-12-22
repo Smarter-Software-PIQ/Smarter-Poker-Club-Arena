@@ -453,6 +453,32 @@
         }
       ]
     },
+    "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
+      "fit": "omaha-river-who-continues",
+      "generator": "server/scripts/omaha-river-who-continues-fit.ts",
+      "window": {
+        "from": "2026-12-09T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit (lane record omahabluff25/BARS.md, amendment A1, hashed before any option code was committed): the 13 Chicago days Dec 9 - Dec 21; reproduced with --reproduce on a second pull through horse-measured-table-pull.mjs (28,539 hands)",
+      "storedSha256": "3105bb56728ac2803c741cce0bfbefb0106d47796555e24e62b08b0355b25cc9",
+      "status": "reproduced",
+      "cells": 278,
+      "equal": 278,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 278,
+          "equal": 278,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseOmahaShownDefence.data.ts": {
       "fit": "omaha-shown-defence",
       "generator": "server/scripts/omaha-shown-defence-fit.ts",
