@@ -1,5 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { createLayoutPassBudget } from './layoutPassBudget';
+import { createFixedPoint, tablePicture } from './tablePicture';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -58,6 +59,9 @@ import {
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
+/** What an unfinished pass waits for, besides the seat itself. */
+const ARRIVALS = '.seat__cards, .seat__avatar-wrap, .seat__action';
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -97,6 +101,9 @@ export function useProtectedCardLayout(
     const page = scaler?.closest('.table-page');
     if (!scaler || !page) return;
     let active = true;
+    /** The next pass was asked for by something the table's picture cannot show. */
+    let mustPlace = false;
+    const fixedPoint = createFixedPoint();
     const observedCardAnimations = new WeakSet<Animation>();
     const tournamentSideCaptions = new Set<HTMLElement>();
     const clearTournamentSideCaptions = () => {
@@ -799,9 +806,14 @@ export function useProtectedCardLayout(
       scaler,
       page as HTMLElement,
       opponentArt.current,
-      () => schedule()
+      () => {
+        // The portrait solver's own state moved on; the picture cannot show it.
+        mustPlace = true;
+        schedule();
+      }
     );
     let paintReady = false;
+    let ranToItsEnd = false;
     const placeBase = (
       remainingOwnerSpacingPasses = wagers().length,
       spacingOrigins?: Map<HTMLElement, { y: number; radius: number }>
@@ -3165,6 +3177,7 @@ export function useProtectedCardLayout(
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
+      ranToItsEnd = false;
       placeBase(...args);
       syncCollectionTargets();
       /* Off the phone, the post-it is cleared on EVERY pass, not only one
@@ -3188,6 +3201,7 @@ export function useProtectedCardLayout(
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
       ) {
+        ranToItsEnd = true;
         const painted = enlargeMobileAvatars(
           scaler,
           page as HTMLElement,
@@ -3211,11 +3225,12 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        // Bounded in number (240), and in time by the rest a costly pass owes
-        // (layoutPassBudget.ts).
+        // Bounded in number (240), and in time by layoutPassBudget.ts.
         if (!keepPaint && carryOverPasses++ < 240)
           requestAnimationFrame(() => {
-            if (active) runWhenRested();
+            if (!active) return;
+            mustPlace = true;
+            runWhenRested();
           });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
@@ -3268,9 +3283,16 @@ export function useProtectedCardLayout(
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        const before = tablePicture(page);
+        // A pass from this very picture already ran and changed nothing.
+        if (!mustPlace && fixedPoint.known(before)) return;
+        mustPlace = false;
         budget.ran(performance.now());
         place();
         budget.finished(performance.now());
+        // A pass that stopped early (art, a slot or a landing card still
+        // missing) proves nothing.
+        fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
       });
     };
     const runLater = (wait: number) => {
@@ -3285,7 +3307,28 @@ export function useProtectedCardLayout(
       if (wait > 0) runLater(wait);
       else runFrame();
     };
+    /** Something a pass waits for is still landing: a card, a caption, a seat. */
+    const stillLanding = () =>
+      (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        return (
+          animation.playState === 'running' &&
+          Boolean(target && (target.matches('.seat') || target.closest(ARRIVALS))) &&
+          Number.isFinite(animation.effect?.getComputedTiming().iterations)
+        );
+      });
     const request = (external: boolean) => {
+      if (external) mustPlace = true;
+      // The last pass stopped because something had not landed. Starting over
+      // for every small event in between only stops at the same place, so the
+      // next look waits its turn; the landing itself asks again and runs now.
+      else if (!ranToItsEnd) {
+        const pause = budget.pause(performance.now());
+        if (pause > 0 && stillLanding()) {
+          runLater(pause);
+          return;
+        }
+      }
       const wait = budget.request(external, performance.now());
       // An outside event ends a hold: whatever is left to wait is the rest.
       if (heldTimer !== null && (external || wait === 0)) {

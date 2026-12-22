@@ -23,22 +23,16 @@
  * at once, so real changes are never delayed. A legitimate burst (a deal,
  * a showdown) needs a few dozen passes at most, far below the limit.
  *
- * A PASS NEVER TAKES THE PAGE AWAY FROM THE PLAYER (2026-12-22). The count
- * above bounds how MANY passes run, not how much of the phone they take. One
- * full pass measures and rewrites the whole table: a few milliseconds on a
- * desktop, 150 ms or more on a budget Android phone, where an ordinary turn's
- * passes filled the main thread. Measured on the built app at a CPU slowed
- * twelve times: 4 frames a second and 408 ms before a tap could run, against
- * 31 frames and 10 ms with the passes off. (The portrait refit could also ask
- * for a pass every frame, up to 240 of them, without asking this budget.)
- *
- * So a pass that cost more than LAYOUT_PASS_FREE_MS is followed by a rest of
- * LAYOUT_PASS_REST_RATIO times its own cost (at most LAYOUT_PASS_HOLD_MS), for
- * every requester, outside events included. Passes can then take about a fifth
- * of the main thread on any device. The request is kept, never dropped: the
- * pass after the rest reads the table as it is then, so the final layout is
- * the same one. A device that finishes a pass inside LAYOUT_PASS_FREE_MS rests
- * for nothing and behaves exactly as before.
+ * A FLOOD OF COSTLY PASSES LEAVES THE PAGE ROOM TO WORK (2026-12-22). The count
+ * above bounds how MANY passes run, not how much of the device they take. A
+ * pass that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone; a desktop
+ * takes a few) is charged to an allowance of LAYOUT_PASS_ALLOWANCE_MS, paid
+ * back at one millisecond for every LAYOUT_PASS_REST_RATIO the table does not
+ * spend placing. While the allowance lasts every request runs at once; past
+ * it the next pass waits (at most LAYOUT_PASS_HOLD_MS), whoever asked, so a
+ * long flood takes about a fifth of the main thread. The request is kept: the
+ * pass after the wait reads the table as it is then. The passes that change
+ * nothing never get this far (tablePicture.ts).
  *
  * Pure and clock-injected so tests/the-table-layout-settles-in-bounded-passes.law.test.ts
  * can drive it without a browser.
@@ -46,9 +40,11 @@
 export const LAYOUT_PASS_STREAK_LIMIT = 90;
 export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
-/** A pass this quick (two frames at 60 Hz) needs no rest after it. */
-export const LAYOUT_PASS_FREE_MS = 32;
-/** A slower pass is followed by this many times its own cost for everything else. */
+/** A pass quicker than this is never charged. */
+export const LAYOUT_PASS_COSTLY_MS = 100;
+/** Costly passes may use this much at once before the next one waits. */
+export const LAYOUT_PASS_ALLOWANCE_MS = 500;
+/** Milliseconds of other work that pay back one millisecond of costly passes. */
 export const LAYOUT_PASS_REST_RATIO = 4;
 
 export interface LayoutPassBudget {
@@ -59,9 +55,12 @@ export interface LayoutPassBudget {
   request(external: boolean, now: number): number;
   /** A pass started at `now`. */
   ran(now: number): void;
-  /** The pass that started last ended at `now`: what it cost sets the rest. */
+  /** The pass that started last ended at `now`. */
   finished(now: number): void;
-  /** How long the rest after a costly pass still lasts at `now`. */
+  /** How long after an unfinished pass the next look may still wait at `now`:
+   *  LAYOUT_PASS_REST_RATIO times what the pass cost, about a frame on a desktop. */
+  pause(now: number): number;
+  /** How long a flood of costly passes must still wait at `now`. */
   rest(now: number): number;
   /** Self-driven passes in the current unbroken run. */
   readonly streak: number;
@@ -79,10 +78,17 @@ export function createLayoutPassBudget(
   let lastActivity = -Infinity;
   let heldUntil = 0;
   let startedAt = 0;
-  let restUntil = 0;
-  const rest = (now: number) => Math.max(0, restUntil - now);
+  // What costly passes still owe, as it stood when the last pass ended.
+  let owed = 0;
+  let endedAt = 0;
+  let lastCost = 0;
+  const owedAt = (now: number) => Math.max(0, owed - (now - endedAt) / LAYOUT_PASS_REST_RATIO);
+  const rest = (now: number) =>
+    Math.min(holdMs, Math.max(0, owedAt(now) - LAYOUT_PASS_ALLOWANCE_MS) * LAYOUT_PASS_REST_RATIO);
   return {
     rest,
+    pause: (now) =>
+      Math.max(0, endedAt + Math.min(holdMs, lastCost * LAYOUT_PASS_REST_RATIO) - now),
     request(external, now) {
       if (external || now - lastActivity > quietMs) {
         streak = 0;
@@ -99,8 +105,9 @@ export function createLayoutPassBudget(
     },
     finished(now) {
       const cost = now - startedAt;
-      restUntil =
-        cost > LAYOUT_PASS_FREE_MS ? now + Math.min(cost * LAYOUT_PASS_REST_RATIO, holdMs) : 0;
+      lastCost = cost;
+      owed = owedAt(startedAt) + (cost > LAYOUT_PASS_COSTLY_MS ? cost : 0);
+      endedAt = now;
     },
     get streak() {
       return streak;

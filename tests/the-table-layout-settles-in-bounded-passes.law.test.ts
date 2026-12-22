@@ -11,21 +11,23 @@
  *
  * What holds now: self-driven passes run at most LAYOUT_PASS_STREAK_LIMIT
  * times in an unbroken run, then once per LAYOUT_PASS_HOLD_MS; any outside
- * event clears that at once. A pass that cost more than two frames is also
- * followed by a rest of four times its cost, for every requester (2026-12-22). The settle check records what broke each quiet
+ * event clears that at once. Since 2026-12-22 a pass already known to change
+ * nothing does not run, an unfinished one is not started over for every small
+ * event, and a flood of costly passes leaves the page most of its time. The settle check records what broke each quiet
  * run inside its loop. src/hooks/layoutPassBudget.ts,
  * tests/e2e/support/thePostItSeat/sceneCases.ts.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
-  LAYOUT_PASS_FREE_MS,
+  LAYOUT_PASS_COSTLY_MS,
   LAYOUT_PASS_HOLD_MS,
   LAYOUT_PASS_QUIET_MS,
   LAYOUT_PASS_REST_RATIO,
   LAYOUT_PASS_STREAK_LIMIT,
   createLayoutPassBudget,
 } from '../src/hooks/layoutPassBudget';
+import { createFixedPoint, tablePicture } from '../src/hooks/tablePicture';
 
 const hook = readFileSync('src/hooks/useProtectedCardLayout.ts', 'utf8');
 const settle = readFileSync('tests/e2e/support/thePostItSeat/sceneCases.ts', 'utf8');
@@ -80,9 +82,8 @@ describe('the table layout settles in a bounded number of passes', () => {
     }
   });
 
-  /** A table under constant change on a device whose pass costs `cost` ms:
-   *  something asks for a pass every frame, half of it from outside. */
-  function busyTable(cost: number, seconds = 20) {
+  /** Something asks for a pass every frame, half of it from outside. */
+  function flood(cost: number, seconds = 30) {
     const budget = createLayoutPassBudget();
     let t = 0;
     let spent = 0;
@@ -102,45 +103,122 @@ describe('the table layout settles in a bounded number of passes', () => {
   }
 
   /* 2026-12-22: budget Android phones waited 3 to 10 s to run a tap. The count
-     above was never reached; each pass simply cost 150 ms and more, and an
-     ordinary turn asks for about seven of them. */
-  it.each([[60], [150], [240]])(
-    'a pass that costs %i ms leaves the page four fifths of its time, outside events included',
+     above was never reached; each pass simply cost 150 ms and more. */
+  it.each([[120], [200]])(
+    'a flood of passes that cost %i ms each leaves the page most of its time',
     (cost) => {
-      const { share, longestWait } = busyTable(cost);
-      expect(share).toBeLessThanOrEqual(0.21);
+      const { share, longestWait } = flood(cost);
+      expect(share).toBeLessThanOrEqual(0.25);
       expect(longestWait).toBeLessThanOrEqual(LAYOUT_PASS_HOLD_MS);
     }
   );
 
-  it('a device that finishes a pass inside two frames is never made to rest', () => {
+  it('an isolated change is never made to wait, however slow the device', () => {
     const budget = createLayoutPassBudget();
-    budget.ran(0);
-    budget.finished(LAYOUT_PASS_FREE_MS);
-    expect(budget.rest(LAYOUT_PASS_FREE_MS)).toBe(0);
-    expect(budget.request(false, LAYOUT_PASS_FREE_MS)).toBe(0);
+    for (let t = 0; t < 20_000; t += 2_000) {
+      expect(budget.request(t % 4_000 === 0, t)).toBe(0);
+      budget.ran(t);
+      budget.finished(t + 300);
+    }
   });
 
-  it('a costly pass is followed by a rest that ends, and the next quick pass clears it', () => {
+  it('a device whose passes are not costly is never charged', () => {
     const budget = createLayoutPassBudget();
-    budget.ran(0);
-    budget.finished(100);
-    expect(budget.request(true, 100)).toBe(100 * LAYOUT_PASS_REST_RATIO);
-    expect(budget.request(false, 300)).toBe(200);
-    expect(budget.rest(500)).toBe(0);
-    budget.ran(500);
-    budget.finished(505);
-    expect(budget.rest(505)).toBe(0);
+    for (let t = 0; t < 1_000; t += LAYOUT_PASS_COSTLY_MS) {
+      budget.ran(t);
+      budget.finished(t + LAYOUT_PASS_COSTLY_MS);
+      expect(budget.rest(t + LAYOUT_PASS_COSTLY_MS)).toBe(0);
+    }
   });
 
-  it('every pass is timed, and nothing asks for a frame around the rest', () => {
+  it('an unfinished pass is not started over at once, and the pause ends', () => {
+    const budget = createLayoutPassBudget();
+    budget.ran(0);
+    budget.finished(50);
+    expect(budget.pause(50)).toBe(50 * LAYOUT_PASS_REST_RATIO);
+    expect(budget.pause(50 + 50 * LAYOUT_PASS_REST_RATIO)).toBe(0);
+    budget.ran(1_000);
+    budget.finished(1_900);
+    expect(budget.pause(1_900)).toBe(LAYOUT_PASS_HOLD_MS);
+  });
+
+  /* 2026-12-22: over ten ordinary turns 123 passes ran and none changed a
+     style. Most were asked for by a card's light trail, a glow or a colour. */
+  describe('a pass that is known to change nothing does not run', () => {
+    const table = () => {
+      const page = document.createElement('div');
+      page.className = 'table-page';
+      page.innerHTML =
+        '<div class="seat"><div class="seat__cards" style="left: 1px"></div><div class="seat__timer-ring"><i></i></div><div class="deal-animation"><b></b></div></div>';
+      document.body.append(page);
+      return page;
+    };
+    afterEach(() => document.body.replaceChildren());
+
+    it('only a whole pass that left the picture it found is proof, and any change ends it', () => {
+      const page = table();
+      const point = createFixedPoint();
+      const seen = tablePicture(page);
+      expect(point.known(seen)).toBe(false);
+      point.learn(null, seen); // stopped early
+      expect(point.known(seen)).toBe(false);
+      point.learn(seen, `${seen} moved`); // changed something
+      expect(point.known(seen)).toBe(false);
+      point.learn(seen, tablePicture(page));
+      expect(point.known(tablePicture(page))).toBe(true);
+      page.querySelector<HTMLElement>('.seat__cards')!.style.left = '2px';
+      expect(point.known(tablePicture(page))).toBe(false);
+    });
+
+    it.each([
+      ['a class', (page: HTMLElement) => page.firstElementChild!.classList.add('seat--folded')],
+      ['a data attribute', (page: HTMLElement) => page.setAttribute('data-seats', '6')],
+      [
+        'a new element',
+        (page: HTMLElement) => page.firstElementChild!.append(document.createElement('i')),
+      ],
+      [
+        'a box that moved',
+        (page: HTMLElement) => {
+          page.firstElementChild!.getBoundingClientRect = () => new DOMRect(9, 9, 9, 9);
+        },
+      ],
+    ])('%s is a different picture', (_what, change) => {
+      const page = table();
+      const before = tablePicture(page);
+      change(page);
+      expect(tablePicture(page)).not.toBe(before);
+    });
+
+    it('a timer or a deal trail is not part of the picture', () => {
+      const page = table();
+      const before = tablePicture(page);
+      page.querySelector<HTMLElement>('.seat__timer-ring i')!.style.opacity = '0.3';
+      page.querySelector('.deal-animation')!.className = 'deal-animation deal-animation--on';
+      expect(tablePicture(page)).toBe(before);
+    });
+
+    it('a request from outside the table always runs its pass', () => {
+      expect(hook).toMatch(
+        /const request = \(external: boolean\) => \{\s*if \(external\) mustPlace = true;/
+      );
+      expect(hook).toMatch(
+        /if \(!mustPlace && fixedPoint\.known\(before\)\) return;\s*mustPlace = false;/
+      );
+      expect(hook).toMatch(
+        /fixedPoint\.learn\(ranToItsEnd \? before : null, tablePicture\(page\)\);/
+      );
+      // What the picture cannot show says so: the portrait solver, the refit.
+      expect(hook.match(/mustPlace = true;/g)).toHaveLength(3);
+    });
+  });
+
+  it('every pass is timed, and nothing asks for a frame around the budget', () => {
     expect(hook).toMatch(
       /budget\.ran\(performance\.now\(\)\);\s*place\(\);\s*budget\.finished\(performance\.now\(\)\);/
     );
     // The portrait refit used to call runFrame() every frame, up to 240 times.
-    expect(hook).toMatch(/if \(active\) runWhenRested\(\);/);
     expect(hook).not.toMatch(/requestAnimationFrame\(\(\) => runFrame\(\)\)/);
-    // Two callers only: the end of a wait, and the two doors that ask first.
     expect(hook.match(/\brunFrame\(\)/g)).toHaveLength(3);
     // A held request is kept: its timer runs a pass that reads the table then.
     expect(hook).toMatch(/heldTimer = null;\s*if \(active\) runFrame\(\);\s*\}, wait\);/);
