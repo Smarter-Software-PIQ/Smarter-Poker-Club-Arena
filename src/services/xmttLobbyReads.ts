@@ -41,13 +41,14 @@ export async function readXmttLobby(
   const scope = await clubGamesOrFilter(clubId);
   if (signal.aborted) throw new Error('Tournament Read Cancelled');
   const query = (selected: XmttFilter, head = false, extraColumns = '') => {
-    const columns = head
-      ? 'id'
-      : 'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
-        extraColumns;
     let q = head
-      ? supabase.from('tournaments').select(columns, { count: 'exact', head: true })
-      : supabase.from('tournaments').select(columns);
+      ? supabase.from('tournaments').select('id', { count: 'exact', head: true })
+      : supabase
+          .from('tournaments')
+          .select(
+            'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
+              extraColumns
+          );
     q = q
       .or(scope)
       .in('tournament_type', ['MTT', 'XMTT'])

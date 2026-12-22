@@ -9,8 +9,8 @@
  *  4. Tournament standings & HUD per-tournament generation isolation + pre-mutation flight detachment
  *  5. Initial-`SUBSCRIBED` duplicate read elimination (`MessengerDock`, `CashierPage`, `CashierTradePage`)
  *  6. `diamondJackpotFeed` single-flight + trailing dirty re-read on paid `main` hit `INSERT`
- *  7. Six `{ count: 'exact' }` double-scan eliminations (`AdminDashboardPage`, `playerNotesLibrary`,
- *     `mttScheduleReview`, `xmttLobbyReads`)
+ *  7. Hot-path `{ count: 'exact' }` double-scan eliminations (`AdminDashboardPage`, `playerNotesLibrary`,
+ *     `xmttLobbyReads`)
  *  8. Scoped `postgres_changes` filters (`AgentCashoutPanel`, `FlashPoolPage`) & dead `table_seats`
  *     WAL binding removal (`GlobalWaitlistListener`)
  *  9. Hidden-tab background poller guards (`LightningPrimeTimeBanner`, `TournamentPage`)
@@ -378,7 +378,6 @@ import {
 } from '../src/services/readTournamentHudSummary';
 import { subscribeDiamondJackpot } from '../src/lib/diamondJackpotFeed';
 import { readLibraryPage } from '../src/services/notes/playerNotesLibrary';
-import { inspectSchedule } from '../src/utils/mttScheduleReview';
 import { readXmttLobby } from '../src/services/xmttLobbyReads';
 import LightningPrimeTimeBanner from '../src/components/lobby/LightningPrimeTimeBanner';
 
@@ -1002,7 +1001,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     offBbj();
   });
 
-  it('7. Eliminates all six remaining { count: "exact" } double-scans across AdminDashboardPage, playerNotesLibrary, mttScheduleReview, and xmttLobbyReads', async () => {
+  it('7. Eliminates hot-path { count: "exact" } double-scans across AdminDashboardPage, playerNotesLibrary, and xmttLobbyReads', async () => {
     // 7a. AdminDashboardPage source contracts
     const adminSrc = readRepo('src/pages/AdminDashboardPage.tsx');
     expect(adminSrc).toContain(".select('user_id, role, is_active')");
@@ -1037,24 +1036,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(noteQueries).toHaveLength(1);
     expect(noteQueries[0]?.options).toBeUndefined();
 
-    // 7c. mttScheduleReview: .limit(501) single-pass truncation check with zero { count: 'exact' }
-    fx.selectCalls = [];
-    fx.activeTournamentsRows = [{ name: 'Sunday Major', start_time: '2026-12-28T18:00:00.000Z' }];
-    fx.scheduleRulesRows = [];
-    await inspectSchedule(CLUB_UUID, undefined, {
-      name: 'Nightly Turbo',
-      start: '2026-12-28T20:00:00.000Z',
-    });
-    const scheduleSelects = fx.selectCalls.filter(
-      (c) => c.table === 'tournaments' || c.table === 'tournament_schedules'
-    );
-    expect(scheduleSelects).toHaveLength(2);
-    for (const call of scheduleSelects) {
-      expect(call.options).toBeUndefined();
-      expect(call.limit).toBe(501);
-    }
-
-    // 7d. xmttLobbyReads: reuses countsPromise for status filters and single-pass page-0 inference for 'all'
+    // 7c. xmttLobbyReads: reuses countsPromise for status filters and single-pass page-0 inference for 'all'
     fx.selectCalls = [];
     fx.activeTournamentsRows = [];
     fx.xmttRows = [

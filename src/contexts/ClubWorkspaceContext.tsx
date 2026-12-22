@@ -14,7 +14,7 @@ import {
   type ClubNavigationCapabilities,
 } from '../config/clubArenaNavigation';
 import { masterBus } from '../core/MasterBus';
-import { ownProfile } from '../lib/ownProfile';
+import { isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { resolveClubUUIDStrict } from '../utils/clubIdResolver';
@@ -255,7 +255,15 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
           ),
           retryFetch(() =>
             withClubWorkspaceReadTimeout(
-              (signal) => ownProfile(user.id).select('role').abortSignal(signal).maybeSingle(),
+              (signal) =>
+                isOwnAuthenticatedUser(user.id)
+                  ? ownProfile(user.id).select('role').abortSignal(signal).maybeSingle()
+                  : supabase
+                      .from('profiles')
+                      .select('role')
+                      .eq('id', user.id)
+                      .abortSignal(signal)
+                      .maybeSingle(),
               'Platform role lookup'
             )
           ),

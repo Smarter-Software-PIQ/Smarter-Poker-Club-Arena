@@ -160,7 +160,7 @@ export async function inspectSchedule(
         const activeEvents = () => {
           const query = supabase
             .from('tournaments')
-            .select('name,start_time,schedule_id')
+            .select('name,start_time,schedule_id', { count: 'exact' })
             .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'LATE_REG']);
           return union ? query.eq('union_id', union) : query.eq('club_id', id).is('union_id', null);
         };
@@ -168,44 +168,43 @@ export async function inspectSchedule(
         let schedules = supabase
           .from('tournament_schedules')
           .select(
-            'id,name,days_of_week,start_times_utc,interval_minutes,time_zone,cadence:config->>recurrenceCadence,month_day:config->>recurrenceDayOfMonth'
+            'id,name,days_of_week,start_times_utc,interval_minutes,time_zone,cadence:config->>recurrenceCadence,month_day:config->>recurrenceDayOfMonth',
+            { count: 'exact' }
           )
           .eq('active', true);
         schedules = union
           ? schedules.eq('union_id', union)
           : schedules.eq('club_id', id).is('union_id', null);
-        const READ_CAP = 500;
         const [active, rules] = await Promise.allSettled([
-          events.limit(READ_CAP + 1).abortSignal(requestSignal),
-          schedules.limit(READ_CAP + 1).abortSignal(requestSignal),
+          events.limit(500).abortSignal(requestSignal),
+          schedules.limit(500).abortSignal(requestSignal),
         ]);
-        const rawEventRows =
+        let eventRows =
           active.status === 'fulfilled' && !active.value.error ? active.value.data : null;
-        const rawRuleRows =
+        const ruleRows =
           rules.status === 'fulfilled' && !rules.value.error ? rules.value.data : null;
-        const eventsTruncated = Boolean(rawEventRows && rawEventRows.length > READ_CAP);
-        const rulesTruncated = Boolean(rawRuleRows && rawRuleRows.length > READ_CAP);
-        let eventRows = rawEventRows ? rawEventRows.slice(0, READ_CAP) : null;
-        const ruleRows = rawRuleRows ? rawRuleRows.slice(0, READ_CAP) : null;
         // Preserve the exact start check on large boards even when names
         // and projected repeats cannot all be compared within the read cap.
-        if (draft.start && eventRows && eventsTruncated) {
+        if (
+          draft.start &&
+          eventRows &&
+          active.status === 'fulfilled' &&
+          active.value.count !== eventRows.length
+        ) {
           const exact = await activeEvents()
             .eq('start_time', new Date(draft.start).toISOString())
-            .limit(READ_CAP)
+            .limit(500)
             .abortSignal(requestSignal);
           if (!exact.error && exact.data) eventRows = [...eventRows, ...exact.data];
         }
         const warnings = scheduleWarnings(draft, eventRows ?? [], ruleRows ?? [], Date.now());
-        const incomplete =
-          active.status === 'rejected' ||
-          Boolean(active.value.error) ||
-          !active.value.data ||
-          eventsTruncated ||
-          rules.status === 'rejected' ||
-          Boolean(rules.value.error) ||
-          !rules.value.data ||
-          rulesTruncated;
+        const incomplete = [active, rules].some(
+          (r) =>
+            r.status === 'rejected' ||
+            r.value.error ||
+            !r.value.data ||
+            r.value.count !== r.value.data.length
+        );
         return incomplete && !warnings.includes(partial)
           ? [warnings, partial].filter(Boolean).join(' ')
           : warnings;
