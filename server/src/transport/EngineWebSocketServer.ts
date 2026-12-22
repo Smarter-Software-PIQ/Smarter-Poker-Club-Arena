@@ -370,7 +370,12 @@ export interface EngineWebSocketServerOptions {
    * disconnect countdown instantly instead of waiting for the next HTTP
    * heartbeat.
    */
-  onConnect?: (tableId: string, userId: string, platform?: ClientDevicePlatform | null) => void;
+  onConnect?: (
+    tableId: string,
+    userId: string,
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
+  ) => void;
   onDisconnect?: (tableId: string, userId: string) => void;
   /**
    * PROOF OF LIFE FROM THE SOCKET (2026-10-05). A PONG or a RESYNC on an
@@ -737,7 +742,8 @@ export class EngineWebSocketServer {
   private readonly onConnect?: (
     tableId: string,
     userId: string,
-    platform?: ClientDevicePlatform | null
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ) => void;
   private readonly onAlive?: (tableId: string, userId: string) => void;
   private readonly onLatency?: (tableId: string, userId: string, rttMs: number) => void;
@@ -1458,7 +1464,12 @@ export class EngineWebSocketServer {
       .then((allowed) => {
         if (!allowed || !this.connectionCanWrite(conn)) return;
         this.resyncPlayer(tableId, userId);
-        if (this.connectionCanWrite(conn)) this.notifyConnect(tableId, userId, conn.platform);
+        if (this.connectionCanWrite(conn)) {
+          this.notifyConnect(tableId, userId, conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       })
       .catch((error) => reportError(error, 'EngineWS.initial_private_replay', { tableId }));
   }
@@ -1517,9 +1528,12 @@ export class EngineWebSocketServer {
   private notifyConnect(
     tableId: string,
     userId: string,
-    platform: ClientDevicePlatform | null | undefined
+    platform: ClientDevicePlatform | null | undefined,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ): void {
-    if (platform) this.onConnect?.(tableId, userId, platform);
+    const hasMeta = meta && (meta.clientIp || meta.deviceFingerprint);
+    if (hasMeta) this.onConnect?.(tableId, userId, platform ?? null, meta);
+    else if (platform) this.onConnect?.(tableId, userId, platform);
     else this.onConnect?.(tableId, userId);
   }
 
@@ -1864,7 +1878,12 @@ export class EngineWebSocketServer {
       try {
         this.resyncPlayer(tableId, conn.userId);
         // Presence belongs only to an adapter that survived the private replay.
-        if (isCurrent()) this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform);
+        if (isCurrent()) {
+          this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       } catch {
         /* engine wiring must never take down the transport */
       }

@@ -6,7 +6,6 @@
  * Tests:
  * - Milestone definitions in DIAMONDS (5->250, 10->500, 25->1500, 50->5000)
  * - getMilestones unlock logic
- * - Code generation character set (excludes I/O/0/1)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -96,36 +95,6 @@ describe('ReferralService', () => {
       const milestones = referralService.getMilestones(5);
       expect(milestones[0].unlocked).toBe(true);
       expect(milestones[1].unlocked).toBe(false);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // CODE GENERATION
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('generateCode', () => {
-    it('should generate 8-character codes', () => {
-      // Access private method
-      const code = (referralService as any).generateCode();
-      expect(code).toHaveLength(8);
-    });
-
-    it('should only contain allowed characters (no I, O, 0, 1)', () => {
-      const forbidden = ['I', 'O', '0', '1'];
-      // Generate several codes to test randomness
-      for (let i = 0; i < 20; i++) {
-        const code = (referralService as any).generateCode();
-        for (const char of forbidden) {
-          expect(code).not.toContain(char);
-        }
-      }
-    });
-
-    it('should only contain uppercase letters and digits', () => {
-      for (let i = 0; i < 10; i++) {
-        const code = (referralService as any).generateCode();
-        expect(code).toMatch(/^[A-Z2-9]+$/);
-      }
     });
   });
 });

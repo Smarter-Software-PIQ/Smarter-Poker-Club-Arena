@@ -2129,6 +2129,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
         // Check remaining players AFTER all eliminations processed
         this.noteEliminationSweepStep('db:tournament_players');
+        const entryClosedAtRemainingRead = this.isLateRegClosed?.() === true;
         const { count: remainingRead, error: remainingErr } = await supabase
           .from('tournament_players')
           .select('*', { count: 'exact', head: true })
@@ -2136,6 +2137,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           .eq('status', 'playing');
         if (sweepStopped()) return;
         let remainingCount = remainingRead;
+        if (!remainingErr) this.noteRecordedPlaying?.(remainingRead, entryClosedAtRemainingRead);
 
         // A BOUNTY ONLY PKO ENDS WITH TWO PLAYERS (Dan 2026-11-05): both keep
         // the bounty on their own head. Once the bust that left two has
@@ -2576,6 +2578,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             if (isSatellite && !this.prizePoolFinalized) break handForHandStage;
 
             this.noteEliminationSweepStep('db:tournament_players');
+            const entryClosedAtPlayingRead = this.isLateRegClosed?.() === true;
             const { count: playingNow, error: playingNowErr } = await supabase
               .from('tournament_players')
               .select('*', { count: 'exact', head: true })
@@ -2605,6 +2608,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               );
               return; // the finally block clears isProcessingEliminations
             }
+
+            // The bar and the bubble decision below read the same count.
+            this.noteRecordedPlaying?.(playingNow, entryClosedAtPlayingRead);
 
             let payoutCount = 0;
             // The place hand-for-hand protects. For every event but a

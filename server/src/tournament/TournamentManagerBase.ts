@@ -244,6 +244,7 @@ import {
   type TournamentHudBreakPhase,
   type TournamentHudWireSnapshot,
 } from './tournamentHudRegistry.js';
+import { RecordedHudFieldTracker } from './recordedHudField.js';
 import { forgetTournamentSpentLevelBanks } from '../engine/TimeBankEngine.js';
 import {
   firstDealWaves,
@@ -1373,7 +1374,8 @@ export abstract class TournamentManagerBase {
   // Late reg finalization
   protected prizePoolFinalized: boolean = false;
   private lastHudFieldRefreshAtMs: number = 0;
-  private cachedHudField: { playersRemaining: number; averageStack: number } | null = null;
+  /** Players left and average stack for the table bar: see recordedHudField.ts. */
+  private readonly recordedHudField = new RecordedHudFieldTracker();
   static readonly HUD_FIELD_REFRESH_MIN_INTERVAL_MS = 2_000;
   /** Database-authoritative entry-window state; never inferred from host time. */
   protected tournamentEntryWindowClosed: boolean = false;
@@ -4385,63 +4387,33 @@ export abstract class TournamentManagerBase {
       isLadderBreak;
     const maintenanceFrozen = isMaintenanceFrozen();
 
-    // Refresh field counts & whole-chip average stack from settled in-memory
-    // rosters when all managed tables are healthy and loaded (fail-closed).
-    const shouldRefreshField =
+    // Rosters supply the chip total only. Who is still in is the recorded
+    // field, never a count of chairs (recordedHudField.ts).
+    if (
       opts.forceField === true ||
-      this.cachedHudField === null ||
       nowMs - this.lastHudFieldRefreshAtMs >=
-        TournamentManagerBase.HUD_FIELD_REFRESH_MIN_INTERVAL_MS;
-
-    if (shouldRefreshField) {
-      const complete =
-        (this.tableEngines?.size ?? 0) > 0 &&
-        (this.tableAdmissionFailingSince?.size ?? 0) === 0 &&
-        (this.tableEngineRecoveryExpected?.size ?? 0) === 0 &&
-        (this.tableEngineStartJobs?.size ?? 0) === 0;
-      if (complete && this.tableEngines) {
-        const stacksByUser = new Map<string, number>();
-        let allLoaded = true;
-        for (const engine of this.tableEngines.values()) {
-          const roster =
-            typeof engine.getLiveRosterStacks === 'function' ? engine.getLiveRosterStacks() : null;
-          if (!roster) {
-            allLoaded = false;
-            break;
-          }
-          for (const seat of roster) {
-            if (!seat.userId) continue;
-            const prev = stacksByUser.get(seat.userId) ?? 0;
-            if (seat.stack > prev) stacksByUser.set(seat.userId, seat.stack);
-          }
+        TournamentManagerBase.HUD_FIELD_REFRESH_MIN_INTERVAL_MS
+    ) {
+      const rosters: Array<ReadonlyArray<{ userId: string; stack: number }>> = [];
+      let allLoaded = (this.tableEngines?.size ?? 0) > 0;
+      for (const engine of this.tableEngines?.values() ?? []) {
+        const roster =
+          typeof engine.getLiveRosterStacks === 'function' ? engine.getLiveRosterStacks() : null;
+        if (!roster) {
+          allLoaded = false;
+          break;
         }
-        if (allLoaded) {
-          let liveCount = 0;
-          let totalChips = 0;
-          for (const stack of stacksByUser.values()) {
-            if (stack > 0) {
-              liveCount += 1;
-              totalChips += stack;
-            }
-          }
-          if (liveCount > 0 && totalChips > 0) {
-            this.cachedHudField = {
-              playersRemaining: liveCount,
-              averageStack: Math.trunc(totalChips / liveCount),
-            };
-            this.lastHudFieldRefreshAtMs = nowMs;
-          }
-        }
+        rosters.push(roster);
+      }
+      if (allLoaded && this.recordedHudField?.noteRosters(rosters)) {
+        this.lastHudFieldRefreshAtMs = nowMs;
       }
     }
 
     const brainCtx = peekTournamentBrainContext(this.tournamentId);
-    const fieldPlayers =
-      this.cachedHudField?.playersRemaining ??
-      (brainCtx && brainCtx.playersLeft > 0 ? Math.trunc(brainCtx.playersLeft) : undefined);
-    const fieldAvg =
-      this.cachedHudField?.averageStack ??
-      (brainCtx && brainCtx.avgStackChips > 0 ? Math.trunc(brainCtx.avgStackChips) : undefined);
+    const recordedField = this.recordedHudField?.current(this.isLateRegClosed()) ?? null;
+    const fieldPlayers = recordedField?.playersRemaining;
+    const fieldAvg = recordedField?.averageStack;
 
     const publishedBlinds = isLadderBreak ? null : tournamentBlindsFor(this.tournamentId);
     const fallbackSb =
@@ -4539,7 +4511,9 @@ export abstract class TournamentManagerBase {
       break_ends_at_ms: breakEndsAtMs,
       tables_finishing: tablesFinishing,
       is_clock_paused: isClockPaused,
-      ...(fieldPlayers !== undefined ? { players_remaining: fieldPlayers } : {}),
+      ...(fieldPlayers !== undefined
+        ? { players_remaining: fieldPlayers, players_recorded: true }
+        : {}),
       ...(fieldAvg !== undefined ? { average_stack: fieldAvg } : {}),
       ...(prizePool !== undefined ? { prize_pool: prizePool } : {}),
       prize_pool_finalized: prizePoolFinalized,
@@ -6571,6 +6545,21 @@ export abstract class TournamentManagerBase {
       };
     }
     return ids.filter((id) => holding.has(id));
+  }
+
+  /**
+   * The sweep read how many players are still in. The table bar shows exactly
+   * that number, and every watched table is told when it changes. Display only:
+   * the sweep that calls this also finishes the event and pays it, so nothing
+   * here may throw into it.
+   */
+  protected noteRecordedPlaying(count: number | null, entryClosedAtRead: boolean): void {
+    try {
+      if (!this.recordedHudField?.noteRecordedPlaying(count, entryClosedAtRead)) return;
+      this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
+    } catch (error) {
+      reportError(error, 'Tournament.recorded_field_display_failed');
+    }
   }
 
   /** Late registration state is owned by fn_close_tournament_entry_window. */
@@ -8699,6 +8688,7 @@ export abstract class TournamentManagerBase {
 
       this.prizePoolFinalized = tournament.prize_pool_finalized || false;
       this.tournamentEntryWindowClosed = this.prizePoolFinalized;
+      this.recordedHudField?.reset();
       this.tournamentEntryCloseAnnounced = false;
       this.tournamentEntryRepricePending = false;
       if (await this.resumePlayedMttLaunch(lifecycle, tournament)) return;
@@ -10256,6 +10246,7 @@ export abstract class TournamentManagerBase {
       this.rearmStageEndPauseFromPlan();
       this.prizePoolFinalized = tournament.prize_pool_finalized || false;
       this.tournamentEntryWindowClosed = this.prizePoolFinalized;
+      this.recordedHudField?.reset();
       this.tournamentEntryCloseAnnounced = false;
       this.tournamentEntryRepricePending = false;
       // Adopt whatever the row says the mystery phase is. A redeploy
@@ -11270,6 +11261,7 @@ export abstract class TournamentManagerBase {
     noteTerminalFinishClub(this.tournamentId, tournament.club_id);
     this.prizePoolFinalized = tournament.prize_pool_finalized || false;
     this.tournamentEntryWindowClosed = this.prizePoolFinalized;
+    this.recordedHudField?.reset();
 
     const plan = await readMultiDayStagePlan(this.tournamentId);
     this.assertLifecycleCurrent(lifecycle);

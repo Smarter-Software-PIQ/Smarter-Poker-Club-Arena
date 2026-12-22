@@ -278,8 +278,9 @@ export default function PlayerInviteModal({
       const resolvedClubId = await resolveClubUUID(clubId);
       if (!isMounted.current || seq !== inviteSeqRef.current) return;
 
-      // player_number is what the redemption RPC matches on; the raw user id
-      // works too and is the fallback when a profile has no number yet.
+      // player_number is what signup and redemption match on. No user id
+      // fallback (2026-12-22): signup cannot read one, so that link signed the
+      // friend up credited to nobody. No number and no short link means no link.
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('player_number')
@@ -291,8 +292,8 @@ export default function PlayerInviteModal({
         reportError(profileError, 'PlayerInviteModal.profile_lookup_failed');
       }
 
-      const ref = referralIdFor(profile?.player_number) || agentUserId;
-      let link = `${publicOrigin()}/hub/club-arena/invite/${resolvedClubId}?ref=${ref}`;
+      const ref = referralIdFor(profile?.player_number);
+      let link = ref ? `${publicOrigin()}/hub/club-arena/invite/${resolvedClubId}?ref=${ref}` : '';
 
       // SHARE & INVITE (Dan 2026-10-15): an agent inviting for THEMSELVES
       // gets their own short link (smarter.poker/i/<CODE>), which carries a
@@ -309,6 +310,7 @@ export default function PlayerInviteModal({
       } catch (err) {
         reportError(err, 'PlayerInviteModal.shortLink');
       }
+      if (!link) throw new Error('no referral ID to put in the invite link');
 
       if (isMounted.current && seq === inviteSeqRef.current) {
         setInviteCode(link);

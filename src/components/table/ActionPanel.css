@@ -2233,11 +2233,11 @@
 }
 
 .action-panel__free-fold-btn {
-  min-height: 30px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 6px 12px;
   border-radius: 7px;
   border: 1px solid rgb(255 255 255 / 20%);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
 }
@@ -2256,4 +2256,9 @@
 
 .action-panel__free-fold-btn:active {
   opacity: 0.78;
+}
+
+.action-panel__free-fold-btn:focus-visible {
+  outline: 2px solid #45adff;
+  outline-offset: 2px;
 }

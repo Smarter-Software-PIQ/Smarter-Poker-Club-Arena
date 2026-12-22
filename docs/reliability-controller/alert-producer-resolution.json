@@ -62,7 +62,11 @@
     },
     "daily-window": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_daily_window_lobby_close_page"]
+      "resolvers": [
+        "fn_ca_daily_window_lobby_close_page",
+        "fn_daily_window_close_seat_first_lobbies",
+        "daily_window_lobby_watchdog"
+      ]
     },
     "drift-incidents-backfill": {
       "kind": "mirror",
