@@ -23,7 +23,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE FUNCTION pg_temp.replace_once(src text, needle text, replacement text, label text)
 RETURNS text

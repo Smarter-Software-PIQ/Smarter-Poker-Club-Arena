@@ -13,7 +13,7 @@ describe('daily digest actual VIP revenue and renewals migration', () => {
   it('declares a live-proof query and bounded transaction timeouts', () => {
     expect(sql).toContain('-- @live-proof:');
     expect(sql).toContain("SET LOCAL lock_timeout = '3s'");
-    expect(sql).toContain("SET LOCAL statement_timeout = '15s'");
+    expect(sql).toContain("SET LOCAL statement_timeout = '8s'");
   });
 
   it('computes vip_new revenue from actual promo/comeback payment rather than list price', () => {
