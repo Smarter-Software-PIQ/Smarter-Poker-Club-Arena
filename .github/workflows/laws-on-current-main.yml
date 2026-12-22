@@ -1,0 +1,137 @@
+name: Laws on current main
+# ─────────────────────────────────────────────────────────────────────────────
+# THE LAWS PASS ON THE MERGE WITH CURRENT MAIN (2026-12-22).
+#
+# On 2026-12-21 #13875 merged green after #13899 had put a new law on main: its
+# required checks had run on a tree without that law, and main went red for
+# every pull request until #13917. The ruleset does not require a branch to be
+# up to date and the merge queue prepared on 2026-11-11 is not switched on, so
+# nothing required is evaluated against the main a pull request merges into.
+#
+# This workflow keeps ONE commit status, "Laws pass on the merge with current
+# main", on every open pull request's head (scripts/ci/laws-on-current-main.mjs):
+#   - a pull request event (or a hand re-run: `gh workflow run
+#     laws-on-current-main.yml -f pr=<n>`) merges the head into the CURRENT
+#     main tip and runs every law either side changed since their merge base;
+#     it posts success naming that main, or pending if main gained a law while
+#     it ran;
+#   - a push to main that adds or changes a law sets every open, ready pull
+#     request's status back to pending, because its verdict no longer covers
+#     the main it would merge into. A push that changes no law leaves every
+#     verdict standing.
+# It blocks a merge only once the ruleset lists the status as required. It
+# never merges, retries or edits a pull request; statuses are its only write.
+# tests/a-gateway-release-names-its-blocker.law.test.ts pins the selection.
+# ─────────────────────────────────────────────────────────────────────────────
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Pull request number to verify against current main'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+# One verification per pull request: a newer push to the pull request cancels
+# the run for the replaced head (its status no longer matters; the new head
+# gets its own). A hand re-run waits behind a running one. Each push to main
+# has a group of its own and is never cancelled: a shared group keeps only one
+# pending run, and a replaced run would drop that push's laws.
+concurrency:
+  group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || format('push-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    name: Laws pass on the merge with current main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Name the pull request head
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          INPUT_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [ -n "$EVENT_PR" ]; then
+            number="$EVENT_PR"; head="$EVENT_HEAD"
+          else
+            [[ "$INPUT_PR" =~ ^[0-9]+$ ]] || { echo '::error::pr must be a pull request number'; exit 1; }
+            read -r number head state base repo < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$INPUT_PR" --jq '[.number, .head.sha, .state, .base.ref, .head.repo.full_name] | @tsv')
+            [ "$state" = open ] && [ "$base" = main ] && [ "$repo" = "$GITHUB_REPOSITORY" ] || { echo '::error::Only an open same-repository pull request into main is verified'; exit 1; }
+          fi
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::No full head sha'; exit 1; }
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          node scripts/ci/laws-on-current-main.mjs plan --head "$head" | tee /tmp/laws-plan.txt
+          echo "root=$(sed -n 's/^root=//p' /tmp/laws-plan.txt)" >> "$GITHUB_OUTPUT"
+          echo "server=$(sed -n 's/^server=//p' /tmp/laws-plan.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Restore client node_modules
+        if: steps.pr.outputs.root != '0'
+        id: nm-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: node_modules
+          key: nm-laws-on-current-main-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install client dependencies
+        if: steps.pr.outputs.root != '0' && steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Install server dependencies
+        if: steps.pr.outputs.server != '0'
+        run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+
+      - name: Run the laws on the merge with current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+        run: node scripts/ci/laws-on-current-main.mjs verify --pr "$NUMBER" --head "$HEAD_SHA"
+
+  invalidate:
+    if: github.event_name == 'push'
+    name: A law that lands on main reopens every verdict
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Set stale verdicts back to pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node scripts/ci/laws-on-current-main.mjs invalidate --before "$BEFORE" --after "$AFTER"

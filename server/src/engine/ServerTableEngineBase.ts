@@ -7195,7 +7195,17 @@ export abstract class ServerTableEngineBase {
     /* ONE READ, USED TWICE (2026-09-09). The list is what the service would
        have fetched anyway, so this costs the same single round trip - and
        having it HERE is what lets a table that cannot deal still release a
-       swap hold whose move has died (see reconcileSeatMoveHolds). */
+       swap hold whose move has died (see reconcileSeatMoveHolds).
+       Refresh the generation markers before reading when `prefetched === undefined`
+       (e.g. `executeIdleSeatMoves`) so `readPendingSeatMoves()` reuses the
+       valid `preparedPendingSeatMoves` read started by `startPreDealReadOverlap()`
+       instead of discarding it against `undefined`/stale pre-idle generations. */
+    if (prefetched === undefined) {
+      const clusterId = this.tableInfo?.cluster_id;
+      this.seatMoveTablePlanGenerationAtRead = tableMovesPlannedGeneration(this.tableId);
+      this.seatMoveGamePlanGenerationAtRead = gameWideMovesPlannedGeneration(clusterId);
+      this.seatMovePlanGenerationAtRead = movesPlannedGeneration(clusterId);
+    }
     const pending = prefetched === undefined ? await this.readPendingSeatMoves() : prefetched;
     const beforeMoves = this.lifecycleCanMutate();
     this.recordLeavePendingGuard(diagnostic, 'before_move_execution', beforeMoves);
@@ -14194,6 +14204,8 @@ export abstract class ServerTableEngineBase {
    */
   private rakeClubEmbedUnavailable = false;
   private inFlightRakeRefresh: Promise<void> | null = null;
+  private rakeConfigReadSeq = 0;
+  private rakeConfigAppliedSeq = 0;
 
   /**
    * Pre-warm the throttled 60s cash-table `refreshRakeConfig()` at the start of
@@ -14236,6 +14248,9 @@ export abstract class ServerTableEngineBase {
   }
 
   private async performRefreshRakeConfig(force: boolean, now: number): Promise<void> {
+    const prevLastRakeRefreshAtMs = this.lastRakeRefreshAtMs ?? 0;
+    const readSeq = (this.rakeConfigReadSeq ?? 0) + 1;
+    this.rakeConfigReadSeq = readSeq;
     this.lastRakeRefreshAtMs = now;
     this.lastRakeHaltRefreshAtMs = now;
     try {
@@ -14290,6 +14305,16 @@ export abstract class ServerTableEngineBase {
          the only assignment in this method that is not a "rule the player was
          sold under the game's name". */
       this.applyDealingHaltFromRow(tableRow, haltReadSeq);
+      if (ruleErr) {
+        if (this.lastRakeRefreshAtMs === now) {
+          this.lastRakeRefreshAtMs = prevLastRakeRefreshAtMs;
+        }
+        return;
+      }
+      if (readSeq < (this.rakeConfigAppliedSeq ?? 0)) {
+        return;
+      }
+      this.rakeConfigAppliedSeq = readSeq;
       /* A DIAMOND TABLE'S RULES DO NOT LEAVE THE BOUNDARY UNDER IT (2026-09-11,
          restated 2026-09-12 when straddles and run it twice were admitted).
 
@@ -14472,7 +14497,7 @@ export abstract class ServerTableEngineBase {
               .select('default_rake_percent, rake_cap, union_id')
               .eq('id', clubId)
               .maybeSingle();
-            if (clubRow) {
+            if (clubRow && readSeq >= (this.rakeConfigAppliedSeq ?? 0)) {
               const rakePercent = clubRow.default_rake_percent ?? null;
               const rakeCapBB = clubRow.rake_cap ?? null;
               const unionId = clubRow.union_id ?? null;
@@ -14495,6 +14520,9 @@ export abstract class ServerTableEngineBase {
         }
       }
     } catch (err) {
+      if (this.lastRakeRefreshAtMs === now) {
+        this.lastRakeRefreshAtMs = prevLastRakeRefreshAtMs;
+      }
       reportError(err, `ServerTableEngine.${this.tableId}.refreshRakeConfig_failed`);
     }
   }

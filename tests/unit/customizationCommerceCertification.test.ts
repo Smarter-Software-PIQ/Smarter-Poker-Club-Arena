@@ -106,6 +106,16 @@ describe('customization commerce certification', () => {
     expect(spec).toContain('await expectClassicCountdownOnFelt(writerRoot)');
   });
 
+  it('hydrates TablePage userId synchronously from the local session before the first snapshot', () => {
+    const tablePage = source('src/pages/TablePage.tsx');
+    expect(tablePage).not.toContain("useState<string>('guest')");
+    expect(tablePage).toContain("useState<string>(() => readLocalSession()?.userId || 'guest')");
+    expect(tablePage).toContain('supabase.auth.onAuthStateChange');
+    expect(tablePage).toContain(
+      'if (!authReadFailed && !readLocalSession()?.userId && isMounted.current)'
+    );
+  });
+
   it('enrolls the isolated gameplay browsers before opening the table or touching settings', () => {
     const spec = source('tests/e2e/gameplay-customization-runtime.spec.ts');
     const signIn = spec.slice(

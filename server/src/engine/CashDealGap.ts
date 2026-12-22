@@ -26,6 +26,7 @@
  */
 
 import { ENGINE_BETWEEN_HANDS_BUDGET_MS } from '../config/handCompletionSpec.js';
+import { observeNextHandCadenceBreach } from '../observability/engineInstruments.js';
 
 export const CASH_NEXT_HAND_LIMIT_MS = 2000;
 const WINDOW_MS = 60 * 60_000;
@@ -432,6 +433,12 @@ export function reportCashNextHandBreach(
   try {
     const line = cashNextHandBreachLine(b);
     if (line === null) return;
+    if (b.outcome !== 'aborted' && !b.excluded) {
+      observeNextHandCadenceBreach({
+        mode: b.mode ?? 'cash',
+        stages: b.stages,
+      });
+    }
     const limit =
       budget ??
       (line.startsWith(CADENCE_TAG)

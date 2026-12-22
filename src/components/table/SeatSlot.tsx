@@ -549,7 +549,9 @@ export interface SeatSlotProps {
    * new hand's deal is scheduled until its 700 ms button beat ends and the
    * deal begins. The seat's cards are hidden for that beat, so they arrive
    * with the deal instead of showing first and then blinking out when the
-   * deal restarts them from invisible. Only a Lightning room passes it.
+   * deal restarts them from invisible. A Lightning room passes it for every
+   * seat; since 2026-12-21 every table passes it for the hero until the deal
+   * has completed.
    */
   dealPending?: boolean;
   /**

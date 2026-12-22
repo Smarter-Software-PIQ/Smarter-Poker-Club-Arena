@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../services/supabase.js', () => ({ supabase: { rpc } }));
 import {
+  TOURNAMENT_ADMISSION_SNAPSHOT_BATCH_SIZE,
   projectTournamentAdmission,
   readTournamentAdmissionSnapshot,
 } from './tournamentAdmission.js';
@@ -77,10 +78,11 @@ describe('per-pass admission projection preserves the database contract', () => 
   });
   it('performs bounded complete reads without caching an ABI across passes', async () => {
     rpc.mockReset();
-    const rows = Array.from({ length: 101 }, (_, i) => ({ ...parent, id: `event-${i}` }));
+    expect(TOURNAMENT_ADMISSION_SNAPSHOT_BATCH_SIZE).toBe(500);
+    const rows = Array.from({ length: 501 }, (_, i) => ({ ...parent, id: `event-${i}` }));
     rpc.mockImplementation(async (_name, args) => response(args.p_tournament_ids));
-    expect(await projectTournamentAdmission(rows)).toHaveLength(101);
-    expect(rpc.mock.calls.map((call) => call[1].p_tournament_ids.length)).toEqual([100, 1]);
+    expect(await projectTournamentAdmission(rows)).toHaveLength(501);
+    expect(rpc.mock.calls.map((call) => call[1].p_tournament_ids.length)).toEqual([500, 1]);
     rpc.mockResolvedValue({ error: null, data: receipt('unlimited-mtt-v2', null) });
     expect((await projectTournamentAdmission([parent]))[0].effective_max_players).toBeNull();
   });
@@ -88,7 +90,18 @@ describe('per-pass admission projection preserves the database contract', () => 
     rpc.mockReset();
     rpc.mockImplementationOnce(async (_name, args) => response(args.p_tournament_ids));
     rpc.mockResolvedValueOnce({ error: { message: 'read failed' }, data: null });
-    const rows = Array.from({ length: 101 }, (_, i) => ({ ...parent, id: `event-${i}` }));
+    const rows = Array.from({ length: 501 }, (_, i) => ({ ...parent, id: `event-${i}` }));
     await expect(projectTournamentAdmission(rows)).rejects.toThrow('read failed');
+  });
+  it('pre-validates every parent format_contract before issuing any RPC chunk', async () => {
+    rpc.mockReset();
+    rpc.mockImplementation(async (_name, args) => response(args.p_tournament_ids));
+    const rows = Array.from({ length: 506 }, (_, i) => ({
+      ...parent,
+      id: `event-${i}`,
+      format_contract: i === 505 ? 'unknown-format' : 'mtt-v1',
+    }));
+    await expect(projectTournamentAdmission(rows)).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

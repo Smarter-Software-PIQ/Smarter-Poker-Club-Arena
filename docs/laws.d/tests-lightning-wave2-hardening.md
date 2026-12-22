@@ -1,0 +1,3 @@
+# tests/lightning-wave2-hardening.law.test.tsx
+
+Pins the Wave 2 Lightning Prime Time database, alert, telemetry, and client UX hardening invariants: peak evening target 24, wait-leg min_pool 25, weekend end support, taper health alert guard, orphaned pool session reaper, dormant demand and morning digest readouts, person_rake backfill, sent=0 alert deduplication, lobby hands/hr and hands-today telemetry, compact HomePage Lightning banner, in-pool Lightning HUD with Auto-Top-Up and Last Hand mini-drawer, ActionPanel free-check fold guard, explicit Fast Fold label on PreActionBar, post-maintenance thaw notice, cross-tab / anchor-seat-left handoff hints, and dormant Lightning entry redirect.

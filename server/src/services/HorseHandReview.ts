@@ -29,6 +29,7 @@
 
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { allocateWeightedShareCents } from './rakeAllocation.js';
 import { accumulatePlayStats, freshPlay, type HandRow, type PlayStats } from './HorsePlayStats.js';
@@ -2159,7 +2160,10 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
       const payload = rows.map(toAtomicPayloadRow);
       let reply: unknown;
       try {
-        const { data, error } = await supabase.rpc('fn_hhr_record_atomic', { p_rows: payload });
+        const { data, error } = await runInBackgroundDbLane(
+          'horse_hand_review',
+          async () => await supabase.rpc('fn_hhr_record_atomic', { p_rows: payload })
+        );
         if (error) {
           reportError(new Error(error.message), 'HorseHandReview.record_atomic');
           return;

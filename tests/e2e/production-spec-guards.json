@@ -99,6 +99,18 @@
           ]
         }
       ]
+    },
+    "tests/e2e/production-club-members.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "Account roster filter, sort, columns and virtual return position persist across Player Record navigation and a cache-empty second device while typed search resets to empty on page leave",
+          "sources": ["src/lib/rosterWorkspace.ts", "src/pages/ClubMembersPage.tsx"],
+          "guards": [
+            "tests/unit/rosterWorkspaceAccount.test.ts",
+            "tests/typed-search-resets-on-page-leave.law.test.tsx"
+          ]
+        }
+      ]
     }
   },
   "unmapped": [
@@ -116,7 +128,6 @@
     "tests/e2e/production-cashier-statements.spec.ts",
     "tests/e2e/production-cashier.spec.ts",
     "tests/e2e/production-club-channel-lifecycle.spec.ts",
-    "tests/e2e/production-club-members.spec.ts",
     "tests/e2e/production-csp-violations.spec.ts",
     "tests/e2e/production-customization-commerce.spec.ts",
     "tests/e2e/production-daily-missions.spec.ts",

@@ -12,6 +12,7 @@ import {
   type HorsePublicMemoryDomain,
 } from '../../engine/HorsePublicMemoryDomain.js';
 import { readExactHorseOpponentProfiles } from '../HorseExactOpponentMemory.js';
+import { invalidateExactHorseOpponentProfilesCache } from '../horseExactOpponentProfilesCache.js';
 import { publicHandStatsFrame } from '../../engine/presentation/publicHandStats.js';
 import {
   admitCompletedHandExactRead,
@@ -31,6 +32,7 @@ import { memoryVariant, type DurableOpponentProfile } from '../../engine/HorseOp
  */
 
 import { supabase } from './client.js';
+import { runInBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './dataActorContext.js';
 import { isOpponentMemoryBusyRefusal, reportError, reportThrottled } from '../errorReporter.js';
 import {
@@ -273,7 +275,10 @@ export async function resumeRetainedHandSubmission(
     throw new Error('retained_hand_submission_receipt_unproven');
   // HVH2D-EXE-002: the one call whose transaction committed the retained
   // hand counts it; a later call answers financial_handoff false.
-  if (data.financial_handoff === true) countHandedOffHandMemoryDomain(data.submission_id);
+  if (data.financial_handoff === true) {
+    invalidateExactHorseOpponentProfilesCache();
+    countHandedOffHandMemoryDomain(data.submission_id);
+  }
   // Recovery has already settled the original request. Read its immutable
   // terminal once; do not repeat settlement or any opponent-memory learning.
   try {
@@ -1181,6 +1186,18 @@ export async function logHandHistory(params: {
   }
   const inserted = await insertHandHistoryRow(row, bombUnits, params.atomicCommit);
   const handId = inserted.id;
+  if (
+    inserted.settlementCommitted &&
+    inserted.stackResult?.replay !== true &&
+    publicMemoryDomainIsValid(params.publicMemoryDomain)
+  ) {
+    const committedActorIds = acceptedActions
+      .map((a) => a.userId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (committedActorIds.length > 0) {
+      invalidateExactHorseOpponentProfilesCache(committedActorIds);
+    }
+  }
   // HVH2D-EXE-002: the row above omits public_memory_domain without a word
   // when the producer's value is not valid, and the exact-memory trigger then
   // skips the hand. Count the accepted hand once, here: every identical retry
@@ -1228,56 +1245,65 @@ export async function logHandHistory(params: {
         let durableOpponentProfiles: DurableOpponentProfile[] | undefined;
         // A failed read is named, so the worker can tell it from a read that found no saved row.
         let durableOpponentProfilesReadFailed = false;
-        if (variant && (await horseOpponentMemorySchema()) === 'installed') {
-          durableOpponentProfiles = [];
-          try {
-            const actors = [
-              ...new Set(
-                acceptedActions
-                  .map((a) => a.userId)
-                  .filter((id): id is string => typeof id === 'string' && id.length > 0)
-              ),
-            ];
-            if (actors.length)
-              durableOpponentProfiles = await (
-                params.publicMemoryDomain === undefined
-                  ? // Legacy completed-hand read: its own admission gate, never the decision gate (M1).
-                    (
-                      ids: string[],
-                      v: string,
-                      mode: 'cash' | 'tournament',
-                      size: 'hu' | 'short' | 'full'
-                    ) =>
-                      readHorseOpponentProfiles(
-                        ids,
-                        v,
-                        mode,
-                        size,
-                        undefined,
-                        admitCompletedHandExactRead
-                      )
-                  : (
-                      ids: string[],
-                      v: string,
-                      mode: 'cash' | 'tournament',
-                      size: 'hu' | 'short' | 'full'
-                    ) =>
-                      readExactHorseOpponentProfiles(ids, v, mode, size, params.publicMemoryDomain)
-              )(
-                actors,
-                variant,
-                params.tournamentId ? 'tournament' : 'cash',
-                dealt <= 2 ? 'hu' : dealt <= 5 ? 'short' : 'full'
-              );
-          } catch (error) {
-            durableOpponentProfilesReadFailed = true;
-            if (isOpponentMemoryBusyRefusal(error))
-              reportThrottled(
-                'HandHistory.durable_opponent_read',
-                'opponent memory unavailable: busy - completed-hand read refused at admission'
-              );
-            else reportError(error, 'HandHistory.durable_opponent_read');
-          }
+        if (variant) {
+          await runInBackgroundDbLane('horse_completed_hand_observation', async () => {
+            if ((await horseOpponentMemorySchema()) !== 'installed') return;
+            durableOpponentProfiles = [];
+            try {
+              const actors = [
+                ...new Set(
+                  acceptedActions
+                    .map((a) => a.userId)
+                    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+                ),
+              ];
+              if (actors.length)
+                durableOpponentProfiles = await (
+                  params.publicMemoryDomain === undefined
+                    ? // Legacy completed-hand read: its own admission gate, never the decision gate (M1).
+                      (
+                        ids: string[],
+                        v: string,
+                        mode: 'cash' | 'tournament',
+                        size: 'hu' | 'short' | 'full'
+                      ) =>
+                        readHorseOpponentProfiles(
+                          ids,
+                          v,
+                          mode,
+                          size,
+                          undefined,
+                          admitCompletedHandExactRead
+                        )
+                    : (
+                        ids: string[],
+                        v: string,
+                        mode: 'cash' | 'tournament',
+                        size: 'hu' | 'short' | 'full'
+                      ) =>
+                        readExactHorseOpponentProfiles(
+                          ids,
+                          v,
+                          mode,
+                          size,
+                          params.publicMemoryDomain
+                        )
+                )(
+                  actors,
+                  variant,
+                  params.tournamentId ? 'tournament' : 'cash',
+                  dealt <= 2 ? 'hu' : dealt <= 5 ? 'short' : 'full'
+                );
+            } catch (error) {
+              durableOpponentProfilesReadFailed = true;
+              if (isOpponentMemoryBusyRefusal(error))
+                reportThrottled(
+                  'HandHistory.durable_opponent_read',
+                  'opponent memory unavailable: busy - completed-hand read refused at admission'
+                );
+              else reportError(error, 'HandHistory.durable_opponent_read');
+            }
+          });
         }
         const observation = getLiveHorseDecisionWorker().observeCompletedHand({
           ...(params.publicMemoryDomain !== undefined

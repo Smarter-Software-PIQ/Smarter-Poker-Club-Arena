@@ -4713,6 +4713,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (breakSources.length > 0 || this.balanceBoardEpoch !== initialBoardEpoch) {
       freshBoardEpoch = this.balanceBoardEpoch;
       freshBoardReadAtMs = Date.now();
+      this.prefetchRosterOnNextBoardRead = true;
       const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
       if (!this.eliminationMutationAllowed()) return;
       if (freshTableIds === null) {
@@ -6046,6 +6047,38 @@ export class TournamentManager extends TournamentManagerEliminations {
     const retainedUnknownSources = new Set<string>();
     const refusedSources = new Set<string>();
 
+    // When a multi-source rebalance batch (e.g. 2+ parked gap-balance source
+    // tables each moving 1 player) cannot reuse `doorBoard`, prefetch every
+    // distinct destination table's door chairs in ONE high-priority batch read
+    // before claiming individual sources instead of paying N serial
+    // `chairFreeAtTheDoor` DB round trips while parked sources wait in
+    // `tournament_move_pause` (2026-12-22 02:42Z Nightly 35K 8-move rebalance).
+    let batchPrefetchedDoorTables: BalancerTable[] | null | undefined = undefined;
+    const consumedBatchPrefetchedDest = new Set<string>();
+    if (sourcePlans.size > 1 && this.eliminationMutationAllowed()) {
+      const batchUniqueDestIds = [
+        ...new Set(
+          batch
+            .filter(
+              (move) =>
+                sourcePlans.has(move.fromTableId) &&
+                this.doorChairFromPlanBoard(move, doorBoard, readFreshAtTheDoor, batchSerial) ===
+                  undefined
+            )
+            .map((move) => move.toTableId)
+        ),
+      ];
+      if (batchUniqueDestIds.length > 1) {
+        batchPrefetchedDoorTables = await runWithEventDbPriority('high', async () => {
+          try {
+            return await this.loadBalancerTables(batchUniqueDestIds, 'moveChairAtTheDoor');
+          } catch {
+            return null;
+          }
+        });
+      }
+    }
+
     // A receipt lookup can legitimately occupy the complete uncertainty
     // envelope. Claim only the source whose moves are being resolved so one
     // ambiguous operation never parks unrelated tables behind it.
@@ -6069,7 +6102,11 @@ export class TournamentManager extends TournamentManagerEliminations {
               .filter(
                 (move) =>
                   this.doorChairFromPlanBoard(move, doorBoard, readFreshAtTheDoor, batchSerial) ===
-                  undefined
+                    undefined &&
+                  !(
+                    batchPrefetchedDoorTables !== undefined &&
+                    !consumedBatchPrefetchedDest.has(move.toTableId)
+                  )
               )
               .map((move) => move.toTableId)
           ),
@@ -6201,6 +6238,17 @@ export class TournamentManager extends TournamentManagerEliminations {
                 batchSerial
               );
               if (fromPlan !== undefined) return { move, chair: fromPlan };
+              if (
+                batchPrefetchedDoorTables !== undefined &&
+                !readFreshAtTheDoor.has(move.toTableId) &&
+                !consumedBatchPrefetchedDest.has(move.toTableId)
+              ) {
+                consumedBatchPrefetchedDest.add(move.toTableId);
+                return {
+                  move,
+                  chair: this.pickDoorChairFromTables(move, batchPrefetchedDoorTables),
+                };
+              }
               if (
                 prefetchedDoorTables !== undefined &&
                 !consumedPrefetchedDest.has(move.toTableId)

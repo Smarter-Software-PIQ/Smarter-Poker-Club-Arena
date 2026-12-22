@@ -211,7 +211,10 @@ describe('the cashier transaction history', () => {
     // An agent picks only a player inside his downline; the server refuses anyone else.
     expect(page).toContain('.filter((row) => row.depth >= 1 && row.userId !== user?.id)');
     expect(page).toContain("historyBook === 'downline' && downlinePeople.length > 0");
-    expect(page).toContain('p_person: historyPerson,');
+    // The saved player is sent only while the picker can still name him: a player
+    // who left the downline emptied the history under "Whole Downline".
+    expect(page).toContain('p_person: activeHistoryPerson,');
+    expect(page).not.toContain('p_person: historyPerson,');
     // The club book shows the whole club's totals; a total still being
     // counted says so and is asked again.
     expect(page).toContain("supabase.rpc('fn_cashier_history_summary', {");

@@ -9,8 +9,8 @@
  *             (`fetchPendingSeatMovesWithHedge`) during `next_hand_rest`.
  *   - Item 3: Pre-warmed & in-flight coalesced `refreshRakeConfig()` inside
  *             `startPreDealReadOverlap()` on active cash-table rests.
- *   - Item 4: Concurrent `Promise.all` execution of `table_seats` busted check
- *             and `usersWithPendingLedgerChips` inside `waitForRebuyDecisions`.
+ *   - Item 4: Concurrent `Promise.all` execution of `readSeatWalletBalances` and
+ *             `resumeBustWindowsFromRecord` inside `standUpBustedCashPlayers()`.
  *   - Item 5: Transit-aware overlap hedge delay (`computePreDealHedgeDelayMs`:
  *             `clamp(round(transitFloorMs * 3.5), 300, halfRest)`, defaulting
  *             to `halfRest` when unmeasured).
@@ -45,12 +45,17 @@ import {
 } from '../services/supabase/cashAndServiceDbMetrics.js';
 import { supabase } from '../services/supabase/client.js';
 import {
+  EVENT_DB_HELD_OVERFLOW,
+  EVENT_DB_MAX_IN_FLIGHT,
+  EVENT_DB_NON_HIGH_FRACTION,
   EVENT_DB_TRANSIT_MIN_SAMPLES,
   EventDatabaseBulkhead,
+  type EventDbPermit,
   getEventDbPriorityOverride,
 } from '../services/supabase/eventDatabaseBulkhead.js';
 import * as walletsSvc from '../services/supabase/wallets.js';
 import { TournamentManager } from '../tournament/TournamentManager.js';
+import { TournamentManagerBase } from '../tournament/TournamentManagerBase.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const TABLE_ID = '11111111-1111-4111-8111-111111111111';
@@ -94,7 +99,7 @@ afterEach(() => {
   cashAndServiceDbMetrics.resetForTest();
   (ServerTableEngine as any).pendingSeatMovesReadOverlap = false;
   (ServerTableEngine as any).floorReadOverlap = false;
-  (TournamentManager as any).balancerBoardRpcUnavailableUntilMs = 0;
+  (TournamentManagerBase as any).balancerBoardRpcUnavailableUntilMs = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -505,6 +510,7 @@ describe('Items 11 & 12: 40/40 PostgREST pool observability & 60-table multi-lan
     const prom = tracker.toPrometheusLines().join('\n');
     expect(prom).toContain('poker_cash_service_db_in_flight 0');
     expect(prom).toContain('poker_cash_service_db_in_flight_peak 2');
+    expect(prom).toContain('poker_cash_service_db_pool_held_estimate_peak 2');
     expect(prom).toContain(`poker_cash_service_db_admitted_total ${expectedAdmitted}`);
     expect(prom).toContain('poker_cash_service_db_failures_total 1');
 
@@ -640,5 +646,352 @@ describe('Items 11 & 12: 40/40 PostgREST pool observability & 60-table multi-lan
     expect(bgBh.snapshot().parkTimeoutsTotal).toBe(0);
     expect(cashTracker.snapshot().inFlight).toBe(0);
     expect(cashTracker.snapshot().admittedTotal).toBe(EVENT_DB_TRANSIT_MIN_SAMPLES * 2 + 15);
+  });
+});
+
+describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () => {
+  it('CA-P3-1: F06 tournament hands stamp top_phase & top_phase_ms onto currentHandCadence after startExactController clears pendingPriorHandCadence', async () => {
+    vi.useFakeTimers();
+    const now = 1_797_830_000_000;
+    vi.setSystemTime(now);
+
+    const e = makeTestEngine({ tournament: true });
+    e.startRestBlindRead = vi.fn();
+    e.lastCompletionAtMs = now - 2_100;
+    e.gapSawIdle = false;
+    e.gapHadRebuyPause = false;
+    e.loopPhase = 'next_hand_rest';
+    e.gapPhaseName = 'next_hand_rest';
+    e.gapPhaseSinceMs = now;
+    e.gapPhaseMs = {
+      next_hand_rest: 600,
+      load_next_hand_inputs: 88,
+      tournament_move_pause: 540,
+    };
+    const cadenceRecord: Record<string, unknown> = {
+      hold_ms: 2150,
+      rest_ms: 1500,
+      rebuy_pause_ms: 0,
+      all_in_showdown: true,
+      bets_sweep_owed: false,
+    };
+    // Simulate F06 dealHand() sequence:
+    // 1) line 4081 aliases currentHandCadence = pendingPriorHandCadence
+    e.pendingPriorHandCadence = cadenceRecord;
+    e.currentHandCadence = e.pendingPriorHandCadence;
+    e.handPreparedUnderTheRest = true;
+    // 2) line 5987 first awaitNextHandRest() stops short with seq1RestStopShortMs = 900
+    e.nextHandNotBeforeMs = now + 900;
+    e.seq1RestStopShortMs = 900;
+    await e.awaitNextHandRest();
+    expect(cadenceRecord.top_phase).toBeUndefined();
+
+    // 3) line 6429 startExactController() clears pendingPriorHandCadence before seq-1 persists
+    e.pendingPriorHandCadence = null;
+    e.seq1RestStopShortMs = 0;
+
+    // 4) line 6391 beforeFirstDispatch awaits remaining rest while handPreparedUnderTheRest === true
+    vi.setSystemTime(now + 900);
+    await e.awaitNextHandRest();
+
+    expect(cadenceRecord.top_phase).toBe('tournament_move_pause');
+    expect(cadenceRecord.top_phase_ms).toBe(540);
+  });
+
+  it('CA-P3-2: idle clustered cash tables reuse preparedPendingSeatMoves inside executePendingSeatMoves instead of firing 2x duplicate queries', async () => {
+    vi.useFakeTimers();
+    const now = 1_797_830_010_000;
+    vi.setSystemTime(now);
+
+    const e = makeTestEngine({ tournament: false, cluster: true });
+    (ServerTableEngine as any).pendingSeatMovesReadOverlap = true;
+    // Brand-new idle extra/feeder table: seatMoveGamePlanGenerationAtRead starts `undefined`.
+    expect(e.seatMoveGamePlanGenerationAtRead).toBeUndefined();
+    let fetchCount = 0;
+    e.fetchPendingSeatMoves = vi.fn(async () => {
+      fetchCount++;
+      return [];
+    });
+
+    e.startPreparedPendingSeatMoves(undefined, null);
+    expect(fetchCount).toBe(1);
+    expect(e.preparedPendingSeatMoves).not.toBeNull();
+
+    // Idle loop path skips announcePendingSeatMoves() and runs executePendingSeatMoves(opts, undefined):
+    await e.executePendingSeatMoves({}, undefined);
+    expect(fetchCount).toBe(1);
+  });
+
+  it('CA-P3-3 & CA-P3-4: post-hand Horse observation/reviews route through BackgroundDatabaseBulkhead, <2-engine tournament board reads use 1-RTT RPC, and balanceFresh passes includeRoster=true', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_797_830_020_000);
+
+    const hhSrc = readFileSync(
+      resolve(REPO_ROOT, 'server/src/services/supabase/handHistory.ts'),
+      'utf8'
+    );
+    const hhrSrc = readFileSync(
+      resolve(REPO_ROOT, 'server/src/services/HorseHandReview.ts'),
+      'utf8'
+    );
+    const tmSrc = readFileSync(
+      resolve(REPO_ROOT, 'server/src/tournament/TournamentManager.ts'),
+      'utf8'
+    );
+
+    expect(hhSrc).toMatch(/runInBackgroundDbLane\(\s*'horse_completed_hand_observation'/);
+    expect(hhrSrc).toMatch(/runInBackgroundDbLane\(\s*'horse_hand_review'/);
+    expect(tmSrc).toMatch(
+      /freshBoardReadAtMs = Date\.now\(\);\s*this\.prefetchRosterOnNextBoardRead = true;\s*const freshTableIds = await this\.liveTournamentTableIdsWithPlayers\(\);/
+    );
+
+    // Tournament with only 1 dealing engine + 1 single-player waiting table (`tableEngines.size === 1 < 2`)
+    // MUST still use the 1-RTT `fn_ca_read_tournament_balancer_board` RPC when `prefetchRosterOnNextBoardRead` is armed!
+    const tm: any = Object.create(TournamentManager.prototype);
+    tm.tournamentId = TOURNAMENT_ID;
+    tm.useBalancerBoardRpc = true;
+    tm.prefetchRosterOnNextBoardRead = true;
+    tm.tableEngines = new Map([['t1', {}]]);
+    tm.balanceBoardEpoch = 11;
+    tm.lastLiveBoardPrefetch = null;
+    tm.captureLifecycleToken = () => 1;
+    tm.lifecycleIsCurrent = () => true;
+    (TournamentManagerBase as any).balancerBoardRpcUnavailableUntilMs = 0;
+
+    const rpcSpy = vi.spyOn(supabase, 'rpc').mockResolvedValueOnce({
+      data: {
+        ok: true,
+        truncated: false,
+        tables: [
+          { id: 't1', max_players: 9 },
+          { id: 't2', max_players: 9 },
+        ],
+        seats: [
+          { table_id: 't1', user_id: 'u1', stack: 5000, seat_number: 1 },
+          { table_id: 't1', user_id: 'u2', stack: 5000, seat_number: 2 },
+          { table_id: 't2', user_id: 'u3', stack: 5000, seat_number: 1 },
+        ],
+        roster: [
+          { table_id: 't1', seat_number: 1 },
+          { table_id: 't1', seat_number: 2 },
+          { table_id: 't2', seat_number: 1 },
+        ],
+      },
+      error: null,
+    } as any);
+
+    const ids = await tm.liveTournamentTableIdsWithPlayers(false);
+    expect(rpcSpy).toHaveBeenCalledTimes(1);
+    expect(ids).toEqual(['t1', 't2']);
+    expect(tm.lastLiveBoardPrefetch?.roster?.length).toBe(3);
+  });
+
+  it('CA-P3-5: refreshRakeConfig prevents stale out-of-order force overwrites, rolls back lastRakeRefreshAtMs on transient DB errors, and avoids double-counting refresh_rake subSpan', async () => {
+    vi.useFakeTimers();
+    const now = 1_797_830_030_000;
+    vi.setSystemTime(now);
+
+    const dealingSrc = readFileSync(
+      resolve(REPO_ROOT, 'server/src/engine/ServerTableEngineDealing.ts'),
+      'utf8'
+    );
+    expect(dealingSrc).toContain(
+      'this.startPreparedRakeConfig(undefined, this.nextHandNotBeforeMs);'
+    );
+
+    const e = makeTestEngine({ tournament: false, cluster: true });
+    e.lastRakeRefreshAtMs = 1_000;
+    e.readKillSettingsForRefresh = vi.fn(async () => null);
+    e.applyDealingHaltFromRow = vi.fn();
+    e.applyRunItTwiceConfig = vi.fn();
+
+    let resolveStale!: (v: any) => void;
+    let resolveFresh!: (v: any) => void;
+    let callIdx = 0;
+    vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+      if (table !== 'tables') throw new Error(`Unexpected table ${table}`);
+      const idx = ++callIdx;
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () =>
+              new Promise((res) => {
+                if (idx === 1) resolveStale = res;
+                else if (idx === 2) resolveFresh = res;
+                else res({ data: null, error: { code: '503', message: 'Service Unavailable' } });
+              }),
+          }),
+        }),
+      } as any;
+    }) as any);
+
+    // 1) Launch non-forced refresh (seq 1), then concurrent forced refresh (seq 2).
+    const pStale = e.refreshRakeConfig(false);
+    vi.setSystemTime(now + 50);
+    const pFresh = e.refreshRakeConfig(true);
+
+    // Seq 2 (`force = true`, rake_percent = 5) resolves FIRST:
+    resolveFresh({
+      data: {
+        cluster_id: CLUSTER_ID,
+        rake_percent: 5,
+        rake_cap_bb: 3,
+        club: { default_rake_percent: 5, rake_cap: 3, union_id: null },
+      },
+      error: null,
+    });
+    await pFresh;
+    expect(e.tableInfo.rake_percent).toBe(5);
+
+    // Seq 1 (`force = false`, stale rake_percent = 2) resolves SECOND and MUST NOT clobber seq 2!
+    resolveStale({
+      data: {
+        cluster_id: CLUSTER_ID,
+        rake_percent: 2,
+        rake_cap_bb: 1,
+        club: { default_rake_percent: 2, rake_cap: 1, union_id: null },
+      },
+      error: null,
+    });
+    await pStale;
+    expect(e.tableInfo.rake_percent).toBe(5);
+
+    // 2) Transient DB error rolls back lastRakeRefreshAtMs instead of negative-caching for 60s:
+    const lastGoodStamp = e.lastRakeRefreshAtMs;
+    vi.setSystemTime(now + 120_000);
+    await e.refreshRakeConfig(false);
+    expect(e.lastRakeRefreshAtMs).toBe(lastGoodStamp);
+  });
+
+  it('CA-P4-1: caps single-event wire & nonHigh bursts to heldOverflowCeiling(limit/perEvent) so one busy MTT cannot land >24 held calls or >18 nonHigh calls (2026-12-22 02:42Z Nightly 35K)', () => {
+    let clock = 1_000_000;
+    const bulkhead = new EventDatabaseBulkhead({
+      now: () => clock,
+      random: () => 0.5,
+      log: () => {},
+    });
+    for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES * 2; i++) {
+      const p = bulkhead.acquire(`warm-${i % 4}`, undefined, 'high') as EventDbPermit;
+      clock += 119;
+      bulkhead.release(p, 'ok');
+      clock += 10;
+    }
+    expect(bulkhead.snapshot().transitFloorMs).toBeGreaterThan(0);
+
+    const perEventNonHigh = Math.floor(EVENT_DB_MAX_IN_FLIGHT * EVENT_DB_NON_HIGH_FRACTION);
+    const maxSingleEventNonHighOnWire = Math.floor(perEventNonHigh * EVENT_DB_HELD_OVERFLOW); // 18
+    const maxSingleEventOnWire = Math.floor(EVENT_DB_MAX_IN_FLIGHT * EVENT_DB_HELD_OVERFLOW); // 24
+
+    // 1) Reproduces Nightly 35K (`18f7c294`) nonHigh storm: previously admitted 26 nonHigh calls on wire.
+    const ctl = new AbortController();
+    const nonHighAdmitted: EventDbPermit[] = [];
+    for (let i = 0; i < 40; i++) {
+      const got = bulkhead.acquire('nightly-35k', ctl.signal, i % 2 === 0 ? 'midhand' : 'normal');
+      if (got instanceof Promise) got.catch(() => undefined);
+      else nonHighAdmitted.push(got);
+    }
+    expect(nonHighAdmitted.length).toBeLessThanOrEqual(maxSingleEventNonHighOnWire);
+    expect(nonHighAdmitted.length).toBe(18);
+
+    // 2) High-priority between-hands calls on that SAME event still get all 6 remaining wire slots up to 24.
+    const highAdmitted: EventDbPermit[] = [];
+    for (let i = 0; i < 12; i++) {
+      const got = bulkhead.acquire('nightly-35k', ctl.signal, 'high');
+      if (got instanceof Promise) got.catch(() => undefined);
+      else highAdmitted.push(got);
+    }
+    expect(highAdmitted.length).toBe(maxSingleEventOnWire - maxSingleEventNonHighOnWire);
+    expect(nonHighAdmitted.length + highAdmitted.length).toBe(maxSingleEventOnWire);
+
+    // 3) Transit collapses (`inTransit = 0`): Nightly 35K holds 24 (never 25-30), and another MTT's
+    // high between-hands calls are still admitted synchronously (not locked out).
+    ctl.abort(new Error('clear_parked'));
+    clock += 200;
+    expect(bulkhead.snapshot().inTransit).toBe(0);
+    expect(bulkhead.snapshot().totalInFlight).toBe(24);
+    const otherEventHigh = bulkhead.acquire('prime-time-free-buy', undefined, 'high');
+    expect(otherEventHigh).not.toBeInstanceOf(Promise);
+    bulkhead.release(otherEventHigh as EventDbPermit, 'ok');
+    for (const p of [...nonHighAdmitted, ...highAdmitted]) bulkhead.release(p, 'ok');
+    bulkhead.openForShutdown();
+  });
+
+  it('CA-P4-2: executePlayerMoves batch-prefetches distinct destination door chairs across multi-source rebalances in one high-priority read while keeping same-destination repeats fresh', async () => {
+    vi.spyOn(freeze, 'isMaintenanceFrozen').mockReturnValue(false);
+    const tm = Object.create(TournamentManager.prototype) as any;
+    tm.tournamentId = TOURNAMENT_ID;
+    tm.running = true;
+    tm.tournamentFinished = false;
+    tm.eliminationMutationAllowed = () => true;
+    tm.pendingTournamentSeatMoveOutcomes = new Map();
+    tm.seatLandedAt = new Map();
+    tm.tableEngines = new Map();
+    Object.defineProperty(tm, 'committedSeatShow', {
+      value: { moved: vi.fn() },
+      configurable: true,
+    });
+    tm.finishGapBalancePark = vi.fn();
+    tm.retainsTournamentBreakSource = () => false;
+    tm.requestUrgentEliminationSweepAfter = vi.fn();
+    tm.emitTournamentSeatMovedEvent = vi.fn();
+    tm.balanceBoardEpoch = 1;
+    tm.moveBatchSerial = 0;
+    tm.seatMoveBatchesInFlight = 0;
+    tm.boundaryPlanAwaitingPark = new Set();
+    tm.tournamentSeatMoveSerialTail = Promise.resolve();
+    tm.tournamentSeatMoveAuthorityRevision = 0;
+    tm.tournamentMoveBoundaryOwner = 'move-owner';
+    tm.claimTournamentMoveBoundary = vi.fn(async (move: any) => ({
+      sourceMode: 'live_source',
+      engine: {
+        releaseTournamentMovePause: vi.fn(),
+        executeTournamentMoveAtBoundary: async (_owner: string, fn: () => Promise<void>) => fn(),
+      },
+      tableId: move.fromTableId,
+    }));
+    tm.requestTournamentSeatMoveAtBoundary = vi.fn(async (input: any) => ({
+      requestId: input.requestId,
+      sourceSeatNumber: 1,
+      destinationSeatNumber: input.destinationSeatNumber,
+    }));
+
+    const loadCalls: Array<{ ids: string[]; label: string; priority: string | undefined }> = [];
+    tm.loadBalancerTables = vi.fn(async (ids: string[], label: string) => {
+      loadCalls.push({ ids: [...ids], label, priority: getEventDbPriorityOverride() });
+      return ids.map((tableId) => ({
+        tableId,
+        maxSeats: 9,
+        playerCount: 6,
+        players: [
+          { userId: `${tableId}-p1`, seat: 1, stack: 1000 },
+          { userId: `${tableId}-p2`, seat: 2, stack: 1000 },
+        ],
+      }));
+    });
+
+    // 4 moves across 4 distinct parked source tables: s1->d1, s2->d2, s3->d3, s4->d1 (repeat dest d1)
+    const moves = [
+      { playerId: 'u1', fromTableId: 's1', toTableId: 'd1', toSeat: 3, reason: 'balance' },
+      { playerId: 'u2', fromTableId: 's2', toTableId: 'd2', toSeat: 4, reason: 'balance' },
+      { playerId: 'u3', fromTableId: 's3', toTableId: 'd3', toSeat: 5, reason: 'balance' },
+      { playerId: 'u4', fromTableId: 's4', toTableId: 'd1', toSeat: 6, reason: 'balance' },
+    ];
+
+    const movedCount = await tm.executePlayerMoves(moves);
+    expect(movedCount).toBe(4);
+
+    // 1 batch prefetch for [d1, d2, d3] + 1 fresh read for repeated destination d1 = 2 reads total
+    // (previously 4 serial per-source reads while parked sources waited in tournament_move_pause).
+    expect(loadCalls.length).toBe(2);
+    expect(loadCalls[0]).toEqual({
+      ids: ['d1', 'd2', 'd3'],
+      label: 'moveChairAtTheDoor',
+      priority: 'high',
+    });
+    expect(loadCalls[1]).toEqual({
+      ids: ['d1'],
+      label: 'moveChairAtTheDoor',
+      priority: 'high',
+    });
   });
 });

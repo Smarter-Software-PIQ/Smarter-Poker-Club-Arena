@@ -84,6 +84,40 @@ export const LIGHTNING_UNFROZEN_EXIT_REASON = 'cluster_unfrozen';
 export const LIGHTNING_UNFROZEN_TITLE = 'Your Lightning Session Ended While The Game Was Paused';
 export const LIGHTNING_OFF_EXIT_REASON = 'lightning_off';
 export const LIGHTNING_OFF_TITLE = 'Lightning Has Ended For This Game';
+export const LIGHTNING_ANCHOR_SEAT_LEFT_EXIT_REASON = 'anchor_seat_left';
+
+export interface LightningHandoffHint {
+  kind: 'anchor_seat_left' | 'moved_to_another_tab';
+  hint: string;
+  ctaLabel: string;
+}
+
+/**
+ * Wave 2 recovery & multi-device handoff guidance without changing the pinned
+ * Phase 9 verdict or copy for existing consumers. Never auto-navigates.
+ */
+export function lightningReconnectHandoffHint(
+  roomId: string,
+  state: LightningReconnectState | null | undefined
+): LightningHandoffHint | null {
+  if (!state) return null;
+  if (state.poolSessionId && state.poolSessionId !== roomId) {
+    return {
+      kind: 'moved_to_another_tab',
+      hint: 'This Lightning Session Is Active On Another Tab Or Device.',
+      ctaLabel: 'Open Lightning Entry',
+    };
+  }
+  const reason = String(state.exitReason ?? '').toLowerCase();
+  if (reason === LIGHTNING_ANCHOR_SEAT_LEFT_EXIT_REASON && !state.seatTableId) {
+    return {
+      kind: 'anchor_seat_left',
+      hint: 'Your Table Seat Closed. Rejoin The Lightning Pool In One Tap.',
+      ctaLabel: 'Rejoin Lightning',
+    };
+  }
+  return null;
+}
 
 /** The ended notice's line: how it ended, and where the player's seat is. */
 export function lightningSessionEndText(end: {
@@ -315,9 +349,14 @@ export function useLightningSessionEnd(input: {
   /** The latest "this room is gone" signal (a 4404 close), or null. */
   roomClosed: unknown;
   onStillOpen?: () => void;
-}): { ended: LightningSessionEnd | null; pendingRef: { readonly current: boolean } } {
+}): {
+  ended: LightningSessionEnd | null;
+  handoffHint: LightningHandoffHint | null;
+  pendingRef: { readonly current: boolean };
+} {
   const { clusterId, roomId, roomClosed, onStillOpen } = input;
   const [ended, setEnded] = useState<LightningSessionEnd | null>(null);
+  const [handoffHint, setHandoffHint] = useState<LightningHandoffHint | null>(null);
   const mountedRef = useRef(true);
   const concludedRef = useRef(false);
   const askingRef = useRef(false);
@@ -345,6 +384,7 @@ export function useLightningSessionEnd(input: {
     askingRef.current = false;
     concludedRef.current = false;
     setEnded(null);
+    setHandoffHint(null);
   }, [clusterId, roomId]);
 
   useEffect(() => {
@@ -377,6 +417,7 @@ export function useLightningSessionEnd(input: {
         }
         if (verdict.kind === 'ended' && !concludedRef.current) {
           concludedRef.current = true;
+          setHandoffHint(lightningReconnectHandoffHint(roomId, state));
           setEnded({
             timedOut: verdict.timedOut,
             stopped: verdict.stopped,
@@ -398,5 +439,5 @@ export function useLightningSessionEnd(input: {
     })();
   }, [clusterId, roomId, roomClosed]);
 
-  return { ended, pendingRef: askingRef };
+  return { ended, handoffHint, pendingRef: askingRef };
 }
