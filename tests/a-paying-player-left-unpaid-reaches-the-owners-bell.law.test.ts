@@ -38,10 +38,9 @@ function latest(fn: string): { file: string; body: string } {
     'i'
   );
   let found: { file: string; body: string } | undefined;
-  for (const file of files) {
-    // Only files that can hold the definition are read in full.
-    if (file.slice(0, 14) < '20261110000020') continue;
-    const sql = newerSql.get(file) ?? readFileSync(join(DIR, file), 'utf8');
+  // The root migration defines every door this law reads, so the newest
+  // definition is in the root or a later file: nothing older is read.
+  for (const [file, sql] of newerSql) {
     const m = head.exec(sql);
     if (!m) continue;
     const rest = sql.slice(m.index);
