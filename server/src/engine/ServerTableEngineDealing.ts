@@ -149,7 +149,12 @@ import {
   bindToProcessRoot,
   currentTournamentDataAuthority,
 } from '../services/supabase/dataActorContext.js';
-import { subscribeSeatBoundaryChange } from '../cluster/seatBoundarySignals.js';
+import {
+  expectedSeatArrivals,
+  seatArrivalGeneration,
+  subscribeSeatBoundaryChange,
+} from '../cluster/seatBoundarySignals.js';
+import { noteHandStartedForMovedPlayers } from '../observability/movedPlayerWait.js';
 
 /**
  * The number of award groups the CLIENT will animate for this hand.
@@ -570,6 +575,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         const previousOccupancies: Map<string, SeatedPlayer['occupancy_id']> =
           deferredRosterBeforeArrival ??
           new Map(this.seatedPlayers.map((p) => [p.user_id, p.occupancy_id]));
+        // A moved tournament player already in transit to this table is given
+        // the moment it needs to land (bounded; nothing when none is coming).
+        await this.awaitAnnouncedTournamentArrivals();
+        if (!this.lifecycleCanMutate()) return;
         // Before the read: an arrival committed after this instant is caught by
         // the synchronous last look before dealHand (seatBoundarySignals).
         this.startPreDealReadOverlap();
@@ -2124,11 +2133,49 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   /** Read fresh hand inputs only after the settlement and pause gates. */
   /**
+   * Before a tournament roster read: give a chair that is already being filled
+   * (announceSeatArrival) the moment it needs to land. Bounded for the whole
+   * hand by TOURNAMENT_ARRIVAL_WAIT_MS, and nothing at all when no move is in
+   * transit here. A pause, a stop or the bound ends the wait at once.
+   */
+  static readonly TOURNAMENT_ARRIVAL_WAIT_MS = 600;
+  protected async awaitAnnouncedTournamentArrivals(): Promise<void> {
+    if (!this.isTournamentTable() || this.nextHandNotBeforeMs === null) return;
+    if (expectedSeatArrivals(this.tableId) === 0) return;
+    const allowed =
+      ServerTableEngineDealing.TOURNAMENT_ARRIVAL_WAIT_MS - (this.tournamentArrivalWaitUsedMs ?? 0);
+    if (allowed <= 0) return;
+    const startedAt = Date.now();
+    this.setLoopPhase('awaiting_seat_arrival');
+    while (
+      this.running &&
+      this.lifecycleCanMutate() &&
+      !this.isNextHandPaused() &&
+      expectedSeatArrivals(this.tableId) > 0
+    ) {
+      const left = allowed - (Date.now() - startedAt);
+      if (left <= 0) break;
+      await new Promise<void>((resolve) => {
+        const unsubscribe = subscribeSeatBoundaryChange({ tableId: this.tableId }, () => done());
+        const timer = this.tableTimeout('tournament_arrival_wait', () => done(), left);
+        const done = (): void => {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve();
+        };
+      });
+    }
+    this.tournamentArrivalWaitUsedMs =
+      (this.tournamentArrivalWaitUsedMs ?? 0) + (Date.now() - startedAt);
+  }
+
+  /**
    * THE REST (Dan 2026-09-07). Armed at the hand-free broadcast, awaited
    * immediately before the next deal. See the note where it is armed.
    */
   protected armNextHandRest(restMs: number): void {
     const now = Date.now();
+    this.resetTournamentArrivalBudget();
     // Absorb hold-timer overshoot into the rest deadline so two consecutive
     // setTimeout sleeps (post_hand_hold + next_hand_rest) cannot stack their
     // event-loop jitter past ENGINE_BETWEEN_HANDS_BUDGET_MS. Never shorten the
@@ -3781,10 +3828,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   private static readonly SHOWDOWN_LOAD_SEATS_MIN_HOLD_MS = 3_000;
   private static readonly SHOWDOWN_LOAD_SEATS_LEAD_MS = 650;
   private static readonly PREPARED_LOAD_SEATS_MAX_AGE_MS = 1_500;
-  private preparedLoadSeats: { at: number; promise: ReturnType<typeof loadSeatedPlayers> } | null =
-    null;
+  private preparedLoadSeats: {
+    at: number;
+    arrivalGeneration: number;
+    promise: ReturnType<typeof loadSeatedPlayers>;
+  } | null = null;
 
-  protected clearPreparedLoadSeats(): void {
+  protected override clearPreparedLoadSeats(): void {
     this.preparedLoadSeats = null;
   }
 
@@ -3825,9 +3875,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         ) {
           return;
         }
+        const arrivalGeneration = seatArrivalGeneration(this.tableId);
         const promise = runWithEventDbPriority('high', () => loadSeatedPlayers(this.tableId));
         promise.catch(() => {});
-        this.preparedLoadSeats = { at: Date.now(), promise };
+        this.preparedLoadSeats = { at: Date.now(), arrivalGeneration, promise };
       },
       delayMs
     );
@@ -3847,6 +3898,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.isNextHandPaused() ||
       this.terminalCloseoutPaused ||
       this.tournamentMovePauseOwners.size > 0 ||
+      // A player who landed after this read was sent is not in it. The loop
+      // captured the arrival generation after the pre-warm, so its last look
+      // could never see that player either (2026-12-22): read again.
+      prepared.arrivalGeneration !== seatArrivalGeneration(this.tableId) ||
       Date.now() - prepared.at > ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
     ) {
       return null;
@@ -5441,6 +5496,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (this.handController !== preparedController) return;
         commitRotation(regularButtonSeat);
         commitBlindSeats();
+        if (this.isTournamentTable())
+          noteHandStartedForMovedPlayers(
+            this.tableId,
+            players.map((p) => p.user_id),
+            this.waitingForButton.values()
+          );
         this.killSchedule.commitDeal(killDecision);
         // Consume only the obligations handed to this controller. A player
         // can request entry during the read between preparation and start.
@@ -6070,6 +6131,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.running &&
           this.isCurrentEngine()
         ) {
+          if (this.abandonRefusedPreparedOriginal(preparedController, refusal)) {
+            // dealHand's finally releases it; the loop reads the seats again.
+            attempt.cause = 'prepared_original_refused';
+            this.dealAbandonedAtRestEnd = true;
+            this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+            return;
+          }
           attempt.cause = 'prepared_original_retention_unproven';
           reportError(error, `ServerTableEngine.${this.tableId}.hand_continuation_unproven`);
           this.killForRestart(
@@ -6089,6 +6157,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
+      this.refusedOriginalsInARow = 0;
       this.cashBreachSpan?.enter('dealing');
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }

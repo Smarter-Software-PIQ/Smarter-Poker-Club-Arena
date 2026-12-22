@@ -116,7 +116,7 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
         <p className="promo-expiry-banner__copy">
           <strong>{formatWalletChips(expiring.amount)} Promo Chips</strong> Expire Soon.{' '}
           {summary.fee_remaining > 0
-            ? `${formatWalletChips(summary.fee_remaining)} In Fees Remaining To Unlock.`
+            ? `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Them Out.`
             : 'Play Now To Keep Your Progress Active.'}{' '}
           <PromoRulesInlineLink label="Promo Rules" className="promo-expiry-banner__link" />
         </p>

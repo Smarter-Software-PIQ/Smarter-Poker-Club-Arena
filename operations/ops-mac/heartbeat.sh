@@ -33,9 +33,13 @@ echo "$(date -u +%FT%TZ) rc=$rc $J" >> $L
 python3 -B "$O/heartbeat_snapshot.py" --memory-alerts "$J" >> $L 2>&1 || true
 # A drive that is not mounted has no free_pct (disk_report.py), so the
 # database's under-5% check cannot see it; say so here, once a day per volume.
-for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin)["disks"]; print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is False))'); do
+for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("disks",{}); print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is False))'); do
   K="volume-not-mounted:ops-mac-studio:$V:$(TZ=America/Chicago date +%Y%m%d)"
   echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostVolumeNotMounted', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','host','ops-mac-studio','volume',:'v'));" | $O/db.sh -v "k=$K" -v "v=$V" -f - >> $L 2>&1
+done
+for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("disks",{}); print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is True))'); do
+  VP="volume-not-mounted:ops-mac-studio:$V:"
+  echo "UPDATE public.operational_alert_events SET status = 'resolved', payload = payload || jsonb_build_object('resolved_at', clock_timestamp(), 'resolution', 'volume mounted at heartbeat') WHERE source = 'host-heartbeat' AND alertname = 'HostVolumeNotMounted' AND status = 'firing' AND left(event_key, length(:'p')) = :'p';" | $O/db.sh -v "p=$VP" -f - >> $L 2>&1
 done
 # The install queue must always be running; launchd restarts it, and if it is
 # down at a heartbeat anyway, restart it and raise one alert per hour.

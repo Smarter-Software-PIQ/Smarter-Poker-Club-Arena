@@ -2894,6 +2894,9 @@ export abstract class ServerTableEngineBase {
   protected lastAcceptedHandEndedAtMs: number | null = null;
   protected lastHoldDeadlineMs: number | null = null;
 
+  /** Overridden by ServerTableEngineDealing: drop a roster read ahead of the next deal. */
+  protected clearPreparedLoadSeats(): void {}
+
   /** Overridden by ServerTableEngineDealing to pre-warm load_seats on long showdown holds. */
   protected scheduleShowdownLoadSeatsPrewarm(_totalMs: number): () => void {
     return () => {};
@@ -3607,6 +3610,43 @@ export abstract class ServerTableEngineBase {
    * True when released; false when the release could not be proved, and the
    * caller keeps the existing custody of the saved original.
    */
+  /**
+   * ═══════════════════════════════════════════════════════════════════════
+   *  A HAND THE DATABASE REFUSED TO SAVE COSTS ONE DEAL, NOT THE TOURNAMENT
+   *  (2026-12-22)
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * fn_f06_retain_hand_continuation refuses the first save of a prepared hand
+   * with SQLSTATE 55000 when what it was built from is no longer true (most
+   * often HAND_CONTINUATION_ROSTER_CHANGED: a dealt player has been moved).
+   * That is an answer, not a lost reply: the statement rolled back and not a
+   * card was dealt. It used to take the door made for an unknown outcome, a
+   * fence and a successor generation, and that hand-off waits for every table
+   * of the event. On 2026-12-22 thirteen such refusals stopped whole Free Buy
+   * fields for 47 to 182 seconds each.
+   *
+   * The hand is released through the same proof every abandoned prepared hand
+   * uses (fn_f06_cancel_retained_prepared_hand, which refuses on any sign the
+   * hand started), and the loop reads the seats again and deals. Bounded: a
+   * table refused MAX_REFUSED_ORIGINALS times running is telling us something
+   * a fresh roster does not cure, and keeps the fence. So does a release that
+   * cannot be proved, and every refusal that is not this one.
+   */
+  static readonly MAX_REFUSED_ORIGINALS = 3;
+  protected refusedOriginalsInARow = 0;
+  /**
+   * Hand the refused original to dealHand's finally, the one place a saved or
+   * abandoned original is released. True when it was handed over.
+   */
+  protected abandonRefusedPreparedOriginal(controller: HandController, refusal: string): boolean {
+    if (refusal !== 'transport_error sqlstate=55000') return false;
+    if (controller.getLifecyclePhase().handStarted !== false) return false;
+    this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
+    if (this.refusedOriginalsInARow >= ServerTableEngineBase.MAX_REFUSED_ORIGINALS) return false;
+    this.retainedPreparedOriginalController = controller;
+    return true;
+  }
+
   protected async cancelF06RetainedPreparedHand(controller: HandController): Promise<boolean> {
     const permit = this.f06CurrentPermit;
     if (
@@ -5050,6 +5090,27 @@ export abstract class ServerTableEngineBase {
    */
   public getCurrentButtonSeat(): number {
     return this.currentHandDealerSeat;
+  }
+
+  /**
+   * The blind seats of the last hand this table dealt, which is what the
+   * dead-button rule advances from. The balancer reads them so it judges a
+   * chair by the rule this table deals by (2026-12-22).
+   */
+  public getBlindAnchors(): { smallBlind: number; bigBlind: number } | null {
+    if (this.lastSmallBlindSeat <= 0 || this.lastBigBlindSeat <= 0) return null;
+    return { smallBlind: this.lastSmallBlindSeat, bigBlind: this.lastBigBlindSeat };
+  }
+
+  /** False for a player who has not been dealt a hand at this table yet. */
+  public hasBeenDealtHere(userId: string): boolean {
+    return this.dealtInUserIds.has(userId);
+  }
+
+  /** How long the hand in progress has been running, or null between hands. */
+  public getHandAgeMs(nowMs: number = Date.now()): number | null {
+    if (this.isBetweenHands() || this.currentHandStartedAt <= 0) return null;
+    return Math.max(0, nowMs - this.currentHandStartedAt);
   }
 
   /** ADDITIVE (#1): map an engine blind-posting `type` string to a typed BlindKind. */
@@ -7075,7 +7136,7 @@ export abstract class ServerTableEngineBase {
    * honoring table-targeted plans (e.g. swaps) and `seatArrivalGeneration`.
    */
   protected seatBoundaryChangedUnderRest(): boolean {
-    if (this.isTournamentTable()) return false;
+    if (this.isTournamentTable()) return this.tournamentArrivalLandedUnderRest();
     const tablePlanned =
       tableMovesPlannedGeneration(this.tableId) !== (this.seatMoveTablePlanGenerationAtRead ?? 0);
     const gamePlanned =
@@ -7087,6 +7148,42 @@ export abstract class ServerTableEngineBase {
     if (!planned && !arrived) return false;
     this.setLoopPhase(planned ? 'seat_move_planned_under_rest' : 'seat_arrived_under_rest');
     return true;
+  }
+
+  /**
+   * A TOURNAMENT ARRIVAL TAKES THE NEXT HAND TOO (2026-12-22).
+   *
+   * The last look above was written for must-move cash games (2026-10-24) and
+   * answered false for every tournament table, so a player moved by a balance
+   * or a table break who landed after the roster read was dealt out of a hand
+   * that had not started. Production, Nightly 35K 2026-12-22: 43 of 862 moved
+   * players, each sitting out about one more hand.
+   *
+   * The same look now holds here. It is bounded: a table goes round at most
+   * TOURNAMENT_ARRIVAL_RELOOKS times for one hand, so a run of arrivals can
+   * never keep the players already seated from their next deal. An arrival
+   * past the bound plays the hand after, as before.
+   */
+  static readonly TOURNAMENT_ARRIVAL_RELOOKS = 2;
+  protected tournamentArrivalRelooksUsed = 0;
+
+  private tournamentArrivalLandedUnderRest(): boolean {
+    if (seatArrivalGeneration(this.tableId) === this.seatArrivalGenerationAtRoster) return false;
+    if (
+      (this.tournamentArrivalRelooksUsed ?? 0) >= ServerTableEngineBase.TOURNAMENT_ARRIVAL_RELOOKS
+    )
+      return false;
+    this.tournamentArrivalRelooksUsed = (this.tournamentArrivalRelooksUsed ?? 0) + 1;
+    this.setLoopPhase('seat_arrived_under_rest');
+    return true;
+  }
+
+  protected tournamentArrivalWaitUsedMs = 0;
+
+  /** The hand is over: the next one has its own looks and its own wait. */
+  protected resetTournamentArrivalBudget(): void {
+    this.tournamentArrivalRelooksUsed = 0;
+    this.tournamentArrivalWaitUsedMs = 0;
   }
 
   /**
@@ -12342,6 +12439,9 @@ export abstract class ServerTableEngineBase {
     if (this.tableFSM.state === 'running') {
       this.tableFSM.transition('paused');
     }
+    // A seat can leave this table only while it stands at this gate, so no
+    // roster read before the gate may be dealt after it (2026-12-22).
+    this.clearPreparedLoadSeats();
     this.notifyPauseOwnersSnapshot();
     console.log(
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`
