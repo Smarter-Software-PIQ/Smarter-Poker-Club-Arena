@@ -63,7 +63,7 @@ describe('theme first paint comes from the cache', () => {
 
   it('a cold cache still opens on the defaults', async () => {
     const { result } = renderHook(() => useUserThemeSettings('user-1', 'nlh'));
-    expect(result.current.theme.table_id).toBe('classic_green');
+    expect(result.current.theme.table_id).toBe('classic_black');
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
@@ -85,7 +85,7 @@ describe('theme first paint comes from the cache', () => {
 
     const { result } = renderHook(() => useUserThemeSettings('user-1', 'nlh'));
     expect(result.current.theme.table_id).toBe('jade_city'); // first paint
-    await waitFor(() => expect(result.current.theme.table_id).toBe('classic_green'));
+    await waitFor(() => expect(result.current.theme.table_id).toBe('classic_black'));
   });
 
   it('remembers an authoritative empty snapshot as a ready default while still reading and reporting a later failure', async () => {
@@ -106,7 +106,7 @@ describe('theme first paint comes from the cache', () => {
     const second = renderHook(() => useUserThemeSettings('user-1', 'nlh'));
     try {
       expect(second.result.current.ready).toBe(true);
-      expect(second.result.current.theme.table_id).toBe('classic_green');
+      expect(second.result.current.theme.table_id).toBe('classic_black');
       expect(second.result.current.loading).toBe(true);
       await waitFor(() => expect(eq.mock.calls.length).toBeGreaterThan(calls));
     } finally {
@@ -146,7 +146,7 @@ describe('theme first paint comes from the cache', () => {
     const first = renderHook(() => useUserThemeSettings('user-1', 'nlh'));
     await waitFor(() => expect(first.result.current.loading).toBe(false));
     first.unmount();
-    expect(resolveCachedTheme('user-1', 'NLH')?.table_id).toBe('classic_green');
+    expect(resolveCachedTheme('user-1', 'NLH')?.table_id).toBe('classic_black');
     expect(resolveCachedTheme('user-2', 'NLH')).toBeNull();
     expect(resolveCachedTheme(null, 'NLH')).toBeNull();
     expect(resolveCachedTheme('user-1', null)).toBeNull();
@@ -276,7 +276,7 @@ describe('theme first paint comes from the cache', () => {
     expect(resolveCachedTheme('user-2', 'NLH')).toBeNull();
     expect(resolveCachedTheme(null, 'NLH')).toBeNull();
     const { result } = renderHook(() => useUserThemeSettings('user-2', 'nlh'));
-    expect(result.current.theme.table_id).toBe('classic_green');
+    expect(result.current.theme.table_id).toBe('classic_black');
   });
 
   it("clears account A's art before account B's uncached read can fail", async () => {
@@ -297,7 +297,7 @@ describe('theme first paint comes from the cache', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     rerender({ userId: 'user-2' });
-    expect(result.current.theme.table_id).toBe('classic_green');
+    expect(result.current.theme.table_id).toBe('classic_black');
     expect(result.current.theme.background_id).toBe('midnight');
     expect(result.current.theme.faceDeckId).toBe('house-classic');
     expect(result.current.loading).toBe(true);
@@ -306,7 +306,7 @@ describe('theme first paint comes from the cache', () => {
       finishUserTwo?.({ data: null, error: { message: 'user two read failed' } });
     });
     await waitFor(() => expect(result.current.error).toBe('user two read failed'));
-    expect(result.current.theme.table_id).toBe('classic_green');
+    expect(result.current.theme.table_id).toBe('classic_black');
     expect(result.current.theme.background_id).toBe('midnight');
     expect(result.current.theme.faceDeckId).toBe('house-classic');
   });
