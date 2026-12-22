@@ -1,0 +1,8 @@
+{
+  "branch": "agent/claude/moved-players-play-the-next-hand",
+  "feature": "Tournament breaks planned under the hold, arrivals included in the next deal, seat choice, moved player wait",
+  "holder": "claude-cloud-balancing-tables-20261222",
+  "claimedAt": "2026-12-22T18:02:42.743Z",
+  "renewedAt": "2026-12-22T18:02:42.743Z",
+  "expiresAt": "2026-12-23T02:02:42.743Z"
+}
