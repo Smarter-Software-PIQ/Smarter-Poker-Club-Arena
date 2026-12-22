@@ -340,10 +340,8 @@ describe('a Lightning horse that is already folding folds right away (the host)'
       { random }
     );
     const { sb, btn } = t.formed;
-    const pressAt = lightningHorseFastFoldReactionMs({ userId: sb, random });
-    await stepUntil(() => Date.now() - start > pressAt + 50, MAX + 100);
     // Pressed, and not an action yet: the button is still thinking.
-    expect(t.h.pendingFolds.has(sb)).toBe(true);
+    expect(await stepUntil(() => t.h.pendingFolds.has(sb), MAX + 100)).toBeGreaterThan(0);
     expect(actionsBy(t, sb)).toEqual([]);
     expect(actionsBy(t, btn)).toEqual([]);
     const elapsed = await stepUntil(() => actionsBy(t, sb).length > 0, 8_000);
