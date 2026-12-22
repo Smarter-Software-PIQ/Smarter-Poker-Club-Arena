@@ -489,7 +489,7 @@ describe('the merge and the run, on a real repository', () => {
     write(
       'node_modules/.bin/vitest',
       `#!${process.execPath}
-const fs = require('fs'), path = require('path');
+const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path');
 fs.writeFileSync(${JSON.stringify(join(dir, 'seen'))}, Object.keys(process.env).join('\\n'));
 const out = process.argv.find((a) => a.startsWith('--outputFile')).split('=')[1];
 const testResults = process.argv.filter((a) => /law\\.test/.test(a)).map((law) => {
