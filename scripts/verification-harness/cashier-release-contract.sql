@@ -33,6 +33,7 @@ DECLARE
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
     || E'  PERFORM public.fn_ca_require_second_factor();';
   v_send_refusals_installed boolean;
+  v_empty_wallet_installed boolean;
   v_receipt_lookup_installed boolean;
   v_cashier_portrait_installed boolean;
   v_session_gate_installed boolean;
@@ -337,6 +338,10 @@ BEGIN
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261211040315'
   ) INTO v_receipt_lookup_installed;
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261222035517'
+  ) INTO v_empty_wallet_installed;
   SELECT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
     WHERE version = '20261220223912') INTO v_send_refusals_installed;
   IF v_send_refusals_installed AND NOT EXISTS (
@@ -781,7 +786,9 @@ BEGIN
     jsonb_build_object(
       -- 20261102201013 includes the agent wallet's ledger-only movements.
       'signature', 'public.fn_my_wallet_ledger(uuid,integer,integer)',
-      'hash', 'c9dc6280dd607a4e0d14878bdc8a3dc7'
+      'hash', 'c9dc6280dd607a4e0d14878bdc8a3dc7',
+      -- 20261222035517 reads a missing agents row as an empty wallet, not null.
+      'empty_wallet_successor_hash', 'c930df8963019bf6b9f015d3f96901a9'
     ),
     jsonb_build_object(
       'signature', 'public.fn_ca_chip_statement_page(text,uuid,jsonb,integer)',
@@ -922,6 +929,9 @@ BEGIN
     END IF;
     IF v_send_refusals_installed AND v_item ? 'send_refusal_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'send_refusal_hash');
+    END IF;
+    IF v_empty_wallet_installed AND v_item ? 'empty_wallet_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'empty_wallet_successor_hash');
     END IF;
     IF v_promo_op_lock_installed AND v_item ? 'op_lock_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');

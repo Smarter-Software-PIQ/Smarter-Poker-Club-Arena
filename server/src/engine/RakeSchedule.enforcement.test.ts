@@ -118,36 +118,27 @@ describe('rake schedule - player-count cap reduction (Bible V8 §2.9)', () => {
     expect(calculateRake(HUGE_POT, true, cfg, 2)).toBe(2.5);
   });
 
-  it('3-handed pays 75% of the cap on a nine-max table', () => {
-    // Dan 2026-09-14 moved this rung from 67% to 75%.
-    const cfg = productionRakeConfig(1, 2, 'nlh', 9); // cap 5 -> 3.75
-    expect(calculateRake(HUGE_POT, true, cfg, 3)).toBe(3.75);
-  });
-
-  it('3-handed pays the FULL cap on a 6, 7 or 8-max table', () => {
-    // Dan 2026-09-14: "ONCE ANY 6-8 HANDED GAME REACHES 3+ PLAYERS FULL RAKE
-    // + BBJ IS APPLIED." The discount is a nine-max rule; on a short table
-    // three players is most of a game, not a table that has emptied out.
-    for (const seats of [6, 7, 8]) {
+  it('3-handed pays the FULL cap on every table size including 9-max', () => {
+    // Dan 2026-12-21: "the only discount on rake is given heads up, everything
+    // other then heads up is full rake."
+    for (const seats of [3, 6, 7, 8, 9, 10]) {
       const cfg = productionRakeConfig(1, 2, 'nlh', seats);
       expect(calculateRake(HUGE_POT, true, cfg, 3), `${seats}-max`).toBe(5);
     }
   });
 
   it('heads-up keeps half the cap at every table size', () => {
-    // Only the three-handed rung is seat-gated. Two players is two players.
+    // Two players is two players — heads-up is the only discounted bracket.
     for (const seats of [2, 6, 8, 9, undefined]) {
       const cfg = productionRakeConfig(1, 2, 'nlh', seats);
       expect(calculateRake(HUGE_POT, true, cfg, 2), `${seats}-max`).toBe(2.5);
     }
   });
 
-  it('falls back to the nine-max ladder when the seat count is unusable', () => {
-    // A table row that failed to load, or a 0/NaN max_players, must price a
-    // pot as it was priced yesterday - never higher.
+  it('pays full cap 3-handed even when the seat count is unusable', () => {
     for (const seats of [undefined, 0, Number.NaN]) {
       const cfg = productionRakeConfig(1, 2, 'nlh', seats);
-      expect(calculateRake(HUGE_POT, true, cfg, 3), `seats=${seats}`).toBe(3.75);
+      expect(calculateRake(HUGE_POT, true, cfg, 3), `seats=${seats}`).toBe(5);
     }
   });
 

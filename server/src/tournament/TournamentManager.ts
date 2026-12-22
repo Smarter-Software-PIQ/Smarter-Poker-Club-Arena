@@ -5057,7 +5057,10 @@ export class TournamentManager extends TournamentManagerEliminations {
    */
   protected override async serveParkedBoundaryBalanceWithinSweep(): Promise<void> {
     if (!this.isProcessingEliminations || this.boundaryBalanceInFlight || !this.running) return;
-    if (isMaintenanceFrozen() || !this.hasParkedGapBalanceSource()) return;
+    if (isMaintenanceFrozen()) return;
+    // A breaking table parked at its boundary is worked first (see below).
+    await this.serveParkedTournamentBreakWithinSweep();
+    if (!this.running || isMaintenanceFrozen() || !this.hasParkedGapBalanceSource()) return;
     if (!this.eliminationMutationAllowed()) return;
     this.noteEliminationSweepStep('boundary_balance');
     try {
@@ -5071,6 +5074,112 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     // Served: the drain owed when this sweep settles has nothing left to do.
     if (!this.hasParkedGapBalanceSource()) this.boundaryBalanceRequested = false;
+  }
+
+  /**
+   * ═══════════════════════════════════════════════════════════════════════
+   *  A BREAKING TABLE IS MOVED AT ITS OWN BOUNDARY, NOT AFTER THE SWEEP
+   *  (2026-12-22, owner report: "Balancing Tables - Next Hand Starts
+   *  Momentarily" on Nightly 35K table 84, hand 63117503)
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * A table chosen to break is fenced mid-hand, parks when its hand is over
+   * and then waits for its players to be moved. A single-seat balance source
+   * is moved at its own park edge (2026-10-26) and inside a running sweep
+   * (2026-12-01). A breaking table was left out both times: its park edge
+   * only asked for a sweep, and that sweep reached the break in its balance
+   * stage, after terminal cleanup, the wake read, the roster reads, rebuys,
+   * every bust of the pass and the finish checks.
+   *
+   * Measured on production 2026-12-13 to 2026-12-22 (seat-move receipts
+   * against each source's last hand): single-seat moves landed a median 0.8
+   * to 1.1 s BEFORE the table's normal next deal; the first player of a
+   * breaking table left a median 1.2 to 2.4 s AFTER it and 8 to 27 s after
+   * at p90, on about 450 breaks a day. Table 84 was told to break at
+   * 04:25:48.79 UTC, its hand ended at 04:26:17.48, and its seven players
+   * were moved between 04:26:24.26 and 04:26:25.66. Live sweep timing the
+   * same morning: mean 1.44 s per sweep, of which the steps before the
+   * balance stage are about a second (rebuys 352 ms, roster reads 137 ms
+   * each, a bust 607 ms each).
+   *
+   * So the sweep that holds the manager works a parked break at its next
+   * yield point, through the same visit the balance stage makes
+   * (recoverTournamentBreak inside the visit window: reconcile, prepare,
+   * begin, dispatch, retire). Nothing about the durable break changes; only
+   * when it is looked at. One attempt before the bust stage (only while no
+   * bust is waiting to be recorded) and one after it per sweep, because a
+   * bust at the source must be recorded before its break can begin; the
+   * balance stage keeps its own visit after that.
+   */
+  private readonly parkedBreakAttemptedInSweep = new Map<string, string>();
+
+  private parkedBreakAttemptKey(): string {
+    return `${this.eliminationSweepStartedAt}:${
+      this.eliminationSweepNextStage <= 1 ? 'before_busts' : 'after_busts'
+    }`;
+  }
+
+  /** A durable break whose source dealer is parked at its boundary right now. */
+  private parkedTournamentBreakAwaitingWork(): TournamentTableBreakState | null {
+    if (!this.durableTournamentBreaks || this.durableTournamentBreaks.size === 0) return null;
+    const attemptKey = this.parkedBreakAttemptKey();
+    for (const breakId of [...this.parkedBreakAttemptedInSweep.keys()])
+      if (!this.durableTournamentBreaks.has(breakId))
+        this.parkedBreakAttemptedInSweep.delete(breakId);
+    for (const state of this.durableTournamentBreaks.values()) {
+      if (!state.ok || state.terminal_handoff_required) continue;
+      if (state.state !== 'park_requested' && state.state !== 'begun') continue;
+      if (this.parkedBreakAttemptedInSweep.get(state.break_id) === attemptKey) continue;
+      const engine = this.tableEngines.get(state.source_table_id);
+      if (!engine || !this.gameServer.ownsTournamentTableEngine(state.source_table_id, engine))
+        continue;
+      if (
+        engine.awaitsTournamentMoveClaim?.() === true ||
+        engine.hasClaimedTournamentMoveBoundary?.() === true
+      )
+        return state;
+    }
+    return null;
+  }
+
+  private async serveParkedTournamentBreakWithinSweep(): Promise<void> {
+    // The balance stage's own visit, a fresh plan or a recovery in progress
+    // already owns the breaks; this never runs beside one of them.
+    if (this.tournamentBreakVisitOpen || this.balancePreparationOpen) return;
+    if (
+      this.pendingTableBreakRetirement ||
+      this.pendingTournamentParkRequests.size > 0 ||
+      this.pendingTournamentSeatMoveOutcomes.size > 0 ||
+      !this.tournamentBreakDiscoveryComplete ||
+      this.mixedRecovery !== null ||
+      this.tournamentFinished ||
+      this.isOnBreak()
+    )
+      return;
+    if (!this.eliminationMutationAllowed() || this.eliminationWorkBudgetExpired()) return;
+    // A bust nobody has recorded yet may sit at this source, and a break
+    // cannot begin over one. Leave it to the bust stage; the attempt after
+    // that stage works the break.
+    if (this.eliminationSweepNextStage <= 1 && this.bustAwaitingSinceMs > 0) return;
+    const state = this.parkedTournamentBreakAwaitingWork();
+    if (!state) return;
+    this.parkedBreakAttemptedInSweep.set(state.break_id, this.parkedBreakAttemptKey());
+    this.noteEliminationSweepStep('boundary_break');
+    // One discovered break's visit finishes once started (see
+    // visitTournamentBreakPage): the same window, opened for the same unit.
+    this.tournamentBreakVisitOpen = true;
+    try {
+      await this.recoverTournamentBreak(state);
+    } catch (error) {
+      reportError(error, 'Tournament.break_recovery_unresolved', {
+        tournamentId: this.tournamentId,
+        breakId: state.break_id,
+        withinSweep: true,
+      });
+      this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+    } finally {
+      this.tournamentBreakVisitOpen = false;
+    }
   }
 
   private gapBalanceSourcePreferences(
