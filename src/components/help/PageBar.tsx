@@ -18,8 +18,6 @@ export interface PageBarMetric {
   label: string;
   value: ReactNode;
   tone?: 'default' | 'live' | 'attention';
-  /** A painted emblem beside the figure. Decorative: the label names it. */
-  icon?: string;
 }
 
 export interface PageBarProps {
@@ -74,16 +72,6 @@ export default function PageBar({
                   className="ca-page-bar__metric"
                   data-tone={metric.tone || 'default'}
                 >
-                  {metric.icon && (
-                    <img
-                      className="ca-page-bar__metric-icon"
-                      src={metric.icon}
-                      alt=""
-                      width={512}
-                      height={512}
-                      decoding="async"
-                    />
-                  )}
                   <dt>{formatPopupText(metric.label)}</dt>
                   <dd>{metric.value}</dd>
                 </div>
