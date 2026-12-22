@@ -905,6 +905,13 @@ jobs:
             console.log('Read-only host inspection; no installation or publication certified.');
             process.exit(0);
           }
+          const rebind = payload.jobs.filter(entry => publisherJob(entry, 'rebind-record-gateway-host'));
+          if (rebind.length === 1 && rebind[0].conclusion !== 'skipped' && jobs.length === 1 && jobs[0].conclusion === 'skipped') {
+            const verdict = (rebind[0].steps ?? []).filter(entry => entry.name === 'Check or rebind the recorded origin identity on the established host');
+            if (rebind[0].status !== 'completed' || rebind[0].conclusion !== 'success' || verdict.length !== 1 || verdict[0].conclusion !== 'success') throw new Error('Gateway host rebind did not complete; no gateway activation or client publication certified.');
+            console.log('Gateway host identity only; no gateway activation or client publication certified.');
+            process.exit(0);
+          }
           const credential = payload.jobs.filter(entry => publisherJob(entry, 'install-record-gateway-credentials'));
           if (credential.length === 1 && credential[0].conclusion !== 'skipped' && jobs.length === 1 && jobs[0].conclusion === 'skipped') {
             const install = (credential[0].steps ?? []).filter(entry => entry.name === 'Install only the dedicated listener credential');
