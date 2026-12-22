@@ -1,4 +1,5 @@
 import { setOwnTurnActive } from '../lib/actionLane';
+import { openNamedWindow } from '../lib/openExternal';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
@@ -600,6 +601,9 @@ import LightningStartTicker from '../components/table/LightningStartTicker';
 import LightningJoining from '../components/table/LightningJoining';
 import LightningEndedNotice from '../components/table/LightningEndedNotice';
 import { LightningInPoolHud } from '../components/lightning/LightningInPoolHud';
+import { useLightningMySessions } from '../components/lightning/LightningMySessions';
+import { lightningMultiTableLimit } from '../lightning/lightningCapabilities';
+import { lightningDeviceNow } from '../lightning/lightningDeviceReport';
 import { lightningReturnPath, useLightningReversion } from '../lightning/lightningReversion';
 import { lightningSessionEndText, useLightningSessionEnd } from '../lightning/lightningReconnect';
 import {
@@ -4437,6 +4441,8 @@ function LiveTablePage({
      press into "slider all the way up" (or an armed ALL IN) and only the second
      press into the shove, through the same onAction path the buttons use. */
   const [allInIntent, setAllInIntent] = useState(0);
+  /* Wave 3: keyboard Fold nonce so desktop F key obeys confirmFreeCheckFold in Lightning rooms. */
+  const [foldIntent, setFoldIntent] = useState(0);
   /* AUDIT 2026-08-25: a SECOND `actionError` / `setActionError` pair lived
      here, typed ActionErrorData, written by nothing and read by nothing. The
      live one is `actionErrorData` / `setActionErrorData` — that is the pair
@@ -30421,7 +30427,13 @@ function LiveTablePage({
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
        keyboard player's own HUD stats under-counted every hand. A fold folds,
        with or without a free check (Dan 2026-09-04). */
-    onFold: () => void handleActionPanelAction('fold'),
+    onFold: () => {
+      if (lightningRoom && canCheckRightNow()) {
+        setFoldIntent((n) => n + 1);
+        return;
+      }
+      void handleActionPanelAction('fold');
+    },
     onCallCheck: () => {
       // Bible V8: Check is legal when currentBet <= hero's current bet.
       //
@@ -32382,10 +32394,33 @@ function LiveTablePage({
     ]
   );
 
+  const lightningMySessions = useLightningMySessions(
+    lightningRoom?.clusterId ?? null,
+    Boolean(lightningRoom && !lightningRoomClosed)
+  );
+  const lightningCanAddAnotherTable = useMemo(() => {
+    const rows = lightningMySessions.rows;
+    if (!rows) return true;
+    const limit = lightningMultiTableLimit(lightningDeviceNow(), null);
+    return rows.length < limit;
+  }, [lightningMySessions.rows]);
+
+  const handleOpenSiblingLightningPool = useCallback(
+    (gameId: string) => {
+      const path = lightningJoinRoute(gameId);
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+      const opened = openNamedWindow(`${base}${path}`, '_blank', 'noopener,noreferrer');
+      if (!opened && !embeddedTableId) {
+        navigate(path);
+      }
+    },
+    [embeddedTableId, navigate]
+  );
+
   const hudUpperRight = useMemo(
     () => (
       <div className="hud-ur-column">
-        {lightningRoom && tableId ? (
+        {lightningRoom && !lightningRoomClosed && tableId ? (
           <LightningInPoolHud
             clusterId={lightningRoom.clusterId}
             poolSessionId={tableId}
@@ -32393,7 +32428,8 @@ function LiveTablePage({
             handCountRefreshKey={tableState.handNumber ?? 0}
             autoTopUpEnabled={isAutoRebuyEnabled}
             onToggleAutoTopUp={() => setIsAutoRebuyEnabled(!isAutoRebuyEnabled)}
-            onOpenSiblingPool={(gameId) => navigate(lightningJoinRoute(gameId))}
+            onOpenSiblingPool={handleOpenSiblingLightningPool}
+            canAddAnotherTable={lightningCanAddAnotherTable}
           />
         ) : null}
         {!tableState.isTournament &&
@@ -32418,9 +32454,11 @@ function LiveTablePage({
       clusterRefreshKey,
       handleClusterGoToTable,
       handleOpenMustMoveLobby,
+      handleOpenSiblingLightningPool,
       isAutoRebuyEnabled,
+      lightningCanAddAnotherTable,
       lightningRoom,
-      navigate,
+      lightningRoomClosed,
       seatChangeEnabled,
       setIsAutoRebuyEnabled,
       tableId,
@@ -32801,7 +32839,7 @@ function LiveTablePage({
                     !lightningObserver &&
                     !lightningRoomClosed &&
                     !heroIsSittingOut &&
-                    !lightningHold
+                    lightningHold !== 'ending'
                   }
                 />
                 <LightningEndingNotice clusterId={lightningRoom.clusterId} />
@@ -35782,6 +35820,8 @@ function LiveTablePage({
                            back on reopen. */
                         showBetSizePresets={userSettings.showBetSizePresets}
                         confirmFreeCheckFold={!!lightningRoom}
+                        foldIntent={foldIntent}
+                        actionTurnKey={`${tableState.handNumber ?? 0}:${tableState.boardStage ?? ''}`}
                       />
                     </>
                   );

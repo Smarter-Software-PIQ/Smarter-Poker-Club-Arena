@@ -85,6 +85,7 @@ let terminalSettlementOpenUntilMs = 0;
  */
 type MaintenanceThawListener = () => void;
 const thawListeners = new Set<MaintenanceThawListener>();
+const freezeListeners = new Set<MaintenanceThawListener>();
 
 export function setMaintenanceFrozen(value: boolean): void {
   const wasFrozen = isMaintenanceFrozen();
@@ -93,8 +94,12 @@ export function setMaintenanceFrozen(value: boolean): void {
   // Every freeze edge closes the last-hand settlement window; only the
   // announcement reopens it, after this call (setLastHandSettlementWindow).
   terminalSettlementOpenUntilMs = 0;
-  if (!wasFrozen || isMaintenanceFrozen()) return;
-  notifyMaintenanceThaw();
+  const nowFrozen = isMaintenanceFrozen();
+  if (!wasFrozen && nowFrozen) {
+    notifyMaintenanceFreeze();
+    return;
+  }
+  if (wasFrozen && !nowFrozen) notifyMaintenanceThaw();
 }
 
 /** Original weekly payout holds sweeps under its own immutable operation token. */
@@ -108,7 +113,19 @@ export function setWeeklyPayoutFrozen(
   else weeklyPayoutOwners.set(owner, phase);
   recordFreezeClockEdge(wasFrozen);
   if (phase === 'ready' || phase === 'paying') terminalSettlementOpenUntilMs = 0;
-  if (wasFrozen && !isMaintenanceFrozen()) notifyMaintenanceThaw();
+  const nowFrozen = isMaintenanceFrozen();
+  if (!wasFrozen && nowFrozen) notifyMaintenanceFreeze();
+  else if (wasFrozen && !nowFrozen) notifyMaintenanceThaw();
+}
+
+function notifyMaintenanceFreeze(): void {
+  for (const listener of [...freezeListeners]) {
+    try {
+      listener();
+    } catch (e) {
+      console.error('[freezeState] a maintenance-freeze listener threw', e);
+    }
+  }
 }
 
 function notifyMaintenanceThaw(): void {
@@ -133,6 +150,17 @@ export function onMaintenanceThaw(listener: MaintenanceThawListener): () => void
   thawListeners.add(listener);
   return () => {
     thawListeners.delete(listener);
+  };
+}
+
+/**
+ * Register a callback for the moment the freeze engages (false -> true edge).
+ * Returns the unsubscribe callback, which callers MUST invoke on stop.
+ */
+export function onMaintenanceFreeze(listener: MaintenanceThawListener): () => void {
+  freezeListeners.add(listener);
+  return () => {
+    freezeListeners.delete(listener);
   };
 }
 

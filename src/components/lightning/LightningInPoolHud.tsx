@@ -9,7 +9,7 @@
  *  5. One-time 4s Lightning onboarding tip (persisted via usePlayerPreference).
  *  6. Post-5-hand 5 PM Peak Alert opt-in prompt (persisted via usePlayerPreference).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import {
   fetchLightningPrimeTime,
@@ -63,14 +63,40 @@ export function LightningInPoolHud({
   const [recentHands, setRecentHands] = useState<LightningRecentHand[]>([]);
   const [loadingHands, setLoadingHands] = useState(false);
   const [tipVisible, setTipVisible] = useState(false);
+  const mountedRef = useRef(true);
+  const recentHandsReqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      recentHandsReqRef.current += 1;
+    };
+  }, []);
+
+  // Reset drawer & stale hands when switching pool sessions.
+  useEffect(() => {
+    recentHandsReqRef.current += 1;
+    setDrawerOpen(false);
+    setRecentHands([]);
+    setLoadingHands(false);
+  }, [poolSessionId]);
 
   // Fetch sibling live pools & current evening-alert state once per club/cluster.
   useEffect(() => {
-    if (!clubId) return undefined;
+    if (!clubId) {
+      setEveningAlertsEnabled(null);
+      setSiblings([]);
+      return undefined;
+    }
     let live = true;
     void fetchLightningPrimeTime(clubId).then((pt) => {
       if (!live) return;
-      setEveningAlertsEnabled(pt.eveningAlerts);
+      // Only treat eveningAlerts as authoritative when the server returned a
+      // live/scheduled response for this union; never prompt on error fallback.
+      const authoritative =
+        pt.loaded !== false && (pt.inWindow || pt.nextStartsAtMs !== null || pt.games.length > 0);
+      setEveningAlertsEnabled(authoritative ? pt.eveningAlerts : null);
       setSiblings(pt.games.filter((g) => g.gameId !== clusterId && g.liveTables > 0));
     });
     return () => {
@@ -78,7 +104,8 @@ export function LightningInPoolHud({
     };
   }, [clubId, clusterId]);
 
-  // Show one-time onboarding tip briefly on first Lightning session only.
+  // Show one-time onboarding tip briefly on first Lightning session only, and
+  // persist seen=true on auto-dismiss so it never re-shows on reload.
   useEffect(() => {
     if (onboardingSeen) {
       setTipVisible(false);
@@ -87,9 +114,10 @@ export function LightningInPoolHud({
     setTipVisible(true);
     const t = setTimeout(() => {
       setTipVisible(false);
+      setOnboardingSeen(true);
     }, 4500);
     return () => clearTimeout(t);
-  }, [onboardingSeen]);
+  }, [onboardingSeen, setOnboardingSeen]);
 
   const dismissOnboarding = useCallback(() => {
     setTipVisible(false);
@@ -99,9 +127,15 @@ export function LightningInPoolHud({
   const toggleLastHandDrawer = useCallback(async () => {
     const next = !drawerOpen;
     setDrawerOpen(next);
-    if (!next) return;
+    if (!next) {
+      recentHandsReqRef.current += 1;
+      setLoadingHands(false);
+      return;
+    }
+    const reqId = ++recentHandsReqRef.current;
     setLoadingHands(true);
     const rows = await fetchLightningRecentHands({ limit: 5, poolSessionId }).catch(() => []);
+    if (!mountedRef.current || recentHandsReqRef.current !== reqId) return;
     setRecentHands(rows);
     setLoadingHands(false);
   }, [drawerOpen, poolSessionId]);
@@ -198,12 +232,18 @@ export function LightningInPoolHud({
             <ul className="lightning-hud__hand-list">
               {recentHands.map((h) => (
                 <li key={h.handId} className="lightning-hud__hand-row">
-                  <span>{`Hand #${h.handNumber}`}</span>
+                  <span>
+                    {h.handNumber !== null && h.handNumber !== undefined
+                      ? `Hand #${h.handNumber}`
+                      : 'Recent Hand'}
+                  </span>
                   <span>
                     {h.net !== null && h.net !== undefined
-                      ? h.net >= 0
+                      ? h.net > 0
                         ? `+${h.net.toFixed(2)} Chips`
-                        : `${h.net.toFixed(2)} Chips`
+                        : h.net < 0
+                          ? `${h.net.toFixed(2)} Chips`
+                          : '0.00 Chips'
                       : 'Settled'}
                   </span>
                 </li>

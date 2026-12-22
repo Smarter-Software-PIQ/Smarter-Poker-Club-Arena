@@ -39,7 +39,8 @@ export function inviteSignupUrl(pathname: string, search: string): string {
   const code = inviteCodeFromLocation(pathname, search);
   const ref = (params.get('ref') || '').trim();
   if (code) out.set('invite', code);
-  if (/^[0-9]{1,12}$/.test(ref)) out.set('ref', ref);
+  // A number, or KingFish, the one named referral ID (lib/referralId.ts).
+  if (/^(?:[0-9]{1,12}|kingfish)$/i.test(ref)) out.set('ref', ref);
   out.set('redirect', toWebPath(`${pathname}${search}`));
   return `/auth/signup?${out.toString()}`;
 }

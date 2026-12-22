@@ -9,10 +9,11 @@
  */
 import { supabase } from './supabase/client.js';
 import { isMissingFunctionError } from '../lightning/rpcErrors.js';
+import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { reportError } from './errorReporter.js';
 
 export interface LightningOrphanReapResult {
-  status: 'ok' | 'unavailable' | 'error';
+  status: 'ok' | 'deferred' | 'unavailable' | 'error';
   reaped: number;
   skippedActive: number;
 }
@@ -23,12 +24,16 @@ export interface LightningOrphanReapDeps {
     args?: Record<string, unknown>
   ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
   onError?: (err: unknown, context: string) => void;
+  frozen?: () => boolean;
 }
 
 export async function reapOrphanedLightningSessions(
   reason = 'engine_restart',
   deps: LightningOrphanReapDeps = {}
 ): Promise<LightningOrphanReapResult> {
+  if ((deps.frozen ?? isMaintenanceFrozen)()) {
+    return { status: 'deferred', reaped: 0, skippedActive: 0 };
+  }
   const rpc =
     deps.rpc ??
     (async (fn, args) => {
@@ -48,10 +53,18 @@ export async function reapOrphanedLightningSessions(
     }
     const row = Array.isArray(data) ? data[0] : data;
     const rec = row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
+    // SQL returns { ok, closed, session_ids, reason } (and alias 'reaped' in Wave 3)
+    const reapedCount = Number(rec.closed ?? rec.reaped ?? 0) || 0;
+    const skippedActive = Number(rec.skipped_active ?? 0) || 0;
+    if (reapedCount > 0) {
+      console.log(
+        `[LightningOrphanReap] closed ${reapedCount} orphaned Lightning pool session(s) (${reason})`
+      );
+    }
     return {
       status: 'ok',
-      reaped: Number(rec.reaped ?? 0) || 0,
-      skippedActive: Number(rec.skipped_active ?? 0) || 0,
+      reaped: reapedCount,
+      skippedActive,
     };
   } catch (err) {
     if (isMissingFunctionError(err)) {
