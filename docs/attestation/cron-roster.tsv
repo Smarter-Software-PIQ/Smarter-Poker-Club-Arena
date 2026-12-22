@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 204
+# active: 206
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-22: 204 -> 206. ca-club-referral-rake-monday-auto (20 10 * * 1)
+# and ca-referral-unverified-phone-notice-hourly (37 * * * *) scheduled by migration
+# 20261222191200_club_referral_rake_monday_auto_downline_rb_and_agent_goal.sql.
 # 2026-12-22: 202 -> 204. lightning-orphan-session-reap-15m (4,19,34,49 * * * *)
 # and lightning-morning-digest-daily (18 14 * * *) scheduled by migration
 # 20261222061318_lightning_wave3_audit_fixes_and_crons.sql.
@@ -524,3 +527,5 @@ weekly-prep-shard-1	* 6-23 * * 1
 weekly-prep-shard-2	* 6-23 * * 1
 weekly-prep-shard-3	* 6-23 * * 1
 weekly-union-books	*/2 * * * *
+ca-club-referral-rake-monday-auto	20 10 * * 1
+ca-referral-unverified-phone-notice-hourly	37 * * * *
