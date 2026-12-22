@@ -46,6 +46,19 @@ export const SHORT_OPEN_JAM_MIN_EDGE = 1e-6;
 /** The quadrature's step in the logarithm of the finishing clock. */
 export const SHORT_OPEN_JAM_CLOCK_STEP = 0.2;
 
+/** 1 - e^-x to 1e-10: a table of e^-(k/256) and a cubic step between its points (the hot line of the calculation). */
+const EXP_TABLE = Float64Array.from({ length: 256 * 26 }, (_, k) => Math.exp(-k / 256));
+function silentAt(x: number): number {
+  if (!(x < 25)) return Math.exp(-x);
+  const k = (x * 256) | 0;
+  const d = x - k / 256;
+  return EXP_TABLE[k]! * (1 - d * (1 - d * (0.5 - d / 6)));
+}
+const rungBy = (x: number): number =>
+  x < 0.02 ? x * (1 - x * (0.5 - x * (1 / 6 - x / 24))) : 1 - silentAt(x);
+/** The distribution being built (synchronous, never returned). */
+let scratch = new Float64Array(1024);
+
 let prizeValueWork = 0;
 /** Multiply-adds spent on finishing-place distributions since the process started (the cost law; read by nothing that decides). */
 export function shortOpenJamPrizeWork(): number {
@@ -63,7 +76,9 @@ export function shortOpenJamPrizeWork(): number {
 export class PrizeValue {
   private readonly rates: Float64Array;
   private readonly scale: number;
-  private readonly kept = new Map<number, Float64Array>();
+  /** by grid point: the clock, and the fixed players' part at it once asked for */
+  private readonly clocks: number[] = [];
+  private readonly kept: Float64Array[] = [];
   /** the first grid point: about one chance in a hundred that anybody has rung */
   private readonly from: number;
   private readonly rateSum: number;
@@ -90,46 +105,43 @@ export class PrizeValue {
   private chances(stack: number, count: number): Float64Array {
     let kept = this.rung.get(stack);
     if (kept === undefined || kept.chance.length < count) {
-      kept = { upTo: 0, chance: new Float64Array(Math.max(160, count)) };
+      kept = { upTo: 0, chance: new Float64Array(count + 16) };
       this.rung.set(stack, kept);
     }
     for (; kept.upTo < count; kept.upTo++)
-      kept.chance[kept.upTo] = -Math.expm1(
-        -stack * this.scale * Math.exp((this.from + kept.upTo) * SHORT_OPEN_JAM_CLOCK_STEP)
-      );
+      kept.chance[kept.upTo] = rungBy(stack * this.scale * this.clocks[kept.upTo]!);
     return kept.chance;
   }
 
   /** Expected prize when j players of this table (0..tableSeats) and any number of the others rang before clock t. */
   private atClock(grid: number): Float64Array {
-    const known = this.kept.get(grid);
+    const known = this.kept[grid];
     if (known) return known;
-    const t = Math.exp(grid * SHORT_OPEN_JAM_CLOCK_STEP);
+    const t = this.clocks[grid]!;
     // the rates are sorted: the big stacks at the end have all but surely rung (e^-25), so they are only counted
-    let open = this.rates.length;
+    const rates = this.rates;
+    let open = rates.length;
     while (open > 0 && this.rates[open - 1]! * t > 25) open--;
     const certain = this.rates.length - open;
     const out = new Float64Array(this.tableSeats + 1);
     const paid = this.payouts.length - certain;
     if (paid <= 0) {
-      this.kept.set(grid, out);
+      this.kept[grid] = out;
       return out;
     }
-    const chance = (i: number): number => {
-      const x = this.rates[i]! * t;
-      return x < 0.02 ? x * (1 - x * (0.5 - x * (1 / 6 - x / 24))) : -Math.expm1(-x);
-    };
     // dist[k + 2] = the chance that k have rung; two players are folded in at a time. [lo, hi]: the counts that carry
     // probability; a count of `paid` or more wins nothing, so it is not followed
-    const dist = new Float64Array(Math.min(open, paid) + 6);
+    const size = Math.min(open, paid) + 6;
+    if (scratch.length < size) scratch = new Float64Array(size * 2);
+    const dist = scratch.fill(0, 0, size);
     dist[2] = 1;
     let lo = 0;
     let hi = 0;
     let mean = 0;
     let variance = 0;
     for (let i = 0; i < open && lo < paid; i += 2) {
-      const p = chance(i);
-      const r = i + 1 < open ? chance(i + 1) : 0;
+      const p = rungBy(rates[i]! * t);
+      const r = i + 1 < open ? rungBy(rates[i + 1]! * t) : 0;
       mean += p + r;
       variance += p * (1 - p) + r * (1 - r);
       const none = (1 - p) * (1 - r);
@@ -149,7 +161,7 @@ export class PrizeValue {
         sum += dist[k + 2]! * this.payouts[certain + k + j]!;
       out[j] = sum;
     }
-    this.kept.set(grid, out);
+    this.kept[grid] = out;
     return out;
   }
 
@@ -163,10 +175,12 @@ export class PrizeValue {
       1,
       Math.ceil(Math.log(30 / rate) / SHORT_OPEN_JAM_CLOCK_STEP) - this.from + 1
     );
+    while (this.clocks.length < count)
+      this.clocks.push(Math.exp((this.from + this.clocks.length) * SHORT_OPEN_JAM_CLOCK_STEP));
     const rung = others.map((stack) => this.chances(stack, count));
     const local = new Float64Array(others.length + 1);
     // below the first grid point: first prize unless one other has rung (second order in the clock), summed in closed form
-    const start = Math.exp(this.from * SHORT_OPEN_JAM_CLOCK_STEP);
+    const start = this.clocks[0]!;
     const first = this.payouts[0] ?? 0;
     const rest = this.rateSum + others.reduce((a, b) => a + b, 0) * this.scale;
     let value =
@@ -177,10 +191,10 @@ export class PrizeValue {
         ((first * (rest + rate) - (this.payouts[1] ?? 0) * rest) * start) /
           Math.expm1(2 * SHORT_OPEN_JAM_CLOCK_STEP));
     for (let g = 0; g < count; g++) {
-      const x = rate * Math.exp((this.from + g) * SHORT_OPEN_JAM_CLOCK_STEP);
-      const weight = x * Math.exp(-x) * SHORT_OPEN_JAM_CLOCK_STEP;
+      const x = rate * this.clocks[g]!;
+      const weight = x * silentAt(x) * SHORT_OPEN_JAM_CLOCK_STEP;
       if (weight < 1e-12) continue;
-      const prize = this.atClock(this.from + g);
+      const prize = this.atClock(g);
       local[0] = 1;
       for (let i = 0; i < rung.length; i++) {
         const p = rung[i]![g]!;
