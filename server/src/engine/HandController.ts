@@ -569,6 +569,24 @@ export class HandController {
     return allIn.every((p) => (p.bet ?? 0) <= mine + 0.005);
   }
 
+  /** True when every other player still in the hand is all in: nobody can answer a bet or a raise. */
+  private noOpponentCanRespond(player: SeatPlayer): boolean {
+    return !this.getActivePlayers().some((p) => p.seat !== player.seat && !p.is_all_in);
+  }
+
+  /**
+   * THE PRICE AGAINST A SHORT ALL-IN BLIND (2026-12-22, hand fcd0a0e5). A blind posted short leaves the bet level at
+   * the full blind, for everyone behind it who can still bet. Once nobody else can bet, that level is owed to nobody:
+   * the seat to act plays only for the chips the all-in players put in (the small blind had 25 in, the big blind was
+   * all in for 28 of 50, and the seat was asked for 25 to win what 3 covers). The level comes down to the deepest
+   * live bet before the turn is offered, so the price, the menu and the call are all the real ones.
+   */
+  private settleBetLevelNobodyCanAnswer(player: SeatPlayer): void {
+    if (!this.noOpponentCanRespond(player)) return;
+    const deepest = Math.max(...this.getActivePlayers().map((p) => p.bet ?? 0));
+    if (deepest < this.state.currentBet - 0.005) this.state.currentBet = deepest;
+  }
+
   /**
    * The seats that post the blinds this hand. ONE derivation, read by
    * postBlinds and by the preflop first-to-act branch of setNextPlayer, which
@@ -1321,6 +1339,23 @@ export class HandController {
       }
       if (!validateAction(passive, undefined, player.stack, bettingState).valid) return false;
       effAction = passive;
+      effAmount = undefined;
+    }
+    // A RAISE NOBODY CAN ANSWER IS THE CALL (2026-12-22, no-limit and pot-limit). Every other live player is all in,
+    // so the chips over the call were always returned uncalled. The menu no longer offers it; one that arrives anyway
+    // (a press from an old view) runs as the call it is, and is recorded as one. It used to be recorded as `all_in` or
+    // `raise`: of 555 such calls before the flop, 547 carried a 3-bet or 4-bet flag in the results rows (3 in 100 of
+    // the all-ins that were a call for less do). The chips end where they ended before. All-in-or-fold keeps its one
+    // wager; fixed limit keeps the execution its own law pins.
+    if (
+      (effAction === 'raise' ||
+        effAction === 'bet' ||
+        (effAction === 'all_in' && player.stack > bettingState.toCall + 0.005)) &&
+      !isFixedLimitVariant(this.config.gameVariant) &&
+      !(this.config.allInOrFold && this.state.stage === 'preflop') &&
+      this.noOpponentCanRespond(player)
+    ) {
+      effAction = bettingState.toCall > 0 ? 'call' : 'check';
       effAmount = undefined;
     }
     action = effAction;
@@ -3700,6 +3735,7 @@ export class HandController {
       this.advanceStage();
       return;
     }
+    this.settleBetLevelNobodyCanAnswer(player);
     const availableActions = this.getAvailableActions(player);
     this.emit({ type: 'TURN_CHANGE', seat: this.state.currentPlayerSeat, availableActions });
   }
@@ -3723,14 +3759,11 @@ export class HandController {
     const wagersCapped =
       isFixed &&
       isFixedLimitCapped(this.state.actionHistory, this.state.stage, this.streetBetSize());
-    // 2026-11-15 (fixed limit): a raise needs someone to answer it. When every
-    // other live player is already all in, a fixed-limit raise is only an
-    // uncalled excess returned at once, so it is not offered. performAction
-    // still accepts it (the excess comes back exactly as before); only the
-    // menu stops advertising a move nobody can respond to. No-limit and
-    // pot-limit menus are unchanged.
-    const noOpponentCanRespond =
-      isFixed && !this.getActivePlayers().some((p) => p.seat !== player.seat && !p.is_all_in);
+    // A raise needs someone to answer it (fixed limit 2026-11-15; every structure 2026-12-22). When every other
+    // live player is already all in, a raise is only an uncalled excess returned at once, so it is not offered.
+    // No-limit and pot-limit went on offering it until 2026-12-22: 754 times in 18 days of hands with a person a
+    // seat took it, and the record and every statistic then read the call of an all-in as a raise.
+    const noOpponentCanRespond = this.noOpponentCanRespond(player);
     if (toCall === 0) {
       actions.push('check');
 
@@ -3789,9 +3822,11 @@ export class HandController {
     // as a wager (a deep stack's one bet or raise to the street's ceiling,
     // including into opponents who are all all in, where the excess is
     // returned): an absent all_in must mean the press is passive, which is
-    // what HandFuzzer INV-ALLIN-IS-CALL holds every structure to. Pot-limit
-    // and no-limit are unchanged, and performAction still executes a pressed
-    // ALL IN exactly as before.
+    // what HandFuzzer INV-ALLIN-IS-CALL holds every structure to.
+    //
+    // 2026-12-22 (no-limit and pot-limit): with nobody left who can answer,
+    // all_in is listed only where the stack does not cover the call. A press
+    // that covers it executes as the call (performBettingAction).
     if (player.stack > 0) {
       // 2026-08-23: probe through the SAME clamp performAction uses, so the
       // menu and the rule cannot drift apart — that drift is exactly what the
@@ -3802,8 +3837,11 @@ export class HandController {
       const raisesBet =
         probe.action === 'raise' ||
         (probe.action === 'all_in' && player.stack > bettingState.toCall + 0.005);
+      const wagersAtNobody =
+        !isFixed && noOpponentCanRespond && (raisesBet || probe.action === 'bet');
       const legal =
         validateAction(probe.action, probe.amount, player.stack, bettingState).valid &&
+        !wagersAtNobody &&
         (!raisesBet || this.canReopenBetting(player));
       const fixedLimitButtonOnlyCalls =
         isFixed && (probe.action === 'call' || probe.action === 'check');
