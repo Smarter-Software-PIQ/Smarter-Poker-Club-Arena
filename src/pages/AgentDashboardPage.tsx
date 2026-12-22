@@ -1908,7 +1908,7 @@ function AgentDashboardContent() {
         <section className="arena-case arena-ops-case" aria-label="Grant Promo To Agent">
           {/* fn_promo_disburse lands a grant as ordinary chips in the member's
               Player Wallet, never in an agent's Promo Wallet. */}
-          <h2 className="arena-section-title">Grant Promo To An Agent&apos;s Player Wallet</h2>
+          <h2 className="arena-section-title">Grant Promo Into A Player Wallet</h2>
           <div className="agent-dash-inline">
             <select
               className="arena-ops-well"
