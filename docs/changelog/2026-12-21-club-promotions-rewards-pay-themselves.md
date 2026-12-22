@@ -1,0 +1,16 @@
+# Club Promotions: rewards pay themselves (2026-12-21)
+
+Follows #13888. Dan: "pay it when they sign up and verify there phone and email", then "fully build, fix and enhance all of these".
+
+| What was wrong                                         | Why it happened                                                            | What changed                                                                | What stops it returning                                      |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| The inviter had to come back and tap                   | The reward existed only as a browser claim                                 | The friend's verification and app open pay it                               | `the-referral-reward-pays-itself-once.law`, rehearsal verify |
+| Friends stopped at the email step (114 in 60 days)     | Only ad-offer players were ever asked for the email                        | One notice when the phone is verified, and Verify Your Email on the page    | component test, rehearsal verify                             |
+| A refused referral was silent                          | One query filtered refusals out, so "no" and "not yet" looked the same     | One verdict with a named state and reason, read by the payment and the list | law, component test                                          |
+| The page blanked on every return                       | `reload` cleared the data before reading                                   | Held answers stay until a newer one replaces them                           | component test                                               |
+| Retry sat above the rewards; used offers stayed listed | One flat list with fixed rows                                              | Ready For You and More Ways To Earn, from the server's answer               | component test                                               |
+| The lobby button never changed                         | Its words were fixed and the page's six reads were too heavy for the lobby | One read, `fn_club_promo_ready`, behind both                                | component test                                               |
+| The amount and the off switch needed a release         | They were literals in the function                                         | Settings row, owner-only controls, change log                               | law, rehearsal verify                                        |
+| Nothing measured the offers                            | No record of taps                                                          | One counter row per player, offer and day                                   | component test                                               |
+
+Limits chosen: 1,000 chips a week and 20 friends per inviter a month; the owner changes both on the page. A payment stopped by a limit, a freeze or a busy cashier stays earned and is paid by the friend's next app open or the inviter's Claim. The `profiles` trigger installs in the 04:00 window; until then the app open pays.

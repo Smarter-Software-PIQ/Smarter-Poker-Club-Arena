@@ -1,62 +1,84 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { it, expect, vi, afterEach } from 'vitest';
-import ClubPromotions, { openFreeroll } from '../../src/components/lobby/ClubPromotions';
-import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import ClubPromotions from '../../src/components/lobby/ClubPromotions';
+import ClubPromotionsPill from '../../src/components/lobby/ClubPromotionsPill';
+import { clearClubPromoReady, draftProblem, friendLine } from '../../src/lib/clubPromoReady';
+import { freerollLine, openFreeroll } from '../../src/utils/freerollOffer';
 
-const mock = vi.hoisted(() => ({ rpc: vi.fn(), used: false, verified: false, missing: false }));
-vi.mock('../../src/lib/supabase', () => ({
-  supabase: {
-    rpc: mock.rpc,
-    from: (table: string) =>
-      table === 'tournaments'
-        ? {
-            select() {
-              return this;
-            },
-            eq() {
-              return this;
-            },
-            in() {
-              return this;
-            },
-            order() {
-              return this;
-            },
-            or() {
-              return this;
-            },
-            data: [],
-          }
-        : {
-            select: () => ({
-              eq: () => ({
-                maybeSingle: async () => ({
-                  data: mock.missing ? null : { phone_verified: mock.verified },
-                }),
-              }),
-            }),
-          },
+type Answer = { data?: unknown; error?: unknown };
+const mock = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  events: { data: [] as unknown[], error: null as unknown },
+  refresh: null as null | (() => Promise<void>),
+}));
+vi.mock('../../src/hooks/useVisibilityRefresh', () => ({
+  useVisibilityRefresh: (fn: () => Promise<void>) => {
+    mock.refresh = fn;
   },
 }));
+vi.mock('../../src/lib/supabase', () => {
+  const events = {
+    select: () => events,
+    eq: () => events,
+    in: () => events,
+    or: () => events,
+    order: () => events,
+    limit: () => events,
+    then: (ok: (v: unknown) => unknown) => Promise.resolve(mock.events).then(ok),
+  };
+  return {
+    supabase: {
+      rpc: mock.rpc,
+      auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) },
+      from: (table: string) =>
+        table === 'tournaments'
+          ? events
+          : {
+              select: () => ({
+                eq: () => ({ maybeSingle: async () => ({ data: { union_id: null } }) }),
+              }),
+            },
+    },
+  };
+});
 vi.mock('../../src/hooks/useVipMenuOffer', () => ({
   useVipMenuOffer: () => ({ offer: { state: 'intro' }, localVip: false }),
 }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
-vi.mock('../../src/services/DiamondWheelService', () => ({
-  default: {
-    getStateV2: async () => ({ available: true }),
-    welcomeState: async () => ({ ok: true, enabled: true, available: true, used: mock.used }),
-    dailyBonusState: async () => ({ ticket_count: 0 }),
-  },
-}));
+
+const referral = {
+  offered: true,
+  closed: null,
+  amount: 10,
+  play_through: 4,
+  monthly_limit: 20,
+  paid_this_month: 0,
+  claim: null as string | null,
+  friends: [] as unknown[],
+};
+const ready = {
+  verify_phone: false,
+  verify_email: false,
+  welcome_spin: false,
+  bonus_spin: false,
+  bankroll_challenge: true,
+  referral,
+  failed: [] as string[],
+};
+let answers: Record<string, () => Answer>;
+beforeEach(() => {
+  clearClubPromoReady();
+  mock.events = { data: [], error: null };
+  answers = {
+    fn_club_promo_ready: () => ({ data: ready }),
+    fn_ca_promo_referral_owner: () => ({ data: { allowed: false } }),
+  };
+  mock.rpc.mockReset();
+  mock.rpc.mockImplementation(async (name: string) => answers[name]?.() ?? { data: null });
+});
 afterEach(cleanup);
-it('claims only the server selection and rechecks used rewards', async () => {
-  mock.rpc
-    .mockResolvedValueOnce({ data: { offered: true, claim: 'reward' } })
-    .mockResolvedValueOnce({ data: { paid: true } })
-    .mockResolvedValue({ data: { offered: true } });
-  const invite = vi.fn();
+const page = (invite = vi.fn()) =>
   render(
     <MemoryRouter>
       <ClubPromotions
@@ -70,90 +92,208 @@ it('claims only the server selection and rechecks used rewards', async () => {
     </MemoryRouter>
   );
 
+it('keeps the page on screen while it refreshes, and when the refresh fails', async () => {
+  answers.fn_club_promo_ready = () => ({ data: { ...ready, welcome_spin: true } });
+  page();
   expect(await screen.findByText('Free Diamond Spin')).toBeTruthy();
-  expect(screen.getByText('Get 500 Diamonds')).toBeTruthy();
-  expect(screen.getByText(/First Month.*25 Chips/)).toBeTruthy();
-  expect(screen.getByText('Daily Bonus')).toBeTruthy();
-  expect(screen.getByText('Daily Challenges')).toBeTruthy();
-  expect(screen.getByText(/25 To 1K Bankroll Challenge/)).toBeTruthy();
-  expect(screen.getByText('Bad Beat Jackpot')).toBeTruthy();
-  expect(screen.getByText('Weekly Rakeback')).toBeTruthy();
-  expect(screen.getByText('Achievements & Badges')).toBeTruthy();
-  expect(screen.getByText('Leaderboards')).toBeTruthy();
-  fireEvent.click(screen.getByText('Refer A Friend'));
-  expect(invite).toHaveBeenCalledOnce();
-  mock.used = true;
-  mock.verified = true;
-  fireEvent.click(screen.getByText('Claim 10 Chips'));
-  expect(await screen.findByText('10 Chips Added To Your Club Wallet')).toBeTruthy();
-  expect(mock.rpc).toHaveBeenNthCalledWith(2, 'fn_ca_promo_referral', {
-    p_club_id: 'club',
-    p_attribution_id: 'reward',
+  let finish: (v: Answer) => void = () => undefined;
+  mock.rpc.mockImplementation((name: string) =>
+    name === 'fn_club_promo_ready'
+      ? new Promise((ok) => (finish = ok))
+      : Promise.resolve({ data: null })
+  );
+  let done: Promise<void> | undefined;
+  await act(async () => {
+    done = mock.refresh?.();
   });
-  await screen.findByText(/Earn 10 Chips/);
+  expect(screen.getByText('Free Diamond Spin')).toBeTruthy();
+  expect(screen.queryByText('Checking Available Rewards')).toBeNull();
+  await act(async () => {
+    finish({ error: new Error('down') });
+    await done;
+  });
+  expect(screen.getByText('Free Diamond Spin')).toBeTruthy();
+  expect(screen.getByText('Some Offers Could Not Be Checked')).toBeTruthy();
+});
+
+it('puts what can be taken now first and the retry last', async () => {
+  answers.fn_club_promo_ready = () => ({
+    data: { ...ready, verify_phone: true, bonus_spin: true, failed: ['wheel'] },
+  });
+  page();
+  const first = within(await screen.findByRole('region', { name: 'Ready For You' }));
+  expect(await first.findByText('Free Bonus Spin')).toBeTruthy();
+  expect(first.getByText('Get 500 Diamonds')).toBeTruthy();
+  expect(first.queryByText('Try Again')).toBeNull();
+  const more = screen.getByRole('region', { name: 'More Ways To Earn' });
+  expect(more.lastElementChild?.textContent).toContain('Try Again');
+});
+
+it('hides offers the player has used or cannot get', async () => {
+  answers.fn_club_promo_ready = () => ({
+    data: { ...ready, bankroll_challenge: false, referral: { ...referral, offered: false } },
+  });
+  page();
+  await waitFor(() => expect(screen.queryByText('Checking Available Rewards')).toBeNull());
   expect(screen.queryByText('Free Diamond Spin')).toBeNull();
-  expect(screen.queryByText('Get 500 Diamonds')).toBeNull();
+  expect(screen.queryByText('Verify Your Phone')).toBeNull();
+  expect(screen.queryByText(/Bankroll Challenge/)).toBeNull();
+  expect(screen.queryByText('Refer A Friend')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Ready For You' })).toBeNull();
+});
+
+it('states the amount, the play through, the limit and that payment is automatic', async () => {
+  const invite = vi.fn();
+  page(invite);
+  const row = await screen.findByText('Refer A Friend');
+  for (const words of [
+    'Get 10 Chips',
+    'Paid Automatically',
+    '4x Play Through',
+    '20 Friends A Month',
+  ])
+    expect(row.textContent).toContain(words);
+  fireEvent.click(row);
+  expect(invite).toHaveBeenCalledOnce();
+  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_offer_tap', {
+    p_club_id: 'club',
+    p_offer: 'refer',
+  });
+});
+
+it('claims only the referral the server named, once per tap', async () => {
+  answers.fn_club_promo_ready = () => ({
+    data: { ...ready, referral: { ...referral, claim: 'r1' } },
+  });
+  answers.fn_ca_promo_referral = () => {
+    answers.fn_club_promo_ready = () => ({ data: ready });
+    return { data: { paid: true } };
+  };
+  page();
+  const button = await screen.findByText('Claim 10 Chips');
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(await screen.findByText('10 Chips Added To Your Club Wallet')).toBeTruthy();
+  const claims = mock.rpc.mock.calls.filter(([name]) => name === 'fn_ca_promo_referral');
+  expect(claims).toEqual([['fn_ca_promo_referral', { p_club_id: 'club', p_attribution_id: 'r1' }]]);
   expect(screen.queryByText('Claim 10 Chips')).toBeNull();
 });
-it('only lists open public freerolls with zero fee', () => {
+
+it('asks for the email link and reports a refusal in its own words', async () => {
+  answers.fn_club_promo_ready = () => ({ data: { ...ready, verify_email: true } });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ ok: false, error: 'Too Many Codes' }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, emailMasked: 'd***@x.com' }),
+    });
+  vi.stubGlobal('fetch', fetcher);
+  page();
+  fireEvent.click(await screen.findByText('Verify Your Email'));
+  expect(await screen.findByText('Too Many Codes')).toBeTruthy();
+  fireEvent.click(screen.getByText('Verify Your Email'));
+  expect(await screen.findByText('Check d***@x.com And Tap The Link Inside')).toBeTruthy();
+  vi.unstubAllGlobals();
+});
+
+it('tells the inviter where each friend stands and why one did not count', () => {
+  const f = (state: string, reason: string | null = null) =>
+    ({ id: 'x', name: 'Ann', state, reason }) as Parameters<typeof friendLine>[0];
+  expect(friendLine(f('waiting_email'), null)).toBe('Waiting On Email');
+  expect(friendLine(f('waiting_phone'), null)).toBe('Waiting On Phone');
+  expect(friendLine(f('not_counted', 'shared_device'), null)).toContain('Same Device');
+  expect(friendLine(f('earned'), 'weekly_budget')).toContain("This Week's Rewards Are Used Up");
+  expect(friendLine(f('earned'), null)).toContain('Ready To Claim');
+});
+
+it('shows a freeroll with its start, prize and entries, and only open public ones', () => {
   const t = {
     name: 'Free',
     id: 'x',
     status: 'REGISTERING',
     buy_in_amount: 0,
     buy_in_fee: 0,
-    current_players: 1,
-    max_players: 2,
+    current_players: 405,
+    max_players: null,
+    start_time: '2026-12-22T02:30:00Z',
+    guaranteed_prize: 500,
+    prize_pool: 0,
   };
+  const line = freerollLine(t, Date.parse('2026-12-22T01:00:00Z'));
+  for (const words of ['Starts ', '500 Chip Prize Pool', '405 Players Entered'])
+    expect(line).toContain(words);
+  expect(freerollLine({ ...t, guaranteed_prize: 0 })).not.toContain('Prize');
   expect(openFreeroll(t)).toBe(true);
   for (const change of [
     { buy_in_fee: 1 },
     { buy_in_amount: 1 },
     { status: 'FINISHED' },
     { is_private: true },
-    { current_players: 2 },
+    { max_players: 405 },
   ])
     expect(openFreeroll({ ...t, ...change })).toBe(false);
 });
-it('binds the payout to a fresh Midway attribution and independent identity receipts', () => {
-  const sql = readFileSync(
-    'supabase/migrations/20261221135926_midway_verified_club_referral_bonus.sql',
-    'utf8'
-  );
-  for (const rule of [
-    'public.fn_caller_session_is_live() IS NOT TRUE',
-    'uc.union_id=v_union',
-    'a.inviter_id=v_actor',
-    'a.fresh_signup',
-    'p.phone_verified AND (p.email_verified',
-    'referee_id uuid PRIMARY KEY',
-    'device_hash text PRIMARY KEY',
-    'phone_hash text NOT NULL UNIQUE',
-    "fn_promo_disburse('union',v_union,'player',v_actor,10",
-    'fade0000-0000-0000-0000-000000000001',
-    'u.created_at >= c.launched_at',
-  ])
-    expect(sql).toContain(rule);
-});
-it('does not promise a phone reward when the account profile is missing', async () => {
-  mock.missing = true;
-  mock.verified = false;
-  mock.rpc.mockResolvedValue({ data: { offered: false } });
-  render(
-    <MemoryRouter>
-      <ClubPromotions
-        clubId="club"
-        userId="missing"
-        triviaHref={null}
-        onInvite={vi.fn()}
-        tracked
-        onTournament={vi.fn()}
-      />
-    </MemoryRouter>
-  );
 
-  expect(await screen.findByText('Retry Unavailable Offers')).toBeTruthy();
-  expect(screen.queryByText('Get 500 Diamonds')).toBeNull();
-  expect(screen.queryByText(/Earn 10 Chips/)).toBeNull();
-  mock.missing = false;
+it('counts on the lobby button exactly the rewards the page lists, and never a failure', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  answers.fn_club_promo_ready = () => ({
+    data: { ...ready, verify_phone: true, verify_email: true, welcome_spin: true },
+  });
+  const pill = () =>
+    render(
+      <MemoryRouter>
+        <ClubPromotionsPill clubId="club" userId="me" />
+      </MemoryRouter>
+    );
+  pill();
+  expect(screen.getByText('View Offers And Bonuses')).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(1600));
+  expect(screen.getByText('2 Rewards Ready')).toBeTruthy();
+  cleanup();
+  clearClubPromoReady();
+  answers.fn_club_promo_ready = () => ({ error: new Error('down') });
+  pill();
+  await act(() => vi.advanceTimersByTimeAsync(1600));
+  expect(screen.getByText('View Offers And Bonuses')).toBeTruthy();
+  vi.useRealTimers();
+});
+
+it('shows the controls to the owner only, and refuses a bad amount before sending it', async () => {
+  const view = {
+    allowed: true,
+    enabled: true,
+    amount: 10,
+    weekly_budget: 1000,
+    inviter_monthly_limit: 20,
+    wallet: 98339.2,
+    paid_this_week: 30,
+    referrals_paid: 3,
+    chips_paid: 30,
+    offers: [{ offer: 'vip', players: 2, taps: 5 }],
+  };
+  page();
+  await screen.findByText('Refer A Friend');
+  expect(screen.queryByText(/Referral Controls/)).toBeNull();
+  cleanup();
+  answers.fn_ca_promo_referral_owner = () => ({ data: view });
+  page();
+  const amount = await screen.findByLabelText('Chips Per Friend');
+  expect(screen.getByText('2 Players, 5 Taps')).toBeTruthy();
+  fireEvent.change(amount, { target: { value: '5000' } });
+  fireEvent.click(screen.getByText('Save Settings'));
+  expect(await screen.findByText('Chips Per Friend Must Be From 1 To 100')).toBeTruthy();
+  const writes = () =>
+    mock.rpc.mock.calls.filter(([n, a]) => n === 'fn_ca_promo_referral_owner' && a.p_changes);
+  expect(writes()).toHaveLength(0);
+  fireEvent.click(screen.getByText('Paused'));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0][1]).toEqual({ p_changes: { enabled: false } });
+  expect(
+    draftProblem({ amount: '10', weekly_budget: '', inviter_monthly_limit: '5' })
+  ).toBeTruthy();
+  expect(draftProblem({ amount: '10', weekly_budget: '0', inviter_monthly_limit: '5' })).toBeNull();
 });
