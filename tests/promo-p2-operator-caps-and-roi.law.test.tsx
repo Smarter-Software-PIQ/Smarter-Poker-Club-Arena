@@ -704,11 +704,11 @@ describe('AgentCashoutPanel SLA aging, shared device/IP farming pill, rescue esc
       const slaBadge = await screen.findByTestId('acp-sla-badge-req-overdue');
       expect(slaBadge.textContent).toContain('SLA >24h');
 
+      // Open Verified Breakdown -> loads shared device/IP farming pill + Forensic View on demand
+      fireEvent.click(screen.getByTestId('acp-verify-toggle-req-overdue'));
       const infraFlag = await screen.findByTestId('acp-infra-flag-req-overdue');
       expect(infraFlag.textContent).toContain('Shared Device/IP (High)');
 
-      // Open Verified Breakdown -> click Forensic View
-      fireEvent.click(screen.getByTestId('acp-verify-toggle-req-overdue'));
       const forensicBtn = await screen.findByTestId('acp-forensic-btn-req-overdue');
       fireEvent.click(forensicBtn);
       await screen.findByTestId('player-promo-forensic-drawer');

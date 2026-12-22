@@ -230,25 +230,7 @@ function AgentCashoutContent({
           if (current()) setVisibleItems((prev) => new Set(prev).add(i));
         }, i * 60)
       );
-      // Batch-load shared-device / IP farming flags per club for pending players.
-      const byClub = new Map<string, string[]>();
-      for (const row of pending) {
-        const list = byClub.get(row.clubId) ?? [];
-        list.push(row.playerId);
-        byClub.set(row.clubId, list);
-      }
-      if (byClub.size > 0) {
-        void (async () => {
-          const merged: Record<string, FreerollSharedInfraFlag> = {};
-          for (const [cId, playerIds] of byClub.entries()) {
-            const flags = await readFreerollSharedInfraFlags(cId, playerIds);
-            for (const [uId, flag] of Object.entries(flags)) {
-              merged[`${cId}:${uId}`] = flag;
-            }
-          }
-          if (current()) setInfraFlags(merged);
-        })();
-      } else {
+      if (pending.length === 0) {
         setInfraFlags({});
       }
     } catch (err) {
@@ -632,9 +614,16 @@ function AgentCashoutContent({
     }
     setVerificationLoading((prev) => new Set(prev).add(cashout.id));
     try {
-      const result = await fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId);
+      const [result, flags] = await Promise.all([
+        fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId),
+        readFreerollSharedInfraFlags(cashout.clubId, [cashout.playerId]),
+      ]);
       if (isCurrent()) {
         setVerificationData((prev) => ({ ...prev, [cashout.id]: result }));
+        const flag = flags[cashout.playerId];
+        if (flag) {
+          setInfraFlags((prev) => ({ ...prev, [`${cashout.clubId}:${cashout.playerId}`]: flag }));
+        }
       }
     } finally {
       if (isCurrent()) {
