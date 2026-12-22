@@ -293,30 +293,35 @@ function AgentCashoutContent({
     let cancelled = false;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     const setupRealtime = async () => {
+      if (!user?.id) return;
       const resolved = clubId ? await resolveClubUUID(clubId) : null;
-      if (cancelled || !isMounted.current) return;
+      if (cancelled || !isMounted.current || (clubId && !resolved)) return;
 
       const changeFilter: {
         event: '*';
         schema: 'public';
         table: 'cashout_requests';
-        filter?: string;
-      } = { event: '*', schema: 'public', table: 'cashout_requests' };
-      if (resolved) changeFilter.filter = `club_id=eq.${resolved}`;
+        filter: string;
+      } = {
+        event: '*',
+        schema: 'public',
+        table: 'cashout_requests',
+        filter: resolved ? `club_id=eq.${resolved}` : `agent_id=eq.${user.id}`,
+      };
 
       const channel = masterBus.getOrCreateChannel(channelKey);
       acquiredChannel = channel;
-      channel
-        .on('postgres_changes', changeFilter, () => {
-          loadCashouts();
-        })
-        .on(
+      channel.on('postgres_changes', changeFilter, () => {
+        loadCashouts();
+      });
+      if (resolved) {
+        channel.on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_board',
-            ...(resolved ? { filter: `club_id=eq.${resolved}` } : {}),
+            filter: `club_id=eq.${resolved}`,
           },
           (payload: { new?: { cashout_id?: string } }) => {
             // Escalation leaves the financial request and its timestamps intact.
@@ -329,14 +334,16 @@ function AgentCashoutContent({
             if (inFlightRef.current.size === 0) rowsCurrent.current = null;
             void loadCashouts();
           }
-        )
+        );
+      }
+      channel
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_access_events',
-            filter: `user_id=eq.${user?.id}`,
+            filter: `user_id=eq.${user.id}`,
           },
           (payload: { new: { club_id?: string; can_access?: boolean } }) => {
             if (resolved && payload.new.club_id !== resolved) return;

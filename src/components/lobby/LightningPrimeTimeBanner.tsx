@@ -67,19 +67,59 @@ export function LightningPrimeTimeBanner({
 
   useEffect(() => {
     let live = true;
+    let inFlight = false;
     setState(PRIME_TIME_CLOSED);
     if (!resolvedIdsKey) return undefined;
     const candidateIds = resolvedIdsKey.split(',');
-    const read = async () => {
-      const next = await fetchLightningPrimeTimeForClubs(candidateIds);
-      if (!live) return;
-      setState(next);
-      timer.current = setTimeout(read, nextPrimeTimePollMs(next, serverNow()));
+    const isHidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const clearPollTimer = () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
     };
-    void read();
+    const scheduleNext = (current: PrimeTimeState) => {
+      clearPollTimer();
+      if (!live || isHidden()) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        if (!live || isHidden()) return;
+        void read();
+      }, nextPrimeTimePollMs(current, serverNow()));
+    };
+    const read = async () => {
+      if (!live || inFlight || isHidden()) return;
+      inFlight = true;
+      try {
+        const next = await fetchLightningPrimeTimeForClubs(candidateIds);
+        if (!live) return;
+        setState(next);
+        scheduleNext(next);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!live) return;
+      if (isHidden()) {
+        clearPollTimer();
+      } else {
+        void read();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) {
+      void read();
+    }
     return () => {
       live = false;
-      if (timer.current) clearTimeout(timer.current);
+      clearPollTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [resolvedIdsKey]);
 

@@ -275,7 +275,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             () =>
               supabase
                 .from('club_members')
-                .select('user_id, role, is_active', { count: 'exact' })
+                .select('user_id, role, is_active')
                 .eq('club_id', uuid)
                 .then((r) => r),
             { maxRetries: 2, isMountedRef: isMounted }
@@ -1218,13 +1218,10 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         const from = (p - 1) * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
 
-        const { data, error, count } = await supabase
+        const { data, error } = await supabase
           .from('audit_trail')
           .select(
-            'id, action, actor_id, target_type, target_id, details:after_state, ip_address, created_at',
-            {
-              count: 'exact',
-            }
+            'id, action, actor_id, target_type, target_id, details:after_state, ip_address, created_at'
           )
           .eq('club_id', uuid)
           .order('created_at', { ascending: false })
@@ -1244,12 +1241,24 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         }
         if (!isMounted.current) return;
 
+        const rows = (data || []) as AuditLogRow[];
+        let resolvedTotal = rows.length;
+        if (p > 1 || rows.length >= PAGE_SIZE) {
+          const { count: exactCount, error: countError } = await supabase
+            .from('audit_trail')
+            .select('id', { count: 'exact', head: true })
+            .eq('club_id', uuid);
+          if (countError) throw countError;
+          resolvedTotal = exactCount ?? from + rows.length;
+        }
+        if (!isMounted.current) return;
+
         // Get user profiles for display names
         const userIds = [
-          ...new Set((data || []).map((l: AuditLogRow) => l.actor_id).filter(Boolean)),
+          ...new Set(rows.map((l: AuditLogRow) => l.actor_id).filter(Boolean)),
         ];
         const targetIds = [
-          ...new Set((data || []).map((l: AuditLogRow) => l.target_id).filter(Boolean)),
+          ...new Set(rows.map((l: AuditLogRow) => l.target_id).filter(Boolean)),
         ];
         const allIds = [...new Set([...userIds, ...targetIds])];
 
@@ -1270,7 +1279,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
 
         if (!isMounted.current) return;
         setLogs(
-          (data || []).map((l: AuditLogRow) => ({
+          rows.map((l: AuditLogRow) => ({
             ...l,
             userName:
               (l.actor_id ? profileMap[l.actor_id] : null) ||
@@ -1281,7 +1290,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
               : undefined,
           }))
         );
-        setTotal(count || 0);
+        setTotal(resolvedTotal);
       } catch (err: unknown) {
         if (isMounted.current) setLoadError(safeErrorMessage(err));
       } finally {
@@ -2626,13 +2635,13 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
         const [
-          { data: _members, count: memberCount, error: membersErr },
+          { count: memberCount, error: membersErr },
           { data: tables, error: tablesErr },
           { data: sessions, error: sessionsErr },
         ] = await Promise.all([
           supabase
             .from('club_members')
-            .select('user_id, created_at, role', { count: 'exact' })
+            .select('user_id', { count: 'exact', head: true })
             .eq('club_id', uuid),
           supabase
             .from('tables')

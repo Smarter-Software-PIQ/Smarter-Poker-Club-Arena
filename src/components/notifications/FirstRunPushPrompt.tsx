@@ -47,7 +47,7 @@
  *
  * Copy is Title Case with no em dashes, per CLAUDE.md section 5.7.
  */
-import { supabase } from '../../lib/supabase';
+import { ownProfile } from '../../lib/ownProfile';
 import { reportError } from '../../utils/errorReporter';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -179,10 +179,8 @@ export default function FirstRunPushPrompt() {
       if (!user?.id) return;
       const request = ++version;
       try {
-        const { data, error } = await supabase
-          .from('profiles')
+        const { data, error } = await ownProfile(user.id)
           .select('phone_verified, created_at')
-          .eq('id', user.id)
           .maybeSingle();
         if (error) reportError(error, 'FirstRunPushPrompt.phone');
         // The phone step is settled (verified, skipped, or past day one): the

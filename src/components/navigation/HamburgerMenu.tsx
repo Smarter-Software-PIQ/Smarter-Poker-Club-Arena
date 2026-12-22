@@ -9,6 +9,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { invalidateOwnProfileCache, ownProfile } from '../../lib/ownProfile';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
 import InstallGuideButtons from './InstallGuideButtons';
@@ -854,12 +855,10 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (useReal !== null) setUseRealName(useReal === 'true');
 
     if (user?.id) {
-      supabase
-        .from('profiles')
+      ownProfile(user.id)
         .select(
           `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
         )
-        .eq('id', user.id)
         .maybeSingle()
         .then(({ data, error }) => {
           if (error) {
@@ -1099,6 +1098,8 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           } catch {
             /* */
           }
+        } else {
+          invalidateOwnProfileCache(user.id);
         }
       } catch (error) {
         reportError(error, 'HamburgerMenu.Error_updating_setting');
