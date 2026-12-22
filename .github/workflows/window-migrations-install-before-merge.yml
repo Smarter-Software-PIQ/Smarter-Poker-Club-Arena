@@ -352,6 +352,15 @@ jobs:
           INSTALLED: ${{ runner.temp }}/in/installed.txt
           BASELINE_OUT: ${{ runner.temp }}/plpgsql-baseline.txt
         run: bash scripts/ci/plpgsql-check-changed.sh
+      # A migration keeps the union law before it merges (2026-12-22): the copy's
+      # own fn_union_law_selftest is asked before and after the install, and a
+      # breach the install adds refuses the pull request
+      # (scripts/ci/union-law-selftest-on-copy.mjs; UNKNOWN warns and does not block).
+      - name: The union law self-test's answer before the install
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs capture "$RUNNER_TEMP/union-law-before.json"
       - name: Install the queue in the installer's order
         if: needs.scope.outputs.rehearse == 'true'
         env:
@@ -365,6 +374,11 @@ jobs:
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/evidence
         run: bash scripts/ci/rehearse-window-queue.sh
+      - name: The migrations add no union law breach
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs compare "$RUNNER_TEMP/union-law-before.json"
       # Every PL/pgSQL function the pull request's migrations define, checked
       # statically against the copy it just installed into (incident d2d79c4f:
       # a body that installs is not a body that runs), and every body that reads
@@ -490,6 +504,15 @@ jobs:
       - name: Restore production's schema into a throwaway database
         if: needs.scope.outputs.rehearse == 'true'
         run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" ordinary-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
+      # A migration keeps the union law before it merges (2026-12-22): the copy's
+      # own fn_union_law_selftest is asked before and after the install, and a
+      # breach the install adds refuses the pull request
+      # (scripts/ci/union-law-selftest-on-copy.mjs; UNKNOWN warns and does not block).
+      - name: The union law self-test's answer before the install
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs capture "$RUNNER_TEMP/union-law-before.json"
       - name: Main's queue, then this pull request's ordinary migrations, each proven
         if: needs.scope.outputs.rehearse == 'true'
         env:
@@ -503,6 +526,11 @@ jobs:
           INSTALL_WINDOW_QUEUE_FOR_EVENING: '1'
           EVIDENCE: ${{ runner.temp }}/ordinary-evidence
         run: bash scripts/ci/rehearse-ordinary-migrations.sh
+      - name: The migrations add no union law breach
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs compare "$RUNNER_TEMP/union-law-before.json"
       - name: A Lightning prime-time evening, for every ruled game
         if: needs.scope.outputs.rehearse == 'true'
         env:
