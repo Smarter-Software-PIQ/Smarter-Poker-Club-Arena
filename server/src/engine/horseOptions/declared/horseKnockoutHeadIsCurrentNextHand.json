@@ -17,6 +17,7 @@
   "handReceipts": {
     "ruleReceipts": ["horse_knockout_head_current_applied"]
   },
+  "costLaw": "engine/aKnockoutHeadThatIsCurrentIsFast.law.test.ts",
   "league": [
     {
       "name": "mtt6_pko_knockout_head_is_current_next_hand_12bb",
@@ -98,6 +99,7 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/services/TournamentPendingKnockouts.ts": "the heads of a progressive-bounty event with every knockout a table has settled and the ledger read does not hold yet (2026-12-22, default-off horseKnockoutHeadIsCurrentNextHand): the ledger's own split, pure arithmetic, no draw; it supplies a number a decision reads, it decides nothing"
+    "src/services/TournamentPendingKnockouts.ts": "the heads of a progressive-bounty event with every knockout a table has settled and the ledger read does not hold yet (2026-12-22, default-off horseKnockoutHeadIsCurrentNextHand): the ledger's own split, pure arithmetic, no draw; it supplies a number a decision reads, it decides nothing",
+    "src/tournament/recoveryFee.ts": "unitFloorCents, the event's own rounding of a bounty share to its unit (read by TournamentPendingKnockouts.ts, default-off horseKnockoutHeadIsCurrentNextHand); no fee is read by a decision"
   }
 }
