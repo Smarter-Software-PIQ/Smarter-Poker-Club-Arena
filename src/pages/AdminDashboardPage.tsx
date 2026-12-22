@@ -1254,12 +1254,8 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         if (!isMounted.current) return;
 
         // Get user profiles for display names
-        const userIds = [
-          ...new Set(rows.map((l: AuditLogRow) => l.actor_id).filter(Boolean)),
-        ];
-        const targetIds = [
-          ...new Set(rows.map((l: AuditLogRow) => l.target_id).filter(Boolean)),
-        ];
+        const userIds = [...new Set(rows.map((l: AuditLogRow) => l.actor_id).filter(Boolean))];
+        const targetIds = [...new Set(rows.map((l: AuditLogRow) => l.target_id).filter(Boolean))];
         const allIds = [...new Set([...userIds, ...targetIds])];
 
         const profileMap: Record<string, string> = {};

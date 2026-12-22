@@ -3171,8 +3171,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                   member_count: home.member_count ?? home.club.member_count,
                 }));
               }
-              if (Array.isArray(home.tables))
-                setTables((prev) => mergeFastRows(prev, home.tables));
+              if (Array.isArray(home.tables)) setTables((prev) => mergeFastRows(prev, home.tables));
               if (Array.isArray(home.tournaments)) {
                 const fastTournaments = reconcileTournamentLobbyRead(
                   home.tournaments,

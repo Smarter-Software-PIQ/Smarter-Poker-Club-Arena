@@ -59,8 +59,7 @@ const fx = vi.hoisted(() => ({
     limit: number | null;
     range: [number, number] | null;
   }>,
-  cashLobbyResponder:
-    vi.fn<(gameId: string) => Promise<{ data: unknown; error: unknown }>>(),
+  cashLobbyResponder: vi.fn<(gameId: string) => Promise<{ data: unknown; error: unknown }>>(),
   ownProfileResponder: vi.fn<() => Promise<{ data: unknown; error: unknown }>>(),
   hudSummaryResponder:
     vi.fn<(tid: string, topN: number) => Promise<{ data: unknown; error: unknown }>>(),
@@ -236,7 +235,11 @@ vi.mock('../src/lib/supabase', () => ({
             count: null,
           };
         }
-        if (table === 'feature_purchases' || table === 'avatar_unlocks' || table === 'vip_feature_usage_monthly') {
+        if (
+          table === 'feature_purchases' ||
+          table === 'avatar_unlocks' ||
+          table === 'vip_feature_usage_monthly'
+        ) {
           return { data: [], error: null, count: 0 };
         }
         if (table === 'throw_usage') {
@@ -577,7 +580,9 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
 
     const warmBlock = src.slice(warmBranchIdx, coldRpcIdx);
     expect(warmBlock).toContain('if (!automaticMembershipRef.current)');
-    expect(warmBlock).toContain('if (error || stale() || (getIsMounted && !getIsMounted())) return;');
+    expect(warmBlock).toContain(
+      'if (error || stale() || (getIsMounted && !getIsMounted())) return;'
+    );
   });
 
   it('2. fn_cash_game_lobby coalesces concurrent passive reads per active viewer, detaches on mutations, and skips <2.5s poll ticks', async () => {
@@ -1003,7 +1008,9 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
     expect(adminSrc).toContain(".select('user_id, role, is_active')");
     expect(adminSrc).not.toContain(".select('user_id, role, is_active', { count: 'exact' })");
     expect(adminSrc).not.toContain(".select('user_id, created_at, role', { count: 'exact' })");
-    expect(adminSrc).toContain(".from('audit_trail')\n            .select('id', { count: 'exact', head: true })");
+    expect(adminSrc).toContain(
+      ".from('audit_trail')\n            .select('id', { count: 'exact', head: true })"
+    );
 
     // 7b. playerNotesLibrary: page-0 < limit uses single pass with no count:exact
     fx.selectCalls = [];
@@ -1066,7 +1073,9 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
   it('8. Scopes postgres_changes filters in AgentCashoutPanel & FlashPoolPage and removes dead table_seats WAL bindings in GlobalWaitlistListener', () => {
     const agentSrc = readRepo('src/components/agent/AgentCashoutPanel.tsx');
     expect(agentSrc).toContain('if (!user?.id) return;');
-    expect(agentSrc).toContain('if (cancelled || !isMounted.current || (clubId && !resolved)) return;');
+    expect(agentSrc).toContain(
+      'if (cancelled || !isMounted.current || (clubId && !resolved)) return;'
+    );
     expect(agentSrc).toContain('`agent_id=eq.${user.id}`');
     expect(agentSrc).toContain('if (resolved) {');
     expect(agentSrc).toContain('acquiredChannel');

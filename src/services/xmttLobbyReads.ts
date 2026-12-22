@@ -63,9 +63,7 @@ export async function readXmttLobby(
         throw new Error('Tournament Count Unavailable');
       return [status, count!] as const;
     })
-  ).then(
-    (entries) => Object.fromEntries(entries) as Record<Exclude<XmttFilter, 'all'>, number>
-  );
+  ).then((entries) => Object.fromEntries(entries) as Record<Exclude<XmttFilter, 'all'>, number>);
   const rowsPromise = (async () => {
     const rows: XmttTournament[] = [];
     let resolvedTotal: number | null = null;

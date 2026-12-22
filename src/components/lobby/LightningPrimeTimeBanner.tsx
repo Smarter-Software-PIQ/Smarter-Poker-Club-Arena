@@ -71,8 +71,7 @@ export function LightningPrimeTimeBanner({
     setState(PRIME_TIME_CLOSED);
     if (!resolvedIdsKey) return undefined;
     const candidateIds = resolvedIdsKey.split(',');
-    const isHidden = () =>
-      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const clearPollTimer = () => {
       if (timer.current) {
         clearTimeout(timer.current);
@@ -82,11 +81,14 @@ export function LightningPrimeTimeBanner({
     const scheduleNext = (current: PrimeTimeState) => {
       clearPollTimer();
       if (!live || isHidden()) return;
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        if (!live || isHidden()) return;
-        void read();
-      }, nextPrimeTimePollMs(current, serverNow()));
+      timer.current = setTimeout(
+        () => {
+          timer.current = null;
+          if (!live || isHidden()) return;
+          void read();
+        },
+        nextPrimeTimePollMs(current, serverNow())
+      );
     };
     const read = async () => {
       if (!live || inFlight || isHidden()) return;

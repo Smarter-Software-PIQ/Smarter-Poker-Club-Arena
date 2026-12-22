@@ -73,9 +73,12 @@ export interface OwnProfileOptions {
 export function isOwnAuthenticatedUser(userId: string | null | undefined): boolean {
   if (!userId || userId === 'guest') return false;
   const storeUid =
-    typeof useUserStore?.getState === 'function' ? (useUserStore.getState().user?.id ?? null) : null;
+    typeof useUserStore?.getState === 'function'
+      ? (useUserStore.getState().user?.id ?? null)
+      : null;
   if (storeUid) return storeUid === userId;
-  const sessionUid = typeof readLocalSession === 'function' ? (readLocalSession()?.userId ?? null) : null;
+  const sessionUid =
+    typeof readLocalSession === 'function' ? (readLocalSession()?.userId ?? null) : null;
   return Boolean(sessionUid && sessionUid === userId);
 }
 

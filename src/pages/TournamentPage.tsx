@@ -943,8 +943,7 @@ export default function TournamentPage() {
     if (!id) return;
     let alive = true;
     let pulling = false;
-    const isHidden = () =>
-      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const pull = async () => {
       if (!alive || pulling) return;
@@ -1367,8 +1366,7 @@ export default function TournamentPage() {
         busy = false;
       }
     };
-    const isHidden = () =>
-      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     if (!isHidden()) void load();
     const iv = setInterval(() => {
       if (!isHidden()) void load();

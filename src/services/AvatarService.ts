@@ -16,11 +16,7 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  */
 
 import { supabase } from '../lib/supabase';
-import {
-  invalidateOwnProfileCache,
-  isOwnAuthenticatedUser,
-  ownProfile,
-} from '../lib/ownProfile';
+import { invalidateOwnProfileCache, isOwnAuthenticatedUser, ownProfile } from '../lib/ownProfile';
 import { reportError, reportWarning } from '../utils/errorReporter';
 import {
   getAvatarWithFallback,
