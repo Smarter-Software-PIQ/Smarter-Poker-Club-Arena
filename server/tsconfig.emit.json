@@ -3,6 +3,7 @@
   "files": [
     "src/engine/GtoPublicHist215FeatureDescriptor.json",
     "src/engine/GtoPublicHist215FeatureDescriptorV2.json",
+    "src/engine/HorseHoldemCashFourBetRanges.json",
     "src/engine/HorseHoldemChangeAwareReadTables.json",
     "src/engine/HorseHoldemFacingBetPeoplePriorTables.json",
     "src/engine/HorseHoldemFlopFirstBetPeopleFold.json",

@@ -1,0 +1,21 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemCashFiveBetJamIsPricedByDepth (do not edit by hand)",
+  "option": "holdemCashFiveBetJamIsPricedByDepth",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_cash_five_bet_jam_aces_seen",
+      "holdem_cash_five_bet_jam_loose_record_seen",
+      "holdem_cash_five_bet_jam_priced_call",
+      "holdem_cash_five_bet_jam_priced_fold",
+      "holdem_cash_five_bet_jam_priced_seen",
+      "holdem_cash_five_bet_jam_thin_record_seen",
+      "holdem_cash_five_bet_jam_unmeasured_seen",
+      "holdem_cash_five_bet_jam_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

@@ -3431,6 +3431,37 @@ export class HorseMind {
     };
   }
 
+  /**
+   * HIS PUBLIC RECORD OF ENTERING POTS AT RING TABLES (cashtwo25, 2026-12-22; read only by the default-OFF
+   * holdemCashFiveBetJamIsPricedByDepth): the decayed hands and VPIP hands of one opponent's long window (120-hand
+   * half-life) in the decision's own game and format, from the stored floor-wide public profile this decision carries:
+   * his row of this table size plus his other ring size (heads-up alone). Never the deciding Horse's own short view.
+   * Null with no such row: unknown stays unknown and the caller stands down. Public actions only. Pure: no fires, no
+   * writes, no random draws.
+   */
+  static publicRingVpipOf(
+    userId: string
+  ): { readonly hands: number; readonly vpip: number } | null {
+    const scope = this.decisionScope;
+    const variant = memoryVariant(this.decisionVariant);
+    if (!scope || !variant) return null;
+    const size = scope.split(':')[1] as MemorySize;
+    let hands = 0;
+    let vpip = 0;
+    for (const [mode, sz] of [
+      [this.decisionMode, size] as const,
+      ...opponentMemoryDonors(this.decisionMode, size),
+    ]) {
+      const row = this.exploitCounters.get(opponentMemoryKey(userId, variant, mode, sz)) as
+        | { lHands?: number; lVpip?: number }
+        | undefined;
+      if (!row || row.lHands === undefined) continue;
+      hands += Number(row.lHands) || 0;
+      vpip += Number(row.lVpip) || 0;
+    }
+    return hands > 0 ? { hands, vpip } : null;
+  }
+
   static huTightFolderReadOf(userId: string): HuTightFolderRead | null {
     const scope = this.decisionScope;
     if (scope !== 'holdem:hu') return null;

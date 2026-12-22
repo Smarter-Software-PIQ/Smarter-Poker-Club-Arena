@@ -163,6 +163,7 @@ import {
   holdemTurnDrawOuts,
   type HoldemIpAggressorStats,
 } from './HorseHoldemCashAdaptationParity.js';
+import { cashFiveBetVerdict } from './HorseHoldemCashFiveBetJam.js';
 import {
   holdemTurnRiverPlanRiverPrice,
   holdemTurnRiverPlanTurnPrice,
@@ -16001,6 +16002,57 @@ function holdemOpenerReraiseFinal(
     }
   }
   return out;
+}
+
+/**
+ * holdemCashFiveBetJamIsPricedByDepth (default OFF; HorseHoldemCashFiveBetJam; cashtwo25, 2026-12-22): the depth price of
+ * the node "heads-up against a 4-bet that is not all in" in a No Limit Hold'em cash game, handed to the preflop range play
+ * (PreflopCtx.cashFiveBetJamPriced), which reads it only where its own bar says all in. Undefined (the bar as it is)
+ * with the option off, at any other node, and where the rule stands down: aces, a heads-up table, a 4-bettor whose
+ * public record is thin or loose, a price that cannot be read. Counters only; it changes no decision by itself.
+ */
+function holdemCashFiveBetJamAnswer(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): 'jam' | 'call' | 'fold' | undefined {
+  if (opts.holdemCashFiveBetJamIsPricedByDepth !== true) return undefined;
+  if (
+    gs.stage !== 'preflop' ||
+    isTournamentMode(gs) ||
+    gs.allInOrFold === true ||
+    String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+    vi.isPotLimit ||
+    vi.isFixedLimit ||
+    vi.isOmaha ||
+    vi.isShortDeck ||
+    vi.holeCount !== 2 ||
+    gs.straddleActive === true ||
+    gs.bombPot === true ||
+    (gs.boardCount ?? 1) !== 1 ||
+    (gs.communityCards2?.length ?? 0) > 0 ||
+    (gs.communityCards3?.length ?? 0) > 0
+  )
+    return undefined;
+  const verdict = cashFiveBetVerdict(player, gs, dealtHorseTableSize(gs, player.seat), (userId) =>
+    opts.mind === false ? null : HorseMind.publicRingVpipOf(userId)
+  );
+  if (verdict === null) return undefined;
+  const tele = telemetryOn(opts);
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (verdict.kind === 'stands_down') {
+    if (tele) {
+      if (verdict.why === 'loose') noteFire('holdem_cash_five_bet_jam_loose_record_seen');
+      else if (verdict.why === 'thin_record') noteFire('holdem_cash_five_bet_jam_thin_record_seen');
+      else if (verdict.why === 'aces') noteFire('holdem_cash_five_bet_jam_aces_seen');
+      else if (verdict.why === 'unpriced') noteFire('holdem_cash_five_bet_jam_unpriced_seen');
+      else noteFire('holdem_cash_five_bet_jam_unmeasured_seen');
+    }
+    return undefined;
+  }
+  if (tele) noteFire('holdem_cash_five_bet_jam_priced_seen');
+  return verdict.answer;
 }
 
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
@@ -34983,6 +35035,9 @@ export class HorseLogic {
       ...vi,
       isOmaha: vi.isOmaha && (opts.v46Charts ?? true) !== false,
     });
+    // holdemCashFiveBetJamIsPricedByDepth (default OFF): the depth price of a 5-bet all in against a 4-bet that is not
+    // all in, read by the range play only where its bar says all in. Undefined: the bar as it is.
+    const cashFiveBetJam = holdemCashFiveBetJamAnswer(player, gs, vi, opts);
     // ═══ V53 OMAHA TOURNAMENT PRESSURE (default off) ═══ candidate ICM pricing
     // of modeled pot-limit action risk, replacing the flat premium on the
     // bars it names. Null outside its scope (see the module header).
@@ -36049,6 +36104,7 @@ export class HorseLogic {
       omahaSuitedAcesFourBet:
         opts.ploSuitedAcesFourBet !== false && vi.isOmaha && !vi.isHiLo && suitedPremium === 'aces',
       holdemPremiumPair,
+      ...(cashFiveBetJam !== undefined ? { cashFiveBetJamPriced: cashFiveBetJam } : {}),
       tournamentAggression: (opts.v57TournamentAggression ?? true) !== false,
       // V74 is no-limit hold'em only: short deck, pineapple, fixed limit and
       // Omaha have their own qualified packs and keep the V28 ladder.
@@ -37134,6 +37190,28 @@ export class HorseLogic {
           'holdem_cash_adaptation_parity_preflop_changed',
           null,
           finalPreflop
+        );
+      }
+    }
+    // holdemCashFiveBetJamIsPricedByDepth: the all in the depth price replaced (the range play reports which answer).
+    if (
+      telemetryOn(opts) &&
+      (intent.receipt === 'holdem_cash_five_bet_jam_priced_call' ||
+        intent.receipt === 'holdem_cash_five_bet_jam_priced_fold')
+    ) {
+      if (intent.receipt === 'holdem_cash_five_bet_jam_priced_call') {
+        noteFire('holdem_cash_five_bet_jam_priced_call');
+        noteDecisionRuleReceipt(
+          'holdem_cash_five_bet_jam_priced_call',
+          { action: 'all_in', amount: null },
+          { action: finalPreflop.action, amount: finalPreflop.amount ?? null }
+        );
+      } else {
+        noteFire('holdem_cash_five_bet_jam_priced_fold');
+        noteDecisionRuleReceipt(
+          'holdem_cash_five_bet_jam_priced_fold',
+          { action: 'all_in', amount: null },
+          { action: finalPreflop.action, amount: finalPreflop.amount ?? null }
         );
       }
     }
