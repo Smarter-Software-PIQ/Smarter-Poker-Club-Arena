@@ -161,6 +161,8 @@ describe('the shareable invite link an agent hands out', () => {
     expect(MODAL).toMatch(/select\('player_number'\)/);
     // The referral ID: the player number, or "KingFish" for player 1 (Dan
     // 2026-10-16); fn_redeem_club_invite_code maps the name back to player 1.
-    expect(MODAL).toMatch(/referralIdFor\(profile\?\.player_number\) \|\| agentUserId/);
+    expect(MODAL).toMatch(/const ref = referralIdFor\(profile\?\.player_number\);/);
+    // 2026-12-22: signup cannot read a user id, so one is never put in a link.
+    expect(codeOnly(MODAL)).not.toMatch(/\|\| agentUserId/);
   });
 });

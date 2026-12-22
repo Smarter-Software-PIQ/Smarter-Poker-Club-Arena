@@ -176,18 +176,6 @@
   bottom: 24px;
 }
 
-/* The mark stays 18px and the finger gets 44px (Financial Admin's live proof
-   measures it). Only here: elsewhere a button sits 4px from the mark and a
-   wider pad would take its taps. */
-.chip-statement__footer details > summary {
-  position: relative;
-}
-.chip-statement__footer details > summary::after {
-  content: '';
-  position: absolute;
-  inset: -14px;
-}
-
 /* The movements list scrolls and takes focus so a keyboard can reach every row. */
 .chip-statement__legs:focus-visible {
   outline: 2px solid #8fd4ff;

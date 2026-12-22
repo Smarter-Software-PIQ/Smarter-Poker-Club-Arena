@@ -126,3 +126,7 @@ LIVE ON since `2026-11-23T01:25:29Z` (`audit #186`, `evidence #77`, Horse SWITCH
 Re-activation prerequisite: the serving engine at `https://engine.smarter.poker/health` must carry the permanent source fix, Horse SWITCH PR `#11779` (`AHoldemAllInCallReferenceReceiptIsValid.law.test.ts`; the route becomes `intent_engine` under V7 preflop). Do not turn this option `on` on any engine that does not contain that merge. This file changed after `evidence #75`, so a re-activation records a new evidence note with this file's current sha256.
 
 To roll back, run `horse-option-switch.mjs set holdemTournamentAllInCallIsPriced off --rollback` (calling `fn_ca_horse_option_switch_set('holdemTournamentAllInCallIsPriced', 'off', '<actor>', '<reason>')`), restoring the base brain byte-for-byte within ~30s with zero data migration needed.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Its replay ran with no opponent memory. Read again on seen tournament hands with a person (Dec 14 to 17 2026, 11,816 Horse decisions, changes that repeat over 15 seeds): it changes 466 decisions with the pooled memory and the same 466 with the memory a live Horse holds; without memory 465, all the same. Finding: **STANDS** as to the memory; the changes were not valued again. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.

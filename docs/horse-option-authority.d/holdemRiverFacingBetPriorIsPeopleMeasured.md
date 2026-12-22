@@ -97,3 +97,12 @@ Relative cost law: an applicable decision with the option on costs 1.41 times th
 ## Rollback
 
 Set the switch row off (`node scripts/ops/horse-option-switch.mjs set holdemRiverFacingBetPriorIsPeopleMeasured off`); workers follow within two minutes. Rollback triggers for a live trial: heads-up river calls added by the option losing more than 2 standard errors below zero after 30 added calls against people, or any error or breaker receipt.
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it) and a 72 h shown-bet record for the recorded nodes; simulated worlds for the chip bars.
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 12 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 19 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 11 are the same, 1 disappear, 8 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: +13.8 +/- 19.4 bb (n 6) then, +25.9 +/- 18.3 bb (n 9) now; without the most frequent person +13.8 +/- 19.4 bb (n 6) then, +7.3 +/- 15.5 bb (n 7) now; against Horses +30.8 +/- 20.2 bb (n 10) now.
+- Finding: **STANDS**. Until this date the repository's replays never fed the shown NLH bets, so its own-record read was always empty in a guard replay. With it: 19 changes instead of 12. Few.

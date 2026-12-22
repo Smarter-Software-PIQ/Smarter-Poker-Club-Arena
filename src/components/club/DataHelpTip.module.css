@@ -5,6 +5,7 @@
 }
 
 .mark {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -19,6 +20,17 @@
   cursor: pointer;
   list-style: none;
   user-select: none;
+}
+
+/* The "?" is drawn at 18px and tapped at 44px (Post-Deploy E2E, 2026-12-22). */
+.mark::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .mark::-webkit-details-marker {
