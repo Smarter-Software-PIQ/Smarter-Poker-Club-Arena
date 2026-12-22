@@ -75,22 +75,29 @@ const FACT_CARD = /\bf\w*\.(hole_cards|hand_class)\b/;
 
 describe("a person's cards are read only when he showed them", () => {
   it('every source that names the facts table and a card column is listed, and only those', () => {
+    // git grep reads the tree once, in threads; only the few files it names are opened here.
     const files = execFileSync(
       'git',
-      ['ls-files', 'scripts/ops', 'scripts/horse-measure', 'server/scripts', 'server/src'],
+      [
+        'grep',
+        '-l',
+        'ca_hand_facts',
+        '--',
+        'scripts/ops',
+        'scripts/horse-measure',
+        'server/scripts',
+        'server/src',
+      ],
       { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }
     )
       .split('\n')
       .filter((f) => /\.(mjs|js|cjs|py|ts|mts|sql|sh|template)$/.test(f))
       .filter((f) => !/\.test\.|\.test-support\./.test(f))
-      .filter((f) => {
-        const t = read(f);
-        return /ca_hand_facts/.test(t) && /hole_cards|hand_class/.test(t);
-      });
+      .filter((f) => /hole_cards|hand_class/.test(read(f)));
     expect(files.sort()).toEqual(
       [...HORSE_OWN, ...SHOWN, ...NET_ONLY, ...ENGINE, OWNER_AUTHORIZED].sort()
     );
-  });
+  }, 180_000);
 
   it.each(HORSE_OWN)('%s reads Horse cards only', (f) => {
     expect(read(f)).toMatch(IS_HORSE);
