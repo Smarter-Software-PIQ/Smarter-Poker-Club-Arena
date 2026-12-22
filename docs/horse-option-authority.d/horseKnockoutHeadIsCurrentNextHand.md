@@ -20,6 +20,16 @@ Receipt: `horse_knockout_head_current_applied` (per hand too). It counts decisio
 
 Not covered: a knockout whose table never names it (a hand voided and settled elsewhere) stays as before. The recorded public stage still stores the ledger's heads, so a replay of such a hand must rebuild them from the knockout rows; the receipt names the hands.
 
+## What It Is Worth Today
+
+Measured on hands already seen (Dec 21, 6:00 AM to 6:00 PM Central), before the grade window; a size estimate, not a grade.
+
+- 596 Horse decisions read an old head for a winner still in the hand whom the Horse covers. In 7 of them the winner was all in (4 more in the 12 hours before). Later decisions of the same hand mostly read the new head: the ledger had caught up.
+- **On the live switches of that day the option changes nothing**: 0 of the 7 calls, and 0 of 394 replayed other preflop decisions, whatever the cards (all 169 starting hands for the calls, 21 for the others; another 195 were not replayed because the builder cannot deal a missing button or blind). The live all-in price does not count a head.
+- It matters where a bounty price is on. With `holdemTournamentAllInPriceCountsTheBounty` on, 0.86 of the 7 calls change on average (fold to call, worth about 0.4 big blinds each at the right head) and 0.41 of the 394 (fold to all-in, about 0.05): one or two decisions in twelve hours. With `holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole` on instead, 0 of the 7 calls changed in this replay; that option was not checked further.
+
+So this is a right number for the bounty options to stand on, not a gain by itself. The daily count is `scripts/ops/knockout-head-stale-daily-count.sql` (read only).
+
 ## Evidence
 
 Not graded. Bars B0 to B5 (BARS-B.md): flag-off 0 differences; the head equals the ledger's to the cent; no other seat's head moves; decisions changed and their direction; value of the changed all-in calls; cost.
@@ -30,4 +40,4 @@ Not graded. Bars B0 to B5 (BARS-B.md): flag-off 0 differences; the head equals t
 
 ## Tests
 
-`server/src/services/aKnockoutIsOnTheWinnersHeadAtTheNextDecision.law.test.ts`.
+`server/src/services/aKnockoutIsOnTheWinnersHeadAtTheNextDecision.law.test.ts` and `server/src/engine/aKnockoutHeadThatIsCurrentIsFast.law.test.ts` (the decision equals the one made on a ledger that already held the head; cost).
