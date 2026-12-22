@@ -216,11 +216,14 @@ describe('LAW D: everybody else passes through', () => {
   it('nobody is read by name or label', () => {
     for (const spot of AUDITED) {
       const base = run(spot, LOOSE, true).d;
-      const flipped = run(spot, LOOSE, true, 1, (gs) => {
-        for (const p of gs.players) Object.assign(p, { is_horse: !p.is_horse, username: 'x' });
-        gs.humanUserIds = [idOf(JAMMER)];
-      }).d;
-      expect(flipped.action).toBe(base.action);
+      // every label one way, then the other: the answer is the same
+      for (const label of [true, false]) {
+        const relabelled = run(spot, LOOSE, true, 1, (gs) => {
+          for (const p of gs.players) Object.assign(p, { is_horse: label, username: 'x' });
+          gs.humanUserIds = label ? [] : gs.players.map((p) => p.user_id);
+        }).d;
+        expect(relabelled.action).toBe(base.action);
+      }
     }
   });
 });
