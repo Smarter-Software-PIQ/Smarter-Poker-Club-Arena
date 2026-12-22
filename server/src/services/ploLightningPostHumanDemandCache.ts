@@ -15,7 +15,7 @@
  *   never leak across concurrent or subsequent readers.
  */
 
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRootPreservingBackgroundLane } from './supabase/dataActorContext.js';
 
 export const PLO_LIGHTNING_POST_HUMAN_DEMAND_CACHE_TTL_MS = 3_000;
 
@@ -164,7 +164,7 @@ export async function readPloLightningPostHumanDemandCoalesced<TData = unknown>(
   const requestGeneration = state.generation;
   const requestEpoch = state.epoch;
   const pendingPromise: Promise<PloLightningDemandRpcResponse<unknown>> = (async () => {
-    const raw = await bindToProcessRoot(() => Promise.resolve(fetcher()))();
+    const raw = await bindToProcessRootPreservingBackgroundLane(() => Promise.resolve(fetcher()))();
     const normalized: PloLightningDemandRpcResponse<unknown> = {
       data: raw?.data as unknown,
       error: raw?.error ?? null,

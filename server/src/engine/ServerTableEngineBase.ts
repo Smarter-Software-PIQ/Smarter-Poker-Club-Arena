@@ -2916,7 +2916,8 @@ export abstract class ServerTableEngineBase {
     const holdAnchorMs = handEndedAt !== null && handEndedAt <= enteredAt ? handEndedAt : enteredAt;
     const holdDeadlineMs = holdAnchorMs + targetHoldMs;
     this.lastHoldDeadlineMs = holdDeadlineMs;
-    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(targetHoldMs);
+    const remainingHoldMs = Math.max(0, holdDeadlineMs - enteredAt);
+    const cancelPrewarm = this.scheduleShowdownLoadSeatsPrewarm(remainingHoldMs);
     try {
       // Not before its deadline: one timer can wake 1-2 ms short of it.
       await this.sleepUntil(holdDeadlineMs);

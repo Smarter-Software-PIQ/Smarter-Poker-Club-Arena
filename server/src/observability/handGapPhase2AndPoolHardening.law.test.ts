@@ -687,13 +687,18 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     await e.awaitNextHandRest();
     expect(cadenceRecord.top_phase).toBeUndefined();
 
-    // 3) line 6429 startExactController() clears pendingPriorHandCadence before seq-1 persists
+    // 3) line 6429 startExactController() clears pendingPriorHandCadence while seq-1 persists (~120 ms),
+    //    then line 6512 beforeFirstDispatch awaits the remaining rest while handPreparedUnderTheRest === true.
+    e.setLoopPhase('deal_retain_start');
+    vi.setSystemTime(now + 120);
+    e.setLoopPhase('dealing');
     e.pendingPriorHandCadence = null;
     e.seq1RestStopShortMs = 0;
 
-    // 4) line 6391 beforeFirstDispatch awaits remaining rest while handPreparedUnderTheRest === true
-    vi.setSystemTime(now + 900);
-    await e.awaitNextHandRest();
+    // 4) beforeFirstDispatch enters the final awaitNextHandRest() leg and sleeps the remaining 780 ms in next_hand_rest
+    const finalRestLeg = e.awaitNextHandRest();
+    await vi.advanceTimersByTimeAsync(785);
+    await finalRestLeg;
 
     expect(cadenceRecord.top_phase).toBe('tournament_move_pause');
     expect(cadenceRecord.top_phase_ms).toBe(540);
@@ -1132,5 +1137,439 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
     await e.readNextHandInputs();
     expect(seatQueryCount).toBe(3);
     expect(fromSpy).toHaveBeenCalled();
+  });
+
+  describe('Phase 4 hand-gap & background bulkhead hardening laws (CA-P4-1..CA-P4-5)', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('CA-P4-1: restores loopPhase="dealing" on seq1RestStopShortMs early exit and after beforeFirstDispatch awaitNextHandRest, and tracks granular deal_* phases', async () => {
+      const fixedNow = 1_766_361_600_000;
+      vi.useFakeTimers({ now: fixedNow });
+
+      const e = makeTestEngine({ tournament: true });
+      e.running = true;
+      e.lastCompletionAtMs = fixedNow - 200;
+      e.gapPhaseSinceMs = fixedNow - 200;
+      e.gapPhaseName = 'dealing';
+      e.gapPhaseMs = {};
+      e.nextHandNotBeforeMs = fixedNow + 1_200;
+      e.seq1RestStopShortMs = 450;
+
+      // Early exit stops 450 ms short of nextHandNotBeforeMs (sleeps 750 ms) and MUST restore loopPhase = 'dealing'
+      // so subsequent checkpoint/controller-start/seq-1 retention steps do not accrue into 'next_hand_rest'.
+      const restPromise = e.awaitNextHandRest();
+      await vi.advanceTimersByTimeAsync(750);
+      await restPromise;
+
+      expect(e.loopPhase).toBe('dealing');
+      expect(e.gapPhaseName).toBe('dealing');
+      expect(e.gapPhaseMs.next_hand_rest).toBe(750);
+
+      // Simulate 300 ms spent in deal_retain_start during the remaining lead window: must accrue to deal_retain_start, NOT next_hand_rest.
+      e.setLoopPhase('deal_retain_start');
+      await vi.advanceTimersByTimeAsync(300);
+      e.setLoopPhase('dealing');
+      expect(e.gapPhaseMs.next_hand_rest).toBe(750);
+      expect(e.gapPhaseMs.deal_retain_start).toBe(300);
+
+      // Verify source contracts for granular deal_* loop phases and beforeFirstDispatch loopPhase restoration.
+      const dealingSrc = readFileSync(
+        resolve(REPO_ROOT, 'server/src/engine/ServerTableEngineDealing.ts'),
+        'utf8'
+      );
+      for (const stage of [
+        'deal_allocate',
+        'deal_manifest',
+        'deal_time_bank_reads',
+        'deal_retain_original',
+        'deal_retain_start',
+      ]) {
+        expect(dealingSrc).toContain(`this.setLoopPhase('${stage}');`);
+      }
+      expect(dealingSrc).toMatch(
+        /finishRestBeforeFirstDispatch\s*\?\s*async\s*\(\)\s*=>\s*\{\s*await this\.awaitNextHandRest\(\);\s*this\.setLoopPhase\('dealing'\);/
+      );
+    });
+
+    it('CA-P4-2: wraps Hand-for-Hand awaitPauseGate in runOriginalController with setLoopPhase("parked_for_pause") and excludes hand_for_hand from breach spans', async () => {
+      const fixedNow = 1_766_361_600_000;
+      vi.useFakeTimers({ now: fixedNow });
+
+      const e = makeTestEngine({ tournament: true });
+      e.running = true;
+      e.handForHandPaused = true;
+      e.pauseRequiresExplicitResume = false;
+      e.holdBeforeNextHand = false;
+      e.lastCompletionAtMs = fixedNow;
+      e.gapPhaseSinceMs = fixedNow;
+      e.gapPhaseName = 'dealing';
+      e.gapSawIdle = false;
+      e.cashBreachSpan = new CashNextHandSpan(TABLE_ID, 41, 'dealing', fixedNow, 'tournament');
+
+      // Entering 'parked_for_pause' during Hand-for-Hand sets gapSawIdle = true and excludes 'hand_for_hand'
+      // (even when restEnded was already stamped before runOriginalController's pause gate).
+      e.setLoopPhase('parked_for_pause');
+      await vi.advanceTimersByTimeAsync(4_500);
+      e.handForHandPaused = false;
+      e.setLoopPhase('dealing');
+
+      expect(e.gapSawIdle).toBe(true);
+      expect(e.loopPhase).toBe('dealing');
+      expect(e.cashBreachSpan.excluded).toBe('hand_for_hand');
+
+      const postRestSpan = new CashNextHandSpan(TABLE_ID, 42, 'deal', fixedNow, 'tournament');
+      postRestSpan.restEnded = true;
+      postRestSpan.exclude('hand_for_hand');
+      expect(postRestSpan.excluded).toBe('hand_for_hand');
+
+      const dealingSrc = readFileSync(
+        resolve(REPO_ROOT, 'server/src/engine/ServerTableEngineDealing.ts'),
+        'utf8'
+      );
+      expect(dealingSrc).toContain('this.cashBreachSpan.exclude(exclusion);');
+      expect(dealingSrc).toMatch(
+        /this\.setLoopPhase\('parked_for_pause'\);\s*try\s*\{\s*await this\.awaitPauseGate\(\);\s*\}\s*finally\s*\{\s*this\.setLoopPhase\('dealing'\);\s*\}/
+      );
+    });
+
+    it('CA-P4-3: preserves BackgroundDatabaseBulkhead across inner root-bound opponent-memory/cache readers so dispatchCompletedHandObservation acquires real background permits', async () => {
+      const fixedNow = 1_766_361_600_000;
+      vi.useFakeTimers({ now: fixedNow });
+
+      const { backgroundDatabaseBulkhead } =
+        await import('../services/supabase/backgroundDatabaseBulkhead.js');
+      const {
+        bindToProcessRoot,
+        bindToProcessRootPreservingBackgroundLane,
+        currentTournamentIdOrNull,
+        runWithTournamentDataAuthority,
+      } = await import('../services/supabase/dataActorContext.js');
+      const { flushPendingHandHistoryObservationsForTests, logHandHistory } =
+        await import('../services/supabase/handHistory.js');
+      const horseDecision = await import('../engine/horseDecision/index.js');
+      const handProjection = await import('../services/supabase/handProjection.js');
+
+      // 1) bindToProcessRoot still strips inherited background lanes, while bindToProcessRootPreservingBackgroundLane
+      //    clears tournament authority AND keeps an explicit active background lane (and leaves decision-path callers outside).
+      await runWithTournamentDataAuthority(
+        {
+          tournamentId: TOURNAMENT_ID,
+          leaseGeneration: '44444444-4444-4444-8444-444444444444',
+        },
+        async () => {
+          const outsideLaneProbe = bindToProcessRootPreservingBackgroundLane(() => ({
+            tid: currentTournamentIdOrNull(),
+          }));
+          expect(outsideLaneProbe().tid).toBeNull();
+
+          const strippedByPlainRoot = await runInBackgroundDbLane('test_bg_strip', async () =>
+            bindToProcessRoot(async () => {
+              const { currentBackgroundDbLaneSource } =
+                await import('../services/supabase/backgroundDatabaseBulkhead.js');
+              return currentBackgroundDbLaneSource();
+            })()
+          );
+          expect(strippedByPlainRoot).toBeNull();
+
+          const preservedByHelper = await runInBackgroundDbLane('test_bg_keep', async () =>
+            bindToProcessRootPreservingBackgroundLane(async () => {
+              const { currentBackgroundDbLaneSource } =
+                await import('../services/supabase/backgroundDatabaseBulkhead.js');
+              return {
+                tid: currentTournamentIdOrNull(),
+                source: currentBackgroundDbLaneSource(),
+              };
+            })()
+          );
+          expect(preservedByHelper).toEqual({ tid: null, source: 'test_bg_keep' });
+        }
+      );
+
+      // 2) End-to-end proof on logHandHistory -> dispatchCompletedHandObservation:
+      //    Spy on backgroundDatabaseBulkhead.acquire (calling through to the real bulkhead!) while routing
+      //    the real bounded Supabase client over a stubbed global fetch.
+      const beforeSnap = backgroundDatabaseBulkhead.snapshot();
+      let peakBgInFlightDuringObservation = 0;
+      const acquireSources: string[] = [];
+      const originalAcquire = backgroundDatabaseBulkhead.acquire.bind(backgroundDatabaseBulkhead);
+      const acquireSpy = vi
+        .spyOn(backgroundDatabaseBulkhead, 'acquire')
+        .mockImplementation((source, signal) => {
+          acquireSources.push(source);
+          return originalAcquire(source, signal);
+        });
+
+      const observedObservationHeaders: Array<{ actor: string | null; tid: string | null }> = [];
+      const uniqueActorId = '99999999-8888-4777-8666-555555555544';
+      const handUuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee44';
+
+      vi.spyOn(horseDecision, 'getLiveHorseDecisionWorker').mockReturnValue({
+        observeCompletedHand: vi.fn().mockResolvedValue(undefined),
+      } as any);
+      vi.spyOn(handProjection, 'wakeHandProjection').mockResolvedValue({
+        projected: 0,
+        alreadyCompleted: 0,
+        deferred: 0,
+        failed: 0,
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          const headers = new Headers(
+            init?.headers ?? (input instanceof Request ? input.headers : undefined)
+          );
+          if (
+            url.includes('/rest/v1/horse_exploit_profiles') ||
+            url.includes('/rest/v1/rpc/fn_horse_exact_profiles_read')
+          ) {
+            peakBgInFlightDuringObservation = Math.max(
+              peakBgInFlightDuringObservation,
+              backgroundDatabaseBulkhead.snapshot().inFlight
+            );
+            observedObservationHeaders.push({
+              actor: headers.get('x-smarter-data-actor'),
+              tid: headers.get('x-smarter-tournament-id'),
+            });
+            return new Response(JSON.stringify([]), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (url.includes('/rest/v1/rpc/fn_ca_commit_hand_settlement')) {
+            return new Response(
+              JSON.stringify({
+                success: true,
+                atomic_hand_commit: true,
+                history_id: handUuid,
+              }),
+              {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              }
+            );
+          }
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        })
+      );
+
+      await runWithTournamentDataAuthority(
+        {
+          tournamentId: TOURNAMENT_ID,
+          leaseGeneration: '44444444-4444-4444-8444-444444444444',
+        },
+        async () => {
+          await logHandHistory({
+            handId: handUuid,
+            tableId: TABLE_ID,
+            handNumber: 77_000_044,
+            gameVariant: 'nlh',
+            smallBlind: 50,
+            bigBlind: 100,
+            potSize: 200,
+            rakeAmount: 0,
+            communityCards: [],
+            publicMemoryDomain: { version: 1, speed: 'table', ante: 'none' },
+            players: [
+              { userId: uniqueActorId, username: 'Hero', seat: 1, stack: 5000, cards: [] },
+              {
+                userId: '12121212-3434-4567-8901-234567890123',
+                username: 'Villain',
+                seat: 2,
+                stack: 5000,
+                cards: [],
+              },
+            ],
+            roster: [
+              { userId: uniqueActorId, isHorse: false },
+              { userId: '12121212-3434-4567-8901-234567890123', isHorse: true },
+            ],
+            actions: [{ seat: 1, userId: uniqueActorId, action: 'fold', stage: 'preflop' }],
+            winners: [{ userId: '12121212-3434-4567-8901-234567890123', amount: 200 }],
+            atomicCommit: {
+              stacks: [],
+            } as any,
+          });
+        }
+      );
+
+      await flushPendingHandHistoryObservationsForTests();
+
+      const afterSnap = backgroundDatabaseBulkhead.snapshot();
+      expect(acquireSpy).toHaveBeenCalled();
+      expect(acquireSources).toContain('horse_completed_hand_observation');
+      expect(peakBgInFlightDuringObservation).toBeGreaterThan(0);
+      expect(afterSnap.admittedTotal).toBeGreaterThan(beforeSnap.admittedTotal);
+      expect(observedObservationHeaders.length).toBeGreaterThan(0);
+      for (const h of observedObservationHeaders) {
+        expect(h.actor).toBe('service');
+        expect(h.tid).toBeNull();
+      }
+    });
+
+    it('CA-P4-4: anchors awaitHandCompletionDisplay pre-warm to remainingHoldMs, guards fresh preparedHandNumberValue against duplicate allocation, and pre-warms hand number + F06 state', async () => {
+      const fixedNow = 1_766_361_600_000;
+      vi.useFakeTimers({ now: fixedNow });
+
+      let seatLoads = 0;
+      vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+        if (table === 'table_seats') {
+          seatLoads++;
+          return {
+            select: () => ({
+              eq: () => ({
+                is: () => ({
+                  order: () => Promise.resolve({ data: [], error: null }),
+                }),
+              }),
+            }),
+          } as any;
+        }
+        throw new Error(`Unexpected table ${table}`);
+      }) as any);
+
+      const e = makeTestEngine({ tournament: true });
+      e.running = true;
+      e.lifecycleCanMutate = () => true;
+      e.isNextHandPaused = () => false;
+      e.isHandForHandReleaseBlocked = () => false;
+      e.terminalCloseoutPaused = false;
+      e.dealingHaltLock = false;
+      e.tournamentMovePauseOwners = new Set();
+      e.postHandTasksPromise = null;
+      e.f06CurrentPermit = null;
+
+      let allocCalls = 0;
+      e.allocateGlobalHandNumber = vi.fn(async () => {
+        allocCalls++;
+        return 88_000_000 + allocCalls;
+      });
+      let f06StatePrefetches = 0;
+      e.f06HandStatePrefetch = vi.fn(async () => {
+        f06StatePrefetches++;
+      });
+
+      // Hand ended 1,500 ms before entering awaitHandCompletionDisplay(4,000):
+      // remainingHoldMs = 2,500 ms (>= 2,000 ms), so pre-warm MUST fire at 2,500 - 650 = 1,850 ms
+      // BEFORE sleepUntil(holdDeadlineMs) cancels it at 2,500 ms! (With the old targetHoldMs=4,000 bug,
+      // pre-warm scheduled for 3,350 ms and was cancelled at 2,500 ms with 0 pre-warms!)
+      e.lastAcceptedHandEndedAtMs = fixedNow - 1_500;
+      const displayPromise = e.awaitHandCompletionDisplay(4_000);
+      await vi.advanceTimersByTimeAsync(1_851);
+      expect(seatLoads).toBe(1);
+      expect(allocCalls).toBe(1);
+      expect(f06StatePrefetches).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(700);
+      await displayPromise;
+
+      // Settle the prepared hand number into preparedHandNumberValue, then verify ensurePreparedHandNumber()
+      // does NOT overwrite a fresh current preparedHandNumberValue with a duplicate allocation RPC.
+      await e.settlePreparedHandNumber();
+      expect(e.preparedHandNumberValue?.n).toBe(88_000_001);
+      e.ensurePreparedHandNumber();
+      expect(allocCalls).toBe(1);
+      expect(e.preparedHandNumber).toBeNull();
+      expect(e.takePreparedHandNumber()).toBe(88_000_001);
+    });
+
+    it('CA-P4-5: clears lastLiveBoardPrefetch on <=1-table/abort branches, marks postExpansion as a door read, prefetches fallback roster on <2-engine tournaments, and exposes effective bulkhead wire ceilings', async () => {
+      const fixedNow = 1_766_361_600_000;
+      vi.useFakeTimers({ now: fixedNow });
+
+      // 1) DOOR_READ_LABELS includes postExpansion on both TournamentManagerBase and TournamentManager.
+      expect((TournamentManagerBase as any).DOOR_READ_LABELS.has('postExpansion')).toBe(true);
+      expect((TournamentManager as any).DOOR_READ_LABELS.has('postExpansion')).toBe(true);
+
+      // 2) <2-engine tournament fallback in liveTournamentTableIdsWithPlayers still prefetches tournament_players roster
+      //    when prefetchRosterOnNextBoardRead = true, and <=1-table branches clear lastLiveBoardPrefetch.
+      const tm = Object.create(TournamentManager.prototype) as any;
+      tm.tournamentId = TOURNAMENT_ID;
+      tm.tableEngines = new Map(); // 0 local engines (e.g. two 1-player tables awaiting consolidation)
+      tm.useBalancerBoardRpc = false;
+      tm.prefetchRosterOnNextBoardRead = true;
+      tm.balanceBoardEpoch = 7;
+      tm.captureLifecycleToken = () => 'tok-1';
+      tm.lifecycleIsCurrent = () => true;
+      tm.eliminationMutationAllowed = () => true;
+      tm.releaseGapFencesNotIn = vi.fn();
+      tm.isFinalTable = false;
+      tm.durableTournamentBreaks = new Map();
+      tm.pendingFinalTableAnnouncement = null;
+      tm.continueFinalTableAnnouncement = vi.fn(async () => {});
+
+      const queriedTables: string[] = [];
+      vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+        queriedTables.push(table);
+        const rows =
+          table === 'tables'
+            ? [{ id: TABLE_ID, max_players: 9 }]
+            : table === 'table_seats'
+              ? [{ id: 's1', table_id: TABLE_ID, user_id: 'u1', stack: 5000, seat_number: 1 }]
+              : [{ id: 'tp1', table_id: TABLE_ID, seat_number: 1 }];
+        const chain: any = {
+          select: () => chain,
+          eq: () => chain,
+          in: () => chain,
+          is: () => chain,
+          gt: () => chain,
+          order: () => chain,
+          limit: () => Promise.resolve({ data: rows, error: null }),
+        };
+        return chain;
+      }) as any);
+
+      const ids = await tm.liveTournamentTableIdsWithPlayers(false);
+      expect(ids).toEqual([TABLE_ID]);
+      expect(queriedTables).toContain('tournament_players');
+      expect(tm.lastLiveBoardPrefetch?.roster).toBeDefined();
+
+      // Now run prepareFreshTableBalance() when only 1 live table remains: must clear lastLiveBoardPrefetch!
+      tm.isFinalTable = true;
+      tm.prefetchRosterOnNextBoardRead = true;
+      await tm.prepareFreshTableBalance();
+      expect(tm.lastLiveBoardPrefetch).toBeNull();
+
+      // 3) EventDatabaseBulkhead.snapshot() exposes maxAllEventsNonHighOnTheWire, effectiveAllEventsOnTheWireCeiling,
+      //    and effectivePerEventOnTheWireCeiling while keeping maxAllEventsOnTheWire backward-compatible.
+      let nowMs = 1_000;
+      const bulkhead = new EventDatabaseBulkhead({
+        maxPerEvent: 16,
+        minPerEvent: 6,
+        maxAllEvents: 24,
+        maxAllEventsNonHigh: 16,
+        transitHeadroom: 3,
+        now: () => nowMs,
+      });
+
+      const coldSnap = bulkhead.snapshot();
+      expect(coldSnap.transitFloorMs).toBeNull();
+      expect(coldSnap.maxAllEventsOnTheWire).toBe(72);
+      expect(coldSnap.maxAllEventsNonHighOnTheWire).toBe(48);
+      expect(coldSnap.effectiveAllEventsOnTheWireCeiling).toBe(24);
+      expect(coldSnap.effectivePerEventOnTheWireCeiling).toBe(16);
+
+      for (let i = 0; i < EVENT_DB_TRANSIT_MIN_SAMPLES; i++) {
+        const p = bulkhead.acquire(TOURNAMENT_ID, undefined, 'high') as EventDbPermit;
+        nowMs += 90;
+        bulkhead.release(p, 'ok');
+      }
+
+      const warmSnap = bulkhead.snapshot();
+      expect(warmSnap.transitFloorMs).toBe(81);
+      expect(warmSnap.maxAllEventsOnTheWire).toBe(72);
+      expect(warmSnap.maxAllEventsNonHighOnTheWire).toBe(36);
+      expect(warmSnap.effectiveAllEventsOnTheWireCeiling).toBe(72);
+      expect(warmSnap.effectivePerEventOnTheWireCeiling).toBe(24);
+    });
   });
 });

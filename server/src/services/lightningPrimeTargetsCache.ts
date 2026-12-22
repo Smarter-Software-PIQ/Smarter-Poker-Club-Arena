@@ -7,7 +7,7 @@
  * cycles never fire duplicate PostgREST RPCs.
  */
 
-import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { bindToProcessRootPreservingBackgroundLane } from './supabase/dataActorContext.js';
 import {
   parseLightningPrimeRules,
   type LightningPrimeRule,
@@ -130,7 +130,9 @@ export async function readLightningPrimeRulesCoalesced(
   const requestEpoch = state.epoch;
   const pendingPromise: Promise<Map<string, LightningPrimeRule>> = (async () => {
     try {
-      const { data, error } = await bindToProcessRoot(() => Promise.resolve(fetcher()))();
+      const { data, error } = await bindToProcessRootPreservingBackgroundLane(() =>
+        Promise.resolve(fetcher())
+      )();
       if (error) throw error;
       const parsed = parseLightningPrimeRules(data ?? []);
       const completedAtMs = nowFn();

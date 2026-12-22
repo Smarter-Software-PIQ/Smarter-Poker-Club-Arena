@@ -3453,11 +3453,9 @@ export class TournamentManager extends TournamentManagerEliminations {
    * never releases a live scheduler promise while work remains.
    */
   private static readonly LIVE_BOARD_PREFETCH_MAX_AGE_MS = 2_000;
-  /** Board reads that choose a chair the move door must accept now. */
-  private static readonly DOOR_READ_LABELS: ReadonlySet<string> = new Set([
-    'moveChairAtTheDoor',
-    'breakReplacement',
-  ]);
+  /** Board reads that choose a chair or post-expansion layout directly from live rows, never a cached prefetch. */
+  protected static override readonly DOOR_READ_LABELS: ReadonlySet<string> =
+    TournamentManagerBase.DOOR_READ_LABELS;
 
   private consumeLiveBoardPrefetch(tableIds: string[]): {
     tables: Array<{ id: string; max_players: number | null }>;
@@ -3519,7 +3517,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     label: string,
     recoveringBreakId?: string
   ): Promise<BalancerTable[] | null> {
-    if (!this.eliminationMutationAllowed()) return null;
+    if (!this.eliminationMutationAllowed()) {
+      this.lastLiveBoardPrefetch = null;
+      return null;
+    }
     const excluded = this.tablesHeldByDurableBreaks(recoveringBreakId);
     tableIds = tableIds.filter((id) => !excluded.has(id));
     // ════════════════════════════════════════════════════════════════════════
@@ -4414,13 +4415,18 @@ export class TournamentManager extends TournamentManagerEliminations {
     const initialBoardReadAtMs = Date.now();
     this.prefetchRosterOnNextBoardRead = true;
     const liveTableIds = await this.liveTournamentTableIdsWithPlayers();
-    if (!this.eliminationMutationAllowed()) return;
+    if (!this.eliminationMutationAllowed()) {
+      this.lastLiveBoardPrefetch = null;
+      return;
+    }
     if (liveTableIds === null) {
+      this.lastLiveBoardPrefetch = null;
       // UNKNOWN is not "balanced". Come back rather than conclude anything.
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
       return;
     }
     if (liveTableIds.length <= 1) {
+      this.lastLiveBoardPrefetch = null;
       this.releaseGapFencesNotIn(new Set(), { releaseParkedWhenManagerHeld: true });
       // Final Table is a durable MTT lifecycle transition, never a visual label
       // inferred from player count or a single-table fixed-format event.
@@ -4715,8 +4721,12 @@ export class TournamentManager extends TournamentManagerEliminations {
       freshBoardReadAtMs = Date.now();
       this.prefetchRosterOnNextBoardRead = true;
       const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
-      if (!this.eliminationMutationAllowed()) return;
+      if (!this.eliminationMutationAllowed()) {
+        this.lastLiveBoardPrefetch = null;
+        return;
+      }
       if (freshTableIds === null) {
+        this.lastLiveBoardPrefetch = null;
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return;
       }
@@ -4726,6 +4736,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (!freshTables) return;
         step2Tables = freshTables;
       } else {
+        this.lastLiveBoardPrefetch = null;
         step2Tables = null;
       }
     }
@@ -5259,7 +5270,13 @@ export class TournamentManager extends TournamentManagerEliminations {
     const promise = (async () => {
       try {
         const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
-        if (liveTableIds === null || epoch !== this.balanceBoardEpoch) return;
+        if (liveTableIds === null || epoch !== this.balanceBoardEpoch) {
+          this.lastLiveBoardPrefetch = null;
+          return;
+        }
+        if (liveTableIds.length <= 1) {
+          this.lastLiveBoardPrefetch = null;
+        }
         const tables =
           liveTableIds.length > 1
             ? await this.loadBalancerTables(liveTableIds, 'balancePrepared')
@@ -5268,6 +5285,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         this.preparedBoundaryPlan = { epoch, preparedAtMs, liveTableIds, tables };
         this.releaseFencesThePreparedPlanDoesNotNeed(epoch, tables);
       } catch (error) {
+        this.lastLiveBoardPrefetch = null;
         // The park reads the board itself; a failed preparation costs nothing else.
         reportError(error, 'Tournament.boundary_plan_preparation_failed', {
           tournamentId: this.tournamentId,
@@ -5608,13 +5626,18 @@ export class TournamentManager extends TournamentManagerEliminations {
       boardReadAtMs = Date.now();
       liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
       if (!balanceAllowed()) {
+        this.lastLiveBoardPrefetch = null;
         defer();
         return;
       }
       if (liveTableIds === null) {
+        this.lastLiveBoardPrefetch = null;
         releaseAll();
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return;
+      }
+      if (liveTableIds.length <= 1) {
+        this.lastLiveBoardPrefetch = null;
       }
       tables =
         liveTableIds.length > 1
