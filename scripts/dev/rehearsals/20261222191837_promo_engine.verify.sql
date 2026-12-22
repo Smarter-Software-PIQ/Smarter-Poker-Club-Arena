@@ -66,7 +66,7 @@ BEGIN
       ON CONFLICT (id) DO NOTHING;
   END LOOP;
   UPDATE public.profiles SET phone = '+13125550199', phone_verified = true WHERE id = p;
-  INSERT INTO public.ca_signup_promo_verified_phones (user_id, phone_hash) VALUES (p, md5('verify-phone')) ON CONFLICT (user_id) DO NOTHING;
+  INSERT INTO public.ca_signup_promo_verified_phones (user_id, phone_hash) VALUES (p, repeat('ab', 32)) ON CONFLICT (user_id) DO NOTHING;
   INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at) VALUES
     (c, p, 'active', 'player', 200, now() - interval '1 day'), (c, a, 'active', 'agent', 0, now() - interval '1 day');
   INSERT INTO smarter_private.promo_campaigns (union_id, kind, title, banner, icon, match_percent, min_deposit, max_bonus, weekly_budget, status, created_by, starts_at)
