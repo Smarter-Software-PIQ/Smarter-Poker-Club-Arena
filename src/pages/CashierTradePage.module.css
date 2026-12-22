@@ -358,24 +358,6 @@
   flex: 0 0 auto;
 }
 
-.heroContent {
-  display: flex;
-  flex-direction: column;
-  gap: min(1.8cqw, 9px);
-  min-width: 0;
-}
-
-/* The live synchronisation line. Its warning state reads red; the class name
-   is kept because tests/cashier-casino-realism-phase2.test.ts pins it. */
-.securityLine {
-  color: var(--ink-green);
-  font-size: min(2.9cqw, 14.5px);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-shadow: var(--ink-green-glow);
-  text-transform: uppercase;
-}
-
 .simpleStatus.securityDotWarning {
   color: var(--ink-red);
   text-shadow: var(--ink-red-glow);
@@ -818,28 +800,6 @@ arrow says the direction in force. */
 .rowBalance.amtOut {
   color: var(--ink-red);
   text-shadow: var(--ink-red-glow);
-}
-
-/* The selection mark is a word, not a drawn box. */
-.checkbox {
-  background: transparent;
-  border: 0;
-  min-height: 44px;
-  cursor: pointer;
-  flex: 0 0 auto;
-  min-width: min(13cqw, 65px);
-  color: var(--ink-muted);
-  font-size: min(2.6cqw, 13px);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-align: right;
-  text-shadow: var(--ink-muted-shadow);
-  text-transform: uppercase;
-}
-
-.checkboxOn {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
 }
 
 .classicLink,
@@ -1384,10 +1344,6 @@ arrow says the direction in force. */
   width: 52px;
   height: 52px;
 }
-.page .checkbox {
-  min-width: 64px;
-  font-size: 11px;
-}
 @media (max-width: 560px) {
   .page {
     padding-inline: 0;
@@ -1492,18 +1448,6 @@ arrow says the direction in force. */
   gap: 4px;
   margin-left: auto;
 }
-.selectedContext {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
-  color: #e4e7ec;
-  overflow-wrap: anywhere;
-  padding-block: 12px;
-}
-.selectedContext span {
-  color: #9aa5b3;
-}
 @media (max-width: 560px) {
   .page .rosterWallet .rowBalance {
     margin-left: 0;
@@ -1547,16 +1491,6 @@ arrow says the direction in force. */
   }
 }
 
-.modeToolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.modeToolbar > span {
-  color: var(--ink-muted);
-  font-size: 13px;
-}
 .modeToggle {
   min-height: 44px;
   padding: 8px 12px;
@@ -1574,7 +1508,6 @@ arrow says the direction in force. */
   display: block;
   padding: 0;
 }
-.page.simple .heroContent,
 .page.simple[data-cashier-tools='closed'] .heroMetrics,
 .page.simple[data-cashier-tools='closed'] .strip,
 .page.simple[data-cashier-tools='closed'] .filterRow,
@@ -1636,12 +1569,6 @@ arrow says the direction in force. */
 .page.simple .glass .rowBalance {
   font-size: 16px;
   margin: 0;
-}
-.page.simple .glass .checkbox {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  font-size: 11px;
 }
 .page.simple .glass .batchPicker {
   flex: 0 0 20px;
@@ -1789,8 +1716,7 @@ arrow says the direction in force. */
   text-align: right;
 }
 
-.console .playerCardBalance strong,
-.console .walletRowValue {
+.console .playerCardBalance strong {
   color: #92dfff;
   font:
     800 6.4cqw/1.1 'Roboto Condensed',
@@ -2284,21 +2210,6 @@ arrow says the direction in force. */
   grid-template-columns: 28px 76px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
-}
-.rosterPortrait {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  grid-column: 2;
-  grid-row: 1 / 3;
-  min-width: 0;
-}
-.page .glass .rosterPortrait .simpleId {
-  display: block;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .page .glass .recipientPicker {
   grid-column: 1;
@@ -3001,13 +2912,6 @@ arrow says the direction in force. */
 .ticketLimit :global(.arena-switch),
 .takeBack :global(.arena-switch) {
   margin: 2px 0 0;
-}
-.ticketLimitNote {
-  margin: 0;
-  font:
-    11px/1.35 Arial,
-    sans-serif;
-  color: #9fbacc;
 }
 :global(.arena-workspace) :global(.arena-switch) > button:disabled {
   opacity: 0.5;

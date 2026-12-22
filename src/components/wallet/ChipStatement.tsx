@@ -38,6 +38,7 @@ import { isAuthzError } from '../../utils/clubDashboard';
 import { reportError } from '../../utils/errorReporter';
 import { compactChips } from '../../utils/format';
 import { titleCase } from '../../utils/titleCase';
+import DataHelpTip from '../club/DataHelpTip';
 import './ChipStatement.css';
 import { WEEKLY_RECEIPT_CATEGORIES, WeeklyRakebackReceipt } from './WeeklyRakebackReceipt';
 
@@ -174,10 +175,14 @@ const CATEGORY_LABEL: Record<string, string> = {
   overlay: 'Overlay',
   adjustment: 'Adjustment',
   correction: 'Correction',
-  /* A treasury-funded seat reads as the club funding a member, the human
-     line's own words: a label of its own was printed only on those rows
-     (tests/a-horse-is-never-named.law.test.ts, cashier launch B-5). */
-  horse_funding: 'Chips From The Club',
+  /* A treasury-funded seat reads as the Club Bank send it is, in the words a
+     person's Club Bank send prints here: a label of its own named the rows
+     only one kind of member receives (cashier launch B-5). The server returns
+     the leg as `table_funding` since 20261012040542, so that key is named too:
+     left to the fallback it title-cased into the retired label itself. */
+  club_bank_send: 'Club Bank Send',
+  table_funding: 'Club Bank Send',
+  horse_funding: 'Club Bank Send',
   player_funding: 'Chips From The Club',
   transfer: 'Transfer',
   cashout: 'Cash-Out',
@@ -1094,15 +1099,19 @@ function ChipStatementRows({
         )}
 
         <footer className="chip-statement__footer">
-          Generated {when(statement.generated_at)} From The Chip Journal. Every Line Is A Journal
-          Leg; Nothing Is Summarised Away.
-          {scope === 'player' && (
-            <>
-              {' '}
-              The Balance Is Your Wallet Only: Chips Sitting On A Table Or In A Tournament Are Not
-              In It Until They Come Back, And Promo Chips Are A Separate Wallet.
-            </>
-          )}
+          <span>Generated {when(statement.generated_at)}</span>
+          {/* Explanations sit behind the "?" (Dan, 2026-10-17 and 2026-11-15). */}
+          <DataHelpTip label="How This Statement Works">
+            <p>
+              Read From The Chip Journal. Every Line Is A Journal Leg; Nothing Is Summarised Away.
+            </p>
+            {scope === 'player' && (
+              <p>
+                The Balance Is Your Wallet Only: Chips Sitting On A Table Or In A Tournament Are Not
+                In It Until They Come Back, And Promo Chips Are A Separate Wallet.
+              </p>
+            )}
+          </DataHelpTip>
         </footer>
       </SpadeConsole>
       {scope === 'player' && (
