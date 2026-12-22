@@ -56,6 +56,33 @@
         }
       ]
     },
+    "src/engine/HorseHoldemCashTurnWagerRanges.json": {
+      "fit": "holdem-cash-turn-wager-ranges",
+      "generator": "scripts/ops/holdem-cash-turn-wager-range-fit.mjs",
+      "window": {
+        "from": "2026-12-04T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on (Dec 4 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
+      "storedSha256": "c5409358e22033aeae379f98b8f8eeddd2991025cde979b9d96367746819a6fa",
+      "status": "reproduced",
+      "cells": 60,
+      "equal": 60,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 60,
+          "equal": 60,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "a table of the Horses' own play: hand_history keeps Horse-only hands for a few days only, so the pulled pages of the fit are kept in the lane folder (plo-lead16-01BNteGa/cashtwo25, pages on the shared SSD) for a later reproduction"
+    },
     "src/engine/HorseHoldemPeopleTurnFoldTables.json": {
       "fit": "holdem-people-turn-fold",
       "generator": "scripts/ops/holdem-people-turn-fold-fit.mjs",
