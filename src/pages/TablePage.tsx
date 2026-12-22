@@ -789,6 +789,7 @@ import { useProtectedCardLayout } from '../hooks/useProtectedCardLayout';
 import PineappleDiscard from '../components/table/PineappleDiscard';
 import GameServerAPI, {
   ACTION_NOT_DELIVERED_MESSAGE,
+  isAlreadyFiledEngineRefusal,
   isTimeBankTurnGone,
   submitAction,
   respondToRIT,
@@ -4981,6 +4982,7 @@ function LiveTablePage({
       serverSetPreAction,
       setPreAction,
       toastError: (message) => toast?.error?.(message),
+      toastNotice: (message) => toast?.warning?.(message),
       reportError,
       // Also emit to MasterBus for local telemetry
       onArmSent: (serverAction) =>
@@ -28840,7 +28842,12 @@ function LiveTablePage({
     }
     // What the player is about to read, with the engine's code, reaches the
     // first-party error sink (2026-10-03).
-    if (data) {
+    // ONE LATE TAP IS ONE ROW (2026-12-22). STALE_ACTION only ever comes
+    // from the engine, and GameServerAPI's refusal door has already filed it
+    // with that code before this runs. Filing what is shown as well counted
+    // the same tap twice (2026-12-21: 14 of 22 within three seconds of it).
+    // The player still reads the sentence; every other code is filed here.
+    if (data && !isAlreadyFiledEngineRefusal(data.code)) {
       reportError(new Error(data.error), 'TablePage.action_error_shown', {
         code: data.code || 'ACTION_ERROR',
       });

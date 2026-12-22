@@ -74,15 +74,29 @@ it('has one verdict and one function that moves the chips', () => {
   expect(latest('public.fn_ca_promo_referral_status')).toContain('midway_referral_verdict');
 });
 
-it('requires a new signup, a verified phone, a verified email and an own device', () => {
+it('requires a new signup, a verified phone, a verified email, an own device and the join', () => {
   const verdict = latest('smarter_private.midway_referral_verdict');
-  for (const state of ['waiting_phone', 'waiting_email', 'waiting_app'])
+  for (const state of ['waiting_phone', 'waiting_email', 'waiting_app', 'waiting_join'])
     expect(verdict.indexOf(state)).toBeLessThan(verdict.indexOf("ELSE state := 'earned'"));
   // Each rule with its condition: a state that is only named decides nothing.
   expect(verdict).toContain(
     "ELSIF NOT v_phone OR phone_hash IS NULL THEN state := 'waiting_phone'; " +
       "ELSIF NOT v_email THEN state := 'waiting_email'; " +
-      "ELSIF devices IS NULL THEN state := 'waiting_app'; ELSE state := 'earned';"
+      "ELSIF devices IS NULL THEN state := 'waiting_app'; "
+  );
+  // Owner rule, 2026-12-22: nothing is released until the friend has joined.
+  expect(verdict).toMatch(
+    /ELSIF a\.status <> 'joined' OR NOT EXISTS \(SELECT 1 FROM public\.club_members cm WHERE cm\.club_id = a\.club_id AND cm\.user_id = a\.user_id AND cm\.status IN \('active', 'approved'\)\) THEN state := 'waiting_join'; ELSE state := 'earned';/
+  );
+  expect(sources.join('\n')).toMatch(
+    /CREATE TRIGGER zzz_midway_referral_pays_on_join\s+AFTER INSERT OR UPDATE OF status ON public\.club_invite_attributions/
+  );
+  // 10 Promo Chips from the Midway Union promo wallet, to the inviter.
+  expect(latest('smarter_private.midway_referral_pay')).toMatch(
+    /fn_promo_disburse\('union', v_union, 'player', v\.inviter_id, v_amount,/
+  );
+  expect(readFileSync('scripts/ci/test-midway-referral-verdict.py', 'utf8')).toContain(
+    '_a_referral_reward_waits_for_the_friend_to_join_the_club.sql'
   );
   for (const reason of [
     'before_launch',
