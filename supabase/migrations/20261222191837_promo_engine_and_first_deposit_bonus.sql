@@ -680,6 +680,14 @@ SELECT u.id, 'deposit_match', 'First Deposit Bonus', '25% More Chips On Your Fir
        25, 1, 250, 2500, 'live', u.owner_id
   FROM public.unions u WHERE u.id = 'fade0000-0000-0000-0000-000000000001' AND u.owner_id IS NOT NULL;
 
+DO $postcheck$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_club_promo_ready(uuid)'::regprocedure)) IS DISTINCT FROM '19f7b630d7d87b219c8eea1d1a23e8af' THEN
+    RAISE EXCEPTION 'post-image mismatch: fn_club_promo_ready';
+  END IF;
+END
+$postcheck$;
+
 -- @probe-for: smarter_private.promo_campaign_verdict
 -- Read for a real member where the database has one: the whole deposit path runs.
 DO $probe$
