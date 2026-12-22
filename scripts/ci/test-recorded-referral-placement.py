@@ -1600,3 +1600,5 @@ finally:
 # 2026-12-22: the milestone claim counts the same referrals; its proof runs in
 # this CI step too.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-milestones.py')], check=True)
+# 2026-12-22: the Midway referral reward waits for the friend to join.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
