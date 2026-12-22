@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/agy-cpu-w5-s1/perf/client-coherency-and-cpu - ClubWorkspaceContext (already mounted in the global first-paint shell) uses the 10-line isOwnAuthenticatedUser helper (reading already-bundled useUserStore + authUtils, zero new transitive dependencies) to route signed-in self-reads through ownProfile L1 coalescing while keeping ownProfile.ts free of store imports for standalone push-browser fixtures.",
+  "modules": ["src/lib/isOwnAuthenticatedUser.ts"]
+}
