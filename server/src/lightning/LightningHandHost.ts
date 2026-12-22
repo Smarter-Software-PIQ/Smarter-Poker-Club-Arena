@@ -1359,6 +1359,21 @@ export class LightningHandHost {
     return { state, base };
   }
 
+  private roomStatePayload(
+    playerId: string,
+    room: string,
+    base: Record<string, unknown>,
+    state: GameState
+  ): Record<string, unknown> {
+    return {
+      ...base,
+      lightning_original_top_up: true,
+      table_id: room,
+      hand_id: this.handId,
+      lightning: this.lightningBlock(playerId, state),
+    };
+  }
+
   private publishState(): void {
     if (!this.hc || !this.rules) return;
     const rooms = this.rooms();
@@ -1383,14 +1398,9 @@ export class LightningHandHost {
       for (const [playerId, room] of rooms) {
         hub.publishLazy!(room, () => {
           const projected = this.projectBaseState();
-          if (!projected) return null;
-          return {
-            ...projected.base,
-            lightning_original_top_up: true,
-            table_id: room,
-            hand_id: this.handId,
-            lightning: this.lightningBlock(playerId, projected.state),
-          };
+          return projected
+            ? this.roomStatePayload(playerId, room, projected.base, projected.state)
+            : null;
         });
       }
       return;
@@ -1404,24 +1414,11 @@ export class LightningHandHost {
       if (canLazy && !hub.hasSubscribers!(room)) {
         hub.publishLazy!(room, () => {
           const live = this.projectBaseState();
-          if (!live) return null;
-          return {
-            ...live.base,
-            lightning_original_top_up: true,
-            table_id: room,
-            hand_id: this.handId,
-            lightning: this.lightningBlock(playerId, live.state),
-          };
+          return live ? this.roomStatePayload(playerId, room, live.base, live.state) : null;
         });
         continue;
       }
-      hub.publish(room, {
-        ...base,
-        lightning_original_top_up: true,
-        table_id: room,
-        hand_id: this.handId,
-        lightning: this.lightningBlock(playerId, state),
-      });
+      hub.publish(room, this.roomStatePayload(playerId, room, base, state));
     }
   }
 
