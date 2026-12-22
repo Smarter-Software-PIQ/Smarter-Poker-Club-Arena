@@ -67,6 +67,21 @@ SELECT json_build_object(
       LIMIT 10
     ) s
   ), '[]'::json),
+  'slow_hot_rpcs', COALESCE((
+    SELECT json_agg(r) FROM (
+      SELECT
+        calls,
+        round(mean_exec_time::numeric, 1) AS mean_ms,
+        round(total_exec_time::numeric, 1) AS total_ms,
+        left(regexp_replace(query, '\\s+', ' ', 'g'), 120) AS snippet
+      FROM pg_stat_statements
+      WHERE calls >= 20
+        AND mean_exec_time >= 50
+        AND query NOT ILIKE '%pg_stat_statements%'
+      ORDER BY total_exec_time DESC
+      LIMIT 10
+    ) r
+  ), '[]'::json),
   'idle_in_tx_over_60s', COALESCE((
     SELECT json_agg(a) FROM (
       SELECT pid, usename, state, extract(epoch FROM now() - xact_start)::int AS age_s,
@@ -228,6 +243,25 @@ SELECT json_build_object(
 );
 `;
 
+export const SLOW_HOT_RPC_MIN_CALLS = 20;
+export const SLOW_HOT_RPC_WARN_MEAN_MS = 50;
+
+export function evaluateHealthWarnings(report) {
+  const warnings = [];
+  const slowHotRpcs = (report?.slow_hot_rpcs ?? []).filter(
+    (r) =>
+      Number(r?.calls ?? 0) >= SLOW_HOT_RPC_MIN_CALLS &&
+      Number(r?.mean_ms ?? 0) >= SLOW_HOT_RPC_WARN_MEAN_MS
+  );
+  if (slowHotRpcs.length > 0) {
+    const worst = slowHotRpcs[0];
+    warnings.push(
+      `slow_hot_rpcs (>=${SLOW_HOT_RPC_WARN_MEAN_MS}ms mean, >=${SLOW_HOT_RPC_MIN_CALLS} calls): ${slowHotRpcs.length} query(s), worst ${worst.mean_ms}ms x ${worst.calls} (${worst.snippet ?? 'unknown'})`
+    );
+  }
+  return warnings;
+}
+
 export function evaluateHealthGate(report) {
   const failures = [];
   if (Number(report?.cache?.heap_hit_pct ?? 100) < 95.0) {
@@ -278,6 +312,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
   const report = JSON.parse(raw);
   console.log(JSON.stringify(report, null, 2));
+
+  const warnings = evaluateHealthWarnings(report);
+  if (warnings.length > 0) {
+    console.error('PERF WARNINGS:', warnings.join(' | '));
+  }
 
   if (gate) {
     const failures = evaluateHealthGate(report);
