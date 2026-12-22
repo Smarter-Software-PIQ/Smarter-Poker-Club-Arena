@@ -1,5 +1,6 @@
 ---
 group: Opponent Records
+kind: process
 options: []
 guards:
   [
