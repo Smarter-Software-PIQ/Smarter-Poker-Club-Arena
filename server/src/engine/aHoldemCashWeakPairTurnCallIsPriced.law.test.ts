@@ -379,13 +379,15 @@ describe('LAW E: everybody else passes through', () => {
     same(SPOT, (gs) => Object.assign(gs, { gameVariant: 'short_deck' }));
   });
   it('nobody is read by name or label', () => {
+    // every seat a Horse, then every seat a person: the same answer as the plain state
+    const labelled = (horse: boolean) => (gs: HorseGameStateV2) => {
+      for (const p of gs.players) Object.assign(p, { is_horse: horse, username: 'x' });
+      gs.humanUserIds = horse ? [] : [VILLAIN_ID];
+    };
     for (const seed of SEEDS) {
       const base = run(SPOT, true, seed).d;
-      const flipped = run(SPOT, true, seed, (gs) => {
-        for (const p of gs.players) Object.assign(p, { is_horse: !p.is_horse, username: 'x' });
-        gs.humanUserIds = [VILLAIN_ID];
-      }).d;
-      expect(flipped.action).toBe(base.action);
+      for (const horse of [true, false])
+        expect(run(SPOT, true, seed, labelled(horse)).d.action).toBe(base.action);
     }
   });
 });
