@@ -735,10 +735,10 @@ describe('Phase 3 Deep-Wiring Root-Cause Fixes & Permanent Regression Laws', () 
       'utf8'
     );
 
-    expect(hhSrc).toContain("runInBackgroundDbLane('horse_completed_hand_observation'");
-    expect(hhrSrc).toContain("runInBackgroundDbLane('horse_hand_review'");
-    expect(tmSrc).toContain(
-      'const freshTableIds = await this.liveTournamentTableIdsWithPlayers(true);'
+    expect(hhSrc).toMatch(/runInBackgroundDbLane\(\s*'horse_completed_hand_observation'/);
+    expect(hhrSrc).toMatch(/runInBackgroundDbLane\(\s*'horse_hand_review'/);
+    expect(tmSrc).toMatch(
+      /freshBoardReadAtMs = Date\.now\(\);\s*this\.prefetchRosterOnNextBoardRead = true;\s*const freshTableIds = await this\.liveTournamentTableIdsWithPlayers\(\);/
     );
 
     // Tournament with only 1 dealing engine + 1 single-player waiting table (`tableEngines.size === 1 < 2`)
