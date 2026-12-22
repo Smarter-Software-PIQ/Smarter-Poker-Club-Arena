@@ -20,6 +20,7 @@ import {
   defaultHorseDecisionWorkerDependencies,
   liveStyleEvidenceArming,
   liveEntryReadFloorArming,
+  liveEveryHandMemoryArming,
   entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
@@ -114,6 +115,10 @@ if (!isMainThread && parentPort) {
     () =>
       styleEvidenceSwitchPeek.refresh(performance.now()).styleEvidenceIsTheSameOnEveryWorker ===
       'on'
+  );
+  // opponentMemoryCountsEveryHand (everyHandMemoryArming.ts): the same peek.
+  liveEveryHandMemoryArming.useSwitchProbe(
+    () => styleEvidenceSwitchPeek.refresh(performance.now()).opponentMemoryCountsEveryHand === 'on'
   );
   const runtime = new HorseDecisionWorkerRuntime((message) => port.postMessage(message), {
     ...deps,

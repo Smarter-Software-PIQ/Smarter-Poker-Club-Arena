@@ -111,10 +111,13 @@ import {
 } from './HorseHoldemRiverChopAndRaise.js';
 import {
   holdemBetReadBarrelOf,
+  holdemBetReadEveryHandReady,
+  holdemBetReadEveryHandRowsTaken,
   holdemBetReadOf,
   holdemBetReadRaiseOf,
   holdemBetReadTurnLineOf,
   holdemBetReadTurnOf,
+  holdemBetReadWithEveryHand,
   holdemBetReadWithLongWindow,
   holdemBetReadWithRecency,
   holdemBetReadWithoutRecordRows,
@@ -3922,6 +3925,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 let satelliteSeatFrameOpen = false;
 /** omahaBettorRecordCoversRaisesAndEveryHand: its frame is open (the decision it asks is not framed again). */
 let bettorRecordFrameOpen = false;
+/** opponentMemoryCountsEveryHand: its frame is open (the decision it asks is not framed again). */
+let everyHandFrameOpen = false;
 /** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
 let satelliteUnderLinePriced = false;
 /**
@@ -28114,6 +28119,10 @@ export class HorseLogic {
       ...(opts.styleLongShownMemory === true && opts.mind !== false
         ? { styleLongShownMemory: true }
         : {}),
+      // opponentMemoryCountsEveryHand (2026-12-22): only an explicit true adds the key (HorseMind.styleRead).
+      ...(opts.opponentMemoryCountsEveryHand === true && opts.mind !== false
+        ? { styleReferenceCountsEveryHand: true }
+        : {}),
       // PROFILE COMPLETENESS CAP (2026-11-15): only an explicit true adds the key.
       ...(opts.holdemProfileCompletenessCap === true && opts.mind !== false
         ? { holdemProfileCompletenessCap: true }
@@ -28918,6 +28927,66 @@ export class HorseLogic {
         }
       }
       return on;
+    }
+    // opponentMemoryCountsEveryHand (2026-12-22, default OFF; HorseHoldemBetRead "EVERY HAND OF THE BOOT WINDOW",
+    // HorseMind styleReferenceOtherHands): the decision is made with the hands no person was dealt into added to every
+    // Hold'em cash bet-record read and to the reference of every style read. One rule for every opponent: nothing here
+    // reads who a player is. PER-HAND RECEIPT (telemetry armed, and only when a read took such a hand or a raise signal
+    // took another side because of them): the same decision again with the option off on the same RNG position, telemetry
+    // suspended and the deep-dive collector detached; it decides nothing. Off: nothing here runs.
+    if (opts.opponentMemoryCountsEveryHand === true && opts.mind !== false && !everyHandFrameOpen) {
+      const everyHandRng0 = saveFastRandom();
+      const everyHandRows0 = holdemBetReadEveryHandRowsTaken();
+      const everyHandStyle0 = HorseMind.everyHandStyleReferenceDiffered();
+      const everyHandReady = holdemBetReadEveryHandReady();
+      everyHandFrameOpen = true;
+      try {
+        const on = holdemBetReadWithEveryHand(everyHandReady, () =>
+          HorseLogic.decide(
+            player,
+            gameState,
+            style,
+            mods,
+            opts,
+            rangeCapture,
+            planReadCapture,
+            deepDiveCapture
+          )
+        );
+        const tookBets = holdemBetReadEveryHandRowsTaken() !== everyHandRows0;
+        const tookReference = HorseMind.everyHandStyleReferenceDiffered() !== everyHandStyle0;
+        if (telemetryOn(opts)) {
+          if (!everyHandReady) noteFire('opponent_memory_every_hand_not_ready_seen');
+          if (tookBets) noteFire('opponent_memory_every_hand_bets_read');
+          if (tookReference) noteFire('opponent_memory_every_hand_reference_read');
+        }
+        if (telemetryOn(opts) && (tookBets || tookReference)) {
+          const everyHandRng1 = saveFastRandom();
+          let off: HorseDecision | null = null;
+          try {
+            restoreFastRandom(everyHandRng0);
+            off = withHorseDeepDiveCapture(undefined, false, () =>
+              withBrainTelemetrySuspended(() =>
+                HorseLogic.decide(player, gameState, style, mods, {
+                  ...opts,
+                  opponentMemoryCountsEveryHand: false,
+                })
+              )
+            );
+          } catch {
+            off = null;
+          } finally {
+            restoreFastRandom(everyHandRng1);
+          }
+          if (off && off.action !== on.action) {
+            noteFire('opponent_memory_every_hand_changed');
+            noteDecisionRuleReceipt('opponent_memory_every_hand_changed', off, on);
+          }
+        }
+        return on;
+      } finally {
+        everyHandFrameOpen = false;
+      }
     }
     // omahaBettorRecordCoversRaisesAndEveryHand (PLO lead-20 worker plo-horsebettor 2026-12-13, default OFF;
     // HorseOmahaBetRead.ts "THE EVERY-HAND BOOT RECORD"): with the option on (after the game scope above) in a PLO4/PLO5

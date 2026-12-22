@@ -74,6 +74,8 @@
  * engine does (boots from the file, else read off the hands' engine builds). meta.styleEvidence reports the hands,
  * the floor's counters and each boot's seed.
  *
+ * --style-every-hand-reference-arm <arm> (needs --style-evidence-every-hand): that arm reads the style maps of the live
+ *   four workers with the Horse reference counting every hand (opponentMemoryCountsEveryHand part B; grade bar B3).
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
@@ -111,6 +113,7 @@ import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
 import {
   ReplayStyleEvidenceArms,
+  STYLE_EVIDENCE_ARMS_DEFAULT,
   type FloorHandRow,
 } from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
@@ -274,9 +277,10 @@ if (se) {
       if (l.trim()) floorRows.push(JSON.parse(l) as FloorHandRow);
   if (floorRows.length === 0) throw new Error('--style-evidence-every-hand: no floor hand rows');
   const sb = opt('style-evidence-boots');
+  const refArm = opt('style-every-hand-reference-arm');
   styleEvidence = new ReplayStyleEvidenceArms(
     floorRows,
-    undefined,
+    refArm ? { ...STYLE_EVIDENCE_ARMS_DEFAULT, everyHandReference: { [refArm]: 4 } } : undefined,
     sb ? engineBootInstantsOf(JSON.parse(readFileSync(sb, 'utf8'))) : null
   );
   console.error(
