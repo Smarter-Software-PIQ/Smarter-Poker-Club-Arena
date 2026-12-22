@@ -39,11 +39,12 @@ describe('the notification sheets clear the footer', () => {
   });
 
   it('routes both sheets through that layer', () => {
+    // The sheet's own opening tag is the structure: renderAboveTheFooter( must
+    // open directly onto the <div> that carries the sheet's test id.
     for (const testId of ['ca-notif-action-sheet', 'ca-notif-muted-manager-sheet']) {
-      const at = tsx.indexOf(`data-testid="${testId}"`);
-      expect(at, testId).toBeGreaterThan(0);
-      const opener = tsx.lastIndexOf('return ', at);
-      expect(tsx.slice(opener, opener + 40), testId).toMatch(/^return renderAboveTheFooter\(/);
+      expect(tsx, testId).toMatch(
+        new RegExp(`return renderAboveTheFooter\\(\\s*<div\\b[^>]*\\bdata-testid="${testId}"`)
+      );
     }
   });
 
