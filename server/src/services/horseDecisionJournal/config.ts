@@ -745,7 +745,8 @@ export async function horseJournalArchiveAllocatedBytesAsync(
  * capacity is first priced with every existing archive assumed EMPTY - the
  * most growth those archives could still claim, which can only lower the
  * answer - from one statfs and a directory listing. When even that lower bound
- * already admits `sufficientShards` (the lane passes its maximum worker count),
+ * already admits `sufficientShards` (the lane passes the worker count this host
+ * will run, sufficientJournalShards in lane.ts; until 2026-12-23 its maximum, 8),
  * the measured answer could not change the worker count and the walk is
  * skipped; the published capacity is that lower bound. Otherwise, or when the
  * bound itself is unreadable, the original walk runs with every refusal rule

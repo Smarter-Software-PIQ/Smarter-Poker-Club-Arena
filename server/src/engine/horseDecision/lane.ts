@@ -281,6 +281,21 @@ export function horseDecisionWorkerCount(input: {
   return defaultCount;
 }
 
+/**
+ * THE JOURNAL SHARDS THAT ALREADY SETTLE THE WORKER COUNT (2026-12-23). The boot skips its walk over the journal
+ * archives (millions of segment files) when a cheap lower bound proves the walk cannot change the worker count. That
+ * proof asked the disk to admit MAX_HORSE_DECISION_WORKERS (8), which is the count only on a 16-thread host. On the
+ * 8-thread host serving since 2026-12-13 the count is 4 and the disk (33 GiB free) can never prove 8, so the walk came
+ * back in front of every boot: no decision worker existed for the first 12 to 19 s. Ask for the count this host will
+ * run: capacity at or above it cannot change the minimum, and an explicit HORSE_DECISION_WORKERS never reads it.
+ */
+export function sufficientJournalShards(
+  input: Omit<Parameters<typeof horseDecisionWorkerCount>[0], 'journalShards'>
+): number {
+  const unbounded = horseDecisionWorkerCount(input);
+  return horseDecisionWorkerCount({ ...input, journalShards: 1 }) === unbounded ? 1 : unbounded;
+}
+
 export { horseDecisionShard };
 
 export interface LiveHorseDecisionWorkerShardStatus {
@@ -1136,7 +1151,11 @@ export async function startLiveHorseDecisionWorker(
       // on (horseJournalShardCapacityMeasured, 2026-10-15).
       const journalCapacity = options.journalCapacity ?? {
         shards: await horseJournalShardCapacityMeasured(process.env, {
-          sufficientShards: MAX_HORSE_DECISION_WORKERS,
+          sufficientShards: sufficientJournalShards({
+            requested: options.workers ?? process.env[HORSE_DECISION_WORKERS_ENV],
+            cores: availableParallelism(),
+            canYield: decisionWorkersCanYield(),
+          }),
         }),
       };
       assertCurrent();
